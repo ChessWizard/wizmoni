@@ -20,7 +20,7 @@ Yayınlanan imaj konsolu, arka plan işlerini, `nats` CLI'ını, Compose'lu Dock
 ## Tek komut, her sistem
 
 ```bash
-docker run -d --name wizmoni --restart unless-stopped -p 3200:3200 -v wizmoni-data:/data wizmoni/wizmoni:latest
+docker run -d --name wizmoni --restart unless-stopped -p 3200:3200 -v wizmoni-data:/data chesswizard07/wizmoni:latest
 ```
 
 Aynı satır Linux kabuğunda, macOS Terminal'de, PowerShell'de ve Windows komut isteminde çalışır. http://localhost:3200 adresini (ya da sunucunun adresini) aç ve sahip hesabını oluştur. İlk açılışta container `/data/auth-secret` içine bir `AUTH_SECRET` üretir, veritabanını `/data/postgres` altında hazırlar, migration'ları uygular ve başlar; sağlık kontrolü saniyeler içinde healthy olur.
@@ -42,7 +42,7 @@ sudo apt-get update && sudo apt-get install -y docker-ce docker-ce-cli container
 Ubuntu'da iki adreste de `debian` yerine `ubuntu` yaz. Sonra kurulum betiğini imajdan çıkar ve çalıştır:
 
 ```bash
-sudo docker run --rm --entrypoint cat wizmoni/wizmoni:latest /opt/wizmoni/deploy/install.sh > install.sh
+sudo docker run --rm --entrypoint cat chesswizard07/wizmoni:latest /opt/wizmoni/deploy/install.sh > install.sh
 ```
 
 ```bash
@@ -60,7 +60,7 @@ Docker, yayınladığı portları `ufw` kurallarının önünden geçirir. Konso
 Docker Desktop'ı kur (`winget install -e --id Docker.DockerDesktop`), bir kez başlat ve Linux containers modunda bırak. Sonra PowerShell'de:
 
 ```powershell
-docker run --rm --entrypoint cat wizmoni/wizmoni:latest /opt/wizmoni/deploy/install.ps1 > install.ps1
+docker run --rm --entrypoint cat chesswizard07/wizmoni:latest /opt/wizmoni/deploy/install.ps1 > install.ps1
 ```
 
 ```powershell
@@ -76,7 +76,7 @@ Windows Server'da bir Debian ya da Ubuntu dağıtımıyla WSL 2 kur, içine Linu
 Docker Desktop, OrbStack ya da Colima çalışırken:
 
 ```bash
-docker run --rm --entrypoint cat wizmoni/wizmoni:latest /opt/wizmoni/deploy/install.sh > install.sh
+docker run --rm --entrypoint cat chesswizard07/wizmoni:latest /opt/wizmoni/deploy/install.sh > install.sh
 ```
 
 ```bash
@@ -90,7 +90,7 @@ sh install.sh --owner-email sen@ornek.com
 | Linux, macOS | Windows | Etkisi |
 |---|---|---|
 | `--dir YOL` | `-Dir` | Kurulum klasörü: root iken `/opt/wizmoni`, değilse `~/wizmoni` |
-| `--image AD` | `-Image` | İmaj deposu, varsayılan `wizmoni/wizmoni` |
+| `--image AD` | `-Image` | İmaj deposu, varsayılan `chesswizard07/wizmoni` |
 | `--version ETİKET` | `-Version` | Çalışacak etiket, örn. `0.1.0`; varsayılan `latest`, güncelleme mevcut olanı korur |
 | `--port PORT` | `-Port` | Makinedeki port, varsayılan 3200 |
 | `--url URL` | `-Url` | İnsanların açtığı adres; Slack bağlantılarında ve eşleştirme komutlarında kullanılır |
@@ -111,7 +111,7 @@ Kurulum betikleri yalnızca senin de yazabileceğin dosyaları yazar. Kiti imajd
 
 ```bash
 mkdir wizmoni && cd wizmoni
-for f in compose.yaml Caddyfile .env.example; do docker run --rm --entrypoint cat wizmoni/wizmoni:latest /opt/wizmoni/deploy/$f > $f; done
+for f in compose.yaml Caddyfile .env.example; do docker run --rm --entrypoint cat chesswizard07/wizmoni:latest /opt/wizmoni/deploy/$f > $f; done
 cp .env.example .env
 ```
 
@@ -156,7 +156,7 @@ Yerleşik veritabanı PostgreSQL 17'de kalır. İleride bir imaj başka bir ana 
 
 ```bash
 docker compose stop wizmoni
-docker run --rm --entrypoint tar -v wizmoni_data:/data -v "$PWD":/backup wizmoni/wizmoni:latest czf /backup/wizmoni-data.tgz -C /data .
+docker run --rm --entrypoint tar -v wizmoni_data:/data -v "$PWD":/backup chesswizard07/wizmoni:latest czf /backup/wizmoni-data.tgz -C /data .
 docker compose start wizmoni
 ```
 

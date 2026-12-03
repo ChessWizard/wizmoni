@@ -12,7 +12,7 @@ name: wizmoni
 
 services:
   wizmoni:
-    image: ${WIZMONI_IMAGE:-wizmoni/wizmoni}:${WIZMONI_VERSION:-latest}
+    image: ${WIZMONI_IMAGE:-chesswizard07/wizmoni}:${WIZMONI_VERSION:-latest}
     restart: unless-stopped
     ports:
       - '${WIZMONI_BIND:-0.0.0.0}:${WIZMONI_PORT:-3200}:3200'

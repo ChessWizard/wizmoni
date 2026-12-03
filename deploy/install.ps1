@@ -35,7 +35,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2.0
 try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { Write-Verbose "the console keeps its encoding" }
 
-$DefaultImage = 'wizmoni/wizmoni'
+$DefaultImage = 'chesswizard07/wizmoni'
 $PasswordMin = 10
 $Utf8 = New-Object System.Text.UTF8Encoding($false)
 

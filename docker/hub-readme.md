@@ -15,7 +15,7 @@ One tag carries `linux/amd64` and `linux/arm64`, so the same command runs on:
 ## Quick start
 
 ```bash
-docker run -d --name wizmoni --restart unless-stopped -p 3200:3200 -v wizmoni-data:/data wizmoni/wizmoni:latest
+docker run -d --name wizmoni --restart unless-stopped -p 3200:3200 -v wizmoni-data:/data chesswizard07/wizmoni:latest
 ```
 
 Open http://localhost:3200 and create the owner account. On first start the container generates its secret, prepares its own PostgreSQL on the `/data` volume and applies migrations; nothing else is needed.
@@ -25,14 +25,14 @@ Open http://localhost:3200 and create the owner account. On first start the cont
 The image carries a compose setup and installers. On Linux or macOS:
 
 ```bash
-docker run --rm --entrypoint cat wizmoni/wizmoni:latest /opt/wizmoni/deploy/install.sh > install.sh
+docker run --rm --entrypoint cat chesswizard07/wizmoni:latest /opt/wizmoni/deploy/install.sh > install.sh
 sudo sh install.sh --owner-email you@example.com
 ```
 
 On Windows, in PowerShell:
 
 ```powershell
-docker run --rm --entrypoint cat wizmoni/wizmoni:latest /opt/wizmoni/deploy/install.ps1 > install.ps1
+docker run --rm --entrypoint cat chesswizard07/wizmoni:latest /opt/wizmoni/deploy/install.ps1 > install.ps1
 powershell -ExecutionPolicy Bypass -File .\install.ps1 -OwnerEmail you@example.com
 ```
 

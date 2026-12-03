@@ -56,7 +56,7 @@ http://localhost:3200 adresini aç. Bakacak trafik için `npm run demo:nats` ça
 İmaj Docker'lı Linux (x86-64 ve ARM64), macOS ve Windows'ta, kendi veritabanıyla birlikte çalışır:
 
 ```bash
-docker run -d --name wizmoni --restart unless-stopped -p 3200:3200 -v wizmoni-data:/data wizmoni/wizmoni:latest
+docker run -d --name wizmoni --restart unless-stopped -p 3200:3200 -v wizmoni-data:/data chesswizard07/wizmoni:latest
 ```
 
 Kalıcı bir sunucu için kurulum betikleri (Debian, Ubuntu ve macOS için `deploy/install.sh`, Windows için `deploy/install.ps1`) sürümü sabitler, istenirse HTTPS ya da ayrı bir veritabanı ekler ve tek komutla günceller — bkz. [Sunucuda çalıştırmak](docs/tr/15-docker.md). İmajı yayınlamak: [İmajları derlemek ve yayınlamak](docs/tr/19-images.md).

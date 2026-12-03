@@ -20,7 +20,7 @@ The image is a Linux image: Docker Desktop's Windows containers mode cannot run 
 ## One command, any system
 
 ```bash
-docker run -d --name wizmoni --restart unless-stopped -p 3200:3200 -v wizmoni-data:/data wizmoni/wizmoni:latest
+docker run -d --name wizmoni --restart unless-stopped -p 3200:3200 -v wizmoni-data:/data chesswizard07/wizmoni:latest
 ```
 
 The same line works in a Linux shell, macOS Terminal, PowerShell and the Windows command prompt. Open http://localhost:3200 (or the server's address) and create the owner account. On first start the container generates an `AUTH_SECRET` into `/data/auth-secret`, prepares its database under `/data/postgres`, applies migrations and starts; its health check turns healthy within seconds.
@@ -42,7 +42,7 @@ sudo apt-get update && sudo apt-get install -y docker-ce docker-ce-cli container
 On Ubuntu, write `ubuntu` in place of `debian` in both URLs. Then take the installer out of the image and run it:
 
 ```bash
-sudo docker run --rm --entrypoint cat wizmoni/wizmoni:latest /opt/wizmoni/deploy/install.sh > install.sh
+sudo docker run --rm --entrypoint cat chesswizard07/wizmoni:latest /opt/wizmoni/deploy/install.sh > install.sh
 ```
 
 ```bash
@@ -60,7 +60,7 @@ Docker publishes ports past `ufw`'s rules. Keep the console reachable only where
 Install Docker Desktop (`winget install -e --id Docker.DockerDesktop`), start it once and leave it in Linux containers mode. Then, in PowerShell:
 
 ```powershell
-docker run --rm --entrypoint cat wizmoni/wizmoni:latest /opt/wizmoni/deploy/install.ps1 > install.ps1
+docker run --rm --entrypoint cat chesswizard07/wizmoni:latest /opt/wizmoni/deploy/install.ps1 > install.ps1
 ```
 
 ```powershell
@@ -76,7 +76,7 @@ On Windows Server, install WSL 2 with a Debian or Ubuntu distribution, install D
 With Docker Desktop, OrbStack or Colima running:
 
 ```bash
-docker run --rm --entrypoint cat wizmoni/wizmoni:latest /opt/wizmoni/deploy/install.sh > install.sh
+docker run --rm --entrypoint cat chesswizard07/wizmoni:latest /opt/wizmoni/deploy/install.sh > install.sh
 ```
 
 ```bash
@@ -90,7 +90,7 @@ Without `sudo` the setup goes to `~/wizmoni`.
 | Linux, macOS | Windows | Effect |
 |---|---|---|
 | `--dir PATH` | `-Dir` | Folder for the setup: `/opt/wizmoni` as root, else `~/wizmoni` |
-| `--image NAME` | `-Image` | Image repository, default `wizmoni/wizmoni` |
+| `--image NAME` | `-Image` | Image repository, default `chesswizard07/wizmoni` |
 | `--version TAG` | `-Version` | Tag to run, e.g. `0.1.0`; default `latest`, and an upgrade keeps the current one |
 | `--port PORT` | `-Port` | Port on the host, default 3200 |
 | `--url URL` | `-Url` | The address people open; used in Slack links and pairing commands |
@@ -111,7 +111,7 @@ The installers only write files you can also write yourself. Take the kit from t
 
 ```bash
 mkdir wizmoni && cd wizmoni
-for f in compose.yaml Caddyfile .env.example; do docker run --rm --entrypoint cat wizmoni/wizmoni:latest /opt/wizmoni/deploy/$f > $f; done
+for f in compose.yaml Caddyfile .env.example; do docker run --rm --entrypoint cat chesswizard07/wizmoni:latest /opt/wizmoni/deploy/$f > $f; done
 cp .env.example .env
 ```
 
@@ -156,7 +156,7 @@ The `wizmoni_data` volume holds everything wizmoni owns, including `auth-secret`
 
 ```bash
 docker compose stop wizmoni
-docker run --rm --entrypoint tar -v wizmoni_data:/data -v "$PWD":/backup wizmoni/wizmoni:latest czf /backup/wizmoni-data.tgz -C /data .
+docker run --rm --entrypoint tar -v wizmoni_data:/data -v "$PWD":/backup chesswizard07/wizmoni:latest czf /backup/wizmoni-data.tgz -C /data .
 docker compose start wizmoni
 ```
 

@@ -56,7 +56,7 @@ Open http://localhost:3200. For traffic to look at, run `npm run demo:nats`.
 The image runs on Linux (x86-64 and ARM64), macOS and Windows with Docker, with its own database inside:
 
 ```bash
-docker run -d --name wizmoni --restart unless-stopped -p 3200:3200 -v wizmoni-data:/data wizmoni/wizmoni:latest
+docker run -d --name wizmoni --restart unless-stopped -p 3200:3200 -v wizmoni-data:/data chesswizard07/wizmoni:latest
 ```
 
 For a server you keep, the installers (`deploy/install.sh` for Debian, Ubuntu and macOS, `deploy/install.ps1` for Windows) pin a version, add HTTPS or a separate database on request and upgrade with one command — see [Running on a server](docs/en/15-docker.md). Publishing the image: [Building and publishing images](docs/en/19-images.md).

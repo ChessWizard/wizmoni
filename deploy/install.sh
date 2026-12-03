@@ -22,7 +22,7 @@ DOCKER_SOCKET=0
 INSTALL_DOCKER=0
 START=1
 ASSUME_YES=0
-DEFAULT_IMAGE="wizmoni/wizmoni"
+DEFAULT_IMAGE="chesswizard07/wizmoni"
 PASSWORD_MIN=10
 
 usage() {
@@ -30,7 +30,7 @@ usage() {
 Usage: sh install.sh [options]
 
   --dir PATH            folder for the setup (default /opt/wizmoni as root, else ~/wizmoni)
-  --image NAME          image repository (default wizmoni/wizmoni)
+  --image NAME          image repository (default chesswizard07/wizmoni)
   --version TAG         image tag, e.g. 0.1.0 (default latest; an upgrade keeps the current one)
   --port PORT           port on this host (default 3200)
   --url URL             address people open (default http://<this host>:<port>)
