@@ -1,0 +1,29 @@
+# Next.js (WIZMONI_DIST builds next to a running dev server, e.g. .next-build)
+/.next/
+/.next-*/
+/out/
+next-env.d.ts
+
+# Dependencies
+/node_modules/
+
+# Local state: backups written to a local target, the assistant's working folder
+/.wizmoni/
+
+# Test and build output
+/coverage/
+*.tsbuildinfo
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Prisma client, generated at install time.
+src/generated/

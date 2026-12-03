@@ -1,0 +1,111 @@
+<!-- nav -->
+[wizmoni](../../README.md) · [Documentation](README.md) · [Türkçe](../tr/18-environments.md)
+<!-- /nav -->
+
+# Cloud and on-premises
+
+Giving wizmoni an address is enough for anything it can reach over the network; what differs between a cloud and a data centre is how it reaches the address and how it proves who it is. This page goes through each kind of resource in both places.
+
+## The short answer
+
+| Resource | What wizmoni needs | What changes between cloud and on-premises |
+|---|---|---|
+| NATS server | The monitoring URL; the client URL only for subjects, peeking and backups | The network path (VPC, VPN, proxy) and the authentication (token, NKey, `.creds`, TLS) |
+| Worker | Nothing more to be seen through NATS (its connection names); its platform's API to see instances and usage and to scale or resize | The platform: Cloud Run with a Google Cloud credential, Kubernetes with a service account, Docker with a socket or a TLS endpoint |
+| Endpoint | The URL | Private certificates, mutual TLS, headers or tokens the endpoint asks for |
+| Redis | The address, or for Memorystore the project, region and instance | Self-managed anywhere, or Memorystore through a Google Cloud connection with the Memorystore Redis Viewer role |
+| API | Its platform, as for a worker; its health check URL | The same platforms as workers |
+| Backup target | A folder, a bucket or an SFTP server | Where a second copy can live |
+| Flows | Nothing: the scheduler is inside wizmoni | Whether an outside scheduler should call them |
+| Assistant | An API key with outbound HTTPS to Anthropic, or people's paired machines | A proxy for outbound traffic, or agents that dial out |
+
+## Providers and connections
+
+A project says whether it runs in the cloud, on premises or both, and wizmoni suggests providers to match: **Google Cloud** for cloud projects, **Docker** for on-premises ones, **Kubernetes** for either. Each provider takes its own connections, kept per project under **Project settings → Providers and connections**: Google Cloud key files, application default credentials or the metadata server; Docker engines by socket or TLS port; Kubernetes API servers with a token. Resources choose the connection that fits their platform. Providers that are not supported yet (AWS, Azure) are listed as planned, so the settings already show where they will go.
+
+## Where wizmoni runs
+
+| wizmoni on | Reaches private addresses through | Notes |
+|---|---|---|
+| A VM in the same VPC (Compute Engine) | The VPC itself | Simplest in Google Cloud; the metadata server gives it a Google credential |
+| Cloud Run | Direct VPC egress or a Serverless VPC Access connector | Keep the jobs instance at one minimum instance with CPU always allocated (see [Running on a server](15-docker.md)) |
+| A server or Kubernetes on premises | The local network | Reaches Google Cloud APIs over the internet with a key file credential |
+| A laptop | A VPN | Fine for trying; background jobs stop when it sleeps |
+
+Whatever wizmoni runs on, it must reach each address from there. `curl http://<host>:8222/varz` from the wizmoni host is the quickest test, and **Test connection** on the resource form is the same check with its settings.
+
+## NATS
+
+- **Same private network** — monitoring `http://10.0.0.5:8222`, client `nats://10.0.0.5:4222`. Allow port 8222 only from wizmoni's address (a firewall rule on its IP or network tag); the monitoring port has no authentication of its own, and wizmoni opens a finding when it is public.
+- **Behind a reverse proxy** — publish monitoring through nginx, Caddy or a load balancer that asks for credentials and speaks HTTPS: monitoring `https://nats-mon.example.com`, **Monitoring access** with basic, bearer or a named header, and the proxy's CA if it is private.
+- **TLS and accounts on the client port** — client `tls://nats.internal:4222` with **Client TLS** (the CA; a client certificate and key when the server asks for mutual TLS), and the authentication the server uses: a token, a user and password, an NKey seed, or for operator-managed accounts a `.creds` file (`nsc generate creds -a <account> -n wizmoni > wizmoni.creds`). The user needs the JetStream API (`$JS.API.>`) and replies (`_INBOX.>`).
+- **Only through a SOCKS proxy** — set `NATS_SOCKS_PROXY` on the wizmoni server for the `nats` CLI.
+
+## Workers
+
+### Cloud Run
+
+Platform *Cloud Run service* or *Cloud Run worker pool*, with the project, region and name, and a Google Cloud credential on the project. Reading needs `run.services.get` and `monitoring.timeSeries.list` (Cloud Run Viewer and Monitoring Viewer); scaling and resizing also need `run.services.update` (Cloud Run Developer). On Google Cloud the credential can be the metadata server, with no key file.
+
+### Kubernetes (GKE or on premises)
+
+Give wizmoni a service account that can read and scale one namespace's workloads and nothing else:
+
+```yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: wizmoni, namespace: workers }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: wizmoni, namespace: workers }
+rules:
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, deployments/scale, statefulsets/scale]
+    verbs: [get, patch]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list]
+  - apiGroups: [metrics.k8s.io]
+    resources: [pods]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: wizmoni, namespace: workers }
+subjects: [{ kind: ServiceAccount, name: wizmoni, namespace: workers }]
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: wizmoni }
+```
+
+- **wizmoni inside the cluster** — run its pod with `serviceAccountName: wizmoni` and leave the worker's API URL empty: the pod's token and CA are used.
+- **wizmoni outside the cluster** — the API URL (`kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}'`), a token (`kubectl -n workers create token wizmoni --duration=8760h`, or a long-lived service account token secret) and the cluster CA (`kubectl config view --raw --minify -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' | base64 -d`).
+
+Without `metrics-server` the instance count and limits still show; usage stays empty.
+
+### Docker
+
+- **wizmoni on the same host** — mount `/var/run/docker.sock` (the installers' `--docker-socket`); the container joins the socket's group by itself. The published image includes the docker CLI with compose, so scaling a compose service only needs the compose file mounted at the path set on the worker.
+- **Another host** — protect its engine with TLS on port 2376 (Docker's *Protect the Docker daemon socket*), then give the worker the host `tcp://docker-host:2376`, the CA, and the client certificate and key. Never expose the engine without TLS: it is root on that host.
+
+## Endpoints
+
+The URL, plus what the endpoint asks for: headers, basic or bearer authentication, a private CA, a client certificate for mutual TLS. An internal endpoint must be reachable from wizmoni, exactly like a NATS server.
+
+## Backups, flows and the assistant
+
+- **Backups** — in Google Cloud, a bucket with versioning; on premises, an SFTP server or a mounted NAS folder; in both, **also copy to** a target in the other place for 3-2-1. See [Backups](09-backups.md).
+- **Flows** — schedules and intervals run inside wizmoni anywhere. Cloud Scheduler is an option in Google Cloud when wizmoni's address is reachable for it; on premises a crontab or a Kubernetes CronJob does the same. See [Flows and autoscaling](08-flows.md).
+- **Assistant** — the API engine needs outbound HTTPS to `api.anthropic.com` (set `HTTPS_PROXY` where traffic goes through a proxy). Paired machines dial out to wizmoni, so wizmoni itself needs no route to them. See [The Claude assistant](11-assistant.md).
+
+## Watching a production system safely
+
+Start read-only and widen step by step:
+
+1. Add the NATS server with its **monitoring URL only**. Collections read four HTTP endpoints; nothing is written to NATS.
+2. Leave the **client URL** empty until you want subjects, peeking or backups, and then use a user that can only read.
+3. For workers, start with platform *None* or with a credential that can read but not update: Cloud Run Viewer and Monitoring Viewer, or a Kubernetes role with `get` and `list` only. Scaling fails with the platform's own refusal until you grant more.
+4. New flows start disabled and in dry run; keep them so until their recorded reasons look right.
+
+<!-- foot -->
+← Previous: [Troubleshooting](17-troubleshooting.md) · [Documentation](README.md) · Next: [Building and publishing images](19-images.md) →
+<!-- /foot -->

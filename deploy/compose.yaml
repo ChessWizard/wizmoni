@@ -1,0 +1,92 @@
+# wizmoni on a server, from the published image.
+#
+#   docker compose up -d          then open WIZMONI_URL (http://<server>:3200 by default)
+#
+# Settings live in .env next to this file; .env.example lists them all. Optional services
+# are switched on with COMPOSE_PROFILES in .env:
+#   https     Caddy in front, with certificates from Let's Encrypt for WIZMONI_DOMAIN
+#   postgres  PostgreSQL (or TimescaleDB) in its own container instead of the built-in one
+# Changes of your own go in compose.override.yaml, which upgrades never replace.
+# Full guide: docs/en/15-docker.md
+name: wizmoni
+
+services:
+  wizmoni:
+    image: ${WIZMONI_IMAGE:-wizmoni/wizmoni}:${WIZMONI_VERSION:-latest}
+    restart: unless-stopped
+    ports:
+      - '${WIZMONI_BIND:-0.0.0.0}:${WIZMONI_PORT:-3200}:3200'
+    environment:
+      # Empty: the container runs its own PostgreSQL on the data volume.
+      DATABASE_URL: ${DATABASE_URL:-}
+      # Empty: generated on first start and kept on the data volume.
+      AUTH_SECRET: ${AUTH_SECRET:-}
+      OWNER_EMAIL: ${OWNER_EMAIL:-}
+      OWNER_NAME: ${OWNER_NAME:-}
+      OWNER_PASSWORD: ${OWNER_PASSWORD:-}
+      WIZMONI_URL: ${WIZMONI_URL:-http://localhost:3200}
+      WIZMONI_SECURE_COOKIES: ${WIZMONI_SECURE_COOKIES:-false}
+      WIZMONI_JOBS: ${WIZMONI_JOBS:-on}
+      WIZMONI_METRICS_ENGINE: ${WIZMONI_METRICS_ENGINE:-auto}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    volumes:
+      - data:/data
+    # Long enough for the built-in database to shut down cleanly.
+    stop_grace_period: 60s
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '5'
+
+  caddy:
+    image: ${CADDY_IMAGE:-caddy:2-alpine}
+    profiles: [https]
+    restart: unless-stopped
+    depends_on: [wizmoni]
+    ports:
+      - '${HTTP_PORT:-80}:80'
+      - '${HTTPS_PORT:-443}:443'
+      - '${HTTPS_PORT:-443}:443/udp'
+    environment:
+      WIZMONI_DOMAIN: ${WIZMONI_DOMAIN:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '5'
+
+  postgres:
+    image: ${POSTGRES_IMAGE:-postgres:17-alpine}
+    profiles: [postgres]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: wizmoni
+      POSTGRES_DB: wizmoni
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    shm_size: 256mb
+    stop_grace_period: 60s
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U wizmoni -d wizmoni']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '5'
+
+volumes:
+  data:
+  caddy-data:
+  caddy-config:
+  postgres:

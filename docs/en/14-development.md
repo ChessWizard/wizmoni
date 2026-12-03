@@ -1,0 +1,70 @@
+<!-- nav -->
+[wizmoni](../../README.md) · [Documentation](README.md) · [Türkçe](../tr/14-development.md)
+<!-- /nav -->
+
+# Working on wizmoni
+
+The commands, the rules the code keeps, and how to add a rule, a flow action or a whole new kind of resource.
+
+## Commands
+
+| Command | Does |
+|---|---|
+| `npm run dev` | Development server on port 3200 |
+| `npm run typecheck` | TypeScript, strict |
+| `npm run lint` | ESLint with the Next.js and React rules |
+| `npm test` | Vitest: unit, architecture, i18n and documentation tests |
+| `npm run check` | All of the above and a production build |
+| `npm run db:dev` | Create a migration after changing `prisma/schema.prisma` |
+| `npm run db:migrate` | Apply migrations |
+| `npm run db:studio` | Browse the database |
+| `npm run docs:nav` | Rewrite the documentation navigation and indexes |
+| `npm run demo:nats` | Demo traffic against the development NATS |
+| `npm run docs:tour -- --project <slug>` | Record the documentation's tour GIFs (`docs/assets/wizmoni-en.gif`, `-tr.gif`) from the running console with the Chrome on this machine, signed in as `WIZMONI_TOUR_EMAIL` / `WIZMONI_TOUR_PASSWORD`, then refresh the READMEs. Film a project that watches demo traffic only, never real systems |
+
+## Rules of the code
+
+- Respect the layers in [How the code is organised](13-architecture.md); the architecture test fails otherwise.
+- Every visible string is a catalogue key in both languages, a whole sentence with named placeholders. Never join fragments in code. Runtime keys (rule texts, reasons, notification titles) are covered by `tests/i18n.test.ts`.
+- Never store message bodies or stream contents. Never log secrets; server action arguments are not logged (`logging.serverFunctions` is off).
+- Times shown on screen go through `useFormat()`, which hydrates with the server's clock and time zone and then switches to the browser's.
+- A failure shown to people goes through `describeError()`, which surfaces the reason `fetch` hides.
+
+## Adding a rule
+
+1. Define it in `src/core/rules/nats-rules.ts` or `worker-rules.ts`: key, kind, category, defaults, number of fixes and `evaluate`.
+2. Add it to the exported list.
+3. Add `rule.<key>.title`, `.message`, `.about` and `.fix.1…n` to both catalogues; the message may use the hit's params and `{resource}`.
+4. Add a test in `tests/rules.test.ts`.
+
+## Adding a resource kind
+
+A kind declares its role, and the map, relations, live views and Claude's context follow from that. The compiler lists every place a new kind must be handled: each switch over kinds ends in `assertNever`.
+
+1. `src/core/resources/kinds.ts`: add it to `RESOURCE_KINDS` with its role in `KIND_ROLE` and an interval, a config schema and a secret schema (with `SECRET_FIELDS`).
+2. A pure derivation in `src/core/<kind>/derive.ts` and its metrics in `src/core/metrics/flatten.ts`.
+3. A collector in `src/services/<kind>/` and its branch in `collectByKind` (`src/services/collectors/collect.ts`).
+4. Its headline and sparklines in `src/services/live/views.ts`, its summary in `src/services/claude/context.ts`, rules in `src/core/rules/`.
+5. Form fields in `features/resources/components/resource-form.tsx`, a screen, an icon in `KIND_ICON`, and the `kind.*` texts.
+
+The endpoint and API kinds are worked examples; the API kind also shows a kind that shares a role with another (`canSwitchKind`).
+
+## Adding a flow action
+
+Extend `actionSchema` in `src/core/flows/types.ts`, plan it in `planAction` (`src/services/flows/runner.ts`), add the editor fields in `features/flows/components/flow-editor.tsx` and the `flow.action.*`, `flow.actionHint.*` and `flow.reason.*` texts.
+
+## Changing the agent
+
+The agent is plain JavaScript with no dependencies, served from `public/`. Change `core/agent/protocol.ts` and the agent together, raise `AGENT_VERSION` in the agent and `CURRENT_AGENT_VERSION` in the protocol so machines are told to `update`, and raise `AGENT_PROTOCOL_VERSION` only for a change an older agent would get wrong. To try it without a real Claude account, pin a stub with `use claude <path>` and run the agent with `HOME` pointing at a scratch folder.
+
+## Development caveats
+
+- Background jobs keep the code they started with; restart `npm run dev` after changing collectors, rules, flows or backups.
+- `experimental.mcpServer` is off: Next.js copies browser logs into `.next/dev/logs`, and the dev watcher turns each write into a page reload.
+- `WIZMONI_DIST=.next-build npm run build` builds into another folder while the development server runs.
+- The metric store's PostgreSQL test runs when `WIZMONI_TEST_DATABASE_URL` names a database it may wipe, for example a `wizmoni_test` database in the development PostgreSQL: `WIZMONI_TEST_DATABASE_URL=postgresql://…/wizmoni_test npx vitest run tests/metric-store.pg.test.ts`. Add `WIZMONI_TEST_METRICS_ENGINE=timescaledb` to run it on a server with TimescaleDB.
+- The `wizmoni_metrics` schema is created by the metric store, not by Prisma, so its runtime partitions never show up as migration drift.
+
+<!-- foot -->
+← Previous: [How the code is organised](13-architecture.md) · [Documentation](README.md) · Next: [Running on a server](15-docker.md) →
+<!-- /foot -->

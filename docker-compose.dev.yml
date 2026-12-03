@@ -1,0 +1,35 @@
+# Local development: a PostgreSQL for wizmoni, and a NATS with JetStream and a Redis to watch.
+#
+#   docker compose -f docker-compose.dev.yml up -d
+#   npm run demo:nats      # real traffic in the shape of an order pipeline
+#   npm run demo:redis     # cache traffic: lookups that hit, miss and expire
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: wizmoni
+      POSTGRES_PASSWORD: wizmoni
+      POSTGRES_DB: wizmoni
+    ports:
+      - '55432:5432'
+    volumes:
+      - wizmoni-dev-pg:/var/lib/postgresql/data
+
+  nats:
+    image: nats:2-alpine
+    command: ['-js', '-m', '8222', '-sd', '/data']
+    ports:
+      - '14222:4222'
+      - '18222:8222'
+    volumes:
+      - wizmoni-dev-nats:/data
+
+  redis:
+    image: redis:7
+    command: ['redis-server', '--requirepass', 'wizmoni-dev', '--maxmemory', '64mb', '--maxmemory-policy', 'allkeys-lru', '--latency-tracking', 'yes']
+    ports:
+      - '16379:6379'
+
+volumes:
+  wizmoni-dev-pg:
+  wizmoni-dev-nats:

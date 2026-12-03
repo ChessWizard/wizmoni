@@ -1,0 +1,89 @@
+<!-- nav -->
+[wizmoni](../../README.md) · [Documentation](README.md) · [Türkçe](../tr/17-troubleshooting.md)
+<!-- /nav -->
+
+# Troubleshooting
+
+## A NATS resource is down
+
+The finding shows the reason: `ECONNREFUSED` (nothing listens: start the server with `-m <port>`), `ENOTFOUND` (wrong host), a timeout (a firewall drops it). Check from the wizmoni host with `curl http://<host>:8222/varz`.
+
+## Instances show as unknown
+
+A pull consumer's clients cannot be counted from subjects. Set the worker's **NATS connection name** (for example `order-worker-*`) to match the `name` its NATS clients connect with, or connect its platform.
+
+## The per-instance rate says "lower bound"
+
+The worker was not busy during the last collection, so its pace is what arrived, not what it can do. Wait for a busy period, set the rate on the worker from a load test, or read the required count as an upper bound.
+
+## Findings open and resolve repeatedly
+
+A value sits on a threshold. Raise or lower the rule's parameters for the project under **Insights → Rules**, or lengthen the resource's interval.
+
+## Slack delivery failed
+
+The channel shows the reason. `fetch failed: ENOTFOUND` or `ECONNREFUSED` means the host cannot reach Slack; `Slack answered 404` means the webhook was removed. Only `https` URLs are accepted.
+
+## The Claude Code engine is not available
+
+Settings shows the reason. `spawn ENOEXEC` usually means the `claude` on `PATH` is the npm package's placeholder without its native binary: reinstall Claude Code, or set `CLAUDE_BIN` to a working `claude`. The CLI must be signed in for the user wizmoni runs as; `claude auth status` tells, and Settings says *signed out* when it is not.
+
+## A paired machine shows offline
+
+The agent is not running or cannot reach wizmoni. `node ~/.wizmoni-agent/wizmoni-agent.mjs status` says what it sees. A 401 means the machine was removed: pair it again. A 409 means wizmoni speaks a newer protocol: `update`, then restart it.
+
+## "Your machine did not pick up the request"
+
+The machine looked online but took no job within 45 seconds: the agent stopped, or a second copy holds the lock. Restart it with `run`; `service` prints a definition that keeps it running.
+
+## Claude Code on my machine is signed out
+
+The machine card and `status` say *signed out*. Run `claude auth login` on that machine. If `status` shows a different `claude` than the one you sign in with, pin it with `use claude <path>`.
+
+## An SFTP target fails
+
+`Host key verification failed` — the server shows a key other than the ones stored: compare its fingerprint (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the server) and read the keys again only if it really changed. `Permission denied (publickey)` — the public half of the key is not in the user's `authorized_keys`, or the stored key has a passphrase. A verification failure names the file and the sizes found.
+
+## An endpoint is down but answers in a browser
+
+Compare the expected status (redirects are 3xx), the body text, a private CA the browser trusts but the wizmoni server does not, and a proxy the browser uses. **Test connection** on the form shows the exact reason.
+
+## Kubernetes calls fail
+
+`403` names the missing permission; compare with the role in [Cloud and on-premises](18-environments.md). Empty usage means `metrics-server` is not installed. Outside the cluster a token made with `kubectl create token` expires: make a new one or use a service account token secret.
+
+## The API key test fails
+
+Check the key and that the model in Settings exists for it. The test reads the model's metadata only and spends no tokens.
+
+## A stream backup fails
+
+`nats is not on PATH` — install the CLI or set `NATS_BIN`. A missing client URL or wrong credentials on the NATS resource also fail it; the run's log shows the command with secrets masked.
+
+## Google Cloud calls fail
+
+**Project settings → Credentials → Test** shows whether a token can be issued. A 403 names the missing permission: Cloud Run needs `run.services.get` and `run.services.update` (or the worker pool equivalents), metrics need `monitoring.timeSeries.list`, snapshots need Compute Engine disk and snapshot permissions, Cloud Storage targets need object create and delete on the bucket. User credentials also need a quota project.
+
+## Stored secrets cannot be read
+
+`AUTH_SECRET` changed. Restore the old value, or enter the secrets again.
+
+## Metric history shows an error
+
+**Settings → Metric history** names the failing job and the database's reason. `permission denied for schema` means the database user may not create the `wizmoni_metrics` schema or its partitions; give it `CREATE` on the database. A rollup that keeps failing holds raw frames back from retention until it succeeds, so the raw tier grows; fix the cause and the rollups catch up on their own.
+
+## A long chart is empty or starts late
+
+Hourly rollups begin with the first complete hour and minute rollups a few minutes after the first collections. Until then the newest part of a chart comes from finer tiers, and history from before the console was collecting does not exist. A tier's retention also bounds what it can show.
+
+## Development: the page keeps reloading
+
+Keep `experimental.mcpServer: false` in `next.config.ts`; see [Working on wizmoni](14-development.md).
+
+## Development: a change to rules or flows has no effect
+
+Background jobs keep the code they started with. Restart `npm run dev`.
+
+<!-- foot -->
+← Previous: [Where the data lives](16-data.md) · [Documentation](README.md) · Next: [Cloud and on-premises](18-environments.md) →
+<!-- /foot -->

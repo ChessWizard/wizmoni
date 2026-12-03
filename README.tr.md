@@ -1,0 +1,70 @@
+# <img src="docs/assets/icon.png" alt="" width="34" align="top"> wizmoni
+
+**Her kaynağın içini gör, ne zaman harekete geçeceğini bil, aynı ekrandan harekete geç.**
+
+<!-- tour -->
+![wizmoni'de kısa bir tur: genel bakış, harita, kaynaklar, bulgular, sistem analizi, kapasite, asistan ve koyu tema](docs/assets/wizmoni-tr.gif)
+<!-- /tour -->
+
+wizmoni, sistemlerinin üzerinde çalıştığı kaynakları izlemek ve yönetmek için kendi sunucunda çalışan bir konsoldur. Metriklerini toplar, gördüğünü açıklar, ölçümlere göre kurallar ve flow'larla aksiyon alır ve istediğin an Claude'a sistem hakkında soru sorup yanıtıyla aynı ekrandan harekete geçmeni sağlar.
+
+Tek bir teknolojiye bağlı değildir: her kaynak rolü olan bir türdür (mesaj hub'ı, servis, depo ya da endpoint) ve harita, kurallar, kapasite modeli ve Claude'un bağlamı bu rolden türer. Bugünkü türler NATS sunucuları, worker'lar, API'ler, Redis ve HTTP/TCP endpoint'leridir; Google Cloud, Kubernetes, Docker ya da düz adresler üzerinde. Yeni bir teknoloji yeni bir türdür.
+
+[English](README.md) · [Dokümantasyon](docs/tr/README.md)
+
+## Neler yapar
+
+- **Her türden kaynak** — NATS sunucuları (stream'ler, consumer'lar, bağlantılar, JetStream depolaması), Cloud Run, Kubernetes ya da Docker üzerindeki worker'lar ve API'ler (instance'lar, kullanım, istek hızı, p50/p95/p99 gecikme, hata oranı), kendi kurduğun ya da Memorystore Redis (bellek, isabet oranı, komutlar, kalıcılık, replikasyon) ve HTTP/TCP endpoint'leri (gecikme, durum, gövde, sertifika süresi).
+- **Canlı izleme ve geçmiş** — her kaynağın değişen metrikleri, kaynakların birbirini nasıl beslediğini ve çağırdığını gösteren hareketli bir harita ve ham, dakikalık ve saatlik katmanlarda 15 dakikadan bir yıla geçmiş.
+- **Bulgular** — erişilebilirlik, kapasite, performans, kalıcılık, güvenlik ve yapılandırma kuralları her toplamadan sonra çalışır; kanıt ve numaralı düzeltmelerle, proje bazında eşiklerle; bilerek yapılan yeniden denemeler hatadan ayrılır.
+- **Sistem analizi ve kapasite** — akış dengesi, yollar, etki alanı, tek hata noktaları ve "bugünkü trafiğin iki katında ilk ne bozulur" gibi yük senaryoları; hepsi ölçülmüş değerlerden.
+- **Metriklerden aksiyon** — aralık, (bir saat diliminde) cron, bulgu ya da dış tetikleyicili flow'lar, koşullar ve aksiyonlar: ölçekleme, otomatik ölçekleme, boyutlandırma, bildirim, webhook, yedek; dry run ve bekleme süresi. Aynı aksiyonlar her kaynakta bir onayın arkasında, denetim kaydına yazılarak.
+- **İstediğin an Claude** — bir proje konuşmasında ya da herhangi bir bulgu, kaynak ya da analizden sistem hakkında sor; her zaman en güncel ölçümlerle. Yanıtlar öncelik sırasına konmuş aksiyonlar olarak gelir, wizmoni'nin yapabildikleri işaretlenir. Claude yeni bulguları kendiliğinden analiz edebilir ve projeyi düzenli olarak gözden geçirebilir; iyi yanıtlar bir sonraki seferi çağrı yapmadan yanıtlayan kayıtlı çözümler olarak saklanır. Anthropic API, sunucudaki Claude Code ya da herkesin kendi eşleştirilmiş makinesindeki Claude Code üzerinden; model her çağrıda seçilir.
+- **Yedekler** — bir klasöre, Cloud Storage'a ya da bir SFTP sunucusuna NATS stream yedekleri: çıkmadan önce şifrelenir, vardığı yerde doğrulanır, 3-2-1 için kopyalanır, günlük, haftalık ve aylık saklanır, yalnızca `openssl` ile açılır. Compute Engine disk snapshot'ları.
+- **Bildirimler** — uygulama içi gelen kutusu ve önem derecesi ve tür filtreli Slack kanalları; düzeltme ya da Claude'un planı mesajın içinde.
+- **Bulut ve şirket içi** — Google Cloud, Docker ve Kubernetes sağlayıcıları; özel CA'lar ve karşılıklı TLS, token'lar, NKey'ler ve `.creds`, izlemenin önünde vekiller, TLS üzerinden Docker.
+- **Türkçe ve İngilizce**, koyu ve açık tema, kendi markan, roller, davetler ve denetim, saklanırken şifrelenen gizli bilgiler. Telemetri yok.
+
+## Hızlı başlangıç
+
+```bash
+docker compose -f docker-compose.dev.yml up -d
+```
+
+```bash
+cp .env.example .env
+```
+
+`.env` içinde `AUTH_SECRET` değerini ayarla (`openssl rand -base64 48`), sonra:
+
+```bash
+npm install
+```
+
+```bash
+npm run db:migrate
+```
+
+```bash
+npm run dev
+```
+
+http://localhost:3200 adresini aç. Bakacak trafik için `npm run demo:nats` çalıştır.
+
+## Sunucuda
+
+İmaj Docker'lı Linux (x86-64 ve ARM64), macOS ve Windows'ta, kendi veritabanıyla birlikte çalışır:
+
+```bash
+docker run -d --name wizmoni --restart unless-stopped -p 3200:3200 -v wizmoni-data:/data wizmoni/wizmoni:latest
+```
+
+Kalıcı bir sunucu için kurulum betikleri (Debian, Ubuntu ve macOS için `deploy/install.sh`, Windows için `deploy/install.ps1`) sürümü sabitler, istenirse HTTPS ya da ayrı bir veritabanı ekler ve tek komutla günceller — bkz. [Sunucuda çalıştırmak](docs/tr/15-docker.md). İmajı yayınlamak: [İmajları derlemek ve yayınlamak](docs/tr/19-images.md).
+
+## Dokümantasyon
+
+[Genel bakış](docs/tr/01-overview.md) ile başla; [dokümantasyon dizini](docs/tr/README.md) her bölümü listeler. Kod üzerinde çalışmak için: [Kodun düzeni](docs/tr/13-architecture.md) ve [wizmoni üzerinde çalışmak](docs/tr/14-development.md).
+
+## Lisans
+
+Apache License 2.0 — bkz. [LICENSE](LICENSE).

@@ -1,0 +1,8 @@
+# Text files keep LF in every checkout, Windows included: the image's shell scripts and the
+# server kit must reach Linux unchanged. PowerShell scripts get CRLF, as Windows expects.
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff2 binary

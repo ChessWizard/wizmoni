@@ -1,0 +1,56 @@
+{
+  "name": "wizmoni",
+  "version": "0.1.0-beta.1",
+  "private": true,
+  "description": "A self-hosted observability and operations console: see inside every resource, know when to act, act from the same screen.",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=20.9"
+  },
+  "scripts": {
+    "dev": "next dev -p 3200",
+    "build": "next build",
+    "start": "next start -p 3200",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "docs:nav": "node scripts/docs-nav.mjs",
+    "check": "npm run typecheck && npm run lint && npm run test && npm run build",
+    "postinstall": "prisma generate",
+    "db:migrate": "prisma migrate deploy",
+    "db:dev": "prisma migrate dev",
+    "db:studio": "prisma studio",
+    "demo:nats": "node scripts/demo-traffic.mjs",
+    "demo:redis": "node scripts/demo-redis.mjs",
+    "image:build": "node scripts/image.mjs build",
+    "image:publish": "node scripts/image.mjs publish",
+    "image:check": "node scripts/image.mjs check",
+    "docs:tour": "node --env-file=.env scripts/record-tour.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.16.0",
+    "@nats-io/jetstream": "3.5.0",
+    "@nats-io/transport-node": "3.5.0",
+    "@prisma/client": "^6.19.0",
+    "clsx": "2.1.1",
+    "next": "16.4.5",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "swr": "2.5.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "22.13.5",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "eslint": "9.21.0",
+    "eslint-config-next": "16.4.5",
+    "gifenc": "1.0.3",
+    "playwright-core": "1.65.2",
+    "pngjs": "7.0.0",
+    "prisma": "^6.19.0",
+    "typescript": "5.9.3",
+    "vitest": "5.1.0"
+  }
+}

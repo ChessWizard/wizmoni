@@ -1,0 +1,416 @@
+import Anthropic from '@anthropic-ai/sdk';
+import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
+import type { BetaMessageParam, BetaTool, BetaToolResultBlockParam, BetaToolUseBlock } from '@anthropic-ai/sdk/resources/beta/messages/messages';
+import { mkdir } from 'node:fs/promises';
+import type { ClaudeJob } from '@/core/agent/protocol';
+import { claudeArgs, claudeFlagsFromHelp, claudeHasAuthCommand, claudeLoginFrom } from '@/core/agent/protocol';
+import { effortFor, modelTraits } from '@/core/claude/models';
+import type { AnalysisResult, Effort } from '@/core/claude/prompts';
+import { ANALYSIS_JSON_SCHEMA, ANALYSIS_JSON_SHAPE, ASSISTANT_SYSTEM, analysisSchema, extractJsonObject } from '@/core/claude/prompts';
+import { parseCliLine } from '@/core/claude/stream';
+import { describeError } from '@/core/format/errors';
+import { enqueueClaude, followJob, waitForJob } from '@/services/agent/jobs';
+import { underHome } from '@/services/paths';
+import { run, stream, which } from '@/services/shell/exec';
+
+/**
+ * Three ways to reach Claude. The API engine uses an Anthropic API key with the Messages
+ * API. The Claude Code engine runs the `claude` CLI beside the server, signed in with
+ * whatever account that machine has. The agent engine sends the same request to a
+ * person's own paired machine, where their own Claude Code answers. Both CLI engines
+ * start Claude Code with the arguments `claudeArgs` builds: no tools, no MCP servers, no
+ * customisations, wherever the installed version knows those switches.
+ */
+export type ChatChunk =
+  | { kind: 'delta'; text: string }
+  | { kind: 'thinking'; text: string }
+  | { kind: 'status'; status: string }
+  | { kind: 'session'; id: string }
+  | { kind: 'done'; text: string; meta: Record<string, unknown> }
+  | { kind: 'error'; message: string };
+
+export interface HistoryTurn {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+/** Tools wizmoni answers itself during a conversation on the API engine; each call is validated by `run`. */
+export interface ChatTools {
+  definitions: BetaTool[];
+  /** What the screen shows while a call runs. */
+  status: (name: string, input: unknown) => string;
+  run: (name: string, input: unknown) => Promise<{ content: string; isError?: boolean }>;
+}
+
+/** Tool rounds one question may take before Claude is asked to answer with what it has. */
+const MAX_TOOL_ROUNDS = 8;
+
+export interface AnalysisOutcome {
+  result: AnalysisResult | null;
+  text: string;
+  model?: string;
+}
+
+const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
+const CLI_TIMEOUT_MS = 900_000;
+
+function apiError(error: unknown): string {
+  if (error instanceof Anthropic.AuthenticationError) return 'The Anthropic API key was rejected.';
+  if (error instanceof Anthropic.PermissionDeniedError) return 'The API key has no access to this model.';
+  if (error instanceof Anthropic.NotFoundError) return 'The model was not found. Check the model name in Settings.';
+  if (error instanceof Anthropic.RateLimitError) return 'Rate limited by the Anthropic API. Try again shortly.';
+  if (error instanceof Anthropic.BadRequestError) return `The request was rejected: ${error.message}`;
+  if (error instanceof Anthropic.APIError) return `Anthropic API error ${error.status ?? ''}: ${error.message}`;
+  return describeError(error);
+}
+
+function userTurn(context: string, question: string): string {
+  return `<context>\n${context}\n</context>\n\n${question}`;
+}
+
+function contextInput(context: string): string {
+  return `<context>\n${context}\n</context>\n`;
+}
+
+/** Thinking, effort and fallbacks only where the chosen model takes them. */
+function modelOptions(model: string, effort: Effort, fallbacks: boolean) {
+  const traits = modelTraits(model);
+  const chosen = effortFor(model, effort);
+  return {
+    traits,
+    thinking: traits.adaptiveThinking ? { thinking: { type: 'adaptive' as const, display: 'summarized' as const } } : {},
+    effort: chosen,
+    fallbacks: fallbacks && traits.fallbacks ? { betas: [FALLBACK_BETA], fallbacks: 'default' as const } : {},
+  };
+}
+
+export async function* apiChat(input: {
+  apiKey: string;
+  model: string;
+  effort: Effort;
+  fallbacks: boolean;
+  history: HistoryTurn[];
+  context: string;
+  question: string;
+  tools?: ChatTools;
+}): AsyncGenerator<ChatChunk> {
+  const client = new Anthropic({ apiKey: input.apiKey });
+  const options = modelOptions(input.model, input.effort, input.fallbacks);
+  const messages: BetaMessageParam[] = [
+    ...input.history.map((turn) => ({ role: turn.role, content: turn.content })),
+    { role: 'user' as const, content: userTurn(input.context, input.question) },
+  ];
+  const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 };
+  let text = '';
+  let toolCalls = 0;
+  let rounds = 0;
+  let retries = 0;
+  try {
+    while (true) {
+      if (text && !text.endsWith('\n')) {
+        text += '\n\n';
+        yield { kind: 'delta', text: '\n\n' };
+      }
+      const messageStream = client.beta.messages.stream({
+        model: input.model,
+        max_tokens: Math.min(64_000, options.traits.maxOutput),
+        system: [{ type: 'text', text: ASSISTANT_SYSTEM, cache_control: { type: 'ephemeral' } }],
+        messages,
+        ...(input.tools ? { tools: input.tools.definitions } : {}),
+        ...options.thinking,
+        ...(options.effort ? { output_config: { effort: options.effort } } : {}),
+        ...options.fallbacks,
+      });
+      for await (const event of messageStream) {
+        if (event.type === 'content_block_delta') {
+          if (event.delta.type === 'text_delta') {
+            text += event.delta.text;
+            yield { kind: 'delta', text: event.delta.text };
+          } else if (event.delta.type === 'thinking_delta') {
+            yield { kind: 'thinking', text: event.delta.thinking };
+          }
+        }
+      }
+      let final;
+      try {
+        final = await messageStream.finalMessage();
+        retries = 0;
+      } catch (error) {
+        /* A tool input that could not be parsed, or a dropped connection: the turn is asked again, a few times. */
+        if (error instanceof Anthropic.APIError || retries++ >= 2) throw error;
+        continue;
+      }
+      usage.inputTokens += final.usage.input_tokens;
+      usage.outputTokens += final.usage.output_tokens;
+      usage.cacheReadTokens += final.usage.cache_read_input_tokens ?? 0;
+      if (final.stop_reason === 'refusal') {
+        yield { kind: 'error', message: final.stop_details?.explanation ?? 'The model declined this request.' };
+        return;
+      }
+      const uses = final.content.filter((block): block is BetaToolUseBlock => block.type === 'tool_use');
+      /* A tool call cut off at max_tokens may parse as a shorter valid one; it is never run. */
+      if (final.stop_reason === 'max_tokens' && uses.length > 0) throw new Error('The answer was cut off while asking for history; ask again, or ask for a shorter window.');
+      if (!input.tools || final.stop_reason !== 'tool_use' || uses.length === 0) {
+        yield {
+          kind: 'done',
+          text,
+          meta: { engine: 'api', model: final.model, ...usage, toolCalls, stopReason: final.stop_reason },
+        };
+        return;
+      }
+      rounds += 1;
+      messages.push({ role: 'assistant', content: final.content });
+      const results: BetaToolResultBlockParam[] = [];
+      for (const use of uses) {
+        if (rounds > MAX_TOOL_ROUNDS) {
+          results.push({ type: 'tool_result', tool_use_id: use.id, is_error: true, content: 'The lookup limit for this question is reached. Answer with what you have read so far.' });
+          continue;
+        }
+        toolCalls += 1;
+        yield { kind: 'status', status: input.tools.status(use.name, use.input) };
+        const result = await input.tools.run(use.name, use.input);
+        results.push({ type: 'tool_result', tool_use_id: use.id, content: result.content, ...(result.isError ? { is_error: true } : {}) });
+      }
+      messages.push({ role: 'user', content: results });
+    }
+  } catch (error) {
+    yield { kind: 'error', message: apiError(error) };
+  }
+}
+
+export async function apiAnalysis(input: {
+  apiKey: string;
+  model: string;
+  effort: Effort;
+  fallbacks: boolean;
+  context: string;
+  instruction: string;
+}): Promise<AnalysisOutcome> {
+  const client = new Anthropic({ apiKey: input.apiKey });
+  const options = modelOptions(input.model, input.effort, input.fallbacks);
+  try {
+    const response = await client.beta.messages.parse({
+      model: input.model,
+      max_tokens: Math.min(16_000, options.traits.maxOutput),
+      system: [{ type: 'text', text: ASSISTANT_SYSTEM, cache_control: { type: 'ephemeral' } }],
+      messages: [{ role: 'user', content: userTurn(input.context, input.instruction) }],
+      ...options.thinking,
+      output_config: { ...(options.effort ? { effort: options.effort } : {}), format: betaZodOutputFormat(analysisSchema) },
+      ...options.fallbacks,
+    });
+    if (response.stop_reason === 'refusal') {
+      throw new Error(response.stop_details?.explanation ?? 'The model declined this request.');
+    }
+    const text = response.content
+      .map((block) => (block.type === 'text' ? block.text : ''))
+      .join('')
+      .trim();
+    return { result: response.parsed_output ?? null, text, model: response.model };
+  } catch (error) {
+    throw new Error(apiError(error));
+  }
+}
+
+export interface ClaudeCodeStatus {
+  available: boolean;
+  version?: string;
+  error?: string;
+  flags: string[];
+}
+
+const cliState: { checkedAt: number; value: ClaudeCodeStatus } = { checkedAt: 0, value: { available: false, flags: [] } };
+
+/** Whether Claude Code answers beside the server, and which switches it knows. Checked at most once a minute. */
+export async function claudeCodeStatus(): Promise<ClaudeCodeStatus> {
+  if (Date.now() - cliState.checkedAt < 60_000) return cliState.value;
+  let value: ClaudeCodeStatus;
+  if (!(await which('claude'))) value = { available: false, error: 'claude is not on PATH (set CLAUDE_BIN to pin it)', flags: [] };
+  else {
+    const failed = (error: Error) => ({ code: -1, stdout: '', stderr: error.message });
+    const version = await run('claude', ['--version'], { timeoutMs: 15_000 }).catch(failed);
+    if (version.code !== 0) value = { available: false, error: (version.stderr || version.stdout).trim().slice(0, 200), flags: [] };
+    else {
+      const help = await run('claude', ['--help'], { timeoutMs: 15_000 }).catch(failed);
+      const login = claudeHasAuthCommand(help.stdout) ? claudeLoginFrom((await run('claude', ['auth', 'status', '--json'], { timeoutMs: 15_000 }).catch(failed)).stdout) : {};
+      value =
+        login.loggedIn === false
+          ? { available: false, version: version.stdout.trim(), error: 'Claude Code is signed out here; run `claude auth login` as the user wizmoni runs as', flags: claudeFlagsFromHelp(help.stdout) }
+          : { available: true, version: version.stdout.trim(), flags: claudeFlagsFromHelp(help.stdout) };
+    }
+  }
+  cliState.checkedAt = Date.now();
+  cliState.value = value;
+  return value;
+}
+
+async function assistantDir(): Promise<string> {
+  const dir = underHome('assistant');
+  await mkdir(dir, { recursive: true });
+  return dir;
+}
+
+type CliLine = { stream: 'stdout' | 'stderr'; line: string } | { exit: number; error?: string };
+
+/** Claude Code's stream-json, from either CLI engine, as chat chunks. */
+async function* chatFromCli(source: AsyncIterable<CliLine>, meta: Record<string, unknown>): AsyncGenerator<ChatChunk> {
+  let text = '';
+  let stderr = '';
+  let streamed = false;
+  let finished = false;
+  for await (const item of source) {
+    if ('exit' in item) {
+      if (!finished) yield { kind: 'error', message: item.error || stderr.trim().slice(-400) || `claude exited with ${item.exit}` };
+      return;
+    }
+    if (item.stream === 'stderr') {
+      stderr += `${item.line}\n`;
+      continue;
+    }
+    for (const event of parseCliLine(item.line)) {
+      if (event.kind === 'session') yield { kind: 'session', id: event.id };
+      else if (event.kind === 'delta') {
+        streamed = true;
+        text += event.text;
+        yield { kind: 'delta', text: event.text };
+      } else if (event.kind === 'thinking') yield { kind: 'thinking', text: event.text };
+      else if (event.kind === 'status') yield { kind: 'status', status: event.status };
+      else if (event.kind === 'text' && !streamed) {
+        text += event.text;
+        yield { kind: 'delta', text: event.text };
+      } else if (event.kind === 'result') {
+        finished = true;
+        if (event.sessionId) yield { kind: 'session', id: event.sessionId };
+        if (event.isError) yield { kind: 'error', message: event.text || 'Claude Code reported an error.' };
+        else yield { kind: 'done', text: text || event.text, meta: { ...meta, costUsd: event.costUsd, durationMs: event.durationMs } };
+      }
+    }
+  }
+}
+
+/** The JSON envelope `--output-format json` prints, read into an analysis. */
+export function analysisFromEnvelope(stdout: string): AnalysisOutcome {
+  let text = stdout;
+  let model: string | undefined;
+  try {
+    const envelope = JSON.parse(stdout) as { result?: unknown; is_error?: boolean; structured_output?: unknown; modelUsage?: Record<string, unknown> };
+    if (envelope.is_error) throw new Error(typeof envelope.result === 'string' && envelope.result ? envelope.result : 'Claude Code reported an error.');
+    if (typeof envelope.result === 'string') text = envelope.result;
+    model = envelope.modelUsage ? Object.keys(envelope.modelUsage)[0] : undefined;
+    const structured = analysisSchema.safeParse(envelope.structured_output);
+    if (structured.success) return { result: structured.data, text, model };
+  } catch (error) {
+    if (error instanceof SyntaxError) return { result: null, text, model };
+    throw error;
+  }
+  const parsed = analysisSchema.safeParse(extractJsonObject(text));
+  return { result: parsed.success ? parsed.data : null, text, model };
+}
+
+function chatJob(input: { question: string; context: string; resumeId: string | null; model: string; effort: Effort }): ClaudeJob {
+  return {
+    prompt: input.question,
+    system: ASSISTANT_SYSTEM,
+    input: contextInput(input.context),
+    format: 'stream',
+    persist: true,
+    model: input.model,
+    effort: effortFor(input.model, input.effort) ?? undefined,
+    resumeId: input.resumeId ?? undefined,
+  };
+}
+
+function analysisJob(input: { context: string; instruction: string; model: string; effort: Effort }): ClaudeJob {
+  return {
+    prompt: `${input.instruction}\n\n${ANALYSIS_JSON_SHAPE}`,
+    system: ASSISTANT_SYSTEM,
+    input: contextInput(input.context),
+    format: 'json',
+    persist: false,
+    model: input.model,
+    effort: effortFor(input.model, input.effort) ?? undefined,
+    schema: ANALYSIS_JSON_SCHEMA,
+  };
+}
+
+export async function* cliChat(input: { question: string; context: string; resumeId: string | null; model: string; effort: Effort }): AsyncGenerator<ChatChunk> {
+  const status = await claudeCodeStatus();
+  if (!status.available) {
+    yield { kind: 'error', message: `Claude Code is not available on the wizmoni server: ${status.error ?? 'unknown'}` };
+    return;
+  }
+  const job = chatJob(input);
+  const cwd = await assistantDir();
+  const source = stream('claude', claudeArgs(job, status.flags), { cwd, input: job.input, timeoutMs: CLI_TIMEOUT_MS });
+  yield* chatFromCli(source, { engine: 'claude-code', model: input.model });
+}
+
+export async function cliAnalysis(input: { context: string; instruction: string; model: string; effort: Effort }): Promise<AnalysisOutcome> {
+  const status = await claudeCodeStatus();
+  if (!status.available) throw new Error(`Claude Code is not available on the wizmoni server: ${status.error ?? 'unknown'}`);
+  const job = analysisJob(input);
+  const result = await run('claude', claudeArgs(job, status.flags), { cwd: await assistantDir(), input: job.input, timeoutMs: CLI_TIMEOUT_MS });
+  if (result.code !== 0) throw new Error(result.stderr.trim().slice(-400) || result.stdout.trim().slice(-400) || `claude exited with ${result.code}`);
+  const outcome = analysisFromEnvelope(result.stdout);
+  return { ...outcome, model: outcome.model ?? input.model };
+}
+
+function agentRefusal(error: string): string {
+  if (error === 'binary-missing') return 'Claude Code was not found on your machine. `node ~/.wizmoni-agent/wizmoni-agent.mjs status` shows which program it tried; `use claude <path>` pins the right one.';
+  if (error === 'dry run') return 'Your agent runs with --dry-run, so it refuses every request.';
+  if (error === 'signed-out') return 'Claude Code on your machine is signed out. Run `claude auth login` there, then ask again.';
+  return `Your machine refused the request: ${error}`;
+}
+
+async function* linesFromJob(jobId: string, timeoutMs: number): AsyncGenerator<CliLine> {
+  for await (const item of followJob(jobId, timeoutMs)) {
+    if ('chunk' in item) {
+      for (const line of item.chunk.line.split('\n')) yield { stream: item.chunk.stream, line };
+    } else {
+      yield { exit: item.result.code, error: item.result.error ? agentRefusal(item.result.error) : undefined };
+    }
+  }
+}
+
+export async function* agentChat(input: {
+  agentId: string;
+  machine: string;
+  question: string;
+  context: string;
+  resumeId: string | null;
+  model: string;
+  effort: Effort;
+}): AsyncGenerator<ChatChunk> {
+  let jobId: string;
+  try {
+    jobId = await enqueueClaude(input.agentId, chatJob(input), { label: 'chat', timeoutMs: CLI_TIMEOUT_MS });
+  } catch (error) {
+    yield { kind: 'error', message: describeError(error) };
+    return;
+  }
+  yield { kind: 'status', status: 'agent.queued' };
+  try {
+    yield* chatFromCli(linesFromJob(jobId, CLI_TIMEOUT_MS), { engine: 'agent', machine: input.machine, model: input.model });
+  } catch (error) {
+    yield { kind: 'error', message: describeError(error) };
+  }
+}
+
+export async function agentAnalysis(input: { agentId: string; context: string; instruction: string; model: string; effort: Effort }): Promise<AnalysisOutcome> {
+  const jobId = await enqueueClaude(input.agentId, analysisJob(input), { label: 'analysis', timeoutMs: CLI_TIMEOUT_MS });
+  const result = await waitForJob(jobId, CLI_TIMEOUT_MS);
+  if (result.error) throw new Error(agentRefusal(result.error));
+  if (result.code !== 0) throw new Error(result.stderr.trim().slice(-400) || result.stdout.trim().slice(-400) || `claude exited with ${result.code}`);
+  const outcome = analysisFromEnvelope(result.stdout);
+  return { ...outcome, model: outcome.model ?? input.model };
+}
+
+/** Whether the key answers and knows the model. Reads model metadata only, so no tokens are spent. */
+export async function checkApiModel(apiKey: string, model: string): Promise<{ ok: true; name: string } | { ok: false; error: string }> {
+  try {
+    const client = new Anthropic({ apiKey });
+    const info = await client.models.retrieve(model);
+    return { ok: true, name: info.display_name };
+  } catch (error) {
+    return { ok: false, error: describeError(error) };
+  }
+}

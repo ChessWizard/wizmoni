@@ -1,0 +1,94 @@
+<!-- nav -->
+[wizmoni](../../README.md) · [Documentation](README.md) · [Türkçe](../tr/05-workers-relations.md)
+<!-- /nav -->
+
+# Workers, APIs, endpoints and relations
+
+A worker is a service that consumes from or publishes into NATS and calls other things; an API is a service that answers requests and may write to or read from NATS as well; an endpoint is an address something depends on. Relations tie them together, which is where the joint metrics and the map come from.
+
+## Worker platforms
+
+| Platform | Reads | Scales with | Resizes (CPU, memory) |
+|---|---|---|---|
+| None | Instances from NATS: matching connection names, or the subscribers of a push consumer | — | — |
+| Cloud Run service | Instance count, CPU and memory utilisation (Cloud Monitoring), minimum and maximum instances, CPU throttling, revision, limits | `scaling.minInstanceCount` (or the manual count when the service uses manual scaling) | Container limits, as a new revision |
+| Cloud Run worker pool | Manual instance count, the same utilisation, limits | `scaling.manualInstanceCount` | Container limits |
+| Kubernetes | Replicas (desired, ready), pods and restarts, CPU and memory from `metrics.k8s.io`, limits | The deployment's or stateful set's `/scale` subresource | The container's limits and requests |
+| Docker | Running containers of a compose service or a container, restarts | `docker compose up --scale` | — (edit the compose file) |
+
+- **Cloud Run** needs a Google Cloud credential on the project with `run.services.get` and `run.services.update` (or the worker pool equivalents) and `monitoring.timeSeries.list`.
+- **Kubernetes** reaches the API server in one of two ways. Inside the cluster, leave the API URL empty and wizmoni uses the pod's service account. From outside, give the API URL, a token and the cluster's CA. The account needs `get` and `patch` on the deployment or stateful set and its `scale` subresource, `list` on pods, and `get` and `list` on `pods.metrics.k8s.io` for usage.
+- **Docker** reads the local socket, or a remote engine at `tcp://host:2376` with the client certificate and key the engine trusts. Scaling a compose service needs the docker CLI with compose and the compose file path.
+
+## APIs
+
+An API runs on the same platforms as a worker, except a Cloud Run worker pool, which takes no requests, and it relates to NATS and to endpoints the same way. What sets it apart is what it is judged by: its traffic.
+
+| Figure | Where it comes from |
+|---|---|
+| Requests per second, by status class (2xx–5xx) | Cloud Run: `run.googleapis.com/request_count`, summed per class |
+| Error rate (5xx share) and 4xx share | The same counts |
+| Latency p50, p95, p99 and mean | Cloud Run: `request_latencies` merged across revisions into one distribution; the percentiles are read from it, so one read gives all of them |
+| Requests at once per instance, against its limit | Cloud Run: `container/max_request_concurrencies` and the service's concurrency setting; elsewhere a limit given by hand |
+| Requests in flight | Little's law: requests per second × mean latency |
+| Health check | A request from wizmoni to the API's health address on every collection: up or down, response time, status, certificate |
+| Instances, CPU, memory, limits, CPU allocation, revision | The platform, as for a worker |
+
+- Cloud Run counts requests per minute and publishes them a minute or two late. wizmoni reads the latest minute at most once a minute and reuses it for the collections in between: three Monitoring reads per minute per API, with the same `monitoring.timeSeries.list` permission a worker needs.
+- On Kubernetes, Docker or without a platform there are no request figures; the health check shows whether the API answers from outside, and the platform its instances and usage.
+- Each API has two targets: a **latency target** for the 95th percentile (2000 ms by default) and an **error target** for the 5xx share (1% by default). The API reads as degraded while it misses the error target over at least ten requests a minute, and as down while its health check fails.
+- A resource first added as a worker can be switched to an API, and back, on its settings. Relations, history and the platform connection stay, and open findings move to the API rule of the same name, so what is still true is not announced again.
+- Flows can set an API's instance count and resize it, like a worker's; autoscaling on a consumer stays a worker's action, since the platform scales an API on its traffic.
+
+| Rule | Fires when |
+|---|---|
+| API down | Two health checks in a row fail (critical) |
+| API error rate is high | The 5xx share over 10 collections is above the error target, over at least 20 requests; critical at five times the target |
+| Many requests are rejected (4xx) | The 4xx share over 10 collections is 25% or more |
+| API is slow | p95 stays above the latency target for 10 collections; critical at twice the target |
+| API traffic stopped | No requests for 20 collections after at least 3 a minute in the 40 before |
+| Near the concurrency limit | Requests at once per instance at 80% of the limit for 6 collections; critical at the instance maximum |
+| CPU throttled after its answers | CPU only during requests on an API that also works with NATS |
+
+The platform rules an API shares with a worker, and every default, are in [Findings and rules](06-findings-rules.md).
+
+## Endpoints
+
+An endpoint resource checks an HTTP or TCP address on its interval: whether it answers, how fast, with which status code, whether the body holds an expected text, and how many days its TLS certificate has left. Its screen shows those figures, their history and which services call it.
+
+| Rule | Fires when |
+|---|---|
+| Endpoint down | Two checks in a row fail (critical) |
+| Endpoint slow | Three checks in a row take longer than the endpoint's slow threshold |
+| Certificate expiring | The certificate has fewer than 21 days left (critical under 5) |
+
+## Relations
+
+Create relations on the **Topology** page. What may connect to what follows from the roles, so a new kind fits in without new relation types:
+
+| Relation | From → to | Carries |
+|---|---|---|
+| Consumes | Service → hub | A JetStream consumer (stream and durable name) or a core subject |
+| Produces | Service → hub | A stream, with the subjects it publishes |
+| Calls | Service → endpoint, or service → service | A note, for example the path or the purpose |
+| Uses | Service → store | A note; the store's operations stand for the traffic, and a store that is down marks the relation stalled |
+
+The map lays resources out in columns by role — services that only publish, hubs with their channels, services, endpoints — and draws each relation with its rate and backlog; calls are dotted. Hovering a resource dims everything it is not connected to.
+
+## Joint metrics
+
+For every consumes relation the worker screen shows arrival, processing, backlog, drain time, delivery amplification and:
+
+- **Per-instance rate.** *Measured* while the instances are busy — awaiting acknowledgement at 80% or more of `max_ack_pending`, or at least five seconds of work queued at the current pace. *Configured* when you set it on the worker. Otherwise a *lower bound*: an idle worker processes what arrives, not what it could.
+- **Utilisation** — arrival over the capacity of the current instances.
+- **Required instances** — arrival divided by per-instance rate at the target utilisation (70% by default, see Settings). With a lower-bound rate the requirement is an upper bound and says so.
+
+A batch consumer that lets a second of messages collect between fetches is not saturated, so it does not ask for more instances.
+
+## Scaling and resizing by hand
+
+On a worker with a platform, **Set instances** scales it after a confirmation that names the current and new count. Every scale is written to the audit log. Changing CPU and memory is a flow action, so it can be planned, dry-run and scheduled: see [Flows and autoscaling](08-flows.md).
+
+<!-- foot -->
+← Previous: [Watching NATS](04-nats.md) · [Documentation](README.md) · Next: [Findings and rules](06-findings-rules.md) →
+<!-- /foot -->

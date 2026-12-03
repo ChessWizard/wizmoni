@@ -1,0 +1,111 @@
+<!-- nav -->
+[wizmoni](../../README.md) · [Dokümantasyon](README.md) · [English](../en/06-findings-rules.md)
+<!-- /nav -->
+
+# Bulgular ve kurallar
+
+Kurallar her toplamadan sonra çalışır. Buldukları, kanıtı ve düzeltmesiyle bir bulguya dönüşür.
+
+## Bir bulgunun yaşamı
+
+1. Bir kural bir konu için bir eşleşme bildirir — sunucu, bir stream, bir consumer, bir ilişki.
+2. Eşleşmenin parmak izi (kaynak, kural, konu) bir bulgu açar ya da açık olanı günceller: önem derecesini, parametrelerini, kanıtını, tekrar sayısını ve son görülme zamanını. Öncekinden yüksek bir önem derecesi onu **ağırlaştırır**.
+3. Art arda üç temiz toplama onu **çözer**. Aynı sorun 30 dakika içinde geri gelirse eski bulgu, yeni bir duyuru yapılmadan ve yeniden açılma sayılarak sessizce yeniden açılır.
+4. Operatör rolündeki herkes bir bulguyu **onaylayabilir** ya da **yeniden açabilir**.
+
+Açılma ve ağırlaşma, her önem düzeyi için bir kez gelen kutusuna ve eşleşen Slack kanallarına bildirilir; duyurulmuş bir bulgu çözüldüğünde yeniden bildirilir; bilgi seviyesindeki bulgular sessiz kalır. Her bulgu kategorisini, ilk ve son görülmesini, tekrar sayısını, kanıtı ve numaralı düzeltmeleri gösterir ve analiz için Claude'a gönderilebilir; analiz o kaynaktaki o kuralın kayıtlı çözümü olarak saklanır (bkz. [Claude asistanı](11-assistant.md)). Etkin bulgular önem derecesine, sonra açıldıkları zamana göre; çözülenler çözüldükleri zamana göre otuzar otuzar listelenir. Bir bulgu açık ve değişmeden kaldıkça sayıları ve son görülmesi en fazla 30 saniyede bir yazılır; önem derecesindeki bir değişiklik hemen yazılır.
+
+## Kurallar
+
+| Kural | Kontrol eder | Varsayılanlar |
+|---|---|---|
+| `nats.down` | İzleme uç noktasının ya da `/healthz`'in başarısız olması | — |
+| `nats.jetstream.off` | JetStream'in açık olmaması | — |
+| `nats.storage.usage` | Kullanılan JetStream depolamasının `max_storage`'a oranı | uyarı %70, kritik %85 |
+| `nats.storage.projection` | Öngörülen stream boyutlarının `max_storage`'a oranı | uyarı 0,8, kritik 1,0 |
+| `nats.store.volatile` | `/tmp` altındaki `store_dir` | — |
+| `nats.slow_consumers` | Yavaş consumer sayacındaki artış | 30 toplama boyunca |
+| `nats.version.min` | En düşük sürümün altındaki sunucu sürümü | 2.11.0 |
+| `nats.monitor.public` | Herkese açık adresteki izleme uç noktası | — |
+| `nats.client.plaintext` | TLS'siz herkese açık sunucu | — |
+| `stream.no_byte_limit` | `max_bytes` ya da `max_msgs` olmayan stream | öngörüsü depolamanın %25'i olunca uyarı |
+| `stream.dlq.activity` | Dead-letter stream'indeki mesajlar | — |
+| `consumer.saturated` | `max_ack_pending`'e yakın ack bekleyenler | 2 toplama boyunca %90 |
+| `consumer.backlog.growing` | Son toplamalarda büyüyen backlog | 6'nın 4'ünde, en az 100; 10.000'de kritik |
+| `consumer.unbound` | Backlog'u olup abonesi olmayan push consumer | — |
+| `consumer.redelivery` | İş kaybettiren yeniden teslim: yeniden denemeler teslimlerin gerçek bir payı, birçok mesaj uzun süredir yeniden denenmeyi bekliyor ya da hiçbir şey onları sınırlamıyor (kritik) | en az 30 teslimli 12 toplamada 1,5×; 12 toplama boyunca 10 mesaj |
+| `consumer.retrying` | Consumer yetişirken max_deliver içinde yeniden denemeler; bilgi düzeyi, kanallara gönderilmez | — |
+| `consumer.stalled` | Teslim edilmemiş mesajlar bekliyor (ya da max_ack_pending'in tüm yerleri dolu) ve sunucu pencere boyunca yeniden deneme dahil hiçbir şey teslim etmedi; bunu son teslim zamanı da doğruluyor. Worker'ların her şeyi mi tuttuğunu, kimsenin mi çekmediğini, yoksa hiçbir şeyin mi teslim edilmediğini söyler | 5 dk sonra uyarı, 15 dk sonra kritik |
+| `nats.cpu.high` | Kullanılabilir çekirdek başına sunucu CPU'sunun penceredeki her toplamada yüksek olması | uyarı %75, kritik %90, 6 toplama |
+| `nats.jetstream.api_errors` | JetStream'in API isteklerine süregelen şekilde hatayla yanıt vermesi | 6 toplamada dakikada 1 |
+| `nats.restarted` | Sunucunun son toplamadan beri yeniden başlaması | — |
+| `stream.near_limit` | Stream'in bayt ya da mesaj sayısının kendi `max_bytes` / `max_msgs` değerine oranı; discard `new` ise kritik | uyarı %80, kritik %95 |
+| `stream.no_consumers` | Hiçbir consumer'ın okumadığı bir stream'e mesaj gelmesi | 6 toplama |
+| `stream.memory_storage` | Yalnızca bellekte tutulan stream | — |
+| `consumer.max_deliver.unlimited` | Sınırsız `max_deliver` kullanan explicit-ack consumer'lar; sunucu başına tek bulgu | — |
+| `consumer.expiry_risk` | Boşalma süresinin stream'in `max_age` değerine oranı: en eski mesajlar okunmadan silinir | yarısında uyarı, aşınca kritik |
+| `consumer.drain.slow` | Boşalan ama yavaş boşalan bir backlog | uyarı 15 dk, kritik 60 dk, en az 100 |
+| `worker.capacity.short` | Mevcut ya da en çok sayının üzerindeki gereken instance | — |
+| `worker.no_instances` | Backlog varken sıfır instance | — |
+| `worker.cpu_throttled` | Arka plan consumer'ında Cloud Run CPU kısıtlaması | — |
+| `worker.output.silent` | Girdi olup üretilen stream'e çıktı olmaması; dead-letter stream'leri hariç | 6 toplama, en az 20 mesaj girdi |
+| `worker.platform.unreachable` | Platform API'sinin başarısız olması | — |
+| `worker.memory.high` | Belleğin penceredeki her toplamada sınırına yakın olması | uyarı %85, kritik %95, 3 toplama |
+| `worker.cpu.high` | CPU'nun penceredeki her toplamada sınırına yakın olması | uyarı %85, kritik %95, 6 toplama |
+| `worker.restarts` | Instance'ların yeniden başlaması | 30 toplamada 1, 5'te kritik |
+| `worker.at_max` | İş beklerken platformun en çok instance sınırında olmak | — |
+| `worker.not_ready` | Platformun revision'ı ya da replica'ları hazır değil bildirmesi | 2 toplama |
+| `worker.relation.missing` | NATS'ta artık olmayan bir consumer ya da stream'e ilişki | — |
+| `worker.overprovisioned` | Ölçülen trafiğin gerektirdiğinden çok daha fazla instance (bilgi amaçlı) | 30 toplamadaki tepenin 3 katı |
+| `api.down` | API'nin sağlık kontrolünün art arda başarısız olması | 2 kontrol |
+| `api.errors.high` | Penceredeki 5xx payının API'nin hata hedefine oranı | 10 toplama, en az 20 istek; hedefin 5 katında kritik |
+| `api.client_errors.high` | 4xx yanıtlarının payının yüksek olması | %25, 10 toplama, en az 20 istek |
+| `api.latency.high` | 95. yüzdeliğin pencere boyunca API'nin gecikme hedefinin üstünde olması | 10 toplama; hedefin 2 katında kritik |
+| `api.traffic.stopped` | Trafikli bir dönemden sonra hiç istek gelmemesi | saniyede en az 0,05 istekli 40 toplamanın ardından 20 sessiz toplama |
+| `api.concurrency.high` | Instance başına aynı anda işlenen isteğin eşzamanlılık sınırına yakın olması; instance üst sınırında kritik | %80, 6 toplama |
+| `api.cpu_throttled` | NATS ile de çalışan bir API'ye Cloud Run'da CPU'nun yalnızca istek sırasında verilmesi | — |
+| `api.platform.unreachable` | Platform API'sinin başarısız olması | — |
+| `api.not_ready` | Platformun revision'ı ya da replica'ları hazır değil bildirmesi | 2 toplama |
+| `api.memory.high` | Belleğin penceredeki her toplamada sınırına yakın olması | uyarı %85, kritik %95, 3 toplama |
+| `api.cpu.high` | CPU'nun penceredeki her toplamada sınırına yakın olması | uyarı %85, kritik %95, 6 toplama |
+| `api.restarts` | Instance'ların yeniden başlaması | 30 toplamada 1, 5'te kritik |
+| `api.relation.missing` | NATS'ta artık olmayan bir consumer ya da stream'e ilişki | — |
+| `api.cert_expiring` | Sağlık kontrolü adresinin TLS sertifikasının süresinin dolmak üzere olması | uyarı 21 gün, kritik 5 |
+| `endpoint.down` | Endpoint'in yanıt vermemesi ya da beklenmedik yanıt vermesi | 2 kontrol |
+| `endpoint.slow` | Endpoint'in yavaş eşiğinden uzun süren kontroller | 3 kontrol |
+| `endpoint.cert_expiring` | Süresi dolmak üzere olan TLS sertifikası | uyarı 21 gün, kritik 5 |
+| `redis.down` | Redis'in doğrudan ya da sağlayıcı üzerinden yanıt vermemesi | 2 toplama |
+| `redis.direct.unreachable` | Doğrudan bağlantı başarısız olduğu için yönetilen bir Redis'in yalnızca sağlayıcıdan okunması | bilgi |
+| `redis.memory.high` | Penceredeki her toplamada belleğin `maxmemory`'ye yakın olması; politika tasarım gereği tahliye ediyorsa (`allkeys-*`) atlanır | uyarı %80, kritik %95, 3 toplama |
+| `redis.maxmemory.unset` | `maxmemory` yok: Redis makine dolana kadar büyür | — |
+| `redis.system_memory.high` | Yönetilen bir düğümün belleğinin makinesine oranı; sağlayıcı yük devri için bunu izler | uyarı %80, kritik %90 |
+| `redis.evictions` | Bellek baskısıyla anahtarların tahliye edilmesi | süreklilik |
+| `redis.oom` | OOM ile reddedilen komutlar | herhangi biri |
+| `redis.hit_ratio.low` | Yeterli trafikte önbellek isabet oranının eşiğin altında olması | %80 |
+| `redis.fragmentation` | Parçalanmanın ya da swap'ın bellek israf etmesi | oran 1,5 / swap |
+| `redis.clients.high` | İstemcilerin `maxclients`'e yaklaşması | %80 |
+| `redis.rejected_connections` | İstemci sınırında reddedilen bağlantılar | herhangi biri |
+| `redis.replication.link_down` | Bir kopyanın birincile bağlantısının kopması | — |
+| `redis.replication.lag` | Bir kopyanın geride kalması | süreklilik |
+| `redis.persistence.failed` | Son RDB ya da AOF yazımının başarısız olması | — |
+| `redis.latency.high` | wizmoni'den gidiş-dönüşün hedeften yavaş olması | uyarı 20 ms, kritik 100 ms |
+| `redis.commands.slow` | p99'u 10 ms'yi aşan ve çağrıların gerçek bir payını alan bir komut | p99 10 ms, çağrıların %5'i |
+| `redis.cpu.high` | Ana iş parçacığının çoğu zaman meşgul olması | süreklilik |
+| `redis.restarted` | Sunucunun yeniden başlaması | — |
+| `redis.policy.no_ttl` | Anahtarların TTL'i yokken `volatile-*` politikası: hiçbir şey tahliye edilemez | — |
+| `redis.errors` | Hata yanıtlarının artması | süreklilik |
+| `redis.slowlog.growing` | Yavaş günlüğün büyümesi | bilgi |
+| `redis.version.min` | 7.0'dan eski bir sürüm | bilgi |
+| `redis.instance.state` | Yönetilen bir örneğin READY olmaması (güncelleme, bakım, onarım) | — |
+| `redis.maintenance.upcoming` | Planlı bakımın yaklaşması | bildirim 7 gün, uyarı 1 gün |
+| `redis.ha.none` | Yüksek erişilebilirliği olmayan yönetilen örnek (BASIC katman) | bilgi |
+| `redis.auth.off` | AUTH istenmemesi | — |
+| `redis.transit.plaintext` | Trafiğin aktarımda şifrelenmemesi | — |
+
+## Proje bazında kurallar
+
+**İçgörüler → Kurallar** her kuralı ne kontrol ettiğiyle listeler. Bir kural proje için kapatılabilir ve parametreleri değiştirilebilir; **Sıfırla** varsayılanlara döner. Değişiklikler bir sonraki toplamadan itibaren geçerlidir.
+
+<!-- foot -->
+← Önceki: [Worker'lar, API'ler, endpoint'ler ve ilişkiler](05-workers-relations.md) · [Dokümantasyon](README.md) · Sonraki: [Kapasite ve sistem analizi](07-capacity.md) →
+<!-- /foot -->

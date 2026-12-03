@@ -1,0 +1,93 @@
+<!-- nav -->
+[wizmoni](../../README.md) · [Dokümantasyon](README.md) · [English](../en/03-projects-resources.md)
+<!-- /nav -->
+
+# Projeler ve kaynaklar
+
+Bir proje tek bir sistemle ilgili her şeyi gruplar; kaynak ise içinde wizmoni'nin izlediği tek bir şeydir.
+
+## Projeler
+
+**Projeler → Yeni proje** ile bir ad, isteğe bağlı bir açıklama ve nerede çalıştığıyla bir proje oluştur: **bulut**, **on-prem** ya da **hibrit**. Adresi addan türetilir. Nerede çalıştığı, hangi sağlayıcıların önce önerileceğini belirler: bulut için Google Cloud, on-prem için Docker; tüm sağlayıcılar kullanılabilir kalır. Projeler listesi her projenin kaynaklarını türe göre, üzerinde çalıştıkları sağlayıcıları ve açık bulgularını gösterir.
+
+**Proje ayarları** üç sekmedir:
+
+- **Genel** — ad, açıklama ve ortam.
+- **Sağlayıcılar ve bağlantılar** — her sağlayıcı için bir kart (Google Cloud, Docker, Kubernetes; AWS ve Azure planlanan olarak listelenir): wizmoni'nin onunla ne yaptığı ve bağlantıları. Bağlantı bir giriş yoludur: bir Google Cloud anahtar dosyası, uygulama varsayılan kimlik bilgileri ya da metadata sunucusu; unix soketi ya da TLS portu üzerinden bir Docker engine; service account token'ıyla bir Kubernetes API sunucusu. Her biri hiçbir şeyi değiştirmeden test edilebilir (bir Google token'ı, engine'in ya da cluster'ın sürümü). Docker ya da Kubernetes üzerindeki worker'lar ve API'ler adresi ve anahtarı tekrar girmek yerine bir bağlantı seçer; böylece tek engine üzerindeki on servis tek bağlantıyı paylaşır.
+- **Tehlikeli bölge** — projeyi kaynakları, bulguları, akışları, yedekleri ve geçmişiyle silmek. Önceden yazılmış yedek dosyaları asla silinmez.
+
+## Kaynak türleri
+
+wizmoni kaynakları ürüne göre değil, oynadıkları role göre tanır; bu yüzden harita ve ilişkiler her türde aynı çalışır:
+
+| Tür | Rol | Nereden toplanır | Tipik aralık |
+|---|---|---|---|
+| NATS sunucusu | Hub: mesajları kanallarda (stream'lerde) taşır | HTTP izleme uç noktası (`nats-server -m 8222`), isteğe bağlı olarak bir istemci bağlantısı | 10 sn |
+| Worker | Servis: bir hub'dan tüketir ve ona yayınlar, endpoint'leri ve başka servisleri çağırır | Bağlıysa platformu (Cloud Run, Kubernetes, Docker) ve NATS'ın onun okuduğu consumer'lar hakkında bildirdikleri | 30 sn (demolarda 10 sn) |
+| API | Servis: isteklere yanıt verir; bir hub'a yayınlayıp ondan okuyabilir, endpoint'leri ve başka servisleri çağırabilir | Platformu; Cloud Run'da ayrıca Cloud Monitoring'den durum koduna göre istekler, gecikme yüzdelikleri ve eşzamanlılık; wizmoni'den kendi sağlık kontrolü | 30 sn |
+| Endpoint | Endpoint: bir şeyin bağımlı olduğu HTTP ya da TCP adresi | wizmoni'nin attığı istek: durum, gecikme, gövde, sertifika | 30 sn |
+| Redis | Depo: servislerin kullandığı veriyi tutar | Doğrudan bağlantı üzerinden INFO; Memorystore için ayrıca Redis yönetim API'sinden örnek bilgisi ve Cloud Monitoring metrikleri | 10 sn |
+
+Her kaynağın projede benzersiz bir adı, bir aralığı, bir **Topla** anahtarı ve isteğe bağlı bir açıklaması vardır. **Bağlantıyı test et**, ayarları yazıldığı haliyle ve saklı gizli bilgilerle birlikte kaydetmeden önce dener; **Şimdi topla** hemen bir toplama çalıştırır. Yeni bir kaynak türü kodda bir kez eklenir ve her yerde görünür: bkz. [wizmoni üzerinde çalışmak](14-development.md).
+
+### NATS sunucusu ayarları
+
+- **İzleme URL'i** — zorunlu; örneğin `http://10.0.0.5:8222`. **İzleme erişimi** altında, bir ters vekilin (reverse proxy) arkasındaki izleme portu için basic, bearer ya da başlık kimlik doğrulaması ve TLS taşıyabilir.
+- **İstemci URL'i** — isteğe bağlı; örneğin `nats://10.0.0.5:4222` ya da `tls://nats.internal:4222`. Subject listelemek, mesajlara göz atmak ve stream yedeklemek için gerekir.
+- **İstemci kimlik doğrulaması** — yok, token, kullanıcı ve şifre, NKey seed'i ya da bir `.creds` dosyası. **İstemci TLS'i** özel bir CA, karşılıklı TLS (mTLS) için istemci sertifikası ve anahtarı, beklenen sunucu adı ve test ortamı için doğrulamayı atlama seçeneğini alır.
+- **Hesap** — okunacak JetStream hesabı; hesap yoksa `$G`.
+- **Dead-letter stream'leri** — adında `dlq` ya da `dead` geçenlere ek olarak dead-letter sayılacak stream adları.
+- **Çalıştığı yer** — bilgi amaçlı; Compute Engine için ayrıca disk snapshot yedeklerinin kullandığı proje, zone ve diskler.
+
+Gizli bilgiler — şifreler, token'lar, seed'ler, `.creds` dosyaları ve özel anahtarlar — şifreli saklanır ve bir daha gösterilmez. Saklı değeri korumak için alanı boş bırak; **Saklanan gizli bilgiyi kaldır** hepsini siler.
+
+### Worker ayarları
+
+- **Platform** — yok, Cloud Run servisi, Cloud Run worker pool, Kubernetes ya da Docker. Bkz. [Worker'lar, API'ler, endpoint'ler ve ilişkiler](05-workers-relations.md).
+- **NATS bağlantı adı** — worker'ın NATS bağlantılarının kullandığı ad; `*` joker karakterdir (`order-worker-*`). Hiçbir platform bildirmediğinde eşleşen bağlantılar instance olarak sayılır.
+- **Instance başına eşzamanlılık** ve **instance başına saniyede mesaj** — kapasite tahminlerini iyileştiren isteğe bağlı bilgiler.
+
+### API ayarları
+
+- **Platform** — yok, Cloud Run servisi, Kubernetes ya da Docker; alanları worker'ınkiyle aynıdır. Bkz. [Worker'lar, API'ler, endpoint'ler ve ilişkiler](05-workers-relations.md).
+- **Gecikme hedefi** — API'nin değerlendirildiği 95. yüzdelik, milisaniye cinsinden (varsayılan 2000).
+- **Hata hedefi** — API'nin izin verilen 5xx yanıt payı, yüzde olarak (varsayılan 1).
+- **Instance başına eşzamanlı istek** — yalnızca Cloud Run dışında; kapasite hesabı için bir instance'ın aynı anda işlediği en fazla istek. Cloud Run bunu kendisi bildirir.
+- **NATS bağlantı adı** — worker'daki gibi; hiçbir platform instance bildirmediğinde kullanılır.
+- **Sağlık kontrolü** — isteğe bağlı: wizmoni'nin her toplamada çağırdığı bir `http://` ya da `https://` adresi; endpoint kontrolündeki yöntem, beklenen durum, gövde metni, zaman aşımı, başlıklar, kimlik doğrulama ve TLS ile.
+
+Bir worker ayarlarından API'ye, bir API de worker'a çevrilebilir; ilişkiler, geçmiş ve platform bağlantısı kalır.
+
+### Redis ayarları
+
+- **Nerede çalışır** — kendi yönettiğin (herhangi bir Redis, herhangi bir yerde) ya da Google Cloud Memorystore. Memorystore için proje, bölge ve örneği *Memorystore Redis Viewer* rolüne sahip bir Google Cloud bağlantısıyla ver; adres ve sunucu CA'sı örnekten gelir.
+- **Adres** — `redis://host:port` ya da TLS için `rediss://`. Adreste kullanıcı ya da şifre olmaz.
+- **ACL kullanıcısı ve şifre** — şifreli saklanır; varsayılan kullanıcı için kullanıcıyı boş bırak.
+- **Zaman aşımı** ve **TLS** — doğrudan bağlantı için.
+
+Doğrudan bağlantıyla wizmoni INFO, PING ve SLOWLOG okur: `maxmemory`'ye ve tahliye politikasına göre bellek, parçalanma, istemciler, komut başına p50/p99 ile saniyedeki komutlar, isabet oranı, tahliyeler, süresi dolanlar, reddedilen bağlantılar, kalıcılık ve replikasyon. Doğrudan bağlantısı olmayan Memorystore için aynı değerler Cloud Monitoring'den gelir; örneğin durumu, katmanı, boyutu, sürümü, bakım penceresi ve düğüm belleğiyle birlikte.
+
+### Endpoint ayarları
+
+- **Adres** — `https://api.example.com/health`, `http://10.0.0.7:8080/ready` ya da `tcp://db.internal:5432`.
+- **Yöntem**, **beklenen durum** (`200-399`, `200,204`, `2xx`), **gövdede geçmeli**, **zaman aşımı** ve **yavaş** eşiği.
+- Her satıra bir `Ad: değer` olacak şekilde **başlıklar** ve **kimlik doğrulama**: basic, bearer ya da adlandırılmış bir başlık.
+- **TLS**: özel bir CA, istemci sertifikası ve anahtarı, sunucu adı ya da doğrulamayı atlamak. Sertifikanın kalan gün sayısı her kontrolde ölçülür.
+
+## Genel bakış ekranı
+
+Proje genel bakışı sistemin tamamını her kaynak türü için geçerli terimlerle anlatır; proje worker'lı bir kuyruk da olsa, bir grup API de olsa, ikisi birden de olsa aynı biçimde okunur. Birkaç saniyede bir yenilenir.
+
+| Kutu | Neyi sayar |
+|---|---|
+| **Gelen iş** | Sisteme dışarıdan saniyede giren iş: başka hiçbir şeyin çağırmadığı servislere gelen istekler, izlenen hiçbir servisin yazmadığı kuyruklara gelen mesajlar ve hiçbir şeyin beslemediği servislerin ürettikleri. Bir API'nin bir istekten sonra yayınladığı mesaj o istekle aynı iştir; bu yüzden girdiği yerde bir kez sayılır. Dead-letter kuyrukları gelen iş sayılmaz. |
+| **İşlenen iş** | Servislerin saniyede bitirdiği iş: onayladıkları mesajlar ve yanıtladıkları istekler. |
+| **Bekleyen iş** | Şu an kuyruklarda bekleyen iş: henüz teslim edilmemiş ya da teslim edilip onaylanmamış. |
+
+Üçü de [sistem modelinden](07-capacity.md) gelir: her türün adaptörü kaynaklarının ne aldığını, ne bitirdiğini ve ne tuttuğunu söyler, ilişkiler de işin nereden girdiğini. Sonradan eklenen bir tür, ekranda değişiklik gerekmeden aynı kutularda sayılır. Projede bir kutuyu ölçen hiçbir şey yoksa kutu `—` gösterir; örneğin kuyruğu olmayan bir projede bekleyen iş.
+
+Topolojinin yanındaki sağlık panelinin göstergesi, tüm kaynaklar arasında sınırına en yakın ölçülmüş boyutu (bir stream'in ya da sunucunun depolaması, bir önbelleğin belleği, bir CPU, istemci bağlantıları) gösterir ve adını yazar; panel ayrıca açık bulguları, kaç kaynağın çalıştığını ve projede varsa çalışan instance'ları, istek hızlarını ve depo işlemlerini listeler. Alttaki tablo her kaynağı durumu, kendi throughput'u ve üzerinde bekleyen işle listeler.
+
+<!-- foot -->
+← Önceki: [Kurulum ve çalıştırma](02-install.md) · [Dokümantasyon](README.md) · Sonraki: [NATS'ı izlemek](04-nats.md) →
+<!-- /foot -->

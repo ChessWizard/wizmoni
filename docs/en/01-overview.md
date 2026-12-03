@@ -1,0 +1,53 @@
+<!-- nav -->
+[wizmoni](../../README.md) · [Documentation](README.md) · [Türkçe](../tr/01-overview.md)
+<!-- /nav -->
+
+# Overview
+
+wizmoni is a self-hosted console for monitoring and operating the resources a system runs on: it collects their metrics, explains what it sees, acts on the measurements through rules and flows, and lets you ask Claude about the system, and act on the answer, whenever you want.
+
+It is built around resources rather than one technology. Every resource has a kind, and every kind has a role: a **hub** that carries messages (a NATS server), a **service** (a worker or an API on Cloud Run, Kubernetes or Docker), a **store** (Redis, self-managed or Memorystore) or an **endpoint** (any HTTP or TCP address). The map, the relations, the rules, the capacity model and Claude's context follow from the role, so they work the same for every kind, and supporting a new technology means adding a kind, not a new product (see [Working on wizmoni](14-development.md)). Resources live in cloud projects, data centres or both, reached through providers: Google Cloud, Docker and Kubernetes today.
+
+It answers four questions from the same screen:
+
+- **What is happening now?** Each resource's live metrics (throughput, latency, error share, backlogs, memory, connections, instances) and history, and a moving map of how the resources feed and call one another.
+- **What needs attention, and why?** Rules run after every collection and raise findings with evidence and concrete fixes; system analysis finds bottlenecks, single points of failure and what breaks first under more load.
+- **What should happen next?** Flows act on the measurements: scale or resize a service, notify, call a webhook or run a backup, on a schedule, a finding or an outside trigger, with dry run and cooldown. The same actions are a click away on each resource, behind a confirmation that names what changes.
+- **What does Claude make of it?** Ask Claude at any time, from a project conversation or from any finding, resource or analysis; every question carries the latest measurements. Its answers come as prioritised actions, marked where wizmoni can carry them out, so you can go from the answer to the action on the same screen. Claude can also analyse new findings and review the project on its own.
+
+## The pieces
+
+| Piece | What it is |
+|---|---|
+| Project | One system you operate, for example *Payments*. Everything below belongs to a project. |
+| Resource | Something wizmoni watches and can act on: a NATS server, a worker, an API, a Redis or an endpoint. Each is collected on its own interval. |
+| Relation | How resources depend on one another: what a service consumes from or publishes into, which store it uses, which endpoint it calls. Relations give joint metrics (utilisation, required instances, drain time) and the impact of a failure. |
+| Finding | What a rule found: severity, evidence, how to fix it. Opens, escalates and resolves by itself. |
+| Flow | Trigger → optional condition → action, with dry run and cooldown. Autoscaling is a flow. |
+| Backup | A policy that backs up a NATS server's streams or snapshots its disks, to a target. |
+| Notification | The inbox of everything wizmoni tells you, optionally copied to Slack channels. |
+| Assistant | Claude, per project: conversations, analyses of findings and resources, reviews and saved playbooks, all grounded in live measurements. |
+
+## How data moves
+
+1. A collector reads the resource the way its kind defines: NATS monitoring endpoints; a worker's platform (Cloud Run, Kubernetes, Docker) plus what NATS reports about its consumers; an API's platform, its request counts and latency from Cloud Monitoring and its health check; Redis through `INFO` or the Memorystore APIs; or an endpoint's address.
+2. Counters become rates and percentiles; consumers get arrival, processing, backlog growth, saturation and a drain estimate.
+3. The result is flattened into a metric frame (one row per collection) and kept in memory for the live screens.
+4. Rules evaluate the result and the recent frames; findings are opened, updated or resolved.
+5. Findings feed notifications and flows; flows may scale, notify, call a webhook or run a backup.
+
+## What wizmoni does not do
+
+- It is not a time-series database for arbitrary metrics: it collects what each kind of resource defines and keeps that history in tiers: every collection, minute rollups and hourly rollups, all kept forever unless you set a limit. See [Where the data lives](16-data.md).
+- It never copies message bodies or stream contents into its database. Peeking at messages shows them on screen only.
+- It sends nothing anywhere you did not configure: no telemetry, no analytics.
+
+## Screens
+
+Overview · Resources (NATS, Redis, worker, API and endpoint detail, each with its technology's logo) · Topology · Insights (findings, system analysis, capacity scenarios, Claude analyses and playbooks, rules) · Flows · Backups · Notifications · Assistant · Project settings (general, providers and connections) · Console settings (general and branding, people and invitations, assistant, machines, data, my account).
+
+Continue with [Install and run](02-install.md).
+
+<!-- foot -->
+[Documentation](README.md) · Next: [Install and run](02-install.md) →
+<!-- /foot -->

@@ -1,0 +1,37 @@
+# wizmoni built from this checkout, to try the image before publishing it.
+#
+#   docker compose up -d --build        # then open http://localhost:3200
+#
+# Servers run the published image with deploy/compose.yaml instead; see docs/en/15-docker.md.
+# The database variable has its own name here so that the development .env, whose
+# DATABASE_URL points at localhost, does not reach the container.
+services:
+  wizmoni:
+    image: ${WIZMONI_LOCAL_IMAGE:-wizmoni:local}
+    build:
+      context: .
+      args:
+        EMBEDDED_POSTGRES: ${EMBEDDED_POSTGRES:-true}
+        INSTALL_DOCKER_CLI: ${INSTALL_DOCKER_CLI:-true}
+        INSTALL_CLAUDE_CODE: ${INSTALL_CLAUDE_CODE:-false}
+    restart: unless-stopped
+    ports:
+      - '${WIZMONI_PORT:-3200}:3200'
+    environment:
+      # Empty on purpose: the container then runs its own database on /data.
+      DATABASE_URL: ${WIZMONI_DATABASE_URL:-}
+      # Generated on first boot and kept on the volume when empty.
+      AUTH_SECRET: ${WIZMONI_AUTH_SECRET:-}
+      OWNER_EMAIL: ${OWNER_EMAIL:-}
+      OWNER_NAME: ${OWNER_NAME:-}
+      OWNER_PASSWORD: ${OWNER_PASSWORD:-}
+      WIZMONI_URL: ${WIZMONI_URL:-http://localhost:3200}
+      WIZMONI_JOBS: ${WIZMONI_JOBS:-on}
+      WIZMONI_SECURE_COOKIES: ${WIZMONI_SECURE_COOKIES:-false}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    volumes:
+      - wizmoni-data:/data
+    stop_grace_period: 60s
+
+volumes:
+  wizmoni-data:

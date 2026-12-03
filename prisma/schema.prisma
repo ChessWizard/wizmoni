@@ -1,0 +1,579 @@
+// wizmoni — the console's own records.
+//
+// What lives here: who may sign in, the projects and the resources in them, how the
+// resources relate, the findings the rules raised, the notifications, backups, flows and
+// conversations. Metric history lives beside it in the `wizmoni_metrics` schema, which the
+// metric store creates and versions itself (src/services/metrics/schema.ts). What lives in
+// neither: anything a resource already keeps for itself (stream contents, message bodies,
+// cloud state). Those are read live and never copied.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  OWNER
+  ADMIN
+  OPERATOR
+  VIEWER
+}
+
+enum Environment {
+  CLOUD
+  ONPREM
+  HYBRID
+}
+
+enum ResourceStatus {
+  UP
+  DEGRADED
+  DOWN
+  UNKNOWN
+}
+
+enum Severity {
+  INFO
+  WARN
+  CRIT
+}
+
+enum FindingStatus {
+  OPEN
+  ACKNOWLEDGED
+  RESOLVED
+}
+
+enum RunStatus {
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+enum AgentJobState {
+  QUEUED
+  CLAIMED
+  DONE
+  FAILED
+  EXPIRED
+}
+
+enum FlowOutcome {
+  SKIPPED
+  DRY_RUN
+  ACTED
+  FAILED
+}
+
+model User {
+  id           String         @id @default(cuid())
+  email        String         @unique
+  name         String
+  passwordHash String
+  role         UserRole       @default(VIEWER)
+  locale       String?
+  disabled     Boolean        @default(false)
+  createdAt    DateTime       @default(now())
+  lastLoginAt  DateTime?
+  sessions     Session[]
+  agents       Agent[]
+  pairings     AgentPairing[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  tokenHash String   @unique
+  userAgent String?
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// Console-wide settings: the assistant engine and model, retention, appearance.
+model Setting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+model Project {
+  id             String                @id @default(cuid())
+  slug           String                @unique
+  name           String
+  description    String?
+  environment    Environment           @default(CLOUD)
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+  resources      Resource[]
+  relations      Relation[]
+  credentials    Credential[]
+  findings       Finding[]
+  ruleOverrides  RuleOverride[]
+  notifications  Notification[]
+  channels       NotificationChannel[]
+  backupTargets  BackupTarget[]
+  backupPolicies BackupPolicy[]
+  backupRuns     BackupRun[]
+  flows          Flow[]
+  playbooks      Playbook[]
+  flowRuns       FlowRun[]
+  analyses       Analysis[]
+  chats          ChatSession[]
+  audit          AuditEvent[]
+}
+
+/// A reusable secret for a cloud API: a service account key, local ADC, or the metadata server.
+model Credential {
+  id            String         @id @default(cuid())
+  projectId     String
+  kind          String
+  name          String
+  secret        String?
+  meta          Json?
+  createdAt     DateTime       @default(now())
+  project       Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  resources     Resource[]
+  backupTargets BackupTarget[]
+
+  @@unique([projectId, name])
+}
+
+model Resource {
+  id             String         @id @default(cuid())
+  projectId      String
+  kind           String
+  name           String
+  description    String?
+  config         Json
+  secret         String?
+  credentialId   String?
+  intervalSec    Int            @default(10)
+  enabled        Boolean        @default(true)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  project        Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  credential     Credential?    @relation(fields: [credentialId], references: [id], onDelete: SetNull)
+  state          ResourceState?
+  outgoing       Relation[]     @relation("RelationFrom")
+  incoming       Relation[]     @relation("RelationTo")
+  findings       Finding[]
+  backupPolicies BackupPolicy[]
+
+  @@unique([projectId, name])
+}
+
+/// The latest collection of a resource: its raw snapshot and what was derived from it.
+model ResourceState {
+  resourceId      String         @id
+  status          ResourceStatus @default(UNKNOWN)
+  lastCollectedAt DateTime?
+  lastSuccessAt   DateTime?
+  lastError       String?
+  latencyMs       Int?
+  snapshot        Json?
+  derived         Json?
+  updatedAt       DateTime       @updatedAt
+  resource        Resource       @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+}
+
+/// How two resources work together: a worker consumes from or produces into NATS.
+model Relation {
+  id        String   @id @default(cuid())
+  projectId String
+  fromId    String
+  toId      String
+  kind      String
+  config    Json
+  createdAt DateTime @default(now())
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  from      Resource @relation("RelationFrom", fields: [fromId], references: [id], onDelete: Cascade)
+  to        Resource @relation("RelationTo", fields: [toId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+}
+
+model RuleOverride {
+  id        String  @id @default(cuid())
+  projectId String
+  ruleKey   String
+  enabled   Boolean @default(true)
+  params    Json
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, ruleKey])
+}
+
+model Finding {
+  id             String        @id @default(cuid())
+  projectId      String
+  resourceId     String?
+  ruleKey        String
+  fingerprint    String
+  subject        String
+  severity       Severity
+  status         FindingStatus @default(OPEN)
+  params         Json
+  evidence       Json
+  occurrences    Int           @default(1)
+  missed         Int           @default(0)
+  firstSeenAt    DateTime      @default(now())
+  lastSeenAt     DateTime      @default(now())
+  acknowledgedAt DateTime?
+  acknowledgedBy String?
+  resolvedAt     DateTime?
+  /// The highest severity a notification was sent for; a later hit is announced only above it.
+  notifiedSeverity Severity?
+  /// How many times this finding came back within the quiet window after resolving.
+  reopens        Int           @default(0)
+  project        Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  resource       Resource?     @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  analyses       Analysis[]
+
+  @@index([projectId, status])
+  @@index([projectId, status, resolvedAt])
+  @@index([fingerprint, status])
+}
+
+/// An assistant's reading of a finding or a resource: a summary and a list of actions.
+model Analysis {
+  id          String    @id @default(cuid())
+  projectId   String
+  findingId   String?
+  resourceId  String?
+  engine      String
+  model       String?
+  /// `manual`, `auto` (a finding opened) or `review` (the periodic review).
+  trigger     String    @default("manual")
+  /// What was analysed: `finding`, `resource`, `project`, `capacity` or `system`.
+  kind        String    @default("finding")
+  /// The question's parameters: a load scenario, a system analysis, a model chosen by hand.
+  input       Json?
+  /// The playbook this analysis created or reused.
+  playbookId  String?
+  /// True when a stored playbook answered instead of a new call to Claude.
+  reused      Boolean   @default(false)
+  status      RunStatus @default(RUNNING)
+  summary     String?
+  actions     Json?
+  text        String?
+  error       String?
+  createdById String?
+  createdAt   DateTime  @default(now())
+  finishedAt  DateTime?
+  project     Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  finding     Finding?  @relation(fields: [findingId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, createdAt])
+  @@index([trigger, createdAt])
+  @@index([projectId, kind, createdAt])
+}
+
+/// What Claude said about one kind of problem on one resource, kept so the next time the
+/// same rule fires there it is answered from here, with that moment's figures filled in.
+model Playbook {
+  id               String    @id @default(cuid())
+  projectId        String
+  /// `<resourceId>:<ruleKey>`, or `project:<ruleKey>` for a finding without a resource.
+  signature        String
+  ruleKey          String
+  resourceId       String?
+  summary          String
+  risk             String
+  causes           Json
+  actions          Json
+  watch            Json
+  model            String?
+  /// The language the plan is written in (`en`, `tr`); a finding has one playbook per language.
+  language         String    @default("en")
+  sourceAnalysisId String?
+  /// `active` is reused, `approved` was confirmed by a person, `retired` is asked again.
+  status           String    @default("active")
+  uses             Int       @default(0)
+  lastUsedAt       DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  project          Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, signature, language])
+}
+
+/// A one-time link that lets someone set up their own account with the role it names.
+model Invitation {
+  id          String    @id @default(cuid())
+  email       String
+  name        String?
+  role        UserRole  @default(VIEWER)
+  tokenHash   String    @unique
+  createdById String?
+  createdAt   DateTime  @default(now())
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  userId      String?
+  revokedAt   DateTime?
+
+  @@index([email])
+}
+
+model Notification {
+  id         String                 @id @default(cuid())
+  projectId  String
+  kind       String
+  severity   Severity
+  titleKey   String
+  bodyKey    String?
+  params     Json
+  link       String?
+  findingId  String?
+  /// The analysis whose action plan this notification carries.
+  analysisId String?
+  /// The action plan as it was sent: causes, numbered actions and what to watch.
+  actions    Json?
+  readAt     DateTime?
+  createdAt  DateTime               @default(now())
+  project    Project                @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  deliveries NotificationDelivery[]
+
+  @@index([projectId, createdAt])
+}
+
+model NotificationChannel {
+  id          String                 @id @default(cuid())
+  projectId   String
+  kind        String
+  name        String
+  secret      String
+  minSeverity Severity               @default(WARN)
+  kinds       Json?
+  /// The language messages to this channel are written in: `en` or `tr`.
+  locale      String                 @default("en")
+  enabled     Boolean                @default(true)
+  createdAt   DateTime               @default(now())
+  project     Project                @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  deliveries  NotificationDelivery[]
+}
+
+model NotificationDelivery {
+  id             String              @id @default(cuid())
+  notificationId String
+  channelId      String
+  ok             Boolean
+  error          String?
+  at             DateTime            @default(now())
+  notification   Notification        @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  channel        NotificationChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@index([notificationId])
+}
+
+model BackupTarget {
+  id           String         @id @default(cuid())
+  projectId    String
+  kind         String
+  name         String
+  config       Json
+  /// The SFTP private key and the encryption passphrase, encrypted with AUTH_SECRET.
+  secret       String?
+  credentialId String?
+  createdAt    DateTime       @default(now())
+  project      Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  credential   Credential?    @relation(fields: [credentialId], references: [id], onDelete: SetNull)
+  policies     BackupPolicy[]
+}
+
+model BackupPolicy {
+  id           String        @id @default(cuid())
+  projectId    String
+  resourceId   String
+  targetId     String?
+  name         String
+  strategy     String
+  everyMinutes Int           @default(1440)
+  retain       Int           @default(7)
+  options      Json
+  enabled      Boolean       @default(true)
+  lastRunAt    DateTime?
+  createdAt    DateTime      @default(now())
+  project      Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  resource     Resource      @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  target       BackupTarget? @relation(fields: [targetId], references: [id], onDelete: SetNull)
+  runs         BackupRun[]
+}
+
+model BackupRun {
+  id           String       @id @default(cuid())
+  projectId    String
+  policyId     String
+  status       RunStatus    @default(RUNNING)
+  trigger      String
+  startedAt    DateTime     @default(now())
+  finishedAt   DateTime?
+  bytes        BigInt?
+  location     String?
+  items        Json?
+  /// Every target the set was delivered to: where, which files, and whether it checked out.
+  destinations Json?
+  log          String?
+  error        String?
+  project      Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  policy       BackupPolicy @relation(fields: [policyId], references: [id], onDelete: Cascade)
+
+  @@index([policyId, startedAt])
+}
+
+/// An automation: when the trigger fires and the condition holds, run the action.
+model Flow {
+  id          String    @id @default(cuid())
+  projectId   String
+  name        String
+  enabled     Boolean   @default(false)
+  dryRun      Boolean   @default(true)
+  trigger     Json
+  condition   Json?
+  action      Json
+  cooldownSec Int       @default(300)
+  token       String    @unique
+  lastRunAt   DateTime?
+  lastActedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  project     Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  runs        FlowRun[]
+}
+
+model FlowRun {
+  id        String      @id @default(cuid())
+  flowId    String
+  projectId String
+  outcome   FlowOutcome
+  reasonKey String
+  detail    Json
+  at        DateTime    @default(now())
+  flow      Flow        @relation(fields: [flowId], references: [id], onDelete: Cascade)
+  project   Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([flowId, at])
+}
+
+model ChatSession {
+  id          String        @id @default(cuid())
+  projectId   String
+  resourceId  String?
+  findingId   String?
+  title       String
+  engine      String
+  externalId  String?
+  /// For the agent engine: the paired machine this conversation runs on, since a Claude Code session resumes only where it began.
+  agentId     String?
+  createdById String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  project     Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  messages    ChatMessage[]
+
+  @@index([projectId, updatedAt])
+}
+
+model ChatMessage {
+  id        String      @id @default(cuid())
+  sessionId String
+  role      String
+  content   String
+  meta      Json?
+  createdAt DateTime    @default(now())
+  session   ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, createdAt])
+}
+
+/// Who did what: every action that changes a resource, a setting or a cloud object.
+model AuditEvent {
+  id        String   @id @default(cuid())
+  projectId String?
+  userId    String?
+  kind      String
+  detail    Json
+  at        DateTime @default(now())
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, at])
+}
+
+/// A person's own machine, paired with a code, that runs Claude Code for them.
+model Agent {
+  id         String     @id @default(cuid())
+  userId     String
+  name       String
+  /// HMAC of the bearer token the machine presents; the token itself is shown to the machine once.
+  tokenHash  String     @unique
+  hostname   String?
+  platform   String?
+  version    String?
+  protocol   Int        @default(1)
+  /// What the machine reported last: whether Claude Code answers, its version, the account it is signed in to, the switches it knows.
+  claude     Json?
+  lastSeenAt DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime   @default(now())
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobs       AgentJob[]
+
+  @@index([userId])
+}
+
+/// A short-lived, single-use code that buys a machine its token.
+model AgentPairing {
+  id        String    @id @default(cuid())
+  userId    String
+  codeHash  String    @unique
+  label     String?
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+/// One Claude Code run waiting for, or done by, a paired machine. A row every server process can see is the channel.
+model AgentJob {
+  id        String          @id @default(cuid())
+  agentId   String
+  state     AgentJobState   @default(QUEUED)
+  kind      String
+  label     String
+  request   Json
+  timeoutMs Int
+  exitCode  Int?
+  stdout    String?
+  stderr    String?
+  timedOut  Boolean         @default(false)
+  error     String?
+  createdAt DateTime        @default(now())
+  claimedAt DateTime?
+  endedAt   DateTime?
+  agent     Agent           @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  chunks    AgentJobChunk[]
+
+  @@index([agentId, state, createdAt])
+  @@index([createdAt])
+}
+
+/// Output lines of a streaming job, batched per round trip and numbered so a reader never loses or repeats one.
+model AgentJobChunk {
+  id     String   @id @default(cuid())
+  jobId  String
+  seq    Int
+  stream String
+  line   String
+  job    AgentJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@unique([jobId, seq])
+}

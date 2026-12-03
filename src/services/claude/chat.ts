@@ -1,0 +1,183 @@
+import type { Engine } from '@/core/claude/prompts';
+import { agentReady, readyAgentFor } from '@/services/agent/registry';
+import { prisma } from '@/services/db/client';
+import { anthropicKey, assistantSettings } from '@/services/settings/settings';
+import { buildContext } from './context';
+import type { ChatChunk, HistoryTurn } from './engines';
+import { agentChat, apiChat, cliChat } from './engines';
+import { historyTools } from './metric-history';
+
+export class ChatUnavailable extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ChatUnavailable';
+  }
+}
+
+/** Conversations with the assistant, stored per project and optionally pinned to a resource or finding. */
+export async function createChat(input: {
+  projectId: string;
+  resourceId?: string | null;
+  findingId?: string | null;
+  title: string;
+  engine?: Engine;
+  userId: string;
+}) {
+  const settings = await assistantSettings();
+  const engine = input.engine ?? settings.chat.engine;
+  let agentId: string | null = null;
+  if (engine === 'agent') {
+    const agent = await readyAgentFor(input.userId);
+    if (!agent) throw new ChatUnavailable('You have no paired machine online with Claude Code. Pair one under Settings, then start the agent.');
+    agentId = agent.id;
+  }
+  return prisma.chatSession.create({
+    data: {
+      projectId: input.projectId,
+      resourceId: input.resourceId ?? null,
+      findingId: input.findingId ?? null,
+      title: input.title.slice(0, 120),
+      engine,
+      agentId,
+      createdById: input.userId,
+    },
+  });
+}
+
+/** The project's conversations that hold at least one question. */
+export async function listChats(projectId: string) {
+  return prisma.chatSession.findMany({
+    where: { projectId, messages: { some: {} } },
+    orderBy: { updatedAt: 'desc' },
+    take: 50,
+    include: { _count: { select: { messages: true } } },
+  });
+}
+
+/** The latest conversation one person had about the same thing (a finding, a resource, the project), to return to instead of starting another. */
+export async function latestChatFor(input: { projectId: string; resourceId: string | null; findingId: string | null; userId: string }) {
+  return prisma.chatSession.findFirst({
+    where: { projectId: input.projectId, resourceId: input.resourceId, findingId: input.findingId, createdById: input.userId, messages: { some: {} } },
+    orderBy: { updatedAt: 'desc' },
+    select: { id: true },
+  });
+}
+
+/**
+ * Conversations nobody asked anything in: left by a first question that failed before it was
+ * stored, or by the earlier flow that created one before the question. Those older than
+ * a few minutes are removed, so one being created right now is never touched.
+ */
+export async function pruneEmptyChats(projectId: string, olderThanMs = 10 * 60_000): Promise<number> {
+  const { count } = await prisma.chatSession.deleteMany({
+    where: { projectId, messages: { none: {} }, createdAt: { lt: new Date(Date.now() - olderThanMs) } },
+  });
+  return count;
+}
+
+export async function chatWithMessages(id: string) {
+  return prisma.chatSession.findUnique({
+    where: { id },
+    include: { messages: { orderBy: { createdAt: 'asc' } } },
+  });
+}
+
+export async function deleteChat(id: string): Promise<void> {
+  await prisma.chatSession.delete({ where: { id } });
+}
+
+/**
+ * One turn: store the question, build fresh context from the latest measurements, stream
+ * the answer from the session's engine, store the answer. Previous turns are sent as
+ * plain text; the context is rebuilt every turn so the assistant never reasons over stale
+ * numbers. A conversation on the agent engine continues only on the machine it began on,
+ * and only for the person who owns that machine.
+ */
+export async function* replyStream(sessionId: string, question: string, userId: string): AsyncGenerator<ChatChunk> {
+  const session = await prisma.chatSession.findUnique({
+    where: { id: sessionId },
+    include: { messages: { orderBy: { createdAt: 'asc' } } },
+  });
+  if (!session) {
+    yield { kind: 'error', message: 'This conversation no longer exists.' };
+    return;
+  }
+  let machine: { id: string; name: string } | null = null;
+  if (session.engine === 'agent') {
+    const agent = session.agentId ? await prisma.agent.findUnique({ where: { id: session.agentId } }) : null;
+    if (!agent || agent.revokedAt) {
+      yield { kind: 'error', message: 'The machine this conversation ran on has been removed. Start a new conversation.' };
+      return;
+    }
+    if (agent.userId !== userId) {
+      yield { kind: 'error', message: 'This conversation runs on someone else\'s machine. Start your own conversation to ask a question.' };
+      return;
+    }
+    if (!agentReady(agent)) {
+      yield { kind: 'error', message: `${agent.name} is offline or has no Claude Code. Start the agent on it and ask again.` };
+      return;
+    }
+    machine = { id: agent.id, name: agent.name };
+  }
+  await prisma.chatMessage.create({ data: { sessionId, role: 'user', content: question } });
+  if (session.messages.length === 0 && session.title.startsWith('…')) {
+    await prisma.chatSession.update({ where: { id: sessionId }, data: { title: question.slice(0, 120) } });
+  }
+
+  const settings = await assistantSettings();
+  const context = await buildContext({ projectId: session.projectId, resourceId: session.resourceId, findingId: session.findingId, history: settings.history });
+  const history: HistoryTurn[] = session.messages
+    .filter((message) => message.role === 'user' || message.role === 'assistant')
+    .slice(-20)
+    .map((message) => ({ role: message.role as 'user' | 'assistant', content: message.content }));
+
+  let source: AsyncGenerator<ChatChunk>;
+  if (session.engine === 'claude-code') {
+    source = cliChat({ question, context, resumeId: session.externalId, model: settings.chat.model, effort: settings.chat.effort });
+  } else if (session.engine === 'agent' && machine) {
+    source = agentChat({
+      agentId: machine.id,
+      machine: machine.name,
+      question,
+      context,
+      resumeId: session.externalId,
+      model: settings.chat.model,
+      effort: settings.chat.effort,
+    });
+  } else {
+    const { key } = await anthropicKey();
+    if (!key) {
+      yield { kind: 'error', message: 'No Anthropic API key is configured. Add one in Settings, or switch this conversation to Claude Code.' };
+      return;
+    }
+    source = apiChat({
+      apiKey: key,
+      model: settings.chat.model,
+      effort: settings.chat.effort,
+      fallbacks: settings.fallbacks,
+      history,
+      context,
+      question,
+      tools: settings.history ? historyTools(session.projectId) : undefined,
+    });
+  }
+
+  let answer = '';
+  for await (const chunk of source) {
+    if (chunk.kind === 'session') {
+      await prisma.chatSession.update({ where: { id: sessionId }, data: { externalId: chunk.id } });
+      continue;
+    }
+    if (chunk.kind === 'delta') answer += chunk.text;
+    if (chunk.kind === 'done') {
+      await prisma.chatMessage.create({
+        data: { sessionId, role: 'assistant', content: chunk.text || answer, meta: chunk.meta as object },
+      });
+      await prisma.chatSession.update({ where: { id: sessionId }, data: { updatedAt: new Date() } });
+    }
+    if (chunk.kind === 'error' && answer) {
+      await prisma.chatMessage.create({ data: { sessionId, role: 'assistant', content: answer, meta: { error: chunk.message } } });
+    }
+    yield chunk;
+  }
+}

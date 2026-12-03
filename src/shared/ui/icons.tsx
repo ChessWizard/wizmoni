@@ -1,0 +1,116 @@
+import type { SVGProps } from 'react';
+
+const PATHS = {
+  overview: 'M3 13h8V3H3zm10 8h8V11h-8zM3 21h8v-6H3zm10-18v6h8V3z',
+  resources: 'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zm0 0v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6m-16 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6',
+  topology: 'M6 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm12 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM12 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM6 7l6 10m6-10-6 10M8 5h8',
+  insights: 'M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V16h8v-1.3A7 7 0 0 0 12 2z',
+  flows: 'M4 6h10m0 0-3-3m3 3-3 3M20 18H10m0 0 3-3m-3 3 3 3M18 6a2 2 0 1 0 4 0 2 2 0 0 0-4 0zM2 18a2 2 0 1 0 4 0 2 2 0 0 0-4 0z',
+  backups: 'M21 12a9 9 0 1 1-3-6.7M21 4v5h-5M12 7v5l3 2',
+  bell: 'M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9zm4 13a2 2 0 0 0 4 0',
+  assistant: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z',
+  settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm7.4-3a7.4 7.4 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-2-1.2L14.5 3h-4l-.4 2.6a7.6 7.6 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7.4 7.4 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 2 1.2l.4 2.6h4l.4-2.6a7.6 7.6 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z',
+  plus: 'M12 5v14M5 12h14',
+  menu: 'M4 7h16M4 12h16M4 17h16',
+  globe: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z',
+  trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
+  play: 'M7 4v16l13-8z',
+  refresh: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7',
+  check: 'M5 12l5 5L20 7',
+  x: 'M6 6l12 12M18 6L6 18',
+  chevron: 'M9 6l6 6-6 6',
+  down: 'M6 9l6 6 6-6',
+  external: 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5',
+  copy: 'M9 9h10v12H9zM5 15H4V3h12v1',
+  nats: 'M4 4h16v12H9l-5 4zM8 9h8M8 12h5',
+  worker: 'M4 7h16v10H4zM8 7V4h8v3M8 12h.01M12 12h.01M16 12h.01M7 20h10',
+  api: 'M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16',
+  database: 'M12 3c4.4 0 8 1.3 8 3s-3.6 3-8 3-8-1.3-8-3 3.6-3 8-3zM4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6',
+  shield: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z',
+  zap: 'M13 2L4 14h7l-1 8 9-12h-7z',
+  clock: 'M12 7v5l3 3M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z',
+  alert: 'M12 9v4m0 4h.01M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z',
+  info: 'M12 16v-4m0-4h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z',
+  link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
+  logout: 'M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3',
+  sun: 'M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM12 1v2m0 18v2M4.2 4.2l1.4 1.4m12.8 12.8 1.4 1.4M1 12h2m18 0h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4',
+  moon: 'M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z',
+  activity: 'M22 12h-4l-3 9L9 3l-3 9H2',
+  server: 'M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01',
+  gauge: 'M12 14l4-4M3.3 17A9 9 0 1 1 20.7 17',
+  layers: 'M12 3l9 5-9 5-9-5zm-9 9 9 5 9-5M3 16l9 5 9-5',
+  sidebar: 'M4 4h16v16H4zM9 4v16',
+  send: 'M22 2L11 13M22 2l-7 20-4-9-9-4z',
+  key: 'M15 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm-3 3v11m0-4h3m-3 2h2',
+  users: 'M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm14 10v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8',
+  cloud: 'M18 10h-1.3A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z',
+  search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zm10 2-4.3-4.3',
+  filter: 'M3 4h18l-7 8v7l-4 2v-9z',
+  eye: 'M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12zm11 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+  stop: 'M6 6h12v12H6z',
+  upload: 'M12 16V4m0 0-5 5m5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3',
+} as const;
+
+export type IconName = keyof typeof PATHS;
+
+/** The icon each kind of resource is drawn with. */
+export const KIND_ICON = { nats: 'nats', redis: 'database', worker: 'worker', api: 'api', endpoint: 'globe' } as const satisfies Record<string, IconName>;
+
+export function Icon({ name, size = 18, ...props }: { name: IconName; size?: number } & SVGProps<SVGSVGElement>) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      {...props}
+    >
+      <path d={PATHS[name]} />
+    </svg>
+  );
+}
+
+/** The wizmoni mark: an eye made of orbit lines, with a signal at its centre. */
+export function Mark({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+      <defs>
+        <linearGradient id="wm-mark" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#4cc9f0" />
+          <stop offset="1" stopColor="#8b7bff" />
+        </linearGradient>
+      </defs>
+      <ellipse cx="24" cy="24" rx="21" ry="12" fill="none" stroke="url(#wm-mark)" strokeWidth="3" />
+      <ellipse cx="24" cy="24" rx="12" ry="21" fill="none" stroke="url(#wm-mark)" strokeWidth="2" opacity=".55" />
+      <circle cx="24" cy="24" r="6" fill="url(#wm-mark)">
+        <animate attributeName="r" values="5.5;7;5.5" dur="2.6s" repeatCount="indefinite" />
+      </circle>
+    </svg>
+  );
+}
+
+export function EmptyArt() {
+  return (
+    <svg viewBox="0 0 120 90" className="empty-art" aria-hidden="true">
+      <defs>
+        <linearGradient id="wm-empty" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="var(--accent)" />
+          <stop offset="1" stopColor="var(--accent-2)" />
+        </linearGradient>
+      </defs>
+      <rect x="10" y="20" width="36" height="24" rx="6" fill="none" stroke="var(--line-3)" />
+      <rect x="74" y="46" width="36" height="24" rx="6" fill="none" stroke="var(--line-3)" />
+      <path d="M46 32 C 62 32, 58 58, 74 58" fill="none" stroke="url(#wm-empty)" strokeWidth="2" strokeDasharray="4 5">
+        <animate attributeName="stroke-dashoffset" values="18;0" dur="1.2s" repeatCount="indefinite" />
+      </path>
+      <circle r="3" fill="var(--accent)">
+        <animateMotion dur="2.4s" repeatCount="indefinite" path="M46 32 C 62 32, 58 58, 74 58" />
+      </circle>
+    </svg>
+  );
+}

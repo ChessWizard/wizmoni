@@ -1,0 +1,65 @@
+<!-- nav -->
+[wizmoni](../../README.md) · [Dokümantasyon](README.md) · [English](../en/07-capacity.md)
+<!-- /nav -->
+
+# Kapasite ve sistem analizi
+
+wizmoni projeyi tek bir çizge olarak okur: her kaynak taşıdığı yük ve taşıyabileceği en fazla yükle, her ilişki boyunca akan iş miktarıyla. **İçgörüler** altındaki iki sekme bu çizgeyle çalışır: **Sistem analizi** parçaların bugün birlikte nasıl davrandığını söyler, **Kapasite** onları daha fazla yük altında projekte eder. İkisi de sayı uydurmaz: her değer ölçülmüştür, her projeksiyon ölçülmüş bir değerin bir çarpanla çarpımıdır.
+
+## İkisinin arkasındaki model
+
+Her kaynak türü bir adaptörle aynı sözlüğe çevrilir; böylece analizler teknolojiye bağlı olmaz:
+
+| Tür | Saniyedeki iş | Kapasite | Bildirdiği boyutlar |
+|---|---|---|---|
+| Worker | tüketicilerine gelen | instance başı hız × instance, şimdi ve instance tavanında | tüketici başına bir |
+| API | istekler | instance × eşzamanlılık ÷ ortalama gecikme, şimdi ve tavanda | eşzamanlı istekler |
+| NATS | gelen mesajlar | — | her stream'in sakladığı bayt, JetStream depolaması, CPU |
+| Redis | komutlar | komutlar ÷ ana iş parçacığının CPU payı | bellek, ana iş parçacığı CPU'su, istemci bağlantıları |
+| Endpoint | — | — | yalnızca gecikme; başkasının servisi |
+
+Yeni bir kaynak türü yalnızca kendi adaptörünü ister (`src/core/system/adapters.ts`); analizler ve ekranlar onu kendiliğinden kullanır.
+
+## Sistem analizi
+
+**İçgörüler → Sistem analizi** üstünde bir soru seç:
+
+- **Akış dengesi** — her hub'daki her stream için: kim yazıyor, kim okuyor, her okuyan yetişiyor mu. Bir tüketici, birikimi gürültüden hızlı büyüyorsa ya da şimdi işleyebileceğinden fazlası geliyorsa *geride kalıyor*, hedef kullanımın üstündeyse ya da instance tavanına yakınsa *payı az*, değilse *yetişiyor* sayılır. Panel ayrıca akışın, en yavaş tüketicisi en büyük boyutunda geride kalmadan taşıyabileceği en fazla hızı verir.
+- **Uçtan uca yol** — bir servisten çıkan işin izlediği her yol: hub'lara, tüketicilerinden geçerek, çağırdıkları ya da kullandıkları kaynaklara. Her adım hızını ve en büyük boyutunda bugünkü akışın kaç katını kaldırabileceğini gösterir; en az payı olan adım darboğazdır. Gecikme, ölçülen servis gecikmeleri ile mesajın her birikimde beklediği süreyi toplar.
+- **Etki alanı** — bir kaynak çökerse ne durur. Çöken bir hub'a yazanlar yayınlayamaz, tüketicileri aç kalır ve açlık o tüketicilerin beslediklerine yayılır. Çöken bir servisi ya da depoyu çağıranlar listelenir ama izlenmez: yeniden deneyebilir ya da kısıtlı çalışabilirler.
+- **Tek hata noktaları** — yedeği olmayan kaynaklar (tek NATS kopyası, kopyasız Redis, tek instance'la sınırlı servis), kaç kaynağın onlara bağımlı olduğuna göre sıralanır.
+
+**Bulgular ve öneriler**, hesaplamanın bulduklarını düz cümlelerle listeler. **Claude ile yorumla**, hesaplanan sonucu adlar ve yuvarlanmış sayılarla, proje bağlamıyla birlikte gönderir; Claude değerlendirmeyi ve öncelik sıralı aksiyonları yazar. O çağrının modelini ve eforunu düğmenin yanında seç; analiz **İçgörüler → Analizler** altında saklanır.
+
+## Yük senaryoları
+
+**İçgörüler → Kapasite** bir senaryo çalıştırır:
+
+- **Ne büyüyor** — tüm sistem ya da bir servis ve beslediği her şey. Bir servisle sınırlandığında yalnızca o servisin başlattığı akışlar ölçeklenir; geri kalanı ölçüldüğü gibi kalır.
+- **Ne kadar** — bir çarpan (×1,5'ten ×10'a ya da herhangi bir sayı) ya da tek bir servis için bugünkünün çarpanına çevrilen bir hedef hız.
+- **Hedef kullanım** — bir sınırın kullanmayı kabul ettiğin payı; geri kalanı sıçramalara kalır.
+
+Tablo her boyut için şimdiki değeri, senaryodaki değeri, sınırı ve aksiyonu gösterir: N instance çalıştır, instance tavanını N yap, bir boyuta büyüt ya da bir ayarı yükselt. **İlk kırılan**, ölçülmüş bir sınıra ilk ulaşan kaynağı ve hangi çarpanda ulaştığını söyler.
+
+| Sonuç | Anlamı |
+|---|---|
+| Yeterli | hedef kullanımın altında kalır |
+| Hedefin üstünde | sınırın altında, hedefin üstünde |
+| Yükselt | sınıra ulaşılır; yükseltilebilir |
+| Tavanın üstünde | tavanın izin verdiğinden fazla instance gerekir |
+| Doğrula | daha fazla instance gerekiyor görünür ama instance başı hız hiç birikmeyen bir kuyrukta ölçüldü; ihtiyaç bir üst sınırdır |
+| Ölçülmedi | projeksiyonun ihtiyaç duyduğu bir değer eksik |
+
+## Doğru okumak
+
+- Hızlar son toplamalardan gelir. Senaryoyu sakin değil yoğun bir saatte çalıştır.
+- *Alt sınır* işaretli instance başı hız, hiç doymamış bir worker'dan gelir. Bunun hesabına kapasite almadan önce hızı bir yük testinden worker'a gir ya da bir kuyruğun bir kez birikmesine izin ver.
+- Yaş sınırı olan bir stream bayt hızı × yaş kadar saklar; olmayan şu an tuttuğu kadar. Redis belleğinin trafikle büyüdüğü varsayılır; anahtar uzayı sabit bir önbellek daha az büyür.
+
+## Örnek
+
+Bir API iki stream'e yazar; her birini bir worker okur. Akış dengesi, sipariş tüketicisinin saniyede 5 mesaj *geride kaldığını*, olay tüketicisinin ise yetiştiğini gösterir. API'den çıkan yol, darboğaz olarak bugünkü akışın ×1,7'sinde sipariş worker'ını adlandırır. API için ×2'lik bir senaryo şunu söyler: sipariş worker'ı 10'luk tavana karşı 18 instance ister (*tavanın üstünde*), sipariş stream'i bayt sınırının altında kalır, JetStream depolamasında yer vardır. Claude ile yorumla bunu değişikliklerin sırasına ve izlenecek değerlere çevirir.
+
+<!-- foot -->
+← Önceki: [Bulgular ve kurallar](06-findings-rules.md) · [Dokümantasyon](README.md) · Sonraki: [Flow'lar ve otomatik ölçekleme](08-flows.md) →
+<!-- /foot -->

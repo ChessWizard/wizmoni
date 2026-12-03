@@ -1,0 +1,80 @@
+<!-- nav -->
+[wizmoni](../../README.md) · [Documentation](README.md) · [Türkçe](../tr/02-install.md)
+<!-- /nav -->
+
+# Install and run
+
+Run wizmoni locally for development in a few minutes, or as one container on a server.
+
+## Requirements
+
+- Node.js 20.9 or newer (22 recommended) and npm.
+- PostgreSQL 15 or newer. `docker-compose.dev.yml` provides one.
+- Optional: the `nats` CLI for stream backups and subject listing, Docker for Docker workers, Claude Code or an Anthropic API key for the assistant.
+
+## Local development
+
+```bash
+docker compose -f docker-compose.dev.yml up -d
+```
+
+This starts PostgreSQL on port 55432 and a NATS server with JetStream on ports 14222 (clients) and 18222 (monitoring), both on their own volumes.
+
+```bash
+cp .env.example .env
+```
+
+Set `AUTH_SECRET` in `.env` (generate one with `openssl rand -base64 48`). Optionally set `OWNER_EMAIL`, `OWNER_NAME` and `OWNER_PASSWORD` to create the first owner on boot; otherwise the sign-in page offers to create it.
+
+```bash
+npm install
+```
+
+```bash
+npm run db:migrate
+```
+
+```bash
+npm run dev
+```
+
+Open http://localhost:3200 and sign in.
+
+## Demo traffic
+
+```bash
+npm run demo:nats
+```
+
+The demo is an order pipeline: it creates four streams (`INTAKE`, `ORDERS`, `AUDIT`, `ORDERS_DLQ`) on the development NATS and runs intake workers, fulfillers and an audit writer against them, with a burst every three minutes and a small share of line items that end in the dead-letter stream. `npm run demo:nats -- --help` lists the options. Add `nats://localhost:14222` with monitoring `http://localhost:18222` as a NATS resource, and workers named `intake`, `fulfiller` and `audit-writer` with the connection names `intake-*`, `fulfiller-*` and `audit-writer-*`.
+
+## Environment
+
+| Variable | Meaning |
+|---|---|
+| `DATABASE_URL` | PostgreSQL connection string. |
+| `AUTH_SECRET` | Signs sessions and encrypts every stored secret. Keep it; changing it makes stored secrets unreadable. |
+| `OWNER_EMAIL`, `OWNER_NAME`, `OWNER_PASSWORD` | The first owner, created once when no user exists. |
+| `WIZMONI_HOME` | Folder for local backups and the assistant's working folder. Default `./.wizmoni`. |
+| `WIZMONI_URL` | The address people open wizmoni at; used for links in Slack messages and flow trigger URLs. |
+| `WIZMONI_JOBS` | `on` (default) runs collectors, rules, flows, backups and retention. Set `off` on extra instances. |
+| `WIZMONI_METRICS_ENGINE` | `auto` (default) uses TimescaleDB for metric history when the server has it, else plain PostgreSQL; `postgres` or `timescaledb` to choose. Read once, when the metric store is created. |
+| `WIZMONI_SECURE_COOKIES` | `true` when served over HTTPS. |
+| `ANTHROPIC_API_KEY` | Optional; a key stored in Settings takes precedence. |
+| `CLAUDE_BIN`, `NATS_BIN`, `DOCKER_BIN` | Optional full paths when `PATH` finds the wrong program. |
+
+## Production
+
+```bash
+npm run build
+```
+
+```bash
+npm start
+```
+
+Or run the published image, on Linux, macOS or Windows, as described in [Running on a server](15-docker.md).
+
+<!-- foot -->
+← Previous: [Overview](01-overview.md) · [Documentation](README.md) · Next: [Projects and resources](03-projects-resources.md) →
+<!-- /foot -->

@@ -1,0 +1,46 @@
+import type { ConsumesConfig, RelationConfig, RelationKind, RelationShape } from '@/core/resources/kinds';
+import { isResourceKind, parseRelationConfig, RELATION_KINDS, relationKindsBetween, relationSchemaFor } from '@/core/resources/kinds';
+import { prisma } from '@/services/db/client';
+
+function toShape(row: { id: string; kind: string; fromId: string; toId: string; config: unknown }): RelationShape | null {
+  if (!(RELATION_KINDS as readonly string[]).includes(row.kind)) return null;
+  const kind = row.kind as RelationKind;
+  const parsed = relationSchemaFor(kind).safeParse(row.config);
+  return parsed.success ? { id: row.id, kind, fromId: row.fromId, toId: row.toId, config: parsed.data } : null;
+}
+
+export async function listRelations(projectId: string): Promise<RelationShape[]> {
+  const rows = await prisma.relation.findMany({ where: { projectId }, orderBy: { createdAt: 'asc' } });
+  return rows.map(toShape).filter((shape): shape is RelationShape => shape !== null);
+}
+
+export async function relationsOfWorker(workerId: string): Promise<RelationShape[]> {
+  const rows = await prisma.relation.findMany({ where: { fromId: workerId } });
+  return rows.map(toShape).filter((shape): shape is RelationShape => shape !== null);
+}
+
+export async function createRelation(
+  projectId: string,
+  input: { kind: RelationKind; fromId: string; toId: string; config: RelationConfig },
+): Promise<RelationShape> {
+  const [from, to] = await Promise.all([
+    prisma.resource.findUnique({ where: { id: input.fromId } }),
+    prisma.resource.findUnique({ where: { id: input.toId } }),
+  ]);
+  if (!from || !to || from.projectId !== projectId || to.projectId !== projectId) throw new Error('relation.error.project');
+  if (from.id === to.id || !isResourceKind(from.kind) || !isResourceKind(to.kind) || !relationKindsBetween(from.kind, to.kind).includes(input.kind)) {
+    throw new Error('relation.error.kinds');
+  }
+  const config = parseRelationConfig(input.kind, input.config);
+  if (input.kind === 'consumes' && (config as ConsumesConfig).mode === 'durable' && !(config as ConsumesConfig).consumer) {
+    throw new Error('relation.error.consumer');
+  }
+  const row = await prisma.relation.create({
+    data: { projectId, kind: input.kind, fromId: input.fromId, toId: input.toId, config },
+  });
+  return toShape(row) as RelationShape;
+}
+
+export async function deleteRelation(id: string): Promise<void> {
+  await prisma.relation.delete({ where: { id } });
+}

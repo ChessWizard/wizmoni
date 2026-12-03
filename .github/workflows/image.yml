@@ -1,0 +1,79 @@
+# The image for linux/amd64 and linux/arm64: built on every pull request, published to Docker
+# Hub as `edge` from main and under its release tags from a v<version> tag that matches
+# package.json. Needs the repository variable DOCKERHUB_NAMESPACE and the secrets
+# DOCKERHUB_USERNAME and DOCKERHUB_TOKEN; see docs/en/19-images.md.
+name: image
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      IMAGE: docker.io/${{ vars.DOCKERHUB_NAMESPACE }}/wizmoni
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: docker/setup-qemu-action@v3
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build both platforms
+        if: github.event_name == 'pull_request'
+        run: node scripts/image.mjs check
+
+      - name: Check the publishing settings
+        if: github.event_name != 'pull_request'
+        env:
+          NAMESPACE: ${{ vars.DOCKERHUB_NAMESPACE }}
+          USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          test -n "$NAMESPACE" || { echo "::error::set the repository variable DOCKERHUB_NAMESPACE"; exit 1; }
+          test -n "$USERNAME" && test -n "$TOKEN" || { echo "::error::set the secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN"; exit 1; }
+
+      - name: Sign in to Docker Hub
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Publish edge
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: node scripts/image.mjs publish --edge --image "$IMAGE"
+
+      - name: Publish the release
+        if: github.event_name != 'pull_request' && startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          expected="$(node -p "require('./package.json').version")"
+          test "$version" = "$expected" || { echo "::error::tag v$version does not match package.json ($expected)"; exit 1; }
+          node scripts/image.mjs publish --image "$IMAGE" --version "$version"
+
+      - name: Update the Docker Hub overview
+        if: github.event_name != 'pull_request' && startsWith(github.ref, 'refs/tags/v') && vars.DOCKERHUB_OVERVIEW == 'true'
+        uses: peter-evans/dockerhub-description@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: ${{ vars.DOCKERHUB_NAMESPACE }}/wizmoni
+          readme-filepath: docker/hub-readme.md
+          short-description: Self-hosted console to monitor and operate your resources, act on metrics and ask Claude.

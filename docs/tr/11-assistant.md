@@ -1,0 +1,117 @@
+<!-- nav -->
+[wizmoni](../../README.md) · [Dokümantasyon](README.md) · [English](../en/11-assistant.md)
+<!-- /nav -->
+
+# Claude asistanı
+
+Her projenin Claude ile kendi konuşmaları vardır; Claude bulguları analiz edebilir ve projenin tamamını kendiliğinden inceleyebilir. Her soru taze ölçümlerle gönderilir; yanıtlar sistemin şu anki haliyle ilgilidir.
+
+## Üç motor
+
+| Motor | Neyle yanıt verir | Neye uyar |
+|---|---|---|
+| Anthropic API | Ayarlar'da (şifreli) saklanan bir API anahtarı ya da `ANTHROPIC_API_KEY` | Her şeye; kimsenin elle başlatmadığı işler için tek motor |
+| Claude Code (sunucu) | wizmoni sunucusunda oturum açmış `claude` CLI | Sunucunun senin kendi makinen olduğu tek kişilik bir kurulum |
+| Claude Code (makinem) | Soran kişinin kendi bilgisayarındaki `claude` CLI, eşleştirilmiş bir ajan üzerinden | Herkesin kendi Claude hesabını kullandığı paylaşımlı bir wizmoni |
+
+## Kapsamlar
+
+Asistanın çalıştığı her yerin **Ayarlar → Claude asistanı** altında kendi motoru, modeli ve eforu vardır:
+
+| Kapsam | Kim başlatır | Motorlar |
+|---|---|---|
+| Sohbet | Bir kişi; Asistan sayfasından ya da bir kaynaktan veya bulgudan | Üçü de |
+| İsteğe bağlı analiz | Bir kişi; **Claude ile analiz et** ile | Üçü de |
+| Otomatik analiz | Belirli bir önem derecesinde ve üstünde açılan bir bulgu; günde en fazla N tane | API |
+| Periyodik inceleme | Bir zamanlayıcı: her N saatte bir projenin tamamının okunması; risk belli bir düzeye ulaşınca bildirim | API |
+
+Otomatik analiz ve periyodik inceleme orada kimse yokken, günün her saatinde çalışır ve birinin oturum açmış olmasına bağlı olmamalıdır: Claude Code oturumu bir kişiye aittir ve o kişinin oturumu kadar sürer. Bu yüzden gözetimsiz kullanım için yapılmış olan API anahtarını kullanırlar; günlük sınır da açılıp kapanıp duran bir bulgunun faturayı şişirmesini engeller.
+
+## Yanıt dili
+
+Bir konuşma sorunun dilinde yanıtlanır. Bir analizin bunu alacağı bir sorusu yoktur, bu yüzden dil seçilir: her **Analiz** düğmesinde (bir bulgu, bir kaynak, bir sistem analizi, bir yük senaryosu) model ve eforun yanındaki üçüncü kutu o çağrı için İngilizceyi ya da Türkçeyi seçer. Ekranların dilinde başlar ve model gibi bu tarayıcıdaki son seçimini hatırlar. Kimse yokken yazılan planlar **Ayarlar → Asistan**'a uyar: otomatik analizin ve periyodik incelemenin ayrı yanıt dilleri vardır; gelen kutusuna ve Slack'e giden planlar otomatik analizinkini kullanır.
+
+Yalnızca cümlelerin dili değişir. Risk, aciliyet ve tür, her ekranın kendi dilinde gösterdiği sabit değerler olarak kalır; kaynakların, stream'lerin ve metriklerin adları olduğu gibi korunur.
+
+## Modeller ve efor
+
+Her kapsamın modeli ve eforu Ayarlar → Asistan'dadır ve her **Analiz** düğmesi kendi çağrısı için başka bir model ve efor seçebilir: bir bulguda, bir kaynakta, bir sistem analizinde ya da bir yük senaryosunda. Seçici bu tarayıcıdaki son seçimini hatırlar ve varsayılanı işaretler. API anahtarıyla liste, o anahtarın kullanabildiği modellerdir (Models API'den okunur); anahtar yoksa güncel modellerin kısa bir listesi gelir ve başka bir kimlik de yazılabilir. Claude Code motorları `opus`, `sonnet` ve `haiku` da alır. Hiçbir şey seçilmezse varsayılan `claude-opus-5-5`'tir.
+
+Arka plan işlemlerinin her birinin kendi modeli vardır: **otomatik analiz** (bir bulgu açıldığında yazılan plan) ve **periyodik inceleme**. Bunları Ayarlar → Asistan'da kendi kapsamlarında değiştir.
+
+wizmoni her isteği modelin aldığı biçime göre kurar: adaptif düşünme yalnızca desteklendiği yerde, modelin almadığı bir efor en yakın aldığına indirilir (form hangisinin gönderildiğini söyler) ve sunucu tarafı yedek model yalnızca onu sunan modellerde kullanılır. **Sunucu tarafı yedek model** açıkken bir modelin reddettiği ya da karşılayamadığı istek başarısız olmak yerine yedek modelle yanıtlanır.
+
+## Makineni eşleştirmek
+
+Ayarlar → **Makinelerim** → **Makine eşleştir**, tek kullanımlık ve on dakika geçerli bir kod ile bilgisayarında çalıştıracağın komutları gösterir (Node 18 veya üstü):
+
+```bash
+curl -fsSL https://wizmoni.example.com/wizmoni-agent.mjs -o wizmoni-agent.mjs
+node wizmoni-agent.mjs pair ABCD-2345 --panel https://wizmoni.example.com
+node ~/.wizmoni-agent/wizmoni-agent.mjs run
+```
+
+Ajan kendini `~/.wizmoni-agent/` altına kopyalar, token'ını `~/.wizmoni-agent/agent.json` dosyasında (izin 600; wizmoni yalnızca HMAC'ini tutar) saklar, wizmoni'ye dışarıya doğru bağlanır ve bekler. Makinende hiçbir şey dinlemez; bu yüzden NAT, VPN ya da bir güvenlik duvarının arkasında da çalışır. Makine, Claude Code sürümü, oturum açtığı hesap ve Claude Code'u araçsız çalıştırıp çalıştırmadığıyla Makinelerim altında görünür.
+
+| Komut | Ne yapar |
+|---|---|
+| `status` | Ajanın gördükleri: wizmoni erişilebilir mi, hangi `claude`'u çalıştırıyor, oturum açık mı, hangi sınırları uygulayabiliyor |
+| `use claude <yol>` | `PATH` yanlış `claude`'u bulduğunda çalıştırılacak olanı sabitler; `use claude auto` sabitlemeyi kaldırır |
+| `run --dry-run` | Her isteği reddeder; hiçbir şey çalıştırmadan bağlantıyı denemek için |
+| `service` | Ajanın makineyle birlikte başlaması için bir launchd (macOS) ya da systemd (Linux) tanımı yazdırır |
+| `update` | Ajanı, eşleştiği wizmoni'nin sunduğu sürümle değiştirir |
+
+O makinede Claude Code'a bir kez giriş yap (`claude auth login`); oturumun süresi dolduğunda `status` ve makine kartı bunu söyler.
+
+## Makinende ne çalışır
+
+Ajan tek bir program çalıştırır, `claude`'u; komut satırını da yapılandırılmış bir istekten kendisi kurar: bir soru, bağlam, bir model ve bir efor. wizmoni asla komut satırı göndermez. Claude Code `~/.wizmoni-agent/work` içinde, salt okunur plan modunda, kurulu sürüm bu seçenekleri tanıdığı sürece araçsız (`--tools ""`), MCP sunucusuz (`--strict-mcp-config`) ve senin özelleştirmelerin olmadan (`--safe-mode`) başlar; daha eski bir sürümde her araç adıyla tek tek reddedilir. Ajanın içinden başlatıldığı bir Claude Code oturumunun değişkenleri aktarılmaz. Her istek çalışmadan önce ajanın terminaline yazılır.
+
+Bu motordaki bir konuşma başladığı makinede ve yalnızca sahibi için devam eder; çünkü bir Claude Code oturumu yalnızca oluşturulduğu yerde sürdürülebilir. Analizler makinende oturum olarak kaydedilmez.
+
+## Konuşmalar
+
+**Asistan → Yeni konuşma** seçilen motorla tüm proje için bir konuşma başlatır; bir kaynakta ya da bulguda **Claude'a sor**, sohbet kapsamının motoruyla ona odaklı bir konuşma başlatır. İlk ekran başlangıç için sorular önerir: projenin sağlığı, daha ne kadar trafik kaldırabileceği, worker'ların doğru boyutta olup olmadığı, en büyük riskler.
+
+Bir konuşma açıldığında değil, ilk sorusuyla kaydedilir: açıp soru sormadan çıkmak geride hiçbir şey bırakmaz. Bir bulgu ya da kaynakta **Claude'a sor**, onunla ilgili yaptığın son konuşmaya döner; önceki yanıtlar görünür kalır. **Yeni konuşma** her zaman yeni bir tane başlatır. Her soru ve yanıt, konuşma silinene kadar saklanır; soldaki liste her birini içindeki mesaj sayısıyla gösterir. Bir yanıt yazılırken konuşma onu takip eder, ama okumak için yukarı kaydırırsan durur; sayfanın kendisi bıraktığın yerde kalır.
+
+## Claude ne görür
+
+Bağlam her soru için yeniden kurulur: projenin kaynakları ve durumları, türetilmiş metrikler (oranlar, backlog'lar, doygunluk, kapasite, endpoint gecikmesi ve sertifikaları), ilişkiler, kanıtlarıyla açık bulgular, odaklı bir konuşmada kaynağın ya da bulgunun ayrıntısı ve aşağıda anlatılan geçmiş özeti. Gizli bilgiler — token'lar, şifreler, anahtarlar, webhook URL'leri — asla eklenmez. API motoruyla bu bağlam Anthropic'e gönderilir; Claude Code motorlarıyla sunucuda ya da senin makinende oturum açmış hesaba gider.
+
+## Toplanan geçmiş
+
+Claude yalnızca şu anı görmez. Her soru ve her analiz bir **geçmiş özeti** taşır: her kaynak türünü anlatan metrikler için (bir NATS sunucusunun mesaj hızları, backlog'u, depolaması, CPU'su ve belleği; bir worker'ın gelen ve onaylanan mesajları, backlog'u, instance'ları ve CPU'su; bir API'nin istekleri, hataları, p95 gecikmesi, instance'ları ve CPU'su; bir Redis'in işlemleri, belleği, isabet oranı, gecikmesi, istemcileri ve çıkarmaları; bir endpoint'in gecikmesi ve yanıt verip vermediği) son 24 saat, 7 gün, 30 gün ve saklanan her şey boyunca ortalama, en düşük, en yüksek ve son değer ile tepenin dakikası. Geçmiş henüz bir öncekinden uzun değilse o pencere gönderilmez. Özet, projedeki kaynak sayısına göre birkaç yüz ile birkaç bin girdi token'ı arasındadır ve dakikalık ve saatlik özet katmanlarından bir saniyenin çok altında okunur.
+
+**Anthropic API** motorundaki bir konuşmada Claude geçmişi ayrıntısıyla kendisi de okuyabilir; wizmoni'nin yanıtladığı iki araçla:
+
+| Araç | Ne döndürür |
+|---|---|
+| `list_metrics` | Bir kaynak için saklanan her metrik (stream'ler, consumer'lar ve ilişkiler dahil) ve geçmişinin ne kadar geriye gittiği |
+| `metric_history` | Bir kaynağın en fazla 8 metriği, bir pencerede: bir aralık (15 dakikadan bir yıla ya da `all`) veya bir başlangıç/bitiş zamanı; ortalama, en düşük ve en yüksek değerle yaklaşık 120 dilim ve bir özet |
+
+Böylece *"dispatcher'ın backlog'u bu hafta ne zaman büyümeye başladı?"*, *"bugünkü trafik geçen pazartesiden fazla mı?"* ya da *"Redis belleği ay boyunca nasıl değişti?"* gibi bir soru wizmoni'nin sakladıklarından yanıtlanır; ekran Claude'un o sırada hangi kaynağı okuduğunu gösterir. Birkaç saatlik pencereler ham toplamalardan, birkaç günlükler dakikalık özetlerden, daha uzunları saatlik özetlerden okunur; bu yüzden uzun bir penceredeki kısa bir sıçrama ortalamada değil en yüksek değerde görünür. Bir soru en fazla sekiz tur sorgu yapar; araç çağrıları da diğerleri gibi girdi ve çıktı token'ı sayılır. Claude Code motorları ve analizler özeti alır, araçları almaz.
+
+**Ayarlar → Asistan → Toplanan geçmişi kullan** ikisini birden kapatır; o zaman yalnızca anlık durum gönderilir. Her katmanın ne kadar saklandığı Ayarlar → Veri'de belirlenir (bkz. [Veri nerede tutulur](16-data.md)); Claude hâlâ saklanan her şeyi okuyabilir.
+
+## Analizler ve incelemeler
+
+Bir bulguda ya da kaynakta **Claude ile analiz et** yapılandırılmış bir yanıt ister: bir özet, bir risk düzeyi, olası nedenler, öncelik sıralı aksiyonlar (her birinin aciliyeti, türü ve wizmoni'nin bir akışla ya da yedekle otomatikleştirip otomatikleştiremeyeceği) ve sonrasında izlenecekler. Arka planda çalışır; bittiğinde ekran dolar. Sistem analizleri ve yük senaryoları da aynı biçimde, wizmoni'nin hesapladığı değerlerden yorumlanır (bkz. [Kapasite ve sistem analizi](07-capacity.md)).
+
+**İçgörüler → Analizler** her analizi en yeniden başlayarak otuzar otuzar saklar: onu kimin ya da neyin başlattığı (bir kişi, bir bulgu, periyodik inceleme), model ve efor, risk ve sonuç. Türe göre süz, birini açıp tamamını oku ya da bulgusuna git. Kutucuklar bugün yapılan Claude çağrılarını ve kayıtlı çözümlerin tasarruf ettirdiklerini sayar.
+
+## Kayıtlı çözümler: aynı sorunu bir kez yanıtlamak
+
+Claude bir bulguyu analiz ederken hangi değerlerin bir tekrardan diğerine değiştiği (birikim, bir hız, konu) ona söylenir ve bunları yer tutucu olarak yazar. Yanıt, o kaynaktaki o kuralın **kayıtlı çözümü** olarak saklanır. Aynı kural orada yeniden tetiklendiğinde:
+
+1. duyuru, kayıtlı çözümün o anın değerleriyle doldurulmuş planını gelen kutusuna ve Slack'e taşır;
+2. bulgunun analiz paneli onu *Claude çağrısı yok* işaretiyle kayıtlı çözüm olarak gösterir;
+3. otomatik analiz atlanır; günlük hak harcanmaz.
+
+Bulguda **Claude'suz uygula** onu kayıtlı çözümden yeniden yanıtlar; **Doğru olarak işaretle** onaylar; **Kullanımdan kaldır** bir sonraki tekrarı yeniden Claude'a gönderir; Claude'a yeniden sormak seçilen dildeki kayıtlı çözümü yeni yanıtla değiştirir. Kayıtlı çözümler dil başına tutulur: İngilizce ve Türkçe yanıtlanmış bir bulgunun ikisinden de birer tane vardır; panel yanıt dilindekiyle açılır ve üstündeki anahtar diller arasında geçirir; **Claude'suz uygula**, **Doğru olarak işaretle** ve **Kullanımdan kaldır** gösterilen çözüm için çalışır. Başka dildeki bir çözüm, seninki yazılana kadar diliyle işaretlenerek gösterilmeye devam eder. **İçgörüler → Analizler → Kayıtlı çözümler** hepsini ne kadar kullanıldıklarıyla listeler.
+
+**Otomatik analiz** (Ayarlar → Asistan), seçilen önemdeki bir bulgu açıldığında ve onu yanıtlayan kayıtlı bir çözüm yoksa, günlük sınır içinde Claude'dan bir plan ister; plan **Aksiyon planı hazır** olarak gönderilir. Seçilen riskin üstündeki bir periyodik inceleme de projenin kanallarına, ona bağlantı vererek bildirilir.
+
+<!-- foot -->
+← Önceki: [Bildirimler ve Slack](10-notifications.md) · [Dokümantasyon](README.md) · Sonraki: [Ayarlar, kişiler ve güvenlik](12-settings-security.md) →
+<!-- /foot -->

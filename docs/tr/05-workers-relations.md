@@ -1,0 +1,94 @@
+<!-- nav -->
+[wizmoni](../../README.md) · [Dokümantasyon](README.md) · [English](../en/05-workers-relations.md)
+<!-- /nav -->
+
+# Worker'lar, API'ler, endpoint'ler ve ilişkiler
+
+Worker, NATS'tan tüketen ya da ona yayınlayan ve başka şeyleri çağıran bir servistir; API, isteklere yanıt veren ve NATS'a yazıp ondan okuyabilen bir servistir; endpoint ise bir şeyin bağımlı olduğu bir adrestir. İlişkiler bunları birbirine bağlar; ortak metrikler ve harita buradan gelir.
+
+## Worker platformları
+
+| Platform | Ne okur | Neyle ölçekler | Yeniden boyutlandırma (CPU, bellek) |
+|---|---|---|---|
+| Yok | NATS'tan instance'lar: eşleşen bağlantı adları ya da bir push consumer'ın abonelikleri | — | — |
+| Cloud Run servisi | Instance sayısı, CPU ve bellek kullanımı (Cloud Monitoring), en az ve en çok instance, CPU kısıtlaması, revision, limitler | `scaling.minInstanceCount` (servis manuel ölçekleme kullanıyorsa manuel sayı) | Container limitleri, yeni bir revision olarak |
+| Cloud Run worker pool | Manuel instance sayısı, aynı kullanım değerleri, limitler | `scaling.manualInstanceCount` | Container limitleri |
+| Kubernetes | Replica'lar (istenen, hazır), pod'lar ve yeniden başlamalar, `metrics.k8s.io`'dan CPU ve bellek, limitler | Deployment'ın ya da stateful set'in `/scale` alt kaynağı | Container'ın limitleri ve request'leri |
+| Docker | Bir compose servisinin ya da bir container'ın çalışan container'ları, yeniden başlamalar | `docker compose up --scale` | — (compose dosyasını düzenle) |
+
+- **Cloud Run**, projede `run.services.get` ve `run.services.update` (ya da worker pool karşılıkları) ile `monitoring.timeSeries.list` izinleri olan bir Google Cloud kimlik bilgisi ister.
+- **Kubernetes** API sunucusuna iki yoldan ulaşır. Küme içindeyken API URL'ini boş bırak; wizmoni pod'un servis hesabını kullanır. Dışarıdan API URL'ini, bir token'ı ve kümenin CA'sını ver. Hesabın deployment ya da stateful set ile onun `scale` alt kaynağında `get` ve `patch`, pod'larda `list`, kullanım için de `pods.metrics.k8s.io` üzerinde `get` ve `list` izni olmalı.
+- **Docker** yerel soketi ya da `tcp://host:2376` adresindeki uzak bir engine'i, engine'in güvendiği istemci sertifikası ve anahtarıyla okur. Bir compose servisini ölçeklemek için compose'lu docker CLI ve compose dosyasının yolu gerekir.
+
+## API'ler
+
+API, worker'la aynı platformlarda çalışır; yalnızca istek almayan Cloud Run worker pool bunun dışındadır. NATS'a ve endpoint'lere de aynı şekilde bağlanır. Onu ayıran, neyle değerlendirildiğidir: trafiği.
+
+| Değer | Nereden gelir |
+|---|---|
+| Durum sınıfına göre (2xx–5xx) saniyedeki istek | Cloud Run: `run.googleapis.com/request_count`, sınıf başına toplanır |
+| Hata oranı (5xx payı) ve 4xx payı | Aynı sayımlar |
+| Gecikme p50, p95, p99 ve ortalama | Cloud Run: revizyonlar arasında tek bir dağılımda birleştirilen `request_latencies`; yüzdelikler bu dağılımdan okunur, böylece tek okuma hepsini verir |
+| Instance başına aynı anda işlenen istek ve sınırı | Cloud Run: `container/max_request_concurrencies` ve servisin eşzamanlılık ayarı; diğer platformlarda elle girilen bir sınır |
+| İşlenmekte olan istek | Little yasası: saniyedeki istek × ortalama gecikme |
+| Sağlık kontrolü | Her toplamada wizmoni'den API'nin sağlık adresine bir istek: çalışıyor mu, yanıt süresi, durum kodu, sertifika |
+| Instance'lar, CPU, bellek, sınırlar, CPU tahsisi, revizyon | Worker'daki gibi platformdan |
+
+- Cloud Run istekleri dakika dakika sayar ve bir iki dakika gecikmeyle yayınlar. wizmoni son dakikayı en fazla dakikada bir okur ve aradaki toplamalarda yeniden kullanır: API başına dakikada üç Monitoring okuması; worker'ın da istediği `monitoring.timeSeries.list` izniyle.
+- Kubernetes'te, Docker'da ya da platform yokken istek değerleri yoktur; API'nin dışarıdan yanıt verip vermediğini sağlık kontrolü, instance'larını ve kullanımını platform gösterir.
+- Her API'nin iki hedefi vardır: 95. yüzdelik için bir **gecikme hedefi** (varsayılan 2000 ms) ve 5xx payı için bir **hata hedefi** (varsayılan %1). Dakikada en az on istekte hata hedefini kaçırırken API bozulmuş, sağlık kontrolü başarısızken erişilemez görünür.
+- Önce worker olarak eklenmiş bir kaynak, ayarlarından API'ye (ve geri) çevrilebilir. İlişkiler, geçmiş ve platform bağlantısı kalır; açık bulgular aynı adlı API kuralına taşınır, böylece hâlâ geçerli olan bir şey yeniden duyurulmaz.
+- Flow'lar bir API'nin instance sayısını ve boyutunu worker'ınki gibi ayarlayabilir; bir consumer'a göre otomatik ölçekleme worker'a özgü kalır, çünkü API'yi platform trafiğine göre ölçekler.
+
+| Kural | Ne zaman tetiklenir |
+|---|---|
+| API erişilemiyor | Art arda iki sağlık kontrolü başarısız olursa (kritik) |
+| API hata oranı yüksek | 10 toplamadaki 5xx payı, en az 20 istekte hata hedefinin üstündeyse; hedefin beş katında kritik |
+| İsteklerin çoğu reddediliyor (4xx) | 10 toplamadaki 4xx payı %25 ya da üstündeyse |
+| API yavaş | p95 10 toplama boyunca gecikme hedefinin üstünde kalırsa; hedefin iki katında kritik |
+| API trafiği kesildi | Önceki 40 toplamada dakikada en az 3 istek varken 20 toplama boyunca hiç istek gelmezse |
+| Eşzamanlılık sınırına yakın | Instance başına aynı anda işlenen istek 6 toplama boyunca sınırın %80'indeyse; instance üst sınırındayken kritik |
+| Yanıtlardan sonra CPU kısılıyor | NATS ile de çalışan bir API'ye CPU yalnızca istek sırasında veriliyorsa |
+
+API'nin worker'la paylaştığı platform kuralları ve tüm varsayılanlar [Bulgular ve kurallar](06-findings-rules.md) sayfasındadır.
+
+## Endpoint'ler
+
+Endpoint kaynağı bir HTTP ya da TCP adresini kendi aralığında kontrol eder: yanıt veriyor mu, ne kadar hızlı, hangi durum koduyla, gövdede beklenen metin var mı ve TLS sertifikasının kaç günü kaldı. Ekranı bu değerleri, geçmişlerini ve onu hangi servislerin çağırdığını gösterir.
+
+| Kural | Ne zaman tetiklenir |
+|---|---|
+| Endpoint kapalı | Art arda iki kontrol başarısız olursa (kritik) |
+| Endpoint yavaş | Art arda üç kontrol endpoint'in yavaş eşiğinden uzun sürerse |
+| Sertifikanın süresi doluyor | Sertifikanın 21 günden az süresi kaldıysa (5 günün altında kritik) |
+
+## İlişkiler
+
+İlişkileri **Topoloji** sayfasında oluştur. Neyin neye bağlanabileceği rollerden çıkar; bu yüzden yeni bir tür, yeni ilişki tipleri gerektirmeden yerine oturur:
+
+| İlişki | Kimden → kime | Ne taşır |
+|---|---|---|
+| Tüketir | Servis → hub | Bir JetStream consumer'ı (stream ve durable adı) ya da bir core subject |
+| Üretir | Servis → hub | Yayınladığı subject'lerle birlikte bir stream |
+| Çağırır | Servis → endpoint ya da servis → servis | Bir not; örneğin yol ya da amaç |
+| Kullanır | Servis → depo | Bir not; trafiği deponun işlemleri temsil eder ve çökmüş bir depo ilişkiyi durmuş olarak işaretler |
+
+Harita kaynakları role göre sütunlara dizer — yalnızca yayınlayan servisler, kanallarıyla hub'lar, servisler, endpoint'ler — ve her ilişkiyi oranı ve backlog'uyla çizer; çağrılar noktalıdır. Bir kaynağın üzerine gelince bağlı olmadığı her şey soluklaşır.
+
+## Ortak metrikler
+
+Her tüketim ilişkisi için worker ekranı varışı, işlemeyi, backlog'u, boşaltma süresini, teslim çarpanını ve şunları gösterir:
+
+- **Instance başına oran.** Instance'lar meşgulken *ölçülür* — onay bekleyen mesajlar `max_ack_pending`'in %80'i ya da üstündeyse veya mevcut hızla en az beş saniyelik iş kuyruktaysa. Worker'da sen ayarladıysan *yapılandırılmış*tır. Aksi halde bir *alt sınır*dır: boşta bekleyen bir worker yapabileceğini değil, gelen kadarını işler.
+- **Kullanım** — varışın, mevcut instance'ların kapasitesine oranı.
+- **Gereken instance** — varışın, hedef kullanımda (varsayılan %70, bkz. Ayarlar) instance başına orana bölümü. Oran alt sınırsa gereksinim bir üst sınırdır ve bunu söyler.
+
+Çekişler arasında bir saniyelik mesajın birikmesine izin veren bir toplu (batch) consumer doymuş değildir; bu yüzden daha fazla instance istemez.
+
+## Elle ölçeklemek ve boyutlandırmak
+
+Platformu olan bir worker'da **Instance sayısını ayarla**, mevcut ve yeni sayıyı söyleyen bir onaydan sonra ölçekler. Her ölçekleme denetim kaydına yazılır. CPU ve belleği değiştirmek bir flow aksiyonudur; böylece planlanabilir, dry run'da denenebilir ve zamanlanabilir: bkz. [Flow'lar ve otomatik ölçekleme](08-flows.md).
+
+<!-- foot -->
+← Önceki: [NATS'ı izlemek](04-nats.md) · [Dokümantasyon](README.md) · Sonraki: [Bulgular ve kurallar](06-findings-rules.md) →
+<!-- /foot -->

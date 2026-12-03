@@ -1,0 +1,137 @@
+import Link from 'next/link';
+import { can } from '@/core/auth/roles';
+import { signatureOf } from '@/core/claude/playbook';
+import { OUTPUT_LANGUAGES } from '@/core/claude/prompts';
+import { effectiveParams, RULES } from '@/core/rules/catalog';
+import { requireUser } from '@/services/auth/guard';
+import { analysesPage, analysisCounts, playbooksPage } from '@/services/claude/history';
+import { prisma } from '@/services/db/client';
+import { findingCounts, findingInProject, findingsPage } from '@/services/insights/list';
+import { serverTranslator } from '@/services/panel/translator';
+import { systemModel } from '@/services/system/model';
+import { PageHead } from '@/shared/ui/primitives';
+import { Icon } from '@/shared/ui/icons';
+import type { IconName } from '@/shared/ui/icons';
+import { loadProject } from '@/features/projects/load';
+import { AnalysesView } from '@/features/insights/components/analyses-view';
+import { CapacityView } from '@/features/insights/components/capacity-view';
+import { FindingsView } from '@/features/insights/components/findings-view';
+import { RulesView } from '@/features/insights/components/rules-view';
+import { SystemView } from '@/features/system/components/system-view';
+import type { AnalysisFilter } from '@/services/claude/history';
+
+const TABS = ['findings', 'system', 'capacity', 'analyses', 'rules'] as const;
+type Tab = (typeof TABS)[number];
+const TAB_ICON: Record<Tab, IconName> = { findings: 'alert', system: 'topology', capacity: 'layers', analyses: 'assistant', rules: 'shield' };
+
+export default async function InsightsPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<{ tab?: string; f?: string; status?: string; analyse?: string; a?: string; kind?: string; view?: string }>;
+}) {
+  const { slug } = await params;
+  const query = await searchParams;
+  const [user, project, t] = await Promise.all([requireUser(), loadProject(slug), serverTranslator()]);
+  const tab: Tab = (TABS as readonly string[]).includes(query.tab ?? '') ? (query.tab as Tab) : 'findings';
+  const base = `/p/${project.slug}/insights`;
+  const canOperate = can(user.role, 'operate');
+
+  let body: React.ReactNode = null;
+  if (tab === 'findings') {
+    const statusFilter = query.status === 'resolved' ? 'resolved' : 'active';
+    const [first, counts, named] = await Promise.all([
+      findingsPage(project.id, statusFilter, null),
+      findingCounts(project.id),
+      query.f ? findingInProject(project.id, query.f) : Promise.resolve(null),
+    ]);
+    const focused = named ?? first.items[0] ?? null;
+    const stored = focused ? await prisma.playbook.findMany({ where: { projectId: project.id, signature: signatureOf(focused.resourceId, focused.ruleKey) } }) : [];
+    const playbooks = OUTPUT_LANGUAGES.flatMap((language) => stored.filter((row) => row.language === language));
+    body = (
+      <FindingsView
+        project={{ id: project.id, slug: project.slug }}
+        canOperate={canOperate}
+        first={first}
+        focused={focused}
+        counts={counts}
+        statusFilter={statusFilter}
+        analyse={query.analyse === '1'}
+        playbooks={playbooks.map((row) => ({
+          id: row.id,
+          status: row.status as 'active' | 'approved' | 'retired',
+          uses: row.uses,
+          model: row.model,
+          updatedAt: row.updatedAt.getTime(),
+          lastUsedAt: row.lastUsedAt?.getTime() ?? null,
+          language: row.language,
+        }))}
+      />
+    );
+  } else if (tab === 'system' || tab === 'capacity') {
+    const model = await systemModel(project.id);
+    body =
+      tab === 'system' ? (
+        <SystemView project={{ id: project.id, slug: project.slug }} model={model} canOperate={canOperate} />
+      ) : (
+        <CapacityView project={{ id: project.id, slug: project.slug }} model={model} canOperate={canOperate} />
+      );
+  } else if (tab === 'analyses') {
+    const view = query.view === 'playbooks' ? 'playbooks' : 'analyses';
+    const filter: AnalysisFilter = ['finding', 'resource', 'project', 'capacity', 'system', 'auto', 'review', 'reused'].includes(query.kind ?? '') ? (query.kind as AnalysisFilter) : 'all';
+    const [analyses, playbooks, counts] = await Promise.all([
+      view === 'analyses' ? analysesPage(project.id, filter, null) : Promise.resolve({ items: [], next: null }),
+      view === 'playbooks' ? playbooksPage(project.id, null) : Promise.resolve({ items: [], next: null }),
+      analysisCounts(project.id),
+    ]);
+    body = (
+      <AnalysesView
+        project={{ id: project.id, slug: project.slug }}
+        view={view}
+        filter={filter}
+        analyses={analyses}
+        playbooks={playbooks}
+        counts={counts}
+        selectedId={query.a ?? null}
+        canOperate={canOperate}
+      />
+    );
+  } else {
+    const overrides = await prisma.ruleOverride.findMany({ where: { projectId: project.id } });
+    const byKey = new Map(overrides.map((row) => [row.ruleKey, row]));
+    body = (
+      <RulesView
+        projectId={project.id}
+        canConfigure={can(user.role, 'configure')}
+        rules={RULES.map((rule) => {
+          const override = byKey.get(rule.key);
+          return {
+            key: rule.key,
+            appliesTo: rule.appliesTo,
+            category: rule.category,
+            defaults: rule.defaults,
+            enabled: override ? override.enabled : true,
+            params: effectiveParams(rule, override ? { enabled: override.enabled, params: override.params as Record<string, number | string | boolean> } : undefined),
+            overridden: Boolean(override),
+          };
+        })}
+      />
+    );
+  }
+
+  return (
+    <div className="page">
+      <PageHead eyebrow={t('nav.insights')} title={t('insights.title')} lede={t('insights.lede')} />
+      <nav className="tabs" aria-label={t('insights.title')}>
+        {TABS.map((item) => (
+          <Link key={item} href={item === 'findings' ? base : `${base}?tab=${item}`} className={`tab${tab === item ? ' is-on' : ''}`} aria-current={tab === item ? 'page' : undefined}>
+            <Icon name={TAB_ICON[item]} size={15} />
+            {t(`insights.tab.${item}`)}
+          </Link>
+        ))}
+      </nav>
+      {body}
+    </div>
+  );
+}

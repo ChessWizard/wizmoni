@@ -1,0 +1,7 @@
+# wizmoni behind Caddy (COMPOSE_PROFILES=https). Caddy obtains and renews the certificate for
+# WIZMONI_DOMAIN by itself; the domain's DNS must point at this server and ports 80 and 443
+# must be reachable. With the default, localhost, it uses its own local certificate authority.
+{$WIZMONI_DOMAIN:localhost} {
+	encode zstd gzip
+	reverse_proxy wizmoni:3200
+}

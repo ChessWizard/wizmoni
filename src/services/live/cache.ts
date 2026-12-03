@@ -1,0 +1,77 @@
+import type { NatsCounters } from '@/core/nats/derive';
+import type { RedisCounters } from '@/core/redis/derive';
+import type { ResourceDerived } from '@/core/resources/derived';
+import type { HistoryFrame } from '@/core/rules/types';
+import type { ResourceKind } from '@/core/resources/kinds';
+
+/**
+ * What the collectors last saw, kept in memory so screens refresh without a database
+ * read and rules can look back over the last few minutes. It lives on globalThis because
+ * route handlers and the scheduler can otherwise get separate copies of this module.
+ */
+export type LiveStatus = 'UP' | 'DEGRADED' | 'DOWN' | 'UNKNOWN';
+
+export interface LiveEntry {
+  resourceId: string;
+  projectId: string;
+  kind: ResourceKind;
+  name: string;
+  status: LiveStatus;
+  derived: ResourceDerived | null;
+  counters: NatsCounters | RedisCounters | null;
+  error: string | null;
+  collectedAt: number | null;
+  lastSuccessAt: number | null;
+  latencyMs: number | null;
+  history: HistoryFrame[];
+  historyLoaded: boolean;
+  running: boolean;
+  stateWrittenAt: number | null;
+  stateSignature: string | null;
+}
+
+export const HISTORY_LIMIT = 360;
+
+const store = globalThis as typeof globalThis & { __wizmoniLive?: Map<string, LiveEntry> };
+const entries: Map<string, LiveEntry> = store.__wizmoniLive ?? new Map();
+store.__wizmoniLive = entries;
+
+export function liveEntry(resource: { id: string; projectId: string; kind: ResourceKind; name: string }): LiveEntry {
+  let entry = entries.get(resource.id);
+  if (!entry) {
+    entry = {
+      resourceId: resource.id,
+      projectId: resource.projectId,
+      kind: resource.kind,
+      name: resource.name,
+      status: 'UNKNOWN',
+      derived: null,
+      counters: null,
+      error: null,
+      collectedAt: null,
+      lastSuccessAt: null,
+      latencyMs: null,
+      history: [],
+      historyLoaded: false,
+      running: false,
+      stateWrittenAt: null,
+      stateSignature: null,
+    };
+    entries.set(resource.id, entry);
+  }
+  entry.name = resource.name;
+  return entry;
+}
+
+export function peekLive(resourceId: string): LiveEntry | undefined {
+  return entries.get(resourceId);
+}
+
+export function forgetLive(resourceId: string): void {
+  entries.delete(resourceId);
+}
+
+export function pushHistory(entry: LiveEntry, frame: HistoryFrame): void {
+  entry.history.push(frame);
+  if (entry.history.length > HISTORY_LIMIT) entry.history.splice(0, entry.history.length - HISTORY_LIMIT);
+}

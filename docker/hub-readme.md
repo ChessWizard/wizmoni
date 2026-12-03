@@ -1,0 +1,70 @@
+# wizmoni
+
+**See inside every resource, know when to act, act from the same screen.**
+
+wizmoni is a self-hosted console for monitoring and operating the resources your systems run on. It collects their metrics, explains what it sees, raises findings with concrete fixes, analyses capacity and failure impact, acts on the measurements through flows (scale, resize, notify, webhook, backup), and lets you ask Claude about the system at any moment and act on the answer from the same screen. Resources today: NATS servers, workers and APIs on Cloud Run, Kubernetes or Docker, Redis (self-managed or Memorystore) and HTTP/TCP endpoints. No telemetry.
+
+## Platforms
+
+One tag carries `linux/amd64` and `linux/arm64`, so the same command runs on:
+
+- Linux servers: Debian, Ubuntu, RHEL and others, on x86-64 or ARM64 (Graviton, Ampere, Raspberry Pi 4 and 5 with a 64-bit system)
+- macOS on Intel or Apple silicon, with Docker Desktop, OrbStack or Colima
+- Windows 10 and 11 with Docker Desktop in Linux containers mode (WSL 2), and Windows Server through WSL 2
+
+## Quick start
+
+```bash
+docker run -d --name wizmoni --restart unless-stopped -p 3200:3200 -v wizmoni-data:/data wizmoni/wizmoni:latest
+```
+
+Open http://localhost:3200 and create the owner account. On first start the container generates its secret, prepares its own PostgreSQL on the `/data` volume and applies migrations; nothing else is needed.
+
+## On a server
+
+The image carries a compose setup and installers. On Linux or macOS:
+
+```bash
+docker run --rm --entrypoint cat wizmoni/wizmoni:latest /opt/wizmoni/deploy/install.sh > install.sh
+sudo sh install.sh --owner-email you@example.com
+```
+
+On Windows, in PowerShell:
+
+```powershell
+docker run --rm --entrypoint cat wizmoni/wizmoni:latest /opt/wizmoni/deploy/install.ps1 > install.ps1
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -OwnerEmail you@example.com
+```
+
+The installers write `compose.yaml` and `.env` into one folder, start the console and wait until it answers. Options add HTTPS with automatic certificates (`--domain`), a separate PostgreSQL or TimescaleDB container (`--database`), an existing database (`--database external --database-url ...`) and access to the host's Docker (`--docker-socket`). Run them again to upgrade.
+
+## Tags
+
+| Tag | Meaning |
+|---|---|
+| `1.4.2` | One release; never moves |
+| `1.4`, `1` | The newest release of that line |
+| `latest` | The newest stable release (before 1.0, the newest release) |
+| `beta`, `rc` | The newest pre-release of that kind |
+| `edge` | The main branch; for trying, not for servers |
+
+Pin a release on servers and upgrade when you choose.
+
+## Configuration
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DATABASE_URL` | empty | PostgreSQL to use. Empty: the container runs its own on `/data` |
+| `AUTH_SECRET` | generated | Encrypts stored secrets. Empty: generated once into `/data/auth-secret` |
+| `WIZMONI_URL` | `http://localhost:3200` | The address people open; used in Slack links |
+| `WIZMONI_SECURE_COOKIES` | `false` | `true` behind HTTPS |
+| `OWNER_EMAIL`, `OWNER_NAME`, `OWNER_PASSWORD` | empty | The first owner, created while no user exists |
+| `WIZMONI_JOBS` | `on` | Background jobs; `off` on extra instances that only serve screens |
+| `WIZMONI_METRICS_ENGINE` | `auto` | Metric history on TimescaleDB when the database has it |
+| `ANTHROPIC_API_KEY` | empty | Optional; a key stored in Settings takes precedence |
+
+Port `3200`. Volume `/data`: the generated secret, the built-in database, local backups and the assistant's working folder; back it up. Health: `GET /api/health`, used by the image's health check. Mount `/var/run/docker.sock` to watch and scale Docker containers on the host; the image includes the Docker CLI with Compose.
+
+## License
+
+Apache License 2.0.

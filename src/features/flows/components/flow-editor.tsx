@@ -1,0 +1,409 @@
+'use client';
+
+import { useRouter } from 'next/navigation';
+import { useState, useTransition } from 'react';
+import { nextRuns, parseCron } from '@/core/flows/cron';
+import type { FlowAction, FlowCondition, FlowTrigger, Operator } from '@/core/flows/types';
+import { OPERATORS } from '@/core/flows/types';
+import { useNow } from '@/shared/lib/clock';
+import { useFormat } from '@/shared/lib/format';
+import type { MessageKey } from '@/shared/i18n/translate';
+import { translateDynamic } from '@/shared/i18n/translate';
+import { useLocale, useTranslator } from '@/shared/i18n/provider';
+import { Icon } from '@/shared/ui/icons';
+import { Segmented } from '@/shared/ui/interactive';
+import { saveFlowAction } from '../actions';
+
+export interface FlowEditorOptions {
+  resources: { id: string; name: string; kind: string; keys: string[] }[];
+  workers: { id: string; name: string; kind: 'worker' | 'api'; relations: { id: string; label: string }[] }[];
+  policies: { id: string; name: string }[];
+  ruleKeys: string[];
+}
+
+export interface FlowEditorValue {
+  id: string | null;
+  name: string;
+  trigger: FlowTrigger;
+  condition: FlowCondition | null;
+  action: FlowAction;
+  cooldownSec: number;
+  dryRun: boolean;
+  enabled: boolean;
+}
+
+type ActionType = FlowAction['type'];
+
+function defaultAction(type: ActionType, options: FlowEditorOptions): FlowAction {
+  const worker = options.workers[0];
+  const consumer = options.workers.find((item) => item.kind === 'worker' && item.relations.length) ?? options.workers.find((item) => item.kind === 'worker');
+  switch (type) {
+    case 'scale_fixed':
+      return { type, workerId: worker?.id ?? '', instances: 1 };
+    case 'scale_auto':
+      return { type, workerId: consumer?.id ?? '', relationId: consumer?.relations[0]?.id ?? '', targetUtilization: 0.7, min: 1, max: 10, maxStep: 2, drainSec: 300, scaleDownAfterSec: 600 };
+    case 'notify':
+      return { type, severity: 'WARN', message: '' };
+    case 'webhook':
+      return { type, url: 'https://' };
+    case 'backup':
+      return { type, policyId: options.policies[0]?.id ?? '' };
+    case 'resize':
+      return { type, workerId: worker?.id ?? '', cpu: '1', memory: '1Gi' };
+  }
+}
+
+const TIME_ZONES = ['UTC', 'Europe/Istanbul', 'Europe/London', 'Europe/Berlin', 'America/New_York', 'America/Los_Angeles', 'Asia/Dubai', 'Asia/Singapore'];
+
+/** The next times a cron expression fires, so a schedule is checked before it is saved. */
+function SchedulePreview({ cron, timeZone }: { cron: string; timeZone: string }) {
+  const t = useTranslator();
+  const now = useNow();
+  const format = useFormat();
+  const spec = parseCron(cron);
+  if (!spec) return <span className="error-text small">{t('flow.trigger.cronInvalid')}</span>;
+  const runs = nextRuns(spec, timeZone, now, 3);
+  return <span className="hint">{runs.length ? t('flow.trigger.nextRuns', { runs: runs.map((at) => format.dateTime(at)).join(' · ') }) : t('flow.trigger.never')}</span>;
+}
+
+export function FlowEditor({ projectId, slug, options, initial }: { projectId: string; slug: string; options: FlowEditorOptions; initial?: FlowEditorValue }) {
+  const t = useTranslator();
+  const locale = useLocale();
+  const router = useRouter();
+  const [name, setName] = useState(initial?.name ?? '');
+  const [trigger, setTrigger] = useState<FlowTrigger>(initial?.trigger ?? { type: 'interval', everySec: 60 });
+  const [condition, setCondition] = useState<FlowCondition | null>(initial?.condition ?? null);
+  const [action, setAction] = useState<FlowAction>(initial?.action ?? defaultAction('scale_auto', options));
+  const [cooldownSec, setCooldownSec] = useState(initial?.cooldownSec ?? 300);
+  const [dryRun, setDryRun] = useState(initial?.dryRun ?? true);
+  const [enabled, setEnabled] = useState(initial?.enabled ?? false);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+
+  const conditionKeys = options.resources.find((resource) => resource.id === condition?.resourceId)?.keys ?? [];
+  const worker = 'workerId' in action ? options.workers.find((item) => item.id === action.workerId) : undefined;
+
+  return (
+    <form
+      className="form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        start(async () => {
+          setError(null);
+          const result = await saveFlowAction(projectId, initial?.id ?? null, { name, trigger, condition, action, cooldownSec, dryRun, enabled });
+          if ('error' in result) setError(result.error);
+          else router.push(`/p/${slug}/flows`);
+        });
+      }}
+    >
+      <div className="field">
+        <label htmlFor="flow-name">{t('flow.field.name')}</label>
+        <input id="flow-name" className="input" value={name} onChange={(event) => setName(event.target.value)} required placeholder={t('flow.field.namePlaceholder')} />
+      </div>
+
+      <div className="panel pad stack">
+        <span className="eyebrow">1 · {t('flow.trigger')}</span>
+        <Segmented
+          value={trigger.type}
+          onChange={(type) =>
+            setTrigger(
+              type === 'interval'
+                ? { type, everySec: 60 }
+                : type === 'finding'
+                  ? { type, ruleKeys: [], minSeverity: 'WARN' }
+                  : type === 'schedule'
+                    ? { type, cron: '0 9 * * 1-5', timeZone: 'Europe/Istanbul' }
+                    : { type: 'external' },
+            )
+          }
+          options={[
+            { value: 'interval', label: t('flow.trigger.interval') },
+            { value: 'schedule', label: t('flow.trigger.schedule') },
+            { value: 'finding', label: t('flow.trigger.finding') },
+            { value: 'external', label: t('flow.trigger.external') },
+          ]}
+        />
+        {trigger.type === 'interval' ? (
+          <div className="field" style={{ maxWidth: 260 }}>
+            <label htmlFor="flow-every">{t('flow.trigger.everySec')}</label>
+            <input id="flow-every" className="input" type="number" min={15} value={trigger.everySec} onChange={(event) => setTrigger({ type: 'interval', everySec: Number(event.target.value) })} />
+          </div>
+        ) : null}
+        {trigger.type === 'finding' ? (
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor="flow-rules">{t('flow.trigger.rules')}</label>
+              <select
+                id="flow-rules"
+                className="select"
+                multiple
+                size={6}
+                value={trigger.ruleKeys}
+                onChange={(event) => setTrigger({ ...trigger, ruleKeys: Array.from(event.target.selectedOptions).map((option) => option.value) })}
+              >
+                {options.ruleKeys.map((key) => (
+                  <option key={key} value={key}>
+                    {translateDynamic(locale, `rule.${key}.title`, undefined, key)}
+                  </option>
+                ))}
+              </select>
+              <span className="hint">{t('flow.trigger.rulesHint')}</span>
+            </div>
+            <div className="field">
+              <label htmlFor="flow-minsev">{t('flow.trigger.minSeverity')}</label>
+              <select id="flow-minsev" className="select" value={trigger.minSeverity} onChange={(event) => setTrigger({ ...trigger, minSeverity: event.target.value as 'INFO' | 'WARN' | 'CRIT' })}>
+                <option value="INFO">{t('severity.INFO')}</option>
+                <option value="WARN">{t('severity.WARN')}</option>
+                <option value="CRIT">{t('severity.CRIT')}</option>
+              </select>
+            </div>
+          </div>
+        ) : null}
+        {trigger.type === 'schedule' ? (
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor="flow-cron">{t('flow.trigger.cron')}</label>
+              <input id="flow-cron" className="input mono" value={trigger.cron} onChange={(event) => setTrigger({ ...trigger, cron: event.target.value })} placeholder="0 9 * * 1-5" />
+              <span className="hint">{t('flow.trigger.cronHint')}</span>
+            </div>
+            <div className="field">
+              <label htmlFor="flow-tz">{t('flow.trigger.timeZone')}</label>
+              <input id="flow-tz" className="input mono" list="flow-tzs" value={trigger.timeZone} onChange={(event) => setTrigger({ ...trigger, timeZone: event.target.value })} />
+              <datalist id="flow-tzs">
+                {TIME_ZONES.map((zone) => (
+                  <option key={zone} value={zone} />
+                ))}
+              </datalist>
+            </div>
+            <div className="field full">
+              <SchedulePreview cron={trigger.cron} timeZone={trigger.timeZone} />
+            </div>
+          </div>
+        ) : null}
+        {trigger.type === 'external' ? <span className="hint">{t('flow.trigger.externalHint')}</span> : null}
+      </div>
+
+      <div className="panel pad stack">
+        <div className="row spread wrap">
+          <span className="eyebrow">2 · {t('flow.condition')}</span>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={condition !== null}
+              onChange={(event) =>
+                setCondition(event.target.checked ? { resourceId: options.resources[0]?.id ?? '', metric: '', op: '>', value: 0, forSec: 60 } : null)
+              }
+            />
+            {t('flow.condition.use')}
+          </label>
+        </div>
+        {condition ? (
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor="cond-resource">{t('flow.condition.resource')}</label>
+              <select id="cond-resource" className="select" value={condition.resourceId} onChange={(event) => setCondition({ ...condition, resourceId: event.target.value, metric: '' })}>
+                {options.resources.map((resource) => (
+                  <option key={resource.id} value={resource.id}>
+                    {resource.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="cond-metric">{t('flow.condition.metric')}</label>
+              <input id="cond-metric" className="input mono" list="cond-keys" value={condition.metric} onChange={(event) => setCondition({ ...condition, metric: event.target.value })} required />
+              <datalist id="cond-keys">
+                {conditionKeys.map((key) => (
+                  <option key={key} value={key} />
+                ))}
+              </datalist>
+            </div>
+            <div className="field">
+              <label htmlFor="cond-op">{t('flow.condition.op')}</label>
+              <div className="row">
+                <select id="cond-op" className="select" style={{ maxWidth: 90 }} value={condition.op} onChange={(event) => setCondition({ ...condition, op: event.target.value as Operator })}>
+                  {OPERATORS.map((op) => (
+                    <option key={op} value={op}>
+                      {op}
+                    </option>
+                  ))}
+                </select>
+                <input className="input" type="number" step="any" value={condition.value} onChange={(event) => setCondition({ ...condition, value: Number(event.target.value) })} />
+              </div>
+            </div>
+            <div className="field">
+              <label htmlFor="cond-for">{t('flow.condition.forSec')}</label>
+              <input id="cond-for" className="input" type="number" min={0} value={condition.forSec} onChange={(event) => setCondition({ ...condition, forSec: Number(event.target.value) })} />
+            </div>
+          </div>
+        ) : (
+          <span className="hint">{t('flow.condition.none')}</span>
+        )}
+      </div>
+
+      <div className="panel pad stack">
+        <span className="eyebrow">3 · {t('flow.action')}</span>
+        <select className="select" style={{ maxWidth: 360 }} value={action.type} onChange={(event) => setAction(defaultAction(event.target.value as ActionType, options))}>
+          <option value="scale_auto">{t('flow.action.scale_auto')}</option>
+          <option value="scale_fixed">{t('flow.action.scale_fixed')}</option>
+          <option value="notify">{t('flow.action.notify')}</option>
+          <option value="webhook">{t('flow.action.webhook')}</option>
+          <option value="backup">{t('flow.action.backup')}</option>
+          <option value="resize">{t('flow.action.resize')}</option>
+        </select>
+        <span className="hint">{t(`flow.actionHint.${action.type}` as MessageKey)}</span>
+        {action.type === 'resize' ? (
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor="act-rworker">{t('flow.action.service')}</label>
+              <select id="act-rworker" className="select" value={action.workerId} onChange={(event) => setAction({ ...action, workerId: event.target.value })}>
+                {options.workers.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name} · {t(`kind.${item.kind}`)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="act-cpu">{t('flow.action.cpu')}</label>
+              <input id="act-cpu" className="input mono" value={action.cpu} onChange={(event) => setAction({ ...action, cpu: event.target.value })} placeholder="2" />
+            </div>
+            <div className="field">
+              <label htmlFor="act-memory">{t('flow.action.memory')}</label>
+              <input id="act-memory" className="input mono" value={action.memory} onChange={(event) => setAction({ ...action, memory: event.target.value })} placeholder="2Gi" />
+              <span className="hint">{t('flow.action.shapeHint')}</span>
+            </div>
+          </div>
+        ) : null}
+        {action.type === 'scale_fixed' || action.type === 'scale_auto' ? (
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor="act-worker">{action.type === 'scale_auto' ? t('relation.worker') : t('flow.action.service')}</label>
+              <select
+                id="act-worker"
+                className="select"
+                value={action.workerId}
+                onChange={(event) => {
+                  const next = options.workers.find((item) => item.id === event.target.value);
+                  setAction(action.type === 'scale_auto' ? { ...action, workerId: event.target.value, relationId: next?.relations[0]?.id ?? '' } : { ...action, workerId: event.target.value });
+                }}
+              >
+                {options.workers
+                  .filter((item) => action.type !== 'scale_auto' || item.kind === 'worker')
+                  .map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name} · {t(`kind.${item.kind}`)}
+                    </option>
+                  ))}
+              </select>
+            </div>
+            {action.type === 'scale_fixed' ? (
+              <div className="field">
+                <label htmlFor="act-instances">{t('flow.action.instances')}</label>
+                <input id="act-instances" className="input" type="number" min={0} value={action.instances} onChange={(event) => setAction({ ...action, instances: Number(event.target.value) })} />
+              </div>
+            ) : (
+              <>
+                <div className="field">
+                  <label htmlFor="act-relation">{t('flow.action.relation')}</label>
+                  <select id="act-relation" className="select" value={action.relationId} onChange={(event) => setAction({ ...action, relationId: event.target.value })}>
+                    {(worker?.relations ?? []).map((relation) => (
+                      <option key={relation.id} value={relation.id}>
+                        {relation.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="act-util">{t('flow.action.targetUtilization')}</label>
+                  <input id="act-util" className="input" type="number" step="0.05" min={0.1} max={1} value={action.targetUtilization} onChange={(event) => setAction({ ...action, targetUtilization: Number(event.target.value) })} />
+                </div>
+                <div className="field">
+                  <label htmlFor="act-minmax">{t('flow.action.minMax')}</label>
+                  <div className="row">
+                    <input id="act-minmax" className="input" type="number" min={0} value={action.min} onChange={(event) => setAction({ ...action, min: Number(event.target.value) })} />
+                    <input className="input" type="number" min={1} value={action.max} onChange={(event) => setAction({ ...action, max: Number(event.target.value) })} />
+                  </div>
+                </div>
+                <div className="field">
+                  <label htmlFor="act-step">{t('flow.action.maxStep')}</label>
+                  <input id="act-step" className="input" type="number" min={1} value={action.maxStep} onChange={(event) => setAction({ ...action, maxStep: Number(event.target.value) })} />
+                </div>
+                <div className="field">
+                  <label htmlFor="act-drain">{t('flow.action.drainSec')}</label>
+                  <input id="act-drain" className="input" type="number" min={30} value={action.drainSec} onChange={(event) => setAction({ ...action, drainSec: Number(event.target.value) })} />
+                </div>
+                <div className="field">
+                  <label htmlFor="act-down">{t('flow.action.scaleDownAfterSec')}</label>
+                  <input id="act-down" className="input" type="number" min={0} value={action.scaleDownAfterSec} onChange={(event) => setAction({ ...action, scaleDownAfterSec: Number(event.target.value) })} />
+                </div>
+              </>
+            )}
+          </div>
+        ) : null}
+        {action.type === 'notify' ? (
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor="act-sev">{t('flow.action.severity')}</label>
+              <select id="act-sev" className="select" value={action.severity} onChange={(event) => setAction({ ...action, severity: event.target.value as 'INFO' | 'WARN' | 'CRIT' })}>
+                <option value="INFO">{t('severity.INFO')}</option>
+                <option value="WARN">{t('severity.WARN')}</option>
+                <option value="CRIT">{t('severity.CRIT')}</option>
+              </select>
+            </div>
+            <div className="field full">
+              <label htmlFor="act-message">{t('flow.action.message')}</label>
+              <input id="act-message" className="input" value={action.message} onChange={(event) => setAction({ ...action, message: event.target.value })} required />
+            </div>
+          </div>
+        ) : null}
+        {action.type === 'webhook' ? (
+          <div className="field">
+            <label htmlFor="act-url">{t('flow.action.url')}</label>
+            <input id="act-url" className="input mono" value={action.url} onChange={(event) => setAction({ ...action, url: event.target.value })} required />
+          </div>
+        ) : null}
+        {action.type === 'backup' ? (
+          <div className="field">
+            <label htmlFor="act-policy">{t('flow.action.policy')}</label>
+            <select id="act-policy" className="select" value={action.policyId} onChange={(event) => setAction({ ...action, policyId: event.target.value })}>
+              {options.policies.map((policy) => (
+                <option key={policy.id} value={policy.id}>
+                  {policy.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : null}
+      </div>
+
+      <div className="form-grid">
+        <div className="field">
+          <label htmlFor="flow-cooldown">{t('flow.cooldown')}</label>
+          <input id="flow-cooldown" className="input" type="number" min={0} value={cooldownSec} onChange={(event) => setCooldownSec(Number(event.target.value))} />
+        </div>
+        <div className="field">
+          <span className="label">{t('flow.mode')}</span>
+          <div className="row wrap">
+            <label className="check">
+              <input type="checkbox" checked={dryRun} onChange={(event) => setDryRun(event.target.checked)} />
+              {t('flow.dryRun')}
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
+              {t('flow.enabled')}
+            </label>
+          </div>
+          <span className="hint">{t('flow.dryRunHint')}</span>
+        </div>
+      </div>
+      {error ? <div className="error-text">{t(error as MessageKey) === error ? error : t(error as MessageKey)}</div> : null}
+      <div className="row">
+        <button type="submit" className="btn btn-primary" disabled={pending}>
+          {pending ? <Icon name="refresh" size={14} className="spin" /> : <Icon name="check" size={16} />}
+          {initial ? t('common.save') : t('flow.create')}
+        </button>
+      </div>
+    </form>
+  );
+}
