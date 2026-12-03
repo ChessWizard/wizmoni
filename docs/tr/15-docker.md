@@ -6,6 +6,14 @@
 
 Yayınlanan imaj konsolu, arka plan işlerini, `nats` CLI'ını, Compose'lu Docker CLI'ını, SFTP yedek hedefleri için `sftp` ve `ssh-keyscan`'i ve kendi veritabanını göstermediğin sürece PostgreSQL 17'yi taşır. Tek etiket hem `linux/amd64` hem `linux/arm64` içerir; aynı komut bir Debian sunucusunda, bir Mac'te ve bir Windows makinesinde çalışır.
 
+## Docker Hub'daki imaj
+
+İmaj [hub.docker.com/r/chesswizard07/wizmoni](https://hub.docker.com/r/chesswizard07/wizmoni) adresinde `chesswizard07/wizmoni` adıyla yayınlanır. **Tags** sekmesi her sürümü listeler; bu sayfadaki örnekler ilk sürüm olan `0.1.0-beta.1`'i kullanır. Kalıcı bir makinede bir sürümü sabitle ve daha yenisine ne zaman geçeceğine sen karar ver (bkz. [Güncellemeler](#güncellemeler)); `latest` en yeni sürümdür, `edge` ana branch'i izler ve yalnızca denemek içindir.
+
+```bash
+docker pull chesswizard07/wizmoni:0.1.0-beta.1
+```
+
 ## Nerede çalışır
 
 | Makine | Container'ı ne çalıştırır |
@@ -15,9 +23,9 @@ Yayınlanan imaj konsolu, arka plan işlerini, `nats` CLI'ını, Compose'lu Dock
 | Windows 10 ve 11 | WSL 2 altyapılı Docker Desktop, Linux containers modunda |
 | Windows Server | Bir WSL 2 dağıtımı (Debian ya da Ubuntu) içinde Docker Engine, sonra Linux adımları |
 
-İmaj bir Linux imajıdır: Docker Desktop'ın Windows containers modu onu çalıştıramaz. 32 bit ARM desteklenmez.
+İmaj bir Linux imajıdır: Docker Desktop'ın Windows containers modu onu çalıştıramaz. 32 bit ARM desteklenmez. Docker, makinenin işlemcisine uygun olanı kendisi indirir.
 
-## Tek komut, her sistem
+## Tek komutla denemek
 
 ```bash
 docker run -d --name wizmoni --restart unless-stopped -p 3200:3200 -v wizmoni-data:/data chesswizard07/wizmoni:latest
@@ -25,11 +33,13 @@ docker run -d --name wizmoni --restart unless-stopped -p 3200:3200 -v wizmoni-da
 
 Aynı satır Linux kabuğunda, macOS Terminal'de, PowerShell'de ve Windows komut isteminde çalışır. http://localhost:3200 adresini (ya da sunucunun adresini) aç ve sahip hesabını oluştur. İlk açılışta container `/data/auth-secret` içine bir `AUTH_SECRET` üretir, veritabanını `/data/postgres` altında hazırlar, migration'ları uygular ve başlar; sağlık kontrolü saniyeler içinde healthy olur.
 
-Kalıcı bir sunucu için aşağıdaki kurulum betiğini ya da compose'u kullan: sürümü sabitler, ayarları tek dosyada tutar ve güncellemeyi tek komuta indirir.
+Kalıcı bir makine için bunun yerine aşağıda sistemine uyan adımları izle: kurulum betiği sürümü sabitler, ayarları tek dosyada tutar, sahip hesabını oluşturur ve güncellemeyi tek komuta indirir.
 
-## Debian ya da Ubuntu sunucu
+## Debian ya da Ubuntu, adım adım
 
-Docker Engine, Docker'ın kendi apt deposundan gelir; Debian'ın `docker.io` paketinde Compose v2 yoktur. Sunucuda henüz Docker yoksa kurulum betiği onu kurabilir (`--install-docker`) ya da Docker'ın kılavuzunu bir kez uygula:
+Bu adımlar bir Linux sunucuya SSH ile kurar. `sudo` çalıştırabilen bir kullanıcı gerekir.
+
+**1. Compose'lu Docker Engine'i kur.** Docker'ın kendi apt deposundan gelir; Debian'ın `docker.io` paketinde Compose v2 yoktur. `docker compose version` zaten yanıt veriyorsa bu adımı atla.
 
 ```bash
 sudo apt-get update && sudo apt-get install -y ca-certificates curl
@@ -39,51 +49,129 @@ echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.
 sudo apt-get update && sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 ```
 
-Ubuntu'da iki adreste de `debian` yerine `ubuntu` yaz. Sonra kurulum betiğini imajdan çıkar ve çalıştır:
+Ubuntu'da iki adreste de `debian` yerine `ubuntu` yaz. Kontrol et:
 
 ```bash
-sudo docker run --rm --entrypoint cat chesswizard07/wizmoni:latest /opt/wizmoni/deploy/install.sh > install.sh
+sudo docker compose version
 ```
+
+**2. Kurulum betiğini imajdan çıkar.**
 
 ```bash
-sudo sh install.sh --version 0.1.0 --owner-email sen@ornek.com
+sudo docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.1 /opt/wizmoni/deploy/install.sh > install.sh
 ```
 
-Sahibin parolasını sorar, `/opt/wizmoni/compose.yaml` ve `/opt/wizmoni/.env` dosyalarını yazar, konsolu başlatır, healthy olana kadar bekler ve adresi yazar. Adres varsayılan olarak `http://<sunucunun ilk IP'si>:3200` olur; insanlar bir adla bağlanıyorsa `--url` ver. Docker açılışta başladığı ve servis durdurulmadıkça yeniden başladığı için container'lar sunucuyla birlikte geri gelir.
+**3. Çalıştır.** İlk sahibin e-postasını ver; parolayı sorar (en az 10 karakter).
 
-Deponun bir kopyasındaki `deploy/install.sh` aynı dosyadır: sunucuya kopyala, Docker'ı aynı çalıştırmada kurmak için `--install-docker` ekle.
+```bash
+sudo sh install.sh --version 0.1.0-beta.1 --owner-email sen@ornek.com
+```
+
+`/opt/wizmoni/compose.yaml` ve `/opt/wizmoni/.env` dosyalarını yazar, konsolu başlatır, healthy olana kadar bekler, sahip hesabını oluşturur ve adresi yazar. Adres varsayılan olarak `http://<sunucunun ilk IP'si>:3200` olur; insanlar bir adla bağlanıyorsa `--url http://wizmoni.ornek.com:3200`, HTTPS için `--domain wizmoni.ornek.com` ver (bkz. [HTTPS](#https)). Docker açılışta başladığı ve servis durdurulmadıkça yeniden başladığı için container'lar sunucuyla birlikte geri gelir.
+
+**4. Kontrol et.**
+
+```bash
+curl -s http://localhost:3200/api/health
+```
+
+Yanıt `{"status":"ok"}` olur. Sonra yazılan adresi tarayıcıda aç ve [Kurulumdan sonra](#kurulumdan-sonra) ile devam et.
 
 Docker, yayınladığı portları `ufw` kurallarının önünden geçirir. Konsolu yalnızca erişilmesi gereken yerden erişilebilir tut: bir bulut güvenlik duvarı, `--domain` (Caddy arkasında 127.0.0.1'e bağlar) ya da kendi proxy'nin arkasında `WIZMONI_BIND=127.0.0.1`.
 
-## Windows
+Deponun bir kopyasındaki `deploy/install.sh` aynı dosyadır: sunucuya kopyala ve 1. adımı aynı çalıştırmada yapan `--install-docker`'ı ekle.
 
-Docker Desktop'ı kur (`winget install -e --id Docker.DockerDesktop`), bir kez başlat ve Linux containers modunda bırak. Sonra PowerShell'de:
+## Windows 10 ve 11, adım adım
 
-```powershell
-docker run --rm --entrypoint cat chesswizard07/wizmoni:latest /opt/wizmoni/deploy/install.ps1 > install.ps1
-```
+**1. Docker Desktop'ı kur.** PowerShell'de ya da docker.com'daki kurulum dosyasıyla:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\install.ps1 -Version 0.1.0 -OwnerEmail sen@ornek.com
+winget install -e --id Docker.DockerDesktop
 ```
 
-Kurulum `%USERPROFILE%\wizmoni` klasörüne gider (`-Dir` ile seç) ve http://localhost:3200 adresinde açılır; başkaları bağlanacaksa `-Url http://<bilgisayar adı>:3200` ver ve portu Windows Güvenlik Duvarı'nda izinli yap. Betik Windows PowerShell 5.1 ve PowerShell 7'de çalışır, Linux betiğiyle aynı seçenekleri `-Port`, `-Domain`, `-Database`, `-DatabaseUrl`, `-OwnerEmail`, `-OwnerName`, `-DockerSocket`, `-NoStart`, `-Yes` olarak alır. Docker Desktop'ı kendisi başlatırsa bir dakika bekle. wizmoni'nin yeniden başlatmadan sonra geri gelmesi için Docker Desktop'ın oturum açılınca başlamasına izin ver (varsayılan budur).
+Docker Desktop WSL 2 kullanır. İsterse yönetici olarak açılmış bir PowerShell'de `wsl --install` çalıştır ve bilgisayarı yeniden başlat.
 
-Windows Server'da bir Debian ya da Ubuntu dağıtımıyla WSL 2 kur, içine Linux sunucudaki gibi Docker Engine kur ve `install.sh`'i orada çalıştır.
+**2. Docker Desktop'ı bir kez başlat**, koşullarını kabul et ve Linux containers modunda bırak (varsayılan budur; bu moddayken sistem tepsisindeki menüde "Switch to Windows containers…" görünür). PowerShell'de kontrol et:
 
-## macOS
+```powershell
+docker version
+```
 
-Docker Desktop, OrbStack ya da Colima çalışırken:
+`Server` altında `OS/Arch` değeri `linux/amd64` ya da `linux/arm64` olmalı.
+
+**3. Kurulum betiğini imajdan çıkar.** PowerShell'de, dosyanın durmasını istediğin klasörde:
+
+```powershell
+docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.1 /opt/wizmoni/deploy/install.ps1 > install.ps1
+```
+
+**4. Çalıştır.** Sahibin parolasını sorar.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Version 0.1.0-beta.1 -OwnerEmail sen@ornek.com
+```
+
+Kurulum `%USERPROFILE%\wizmoni` klasörüne gider (`-Dir` ile seç) ve http://localhost:3200 adresinde açılır. Betik Windows PowerShell 5.1 ve PowerShell 7'de çalışır ve Linux betiğiyle aynı seçenekleri alır (bkz. [Kurulum seçenekleri](#kurulum-seçenekleri)). Docker Desktop'ı kendisi başlatırsa bir dakika bekle.
+
+**5. Başkalarının bağlanmasına izin ver (isteğe bağlı).** 4. adımda `-Url http://<bilgisayar adı>:3200` ver ve portu yönetici olarak açılmış bir PowerShell'de izinli yap:
+
+```powershell
+New-NetFirewallRule -DisplayName "wizmoni" -Direction Inbound -Protocol TCP -LocalPort 3200 -Action Allow
+```
+
+wizmoni'nin yeniden başlatmadan sonra geri gelmesi için Docker Desktop'ın oturum açılınca başlamasına izin ver (varsayılan budur).
+
+Windows Server'da bir Debian ya da Ubuntu dağıtımıyla WSL 2 kur, sonra onun içinde [Debian ya da Ubuntu, adım adım](#debian-ya-da-ubuntu-adım-adım) bölümünü izle.
+
+## macOS, adım adım
+
+**1. Bir container çalışma ortamı kur**: docker.com'dan Docker Desktop (Apple silicon ya da Intel olanı seç) ya da OrbStack (`brew install --cask orbstack`). Bir kez başlat, sonra Terminal'de kontrol et:
 
 ```bash
-docker run --rm --entrypoint cat chesswizard07/wizmoni:latest /opt/wizmoni/deploy/install.sh > install.sh
+docker compose version
 ```
+
+**2. Kurulum betiğini imajdan çıkar.**
 
 ```bash
-sh install.sh --owner-email sen@ornek.com
+docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.1 /opt/wizmoni/deploy/install.sh > install.sh
 ```
 
-`sudo` olmadan kurulum `~/wizmoni` klasörüne gider.
+**3. Çalıştır.** Sahibin parolasını sorar.
+
+```bash
+sh install.sh --version 0.1.0-beta.1 --owner-email sen@ornek.com
+```
+
+`sudo` olmadan kurulum `~/wizmoni` klasörüne gider ve http://localhost:3200 adresinde açılır. wizmoni'nin yeniden başlatmadan sonra geri gelmesi için Docker Desktop'ın ya da OrbStack'in oturum açılınca başlamasına izin ver.
+
+## Kurulumdan sonra
+
+Kurulum betiğinin yazdığı adresi aç ve sahibin e-postası ve parolasıyla giriş yap. Kurulum betiğine sahip verilmediyse ilk ekran **wizmoni'ye hoş geldin** olur: sahibi orada **Sahip hesabını oluştur** ile hemen oluştur, çünkü bir sahip olana kadar adrese ulaşan herkes oluşturabilir.
+
+Sonra bu sırayla:
+
+1. **Projeler → Yeni proje.** Bir proje tek bir sistemin kaynaklarını gruplar; örneğin Ödemeler. Bkz. [Projeler ve kaynaklar](03-projects-resources.md).
+2. **Kaynaklar → Kaynak ekle.** Sistemin bağlı olduğu sunuculardan başla: izleme adresiyle (`http://<host>:8222`) bir NATS sunucusu ya da bir Redis gibi; sonra onları kullanan worker'ları ve API'leri, en son endpoint'leri ekle. Her tür [NATS'ı izlemek](04-nats.md) ve [Worker'lar, API'ler, endpoint'ler ve ilişkiler](05-workers-relations.md) sayfalarında anlatılır; [Bulut ve şirket içi](18-environments.md) wizmoni'nin çalıştığı yerden onlara nasıl ulaşılacağını gösterir.
+3. **Genel bakış** ve **Topoloji** ilk toplamalardan sonra, bir dakika içinde dolar. **İçgörüler** bulguları, sistem analizini ve kapasiteyi gösterir ([Bulgular ve kurallar](06-findings-rules.md), [Kapasite ve sistem analizi](07-capacity.md)).
+4. **Bildirimler.** Bulguların ve flow sonuçlarının insanlara ulaşması için bir Slack kanalı ekle ([Bildirimler ve Slack](10-notifications.md)).
+5. **Ayarlar → Asistan.** Sisteme dair Claude'a soru sorabilmek ve bulguları analiz ettirebilmek için bir Anthropic API anahtarı ekle ya da Claude Code'lu bir makineyi eşleştir ([Claude asistanı](11-assistant.md)).
+6. **Ayarlar → Kişiler.** Konsolu kullanacak kişileri rolleriyle ekle ([Ayarlar, kişiler ve güvenlik](12-settings-security.md)).
+
+## Günlük komutlar
+
+Bunları kurulum klasöründe çalıştır: Linux sunucuda `/opt/wizmoni` (`sudo` ile), Mac'te `~/wizmoni`, Windows'ta `%USERPROFILE%\wizmoni` (PowerShell'de `cd $env:USERPROFILE\wizmoni`).
+
+| Amaç | Komut |
+|---|---|
+| Çalışıp çalışmadığını görmek | `docker compose ps` |
+| Logları izlemek | `docker compose logs -f wizmoni` |
+| Durdurmak, veri kalır | `docker compose stop` |
+| Tekrar çalıştırmak | `docker compose start` |
+| Konsolu yeniden başlatmak | `docker compose restart wizmoni` |
+| Güncellemek, Linux ya da macOS | `sh install.sh --version <yeni sürüm>` (sunucuda `sudo` ile) |
+| Güncellemek, Windows | `powershell -ExecutionPolicy Bypass -File .\install.ps1 -Version <yeni sürüm>` |
+| Kaldırmak, veri kalır | `docker compose down` |
 
 ## Kurulum seçenekleri
 

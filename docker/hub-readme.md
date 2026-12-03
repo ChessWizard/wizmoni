@@ -20,23 +20,53 @@ docker run -d --name wizmoni --restart unless-stopped -p 3200:3200 -v wizmoni-da
 
 Open http://localhost:3200 and create the owner account. On first start the container generates its secret, prepares its own PostgreSQL on the `/data` volume and applies migrations; nothing else is needed.
 
-## On a server
+## Install, step by step
 
-The image carries a compose setup and installers. On Linux or macOS:
+The examples pin `0.1.0-beta.1`, the first release; the **Tags** tab lists every version. Each installer asks for the first owner's password (at least 10 characters), writes `compose.yaml` and `.env` into one folder, starts the console, waits until it answers and prints the address.
+
+### Debian or Ubuntu server
+
+Install Docker Engine with the Compose plugin from Docker's apt repository (https://docs.docker.com/engine/install/debian/ or `/ubuntu/`); Debian's `docker.io` package lacks Compose v2. Then:
 
 ```bash
-docker run --rm --entrypoint cat chesswizard07/wizmoni:latest /opt/wizmoni/deploy/install.sh > install.sh
-sudo sh install.sh --owner-email you@example.com
+sudo docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.1 /opt/wizmoni/deploy/install.sh > install.sh
+sudo sh install.sh --version 0.1.0-beta.1 --owner-email you@example.com
+curl -s http://localhost:3200/api/health
 ```
 
-On Windows, in PowerShell:
+The setup goes to `/opt/wizmoni` and opens at `http://<the server's IP>:3200`. Docker publishes ports past `ufw`'s rules: limit access with a cloud firewall, or use `--domain` for HTTPS behind Caddy.
+
+### Windows 10 and 11
+
+Install Docker Desktop (`winget install -e --id Docker.DockerDesktop`), start it once and leave it in Linux containers mode; `docker version` must show `linux` under `Server`. Then, in PowerShell:
 
 ```powershell
-docker run --rm --entrypoint cat chesswizard07/wizmoni:latest /opt/wizmoni/deploy/install.ps1 > install.ps1
-powershell -ExecutionPolicy Bypass -File .\install.ps1 -OwnerEmail you@example.com
+docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.1 /opt/wizmoni/deploy/install.ps1 > install.ps1
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Version 0.1.0-beta.1 -OwnerEmail you@example.com
 ```
 
-The installers write `compose.yaml` and `.env` into one folder, start the console and wait until it answers. Options add HTTPS with automatic certificates (`--domain`), a separate PostgreSQL or TimescaleDB container (`--database`), an existing database (`--database external --database-url ...`) and access to the host's Docker (`--docker-socket`). Run them again to upgrade.
+The setup goes to `%USERPROFILE%\wizmoni` and opens at http://localhost:3200. On Windows Server, run the Debian steps inside a WSL 2 distribution.
+
+### macOS
+
+With Docker Desktop or OrbStack running:
+
+```bash
+docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.1 /opt/wizmoni/deploy/install.sh > install.sh
+sh install.sh --version 0.1.0-beta.1 --owner-email you@example.com
+```
+
+The setup goes to `~/wizmoni` and opens at http://localhost:3200.
+
+### Options
+
+Add HTTPS with automatic certificates (`--domain`), a separate PostgreSQL or TimescaleDB container (`--database postgres|timescaledb`), an existing database (`--database external --database-url ...`) and access to the host's Docker (`--docker-socket`); on Windows the same options are written `-Domain`, `-Database`, `-DatabaseUrl`, `-DockerSocket`. `sh install.sh --help` lists them all. Run the installer again with `--version <new version>` to upgrade.
+
+## After installing
+
+Sign in with the owner's e-mail and password. Then create a project (**Projects → New project**), add its resources (**Resources → Add resource**: the servers first, such as a NATS server with its monitoring address or a Redis, then the workers and APIs that use them), and the **Overview**, **Topology** and **Insights** fill in within a minute. Add a Slack channel under **Notifications**, an Anthropic API key under **Settings → Assistant** to ask Claude, and people under **Settings → People**.
+
+In the setup folder: `docker compose ps` shows the state, `docker compose logs -f wizmoni` the logs, `docker compose stop` and `docker compose start` stop and start it with the data kept.
 
 ## Tags
 

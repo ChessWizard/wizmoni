@@ -6,6 +6,14 @@
 
 The published image carries the console, its background jobs, the `nats` CLI, the Docker CLI with Compose, `sftp` and `ssh-keyscan` for SFTP backup targets and, unless you point it at your own database, PostgreSQL 17. One tag holds `linux/amd64` and `linux/arm64`, so the same command works on a Debian server, a Mac and a Windows machine.
 
+## The image on Docker Hub
+
+The image is published at [hub.docker.com/r/chesswizard07/wizmoni](https://hub.docker.com/r/chesswizard07/wizmoni) as `chesswizard07/wizmoni`. Its **Tags** tab lists every version; the examples on this page use `0.1.0-beta.1`, the first release. Pin a version on a server you keep and move to a newer one when you choose (see [Upgrades](#upgrades)); `latest` is the newest release and `edge` follows the main branch, for trying only.
+
+```bash
+docker pull chesswizard07/wizmoni:0.1.0-beta.1
+```
+
 ## Where it runs
 
 | Host | What runs the container |
@@ -15,9 +23,9 @@ The published image carries the console, its background jobs, the `nats` CLI, th
 | Windows 10 and 11 | Docker Desktop with the WSL 2 backend, in Linux containers mode |
 | Windows Server | Docker Engine inside a WSL 2 distribution (Debian or Ubuntu), then the Linux steps |
 
-The image is a Linux image: Docker Desktop's Windows containers mode cannot run it. 32-bit ARM is not supported.
+The image is a Linux image: Docker Desktop's Windows containers mode cannot run it. 32-bit ARM is not supported. Docker pulls the variant for the machine's processor by itself.
 
-## One command, any system
+## Trying it with one command
 
 ```bash
 docker run -d --name wizmoni --restart unless-stopped -p 3200:3200 -v wizmoni-data:/data chesswizard07/wizmoni:latest
@@ -25,11 +33,13 @@ docker run -d --name wizmoni --restart unless-stopped -p 3200:3200 -v wizmoni-da
 
 The same line works in a Linux shell, macOS Terminal, PowerShell and the Windows command prompt. Open http://localhost:3200 (or the server's address) and create the owner account. On first start the container generates an `AUTH_SECRET` into `/data/auth-secret`, prepares its database under `/data/postgres`, applies migrations and starts; its health check turns healthy within seconds.
 
-For a server you keep, use the installer or compose below: they pin a version, keep settings in one file and make upgrades one command.
+For a machine you keep, follow the steps for its system below instead: the installer pins a version, keeps settings in one file, creates the owner and makes upgrades one command.
 
-## Debian or Ubuntu server
+## Debian or Ubuntu, step by step
 
-Docker Engine comes from Docker's own apt repository; Debian's `docker.io` package lacks Compose v2. If the server has no Docker yet, the installer can set it up (`--install-docker`), or follow Docker's guide once:
+These steps install on a Linux server over SSH. They need a user who can run `sudo`.
+
+**1. Install Docker Engine with Compose.** It comes from Docker's own apt repository; Debian's `docker.io` package lacks Compose v2. Skip this step when `docker compose version` already answers.
 
 ```bash
 sudo apt-get update && sudo apt-get install -y ca-certificates curl
@@ -39,51 +49,129 @@ echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.
 sudo apt-get update && sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 ```
 
-On Ubuntu, write `ubuntu` in place of `debian` in both URLs. Then take the installer out of the image and run it:
+On Ubuntu, write `ubuntu` in place of `debian` in both URLs. Check it:
 
 ```bash
-sudo docker run --rm --entrypoint cat chesswizard07/wizmoni:latest /opt/wizmoni/deploy/install.sh > install.sh
+sudo docker compose version
 ```
+
+**2. Take the installer out of the image.**
 
 ```bash
-sudo sh install.sh --version 0.1.0 --owner-email you@example.com
+sudo docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.1 /opt/wizmoni/deploy/install.sh > install.sh
 ```
 
-It asks for the owner's password, writes `/opt/wizmoni/compose.yaml` and `/opt/wizmoni/.env`, starts the console, waits until it is healthy and prints the address. The address defaults to `http://<the server's first IP>:3200`; give `--url` when people reach it by a name. The containers start again with the server, since Docker starts on boot and the service restarts unless stopped.
+**3. Run it.** Give the e-mail of the first owner; it asks for the password (at least 10 characters).
 
-From a checkout of the repository, `deploy/install.sh` is the same file: copy it to the server, and add `--install-docker` to install Docker in the same run.
+```bash
+sudo sh install.sh --version 0.1.0-beta.1 --owner-email you@example.com
+```
+
+It writes `/opt/wizmoni/compose.yaml` and `/opt/wizmoni/.env`, starts the console, waits until it is healthy, creates the owner and prints the address. The address defaults to `http://<the server's first IP>:3200`; give `--url http://wizmoni.example.com:3200` when people reach it by a name, or `--domain wizmoni.example.com` for HTTPS (see [HTTPS](#https)). The containers start again with the server, since Docker starts on boot and the service restarts unless stopped.
+
+**4. Check it.**
+
+```bash
+curl -s http://localhost:3200/api/health
+```
+
+The answer is `{"status":"ok"}`. Then open the printed address in a browser and go on with [After installing](#after-installing).
 
 Docker publishes ports past `ufw`'s rules. Keep the console reachable only where it should be: a cloud firewall, `--domain` (which binds it to 127.0.0.1 behind Caddy), or `WIZMONI_BIND=127.0.0.1` behind a proxy of your own.
 
-## Windows
+From a checkout of the repository, `deploy/install.sh` is the same file: copy it to the server and add `--install-docker`, which does step 1 in the same run.
 
-Install Docker Desktop (`winget install -e --id Docker.DockerDesktop`), start it once and leave it in Linux containers mode. Then, in PowerShell:
+## Windows 10 and 11, step by step
 
-```powershell
-docker run --rm --entrypoint cat chesswizard07/wizmoni:latest /opt/wizmoni/deploy/install.ps1 > install.ps1
-```
+**1. Install Docker Desktop.** In PowerShell, or with the installer from docker.com:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\install.ps1 -Version 0.1.0 -OwnerEmail you@example.com
+winget install -e --id Docker.DockerDesktop
 ```
 
-The setup goes to `%USERPROFILE%\wizmoni` (`-Dir` to choose) and opens at http://localhost:3200; give `-Url http://<computer name>:3200` when others connect, and allow the port in Windows Firewall. The script works in Windows PowerShell 5.1 and PowerShell 7 and takes the same options as the Linux installer, written `-Port`, `-Domain`, `-Database`, `-DatabaseUrl`, `-OwnerEmail`, `-OwnerName`, `-DockerSocket`, `-NoStart`, `-Yes`. If it starts Docker Desktop itself, allow a minute. For wizmoni to come back after a restart, let Docker Desktop start when you sign in (its default).
+Docker Desktop uses WSL 2. If it asks for it, run `wsl --install` in an administrator PowerShell and restart the computer.
 
-On Windows Server, install WSL 2 with a Debian or Ubuntu distribution, install Docker Engine inside it as on a Linux server and run `install.sh` there.
+**2. Start Docker Desktop** once, accept its terms and leave it in Linux containers mode (the default; the tray menu offers "Switch to Windows containers…" when it is). Check it in PowerShell:
 
-## macOS
+```powershell
+docker version
+```
 
-With Docker Desktop, OrbStack or Colima running:
+Under `Server`, `OS/Arch` must read `linux/amd64` or `linux/arm64`.
+
+**3. Take the installer out of the image.** In PowerShell, in the folder you want the file in:
+
+```powershell
+docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.1 /opt/wizmoni/deploy/install.ps1 > install.ps1
+```
+
+**4. Run it.** It asks for the owner's password.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Version 0.1.0-beta.1 -OwnerEmail you@example.com
+```
+
+The setup goes to `%USERPROFILE%\wizmoni` (`-Dir` to choose) and opens at http://localhost:3200. The script works in Windows PowerShell 5.1 and PowerShell 7 and takes the same options as the Linux installer (see [Installer options](#installer-options)). If it starts Docker Desktop itself, allow a minute.
+
+**5. Let others in (optional).** Give `-Url http://<computer name>:3200` in step 4 and allow the port, in an administrator PowerShell:
+
+```powershell
+New-NetFirewallRule -DisplayName "wizmoni" -Direction Inbound -Protocol TCP -LocalPort 3200 -Action Allow
+```
+
+For wizmoni to come back after a restart, let Docker Desktop start when you sign in (its default).
+
+On Windows Server, install WSL 2 with a Debian or Ubuntu distribution, then follow [Debian or Ubuntu, step by step](#debian-or-ubuntu-step-by-step) inside it.
+
+## macOS, step by step
+
+**1. Install a container runtime**: Docker Desktop from docker.com (choose Apple silicon or Intel), or OrbStack (`brew install --cask orbstack`). Start it once, then check it in Terminal:
 
 ```bash
-docker run --rm --entrypoint cat chesswizard07/wizmoni:latest /opt/wizmoni/deploy/install.sh > install.sh
+docker compose version
 ```
+
+**2. Take the installer out of the image.**
 
 ```bash
-sh install.sh --owner-email you@example.com
+docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.1 /opt/wizmoni/deploy/install.sh > install.sh
 ```
 
-Without `sudo` the setup goes to `~/wizmoni`.
+**3. Run it.** It asks for the owner's password.
+
+```bash
+sh install.sh --version 0.1.0-beta.1 --owner-email you@example.com
+```
+
+Without `sudo` the setup goes to `~/wizmoni` and opens at http://localhost:3200. For wizmoni to come back after a restart, let Docker Desktop or OrbStack start when you sign in.
+
+## After installing
+
+Open the address the installer printed and sign in with the owner's e-mail and password. If no owner was given to the installer, the first screen is **Welcome to wizmoni**: create the owner there with **Create owner**, at once, because until an owner exists anyone who reaches the address can.
+
+Then, in this order:
+
+1. **Projects → New project.** A project groups the resources of one system, for example Payments. See [Projects and resources](03-projects-resources.md).
+2. **Resources → Add resource.** Start with the servers the system depends on, such as a NATS server with its monitoring address (`http://<host>:8222`) or a Redis, then the workers and APIs that use them, then the endpoints. Each kind is described in [Monitoring NATS](04-nats.md) and [Workers, APIs, endpoints and relations](05-workers-relations.md); [Cloud and on-premises](18-environments.md) shows how to reach them from where wizmoni runs.
+3. **Overview** and **Topology** fill in after the first collections, within a minute. **Insights** lists the findings, the system analysis and capacity ([Findings and rules](06-findings-rules.md), [Capacity and system analysis](07-capacity.md)).
+4. **Notifications.** Add a Slack channel so findings and flow results reach people ([Notifications and Slack](10-notifications.md)).
+5. **Settings → Assistant.** Add an Anthropic API key, or pair a machine with Claude Code, to ask Claude about the system and have findings analysed ([The Claude assistant](11-assistant.md)).
+6. **Settings → People.** Add the people who will use the console, with their roles ([Settings, people and security](12-settings-security.md)).
+
+## Everyday commands
+
+Run these in the setup folder: `/opt/wizmoni` (with `sudo`) on a Linux server, `~/wizmoni` on a Mac, `%USERPROFILE%\wizmoni` on Windows (`cd $env:USERPROFILE\wizmoni` in PowerShell).
+
+| To | Command |
+|---|---|
+| See whether it runs | `docker compose ps` |
+| Follow the logs | `docker compose logs -f wizmoni` |
+| Stop it, data kept | `docker compose stop` |
+| Start it again | `docker compose start` |
+| Restart the console | `docker compose restart wizmoni` |
+| Upgrade, Linux or macOS | `sh install.sh --version <new version>` (`sudo` on a server) |
+| Upgrade, Windows | `powershell -ExecutionPolicy Bypass -File .\install.ps1 -Version <new version>` |
+| Remove it, data kept | `docker compose down` |
 
 ## Installer options
 

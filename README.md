@@ -53,13 +53,23 @@ Open http://localhost:3200. For traffic to look at, run `npm run demo:nats`.
 
 ## On a server
 
-The image runs on Linux (x86-64 and ARM64), macOS and Windows with Docker, with its own database inside:
+The image is on Docker Hub as [`chesswizard07/wizmoni`](https://hub.docker.com/r/chesswizard07/wizmoni), for Linux (x86-64 and ARM64), macOS and Windows with Docker, with its own database inside. To try it:
 
 ```bash
 docker run -d --name wizmoni --restart unless-stopped -p 3200:3200 -v wizmoni-data:/data chesswizard07/wizmoni:latest
 ```
 
-For a server you keep, the installers (`deploy/install.sh` for Debian, Ubuntu and macOS, `deploy/install.ps1` for Windows) pin a version, add HTTPS or a separate database on request and upgrade with one command — see [Running on a server](docs/en/15-docker.md). Publishing the image: [Building and publishing images](docs/en/19-images.md).
+For a machine you keep, the installers pin a version, create the first owner, add HTTPS or a separate database on request and upgrade with one command. On a Debian or Ubuntu server with Docker:
+
+```bash
+sudo docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.1 /opt/wizmoni/deploy/install.sh > install.sh
+```
+
+```bash
+sudo sh install.sh --version 0.1.0-beta.1 --owner-email you@example.com
+```
+
+Step-by-step guides for [Debian or Ubuntu](docs/en/15-docker.md#debian-or-ubuntu-step-by-step), [Windows](docs/en/15-docker.md#windows-10-and-11-step-by-step) and [macOS](docs/en/15-docker.md#macos-step-by-step), and the [first steps after installing](docs/en/15-docker.md#after-installing), are in [Running on a server](docs/en/15-docker.md). Publishing the image: [Building and publishing images](docs/en/19-images.md).
 
 ## Documentation
 

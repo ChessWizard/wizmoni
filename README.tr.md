@@ -53,13 +53,23 @@ http://localhost:3200 adresini aç. Bakacak trafik için `npm run demo:nats` ça
 
 ## Sunucuda
 
-İmaj Docker'lı Linux (x86-64 ve ARM64), macOS ve Windows'ta, kendi veritabanıyla birlikte çalışır:
+İmaj Docker Hub'da [`chesswizard07/wizmoni`](https://hub.docker.com/r/chesswizard07/wizmoni) adıyla durur; Docker'lı Linux (x86-64 ve ARM64), macOS ve Windows'ta, kendi veritabanıyla birlikte çalışır. Denemek için:
 
 ```bash
 docker run -d --name wizmoni --restart unless-stopped -p 3200:3200 -v wizmoni-data:/data chesswizard07/wizmoni:latest
 ```
 
-Kalıcı bir sunucu için kurulum betikleri (Debian, Ubuntu ve macOS için `deploy/install.sh`, Windows için `deploy/install.ps1`) sürümü sabitler, istenirse HTTPS ya da ayrı bir veritabanı ekler ve tek komutla günceller — bkz. [Sunucuda çalıştırmak](docs/tr/15-docker.md). İmajı yayınlamak: [İmajları derlemek ve yayınlamak](docs/tr/19-images.md).
+Kalıcı bir makine için kurulum betikleri sürümü sabitler, ilk sahibi oluşturur, istenirse HTTPS ya da ayrı bir veritabanı ekler ve tek komutla günceller. Docker'lı bir Debian ya da Ubuntu sunucuda:
+
+```bash
+sudo docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.1 /opt/wizmoni/deploy/install.sh > install.sh
+```
+
+```bash
+sudo sh install.sh --version 0.1.0-beta.1 --owner-email sen@ornek.com
+```
+
+[Debian ya da Ubuntu](docs/tr/15-docker.md#debian-ya-da-ubuntu-adım-adım), [Windows](docs/tr/15-docker.md#windows-10-ve-11-adım-adım) ve [macOS](docs/tr/15-docker.md#macos-adım-adım) için adım adım kurulum ve [kurulumdan sonraki ilk adımlar](docs/tr/15-docker.md#kurulumdan-sonra) [Sunucuda çalıştırmak](docs/tr/15-docker.md) sayfasındadır. İmajı yayınlamak: [İmajları derlemek ve yayınlamak](docs/tr/19-images.md).
 
 ## Dokümantasyon
 
