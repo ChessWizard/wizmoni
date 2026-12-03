@@ -6,6 +6,7 @@ import type { Role } from '@/core/auth/roles';
 import { PASSWORD_MIN } from '@/core/auth/roles';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
+import { withBasePath } from '@/shared/lib/base-path';
 import { useFormat } from '@/shared/lib/format';
 import type { BrandView } from '@/shared/ui/brand';
 import { BrandLockup } from '@/shared/ui/brand';
@@ -54,7 +55,7 @@ export function InviteScreen({
           }
           start(async () => {
             setError(null);
-            const response = await fetch('/api/invitations/accept', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token, name, password }) });
+            const response = await fetch(withBasePath('/api/invitations/accept'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token, name, password }) });
             const result = (await response.json().catch(() => ({ error: 'invite.error.failed' }))) as { ok?: boolean; error?: string };
             if (result.ok) router.replace('/projects');
             else setError(result.error ?? 'invite.error.failed');
@@ -96,7 +97,7 @@ export function InviteScreen({
             </button>
           </>
         ) : (
-          <a className="btn" href="/login">
+          <a className="btn" href={withBasePath('/login')}>
             {t('invite.toLogin')}
           </a>
         )}

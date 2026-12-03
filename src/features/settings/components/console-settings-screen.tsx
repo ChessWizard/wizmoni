@@ -10,6 +10,7 @@ import type { StorageStatus } from '@/services/metrics/maintenance';
 import { LOCALES } from '@/shared/i18n/config';
 import { useLocale, useTranslator } from '@/shared/i18n/provider';
 import { cn } from '@/shared/lib/cn';
+import { BASE_PATH, withBasePath } from '@/shared/lib/base-path';
 import { useFormat } from '@/shared/lib/format';
 import type { ThemeChoice } from '@/shared/lib/preferences';
 import { applyTheme, setPreferenceCookie } from '@/shared/lib/preferences';
@@ -161,7 +162,7 @@ function BrandingPanel({ brand, stored }: { brand: BrandView & { faviconUrl: str
               accept="image/png,image/jpeg,image/webp,image/svg+xml"
               hint={t('brand.logoHint')}
               current={brand.logoUrl}
-              fallback="/favicon.svg"
+              fallback={withBasePath('/favicon.svg')}
               file={logo}
               onPick={(file) => {
                 setLogo(file);
@@ -179,7 +180,7 @@ function BrandingPanel({ brand, stored }: { brand: BrandView & { faviconUrl: str
               accept="image/png,image/svg+xml,image/x-icon,image/vnd.microsoft.icon"
               hint={t('brand.faviconHint')}
               current={brand.faviconUrl}
-              fallback="/favicon.svg"
+              fallback={withBasePath('/favicon.svg')}
               file={favicon}
               onPick={(file) => {
                 setFavicon(file);
@@ -432,7 +433,7 @@ function InvitationsPanel({ invitations, me, origin }: { invitations: Invitation
   const [pending, start] = useTransition();
   const browserOrigin = useSyncExternalStore(
     () => () => undefined,
-    () => window.location.origin,
+    () => `${window.location.origin}${BASE_PATH}`,
     () => '',
   );
   const base = origin ?? browserOrigin;

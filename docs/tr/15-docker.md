@@ -8,10 +8,10 @@ Yayınlanan imaj konsolu, arka plan işlerini, `nats` CLI'ını, Compose'lu Dock
 
 ## Docker Hub'daki imaj
 
-İmaj [hub.docker.com/r/chesswizard07/wizmoni](https://hub.docker.com/r/chesswizard07/wizmoni) adresinde `chesswizard07/wizmoni` adıyla yayınlanır. **Tags** sekmesi her sürümü listeler; bu sayfadaki örnekler ilk sürüm olan `0.1.0-beta.1`'i kullanır. Kalıcı bir makinede bir sürümü sabitle ve daha yenisine ne zaman geçeceğine sen karar ver (bkz. [Güncellemeler](#güncellemeler)); `latest` en yeni sürümdür, `edge` ana branch'i izler ve yalnızca denemek içindir.
+İmaj [hub.docker.com/r/chesswizard07/wizmoni](https://hub.docker.com/r/chesswizard07/wizmoni) adresinde `chesswizard07/wizmoni` adıyla yayınlanır. **Tags** sekmesi her sürümü listeler; bu sayfadaki örnekler `0.1.0-beta.2`'yi kullanır. Kalıcı bir makinede bir sürümü sabitle ve daha yenisine ne zaman geçeceğine sen karar ver (bkz. [Güncellemeler](#güncellemeler)); `latest` en yeni sürümdür, `edge` ana branch'i izler ve yalnızca denemek içindir.
 
 ```bash
-docker pull chesswizard07/wizmoni:0.1.0-beta.1
+docker pull chesswizard07/wizmoni:0.1.0-beta.2
 ```
 
 ## Nerede çalışır
@@ -58,13 +58,13 @@ sudo docker compose version
 **2. Kurulum betiğini imajdan çıkar.**
 
 ```bash
-sudo docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.1 /opt/wizmoni/deploy/install.sh > install.sh
+sudo docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.2 /opt/wizmoni/deploy/install.sh > install.sh
 ```
 
 **3. Çalıştır.** İlk sahibin e-postasını ver; parolayı sorar (en az 10 karakter).
 
 ```bash
-sudo sh install.sh --version 0.1.0-beta.1 --owner-email sen@ornek.com
+sudo sh install.sh --version 0.1.0-beta.2 --owner-email sen@ornek.com
 ```
 
 `/opt/wizmoni/compose.yaml` ve `/opt/wizmoni/.env` dosyalarını yazar, konsolu başlatır, healthy olana kadar bekler, sahip hesabını oluşturur ve adresi yazar. Adres varsayılan olarak `http://<sunucunun ilk IP'si>:3200` olur; insanlar bir adla bağlanıyorsa `--url http://wizmoni.ornek.com:3200`, HTTPS için `--domain wizmoni.ornek.com` ver (bkz. [HTTPS](#https)). Docker açılışta başladığı ve servis durdurulmadıkça yeniden başladığı için container'lar sunucuyla birlikte geri gelir.
@@ -102,13 +102,13 @@ docker version
 **3. Kurulum betiğini imajdan çıkar.** PowerShell'de, dosyanın durmasını istediğin klasörde:
 
 ```powershell
-docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.1 /opt/wizmoni/deploy/install.ps1 > install.ps1
+docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.2 /opt/wizmoni/deploy/install.ps1 > install.ps1
 ```
 
 **4. Çalıştır.** Sahibin parolasını sorar.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\install.ps1 -Version 0.1.0-beta.1 -OwnerEmail sen@ornek.com
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Version 0.1.0-beta.2 -OwnerEmail sen@ornek.com
 ```
 
 Kurulum `%USERPROFILE%\wizmoni` klasörüne gider (`-Dir` ile seç) ve http://localhost:3200 adresinde açılır. Betik Windows PowerShell 5.1 ve PowerShell 7'de çalışır ve Linux betiğiyle aynı seçenekleri alır (bkz. [Kurulum seçenekleri](#kurulum-seçenekleri)). Docker Desktop'ı kendisi başlatırsa bir dakika bekle.
@@ -134,13 +134,13 @@ docker compose version
 **2. Kurulum betiğini imajdan çıkar.**
 
 ```bash
-docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.1 /opt/wizmoni/deploy/install.sh > install.sh
+docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.2 /opt/wizmoni/deploy/install.sh > install.sh
 ```
 
 **3. Çalıştır.** Sahibin parolasını sorar.
 
 ```bash
-sh install.sh --version 0.1.0-beta.1 --owner-email sen@ornek.com
+sh install.sh --version 0.1.0-beta.2 --owner-email sen@ornek.com
 ```
 
 `sudo` olmadan kurulum `~/wizmoni` klasörüne gider ve http://localhost:3200 adresinde açılır. wizmoni'nin yeniden başlatmadan sonra geri gelmesi için Docker Desktop'ın ya da OrbStack'in oturum açılınca başlamasına izin ver.
@@ -181,7 +181,9 @@ Bunları kurulum klasöründe çalıştır: Linux sunucuda `/opt/wizmoni` (`sudo
 | `--image AD` | `-Image` | İmaj deposu, varsayılan `chesswizard07/wizmoni` |
 | `--version ETİKET` | `-Version` | Çalışacak etiket, örn. `0.1.0`; varsayılan `latest`, güncelleme mevcut olanı korur |
 | `--port PORT` | `-Port` | Makinedeki port, varsayılan 3200 |
-| `--url URL` | `-Url` | İnsanların açtığı adres; Slack bağlantılarında ve eşleştirme komutlarında kullanılır |
+| `--url URL` | `-Url` | İnsanların açtığı adres; Slack bağlantılarında ve eşleştirme komutlarında kullanılır. `https://` ile başlayan bir adres güvenli çerezleri açar |
+| `--base-path YOL` | `-BasePath` | Başka uygulamalarla paylaşılan bir proxy arkasında `/wizmoni` gibi bir yol altında sun; kök için `/` |
+| `--bind ADRES` | `-Bind` | Portun yayınlandığı adres; aynı makinedeki bir proxy'nin arkasında `127.0.0.1` |
 | `--domain AD` | `-Domain` | Bu alan adı için Caddy üzerinden HTTPS, sertifika Let's Encrypt'ten |
 | `--database MOD` | `-Database` | `embedded` (varsayılan), `postgres`, `timescaledb` ya da `external` |
 | `--database-url URL` | `-DatabaseUrl` | `external` için veritabanı |
@@ -216,6 +218,48 @@ Kendi değişikliklerin (ek volume'lar, kaynak sınırları, etiketler) yanında
 `--domain wizmoni.ornek.com` öne Caddy ekler: sertifikayı kendisi alır ve yeniler, konsolu 127.0.0.1'e bağlar, `WIZMONI_URL` ve `WIZMONI_SECURE_COOKIES` değerlerini ayarlar. Alan adının DNS kaydı sunucuyu göstermeli, 80 ve 443 portları açık olmalı. Elle: `.env` içinde `COMPOSE_PROFILES=https`, `WIZMONI_DOMAIN`, `WIZMONI_URL=https://...`, `WIZMONI_BIND=127.0.0.1` ve `WIZMONI_SECURE_COOKIES=true`.
 
 Kendi proxy'nin (nginx, Traefik, bir yük dengeleyici) arkasında 3200 portuna yönlendir, proxy aynı makinedeyse `WIZMONI_BIND=127.0.0.1` tut, `WIZMONI_URL` ve `WIZMONI_SECURE_COOKIES=true` ayarla.
+
+## Bir yol altında, nginx arkasında
+
+Bir makine birden fazla uygulamayı her biri kendi yolunda sunuyorsa (`https://ornek.com/wizmoni` ile `https://ornek.com/baska` yan yana), wizmoni'ye yolunu ver. İmaj bu yolu container başlarken konsola yazar; yayınlanan imaj yeniden derlenmeden her yolda çalışır.
+
+```bash
+sudo sh install.sh --version 0.1.0-beta.2 --base-path /wizmoni --bind 127.0.0.1 --url https://ornek.com/wizmoni --owner-email sen@ornek.com
+```
+
+`--bind 127.0.0.1` 3200 portuna yalnızca bu makineden erişilmesini sağlar, böylece insanlar nginx üzerinden gelir; `https://` ile başlayan bir adres güvenli çerezleri açar. Elle aynısı `.env` içinde `WIZMONI_BASE_PATH=/wizmoni`, `WIZMONI_BIND=127.0.0.1`, `WIZMONI_URL=https://ornek.com/wizmoni` ve `WIZMONI_SECURE_COOKIES=true`, ardından `docker compose up -d`. Konsol sağlık kontrolüne `http://127.0.0.1:3200/wizmoni/api/health` adresinde yanıt verir, kökte hiçbir şeye yanıt vermez.
+
+Sonra nginx'te o adresin `server` bloğuna:
+
+```nginx
+# Asistanın yanıtları akış olarak gelir: tampon yok, uzun zaman aşımı.
+location ~ ^/wizmoni/api/chat/ {
+    proxy_pass http://127.0.0.1:3200;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_buffering off;
+    proxy_read_timeout 1h;
+}
+
+location = /wizmoni {
+    proxy_pass http://127.0.0.1:3200;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+
+location /wizmoni/ {
+    proxy_pass http://127.0.0.1:3200;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+
+`proxy_pass` bir yol belirtmediği için nginx `/wizmoni/...` isteklerini olduğu gibi iletir. Değişikliği `sudo nginx -t && sudo systemctl reload nginx` ile denetle ve yükle. `Host` başlığı insanların açtığı adres olmalı; konsol başka bir adresten gönderilen formu reddeder. Logo yüklemek için `client_max_body_size` en az 4m olmalı. Yolu sonradan değiştirmek, `--base-path`'i (ya da `WIZMONI_BASE_PATH`'i) ve nginx bloklarını birlikte değiştirmek demektir; container yeni yolla yeniden oluşturulur.
 
 ## Veritabanı
 

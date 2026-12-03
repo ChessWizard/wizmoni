@@ -3,6 +3,7 @@ import { extname, join } from 'node:path';
 import { z } from 'zod';
 import { prisma } from '@/services/db/client';
 import { underHome } from '@/services/paths';
+import { withBasePath } from '@/shared/lib/base-path';
 
 /**
  * How this installation presents itself: its name, a line about what it watches, a logo
@@ -76,8 +77,8 @@ export async function saveStoredBranding(value: StoredBranding): Promise<void> {
 
 export async function branding(): Promise<Branding> {
   const stored = await storedBranding();
-  const logoUrl = stored.logoFile ? `/api/brand/logo?v=${stored.version}` : null;
-  const faviconUrl = stored.faviconFile ? `/api/brand/favicon?v=${stored.version}` : null;
+  const logoUrl = stored.logoFile ? withBasePath(`/api/brand/logo?v=${stored.version}`) : null;
+  const faviconUrl = stored.faviconFile ? withBasePath(`/api/brand/favicon?v=${stored.version}`) : null;
   return {
     name: stored.name || DEFAULT_BRAND_NAME,
     description: stored.description || null,

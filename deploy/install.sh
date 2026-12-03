@@ -13,6 +13,9 @@ VERSION=""
 DIR=""
 PORT=""
 URL=""
+BASE_PATH_ARG=""
+BASE_PATH_SET=0
+BIND=""
 DOMAIN=""
 DATABASE=""
 DATABASE_URL_ARG=""
@@ -33,7 +36,12 @@ Usage: sh install.sh [options]
   --image NAME          image repository (default chesswizard07/wizmoni)
   --version TAG         image tag, e.g. 0.1.0 (default latest; an upgrade keeps the current one)
   --port PORT           port on this host (default 3200)
-  --url URL             address people open (default http://<this host>:<port>)
+  --url URL             address people open (default http://<this host>:<port><base path>);
+                        an https:// address turns on secure cookies
+  --base-path PATH      serve under PATH, e.g. /wizmoni behind a proxy shared with other
+                        applications (/ for the root)
+  --bind ADDRESS        address the port is published on (default 0.0.0.0; 127.0.0.1 behind
+                        a proxy on this host)
   --domain NAME         serve https://NAME through Caddy with an automatic certificate
   --database MODE       embedded (default), postgres, timescaledb or external
   --database-url URL    the database for --database external
@@ -60,7 +68,7 @@ while [ $# -gt 0 ]; do
       set -- "$option" "$value" "$@"
       continue
       ;;
-    --dir | --image | --version | --port | --url | --domain | --database | --database-url | --owner-email | --owner-name)
+    --dir | --image | --version | --port | --url | --base-path | --bind | --domain | --database | --database-url | --owner-email | --owner-name)
       [ $# -ge 2 ] && [ -n "$2" ] || die "$1 needs a value"
       case "$1" in
         --dir) DIR="$2" ;;
@@ -68,6 +76,8 @@ while [ $# -gt 0 ]; do
         --version) VERSION="$2" ;;
         --port) PORT="$2" ;;
         --url) URL="$2" ;;
+        --base-path) BASE_PATH_ARG="$2"; BASE_PATH_SET=1 ;;
+        --bind) BIND="$2" ;;
         --domain) DOMAIN="$2" ;;
         --database) DATABASE="$2" ;;
         --database-url) DATABASE_URL_ARG="$2" ;;
@@ -92,6 +102,13 @@ case "$DATABASE" in
 esac
 [ -z "$DATABASE_URL_ARG" ] || [ "$DATABASE" = external ] || die "--database-url goes with --database external"
 case "$PORT" in '' | *[!0-9]*) [ -z "$PORT" ] || die "--port must be a number" ;; esac
+if [ "$BASE_PATH_SET" = 1 ]; then
+  BASE_PATH_ARG="$(printf '%s' "$BASE_PATH_ARG" | sed -e 's#^/*##' -e 's#/*$##')"
+  case "$BASE_PATH_ARG" in
+    *[!A-Za-z0-9._~/-]* | *//*) die "--base-path may hold only letters, digits and . _ ~ - between slashes, e.g. /wizmoni" ;;
+  esac
+  [ -z "$BASE_PATH_ARG" ] || BASE_PATH_ARG="/$BASE_PATH_ARG"
+fi
 
 is_root() { [ "$(id -u)" = 0 ]; }
 
@@ -268,21 +285,25 @@ env_set WIZMONI_VERSION "$VERSION"
 [ -z "$PORT" ] || env_set WIZMONI_PORT "$PORT"
 PORT="$(env_get WIZMONI_PORT)"
 [ -n "$PORT" ] || PORT=3200
+[ -z "$BIND" ] || env_set WIZMONI_BIND "$BIND"
+[ "$BASE_PATH_SET" = 0 ] || env_set WIZMONI_BASE_PATH "$BASE_PATH_ARG"
+BASE="$(env_get WIZMONI_BASE_PATH)"
 
 if [ -n "$DOMAIN" ]; then
   env_set WIZMONI_DOMAIN "$DOMAIN"
   env_set WIZMONI_BIND 127.0.0.1
   env_set WIZMONI_SECURE_COOKIES true
-  [ -n "$URL" ] || URL="https://$DOMAIN"
+  [ -n "$URL" ] || URL="https://$DOMAIN$BASE"
   PROFILES="$(profiles_with "$PROFILES" https)"
 fi
 if [ -z "$URL" ] && [ "$FIRST_INSTALL" = 1 ]; then
   HOST="$(hostname -I 2>/dev/null | awk '{ print $1 }' || true)"
   [ -n "$HOST" ] || HOST="$(ipconfig getifaddr en0 2>/dev/null || true)"
   [ -n "$HOST" ] || HOST=localhost
-  URL="http://$HOST:$PORT"
+  URL="http://$HOST:$PORT$BASE"
 fi
 [ -z "$URL" ] || env_set WIZMONI_URL "$URL"
+case "$URL" in https://*) env_set WIZMONI_SECURE_COOKIES true ;; esac
 
 if [ -n "$DATABASE" ]; then
   PREVIOUS="embedded"
@@ -389,7 +410,7 @@ if [ -n "$OWNER_EMAIL_ARG" ]; then
   wait_healthy
   # The owner is created when the sign-in page is first rendered; the container is then
   # recreated without the password, so it stays in no file and no container.
-  if docker compose exec -T wizmoni wget -q -O /dev/null http://127.0.0.1:3200/login; then
+  if docker compose exec -T wizmoni sh -c 'wget -q -O /dev/null http://127.0.0.1:3200$(cat /app/.next/.wizmoni-base-path 2>/dev/null)/login'; then
     say "first owner: $OWNER_EMAIL_ARG (unless an account already existed)"
   else
     say "could not open the sign-in page to create the owner; create it in the browser"

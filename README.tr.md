@@ -62,11 +62,11 @@ docker run -d --name wizmoni --restart unless-stopped -p 3200:3200 -v wizmoni-da
 Kalıcı bir makine için kurulum betikleri sürümü sabitler, ilk sahibi oluşturur, istenirse HTTPS ya da ayrı bir veritabanı ekler ve tek komutla günceller. Docker'lı bir Debian ya da Ubuntu sunucuda:
 
 ```bash
-sudo docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.1 /opt/wizmoni/deploy/install.sh > install.sh
+sudo docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.2 /opt/wizmoni/deploy/install.sh > install.sh
 ```
 
 ```bash
-sudo sh install.sh --version 0.1.0-beta.1 --owner-email sen@ornek.com
+sudo sh install.sh --version 0.1.0-beta.2 --owner-email sen@ornek.com
 ```
 
 [Debian ya da Ubuntu](docs/tr/15-docker.md#debian-ya-da-ubuntu-adım-adım), [Windows](docs/tr/15-docker.md#windows-10-ve-11-adım-adım) ve [macOS](docs/tr/15-docker.md#macos-adım-adım) için adım adım kurulum ve [kurulumdan sonraki ilk adımlar](docs/tr/15-docker.md#kurulumdan-sonra) [Sunucuda çalıştırmak](docs/tr/15-docker.md) sayfasındadır. İmajı yayınlamak: [İmajları derlemek ve yayınlamak](docs/tr/19-images.md).

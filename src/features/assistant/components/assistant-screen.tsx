@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Engine } from '@/core/claude/prompts';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
+import { withBasePath } from '@/shared/lib/base-path';
 import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
 import { ConfirmButton } from '@/shared/ui/interactive';
@@ -129,7 +130,7 @@ function Conversation({
       id = created.id;
     }
     if (!id) return;
-    const response = await fetch(`/api/chat/${id}`, {
+    const response = await fetch(withBasePath(`/api/chat/${id}`), {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ message: question }),

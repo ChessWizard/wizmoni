@@ -62,11 +62,11 @@ docker run -d --name wizmoni --restart unless-stopped -p 3200:3200 -v wizmoni-da
 For a machine you keep, the installers pin a version, create the first owner, add HTTPS or a separate database on request and upgrade with one command. On a Debian or Ubuntu server with Docker:
 
 ```bash
-sudo docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.1 /opt/wizmoni/deploy/install.sh > install.sh
+sudo docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.2 /opt/wizmoni/deploy/install.sh > install.sh
 ```
 
 ```bash
-sudo sh install.sh --version 0.1.0-beta.1 --owner-email you@example.com
+sudo sh install.sh --version 0.1.0-beta.2 --owner-email you@example.com
 ```
 
 Step-by-step guides for [Debian or Ubuntu](docs/en/15-docker.md#debian-or-ubuntu-step-by-step), [Windows](docs/en/15-docker.md#windows-10-and-11-step-by-step) and [macOS](docs/en/15-docker.md#macos-step-by-step), and the [first steps after installing](docs/en/15-docker.md#after-installing), are in [Running on a server](docs/en/15-docker.md). Publishing the image: [Building and publishing images](docs/en/19-images.md).

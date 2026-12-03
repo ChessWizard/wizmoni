@@ -22,15 +22,15 @@ Open http://localhost:3200 and create the owner account. On first start the cont
 
 ## Install, step by step
 
-The examples pin `0.1.0-beta.1`, the first release; the **Tags** tab lists every version. Each installer asks for the first owner's password (at least 10 characters), writes `compose.yaml` and `.env` into one folder, starts the console, waits until it answers and prints the address.
+The examples pin `0.1.0-beta.2`; the **Tags** tab lists every version. Each installer asks for the first owner's password (at least 10 characters), writes `compose.yaml` and `.env` into one folder, starts the console, waits until it answers and prints the address.
 
 ### Debian or Ubuntu server
 
 Install Docker Engine with the Compose plugin from Docker's apt repository (https://docs.docker.com/engine/install/debian/ or `/ubuntu/`); Debian's `docker.io` package lacks Compose v2. Then:
 
 ```bash
-sudo docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.1 /opt/wizmoni/deploy/install.sh > install.sh
-sudo sh install.sh --version 0.1.0-beta.1 --owner-email you@example.com
+sudo docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.2 /opt/wizmoni/deploy/install.sh > install.sh
+sudo sh install.sh --version 0.1.0-beta.2 --owner-email you@example.com
 curl -s http://localhost:3200/api/health
 ```
 
@@ -41,8 +41,8 @@ The setup goes to `/opt/wizmoni` and opens at `http://<the server's IP>:3200`. D
 Install Docker Desktop (`winget install -e --id Docker.DockerDesktop`), start it once and leave it in Linux containers mode; `docker version` must show `linux` under `Server`. Then, in PowerShell:
 
 ```powershell
-docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.1 /opt/wizmoni/deploy/install.ps1 > install.ps1
-powershell -ExecutionPolicy Bypass -File .\install.ps1 -Version 0.1.0-beta.1 -OwnerEmail you@example.com
+docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.2 /opt/wizmoni/deploy/install.ps1 > install.ps1
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Version 0.1.0-beta.2 -OwnerEmail you@example.com
 ```
 
 The setup goes to `%USERPROFILE%\wizmoni` and opens at http://localhost:3200. On Windows Server, run the Debian steps inside a WSL 2 distribution.
@@ -52,15 +52,15 @@ The setup goes to `%USERPROFILE%\wizmoni` and opens at http://localhost:3200. On
 With Docker Desktop or OrbStack running:
 
 ```bash
-docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.1 /opt/wizmoni/deploy/install.sh > install.sh
-sh install.sh --version 0.1.0-beta.1 --owner-email you@example.com
+docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.2 /opt/wizmoni/deploy/install.sh > install.sh
+sh install.sh --version 0.1.0-beta.2 --owner-email you@example.com
 ```
 
 The setup goes to `~/wizmoni` and opens at http://localhost:3200.
 
 ### Options
 
-Add HTTPS with automatic certificates (`--domain`), a separate PostgreSQL or TimescaleDB container (`--database postgres|timescaledb`), an existing database (`--database external --database-url ...`) and access to the host's Docker (`--docker-socket`); on Windows the same options are written `-Domain`, `-Database`, `-DatabaseUrl`, `-DockerSocket`. `sh install.sh --help` lists them all. Run the installer again with `--version <new version>` to upgrade.
+Add HTTPS with automatic certificates (`--domain`), a separate PostgreSQL or TimescaleDB container (`--database postgres|timescaledb`), an existing database (`--database external --database-url ...`) access to the host's Docker (`--docker-socket`), and a path such as `/wizmoni` behind an nginx shared with other applications (`--base-path /wizmoni --bind 127.0.0.1 --url https://example.com/wizmoni`; nginx forwards `/wizmoni/` and `/wizmoni` to `http://127.0.0.1:3200` unchanged). On Windows the same options are written `-Domain`, `-Database`, `-DatabaseUrl`, `-DockerSocket`, `-BasePath`, `-Bind`. `sh install.sh --help` lists them all. Run the installer again with `--version <new version>` to upgrade.
 
 ## After installing
 
@@ -87,6 +87,7 @@ Pin a release on servers and upgrade when you choose.
 | `DATABASE_URL` | empty | PostgreSQL to use. Empty: the container runs its own on `/data` |
 | `AUTH_SECRET` | generated | Encrypts stored secrets. Empty: generated once into `/data/auth-secret` |
 | `WIZMONI_URL` | `http://localhost:3200` | The address people open; used in Slack links |
+| `WIZMONI_BASE_PATH` | empty | Serve under a path such as `/wizmoni` behind a proxy shared with other applications; applied at start, no rebuild |
 | `WIZMONI_SECURE_COOKIES` | `false` | `true` behind HTTPS |
 | `OWNER_EMAIL`, `OWNER_NAME`, `OWNER_PASSWORD` | empty | The first owner, created while no user exists |
 | `WIZMONI_JOBS` | `on` | Background jobs; `off` on extra instances that only serve screens |

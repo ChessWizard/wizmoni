@@ -12,6 +12,10 @@ EMBEDDED=0
 
 say() { echo "wizmoni: $*"; }
 
+# The build carries a placeholder where its base path goes; WIZMONI_BASE_PATH (empty for
+# the root) is written over it before anything is served.
+node /usr/local/lib/wizmoni/base-path.mjs /app
+
 [ -z "$DATABASE_URL" ] && EMBEDDED=1
 
 # Every stored secret (NATS tokens, cloud keys, Slack webhooks, the Anthropic key) is

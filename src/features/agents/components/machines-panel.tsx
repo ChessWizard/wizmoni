@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState, useSyncExternalStore, useTransition } from 'react';
 import { CURRENT_AGENT_VERSION, agentHardening, isAgentOnline } from '@/core/agent/protocol';
 import { useTranslator } from '@/shared/i18n/provider';
+import { BASE_PATH } from '@/shared/lib/base-path';
 import { useNow } from '@/shared/lib/clock';
 import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
@@ -136,7 +137,7 @@ export function MachinesPanel({ machines, pending, panelUrl, canPair }: { machin
   const [busy, start] = useTransition();
   const browserOrigin = useSyncExternalStore(
     () => () => undefined,
-    () => window.location.origin,
+    () => `${window.location.origin}${BASE_PATH}`,
     () => '',
   );
   const origin = panelUrl ?? browserOrigin;

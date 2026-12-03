@@ -1,4 +1,11 @@
 import type { NextConfig } from 'next';
+import { normalizeBasePath } from './docker/base-path.mjs';
+
+/**
+ * The path wizmoni is served under. The image builds with a placeholder that the entrypoint
+ * replaces at start (WIZMONI_BUILD_BASE_PATH); elsewhere WIZMONI_BASE_PATH is read here.
+ */
+const basePath = normalizeBasePath(process.env.WIZMONI_BUILD_BASE_PATH ?? process.env.WIZMONI_BASE_PATH);
 
 /**
  * wizmoni runs inside the operator's own network and talks to the resources it watches,
@@ -9,6 +16,8 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   devIndicators: false,
   output: 'standalone',
+  ...(basePath ? { basePath } : {}),
+  env: { NEXT_PUBLIC_WIZMONI_BASE_PATH: basePath },
   distDir: process.env.WIZMONI_DIST || '.next',
   serverExternalPackages: ['@nats-io/transport-node', '@nats-io/jetstream'],
   logging: { serverFunctions: false },

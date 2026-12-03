@@ -21,6 +21,8 @@ param(
   [string]$Version = '',
   [int]$Port = 0,
   [string]$Url = '',
+  [string]$BasePath = '',
+  [string]$Bind = '',
   [string]$Domain = '',
   [string]$Database = '',
   [string]$DatabaseUrl = '',
@@ -48,6 +50,14 @@ if ($Database -and @('embedded', 'postgres', 'timescaledb', 'external') -notcont
 if ($Database -eq 'external' -and -not $DatabaseUrl) { Fail '-Database external needs -DatabaseUrl' }
 if ($DatabaseUrl -and $Database -ne 'external') { Fail '-DatabaseUrl goes with -Database external' }
 if ($Port -lt 0 -or $Port -gt 65535) { Fail '-Port must be between 1 and 65535' }
+$basePathGiven = $PSBoundParameters.ContainsKey('BasePath')
+if ($basePathGiven) {
+  $BasePath = $BasePath.Trim('/')
+  if ($BasePath -notmatch '^[A-Za-z0-9._~/-]*$' -or $BasePath -match '//') {
+    Fail '-BasePath may hold only letters, digits and . _ ~ - between slashes, e.g. /wizmoni'
+  }
+  if ($BasePath) { $BasePath = "/$BasePath" }
+}
 
 # Native programs report through exit codes; their stderr must not become PowerShell errors.
 function Invoke-Docker([string[]]$Arguments) {
@@ -204,17 +214,21 @@ Write-EnvValue 'WIZMONI_IMAGE' $Image
 Write-EnvValue 'WIZMONI_VERSION' $Version
 if ($Port -gt 0) { Write-EnvValue 'WIZMONI_PORT' ([string]$Port) }
 $portValue = Get-EnvValue 'WIZMONI_PORT'
+if ($Bind) { Write-EnvValue 'WIZMONI_BIND' $Bind }
+if ($basePathGiven) { Write-EnvValue 'WIZMONI_BASE_PATH' $BasePath }
+$base = Get-EnvValue 'WIZMONI_BASE_PATH'
 if (-not $portValue) { $portValue = '3200' }
 
 if ($Domain) {
   Write-EnvValue 'WIZMONI_DOMAIN' $Domain
   Write-EnvValue 'WIZMONI_BIND' '127.0.0.1'
   Write-EnvValue 'WIZMONI_SECURE_COOKIES' 'true'
-  if (-not $Url) { $Url = "https://$Domain" }
+  if (-not $Url) { $Url = "https://$Domain$base" }
   $profiles = Get-ProfilesWith $profiles 'https'
 }
-if (-not $Url -and $firstInstall) { $Url = "http://localhost:$portValue" }
+if (-not $Url -and $firstInstall) { $Url = "http://localhost:$portValue$base" }
 if ($Url) { Write-EnvValue 'WIZMONI_URL' $Url }
+if ($Url -like 'https://*') { Write-EnvValue 'WIZMONI_SECURE_COOKIES' 'true' }
 
 if ($Database) {
   $previous = 'embedded'
@@ -314,7 +328,7 @@ if ($OwnerEmail) {
   Wait-Healthy
   # The owner is created when the sign-in page is first rendered; the container is then
   # recreated without the password, so it stays in no file and no container.
-  if (Test-Docker @('compose', 'exec', '-T', 'wizmoni', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:3200/login')) {
+  if (Test-Docker @('compose', 'exec', '-T', 'wizmoni', 'sh', '-c', 'wget -q -O /dev/null http://127.0.0.1:3200$(cat /app/.next/.wizmoni-base-path 2>/dev/null)/login')) {
     Say "first owner: $OwnerEmail (unless an account already existed)"
   } else {
     Say 'could not open the sign-in page to create the owner; create it in the browser'

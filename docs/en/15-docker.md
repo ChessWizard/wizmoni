@@ -8,10 +8,10 @@ The published image carries the console, its background jobs, the `nats` CLI, th
 
 ## The image on Docker Hub
 
-The image is published at [hub.docker.com/r/chesswizard07/wizmoni](https://hub.docker.com/r/chesswizard07/wizmoni) as `chesswizard07/wizmoni`. Its **Tags** tab lists every version; the examples on this page use `0.1.0-beta.1`, the first release. Pin a version on a server you keep and move to a newer one when you choose (see [Upgrades](#upgrades)); `latest` is the newest release and `edge` follows the main branch, for trying only.
+The image is published at [hub.docker.com/r/chesswizard07/wizmoni](https://hub.docker.com/r/chesswizard07/wizmoni) as `chesswizard07/wizmoni`. Its **Tags** tab lists every version; the examples on this page use `0.1.0-beta.2`. Pin a version on a server you keep and move to a newer one when you choose (see [Upgrades](#upgrades)); `latest` is the newest release and `edge` follows the main branch, for trying only.
 
 ```bash
-docker pull chesswizard07/wizmoni:0.1.0-beta.1
+docker pull chesswizard07/wizmoni:0.1.0-beta.2
 ```
 
 ## Where it runs
@@ -58,13 +58,13 @@ sudo docker compose version
 **2. Take the installer out of the image.**
 
 ```bash
-sudo docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.1 /opt/wizmoni/deploy/install.sh > install.sh
+sudo docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.2 /opt/wizmoni/deploy/install.sh > install.sh
 ```
 
 **3. Run it.** Give the e-mail of the first owner; it asks for the password (at least 10 characters).
 
 ```bash
-sudo sh install.sh --version 0.1.0-beta.1 --owner-email you@example.com
+sudo sh install.sh --version 0.1.0-beta.2 --owner-email you@example.com
 ```
 
 It writes `/opt/wizmoni/compose.yaml` and `/opt/wizmoni/.env`, starts the console, waits until it is healthy, creates the owner and prints the address. The address defaults to `http://<the server's first IP>:3200`; give `--url http://wizmoni.example.com:3200` when people reach it by a name, or `--domain wizmoni.example.com` for HTTPS (see [HTTPS](#https)). The containers start again with the server, since Docker starts on boot and the service restarts unless stopped.
@@ -102,13 +102,13 @@ Under `Server`, `OS/Arch` must read `linux/amd64` or `linux/arm64`.
 **3. Take the installer out of the image.** In PowerShell, in the folder you want the file in:
 
 ```powershell
-docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.1 /opt/wizmoni/deploy/install.ps1 > install.ps1
+docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.2 /opt/wizmoni/deploy/install.ps1 > install.ps1
 ```
 
 **4. Run it.** It asks for the owner's password.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\install.ps1 -Version 0.1.0-beta.1 -OwnerEmail you@example.com
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Version 0.1.0-beta.2 -OwnerEmail you@example.com
 ```
 
 The setup goes to `%USERPROFILE%\wizmoni` (`-Dir` to choose) and opens at http://localhost:3200. The script works in Windows PowerShell 5.1 and PowerShell 7 and takes the same options as the Linux installer (see [Installer options](#installer-options)). If it starts Docker Desktop itself, allow a minute.
@@ -134,13 +134,13 @@ docker compose version
 **2. Take the installer out of the image.**
 
 ```bash
-docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.1 /opt/wizmoni/deploy/install.sh > install.sh
+docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.2 /opt/wizmoni/deploy/install.sh > install.sh
 ```
 
 **3. Run it.** It asks for the owner's password.
 
 ```bash
-sh install.sh --version 0.1.0-beta.1 --owner-email you@example.com
+sh install.sh --version 0.1.0-beta.2 --owner-email you@example.com
 ```
 
 Without `sudo` the setup goes to `~/wizmoni` and opens at http://localhost:3200. For wizmoni to come back after a restart, let Docker Desktop or OrbStack start when you sign in.
@@ -181,7 +181,9 @@ Run these in the setup folder: `/opt/wizmoni` (with `sudo`) on a Linux server, `
 | `--image NAME` | `-Image` | Image repository, default `chesswizard07/wizmoni` |
 | `--version TAG` | `-Version` | Tag to run, e.g. `0.1.0`; default `latest`, and an upgrade keeps the current one |
 | `--port PORT` | `-Port` | Port on the host, default 3200 |
-| `--url URL` | `-Url` | The address people open; used in Slack links and pairing commands |
+| `--url URL` | `-Url` | The address people open; used in Slack links and pairing commands. An `https://` address turns on secure cookies |
+| `--base-path PATH` | `-BasePath` | Serve under a path such as `/wizmoni` behind a proxy shared with other applications; `/` for the root |
+| `--bind ADDRESS` | `-Bind` | Address the port is published on; `127.0.0.1` behind a proxy on the same host |
 | `--domain NAME` | `-Domain` | HTTPS for that domain through Caddy, with a certificate from Let's Encrypt |
 | `--database MODE` | `-Database` | `embedded` (default), `postgres`, `timescaledb` or `external` |
 | `--database-url URL` | `-DatabaseUrl` | The database for `external` |
@@ -216,6 +218,48 @@ Changes of your own (more volumes, resource limits, labels) go in `compose.overr
 `--domain wizmoni.example.com` adds Caddy in front: it obtains and renews the certificate itself, binds the console to 127.0.0.1 and sets `WIZMONI_URL` and `WIZMONI_SECURE_COOKIES`. The domain's DNS must point at the server and ports 80 and 443 must be open. By hand: `COMPOSE_PROFILES=https`, `WIZMONI_DOMAIN`, `WIZMONI_URL=https://...`, `WIZMONI_BIND=127.0.0.1` and `WIZMONI_SECURE_COOKIES=true` in `.env`.
 
 Behind a proxy of your own (nginx, Traefik, a load balancer), forward to port 3200, keep `WIZMONI_BIND=127.0.0.1` when the proxy is on the same host, and set `WIZMONI_URL` and `WIZMONI_SECURE_COOKIES=true`.
+
+## Under a path, behind nginx
+
+When one host serves several applications, each under its own path (`https://example.com/wizmoni` next to `https://example.com/other`), give wizmoni its path. The image writes it into the console when the container starts, so the published image serves under any path without being rebuilt.
+
+```bash
+sudo sh install.sh --version 0.1.0-beta.2 --base-path /wizmoni --bind 127.0.0.1 --url https://example.com/wizmoni --owner-email you@example.com
+```
+
+`--bind 127.0.0.1` keeps port 3200 reachable from this host only, so people come in through nginx, and an `https://` address turns on secure cookies. By hand, the same is `WIZMONI_BASE_PATH=/wizmoni`, `WIZMONI_BIND=127.0.0.1`, `WIZMONI_URL=https://example.com/wizmoni` and `WIZMONI_SECURE_COOKIES=true` in `.env`, then `docker compose up -d`. The console answers its health check at `http://127.0.0.1:3200/wizmoni/api/health`, and nothing at the root.
+
+Then, in nginx's `server` block for that host:
+
+```nginx
+# The assistant's answers arrive as a stream: no buffering, a long timeout.
+location ~ ^/wizmoni/api/chat/ {
+    proxy_pass http://127.0.0.1:3200;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_buffering off;
+    proxy_read_timeout 1h;
+}
+
+location = /wizmoni {
+    proxy_pass http://127.0.0.1:3200;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+
+location /wizmoni/ {
+    proxy_pass http://127.0.0.1:3200;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+
+`proxy_pass` names no path, so nginx passes `/wizmoni/...` on unchanged. Check and load the change with `sudo nginx -t && sudo systemctl reload nginx`. The `Host` header must be the address people open, since the console refuses a form sent from another address. Uploading a logo needs `client_max_body_size` of at least 4m. A different path later means `--base-path` (or `WIZMONI_BASE_PATH`) and the nginx locations together; the container is recreated with the new path.
 
 ## The database
 

@@ -57,6 +57,7 @@ Demo bir sipariş akışıdır: geliştirme NATS'ında dört stream (`INTAKE`, `
 | `OWNER_EMAIL`, `OWNER_NAME`, `OWNER_PASSWORD` | İlk sahip; hiç kullanıcı yokken bir kez oluşturulur. |
 | `WIZMONI_HOME` | Yerel yedekler ve asistanın çalışma klasörü için klasör. Varsayılan `./.wizmoni`. |
 | `WIZMONI_URL` | İnsanların wizmoni'yi açtığı adres; Slack mesajlarındaki bağlantılar ve flow tetikleme URL'leri için kullanılır. |
+| `WIZMONI_BASE_PATH` | Paylaşılan bir proxy arkasında wizmoni'nin sunulduğu yol, örneğin `/wizmoni`; kök için boş. Burada derleme sırasında, imajda başlangıçta okunur. |
 | `WIZMONI_JOBS` | `on` (varsayılan) toplayıcıları, kuralları, flow'ları, yedekleri ve saklama işini çalıştırır. Ek instance'larda `off` yap. |
 | `WIZMONI_METRICS_ENGINE` | `auto` (varsayılan) sunucuda varsa metrik geçmişi için TimescaleDB'yi, yoksa düz PostgreSQL'i kullanır; seçmek için `postgres` ya da `timescaledb`. Yalnızca metrik deposu kurulurken bir kez okunur. |
 | `WIZMONI_SECURE_COOKIES` | HTTPS üzerinden sunulurken `true`. |

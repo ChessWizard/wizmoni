@@ -4,6 +4,7 @@ import { IBM_Plex_Sans, JetBrains_Mono } from 'next/font/google';
 import Script from 'next/script';
 import type { ReactNode } from 'react';
 import { getLocale, getTheme } from '@/services/panel/locale';
+import { withBasePath } from '@/shared/lib/base-path';
 import './globals.css';
 
 const plexSans = IBM_Plex_Sans({
@@ -26,7 +27,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     title: brand?.name ?? 'wizmoni',
     description: brand?.description ?? 'See inside every resource, know when to act, act from the same screen.',
-    icons: { icon: brand?.faviconUrl ?? '/favicon.svg' },
+    icons: { icon: brand?.faviconUrl ?? withBasePath('/favicon.svg') },
   };
 }
 

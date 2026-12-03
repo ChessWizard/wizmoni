@@ -24,7 +24,10 @@ COPY package.json package-lock.json ./
 COPY prisma ./prisma
 RUN --mount=type=cache,target=/root/.npm,sharing=locked npm ci --no-audit --no-fund
 COPY . .
-ENV NEXT_TELEMETRY_DISABLED=1
+# The base path is written over this placeholder at start (WIZMONI_BASE_PATH), so one build
+# serves at the root and under any path.
+ENV NEXT_TELEMETRY_DISABLED=1 \
+    WIZMONI_BUILD_BASE_PATH=/__wizmoni_base__
 RUN npm run build \
  && cd .next/standalone/node_modules \
  && rm -rf .prisma @prisma sharp @img
@@ -89,6 +92,7 @@ RUN --mount=type=bind,source=docker/native-check.mjs,target=/tmp/native-check.mj
  && node -e "const load = require('node:module').createRequire('/app/node_modules/next/package.json'); load('sharp'); load('@prisma/client');"
 
 COPY --chmod=0755 docker/entrypoint.sh /usr/local/bin/entrypoint.sh
+COPY docker/base-path.mjs /usr/local/lib/wizmoni/base-path.mjs
 COPY deploy/compose.yaml deploy/Caddyfile deploy/.env.example deploy/install.sh deploy/install.ps1 /opt/wizmoni/deploy/
 RUN sed -i 's/\r$//' /usr/local/bin/entrypoint.sh /opt/wizmoni/deploy/install.sh \
  && mkdir -p /data \
@@ -101,7 +105,7 @@ VOLUME ["/data"]
 EXPOSE 3200
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --start-interval=5s --retries=3 \
-  CMD wget -q --spider "http://127.0.0.1:${PORT:-3200}/api/health" || exit 1
+  CMD wget -q --spider "http://127.0.0.1:${PORT:-3200}$(cat /app/.next/.wizmoni-base-path 2>/dev/null)/api/health" || exit 1
 
 ARG VERSION=dev
 ARG REVISION=

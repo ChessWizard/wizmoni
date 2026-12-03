@@ -4,6 +4,7 @@ import { useState } from 'react';
 import useSWR from 'swr';
 import { useTranslator } from '@/shared/i18n/provider';
 import { fetchJson } from '@/shared/lib/fetcher';
+import { withBasePath } from '@/shared/lib/base-path';
 import { useFormat } from '@/shared/lib/format';
 import { Meter } from '@/shared/ui/charts';
 import { Icon } from '@/shared/ui/icons';
@@ -24,7 +25,7 @@ function SubjectsBody({ resourceId, stream }: { resourceId: string; stream: stri
   const t = useTranslator();
   const format = useFormat();
   const { data, isLoading } = useSWR<SubjectsPayload>(`/api/resources/${resourceId}/subjects?stream=${encodeURIComponent(stream)}`, async (url: string) => {
-    const response = await fetch(url);
+    const response = await fetch(withBasePath(url));
     return (await response.json()) as SubjectsPayload;
   });
   if (isLoading || !data) return <div className="muted small">{t('common.loading')}</div>;
