@@ -11,6 +11,9 @@ import { EndpointScreen } from '@/features/endpoints/components/endpoint-screen'
 import { NatsScreen } from '@/features/nats/components/nats-screen';
 import { RedisScreen } from '@/features/redis/components/redis-screen';
 import { WorkerScreen } from '@/features/workers/components/worker-screen';
+import { ClickHouseScreen } from '@/features/clickhouse/components/clickhouse-screen';
+import { PostgresScreen } from '@/features/postgres/components/postgres-screen';
+import { ClusterScreen } from '@/features/clusters/components/cluster-screen';
 
 export default async function ResourcePage({ params }: { params: Promise<{ slug: string; id: string }> }) {
   const { slug, id } = await params;
@@ -35,6 +38,25 @@ export default async function ResourcePage({ params }: { params: Promise<{ slug:
     }
     return <NatsScreen {...shared} hasClient={Boolean((resource.config as NatsConfig).serverUrl)} workerNames={workerNames} />;
   }
+  if (resource.kind === 'cluster') {
+    const memberIds = new Set(resources.filter((item) => item.clusterId === id).map((item) => item.id));
+    const workerNames: Record<string, string> = {};
+    for (const relation of relations) {
+      if (relation.toId !== id || relation.kind !== 'consumes') continue;
+      const config = relation.config as ConsumesConfig;
+      if (config.mode === 'durable') workerNames[`${config.stream}/${config.consumer}`] = nameOf[relation.fromId] ?? '';
+    }
+    const relationsOnMembers = relations.filter((relation) => memberIds.has(relation.toId) && !memberIds.has(relation.fromId)).length;
+    return <ClusterScreen {...shared} workerNames={workerNames} relationsOnMembers={relationsOnMembers} />;
+  }
+  if (resource.kind === 'clickhouse') {
+    const users = relations.filter((relation) => relation.toId === id && (relation.kind === 'uses' || relation.kind === 'depends')).map((relation) => nameOf[relation.fromId] ?? '');
+    return <ClickHouseScreen {...shared} users={users.filter(Boolean)} />;
+  }
+  if (resource.kind === 'postgres') {
+    const users = relations.filter((relation) => relation.toId === id && (relation.kind === 'uses' || relation.kind === 'depends')).map((relation) => nameOf[relation.fromId] ?? '');
+    return <PostgresScreen {...shared} users={users.filter(Boolean)} />;
+  }
   if (resource.kind === 'redis') {
     const users = relations.filter((relation) => relation.toId === id && relation.kind === 'uses').map((relation) => nameOf[relation.fromId] ?? '');
     return <RedisScreen {...shared} users={users.filter(Boolean)} />;
@@ -43,7 +65,7 @@ export default async function ResourcePage({ params }: { params: Promise<{ slug:
     const callers = relations.filter((relation) => relation.toId === id && relation.kind === 'calls').map((relation) => nameOf[relation.fromId] ?? '');
     return <EndpointScreen {...shared} callers={callers.filter(Boolean)} />;
   }
-  const natsNames = Object.fromEntries(resources.filter((item) => item.kind === 'nats').map((item) => [item.id, item.name]));
+  const natsNames = Object.fromEntries(resources.filter((item) => item.kind === 'nats' || (item.kind === 'cluster' && (item.config as { memberKind?: string }).memberKind === 'nats')).map((item) => [item.id, item.name]));
   if (resource.kind === 'api') {
     const callers = relations.filter((relation) => relation.toId === id && relation.kind === 'calls').map((relation) => nameOf[relation.fromId] ?? '');
     return <ApiScreen {...shared} natsNames={natsNames} callers={callers.filter(Boolean)} />;

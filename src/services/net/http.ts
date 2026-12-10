@@ -44,6 +44,8 @@ export interface HttpResult {
   status: number;
   headers: IncomingHttpHeaders;
   body: string;
+  /** The same body as bytes, for answers that are not text (Docker's multiplexed log stream). */
+  raw: Buffer;
   latencyMs: number;
   certificate: PeerCertificateInfo | null;
 }
@@ -119,7 +121,8 @@ export function httpCall(url: string, options: HttpOptions = {}): Promise<HttpRe
           chunks.push(chunk);
         });
         response.on('end', () => {
-          resolve({ status: response.statusCode ?? 0, headers: response.headers, body: Buffer.concat(chunks).toString('utf8'), latencyMs: Date.now() - started, certificate });
+          const raw = Buffer.concat(chunks);
+          resolve({ status: response.statusCode ?? 0, headers: response.headers, body: raw.toString('utf8'), raw, latencyMs: Date.now() - started, certificate });
         });
         response.on('error', reject);
       },

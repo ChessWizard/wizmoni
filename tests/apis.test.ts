@@ -159,8 +159,8 @@ describe('API derive', () => {
 
   it('is a service: it reads and writes NATS, calls endpoints and may switch with a worker', () => {
     expect(KIND_ROLE.api).toBe('service');
-    expect(relationKindsBetween('api', 'nats')).toEqual(['consumes', 'produces']);
-    expect(relationKindsBetween('worker', 'api')).toEqual(['calls']);
+    expect(relationKindsBetween('api', 'nats')).toEqual(['consumes', 'produces', 'depends']);
+    expect(relationKindsBetween('worker', 'api')).toEqual(['calls', 'depends']);
     expect(canSwitchKind('worker', 'api')).toBe(true);
     expect(canSwitchKind('api', 'endpoint')).toBe(false);
   });

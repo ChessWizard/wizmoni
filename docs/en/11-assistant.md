@@ -77,22 +77,29 @@ A conversation is stored with its first question, not when it is opened: opening
 
 ## What Claude sees
 
-The context is rebuilt for every question: the project's resources and their states, derived metrics (rates, backlogs, saturation, capacity, endpoint latency and certificates), relations, open findings with evidence, for a scoped conversation the resource or finding in detail, and the history digest described below. Secrets — tokens, passwords, keys, webhook URLs — are never included. With the API engine this context is sent to Anthropic; with the Claude Code engines it goes to the account signed in on the server or on your machine.
+The context is rebuilt for every question: the project's resources and their states, derived metrics (rates, backlogs, saturation, capacity, endpoint latency and certificates), relations, open findings with evidence, for a scoped conversation the resource or finding in detail, and the history digest described below. Each resource also carries its links — its page, and its Logs and Query Explorer when it has them — with the Explorer questions it can answer and their parameters. A ClickHouse carries its load, merges, replication and disks; a PostgreSQL its transactions, connections, locks, wraparound, replication and slots, and its heaviest tables and statements; a cluster carries its members, the client load apart from the servers' internal chatter, and for each replicated stream its leader and the member it was read from. Secrets — tokens, passwords, keys, webhook URLs — are never included. With the API engine this context is sent to Anthropic; with the Claude Code engines it goes to the account signed in on the server or on your machine.
 
 ## The collected history
 
 Claude does not only see the present. Every question and every analysis carries a **history digest**: for the metrics that describe each kind of resource (a NATS server's message rates, backlog, storage, CPU and memory; a worker's arrivals, acknowledgements, backlog, instances and CPU; an API's requests, errors, p95 latency, instances and CPU; a Redis's operations, memory, hit ratio, latency, clients and evictions; an endpoint's latency and whether it answers), the average, lowest, highest and latest value and the minute of the peak, over the last 24 hours, 7 days, 30 days and everything stored. A window is left out while the history is not yet longer than the one before it. The digest is a few hundred to a few thousand input tokens, depending on how many resources the project has, and is read from the minute and hourly rollups in well under a second.
 
-In a conversation on the **Anthropic API** engine Claude can also read the history in detail by itself, with two tools wizmoni answers:
+In a conversation on the **Anthropic API** engine Claude can also read the history and the logs in detail by itself, with tools wizmoni answers:
 
 | Tool | What it returns |
 |---|---|
 | `list_metrics` | Every metric stored for one resource (streams, consumers and relations included) and how far back its history goes |
 | `metric_history` | Up to 8 metrics of one resource over a window: a range (15 minutes to a year, or `all`) or a from/to time, in about 120 buckets of average, lowest and highest value, with a summary |
+| `search_logs` | The log lines of one resource, named as in the project: the last N minutes or a from/to time (up to 7 days back), the lowest level, words to look for, one source (a container, a pod or a cluster member), up to 200 lines with each cut to 400 characters, and the Logs Explorer path of the same query |
 
 So a question like *"when did the dispatcher's backlog start growing this week?"*, *"is today's traffic higher than last Monday's?"* or *"how did Redis memory change over the month?"* is answered from what wizmoni stored, and the screen says which resource Claude is reading while it does. Windows of a few hours read the raw collections, a few days the minute rollups and longer ones the hourly rollups, so a short spike inside a long window shows in the highest value rather than the average. A question takes at most eight rounds of lookups; the tool calls count as input and output tokens like the rest. The Claude Code engines and analyses get the digest but not the tools.
 
-**Settings → Assistant → Use the collected history** turns both off, so that only the present state is sent. How long each tier is kept is set under Settings → Data (see [Where the data lives](16-data.md)); Claude can read whatever is still kept.
+`search_logs` reads exactly what the [Logs tab](23-logs.md) reads, as the person asking: conversations need the operate role, like the tab, and every read is written to the audit log marked as coming from the assistant. So *"why did the dispatcher restart at 3 am?"* is answered from the lines of that hour, quoted, with the link to them.
+
+**Settings → Assistant → Use the collected history** turns the history digest and the two history tools off, so that only the present state is sent; the log tool stays. How long each tier is kept is set under Settings → Data (see [Where the data lives](16-data.md)); Claude can read whatever is still kept.
+
+## Links to the evidence
+
+Claude points at evidence instead of describing where to look. A Markdown link to a Logs or Explorer path of the project becomes a button in the answer — *Logs of orders-worker 14:05–14:20*, *Consumer billing in ORDERS* — carrying the window, level, words and source of the logs, or the Explorer question with its parameters, so the button opens what Claude read. Claude is told to link only to paths its context gives and never to invent a question; a project path that is not well formed is shown as plain text, and ordinary web links stay ordinary links.
 
 ## Analyses and reviews
 

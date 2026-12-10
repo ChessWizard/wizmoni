@@ -1,4 +1,7 @@
 import type { ApiDerived } from '../apis/derive';
+import type { ClickHouseDerived } from '../clickhouse/derive';
+import type { PostgresDerived } from '../postgres/derive';
+import type { ClusterDerived } from '../clusters/derive';
 import type { EndpointDerived } from '../endpoints/derive';
 import type { NatsDerived } from '../nats/derive';
 import type { RedisDerived } from '../redis/derive';
@@ -31,12 +34,22 @@ export function flattenNats(derived: NatsDerived): Frame {
   put(frame, 'server.in_bytes_rate', server.inBytesRate);
   put(frame, 'server.out_bytes_rate', server.outBytesRate);
   put(frame, 'server.latency_ms', server.latencyMs);
+  put(frame, 'server.client_in_rate', server.traffic.clientInMsgsRate);
+  put(frame, 'server.client_out_rate', server.traffic.clientOutMsgsRate);
+  put(frame, 'server.client_in_bytes_rate', server.traffic.clientInBytesRate);
+  put(frame, 'server.client_out_bytes_rate', server.traffic.clientOutBytesRate);
+  put(frame, 'server.route_in_rate', server.traffic.routeInMsgsRate);
+  put(frame, 'server.route_out_rate', server.traffic.routeOutMsgsRate);
+  put(frame, 'server.link_in_rate', server.traffic.linkInMsgsRate);
+  put(frame, 'server.link_out_rate', server.traffic.linkOutMsgsRate);
+  put(frame, 'server.routes', server.routes);
   put(frame, 'js.storage', jetstream.storageUsed);
   put(frame, 'js.storage_max', jetstream.storageMax);
   put(frame, 'js.storage_pct', jetstream.storagePct === null ? null : jetstream.storagePct * 100);
   put(frame, 'js.projected_storage', jetstream.projectedStorage);
   put(frame, 'js.api_errors_rate', jetstream.apiErrorsRate);
   put(frame, 'total.pub_rate', derived.totals.pubRate);
+  put(frame, 'total.processed_rate', derived.totals.processedRate);
   put(frame, 'total.bytes_rate', derived.totals.bytesRate);
   put(frame, 'total.backlog', derived.totals.backlog);
   put(frame, 'total.messages', derived.totals.messages);
@@ -67,6 +80,118 @@ export function flattenNats(derived: NatsDerived): Frame {
     put(frame, `${prefix}.arrival_rate`, consumer.arrivalRate);
     put(frame, `${prefix}.backlog_growth`, consumer.backlogGrowth);
     put(frame, `${prefix}.instances`, consumer.instances);
+  }
+  return frame;
+}
+
+export function flattenPostgres(derived: PostgresDerived): Frame {
+  const frame: Frame = {};
+  const pct = (value: number | null) => (value === null ? null : value * 100);
+  put(frame, 'pg.up', 1);
+  put(frame, 'pg.latency_ms', derived.server.latencyMs);
+  put(frame, 'pg.uptime', derived.server.uptimeSec);
+  put(frame, 'pg.tps', derived.load.tps);
+  put(frame, 'pg.commit_rate', derived.load.commitRate);
+  put(frame, 'pg.rollback_rate', derived.load.rollbackRate);
+  put(frame, 'pg.rollback_pct', pct(derived.load.rollbackShare));
+  put(frame, 'pg.rows_read_rate', derived.load.rowsReadRate);
+  put(frame, 'pg.rows_written_rate', derived.load.rowsWrittenRate);
+  put(frame, 'pg.insert_rate', derived.load.insertRate);
+  put(frame, 'pg.update_rate', derived.load.updateRate);
+  put(frame, 'pg.delete_rate', derived.load.deleteRate);
+  put(frame, 'pg.cache_hit_pct', pct(derived.load.cacheHit));
+  put(frame, 'pg.blocks_read_rate', derived.load.blocksReadRate);
+  put(frame, 'pg.temp_bytes_rate', derived.load.tempBytesRate);
+  put(frame, 'pg.wal_bytes_rate', derived.load.walBytesRate);
+  put(frame, 'pg.deadlocks', derived.load.deadlocksNew);
+  put(frame, 'pg.conflicts', derived.load.conflictsNew);
+  put(frame, 'pg.checkpoints_requested_pct', pct(derived.load.checkpointsRequestedShare));
+  put(frame, 'pg.connections', derived.connections.total);
+  put(frame, 'pg.connections_active', derived.connections.active);
+  put(frame, 'pg.connections_idle_tx', derived.connections.idleInTransaction + derived.connections.idleInTransactionAborted);
+  put(frame, 'pg.connections_pct', pct(derived.connections.share));
+  put(frame, 'pg.lock_waits', derived.connections.waitingOnLocks);
+  put(frame, 'pg.longest_query_sec', derived.activity.longestQuerySec);
+  put(frame, 'pg.longest_tx_sec', derived.activity.longestTransactionSec);
+  put(frame, 'pg.idle_tx_sec', derived.activity.oldestIdleInTransactionSec);
+  put(frame, 'pg.replication_lag_bytes', derived.replication.maxLagBytes);
+  put(frame, 'pg.replication_lag_sec', derived.replication.maxLagSec);
+  put(frame, 'pg.standbys', derived.server.role === 'primary' ? derived.replication.standbys.length : null);
+  put(frame, 'pg.slot_retained_bytes', derived.replication.slots.reduce<number | null>((max, slot) => (slot.retainedBytes === null ? max : Math.max(max ?? 0, slot.retainedBytes)), null));
+  put(frame, 'pg.inactive_slots', derived.replication.slots.filter((slot) => !slot.active).length);
+  put(frame, 'pg.wraparound_pct', derived.wraparound.share * 100);
+  put(frame, 'pg.bytes', derived.storage.bytes);
+  return frame;
+}
+
+export function flattenClickHouse(derived: ClickHouseDerived): Frame {
+  const frame: Frame = {};
+  put(frame, 'ch.up', 1);
+  put(frame, 'ch.latency_ms', derived.server.latencyMs);
+  put(frame, 'ch.uptime', derived.server.uptimeSec);
+  put(frame, 'ch.query_rate', derived.load.queryRate);
+  put(frame, 'ch.select_rate', derived.load.selectRate);
+  put(frame, 'ch.insert_rate', derived.load.insertRate);
+  put(frame, 'ch.failed_rate', derived.load.failedRate);
+  put(frame, 'ch.failed_pct', derived.load.failedShare === null ? null : derived.load.failedShare * 100);
+  put(frame, 'ch.inserted_rows_rate', derived.load.insertedRowsRate);
+  put(frame, 'ch.inserted_bytes_rate', derived.load.insertedBytesRate);
+  put(frame, 'ch.read_rows_rate', derived.load.readRowsRate);
+  put(frame, 'ch.read_bytes_rate', derived.load.readBytesRate);
+  put(frame, 'ch.mean_query_ms', derived.load.meanQueryMs);
+  put(frame, 'ch.queries_running', derived.queries.running);
+  put(frame, 'ch.longest_query_sec', derived.queries.longestSec);
+  put(frame, 'ch.connections', derived.connections.total);
+  put(frame, 'ch.memory', derived.memory.tracked);
+  put(frame, 'ch.memory_pct', derived.memory.share === null ? null : derived.memory.share * 100);
+  put(frame, 'ch.cpu', derived.cpu.share === null ? null : derived.cpu.share * 100);
+  put(frame, 'ch.merges', derived.merges.running);
+  put(frame, 'ch.merge_pool_pct', derived.merges.poolUsed !== null && derived.merges.poolSize ? (derived.merges.poolUsed / derived.merges.poolSize) * 100 : null);
+  put(frame, 'ch.max_parts', derived.parts.maxPerPartition);
+  put(frame, 'ch.parts', derived.parts.total);
+  put(frame, 'ch.delayed_inserts', derived.parts.delayedNow);
+  put(frame, 'ch.rejected_rate', derived.parts.rejectedRate);
+  put(frame, 'ch.replica_delay', derived.replication.maxDelaySec);
+  put(frame, 'ch.replica_queue', derived.replication.maxQueue);
+  put(frame, 'ch.readonly_replicas', derived.replication.readonly);
+  put(frame, 'ch.distributed_pending', derived.distributed.pendingFiles);
+  put(frame, 'ch.mutations_pending', derived.mutations.pending);
+  put(frame, 'ch.errors_per_min', derived.errors.newPerMin);
+  put(frame, 'ch.rows', derived.storage.rows);
+  put(frame, 'ch.bytes', derived.storage.bytes);
+  for (const disk of derived.disks) {
+    put(frame, `ch.disk.${disk.name}.used_pct`, disk.usedShare === null ? null : disk.usedShare * 100);
+    put(frame, `ch.disk.${disk.name}.free`, disk.free);
+  }
+  return frame;
+}
+
+/** A cluster's frame: its members' health and real load, and for NATS the leader-read streams and consumers under the same keys as a server's. */
+export function flattenCluster(derived: ClusterDerived): Frame {
+  const frame: Frame = derived.nats ? flattenNats(derived.nats) : {};
+  put(frame, 'cluster.size', derived.health.size);
+  put(frame, 'cluster.up', derived.health.up);
+  put(frame, 'cluster.quorum', derived.health.hasQuorum ? 1 : 0);
+  put(frame, 'cluster.load_in', derived.load.inRate);
+  put(frame, 'cluster.load_out', derived.load.outRate);
+  put(frame, 'cluster.internal_in', derived.load.internalInRate);
+  put(frame, 'cluster.internal_out', derived.load.internalOutRate);
+  if (derived.natsCluster) {
+    put(frame, 'cluster.followers_read', derived.natsCluster.streams.filter((entry) => !entry.fromLeader).length + derived.natsCluster.consumers.filter((entry) => !entry.fromLeader).length);
+    for (const entry of derived.natsCluster.streams) {
+      const behind = entry.peers.filter((peer) => !peer.current || peer.offline).length;
+      put(frame, `stream.${entry.key}.replicas_behind`, behind);
+      put(frame, `stream.${entry.key}.replica_lag`, entry.peers.length ? Math.max(0, ...entry.peers.map((peer) => peer.lag)) : 0);
+    }
+  }
+  if (derived.redis) put(frame, 'cluster.primaries', derived.redis.primaries.length);
+  if (derived.clickhouse) {
+    put(frame, 'cluster.replica_delay', derived.clickhouse.maxReplicaDelaySec);
+    put(frame, 'cluster.readonly_replicas', derived.clickhouse.readonlyReplicas);
+  }
+  for (const member of derived.members) {
+    put(frame, `member.${member.id}.up`, member.fresh ? 1 : 0);
+    put(frame, `member.${member.id}.in`, member.clientInRate);
   }
   return frame;
 }

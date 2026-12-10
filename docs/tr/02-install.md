@@ -62,7 +62,7 @@ Demo bir sipariş akışıdır: geliştirme NATS'ında dört stream (`INTAKE`, `
 | `WIZMONI_METRICS_ENGINE` | `auto` (varsayılan) sunucuda varsa metrik geçmişi için TimescaleDB'yi, yoksa düz PostgreSQL'i kullanır; seçmek için `postgres` ya da `timescaledb`. Yalnızca metrik deposu kurulurken bir kez okunur. |
 | `WIZMONI_SECURE_COOKIES` | HTTPS üzerinden sunulurken `true`. |
 | `ANTHROPIC_API_KEY` | İsteğe bağlı; Ayarlar'da saklanan anahtar önceliklidir. |
-| `CLAUDE_BIN`, `NATS_BIN`, `DOCKER_BIN` | `PATH` yanlış programı bulduğunda isteğe bağlı tam yollar. |
+| `CLAUDE_BIN`, `NATS_BIN`, `DOCKER_BIN`, `PG_DUMP_BIN`, `PG_DUMPALL_BIN` | `PATH` yanlış programı bulduğunda ya da kurulu istemciden yeni PostgreSQL sunucuları için daha yeni bir `pg_dump` ve `pg_dumpall` gerektiğinde isteğe bağlı tam yollar. |
 
 ## Üretim
 

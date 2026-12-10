@@ -1,6 +1,8 @@
 import { mean } from '../metrics/flatten';
 import type { RedisDerived } from '../redis/derive';
 import { evictsWhenFull } from '../redis/derive';
+import type { ForecastParams } from './forecast';
+import { FORECAST_DEFAULTS, forecastTo, trendEvidence } from './forecast';
 import type { RuleDefinition, RuleHit } from './types';
 import { lastValues, sustainedMin } from './types';
 
@@ -56,6 +58,36 @@ export const redisMemoryHigh: RuleDefinition<{ warnPct: number; critPct: number;
         severity: lowest >= params.critPct ? 'CRIT' : 'WARN',
         params: { pct: Math.round(lowest), used: mb(current.memory.used), max: mb(current.memory.max), policy: current.memory.policy ?? '—' },
         evidence: { memory: current.memory },
+      },
+    ];
+  },
+};
+
+/** At the rate of the recent past used memory reaches maxmemory soon; with a policy that does not evict, writes then fail with OOM. */
+export const redisMemoryForecast: RuleDefinition<ForecastParams> = {
+  key: 'redis.memory.forecast',
+  appliesTo: 'redis',
+  category: 'capacity',
+  defaults: FORECAST_DEFAULTS,
+  fixes: 3,
+  evaluate({ derived, history, params }) {
+    const current = redis(derived);
+    if (!current || !current.memory.max || evictsWhenFull(current.memory.policy)) return [];
+    const forecast = forecastTo(history, 'redis.mem_used', current.memory.max, params);
+    if (!forecast) return [];
+    return [
+      {
+        subject: 'memory',
+        severity: forecast.hours <= params.critHours ? 'CRIT' : 'WARN',
+        params: {
+          hours: Math.round(forecast.hours * 10) / 10,
+          rate: mb(forecast.trend.slope * 3600),
+          used: mb(current.memory.used),
+          max: mb(current.memory.max),
+          policy: current.memory.policy ?? '—',
+          window: Math.round(forecast.trend.spanSec / 60),
+        },
+        evidence: { memory: current.memory, trend: trendEvidence(forecast.trend) },
       },
     ];
   },
@@ -511,6 +543,7 @@ export const redisDirectUnreachable: RuleDefinition<{ _: boolean }> = {
 export const REDIS_RULES = [
   redisDown,
   redisMemoryHigh,
+  redisMemoryForecast,
   redisMaxmemoryUnset,
   redisEvictions,
   redisOom,

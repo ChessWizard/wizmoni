@@ -1,30 +1,24 @@
 import { cp, mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { BackupStrategy, RetentionRule, TargetKind } from '@/core/backups/types';
-import { backupOverdue, diskSnapshotOptionsSchema, gceName, runsToPrune, streamBackupOptionsSchema, targetSchemaFor, targetSecretSchema, timestampSlug } from '@/core/backups/types';
-import type { NatsConfig } from '@/core/resources/kinds';
+import { BACKUP_STRATEGIES, backupOverdue, diskSnapshotOptionsSchema, runsToPrune, STRATEGY_KEEPS_EVERYTHING, STRATEGY_STORAGE, targetSchemaFor, targetSecretSchema, timestampSlug } from '@/core/backups/types';
 import { prisma } from '@/services/db/client';
 import { audit } from '@/services/audit/log';
 import { decryptJson } from '@/services/auth/crypto';
-import { natsDerivedOf } from '@/services/collectors/collect';
-import { createDiskSnapshot, deleteSnapshot } from '@/services/gcp/compute';
-import { backupStream } from '@/services/nats/backup';
+import { deleteSnapshot } from '@/services/gcp/compute';
 import { notify } from '@/services/notifications/notify';
 import { underHome } from '@/services/paths';
-import { getResource, natsSecretOf } from '@/services/resources/repo';
+import type { ResourceRecord } from '@/services/resources/repo';
+import { getResource } from '@/services/resources/repo';
 import { describeError } from '@/core/format/errors';
 import type { Destination, TargetRecord } from './destinations';
-import { deliver, removeDestination, verifyDestination } from './destinations';
+import { deliver, removeDestination, verifyDestination, verifyProviderFiles } from './destinations';
 import type { BackupManifest } from './package';
 import { packageBackup } from './package';
+import type { BackupItem, BackupPlan } from './strategies';
+import { planBackup, produceFiles, produceInPlace } from './strategies';
 
-export interface BackupItem {
-  name: string;
-  bytes: number;
-  location: string;
-  command?: string;
-  restoreCommand?: string;
-}
+export type { BackupItem, BackupPlan } from './strategies';
 
 export interface StoredDestination extends Destination {
   manifest: BackupManifest | null;
@@ -59,6 +53,57 @@ function encryptionOf(target: TargetRecord): string | null {
   return target.secret.passphrase;
 }
 
+/** Every target encrypts what it stores, so a set bound for them may hold values that would otherwise be masked. */
+function everyEncrypts(targets: TargetRecord[]): boolean {
+  return targets.length > 0 && targets.every((target) => Boolean((target.config as { encrypt?: boolean }).encrypt));
+}
+
+/** The policy's target and the copy targets that still exist, and the ids of those that no longer do. */
+async function deliveryTargets(targetId: string | null, options: unknown): Promise<{ primary: TargetRecord; copies: TargetRecord[]; missing: string[] }> {
+  const primary = await targetRecord(targetId);
+  if (!primary) throw new Error('This strategy needs a target.');
+  const ids = ((options ?? {}) as { copyTargetIds?: string[] }).copyTargetIds ?? [];
+  const copies: TargetRecord[] = [];
+  const missing: string[] = [];
+  for (const id of ids.filter((item) => item !== primary.id)) {
+    const copy = await targetRecord(id);
+    if (copy) copies.push(copy);
+    else missing.push(id);
+  }
+  return { primary, copies, missing };
+}
+
+export interface PlanDraft {
+  resource: ResourceRecord;
+  strategy: BackupStrategy;
+  targetId: string | null;
+  options: unknown;
+}
+
+/**
+ * The dry run of a policy, saved or not: what it would back up, read from the source right
+ * now, and what to know before it runs. Nothing is written anywhere and nothing is recorded.
+ */
+export async function planDraft(draft: PlanDraft): Promise<BackupPlan> {
+  const storage = STRATEGY_STORAGE[draft.strategy];
+  let target: TargetRecord | null = null;
+  let keepEnv = false;
+  if (storage === 'targets') {
+    const { primary, copies } = await deliveryTargets(draft.targetId, draft.options);
+    target = primary;
+    keepEnv = everyEncrypts([primary, ...copies]);
+  } else if (storage === 'bucket') target = await targetRecord(draft.targetId);
+  return planBackup(draft.strategy, { resource: draft.resource, options: draft.options, keepEnv, target });
+}
+
+export async function planPolicy(policyId: string): Promise<BackupPlan> {
+  const policy = await prisma.backupPolicy.findUnique({ where: { id: policyId } });
+  if (!policy) throw new Error('This policy no longer exists.');
+  const resource = await getResource(policy.resourceId);
+  if (!resource) throw new Error('The resource of this policy no longer exists.');
+  return planDraft({ resource, strategy: policy.strategy as BackupStrategy, targetId: policy.targetId, options: policy.options });
+}
+
 /**
  * Run one backup policy now and record it. Scheduled runs, the "run now" button and flows
  * all come through here. A stream backup is made once into a private staging folder,
@@ -82,33 +127,18 @@ export async function runPolicy(policyId: string, trigger: 'schedule' | 'manual'
   try {
     const resource = await getResource(policy.resourceId);
     if (!resource) throw new Error('The resource of this policy no longer exists.');
+    const strategy = policy.strategy as BackupStrategy;
+    if (!BACKUP_STRATEGIES.includes(strategy)) throw new Error(`Unknown strategy ${policy.strategy}`);
     const stamp = timestampSlug(run.startedAt.getTime());
     let items: BackupItem[] = [];
     let location = '';
 
-    if ((policy.strategy as BackupStrategy) === 'nats-stream-backup') {
-      const options = streamBackupOptionsSchema.parse(policy.options ?? {});
-      const primary = await targetRecord(policy.targetId);
-      if (!primary) throw new Error('Stream backups need a target.');
-      const copies: TargetRecord[] = [];
-      for (const id of options.copyTargetIds.filter((item) => item !== primary.id)) {
-        const copy = await targetRecord(id);
-        if (copy) copies.push(copy);
-        else log.push(`copy target ${id} no longer exists; skipped`);
-      }
-      const config = resource.config as NatsConfig;
-      const secret = await natsSecretOf(resource.id);
-      const derived = await natsDerivedOf(resource.id);
-      const streams = options.streams.length ? options.streams : (derived?.streams.map((stream) => stream.name) ?? []);
-      if (!streams.length) throw new Error('No streams to back up: none were selected and none have been collected yet.');
-
+    if (STRATEGY_STORAGE[strategy] === 'targets') {
+      const { primary, copies, missing } = await deliveryTargets(policy.targetId, policy.options);
+      for (const id of missing) log.push(`copy target ${id} no longer exists; skipped`);
       const raw = join(staging, 'raw');
       await mkdir(raw, { recursive: true, mode: 0o700 });
-      for (const stream of streams) {
-        const result = await backupStream(config, secret, stream, join(raw, stream), options.consumers);
-        log.push(`$ ${result.command}`);
-        items.push({ name: stream, bytes: result.bytes, location: stream, command: result.command, restoreCommand: `NATS_URL=${config.serverUrl} nats stream restore ./${stream}` });
-      }
+      items = await produceFiles(strategy, { resource, options: policy.options, keepEnv: everyEncrypts([primary, ...copies]), raw, log });
 
       const groups = new Map<string, { passphrase: string | null; targets: TargetRecord[] }>();
       for (const target of [primary, ...copies]) {
@@ -135,30 +165,13 @@ export async function runPolicy(policyId: string, trigger: 'schedule' | 'manual'
       const failed = destinations.filter((destination) => !destination.verified);
       if (failed.length) throw new Error(`The backup did not check out at ${failed.map((destination) => `${destination.name} (${destination.verifyNote})`).join(', ')}.`);
       location = destinations[0]?.location ?? '';
-      items = items.map((item) => ({ ...item, location: `${location}/${item.name}` }));
-    } else if ((policy.strategy as BackupStrategy) === 'gce-disk-snapshot') {
-      const options = diskSnapshotOptionsSchema.parse(policy.options ?? {});
-      for (const disk of options.disks) {
-        const name = gceName('wizmoni', resource.name, disk, stamp);
-        log.push(`createSnapshot ${options.project}/${options.zone}/${disk} -> ${name}`);
-        const snapshot = await createDiskSnapshot(resource.credentialId, {
-          project: options.project,
-          zone: options.zone,
-          disk,
-          name,
-          labels: { 'wizmoni-policy': policy.id.toLowerCase() },
-          storageLocation: options.storageLocation || undefined,
-        });
-        items.push({
-          name: disk,
-          bytes: snapshot.storageBytes ?? 0,
-          location: `projects/${options.project}/global/snapshots/${name}`,
-          restoreCommand: `gcloud compute disks create ${disk}-restored --project ${options.project} --zone ${options.zone} --source-snapshot ${name}`,
-        });
-      }
-      location = `projects/${options.project}/global/snapshots`;
+      items = items.map((item) => ({ ...item, location: `${location}/${item.location}` }));
     } else {
-      throw new Error(`Unknown strategy ${policy.strategy}`);
+      const target = STRATEGY_STORAGE[strategy] === 'bucket' ? await targetRecord(policy.targetId) : null;
+      const result = await produceInPlace(strategy, { resource, options: policy.options, keepEnv: false, policyId: policy.id, projectSlug: policy.project.slug, stamp, target, log });
+      items = result.items;
+      location = result.location;
+      destinations.push(...result.destinations);
     }
 
     const bytes = items.reduce((total, item) => total + item.bytes, 0);
@@ -220,7 +233,7 @@ function destinationsOf(run: { destinations: unknown; location: string | null },
 /** Remove what the runs outside the retention rule left behind, at every target they reached. */
 async function prune(policyId: string): Promise<void> {
   const policy = await prisma.backupPolicy.findUnique({ where: { id: policyId }, include: { target: true, resource: true } });
-  if (!policy) return;
+  if (!policy || STRATEGY_KEEPS_EVERYTHING.has(policy.strategy as BackupStrategy)) return;
   const options = (policy.options ?? {}) as { retention?: RetentionRule };
   const rule: RetentionRule | number = options.retention ?? policy.retain;
   const runs = await prisma.backupRun.findMany({ where: { policyId, status: 'SUCCEEDED', location: { not: null } } });
@@ -256,12 +269,13 @@ export async function verifyRun(runId: string): Promise<{ ok: boolean; lines: st
   let ok = true;
   for (const destination of destinationsOf(run, null, null)) {
     const target = await targetRecord(destination.targetId);
-    if (!target || !destination.manifest) {
+    if (!target || (!destination.manifest && !destination.files.length)) {
       lines.push(`${destination.name || destination.location}: cannot be verified (target or manifest missing)`);
       ok = false;
       continue;
     }
-    const problem = await verifyDestination(target, destination, destination.manifest).catch((error: unknown) => describeError(error));
+    const manifest = destination.manifest;
+    const problem = await (manifest ? verifyDestination(target, destination, manifest) : verifyProviderFiles(target, destination)).catch((error: unknown) => describeError(error));
     lines.push(`${destination.name}: ${problem ?? 'all files present and intact'}`);
     if (problem) ok = false;
   }

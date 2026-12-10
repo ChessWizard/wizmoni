@@ -23,13 +23,24 @@ src/
 
 | Module | Role |
 |---|---|
-| `core/resources/kinds.ts` | The resource kinds, the role each plays (hub, service, endpoint), their settings and secrets, and which relations may join them |
+| `core/resources/kinds.ts` | The resource kinds and their traits (role, clusterable, the relations each starts and accepts, channels, messages, interval), their settings and secrets; a cluster takes the traits of its members |
 | `core/nats/monitor.ts` | Lenient schemas of the monitoring endpoints |
 | `core/nats/derive.ts` | Counters → rates, consumers, connections, projections |
 | `core/workers/derive.ts`, `capacity.ts` | Worker instances, joint metrics, capacity estimates |
 | `core/apis/derive.ts`, `cloud-run.ts` | API traffic, error shares, concurrency and health; reading a minute of Cloud Run traffic |
 | `core/metrics/distribution.ts` | Percentiles from a Cloud Monitoring distribution |
 | `core/rules/*` | Rule definitions and their evaluation |
+| `core/rules/forecast.ts` | Least-squares trends over the history and the time until a limit, for the forecast rules |
+| `core/hosts/*` | Where a server runs (VM, Cloud Run, Kubernetes, Docker, Memorystore), what that host can give (logs, revisions, rollouts, snapshots, definitions, cert-manager) and masking of environment values |
+| `core/clusters/derive.ts` | Merging members into a cluster: leader-first stream and consumer reads with failover, merged connections, client load apart from route and gateway chatter, quorum |
+| `core/clickhouse/derive.ts` | ClickHouse readings → rates without wizmoni's own queries, parts, merges, replication |
+| `core/postgres/*` | PostgreSQL readings → rates without wizmoni's own transactions, connections, wraparound, replication; the read-only statement check, log parsing and restore commands |
+| `core/explorer/catalog.ts` | Every Explorer question: its parameters, role, audit, scope (shared or per member) and when a resource offers it; message bodies decoded as JSON, text or hex |
+| `core/logs/query.ts` | The log query, levels read from lines, Cloud Logging filters, Docker stream demultiplexing, links to the Logs Explorer |
+| `core/certs/*`, `core/revisions/split.ts` | Which addresses of a resource speak TLS; checking a traffic split |
+| `core/topology/layout.ts` | The map's geometry: facing sides, curved routes, fanned parallel links, grid snapping and saved positions |
+| `core/insights/links.ts` | What a finding opens: its logs window, its Explorer question and the page that fixes it |
+| `core/backups/*` | Backup strategies per kind and host, targets and retention; safe quoting and the ClickHouse backup and restore statements |
 | `core/system/*` | The technology-free system model (adapters per kind → nodes and edges), flow balance, paths, blast radius, single points of failure, load scenarios, and what Claude reads of them |
 | `core/redis/*` | INFO parsing, counters → rates, Memorystore's admin and Monitoring readings |
 | `core/providers/registry.ts` | Infrastructure providers, the environments they suit and their connection kinds |
@@ -52,6 +63,16 @@ src/
 | `services/platforms/workers.ts` | One interface over Cloud Run, Kubernetes and Docker for workers and APIs: read, scale, resize |
 | `services/apis/traffic.ts` | An API's request figures from its platform, read at most once a minute |
 | `services/net/http.ts` | HTTP with a private CA, mutual TLS and authentication, for monitoring, endpoints and APIs |
+| `services/hosts/*` | Reaching a resource and its cluster members with their secrets and platform connection; the tabs a resource offers |
+| `services/explorer/*` | Answering Explorer questions per technology (NATS, Redis, ClickHouse, PostgreSQL, platforms), checking the role and writing the audit entry |
+| `services/logs/read.ts` | Reading logs from Cloud Logging, Kubernetes, Docker, ClickHouse and PostgreSQL, merged across cluster members |
+| `services/revisions/read.ts`, `services/certs/*` | Cloud Run revisions and splits, Kubernetes rollouts; certificate checks and cert-manager renewals |
+| `services/clickhouse/*` | The ClickHouse HTTP client and its collection |
+| `services/postgres/*` | The PostgreSQL client (TLS modes, read-only transactions), its collection and `pg_dump` backups |
+| `services/backups/strategies.ts` | Each backup strategy's plan (dry run) and run |
+| `services/claude/log-tools.ts` | The assistant's `search_logs` tool |
+| `services/insights/rule-data.ts` | Backup policies and relations given to the rules, cached per project |
+| `services/notifications/changes.ts` | Notifications for changes made from wizmoni (traffic, rollouts, certificates) |
 
 ## Background jobs
 

@@ -1,4 +1,7 @@
 import type { Finding, Prisma, Severity } from '@prisma/client';
+import type { FindingLink } from '@/core/insights/links';
+import { findingLinks } from '@/core/insights/links';
+import type { ResourceKind } from '@/core/resources/kinds';
 import { ruleByKey } from '@/core/rules/catalog';
 import { SEVERITIES } from '@/core/rules/types';
 import { prisma } from '@/services/db/client';
@@ -25,14 +28,32 @@ export interface FindingItem {
   fixes: number;
   category: string;
   latestAnalysisId: string | null;
+  /** Where its evidence can be read: logs around it, the matching Explorer question, the page that fixes it. */
+  links: FindingLink[];
 }
 
-type Row = Finding & { resource: { name: string } | null; analyses: { id: string }[] };
+type Row = Finding & {
+  project: { slug: string };
+  resource: { name: string; kind: string; config: unknown; members: { kind: string; config: unknown }[] } | null;
+  analyses: { id: string }[];
+};
 
-const INCLUDE = { resource: { select: { name: true } }, analyses: { orderBy: { createdAt: 'desc' as const }, take: 1, select: { id: true } } };
+const INCLUDE = {
+  project: { select: { slug: true } },
+  resource: { select: { name: true, kind: true, config: true, members: { select: { kind: true, config: true } } } },
+  analyses: { orderBy: { createdAt: 'desc' as const }, take: 1, select: { id: true } },
+};
 
 export function findingItem(row: Row): FindingItem {
   const rule = ruleByKey(row.ruleKey);
+  const resource = row.resource && row.resourceId
+    ? {
+        id: row.resourceId,
+        kind: row.resource.kind as ResourceKind,
+        config: row.resource.config,
+        members: row.resource.members.map((member) => ({ kind: member.kind as ResourceKind, config: member.config })),
+      }
+    : null;
   return {
     id: row.id,
     ruleKey: row.ruleKey,
@@ -51,6 +72,12 @@ export function findingItem(row: Row): FindingItem {
     fixes: rule?.fixes ?? 0,
     category: rule?.category ?? 'configuration',
     latestAnalysisId: row.analyses[0]?.id ?? null,
+    links: findingLinks(
+      row.project.slug,
+      { ruleKey: row.ruleKey, subject: row.subject, severity: row.severity, firstSeenAt: row.firstSeenAt.getTime(), lastSeenAt: row.lastSeenAt.getTime(), resolvedAt: row.resolvedAt?.getTime() ?? null },
+      resource,
+      Date.now(),
+    ),
   };
 }
 
@@ -106,10 +133,28 @@ export async function findingInProject(projectId: string, id: string): Promise<F
   return row ? findingItem(row) : null;
 }
 
-export async function findingCounts(projectId: string): Promise<{ active: number; resolved: number }> {
-  const [active, resolved] = await Promise.all([
-    prisma.finding.count({ where: { projectId, status: { in: ['OPEN', 'ACKNOWLEDGED'] } } }),
+export interface FindingCounts {
+  active: number;
+  resolved: number;
+  /** Active findings by severity and by rule category. */
+  bySeverity: Record<Severity, number>;
+  byCategory: Record<string, number>;
+}
+
+export async function findingCounts(projectId: string): Promise<FindingCounts> {
+  const [groups, resolved] = await Promise.all([
+    prisma.finding.groupBy({ by: ['ruleKey', 'severity'], where: { projectId, status: { in: ['OPEN', 'ACKNOWLEDGED'] } }, _count: { _all: true } }),
     prisma.finding.count({ where: { projectId, status: 'RESOLVED' } }),
   ]);
-  return { active, resolved };
+  const bySeverity: Record<Severity, number> = { CRIT: 0, WARN: 0, INFO: 0 };
+  const byCategory: Record<string, number> = {};
+  let active = 0;
+  for (const group of groups) {
+    const count = group._count._all;
+    active += count;
+    bySeverity[group.severity] += count;
+    const category = ruleByKey(group.ruleKey)?.category ?? 'configuration';
+    byCategory[category] = (byCategory[category] ?? 0) + count;
+  }
+  return { active, resolved, bySeverity, byCategory };
 }

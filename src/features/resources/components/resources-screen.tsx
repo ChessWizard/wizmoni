@@ -15,6 +15,81 @@ export function ResourcesScreen({ project, initial, canConfigure }: { project: {
   const format = useFormat();
   const { data } = useSWR<ProjectLive>(`/api/projects/${project.id}/live`, fetchJson, { refreshInterval: 3000, fallbackData: initial });
   const live = data ?? initial;
+  const num = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
+  const figuresOf = (kind: string, head: Record<string, number | string | null>): { label: string; value: string }[] => {
+    switch (kind) {
+      case 'nats':
+        return [
+          { label: head.pubRate === null || head.pubRate === undefined ? t('nats.kpi.clientIn') : t('nats.kpi.published'), value: format.rate(num(head.workRate)) },
+          { label: t('nats.kpi.backlog'), value: format.compact(num(head.backlog)) },
+          { label: t('nats.kpi.storage'), value: format.percent(num(head.storagePct), 0) },
+        ];
+      case 'redis':
+        return [
+          { label: t('redis.kpi.ops'), value: format.rate(num(head.opsRate)) },
+          { label: t('redis.kpi.memory'), value: num(head.memPct) === null ? format.bytes(num(head.memUsed)) : format.percent(num(head.memPct), 0) },
+          { label: t('redis.kpi.hitRatio'), value: format.percent(num(head.hitRatio), 0) },
+        ];
+      case 'clickhouse':
+        return [
+          { label: t('clickhouse.kpi.queries'), value: format.rate(num(head.queryRate)) },
+          { label: t('clickhouse.kpi.inserted'), value: format.rate(num(head.insertedRowsRate)) },
+          { label: t('clickhouse.kpi.memory'), value: num(head.memPct) === null ? format.bytes(num(head.bytes)) : format.percent(num(head.memPct), 0) },
+        ];
+      case 'postgres':
+        return [
+          { label: t('postgres.kpi.tps'), value: format.rate(num(head.tps)) },
+          { label: t('postgres.kpi.cache'), value: format.percent(num(head.cacheHit), 1) },
+          {
+            label: t('postgres.kpi.connections'),
+            value: num(head.connectionsPct) === null ? format.number(num(head.connections)) : `${format.number(num(head.connections))} · ${format.percent((num(head.connectionsPct) as number) / 100, 0)}`,
+          },
+        ];
+      case 'cluster': {
+        const members = num(head.size) === null ? '—' : `${format.number(num(head.up) ?? 0)}/${format.number(num(head.size))}`;
+        if (head.memberKind === 'redis') {
+          return [
+            { label: t('cluster.kpi.members'), value: members },
+            { label: t('redis.kpi.ops'), value: format.rate(num(head.workRate)) },
+            { label: t('resources.card.leader'), value: head.leader ? String(head.leader) : '—' },
+          ];
+        }
+        if (head.memberKind === 'clickhouse') {
+          return [
+            { label: t('cluster.kpi.members'), value: members },
+            { label: t('clickhouse.kpi.queries'), value: format.rate(num(head.workRate)) },
+            { label: t('clickhouse.kpi.inserted'), value: format.rate(num(head.outRate)) },
+          ];
+        }
+        return [
+          { label: t('cluster.kpi.members'), value: members },
+          { label: head.pubRate === null || head.pubRate === undefined ? t('nats.kpi.clientIn') : t('nats.kpi.published'), value: format.rate(num(head.workRate)) },
+          { label: t('nats.kpi.backlog'), value: format.compact(num(head.backlog)) },
+        ];
+      }
+      case 'api':
+        return [
+          { label: t('api.kpi.requests'), value: num(head.requestRate) === null ? '—' : format.rate(num(head.requestRate)) },
+          { label: t('api.kpi.errors'), value: num(head.errorPct) === null ? '—' : format.percent((num(head.errorPct) as number) / 100, 2) },
+          {
+            label: t('api.kpi.latency'),
+            value: num(head.p95) === null ? (num(head.healthLatencyMs) ? `${format.number(num(head.healthLatencyMs))} ms` : '—') : `${format.number(num(head.p95))} ms`,
+          },
+        ];
+      case 'endpoint':
+        return [
+          { label: t('endpoint.kpi.latency'), value: num(head.latencyMs) === null ? '—' : `${format.number(num(head.latencyMs))} ms` },
+          { label: t('endpoint.kpi.status'), value: String(head.statusCode ?? (head.up === 1 ? 'tcp' : '—')) },
+          { label: t('endpoint.kpi.certificate'), value: num(head.certDaysLeft) === null ? '—' : t('endpoint.daysLeft', { days: num(head.certDaysLeft) as number }) },
+        ];
+      default:
+        return [
+          { label: t('worker.kpi.instances'), value: format.number(num(head.instances)) },
+          { label: t('worker.kpi.ack'), value: format.rate(num(head.ackRate)) },
+          { label: t('worker.kpi.backlog'), value: format.compact(num(head.backlog)) },
+        ];
+    }
+  };
   const add = canConfigure ? <ButtonLink href={`/p/${project.slug}/resources/new`} variant="primary" icon="plus">{t('resources.add')}</ButtonLink> : null;
 
   return (
@@ -41,82 +116,14 @@ export function ResourcesScreen({ project, initial, canConfigure }: { project: {
                   <StatusDot status={resource.status} />
                   {t(`kind.${resource.kind}`)} · {t('resources.collectedAgo', { ago: format.ago(resource.collectedAt) })}
                 </div>
-                {resource.kind === 'nats' ? (
-                  <div className="grid cols-3" style={{ gap: 8 }}>
-                    <div>
-                      <div className="faint xs">{t('nats.kpi.in')}</div>
-                      <div className="num">{format.rate(head.inRate as number | null)}</div>
+                <div className="grid cols-3" style={{ gap: 8 }}>
+                  {figuresOf(resource.kind, head).map((figure) => (
+                    <div key={figure.label}>
+                      <div className="faint xs">{figure.label}</div>
+                      <div className="num">{figure.value}</div>
                     </div>
-                    <div>
-                      <div className="faint xs">{t('nats.kpi.backlog')}</div>
-                      <div className="num">{format.compact(head.backlog as number | null)}</div>
-                    </div>
-                    <div>
-                      <div className="faint xs">{t('nats.kpi.storage')}</div>
-                      <div className="num">{format.percent(head.storagePct as number | null, 0)}</div>
-                    </div>
-                  </div>
-                ) : resource.kind === 'redis' ? (
-                  <div className="grid cols-3" style={{ gap: 8 }}>
-                    <div>
-                      <div className="faint xs">{t('redis.kpi.ops')}</div>
-                      <div className="num">{format.rate(head.opsRate as number | null)}</div>
-                    </div>
-                    <div>
-                      <div className="faint xs">{t('redis.kpi.memory')}</div>
-                      <div className="num">{head.memPct === null || head.memPct === undefined ? format.bytes(head.memUsed as number | null) : format.percent(head.memPct as number, 0)}</div>
-                    </div>
-                    <div>
-                      <div className="faint xs">{t('redis.kpi.hitRatio')}</div>
-                      <div className="num">{format.percent(head.hitRatio as number | null, 0)}</div>
-                    </div>
-                  </div>
-                ) : resource.kind === 'api' ? (
-                  <div className="grid cols-3" style={{ gap: 8 }}>
-                    <div>
-                      <div className="faint xs">{t('api.kpi.requests')}</div>
-                      <div className="num">{head.requestRate === null || head.requestRate === undefined ? '—' : format.rate(head.requestRate as number)}</div>
-                    </div>
-                    <div>
-                      <div className="faint xs">{t('api.kpi.errors')}</div>
-                      <div className="num">{head.errorPct === null || head.errorPct === undefined ? '—' : format.percent((head.errorPct as number) / 100, 2)}</div>
-                    </div>
-                    <div>
-                      <div className="faint xs">{t('api.kpi.latency')}</div>
-                      <div className="num">{head.p95 === null || head.p95 === undefined ? (head.healthLatencyMs ? `${format.number(head.healthLatencyMs as number)} ms` : '—') : `${format.number(head.p95 as number)} ms`}</div>
-                    </div>
-                  </div>
-                ) : resource.kind === 'endpoint' ? (
-                  <div className="grid cols-3" style={{ gap: 8 }}>
-                    <div>
-                      <div className="faint xs">{t('endpoint.kpi.latency')}</div>
-                      <div className="num">{head.latencyMs === null || head.latencyMs === undefined ? '—' : `${format.number(head.latencyMs as number)} ms`}</div>
-                    </div>
-                    <div>
-                      <div className="faint xs">{t('endpoint.kpi.status')}</div>
-                      <div className="num">{String(head.statusCode ?? (head.up === 1 ? 'tcp' : '—'))}</div>
-                    </div>
-                    <div>
-                      <div className="faint xs">{t('endpoint.kpi.certificate')}</div>
-                      <div className="num">{head.certDaysLeft === null || head.certDaysLeft === undefined ? '—' : t('endpoint.daysLeft', { days: Number(head.certDaysLeft) })}</div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="grid cols-3" style={{ gap: 8 }}>
-                    <div>
-                      <div className="faint xs">{t('worker.kpi.instances')}</div>
-                      <div className="num">{format.number(head.instances as number | null)}</div>
-                    </div>
-                    <div>
-                      <div className="faint xs">{t('worker.kpi.ack')}</div>
-                      <div className="num">{format.rate(head.ackRate as number | null)}</div>
-                    </div>
-                    <div>
-                      <div className="faint xs">{t('worker.kpi.backlog')}</div>
-                      <div className="num">{format.compact(head.backlog as number | null)}</div>
-                    </div>
-                  </div>
-                )}
+                  ))}
+                </div>
                 {resource.error ? <div className="error-text xs trunc" title={resource.error}>{resource.error}</div> : null}
               </Link>
             );

@@ -3,8 +3,22 @@
 import { connectionKindsFor } from '@/core/providers/registry';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
-import type { ApiConfig, EndpointConfig, NatsConfig, RedisConfig, ResourceConfig, ResourceKind, TlsConfig, WorkerConfig } from '@/core/resources/kinds';
-import { API_HEALTH_DEFAULT, API_PLATFORMS, DEFAULT_INTERVAL_SEC, HTTP_AUTH_DEFAULT, KIND_ROLE, REDIS_PLATFORMS, SECRET_FIELDS, TLS_DEFAULT, WORKER_PLATFORMS } from '@/core/resources/kinds';
+import type { ApiConfig, ClickHouseConfig, ClusterConfig, EndpointConfig, NatsConfig, PostgresConfig, RedisConfig, ResourceConfig, ResourceKind, ServerHost, TlsConfig, WorkerConfig } from '@/core/resources/kinds';
+import {
+  API_HEALTH_DEFAULT,
+  API_PLATFORMS,
+  CLUSTERABLE_KINDS,
+  DEFAULT_INTERVAL_SEC,
+  HTTP_AUTH_DEFAULT,
+  POSTGRES_SSL_MODES,
+  REDIS_PLATFORMS,
+  RESOURCE_KINDS,
+  roleOf,
+  SECRET_FIELDS,
+  SERVER_HOST_DEFAULT,
+  TLS_DEFAULT,
+  WORKER_PLATFORMS,
+} from '@/core/resources/kinds';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { Icon } from '@/shared/ui/icons';
@@ -14,6 +28,7 @@ import { saveResourceAction, testResourceAction } from '../actions';
 import { Advanced, HttpAuthFields, SecretInput, TlsFields } from './access-fields';
 import type { PlatformValue } from './platform-fields';
 import { PlatformFields } from './platform-fields';
+import { ServerHostFields } from './server-host-fields';
 
 export interface ResourceFormValue {
   id: string | null;
@@ -37,8 +52,7 @@ const NATS_DEFAULT: NatsConfig = {
   authMode: 'none',
   username: '',
   clientTls: TLS_DEFAULT,
-  host: 'other',
-  gce: { project: '', zone: '', disks: [] },
+  ...SERVER_HOST_DEFAULT,
   dlqStreams: [],
 };
 
@@ -69,7 +83,40 @@ const REDIS_DEFAULT: RedisConfig = {
   tls: TLS_DEFAULT,
   timeoutMs: 3_000,
   memorystore: { project: '', region: '', instance: '' },
+  ...SERVER_HOST_DEFAULT,
 };
+
+const CLICKHOUSE_DEFAULT: ClickHouseConfig = {
+  url: '',
+  username: 'default',
+  database: 'default',
+  tls: TLS_DEFAULT,
+  timeoutMs: 8_000,
+  cluster: '',
+  ...SERVER_HOST_DEFAULT,
+};
+
+const POSTGRES_DEFAULT: PostgresConfig = {
+  address: '',
+  port: 5432,
+  database: 'postgres',
+  username: 'postgres',
+  sslMode: 'prefer',
+  tls: TLS_DEFAULT,
+  timeoutMs: 8_000,
+  ...SERVER_HOST_DEFAULT,
+};
+
+const CLUSTER_DEFAULT: ClusterConfig = { memberKind: 'nats', quorum: null, note: '' };
+
+/** A resource that can be a cluster member, for the cluster's member list. */
+export interface MemberCandidate {
+  id: string;
+  name: string;
+  kind: string;
+  clusterId: string | null;
+  clusterName: string | null;
+}
 
 const ENDPOINT_DEFAULT: EndpointConfig = {
   target: '',
@@ -108,15 +155,23 @@ export function ResourceForm({
   slug,
   initial,
   credentials,
+  candidates = [],
+  initialMembers = [],
+  initialKind,
 }: {
   projectId: string;
   slug: string;
   initial?: ResourceFormValue;
   credentials: { id: string; name: string; label: string; kind: string }[];
+  /** Resources that could be members of a cluster. */
+  candidates?: MemberCandidate[];
+  initialMembers?: string[];
+  /** The kind a new resource starts as, from the page's address. */
+  initialKind?: ResourceKind;
 }) {
   const t = useTranslator();
   const router = useRouter();
-  const [kind, setKind] = useState<ResourceKind>(initial?.kind ?? 'nats');
+  const [kind, setKind] = useState<ResourceKind>(initial?.kind ?? initialKind ?? 'nats');
   const [name, setName] = useState(initial?.name ?? '');
   const [description, setDescription] = useState(initial?.description ?? '');
   const [intervalSec, setIntervalSec] = useState(initial?.intervalSec ?? DEFAULT_INTERVAL_SEC[kind]);
@@ -127,6 +182,10 @@ export function ResourceForm({
   const [api, setApi] = useState<ApiConfig>(initial?.kind === 'api' ? (initial.config as ApiConfig) : API_DEFAULT);
   const [redis, setRedis] = useState<RedisConfig>(initial?.kind === 'redis' ? (initial.config as RedisConfig) : REDIS_DEFAULT);
   const [endpoint, setEndpoint] = useState<EndpointConfig>(initial?.kind === 'endpoint' ? (initial.config as EndpointConfig) : ENDPOINT_DEFAULT);
+  const [postgres, setPostgres] = useState<PostgresConfig>(initial?.kind === 'postgres' ? (initial.config as PostgresConfig) : POSTGRES_DEFAULT);
+  const [clickhouse, setClickHouse] = useState<ClickHouseConfig>(initial?.kind === 'clickhouse' ? (initial.config as ClickHouseConfig) : CLICKHOUSE_DEFAULT);
+  const [cluster, setCluster] = useState<ClusterConfig>(initial?.kind === 'cluster' ? (initial.config as ClusterConfig) : CLUSTER_DEFAULT);
+  const [members, setMembers] = useState<string[]>(initialMembers);
   const [headersText, setHeadersText] = useState(endpoint.headers.map((header) => `${header.name}: ${header.value}`).join('\n'));
   const [healthHeadersText, setHealthHeadersText] = useState(api.health.headers.map((header) => `${header.name}: ${header.value}`).join('\n'));
   const [secrets, setSecrets] = useState<Record<string, string>>({});
@@ -139,16 +198,26 @@ export function ResourceForm({
   const secret = (field: string) => secrets[field] ?? '';
   const setSecret = (field: string, value: string) => setSecrets((current) => ({ ...current, [field]: value }));
 
-  const config = (): ResourceConfig =>
-    kind === 'nats'
-      ? nats
-      : kind === 'redis'
-        ? redis
-        : kind === 'worker'
-          ? worker
-          : kind === 'api'
-            ? { ...api, health: { ...api.health, headers: headerLines(healthHeadersText) } }
-            : { ...endpoint, headers: headerLines(headersText) };
+  const config = (): ResourceConfig => {
+    switch (kind) {
+      case 'nats':
+        return nats;
+      case 'redis':
+        return redis;
+      case 'clickhouse':
+        return clickhouse;
+      case 'postgres':
+        return postgres;
+      case 'cluster':
+        return cluster;
+      case 'worker':
+        return worker;
+      case 'api':
+        return { ...api, health: { ...api.health, headers: headerLines(healthHeadersText) } };
+      default:
+        return { ...endpoint, headers: headerLines(headersText) };
+    }
+  };
   const input = () => ({
     kind,
     name,
@@ -159,6 +228,7 @@ export function ResourceForm({
     credentialId,
     intervalSec: Number(intervalSec),
     enabled,
+    ...(kind === 'cluster' ? { members: members.filter((id) => candidates.some((candidate) => candidate.id === id && candidate.kind === cluster.memberKind)) } : {}),
   });
 
   const patchNats = (patch: Partial<NatsConfig>) => setNats((current) => ({ ...current, ...patch }));
@@ -167,7 +237,11 @@ export function ResourceForm({
   const patchApi = (patch: Partial<ApiConfig>) => setApi((current) => ({ ...current, ...patch }));
   const patchRedis = (patch: Partial<RedisConfig>) => setRedis((current) => ({ ...current, ...patch }));
   const patchHealth = (patch: Partial<ApiConfig['health']>) => setApi((current) => ({ ...current, health: { ...current.health, ...patch } }));
-  const serviceKinds = initial && KIND_ROLE[initial.kind] === 'service';
+  const patchClickHouse = (patch: Partial<ClickHouseConfig>) => setClickHouse((current) => ({ ...current, ...patch }));
+  const patchPostgres = (patch: Partial<PostgresConfig>) => setPostgres((current) => ({ ...current, ...patch }));
+  const patchCluster = (patch: Partial<ClusterConfig>) => setCluster((current) => ({ ...current, ...patch }));
+  const serviceKinds = initial && roleOf(initial.kind) === 'service';
+  const hostCredential = (prefix: string) => (host: ServerHost) => credentialSelect(`${prefix}-cred`, host === 'gce' ? null : host);
 
   /** A service changing between worker and API keeps where it runs and how it is reached; the platform must be one the new kind has. */
   const switchService = (next: ResourceKind) => {
@@ -229,13 +303,7 @@ export function ResourceForm({
               setIntervalSec(DEFAULT_INTERVAL_SEC[value]);
               setSecrets({});
             }}
-            options={[
-              { value: 'nats', label: t('kind.nats') },
-              { value: 'redis', label: t('kind.redis') },
-              { value: 'worker', label: t('kind.worker') },
-              { value: 'api', label: t('kind.api') },
-              { value: 'endpoint', label: t('kind.endpoint') },
-            ]}
+            options={RESOURCE_KINDS.map((value) => ({ value, label: t(`kind.${value}`) }))}
           />
           <span className="hint">{t(`resources.kindHint.${kind}`)}</span>
         </div>
@@ -318,32 +386,7 @@ export function ResourceForm({
               <input id="n-dlq" className="input mono" value={nats.dlqStreams.join(', ')} onChange={(event) => patchNats({ dlqStreams: list(event.target.value) })} />
               <span className="hint">{t('nats.field.dlqHint')}</span>
             </div>
-            <div className="field">
-              <label htmlFor="n-host">{t('nats.field.host')}</label>
-              <select id="n-host" className="select" value={nats.host} onChange={(event) => patchNats({ host: event.target.value as NatsConfig['host'] })}>
-                <option value="gce">{t('nats.host.gce')}</option>
-                <option value="docker">{t('nats.host.docker')}</option>
-                <option value="kubernetes">{t('nats.host.kubernetes')}</option>
-                <option value="other">{t('nats.host.other')}</option>
-              </select>
-            </div>
-            {nats.host === 'gce' ? (
-              <>
-                <div className="field">
-                  <label htmlFor="n-gce-project">{t('gcp.field.project')}</label>
-                  <input id="n-gce-project" className="input mono" value={nats.gce.project} onChange={(event) => patchNats({ gce: { ...nats.gce, project: event.target.value } })} />
-                </div>
-                <div className="field">
-                  <label htmlFor="n-gce-zone">{t('gcp.field.zone')}</label>
-                  <input id="n-gce-zone" className="input mono" value={nats.gce.zone} onChange={(event) => patchNats({ gce: { ...nats.gce, zone: event.target.value } })} />
-                </div>
-                <div className="field">
-                  <label htmlFor="n-gce-disks">{t('gcp.field.disks')}</label>
-                  <input id="n-gce-disks" className="input mono" value={nats.gce.disks.join(', ')} onChange={(event) => patchNats({ gce: { ...nats.gce, disks: list(event.target.value) } })} />
-                </div>
-                {credentialSelect('n-cred')}
-              </>
-            ) : null}
+            <ServerHostFields prefix="n" value={nats} onChange={patchNats} credential={hostCredential('n')} />
           </div>
           <Advanced title={t('access.monitorSection')} open={nats.monitorAuth.mode !== 'none' || tlsSet(nats.monitorTls)}>
             <div className="field full">
@@ -452,6 +495,7 @@ export function ResourceForm({
               <label htmlFor="rd-timeout">{t('endpoint.field.timeout')}</label>
               <input id="rd-timeout" className="input" type="number" min={100} max={30_000} value={redis.timeoutMs} onChange={(event) => patchRedis({ timeoutMs: Number(event.target.value) || 3_000 })} />
             </div>
+            {redis.platform === 'self_managed' ? <ServerHostFields prefix="rd" value={redis} onChange={patchRedis} credential={hostCredential('rd')} /> : null}
           </div>
           <Advanced title={t('access.tlsSection')} open={tlsSet(redis.tls)}>
             <div className="field full">
@@ -460,6 +504,152 @@ export function ResourceForm({
             <TlsFields prefix="rt" value={redis.tls} onChange={(value) => patchRedis({ tls: value })} keyValue={secret('key')} keyStored={stored.has('key')} onKey={(value) => setSecret('key', value)} />
           </Advanced>
         </>
+      ) : null}
+
+      {kind === 'clickhouse' ? (
+        <>
+          <div className="form-grid">
+            <div className="field full">
+              <label htmlFor="ch-url">{t('clickhouse.field.url')}</label>
+              <input id="ch-url" className="input mono" value={clickhouse.url} onChange={(event) => patchClickHouse({ url: event.target.value })} placeholder="http://clickhouse:8123" required />
+              <span className="hint">{t('clickhouse.field.urlHint')}</span>
+            </div>
+            <div className="field">
+              <label htmlFor="ch-user">{t('clickhouse.field.username')}</label>
+              <input id="ch-user" className="input mono" value={clickhouse.username} onChange={(event) => patchClickHouse({ username: event.target.value })} autoComplete="off" />
+              <span className="hint">{t('clickhouse.field.usernameHint')}</span>
+            </div>
+            <SecretInput id="ch-pass" label={t('clickhouse.field.password')} value={secret('password')} stored={stored.has('password')} onChange={(value) => setSecret('password', value)} />
+            <div className="field">
+              <label htmlFor="ch-db">{t('clickhouse.field.database')}</label>
+              <input id="ch-db" className="input mono" value={clickhouse.database} onChange={(event) => patchClickHouse({ database: event.target.value })} />
+            </div>
+            <div className="field">
+              <label htmlFor="ch-cluster">{t('clickhouse.field.cluster')}</label>
+              <input id="ch-cluster" className="input mono" value={clickhouse.cluster} onChange={(event) => patchClickHouse({ cluster: event.target.value })} />
+              <span className="hint">{t('clickhouse.field.clusterHint')}</span>
+            </div>
+            <div className="field">
+              <label htmlFor="ch-timeout">{t('endpoint.field.timeout')}</label>
+              <input id="ch-timeout" className="input" type="number" min={500} max={60_000} value={clickhouse.timeoutMs} onChange={(event) => patchClickHouse({ timeoutMs: Number(event.target.value) || 8_000 })} />
+            </div>
+            <ServerHostFields prefix="ch" value={clickhouse} onChange={patchClickHouse} credential={hostCredential('ch')} />
+          </div>
+          <Advanced title={t('access.tlsSection')} open={tlsSet(clickhouse.tls)}>
+            <div className="field full">
+              <span className="hint">{t('clickhouse.field.tlsHint')}</span>
+            </div>
+            <TlsFields prefix="cht" value={clickhouse.tls} onChange={(value) => patchClickHouse({ tls: value })} keyValue={secret('key')} keyStored={stored.has('key')} onKey={(value) => setSecret('key', value)} />
+          </Advanced>
+        </>
+      ) : null}
+
+      {kind === 'postgres' ? (
+        <>
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor="pg-address">{t('postgres.field.address')}</label>
+              <input id="pg-address" className="input mono" value={postgres.address} onChange={(event) => patchPostgres({ address: event.target.value.trim() })} placeholder="db.internal" required />
+              <span className="hint">{t('postgres.field.addressHint')}</span>
+            </div>
+            <div className="field">
+              <label htmlFor="pg-port">{t('postgres.field.port')}</label>
+              <input id="pg-port" className="input" type="number" min={1} max={65_535} value={postgres.port} onChange={(event) => patchPostgres({ port: Number(event.target.value) || 5432 })} />
+            </div>
+            <div className="field">
+              <label htmlFor="pg-user">{t('postgres.field.username')}</label>
+              <input id="pg-user" className="input mono" value={postgres.username} onChange={(event) => patchPostgres({ username: event.target.value })} autoComplete="off" />
+              <span className="hint">{t('postgres.field.usernameHint')}</span>
+            </div>
+            <SecretInput id="pg-pass" label={t('postgres.field.password')} value={secret('password')} stored={stored.has('password')} onChange={(value) => setSecret('password', value)} />
+            <div className="field">
+              <label htmlFor="pg-db">{t('postgres.field.database')}</label>
+              <input id="pg-db" className="input mono" value={postgres.database} onChange={(event) => patchPostgres({ database: event.target.value })} />
+              <span className="hint">{t('postgres.field.databaseHint')}</span>
+            </div>
+            <div className="field">
+              <label htmlFor="pg-ssl">{t('postgres.field.sslMode')}</label>
+              <select id="pg-ssl" className="select" value={postgres.sslMode} onChange={(event) => patchPostgres({ sslMode: event.target.value as PostgresConfig['sslMode'] })}>
+                {POSTGRES_SSL_MODES.map((mode) => (
+                  <option key={mode} value={mode}>
+                    {t(`postgres.ssl.${mode}`)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="pg-timeout">{t('endpoint.field.timeout')}</label>
+              <input id="pg-timeout" className="input" type="number" min={500} max={60_000} value={postgres.timeoutMs} onChange={(event) => patchPostgres({ timeoutMs: Number(event.target.value) || 8_000 })} />
+            </div>
+            <ServerHostFields prefix="pg" value={postgres} onChange={patchPostgres} credential={hostCredential('pg')} />
+          </div>
+          <Advanced title={t('access.tlsSection')} open={tlsSet(postgres.tls)}>
+            <div className="field full">
+              <span className="hint">{t('postgres.field.tlsHint')}</span>
+            </div>
+            <TlsFields prefix="pgt" value={postgres.tls} onChange={(value) => patchPostgres({ tls: value })} keyValue={secret('key')} keyStored={stored.has('key')} onKey={(value) => setSecret('key', value)} />
+          </Advanced>
+        </>
+      ) : null}
+
+      {kind === 'cluster' ? (
+        <div className="form-grid">
+          <div className="field full">
+            <span className="label">{t('cluster.field.memberKind')}</span>
+            <Segmented
+              value={cluster.memberKind}
+              onChange={(memberKind) => {
+                if (initial) return;
+                patchCluster({ memberKind });
+                setMembers([]);
+              }}
+              options={CLUSTERABLE_KINDS.map((value) => ({ value, label: t(`kind.${value}`) }))}
+            />
+            <span className="hint">{t(initial ? 'cluster.field.memberKindFixed' : 'cluster.field.memberKindHint')}</span>
+          </div>
+          <div className="field full">
+            <span className="label">{t('cluster.field.members')}</span>
+            <div className="check-list">
+              {candidates
+                .filter((candidate) => candidate.kind === cluster.memberKind)
+                .map((candidate) => {
+                  const elsewhere = Boolean(candidate.clusterId && candidate.clusterId !== initial?.id);
+                  return (
+                    <label key={candidate.id} className={`check${elsewhere ? ' muted' : ''}`}>
+                      <input
+                        type="checkbox"
+                        disabled={elsewhere}
+                        checked={members.includes(candidate.id)}
+                        onChange={(event) => setMembers((current) => (event.target.checked ? [...current, candidate.id] : current.filter((id) => id !== candidate.id)))}
+                      />
+                      {candidate.name}
+                      {elsewhere ? <span className="hint"> · {t('cluster.field.inOther', { cluster: candidate.clusterName ?? '—' })}</span> : null}
+                    </label>
+                  );
+                })}
+              {!candidates.some((candidate) => candidate.kind === cluster.memberKind) ? <span className="hint">{t('cluster.field.noCandidates', { kind: t(`kind.${cluster.memberKind}`) })}</span> : null}
+            </div>
+            <span className="hint">{t('cluster.field.membersHint')}</span>
+          </div>
+          <div className="field">
+            <label htmlFor="cl-quorum">{t('cluster.field.quorum')}</label>
+            <input
+              id="cl-quorum"
+              className="input"
+              type="number"
+              min={1}
+              max={64}
+              value={cluster.quorum ?? ''}
+              placeholder={String(cluster.memberKind === 'nats' ? Math.floor(Math.max(members.length, 1) / 2) + 1 : 1)}
+              onChange={(event) => patchCluster({ quorum: event.target.value ? Number(event.target.value) : null })}
+            />
+            <span className="hint">{t('cluster.field.quorumHint')}</span>
+          </div>
+          <div className="field">
+            <label htmlFor="cl-note">{t('cluster.field.note')}</label>
+            <input id="cl-note" className="input" value={cluster.note} onChange={(event) => patchCluster({ note: event.target.value })} />
+          </div>
+        </div>
       ) : null}
 
       {kind === 'api' ? (

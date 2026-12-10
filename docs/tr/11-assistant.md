@@ -77,22 +77,29 @@ Bir konuşma açıldığında değil, ilk sorusuyla kaydedilir: açıp soru sorm
 
 ## Claude ne görür
 
-Bağlam her soru için yeniden kurulur: projenin kaynakları ve durumları, türetilmiş metrikler (oranlar, backlog'lar, doygunluk, kapasite, endpoint gecikmesi ve sertifikaları), ilişkiler, kanıtlarıyla açık bulgular, odaklı bir konuşmada kaynağın ya da bulgunun ayrıntısı ve aşağıda anlatılan geçmiş özeti. Gizli bilgiler — token'lar, şifreler, anahtarlar, webhook URL'leri — asla eklenmez. API motoruyla bu bağlam Anthropic'e gönderilir; Claude Code motorlarıyla sunucuda ya da senin makinende oturum açmış hesaba gider.
+Bağlam her soru için yeniden kurulur: projenin kaynakları ve durumları, türetilmiş metrikler (oranlar, backlog'lar, doygunluk, kapasite, endpoint gecikmesi ve sertifikaları), ilişkiler, kanıtlarıyla açık bulgular, odaklı bir konuşmada kaynağın ya da bulgunun ayrıntısı ve aşağıda anlatılan geçmiş özeti. Her kaynak ayrıca bağlantılarını — sayfasını ve varsa Loglar ve Sorgu Gezgini bağlantılarını — yanıtlayabildiği Explorer sorularıyla ve parametreleriyle birlikte taşır. Bir ClickHouse yükünü, merge'lerini, replikasyonunu ve disklerini; bir PostgreSQL transaction'larını, bağlantılarını, kilitlerini, wraparound'unu, replikasyonunu ve slot'larını, en ağır tablolarını ve sorgularını; bir cluster üyelerini, sunucuların kendi aralarındaki konuşmadan ayrı istemci yükünü ve her replike stream için liderini ve hangi üyeden okunduğunu taşır. Gizli bilgiler — token'lar, şifreler, anahtarlar, webhook URL'leri — asla eklenmez. API motoruyla bu bağlam Anthropic'e gönderilir; Claude Code motorlarıyla sunucuda ya da senin makinende oturum açmış hesaba gider.
 
 ## Toplanan geçmiş
 
 Claude yalnızca şu anı görmez. Her soru ve her analiz bir **geçmiş özeti** taşır: her kaynak türünü anlatan metrikler için (bir NATS sunucusunun mesaj hızları, backlog'u, depolaması, CPU'su ve belleği; bir worker'ın gelen ve onaylanan mesajları, backlog'u, instance'ları ve CPU'su; bir API'nin istekleri, hataları, p95 gecikmesi, instance'ları ve CPU'su; bir Redis'in işlemleri, belleği, isabet oranı, gecikmesi, istemcileri ve çıkarmaları; bir endpoint'in gecikmesi ve yanıt verip vermediği) son 24 saat, 7 gün, 30 gün ve saklanan her şey boyunca ortalama, en düşük, en yüksek ve son değer ile tepenin dakikası. Geçmiş henüz bir öncekinden uzun değilse o pencere gönderilmez. Özet, projedeki kaynak sayısına göre birkaç yüz ile birkaç bin girdi token'ı arasındadır ve dakikalık ve saatlik özet katmanlarından bir saniyenin çok altında okunur.
 
-**Anthropic API** motorundaki bir konuşmada Claude geçmişi ayrıntısıyla kendisi de okuyabilir; wizmoni'nin yanıtladığı iki araçla:
+**Anthropic API** motorundaki bir konuşmada Claude geçmişi ve logları ayrıntısıyla kendisi de okuyabilir; wizmoni'nin yanıtladığı araçlarla:
 
 | Araç | Ne döndürür |
 |---|---|
 | `list_metrics` | Bir kaynak için saklanan her metrik (stream'ler, consumer'lar ve ilişkiler dahil) ve geçmişinin ne kadar geriye gittiği |
 | `metric_history` | Bir kaynağın en fazla 8 metriği, bir pencerede: bir aralık (15 dakikadan bir yıla ya da `all`) veya bir başlangıç/bitiş zamanı; ortalama, en düşük ve en yüksek değerle yaklaşık 120 dilim ve bir özet |
+| `search_logs` | Projedeki adıyla bir kaynağın log satırları: son N dakika ya da bir başlangıç/bitiş zamanı (en fazla 7 gün geriye), en düşük seviye, aranacak kelimeler, tek bir kaynak (bir container, bir pod ya da bir cluster üyesi), her biri 400 karaktere kısaltılmış en fazla 200 satır ve aynı sorgunun Logs Explorer yolu |
 
 Böylece *"dispatcher'ın backlog'u bu hafta ne zaman büyümeye başladı?"*, *"bugünkü trafik geçen pazartesiden fazla mı?"* ya da *"Redis belleği ay boyunca nasıl değişti?"* gibi bir soru wizmoni'nin sakladıklarından yanıtlanır; ekran Claude'un o sırada hangi kaynağı okuduğunu gösterir. Birkaç saatlik pencereler ham toplamalardan, birkaç günlükler dakikalık özetlerden, daha uzunları saatlik özetlerden okunur; bu yüzden uzun bir penceredeki kısa bir sıçrama ortalamada değil en yüksek değerde görünür. Bir soru en fazla sekiz tur sorgu yapar; araç çağrıları da diğerleri gibi girdi ve çıktı token'ı sayılır. Claude Code motorları ve analizler özeti alır, araçları almaz.
 
-**Ayarlar → Asistan → Toplanan geçmişi kullan** ikisini birden kapatır; o zaman yalnızca anlık durum gönderilir. Her katmanın ne kadar saklandığı Ayarlar → Veri'de belirlenir (bkz. [Veri nerede tutulur](16-data.md)); Claude hâlâ saklanan her şeyi okuyabilir.
+`search_logs`, [Loglar sekmesinin](23-logs.md) okuduğunu, soran kişi olarak okur: konuşmalar sekme gibi operate rolünü ister ve her okuma asistandan geldiği işaretlenerek denetim kaydına yazılır. Böylece *"dispatcher gece 3'te neden yeniden başladı?"* sorusu o saatin satırlarından, alıntılanarak ve bağlantısı verilerek yanıtlanır.
+
+**Ayarlar → Asistan → Toplanan geçmişi kullan** geçmiş özetini ve iki geçmiş aracını kapatır; o zaman yalnızca anlık durum gönderilir; log aracı kalır. Her katmanın ne kadar saklandığı Ayarlar → Veri'de belirlenir (bkz. [Veri nerede tutulur](16-data.md)); Claude hâlâ saklanan her şeyi okuyabilir.
+
+## Kanıta bağlantılar
+
+Claude nereye bakılacağını anlatmak yerine kanıtı gösterir. Projenin bir Loglar ya da Explorer yoluna verilen Markdown bağlantısı yanıtın içinde bir düğmeye dönüşür — *orders-worker logları 14:05–14:20*, *ORDERS içindeki billing consumer'ı* — ve logların penceresini, seviyesini, kelimelerini ve kaynağını ya da Explorer sorusunu parametreleriyle taşır; böylece düğme Claude'un okuduğunu açar. Claude'a yalnızca bağlamının verdiği yollara bağlantı vermesi ve asla soru uydurmaması söylenir; biçimi doğru olmayan bir proje yolu düz metin olarak gösterilir, sıradan web bağlantıları ise sıradan bağlantı olarak kalır.
 
 ## Analizler ve incelemeler
 

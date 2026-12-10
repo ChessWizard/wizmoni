@@ -13,6 +13,10 @@ export const NOTIFICATION_KINDS = [
   'flow.acted',
   'flow.dry_run',
   'flow.failed',
+  'change.traffic',
+  'change.rollout',
+  'change.revision',
+  'change.certificate',
   'channel.test',
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
@@ -23,6 +27,7 @@ export const NOTIFICATION_GROUPS: readonly { key: string; kinds: readonly Notifi
   { key: 'assistant', kinds: ['analysis.ready', 'assistant.review'] },
   { key: 'backups', kinds: ['backup.failed', 'backup.overdue', 'backup.succeeded'] },
   { key: 'flows', kinds: ['flow.failed', 'flow.acted', 'flow.dry_run'] },
+  { key: 'changes', kinds: ['change.traffic', 'change.rollout', 'change.revision', 'change.certificate'] },
 ];
 
 export const SELECTABLE_KINDS: readonly NotificationKind[] = NOTIFICATION_GROUPS.flatMap((group) => group.kinds);

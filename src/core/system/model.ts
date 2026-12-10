@@ -88,7 +88,7 @@ export interface SystemNode {
   redundancy: Redundancy;
 }
 
-export type EdgeKind = 'consumes' | 'produces' | 'calls' | 'uses';
+export type EdgeKind = 'consumes' | 'produces' | 'calls' | 'uses' | 'depends';
 
 export interface SystemEdge {
   id: string;
@@ -470,7 +470,7 @@ export function workSummary(model: SystemModel): WorkSummary {
 
 /* ------------------------------------------------------------------ blast radius */
 
-export type Impact = 'publish-fails' | 'input-stops' | 'calls-fail' | 'store-unavailable' | 'output-stops';
+export type Impact = 'publish-fails' | 'input-stops' | 'calls-fail' | 'store-unavailable' | 'output-stops' | 'dependency-down';
 
 export interface Impacted {
   nodeId: string;
@@ -504,6 +504,10 @@ export function blastRadius(model: SystemModel, nodeId: string): Impacted[] {
       if (consumer && add(consumer, 'input-stops', depth, via, edge.rate)) queue.push({ id: consumer.id, depth, via: [...via, consumer.name], stoppedChannels: [] });
     }
   };
+  for (const edge of model.edges.filter((item) => item.to === origin.id && item.kind === 'depends')) {
+    const dependent = nodes.get(edge.from);
+    if (dependent) add(dependent, 'dependency-down', 1, [origin.name], null);
+  }
   if (origin.role === 'hub') {
     for (const edge of model.edges.filter((item) => item.to === origin.id && item.kind === 'produces')) {
       const service = nodes.get(edge.from);

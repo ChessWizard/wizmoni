@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
-import type { ApiConfig, ApiSecret, EndpointConfig, EndpointSecret, NatsConfig, NatsSecret, RedisConfig, RedisSecret, ResourceKind, WorkerConfig, WorkerSecret } from '@/core/resources/kinds';
+import type { ApiConfig, ApiSecret, ClickHouseConfig, ClickHouseSecret, EndpointConfig, EndpointSecret, NatsConfig, NatsSecret, PostgresConfig, PostgresSecret, RedisConfig, RedisSecret, ResourceKind, WorkerConfig, WorkerSecret } from '@/core/resources/kinds';
 import { healthEndpointConfig } from '@/core/apis/derive';
 import { configSchemaFor, mergeSecret, RESOURCE_KINDS, SECRET_FIELDS } from '@/core/resources/kinds';
 import { audit } from '@/services/audit/log';
@@ -12,7 +12,12 @@ import { probeEndpoint } from '@/services/endpoints/probe';
 import { probeClient } from '@/services/nats/client';
 import { probeMonitor } from '@/services/nats/monitor';
 import { platformInfo } from '@/services/platforms/workers';
-import { apiSecretOf, createResource, deleteResource, endpointSecretOf, getResource, natsSecretOf, redisSecretOf, updateResource, workerSecretOf } from '@/services/resources/repo';
+import { createResource, deleteResource, getResource, moveRelationsToCluster, rawSecretOf, setClusterMembers, updateResource } from '@/services/resources/repo';
+import { chQuery, clickhouseAccess } from '@/services/clickhouse/client';
+import { forgetClickHouse } from '@/services/clickhouse/monitor';
+import { pgQuery, postgresAccess } from '@/services/postgres/client';
+import { forgetPostgres } from '@/services/postgres/monitor';
+import { forgetCertificates } from '@/services/certs/check';
 import { probeRedis } from '@/services/redis/monitor';
 import { memorystoreInstance, memorystoreMetrics } from '@/services/gcp/memorystore';
 import { apiTraffic } from '@/services/apis/traffic';
@@ -28,6 +33,8 @@ const inputSchema = z.object({
   credentialId: z.string().nullable().optional(),
   intervalSec: z.number().int().min(2).max(3600),
   enabled: z.boolean(),
+  /** For a cluster: the ids of its members. */
+  members: z.array(z.string()).max(64).optional(),
 });
 export type ResourceFormInput = z.input<typeof inputSchema>;
 
@@ -60,13 +67,19 @@ export async function saveResourceAction(
       enabled: data.enabled,
     };
     const saved = resourceId ? await updateResource(resourceId, payload) : await createResource(projectId, payload);
-    await audit(resourceId ? 'resource.updated' : 'resource.created', { name: saved.name, kind: saved.kind }, { projectId, userId: user.id });
+    if (saved.kind === 'cluster' && data.members) await setClusterMembers(saved.id, data.members);
+    if (resourceId) {
+      forgetClickHouse(saved.id);
+      forgetPostgres(saved.id);
+      forgetCertificates(saved.id);
+    }
+    await audit(resourceId ? 'resource.updated' : 'resource.created', { name: saved.name, kind: saved.kind, ...(saved.kind === 'cluster' ? { members: data.members?.length ?? 0 } : {}) }, { projectId, userId: user.id });
     revalidatePath('/p', 'layout');
     void collectResource(saved.id).catch(() => undefined);
     return { id: saved.id };
   } catch (error) {
     const message = describeError(error);
-    if (message.startsWith('resource.error.')) return { error: message };
+    if (message.startsWith('resource.error.') || message.startsWith('cluster.error.')) return { error: message };
     return { error: /Unique constraint/i.test(message) ? 'resource.error.duplicate' : 'form.error.save' };
   }
 }
@@ -93,17 +106,29 @@ export interface TestResult {
 
 async function storedSecret(resourceId: string | null, kind: ResourceKind): Promise<Record<string, string>> {
   if (!resourceId) return {};
-  const stored =
-    kind === 'nats'
-      ? await natsSecretOf(resourceId)
-      : kind === 'redis'
-        ? await redisSecretOf(resourceId)
-        : kind === 'worker'
-          ? await workerSecretOf(resourceId)
-          : kind === 'api'
-            ? await apiSecretOf(resourceId)
-            : await endpointSecretOf(resourceId);
-  return Object.fromEntries(Object.entries(stored).filter((entry): entry is [string, string] => typeof entry[1] === 'string'));
+  const allowed = new Set(SECRET_FIELDS[kind]);
+  const stored = await rawSecretOf(resourceId);
+  return Object.fromEntries(Object.entries(stored).filter((entry): entry is [string, string] => allowed.has(entry[0]) && typeof entry[1] === 'string'));
+}
+
+/**
+ * Point the services' relations from a cluster's members to the cluster. Relations keep their
+ * ids, so their history stays; open stream and consumer findings move with them.
+ */
+export async function moveRelationsToClusterAction(clusterId: string): Promise<{ moved: number; kept: number; findings: number } | { error: string }> {
+  const user = await requirePermission('configure');
+  const cluster = await getResource(clusterId);
+  if (!cluster || cluster.kind !== 'cluster') return { error: 'cluster.error.missing' };
+  const result = await moveRelationsToCluster(clusterId);
+  await audit('cluster.relations.moved', { name: cluster.name, ...result }, { projectId: cluster.projectId, userId: user.id });
+  revalidatePath('/p', 'layout');
+  return result;
+}
+
+function uptimeText(seconds: number): string {
+  if (seconds >= 86_400) return `${Math.floor(seconds / 86_400)} d`;
+  if (seconds >= 3_600) return `${Math.floor(seconds / 3_600)} h`;
+  return `${Math.floor(seconds / 60)} min`;
 }
 
 /** Try the connection the form describes, with its new secrets laid over the stored ones, before it is saved. */
@@ -157,6 +182,42 @@ export async function testResourceAction(input: ResourceFormInput, resourceId: s
             : { ok: redis.platform === 'gcp_memorystore', key: 'test.redisFail', params: { error: probe.error ?? '' } },
         );
       }
+    } else if (kind === 'clickhouse') {
+      const access = clickhouseAccess(config.data as ClickHouseConfig, secret as ClickHouseSecret);
+      const started = Date.now();
+      try {
+        const result = await chQuery<{ version: string; uptime: number }>(access, 'SELECT version() AS version, uptime() AS uptime');
+        const row = result.rows[0];
+        lines.push({ ok: true, key: 'test.clickhouseOk', params: { version: row.version, latency: String(Date.now() - started), uptime: uptimeText(Number(row.uptime)) } });
+        try {
+          await chQuery(access, 'SELECT (SELECT count() FROM system.metrics) + (SELECT count() FROM system.events) + (SELECT count() FROM system.disks) + (SELECT count() FROM system.errors) AS readable');
+          lines.push({ ok: true, key: 'test.clickhouseSystem' });
+        } catch (error) {
+          lines.push({ ok: false, key: 'test.clickhouseSystemFail', params: { error: describeError(error) } });
+        }
+      } catch (error) {
+        lines.push({ ok: false, key: 'test.clickhouseFail', params: { error: describeError(error) } });
+      }
+    } else if (kind === 'postgres') {
+      const access = postgresAccess(config.data as PostgresConfig, secret as PostgresSecret);
+      const started = Date.now();
+      try {
+        const result = await pgQuery<{ version: string; uptime: number; recovery: boolean; ssl: boolean | null }>(
+          access,
+          `SELECT current_setting('server_version') AS version, extract(epoch FROM now() - pg_postmaster_start_time())::float8 AS uptime, pg_is_in_recovery() AS recovery,
+                  (SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()) AS ssl`,
+        );
+        const row = result.rows[0];
+        lines.push({ ok: true, key: 'test.postgresOk', params: { version: String(row.version).split(' ')[0], latency: String(Date.now() - started), uptime: uptimeText(Number(row.uptime)), role: row.recovery ? 'standby' : 'primary', ssl: row.ssl ? 'TLS' : '—' } });
+        const grants = await pgQuery<{ monitor: boolean; superuser: boolean }>(access, `SELECT pg_has_role(current_user, 'pg_monitor', 'MEMBER') OR pg_has_role(current_user, 'pg_read_all_stats', 'MEMBER') AS monitor, (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) AS superuser`);
+        const grant = grants.rows[0];
+        lines.push(grant.monitor || grant.superuser ? { ok: true, key: 'test.postgresMonitor' } : { ok: false, key: 'test.postgresNoMonitor' });
+      } catch (error) {
+        lines.push({ ok: false, key: 'test.postgresFail', params: { error: describeError(error) } });
+      }
+    } else if (kind === 'cluster') {
+      const count = parsed.data.members?.length ?? 0;
+      lines.push(count ? { ok: true, key: 'test.clusterMembers', params: { count: String(count) } } : { ok: false, key: 'test.clusterNoMembers' });
     } else if (kind === 'worker') {
       const worker = config.data as WorkerConfig;
       if (worker.platform === 'none') lines.push({ ok: true, key: 'test.noPlatform' });

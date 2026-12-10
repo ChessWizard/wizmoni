@@ -28,7 +28,8 @@ NATS's monitoring port has no authentication of its own: keep it on a private ne
 
 ## The NATS screen
 
-- Key figures: messages and bytes in and out, backlog, CPU, memory, connections, slow consumers and security (authentication, TLS, public monitoring).
+- Key figures: **published** (messages the streams stored, from each stream's sequence) and **processed** (messages the consumers acknowledged, retries excluded), backlog, CPU, memory, connections, slow consumers and security (authentication, TLS, public monitoring). Without JetStream the first two show client traffic instead.
+- **Real work against connection traffic.** The server's message counters include everything on a connection: a worker's acknowledgement for each message, the pull requests an idle worker keeps sending, and the server's idle heartbeats. A stream with one consumer that acknowledges shows about twice its messages as client traffic. That traffic stays visible in two stacked tiles beside them — *client traffic* (in and out) and the traffic *between servers* (replication, RAFT and routing in a cluster) — and in the *Connection traffic* chart, but the headline numbers come from JetStream's own counters. CPU and memory, and connections and slow consumers, are paired the same way. A stream read by two consumers counts twice under *Processed*, because both process every message.
 - **Pipeline**: publishers → streams → consumers → subscribers, with moving dots whose speed follows the measured rates; saturated consumers pulse and unbound ones turn red.
 - **JetStream**: storage used, the limit, the projection, the store directory and API errors.
 - **Streams**: messages, size, average size, rate, trend, limits and projection. **Subjects** lists the subjects in a stream; **Peek** shows the latest messages (on screen only, never stored).

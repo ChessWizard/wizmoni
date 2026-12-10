@@ -1,21 +1,89 @@
 import { z } from 'zod';
+import type { HostType } from '@/core/hosts/target';
+import { hostOf } from '@/core/hosts/target';
+import type { MemberKind, RedisPlatform, ResourceKind } from '@/core/resources/kinds';
 
 /**
- * How a resource is backed up. A strategy belongs to a resource kind and, where it writes
- * files, sends them to a target.
+ * How a resource is backed up. Which strategies fit a resource follows from what it is and
+ * where it runs (see `strategiesFor`), so a new kind or host only adds rules there.
  */
-export const BACKUP_STRATEGIES = ['nats-stream-backup', 'gce-disk-snapshot'] as const;
+export const BACKUP_STRATEGIES = [
+  'nats-stream-backup',
+  'redis-rdb',
+  'memorystore-export',
+  'clickhouse-export',
+  'clickhouse-native',
+  'postgres-dump',
+  'platform-config',
+  'gce-disk-snapshot',
+] as const;
 export type BackupStrategy = (typeof BACKUP_STRATEGIES)[number];
 
-export const STRATEGY_KIND: Record<BackupStrategy, 'nats'> = {
-  'nats-stream-backup': 'nats',
-  'gce-disk-snapshot': 'nats',
+/**
+ * Where a strategy's backup ends up. `targets`: wizmoni writes files, packages them (encrypted
+ * when the target says so) and delivers them to the policy's target and its copies. `bucket`:
+ * the provider writes the file straight into the policy's Cloud Storage target. `provider`: the
+ * provider keeps it itself (disk snapshots, a ClickHouse server's backup disk).
+ */
+export type StrategyStorage = 'targets' | 'bucket' | 'provider';
+
+export const STRATEGY_STORAGE: Record<BackupStrategy, StrategyStorage> = {
+  'nats-stream-backup': 'targets',
+  'redis-rdb': 'targets',
+  'clickhouse-export': 'targets',
+  'postgres-dump': 'targets',
+  'platform-config': 'targets',
+  'memorystore-export': 'bucket',
+  'gce-disk-snapshot': 'provider',
+  'clickhouse-native': 'provider',
 };
 
-export const STRATEGY_NEEDS_TARGET: Record<BackupStrategy, boolean> = {
-  'nats-stream-backup': true,
-  'gce-disk-snapshot': false,
-};
+export const STRATEGY_NEEDS_TARGET = Object.fromEntries(BACKUP_STRATEGIES.map((strategy) => [strategy, STRATEGY_STORAGE[strategy] !== 'provider'])) as Record<BackupStrategy, boolean>;
+
+/** Strategies whose old backups wizmoni cannot remove: nothing in the provider's API deletes them. */
+export const STRATEGY_KEEPS_EVERYTHING: ReadonlySet<BackupStrategy> = new Set(['clickhouse-native']);
+
+/** What decides the strategies of a resource. */
+export interface BackupSubject {
+  kind: ResourceKind;
+  memberKind: MemberKind | null;
+  host: HostType;
+  redisPlatform: RedisPlatform | null;
+  /** The Compute Engine disks the resource's settings name, from its host or from older settings that named them without one. */
+  gce: { project: string; zone: string; disks: string[] } | null;
+}
+
+export function backupSubject(kind: ResourceKind, config: unknown): BackupSubject {
+  const record = (config ?? {}) as { memberKind?: MemberKind; platform?: string; gce?: { project?: string; zone?: string; disks?: string[] } };
+  const host = hostOf(kind, config);
+  const named = record.gce?.project && record.gce.zone && record.gce.disks?.length ? { project: record.gce.project, zone: record.gce.zone, disks: record.gce.disks } : null;
+  return {
+    kind,
+    memberKind: kind === 'cluster' ? (record.memberKind ?? null) : null,
+    host: host.type,
+    redisPlatform: kind === 'redis' ? (record.platform === 'gcp_memorystore' ? 'gcp_memorystore' : 'self_managed') : null,
+    gce: host.type === 'gce' ? { project: host.project, zone: host.zone, disks: host.disks } : named,
+  };
+}
+
+const DEFINITION_HOSTS: ReadonlySet<HostType> = new Set(['cloud_run_service', 'cloud_run_worker_pool', 'kubernetes', 'docker']);
+
+/**
+ * The strategies that fit a resource. The data a kind keeps comes first (streams, a Redis
+ * snapshot, ClickHouse tables), then what the host can copy (a VM's disks, a workload's
+ * definition). A NATS cluster backs its streams up through any member; members of other
+ * clusters are backed up one by one, as the resources they are.
+ */
+export function strategiesFor(subject: BackupSubject): BackupStrategy[] {
+  const out: BackupStrategy[] = [];
+  if (subject.kind === 'nats' || (subject.kind === 'cluster' && subject.memberKind === 'nats')) out.push('nats-stream-backup');
+  if (subject.kind === 'redis') out.push(subject.redisPlatform === 'gcp_memorystore' ? 'memorystore-export' : 'redis-rdb');
+  if (subject.kind === 'clickhouse') out.push('clickhouse-export', 'clickhouse-native');
+  if (subject.kind === 'postgres') out.push('postgres-dump');
+  if (DEFINITION_HOSTS.has(subject.host)) out.push('platform-config');
+  if (subject.host === 'gce' || subject.gce) out.push('gce-disk-snapshot');
+  return out;
+}
 
 export const TARGET_KINDS = ['local', 'gcs', 'sftp'] as const;
 export type TargetKind = (typeof TARGET_KINDS)[number];
@@ -61,11 +129,16 @@ export const retentionRuleSchema = z.object({
 export type RetentionRule = z.infer<typeof retentionRuleSchema>;
 export const RETENTION_RULE_DEFAULT: RetentionRule = { keepLast: 7, daily: 7, weekly: 4, monthly: 6 };
 
+/** What every strategy that delivers files has: more targets to copy the set to, and how long sets are kept. */
+const deliveredFields = {
+  copyTargetIds: z.array(z.string()).default([]),
+  retention: retentionRuleSchema.optional(),
+};
+
 export const streamBackupOptionsSchema = z.object({
   streams: z.array(z.string().trim()).default([]),
   consumers: z.boolean().default(true),
-  copyTargetIds: z.array(z.string()).default([]),
-  retention: retentionRuleSchema.optional(),
+  ...deliveredFields,
 });
 export type StreamBackupOptions = z.infer<typeof streamBackupOptionsSchema>;
 
@@ -77,6 +150,59 @@ export const diskSnapshotOptionsSchema = z.object({
   retention: retentionRuleSchema.optional(),
 });
 export type DiskSnapshotOptions = z.infer<typeof diskSnapshotOptionsSchema>;
+
+export const redisRdbOptionsSchema = z.object({ ...deliveredFields });
+
+export const memorystoreExportOptionsSchema = z.object({ retention: retentionRuleSchema.optional() });
+
+const tableList = z.array(z.string().trim().min(1).max(200)).max(500).default([]);
+
+export const clickhouseExportOptionsSchema = z.object({
+  database: z.string().trim().max(200).default(''),
+  tables: tableList,
+  ...deliveredFields,
+});
+export type ClickHouseExportOptions = z.infer<typeof clickhouseExportOptionsSchema>;
+
+/** The disk is one the server's configuration allows for backups; the path is a folder on it. */
+export const clickhouseNativeOptionsSchema = z.object({
+  database: z.string().trim().max(200).default(''),
+  tables: tableList,
+  disk: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9_.-]{1,100}$/)
+    .default('backups'),
+  path: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9_./-]{0,200}$/)
+    .refine((value) => !value.split('/').includes('..'), { message: 'The path cannot go up a folder' })
+    .default('wizmoni'),
+});
+export type ClickHouseNativeOptions = z.infer<typeof clickhouseNativeOptionsSchema>;
+
+export const postgresDumpOptionsSchema = z.object({
+  databases: z.array(z.string().trim().min(1).max(63)).max(200).default([]),
+  allDatabases: z.boolean().default(false),
+  globals: z.boolean().default(false),
+  ...deliveredFields,
+});
+export type PostgresDumpOptions = z.infer<typeof postgresDumpOptionsSchema>;
+
+export const platformConfigOptionsSchema = z.object({ ...deliveredFields });
+
+/** The options each strategy reads, checked before a policy is saved and again when it runs. */
+export const STRATEGY_OPTIONS = {
+  'nats-stream-backup': streamBackupOptionsSchema,
+  'redis-rdb': redisRdbOptionsSchema,
+  'memorystore-export': memorystoreExportOptionsSchema,
+  'clickhouse-export': clickhouseExportOptionsSchema,
+  'clickhouse-native': clickhouseNativeOptionsSchema,
+  'postgres-dump': postgresDumpOptionsSchema,
+  'platform-config': platformConfigOptionsSchema,
+  'gce-disk-snapshot': diskSnapshotOptionsSchema,
+} as const satisfies Record<BackupStrategy, z.ZodType>;
 
 export function isPolicyDue(lastRunAt: number | null, everyMinutes: number, now: number): boolean {
   return lastRunAt === null || now - lastRunAt >= everyMinutes * 60_000;

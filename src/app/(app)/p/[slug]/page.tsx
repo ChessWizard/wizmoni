@@ -1,4 +1,5 @@
 import { prisma } from '@/services/db/client';
+import { parsePositions } from '@/core/topology/layout';
 import { projectLive } from '@/services/live/views';
 import { loadProject } from '@/features/projects/load';
 import { OverviewScreen } from '@/features/overview/components/overview-screen';
@@ -18,6 +19,7 @@ export default async function ProjectOverviewPage({ params }: { params: Promise<
   return (
     <OverviewScreen
       project={{ id: project.id, slug: project.slug, name: project.name, description: project.description }}
+      layout={parsePositions(project.topologyLayout, new Set(live.resources.map((resource) => resource.id)))}
       initial={live}
       findings={findings.map((finding) => ({
         id: finding.id,

@@ -1,4 +1,9 @@
 import type { ApiDerived } from '@/core/apis/derive';
+import type { PostgresDerived } from '@/core/postgres/derive';
+import type { ClickHouseDerived } from '@/core/clickhouse/derive';
+import type { ClusterDerived } from '@/core/clusters/derive';
+import { queriesFor, settingsContext } from '@/core/explorer/catalog';
+import { logsReadable } from '@/core/logs/query';
 import type { EndpointDerived } from '@/core/endpoints/derive';
 import type { NatsDerived } from '@/core/nats/derive';
 import type { RedisDerived } from '@/core/redis/derive';
@@ -20,6 +25,14 @@ import { translateDynamic } from '@/shared/i18n/translate';
 const r = (value: number | null | undefined, digits = 2) =>
   value === null || value === undefined || !Number.isFinite(value) ? null : Math.round(value * 10 ** digits) / 10 ** digits;
 
+function workSummary(published: number | null, processed: number | null) {
+  return {
+    publishedPerSec: r(published),
+    processedPerSec: r(processed),
+    meaning: 'real messages: published is what the streams stored, each stream counted once; processed is what the consumers acknowledged, retries excluded, a stream read by two consumers counted twice',
+  };
+}
+
 function natsSummary(derived: NatsDerived) {
   return {
     server: {
@@ -31,12 +44,16 @@ function natsSummary(derived: NatsDerived) {
       slowConsumersTotal: derived.server.slowConsumers,
       inMsgsPerSec: r(derived.server.inMsgsRate),
       outMsgsPerSec: r(derived.server.outMsgsRate),
+      clientInMsgsPerSec: r(derived.server.traffic.clientInMsgsRate),
+      clientOutMsgsPerSec: r(derived.server.traffic.clientOutMsgsRate),
+      betweenServersInMsgsPerSec: r(derived.server.traffic.routeInMsgsRate),
       inBytesPerSec: r(derived.server.inBytesRate, 0),
       outBytesPerSec: r(derived.server.outBytesRate, 0),
       monitorOnPublicAddress: derived.server.monitorPublic,
       tlsRequired: derived.server.tlsRequired,
       maxPayloadBytes: derived.server.maxPayload,
     },
+    work: workSummary(derived.totals.pubRate, derived.totals.processedRate),
     jetstream: {
       storeDir: derived.jetstream.storeDir,
       storageUsedBytes: derived.jetstream.storageUsed,
@@ -199,8 +216,134 @@ function redisSummary(derived: RedisDerived) {
   };
 }
 
+function postgresSummary(derived: PostgresDerived) {
+  return {
+    server: derived.server,
+    perSec: {
+      transactions: r(derived.load.tps),
+      commits: r(derived.load.commitRate),
+      rollbacks: r(derived.load.rollbackRate),
+      rowsRead: r(derived.load.rowsReadRate, 0),
+      rowsWritten: r(derived.load.rowsWrittenRate, 0),
+      walBytes: r(derived.load.walBytesRate, 0),
+      tempBytes: r(derived.load.tempBytesRate, 0),
+    },
+    wizmoniTransactionsExcluded: true,
+    cacheHitPct: derived.load.cacheHit === null ? null : r(derived.load.cacheHit * 100, 2),
+    rollbackSharePct: derived.load.rollbackShare === null ? null : r(derived.load.rollbackShare * 100, 2),
+    deadlocksSinceLastCollection: derived.load.deadlocksNew,
+    requestedCheckpointSharePct: derived.load.checkpointsRequestedShare === null ? null : r(derived.load.checkpointsRequestedShare * 100, 1),
+    connections: { ...derived.connections, sharePct: derived.connections.share === null ? null : r(derived.connections.share * 100, 1) },
+    activity: derived.activity,
+    replication: derived.replication,
+    wraparound: { maxAge: derived.wraparound.maxAge, sharePct: r(derived.wraparound.share * 100, 2) },
+    databases: derived.databases,
+    largestTables: derived.tables.slice(0, 10).map((table) => ({ ...table, deadShare: table.deadShare === null ? null : r(table.deadShare, 3) })),
+    topStatements: derived.statements?.slice(0, 5).map((statement) => ({ ...statement, query: statement.query.slice(0, 300) })) ?? null,
+    settings: derived.settings,
+  };
+}
+
+function clickhouseSummary(derived: ClickHouseDerived) {
+  return {
+    server: { version: derived.server.version, uptimeSec: derived.server.uptimeSec, restarted: derived.server.restarted, latencyMs: r(derived.server.latencyMs), cores: derived.server.cores },
+    perSec: {
+      queries: r(derived.load.queryRate),
+      selects: r(derived.load.selectRate),
+      inserts: r(derived.load.insertRate),
+      failedQueries: r(derived.load.failedRate),
+      insertedRows: r(derived.load.insertedRowsRate),
+      insertedBytes: r(derived.load.insertedBytesRate, 0),
+      readRows: r(derived.load.readRowsRate),
+      readBytes: r(derived.load.readBytesRate, 0),
+    },
+    failedSharePct: derived.load.failedShare === null ? null : r(derived.load.failedShare * 100),
+    meanQueryMs: r(derived.load.meanQueryMs),
+    wizmoniQueriesPerCollectionExcluded: derived.load.ownQueriesPerCollection,
+    running: { queries: derived.queries.running, longestSec: r(derived.queries.longestSec, 0), memoryBytes: derived.queries.memoryBytes },
+    connections: derived.connections,
+    memory: { trackedBytes: derived.memory.tracked, limitBytes: derived.memory.limit, sharePct: derived.memory.share === null ? null : r(derived.memory.share * 100, 1) },
+    cpuSharePct: derived.cpu.share === null ? null : r(derived.cpu.share * 100, 1),
+    disks: derived.disks.map((disk) => ({ name: disk.name, freeBytes: disk.free, totalBytes: disk.total, usedPct: disk.usedShare === null ? null : r(disk.usedShare * 100, 1) })),
+    merges: derived.merges,
+    parts: {
+      maxPerPartition: derived.parts.maxPerPartition,
+      insertsDelayedAt: derived.parts.delayAt,
+      insertsRejectedAt: derived.parts.throwAt,
+      delayedNow: derived.parts.delayedNow,
+      delayedPerSec: r(derived.parts.delayedRate),
+      rejectedPerSec: r(derived.parts.rejectedRate),
+    },
+    replication: derived.replication,
+    distributed: derived.distributed,
+    mutations: { pending: derived.mutations.pending, oldestAgeSec: derived.mutations.oldestAgeSec, failing: derived.mutations.failing.slice(0, 5) },
+    largestTables: derived.tables.slice(0, 10),
+    storage: derived.storage,
+    errors: { newPerMin: r(derived.errors.newPerMin), recent: derived.errors.recent.slice(0, 5) },
+  };
+}
+
+function clusterSummary(derived: ClusterDerived) {
+  return {
+    memberKind: derived.memberKind,
+    health: derived.health,
+    ...(derived.nats ? { work: workSummary(derived.load.publishedRate, derived.load.processedRate) } : {}),
+    clientLoad: {
+      inPerSec: r(derived.load.inRate),
+      outPerSec: r(derived.load.outRate),
+      unit: derived.load.unit,
+      measured: derived.load.source,
+      ...(derived.nats ? { meaning: 'every message on client connections, including acks, pull requests and heartbeats; use work for real messages' } : {}),
+    },
+    internalChatter: {
+      inPerSec: r(derived.load.internalInRate),
+      outPerSec: r(derived.load.internalOutRate),
+      meaning: 'traffic between the members themselves (routes, gateways, replication), not load from clients',
+    },
+    members: derived.members.map((member) => ({
+      name: member.name,
+      serverName: member.serverName,
+      status: member.status,
+      fresh: member.fresh,
+      role: member.role,
+      version: member.version,
+      clientInPerSec: r(member.clientInRate),
+      clientOutPerSec: r(member.clientOutRate),
+      internalInPerSec: r(member.internalInRate),
+      internalOutPerSec: r(member.internalOutRate),
+      connections: member.connections,
+      cpuShare: r(member.cpuShare, 3),
+      error: member.error,
+    })),
+    nats: derived.nats ? natsSummary(derived.nats) : null,
+    replicated: derived.natsCluster
+      ? {
+          metaLeader: derived.natsCluster.metaLeader,
+          leadersPerServer: derived.natsCluster.leaderCounts,
+          entries: [...derived.natsCluster.streams, ...derived.natsCluster.consumers].slice(0, 40).map((entry) => ({
+            kind: entry.kind,
+            key: entry.key,
+            leader: entry.leader,
+            readFrom: entry.source,
+            readFromLeader: entry.fromLeader,
+            replicas: entry.replicas,
+            peers: entry.peers,
+          })),
+        }
+      : null,
+    redis: derived.redis,
+    clickhouse: derived.clickhouse,
+  };
+}
+
 function summaryOf(derived: ResourceDerived) {
   switch (derived.kind) {
+    case 'postgres':
+      return postgresSummary(derived);
+    case 'clickhouse':
+      return clickhouseSummary(derived);
+    case 'cluster':
+      return clusterSummary(derived);
     case 'redis':
       return redisSummary(derived);
     case 'nats':
@@ -235,9 +378,18 @@ export async function buildContext(input: { projectId: string; resourceId?: stri
       const live = peekLive(resource.id);
       const state = live ? null : await prisma.resourceState.findUnique({ where: { resourceId: resource.id } });
       const derived = (live?.derived ?? (state?.derived as ResourceDerived | null)) ?? null;
+      const members = resources.filter((item) => item.clusterId === resource.id);
+      const targets = resource.kind === 'cluster' ? members : [resource];
+      const base = `/p/${project.slug}/resources/${resource.id}`;
       return {
         name: resource.name,
         kind: resource.kind,
+        ...(resource.kind === 'cluster' ? { members: members.map((member) => member.name) } : {}),
+        ...(resource.clusterId ? { memberOf: nameOf.get(resource.clusterId) ?? null } : {}),
+        links: { page: base, logs: targets.some(logsReadable) ? `${base}/logs` : null, explorer: `${base}/explorer` },
+        explorerQueries: queriesFor(settingsContext(resource, members)).map(
+          (query) => `${query.id}${query.params.length ? `(${query.params.map((param) => param.name).join(',')})` : ''}${query.permission === 'operate' ? ' [operate]' : ''}`,
+        ),
         status: live?.status ?? state?.status ?? 'UNKNOWN',
         collectedAt: live?.collectedAt ? new Date(live.collectedAt).toISOString() : state?.lastCollectedAt?.toISOString() ?? null,
         lastError: live?.error ?? state?.lastError ?? null,

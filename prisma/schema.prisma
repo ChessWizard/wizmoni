@@ -109,6 +109,8 @@ model Project {
   name           String
   description    String?
   environment    Environment           @default(CLOUD)
+  /// Where people placed resources on the topology map: resource id → { x, y }.
+  topologyLayout Json                  @default("{}")
   createdAt      DateTime              @default(now())
   updatedAt      DateTime              @updatedAt
   resources      Resource[]
@@ -154,12 +156,16 @@ model Resource {
   config         Json
   secret         String?
   credentialId   String?
+  /// The cluster resource this server belongs to; its shared streams, consumers and replication are read there.
+  clusterId      String?
   intervalSec    Int            @default(10)
   enabled        Boolean        @default(true)
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
   project        Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
   credential     Credential?    @relation(fields: [credentialId], references: [id], onDelete: SetNull)
+  cluster        Resource?      @relation("ClusterMembers", fields: [clusterId], references: [id], onDelete: SetNull)
+  members        Resource[]     @relation("ClusterMembers")
   state          ResourceState?
   outgoing       Relation[]     @relation("RelationFrom")
   incoming       Relation[]     @relation("RelationTo")
@@ -167,6 +173,7 @@ model Resource {
   backupPolicies BackupPolicy[]
 
   @@unique([projectId, name])
+  @@index([clusterId])
 }
 
 /// The latest collection of a resource: its raw snapshot and what was derived from it.

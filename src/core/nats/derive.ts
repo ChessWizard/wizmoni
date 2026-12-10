@@ -1,4 +1,4 @@
-import type { NatsSnapshot } from './monitor';
+import type { ClusterInfo, LinkCounter, NatsSnapshot } from './monitor';
 import { parseGoDuration } from './monitor';
 
 /** A counter's per-second rate, or null when it cannot be known (first read, reset). */
@@ -37,6 +37,48 @@ export interface ServerDerived {
   healthError?: string;
   latencyMs: number;
   monitorPublic: boolean | null;
+  clusterName: string;
+  routes: number;
+  gateways: number;
+  leafnodes: number;
+  /**
+   * The server's message counters split by who sent them. `in_msgs`/`out_msgs` count every
+   * message, including what the servers of a cluster tell each other (replication, interest,
+   * heartbeats) even when no client sends anything. Client traffic is the total less what went
+   * over routes, gateways and leaf nodes: the real load.
+   */
+  traffic: TrafficSplit;
+  /** The JetStream meta group as this server sees it: its leader and peers. */
+  meta: MetaView | null;
+}
+
+export interface TrafficSplit {
+  /** `measured` when the server-to-server counters were read, `none` when the server has none, `unknown` before two readings. */
+  source: 'measured' | 'none' | 'unknown';
+  clientInMsgsRate: number | null;
+  clientOutMsgsRate: number | null;
+  clientInBytesRate: number | null;
+  clientOutBytesRate: number | null;
+  routeInMsgsRate: number | null;
+  routeOutMsgsRate: number | null;
+  linkInMsgsRate: number | null;
+  linkOutMsgsRate: number | null;
+}
+
+export interface ReplicaPeer {
+  name: string;
+  current: boolean;
+  offline: boolean;
+  lag: number;
+  activeAgoSec: number | null;
+}
+
+export interface MetaView {
+  name: string;
+  leader: string;
+  isLeader: boolean;
+  clusterSize: number;
+  peers: ReplicaPeer[];
 }
 
 export interface JetStreamDerived {
@@ -81,6 +123,12 @@ export interface StreamDerived {
   /** Bytes the stream would hold at the current rate once its age limit is reached. */
   projectedBytes: number | null;
   isDlq: boolean;
+  /** The server that leads the stream, as this server sees it; empty while an election runs, null when not clustered. */
+  leader: string | null;
+  /** Whether this reading comes from the leader, whose numbers are authoritative; followers can lag. */
+  isLeader: boolean;
+  /** The other replicas, from this server's view. */
+  peers: ReplicaPeer[];
 }
 
 export interface ConsumerDerived {
@@ -124,6 +172,11 @@ export interface ConsumerDerived {
   headHeld: boolean;
   instances: number | null;
   instanceCids: number[];
+  /** `server#cid` of each subscriber, unique across the servers of a cluster. */
+  instanceRefs: string[];
+  leader: string | null;
+  isLeader: boolean;
+  peers: ReplicaPeer[];
 }
 
 export interface ConnectionDerived {
@@ -142,6 +195,10 @@ export interface ConnectionDerived {
   outMsgsRate: number | null;
   subscriptions: number;
   consumers: string[];
+  /** The server the connection is on. */
+  server: string;
+  /** `server#cid`, unique across the servers of a cluster. */
+  ref: string;
 }
 
 export interface NatsDerived {
@@ -155,6 +212,7 @@ export interface NatsDerived {
   connections: ConnectionDerived[];
   totals: {
     pubRate: number | null;
+    processedRate: number | null;
     bytesRate: number | null;
     backlog: number;
     messages: number;
@@ -175,12 +233,123 @@ export interface NatsCounters {
   streams: Record<string, { lastSeq: number }>;
   consumers: Record<string, { delivered: number; acked: number; backlog: number; ackPending?: number; redelivered?: number; deliveredStream?: number }>;
   connections: Record<string, { inMsgs: number; outMsgs: number }>;
+  /** Server-to-server connections by id; null when they were not read. */
+  links?: Record<string, { kind: LinkCounter['kind']; inMsgs: number; outMsgs: number; inBytes: number; outBytes: number }> | null;
 }
 
 const DLQ_NAME = /(^|[_.-])(dlq|dead|deadletter|dead_letter)([_.-]|$)/i;
 
 export function consumerKey(stream: string, name: string): string {
   return `${stream}/${name}`;
+}
+
+function peersOf(cluster: ClusterInfo | undefined): ReplicaPeer[] {
+  return (cluster?.replicas ?? []).map((replica) => ({
+    name: replica.name,
+    current: replica.current,
+    offline: replica.offline,
+    lag: replica.lag,
+    activeAgoSec: replica.active > 0 ? replica.active / 1e9 : null,
+  }));
+}
+
+/** The leader's name when the entry is replicated; null for an entry of a server that is not clustered. */
+function leaderOf(cluster: ClusterInfo | undefined): string | null {
+  if (!cluster) return null;
+  return cluster.leader;
+}
+
+function leads(cluster: ClusterInfo | undefined, server: string): boolean {
+  if (!cluster || (!cluster.leader && cluster.replicas.length === 0)) return true;
+  return cluster.leader === server;
+}
+
+interface LinkDelta {
+  routeIn: number;
+  routeOut: number;
+  linkIn: number;
+  linkOut: number;
+  routeInBytes: number;
+  routeOutBytes: number;
+  linkInBytes: number;
+  linkOutBytes: number;
+}
+
+/**
+ * What went over server-to-server connections since the last reading. A connection that was
+ * there before counts its growth; one that is new counts all it carried, since it was opened
+ * after the last reading; a counter that went down belongs to a reconnected link and counts
+ * from zero.
+ */
+export function linkDelta(previous: NatsCounters['links'], links: LinkCounter[]): LinkDelta {
+  const delta: LinkDelta = { routeIn: 0, routeOut: 0, linkIn: 0, linkOut: 0, routeInBytes: 0, routeOutBytes: 0, linkInBytes: 0, linkOutBytes: 0 };
+  for (const link of links) {
+    const before = previous?.[link.id];
+    const grew = (now: number, then: number | undefined) => (then === undefined || now < then ? now : now - then);
+    const inMsgs = grew(link.inMsgs, before?.inMsgs);
+    const outMsgs = grew(link.outMsgs, before?.outMsgs);
+    const inBytes = grew(link.inBytes, before?.inBytes);
+    const outBytes = grew(link.outBytes, before?.outBytes);
+    if (link.kind === 'route') {
+      delta.routeIn += inMsgs;
+      delta.routeOut += outMsgs;
+      delta.routeInBytes += inBytes;
+      delta.routeOutBytes += outBytes;
+    } else {
+      delta.linkIn += inMsgs;
+      delta.linkOut += outMsgs;
+      delta.linkInBytes += inBytes;
+      delta.linkOutBytes += outBytes;
+    }
+  }
+  return delta;
+}
+
+function trafficSplit(input: {
+  seconds: number;
+  hasPrevious: boolean;
+  previousLinks: NatsCounters['links'];
+  links: LinkCounter[] | null;
+  clustered: boolean;
+  totals: { inMsgs: number | null; outMsgs: number | null; inBytes: number | null; outBytes: number | null };
+}): TrafficSplit {
+  const { seconds, totals } = input;
+  const perSecond = (value: number) => value / seconds;
+  if (!input.hasPrevious || seconds <= 0 || totals.inMsgs === null || totals.outMsgs === null) {
+    return { source: 'unknown', clientInMsgsRate: null, clientOutMsgsRate: null, clientInBytesRate: null, clientOutBytesRate: null, routeInMsgsRate: null, routeOutMsgsRate: null, linkInMsgsRate: null, linkOutMsgsRate: null };
+  }
+  if (input.links === null || input.previousLinks === undefined || input.previousLinks === null) {
+    if (input.clustered) {
+      return { source: 'unknown', clientInMsgsRate: null, clientOutMsgsRate: null, clientInBytesRate: null, clientOutBytesRate: null, routeInMsgsRate: null, routeOutMsgsRate: null, linkInMsgsRate: null, linkOutMsgsRate: null };
+    }
+    return {
+      source: 'none',
+      clientInMsgsRate: totals.inMsgs,
+      clientOutMsgsRate: totals.outMsgs,
+      clientInBytesRate: totals.inBytes,
+      clientOutBytesRate: totals.outBytes,
+      routeInMsgsRate: 0,
+      routeOutMsgsRate: 0,
+      linkInMsgsRate: 0,
+      linkOutMsgsRate: 0,
+    };
+  }
+  const delta = linkDelta(input.previousLinks, input.links);
+  const totalIn = totals.inMsgs * seconds;
+  const totalOut = totals.outMsgs * seconds;
+  const bytesIn = totals.inBytes === null ? null : totals.inBytes * seconds;
+  const bytesOut = totals.outBytes === null ? null : totals.outBytes * seconds;
+  return {
+    source: 'measured',
+    clientInMsgsRate: perSecond(Math.max(0, totalIn - delta.routeIn - delta.linkIn)),
+    clientOutMsgsRate: perSecond(Math.max(0, totalOut - delta.routeOut - delta.linkOut)),
+    clientInBytesRate: bytesIn === null ? null : perSecond(Math.max(0, bytesIn - delta.routeInBytes - delta.linkInBytes)),
+    clientOutBytesRate: bytesOut === null ? null : perSecond(Math.max(0, bytesOut - delta.routeOutBytes - delta.linkOutBytes)),
+    routeInMsgsRate: perSecond(delta.routeIn),
+    routeOutMsgsRate: perSecond(delta.routeOut),
+    linkInMsgsRate: perSecond(delta.linkIn),
+    linkOutMsgsRate: perSecond(delta.linkOut),
+  };
 }
 
 function ageSeconds(timestamp: string | undefined, now: number): number | null {
@@ -201,6 +370,13 @@ export function deriveNats(
   const seconds = prev ? (snapshot.at - prev.at) / 1000 : 0;
   const now = snapshot.at;
 
+  const serverName = varz.server_name || varz.server_id;
+  const inMsgsRate = rate(prev?.inMsgs, varz.in_msgs, seconds);
+  const outMsgsRate = rate(prev?.outMsgs, varz.out_msgs, seconds);
+  const inBytesRate = rate(prev?.inBytes, varz.in_bytes, seconds);
+  const outBytesRate = rate(prev?.outBytes, varz.out_bytes, seconds);
+  const links = snapshot.links ?? null;
+  const meta = jsz?.meta_cluster;
   const server: ServerDerived = {
     name: varz.server_name,
     id: varz.server_id,
@@ -218,10 +394,10 @@ export function deriveNats(
     subscriptions: varz.subscriptions,
     slowConsumers: varz.slow_consumers,
     slowConsumersDelta: prev ? Math.max(0, varz.slow_consumers - prev.slowConsumers) : 0,
-    inMsgsRate: rate(prev?.inMsgs, varz.in_msgs, seconds),
-    outMsgsRate: rate(prev?.outMsgs, varz.out_msgs, seconds),
-    inBytesRate: rate(prev?.inBytes, varz.in_bytes, seconds),
-    outBytesRate: rate(prev?.outBytes, varz.out_bytes, seconds),
+    inMsgsRate,
+    outMsgsRate,
+    inBytesRate,
+    outBytesRate,
     maxPayload: varz.max_payload,
     writeDeadlineSec: varz.write_deadline / 1e9,
     authRequired: varz.auth_required,
@@ -230,6 +406,27 @@ export function deriveNats(
     healthError: snapshot.healthError,
     latencyMs: snapshot.latencyMs,
     monitorPublic: snapshot.monitorPublic,
+    clusterName: varz.cluster?.name ?? '',
+    routes: varz.routes,
+    gateways: links ? new Set(links.filter((link) => link.kind === 'gateway').map((link) => link.name)).size : 0,
+    leafnodes: varz.leafnodes,
+    traffic: trafficSplit({
+      seconds,
+      hasPrevious: prev !== null,
+      previousLinks: prev?.links,
+      links,
+      clustered: varz.routes > 0 || varz.leafnodes > 0 || Boolean(varz.gateway?.name),
+      totals: { inMsgs: inMsgsRate, outMsgs: outMsgsRate, inBytes: inBytesRate, outBytes: outBytesRate },
+    }),
+    meta: meta
+      ? {
+          name: meta.name,
+          leader: meta.leader,
+          isLeader: Boolean(meta.leader) && meta.leader === serverName,
+          clusterSize: meta.cluster_size,
+          peers: peersOf(meta),
+        }
+      : null,
   };
 
   const config = varz.jetstream?.config;
@@ -293,6 +490,9 @@ export function deriveNats(
       bytesRate,
       projectedBytes,
       isDlq: dlqNames.has(name) || DLQ_NAME.test(name),
+      leader: leaderOf(detail.cluster),
+      isLeader: leads(detail.cluster, serverName),
+      peers: peersOf(detail.cluster),
     });
     nextStreams[name] = { lastSeq: detail.state.last_seq };
 
@@ -388,6 +588,10 @@ export function deriveNats(
         headHeld,
         instances: connz && deliverSubject ? cids.length : null,
         instanceCids: cids,
+        instanceRefs: cids.map((cid) => `${serverName}#${cid}`),
+        leader: leaderOf(consumer.cluster),
+        isLeader: leads(consumer.cluster, serverName),
+        peers: peersOf(consumer.cluster),
       });
       nextConsumers[key] = {
         delivered: consumer.delivered.consumer_seq,
@@ -422,6 +626,8 @@ export function deriveNats(
       outMsgsRate: rate(before?.outMsgs, connection.out_msgs, seconds),
       subscriptions: connection.subscriptions,
       consumers: consumersOfConnection.get(connection.cid) ?? [],
+      server: serverName,
+      ref: `${serverName}#${connection.cid}`,
     };
   });
 
@@ -462,6 +668,7 @@ export function deriveNats(
     connections: connections.sort((a, b) => b.outMsgs - a.outMsgs),
     totals: {
       pubRate: knownPub.length ? knownPub.reduce((sum, stream) => sum + (stream.pubRate ?? 0), 0) : null,
+      processedRate: processedRate(consumers),
       bytesRate: knownBytes.length
         ? knownBytes.reduce((sum, stream) => sum + (stream.bytesRate ?? 0), 0)
         : null,
@@ -483,7 +690,13 @@ export function deriveNats(
     streams: nextStreams,
     consumers: nextConsumers,
     connections: nextConnections,
+    links: links ? Object.fromEntries(links.map((link) => [link.id, { kind: link.kind, inMsgs: link.inMsgs, outMsgs: link.outMsgs, inBytes: link.inBytes, outBytes: link.outBytes }])) : null,
   };
 
   return { derived, counters };
+}
+
+export function processedRate(consumers: ConsumerDerived[]): number | null {
+  const known = consumers.filter((consumer) => consumer.ackRate !== null);
+  return known.length ? known.reduce((sum, consumer) => sum + (consumer.ackRate ?? 0), 0) : null;
 }

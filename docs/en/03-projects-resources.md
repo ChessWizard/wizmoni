@@ -27,8 +27,13 @@ wizmoni knows resources by the role they play, not by product, so the map and th
 | API | Service: answers requests, and may publish into and read from a hub and call endpoints and other services | Its platform; on Cloud Run also requests by status, latency percentiles and concurrency from Cloud Monitoring; its own health check from wizmoni | 30 s |
 | Endpoint | Endpoint: an HTTP or TCP address something depends on | A request from wizmoni: status, latency, body, certificate | 30 s |
 | Redis | Store: holds data services use | Its INFO over a direct connection; for Memorystore also the instance from the Redis admin API and its Cloud Monitoring metrics | 10 s |
+| ClickHouse | Store: holds data services write and query | Its system tables over the HTTP interface ([Watching ClickHouse](20-clickhouse.md)) | 30 s |
+| PostgreSQL | Store: holds data services write and query | Its statistics views over a normal connection ([Watching PostgreSQL](25-postgres.md)) | 30 s |
+| Cluster | Takes the role of its members: NATS servers, Redis or ClickHouse grouped into one | Its members' latest readings, merged ([Clusters](21-clusters.md)) | 10 s |
 
 Every resource has a name unique in the project, an interval, a **Collect** switch and an optional description. **Test connection** checks the settings as typed, with the stored secrets filled in, before saving; **Collect now** runs a collection immediately. A new kind of resource is added in code once and then appears everywhere: see [Working on wizmoni](14-development.md).
+
+Each kind declares its traits in one place: its role, whether it can be grouped in a cluster, which relations it can start and accept, whether it has channels and readable messages, and its default interval. The forms, the relation editor, the map, the rules, the Explorer and the backups read those traits instead of naming kinds, so nothing assumes NATS is there: a project of APIs, a Redis and a ClickHouse works the same as one built around a queue.
 
 ### NATS server settings
 
@@ -37,7 +42,7 @@ Every resource has a name unique in the project, an interval, a **Collect** swit
 - **Client authentication** — none, token, user and password, NKey seed, or a `.creds` file. **Client TLS** takes a private CA, a client certificate and key for mutual TLS, the expected server name, and a switch to skip verification on a test bench.
 - **Account** — the JetStream account to read, `$G` when there are no accounts.
 - **Dead-letter streams** — names that count as dead-letter streams in addition to names containing `dlq` or `dead`.
-- **Runs on** — informational, and for Compute Engine also the project, zone and disks that disk snapshot backups use.
+- **Runs on** — Compute Engine VM, Docker, Kubernetes or other; the same field is on Redis and ClickHouse. It decides what wizmoni reads beside the server's own protocol: on a VM its state, its logs in Cloud Logging and disk snapshots as backups; on Docker the container's state, processes and logs and its definition as a backup; on Kubernetes the pods, their logs and events, rollouts and the namespace's cert-manager certificates. With **Other** wizmoni reads only the server itself.
 
 Secrets — passwords, tokens, seeds, `.creds` files and private keys — are stored encrypted and never shown again. Leave a secret field empty to keep the stored value; **Remove the stored secret** drops all of them.
 
@@ -67,12 +72,33 @@ A worker can be switched to an API, and an API back to a worker, on its settings
 
 With a direct connection wizmoni reads INFO, PING and SLOWLOG: memory against `maxmemory` and the eviction policy, fragmentation, clients, commands per second with p50/p99 per command, hit ratio, evictions, expirations, rejected connections, persistence and replication. For Memorystore without a direct connection the same figures come from Cloud Monitoring, together with the instance's state, tier, size, version, maintenance window and node memory.
 
+### ClickHouse settings
+
+The HTTP address, a read-only user, the default database, TLS, the `remote_servers` cluster name and where it runs. See [Watching ClickHouse](20-clickhouse.md).
+
+### Cluster settings
+
+The kind of its members, an optional quorum and a note; the members are picked on the cluster's page. See [Clusters](21-clusters.md).
+
 ### Endpoint settings
 
 - **Address** — `https://api.example.com/health`, `http://10.0.0.7:8080/ready` or `tcp://db.internal:5432`.
 - **Method**, **expected status** (`200-399`, `200,204`, `2xx`), **body contains**, **timeout** and the **slow** threshold.
 - **Headers**, one `Name: value` per line, and **authentication**: basic, bearer or a named header.
 - **TLS**: a private CA, a client certificate and key, the server name, or skipping verification. The certificate's remaining days are measured on every check.
+
+## A resource's tabs
+
+| Tab | Appears when | What it holds |
+|---|---|---|
+| Overview | Always | Live metrics, history, relations and findings, laid out for the kind |
+| Query Explorer | The kind or where it runs can answer questions | The [Server Query Explorer](22-explorer.md) |
+| Logs | It runs somewhere with logs (Compute Engine, Cloud Run, Memorystore, Kubernetes, Docker) or it is a ClickHouse | The [Logs Explorer](23-logs.md) |
+| Revisions & traffic | It runs on Cloud Run or Kubernetes | [Revisions and traffic](24-revisions-certificates.md) |
+| Certificates | It has a TLS address | [Certificates](24-revisions-certificates.md#certificates) |
+| Settings | Always | The form above |
+
+A member of a cluster links to its cluster from its tabs; a cluster lists its members.
 
 ## The overview
 

@@ -1,0 +1,61 @@
+import { LOG_TOOL_TEXT_MAX, LOG_TOOLS, searchLogsSchema, toolLogQuery } from '@/core/claude/logs';
+import { describeError } from '@/core/format/errors';
+import { logsHref } from '@/core/logs/query';
+import { audit } from '@/services/audit/log';
+import { readLogs } from '@/services/logs/read';
+import { listResources } from '@/services/resources/repo';
+import { translateDynamic } from '@/shared/i18n/translate';
+import type { ChatTools } from './engines';
+
+const iso = (at: number) => new Date(at).toISOString();
+
+/**
+ * The assistant's log tool for one conversation. Conversations need the operate role, the
+ * same as the Logs Explorer, and every read is written to the audit log like one made on the
+ * screen, marked as coming from the assistant.
+ */
+export function logTools(project: { id: string; slug: string }, userId: string): ChatTools {
+  return {
+    definitions: LOG_TOOLS,
+    status: (_name, input) => {
+      const resource = (input as { resource?: unknown } | null)?.resource;
+      return `logs.search:${typeof resource === 'string' ? resource : ''}`;
+    },
+    run: async (_name, input) => {
+      const parsed = searchLogsSchema.safeParse(input);
+      if (!parsed.success) return { content: `Invalid input: ${parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; ')}`, isError: true };
+      const wanted = parsed.data.resource.toLowerCase();
+      const resource = (await listResources(project.id)).find((item) => item.name.toLowerCase() === wanted || item.id === parsed.data.resource);
+      if (!resource) return { content: `No resource named "${parsed.data.resource}" in this project.`, isError: true };
+      const query = toolLogQuery(parsed.data, Date.now());
+      const link = logsHref(project.slug, resource.id, query);
+      try {
+        const page = await readLogs(resource, query);
+        await audit(
+          'logs.read',
+          { resource: resource.name, from: iso(query.from), to: iso(query.to), level: query.level, text: query.text, source: query.source, via: 'assistant' },
+          { projectId: project.id, userId },
+        );
+        return {
+          content: JSON.stringify({
+            resource: resource.name,
+            from: iso(query.from),
+            to: iso(query.to),
+            level: query.level,
+            ...(query.text ? { text: query.text } : {}),
+            ...(query.source ? { source: query.source } : {}),
+            origin: page.origin,
+            truncated: page.truncated,
+            link,
+            ...(page.sources.length ? { sources: page.sources } : {}),
+            ...(page.notes.length ? { notes: page.notes.map((note) => ({ source: note.source, error: note.error.startsWith('logs.') ? translateDynamic('en', note.error, undefined, note.error) : note.error })) } : {}),
+            columns: ['at', 'level', 'source', 'text'],
+            lines: page.entries.map((entry) => [iso(entry.at), entry.level, entry.source, entry.text.length > LOG_TOOL_TEXT_MAX ? `${entry.text.slice(0, LOG_TOOL_TEXT_MAX)}…` : entry.text]),
+          }),
+        };
+      } catch (error) {
+        return { content: `The logs could not be read: ${describeError(error)}. The Logs Explorer path of this query is ${link}.`, isError: true };
+      }
+    },
+  };
+}

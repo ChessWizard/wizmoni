@@ -66,14 +66,44 @@ export function NatsScreen({
   }
 
   const { server, jetstream } = derived;
+  const clientIn = server.traffic.clientInMsgsRate ?? server.inMsgsRate;
+  const clientOut = server.traffic.clientOutMsgsRate ?? server.outMsgsRate;
+  const betweenRate = server.traffic.routeInMsgsRate === null ? null : server.traffic.routeInMsgsRate + (server.traffic.linkInMsgsRate ?? 0);
+  const between = (
+    <div className="panel tile">
+      <span className="tile-label">
+        <Icon name="cluster" size={14} />
+        {t('nats.kpi.routeIn')}
+      </span>
+      <span className="tile-value">
+        {format.compact(betweenRate)}
+        <small>{t('unit.perSec')}</small>
+      </span>
+      <span className="tile-sub">{server.routes > 0 || server.leafnodes > 0 || server.gateways > 0 ? t('cluster.kpi.betweenSub') : t('nats.kpi.standalone')}</span>
+    </div>
+  );
   const presets: ChartPreset[] = [
+    ...(jetstream.enabled
+      ? [
+          {
+            id: 'work',
+            label: 'chart.work' as const,
+            unit: 'rate' as const,
+            keys: [
+              { key: 'total.pub_rate', label: t('nats.kpi.published') },
+              { key: 'total.processed_rate', label: t('nats.kpi.processed') },
+            ],
+          },
+        ]
+      : []),
     {
       id: 'throughput',
-      label: 'chart.throughput',
+      label: 'chart.clientTraffic',
       unit: 'rate',
       keys: [
-        { key: 'server.in_msgs_rate', label: t('nats.kpi.in') },
-        { key: 'server.out_msgs_rate', label: t('nats.kpi.out') },
+        { key: 'server.client_in_rate', label: t('nats.kpi.clientIn') },
+        { key: 'server.client_out_rate', label: t('nats.kpi.clientOut') },
+        { key: 'server.route_in_rate', label: t('nats.kpi.routeIn') },
       ],
     },
     { id: 'bytes', label: 'chart.bytes', unit: 'bytes', keys: [{ key: 'server.in_bytes_rate', label: t('nats.kpi.inBytes') }, { key: 'server.out_bytes_rate', label: t('nats.kpi.outBytes') }] },
@@ -118,30 +148,77 @@ export function NatsScreen({
       {server.restarted ? <Notice tone="warn">{t('nats.restarted')}</Notice> : null}
 
       <div className="grid cols-6">
-        <div className="panel tile span-2">
-          <span className="tile-label">
-            <Icon name="activity" size={14} />
-            {t('nats.kpi.in')}
-          </span>
-          <span className="tile-value">
-            <AnimatedNumber value={server.inMsgsRate} format={(value) => format.compact(value)} />
-            <small>{t('unit.perSec')}</small>
-          </span>
-          <span className="tile-sub">{format.bytes(server.inBytesRate)}/s</span>
-          <Sparkline values={recent['server.in_msgs_rate'] ?? []} fluid />
-        </div>
-        <div className="panel tile span-2">
-          <span className="tile-label">
-            <Icon name="zap" size={14} />
-            {t('nats.kpi.out')}
-          </span>
-          <span className="tile-value">
-            <AnimatedNumber value={server.outMsgsRate} format={(value) => format.compact(value)} />
-            <small>{t('unit.perSec')}</small>
-          </span>
-          <span className="tile-sub">{format.bytes(server.outBytesRate)}/s</span>
-          <Sparkline values={recent['server.out_msgs_rate'] ?? []} fluid color="var(--chart-2)" />
-        </div>
+        {jetstream.enabled ? (
+          <>
+            <div className="panel tile span-2">
+              <span className="tile-label">
+                <Icon name="activity" size={14} />
+                {t('nats.kpi.published')}
+              </span>
+              <span className="tile-value">
+                <AnimatedNumber value={derived.totals.pubRate} format={(value) => format.compact(value)} />
+                <small>{t('unit.perSec')}</small>
+              </span>
+              <span className="tile-sub">{t('nats.kpi.publishedSub', { bytes: format.bytes(derived.totals.bytesRate) })}</span>
+              <Sparkline values={recent['total.pub_rate'] ?? []} fluid />
+            </div>
+            <div className="panel tile span-2">
+              <span className="tile-label">
+                <Icon name="zap" size={14} />
+                {t('nats.kpi.processed')}
+              </span>
+              <span className="tile-value">
+                <AnimatedNumber value={derived.totals.processedRate} format={(value) => format.compact(value)} />
+                <small>{t('unit.perSec')}</small>
+              </span>
+              <span className="tile-sub">{t('nats.kpi.processedSub')}</span>
+              <Sparkline values={recent['total.processed_rate'] ?? []} fluid color="var(--chart-2)" />
+            </div>
+            <div className="tile-pair span-2">
+              <div className="panel tile" title={t('nats.kpi.clientTrafficHint')}>
+                <span className="tile-label">
+                  <Icon name="split" size={14} />
+                  {t('cluster.kpi.traffic')}
+                </span>
+                <span className="tile-value">
+                  {format.compact(clientIn)}
+                  <small>{t('cluster.kpi.in')}</small> {format.compact(clientOut)}
+                  <small>{t('cluster.kpi.out')}</small>
+                </span>
+                <span className="tile-sub">{t('cluster.kpi.trafficSub')}</span>
+              </div>
+              {between}
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="panel tile span-2">
+              <span className="tile-label">
+                <Icon name="activity" size={14} />
+                {t('nats.kpi.clientIn')}
+              </span>
+              <span className="tile-value">
+                <AnimatedNumber value={clientIn} format={(value) => format.compact(value)} />
+                <small>{t('unit.perSec')}</small>
+              </span>
+              <span className="tile-sub">{format.bytes(server.traffic.clientInBytesRate ?? server.inBytesRate)}/s</span>
+              <Sparkline values={recent['server.client_in_rate'] ?? []} fluid />
+            </div>
+            <div className="panel tile span-2">
+              <span className="tile-label">
+                <Icon name="zap" size={14} />
+                {t('nats.kpi.clientOut')}
+              </span>
+              <span className="tile-value">
+                <AnimatedNumber value={clientOut} format={(value) => format.compact(value)} />
+                <small>{t('unit.perSec')}</small>
+              </span>
+              <span className="tile-sub">{format.bytes(server.traffic.clientOutBytesRate ?? server.outBytesRate)}/s</span>
+              <Sparkline values={recent['server.client_out_rate'] ?? []} fluid color="var(--chart-2)" />
+            </div>
+            <div className="tile-pair span-2">{between}</div>
+          </>
+        )}
         <div className="panel tile span-2">
           <span className="tile-label">
             <Icon name="layers" size={14} />
@@ -153,29 +230,31 @@ export function NatsScreen({
           <span className="tile-sub">{t('nats.kpi.messagesStored', { count: format.compact(derived.totals.messages) })}</span>
           <Sparkline values={recent['total.backlog'] ?? []} fluid color="var(--chart-4)" />
         </div>
-        <div className="panel tile">
-          <span className="tile-label">CPU</span>
-          <span className="tile-value">
-            {format.number(server.cpu, 1)}
-            <small>%</small>
-          </span>
-          <span className="tile-sub">{t('nats.kpi.cores', { cores: server.cores, procs: server.gomaxprocs })}</span>
+        <div className="tile-pair">
+          <div className="panel tile">
+            <span className="tile-label">CPU</span>
+            <span className="tile-value">
+              {format.number(server.cpu, 1)}
+              <small>%</small>
+            </span>
+            <span className="tile-sub">{t('nats.kpi.cores', { cores: server.cores, procs: server.gomaxprocs })}</span>
+          </div>
+          <div className="panel tile">
+            <span className="tile-label">{t('nats.kpi.memory')}</span>
+            <span className="tile-value">{format.bytes(server.memBytes)}</span>
+          </div>
         </div>
-        <div className="panel tile">
-          <span className="tile-label">{t('nats.kpi.memory')}</span>
-          <span className="tile-value" style={{ fontSize: 24 }}>
-            {format.bytes(server.memBytes)}
-          </span>
-        </div>
-        <div className="panel tile">
-          <span className="tile-label">{t('nats.kpi.connections')}</span>
-          <span className="tile-value">{format.number(server.connections)}</span>
-          <span className="tile-sub">{t('nats.kpi.totalConnections', { count: format.compact(server.totalConnections) })}</span>
-        </div>
-        <div className={`panel tile ${server.slowConsumers > 0 ? 'warn' : ''}`}>
-          <span className="tile-label">{t('nats.kpi.slow')}</span>
-          <span className="tile-value">{format.number(server.slowConsumers)}</span>
-          <span className="tile-sub">{t('nats.kpi.sinceStart')}</span>
+        <div className="tile-pair">
+          <div className="panel tile">
+            <span className="tile-label">{t('nats.kpi.connections')}</span>
+            <span className="tile-value">{format.number(server.connections)}</span>
+            <span className="tile-sub">{t('nats.kpi.totalConnections', { count: format.compact(server.totalConnections) })}</span>
+          </div>
+          <div className={`panel tile ${server.slowConsumers > 0 ? 'warn' : ''}`}>
+            <span className="tile-label">{t('nats.kpi.slow')}</span>
+            <span className="tile-value">{format.number(server.slowConsumers)}</span>
+            <span className="tile-sub">{t('nats.kpi.sinceStart')}</span>
+          </div>
         </div>
         <div className="panel tile span-2">
           <span className="tile-label">{t('nats.kpi.security')}</span>

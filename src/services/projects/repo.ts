@@ -97,3 +97,9 @@ export async function deleteProject(id: string): Promise<void> {
   await prisma.project.delete({ where: { id } });
   await deleteResourceMetrics(resources.map((resource) => resource.id));
 }
+
+/** Where the user placed boxes on the topology map; an empty map means the automatic layout. */
+export async function setTopologyLayout(id: string, positions: Record<string, { x: number; y: number }>): Promise<void> {
+  const clean = Object.fromEntries(Object.entries(positions).map(([key, point]) => [key, { x: point.x, y: point.y }]));
+  await prisma.project.update({ where: { id }, data: { topologyLayout: { positions: clean } } });
+}

@@ -15,7 +15,7 @@ Most of the console's data is relational: projects, resources, relations, findin
 | Data | Where |
 |---|---|
 | People, sessions, console settings, audit | `User`, `Session`, `Setting`, `AuditEvent` |
-| Projects, credentials (encrypted), resources (secrets encrypted), relations | `Project`, `Credential`, `Resource`, `Relation` |
+| Projects (with the map positions people saved), credentials (encrypted), resources (secrets encrypted, with the cluster each belongs to), relations | `Project` (`topologyLayout`), `Credential`, `Resource` (`clusterId`), `Relation` |
 | Latest state per resource, the fallback for a freshly started console | `ResourceState` |
 | Metric history | `wizmoni_metrics`: `frames_raw`, `frames_1m`, `frames_1h`, `metric_keys`, `meta` |
 | Rule overrides and findings | `RuleOverride`, `Finding`, `Analysis` |
@@ -26,7 +26,7 @@ Most of the console's data is relational: projects, resources, relations, findin
 
 ## What is not stored
 
-Message bodies, stream contents, subject lists, cloud resource state and container lists are read when a screen needs them and never copied.
+Message bodies, stream contents, subject lists, Redis keys and values, ClickHouse and PostgreSQL query results, log lines, cloud resource state, revisions, certificates and container lists are read when a screen, the Explorer, the Logs Explorer or the assistant needs them and never copied. Reading contents leaves an audit entry with what was asked, not what came back.
 
 ## Metric history in three tiers
 

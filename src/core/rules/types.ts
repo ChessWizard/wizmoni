@@ -1,3 +1,4 @@
+import type { CertificateCheck } from '../certs/types';
 import type { Frame } from '../metrics/flatten';
 import type { ResourceDerived } from '../resources/derived';
 import type { ResourceConfig, ResourceKind } from '../resources/kinds';
@@ -30,19 +31,66 @@ export interface HistoryFrame {
   values: Frame;
 }
 
+/** One run of a backup policy, as the rules see it. */
+export interface BackupRunView {
+  status: 'RUNNING' | 'SUCCEEDED' | 'FAILED';
+  at: number;
+  error: string | null;
+}
+
+/** A backup policy of the resource, with its latest runs, newest first. */
+export interface BackupPolicyView {
+  id: string;
+  name: string;
+  enabled: boolean;
+  strategy: string;
+  everyMinutes: number;
+  runs: BackupRunView[];
+}
+
+/** How a resource is backed up: the strategies that fit it and the policies it has. */
+export interface BackupView {
+  strategies: string[];
+  policies: BackupPolicyView[];
+}
+
+/** A relation that ends at the resource or at one of its members. */
+export interface RelationView {
+  id: string;
+  kind: string;
+  from: { id: string; name: string };
+  to: { id: string; name: string; clusterId: string | null };
+}
+
 export interface RuleContext<P extends RuleParams = RuleParams> {
   now: number;
-  resource: { id: string; name: string; kind: ResourceKind; config: ResourceConfig };
+  resource: { id: string; name: string; kind: ResourceKind; config: ResourceConfig; clusterId?: string | null };
   derived: ResourceDerived | null;
   error: string | null;
   /** Oldest first; the last entry is the current collection when it succeeded. */
   history: HistoryFrame[];
+  /** The latest certificate readings of the resource's TLS addresses; empty when it has none. */
+  certificates?: CertificateCheck[];
+  /** The resource's backup policies and their latest runs. */
+  backups?: BackupView;
+  /** Relations that end at the resource or at one of its members. */
+  relations?: RelationView[];
   params: P;
 }
 
+/**
+ * What a rule looks at. `node` rules are about one server or service (its CPU, disk, restarts)
+ * and stay with it inside a cluster. `channel` rules are about what a cluster shares (a stream,
+ * a consumer): on a clustered server they run only for what it leads, and once its servers are
+ * grouped into a cluster resource they run on the cluster, on the leaders' numbers.
+ */
+export type RuleScope = 'node' | 'channel';
+
 export interface RuleDefinition<P extends RuleParams = RuleParams> {
   key: string;
-  appliesTo: ResourceKind;
+  /** A kind, or `any` for a rule about something every kind can have, such as a certificate. */
+  appliesTo: ResourceKind | 'any';
+  scope?: RuleScope;
   category: RuleCategory;
   defaults: P;
   /** How many fix keys `rule.<key>.fix.<n>` the catalogue carries, starting at 1. */

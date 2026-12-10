@@ -20,15 +20,15 @@ export function PipelineView({ derived, workerNames }: { derived: NatsDerived; w
   const streams = derived.streams;
   const consumers = derived.consumers;
 
-  const subscribers = new Map<string, { label: string; cids: number[]; consumers: Set<string>; rate: number; pull: boolean; waiting: number }>();
+  const subscribers = new Map<string, { label: string; refs: string[]; consumers: Set<string>; rate: number; pull: boolean; waiting: number }>();
   for (const consumer of consumers) {
     const worker = workerNames[consumer.key];
-    const connections = derived.connections.filter((connection) => consumer.instanceCids.includes(connection.cid));
+    const connections = derived.connections.filter((connection) => consumer.instanceRefs.includes(connection.ref));
     const fallback = consumer.push ? t('pipeline.noSubscriber') : t('pipeline.pull');
     const label = worker ?? (connections[0] ? connections[0].name || connections[0].ip : fallback);
     const key = worker ? `w:${worker}` : connections.length ? `c:${label}` : `none:${consumer.key}`;
-    const entry = subscribers.get(key) ?? { label, cids: [], consumers: new Set<string>(), rate: 0, pull: false, waiting: 0 };
-    entry.cids.push(...connections.map((connection) => connection.cid));
+    const entry = subscribers.get(key) ?? { label, refs: [], consumers: new Set<string>(), rate: 0, pull: false, waiting: 0 };
+    entry.refs.push(...connections.map((connection) => connection.ref));
     entry.consumers.add(consumer.key);
     entry.rate += consumer.ackRate ?? 0;
     if (!consumer.push) {
@@ -37,8 +37,8 @@ export function PipelineView({ derived, workerNames }: { derived: NatsDerived; w
     }
     subscribers.set(key, entry);
   }
-  const subscriberSub = (entry: { cids: number[]; rate: number; pull: boolean; waiting: number }) => {
-    if (entry.cids.length) return t('pipeline.instances', { count: new Set(entry.cids).size });
+  const subscriberSub = (entry: { refs: string[]; rate: number; pull: boolean; waiting: number }) => {
+    if (entry.refs.length) return entry.rate > 0 ? t('pipeline.instancesRate', { count: new Set(entry.refs).size, rate: format.rate(entry.rate) }) : t('pipeline.instances', { count: new Set(entry.refs).size });
     if (entry.pull && entry.waiting > 0) return t('pipeline.pullWaiting', { count: entry.waiting });
     if (entry.pull && entry.rate > 0) return t('pipeline.pulling');
     return t('pipeline.idle');
@@ -90,7 +90,7 @@ export function PipelineView({ derived, workerNames }: { derived: NatsDerived; w
       w: 200,
       label: entry.label,
       sub: subscriberSub(entry),
-      status: (entry.cids.length || (entry.pull && (entry.rate > 0 || entry.waiting > 0)) ? 'UP' : entry.pull ? 'UNKNOWN' : 'DOWN') as FlowNode['status'],
+      status: (entry.refs.length || (entry.pull && (entry.rate > 0 || entry.waiting > 0)) ? 'UP' : entry.pull ? 'UNKNOWN' : 'DOWN') as FlowNode['status'],
       accent: 'var(--accent-2)',
     })),
   ];

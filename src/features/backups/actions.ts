@@ -2,22 +2,28 @@
 
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
+import type { BackupStrategy } from '@/core/backups/types';
 import {
   BACKUP_STRATEGIES,
-  diskSnapshotOptionsSchema,
+  backupSubject,
   gcsTargetSchema,
   localTargetSchema,
   sftpTargetSchema,
   STRATEGY_NEEDS_TARGET,
-  streamBackupOptionsSchema,
+  STRATEGY_OPTIONS,
+  STRATEGY_STORAGE,
+  strategiesFor,
   targetSecretSchema,
 } from '@/core/backups/types';
 import { prisma } from '@/services/db/client';
 import { audit } from '@/services/audit/log';
 import { encryptJson } from '@/services/auth/crypto';
 import { requirePermission } from '@/services/auth/guard';
-import { runPolicy, verifyRun } from '@/services/backups/runner';
+import type { BackupPlan } from '@/services/backups/runner';
+import { planDraft, planPolicy, runPolicy, verifyRun } from '@/services/backups/runner';
 import { scanHostKeys } from '@/services/backups/sftp';
+import type { ResourceRecord } from '@/services/resources/repo';
+import { getResource } from '@/services/resources/repo';
 import { describeError } from '@/core/format/errors';
 
 const common = { name: z.string().trim().min(1).max(80), credentialId: z.string().nullable().optional(), secret: targetSecretSchema.optional() };
@@ -69,14 +75,41 @@ const policySchema = z.object({
   enabled: z.boolean(),
 });
 
-export async function savePolicyAction(projectId: string, policyId: string | null, input: z.input<typeof policySchema>): Promise<{ error: string } | undefined> {
-  const user = await requirePermission('configure');
+type PolicyInput = z.infer<typeof policySchema>;
+
+/**
+ * Everything a policy is checked for before it is saved or dry-run: the resource is in the
+ * project, the strategy fits what the resource is and where it runs, the options are the
+ * strategy's, and the target is one it can use (a Memorystore export writes into a Cloud
+ * Storage bucket itself, so it needs a bucket target that wizmoni does not encrypt).
+ */
+async function validatePolicy(projectId: string, input: unknown): Promise<{ error: string } | { data: PolicyInput; resource: ResourceRecord; options: unknown }> {
   const parsed = policySchema.safeParse(input);
   if (!parsed.success) return { error: 'form.error.invalid' };
   const data = parsed.data;
-  if (STRATEGY_NEEDS_TARGET[data.strategy] && !data.targetId) return { error: 'backup.error.target' };
-  const options = data.strategy === 'nats-stream-backup' ? streamBackupOptionsSchema.safeParse(data.options) : diskSnapshotOptionsSchema.safeParse(data.options);
+  const resource = await getResource(data.resourceId);
+  if (!resource || resource.projectId !== projectId) return { error: 'backup.error.resource' };
+  if (!strategiesFor(backupSubject(resource.kind, resource.config)).includes(data.strategy)) return { error: 'backup.error.strategy' };
+  const options = STRATEGY_OPTIONS[data.strategy].safeParse(data.options ?? {});
   if (!options.success) return { error: 'backup.error.options' };
+  if (STRATEGY_NEEDS_TARGET[data.strategy]) {
+    if (!data.targetId) return { error: 'backup.error.target' };
+    const target = await prisma.backupTarget.findUnique({ where: { id: data.targetId } });
+    if (!target || target.projectId !== projectId) return { error: 'backup.error.target' };
+    if (STRATEGY_STORAGE[data.strategy] === 'bucket') {
+      const config = gcsTargetSchema.safeParse(target.config);
+      if (target.kind !== 'gcs' || !config.success) return { error: 'backup.error.needGcs' };
+      if (config.data.encrypt) return { error: 'backup.error.bucketEncrypt' };
+    }
+  }
+  return { data, resource, options: options.data };
+}
+
+export async function savePolicyAction(projectId: string, policyId: string | null, input: z.input<typeof policySchema>): Promise<{ error: string } | undefined> {
+  const user = await requirePermission('configure');
+  const checked = await validatePolicy(projectId, input);
+  if ('error' in checked) return checked;
+  const { data, options } = checked;
   const payload = {
     name: data.name,
     resourceId: data.resourceId,
@@ -84,19 +117,42 @@ export async function savePolicyAction(projectId: string, policyId: string | nul
     targetId: STRATEGY_NEEDS_TARGET[data.strategy] ? data.targetId : null,
     everyMinutes: data.everyMinutes,
     retain: data.retain,
-    options: options.data,
+    options: options as object,
     enabled: data.enabled,
   };
   if (policyId) await prisma.backupPolicy.update({ where: { id: policyId }, data: payload });
   else await prisma.backupPolicy.create({ data: { ...payload, projectId } });
-  await audit(policyId ? 'backup.policy_updated' : 'backup.policy_created', { name: data.name, strategy: data.strategy }, { projectId, userId: user.id });
+  await audit(policyId ? 'backup.policy_updated' : 'backup.policy_created', { name: data.name, strategy: data.strategy, enabled: data.enabled }, { projectId, userId: user.id });
   revalidatePath('/p', 'layout');
   return undefined;
 }
 
-export async function setPolicyEnabledAction(id: string, enabled: boolean): Promise<void> {
+/** The dry run of a policy that is not saved yet: what it would back up, with nothing written. */
+export async function checkDraftAction(projectId: string, input: z.input<typeof policySchema>): Promise<{ plan: BackupPlan } | { error: string }> {
   await requirePermission('configure');
-  await prisma.backupPolicy.update({ where: { id }, data: { enabled } });
+  const checked = await validatePolicy(projectId, input);
+  if ('error' in checked) return checked;
+  try {
+    return { plan: await planDraft({ resource: checked.resource, strategy: checked.data.strategy as BackupStrategy, targetId: checked.data.targetId, options: checked.options }) };
+  } catch (error) {
+    return { error: describeError(error) };
+  }
+}
+
+/** The dry run of a saved policy. */
+export async function checkPolicyAction(policyId: string): Promise<{ plan: BackupPlan } | { error: string }> {
+  await requirePermission('operate');
+  try {
+    return { plan: await planPolicy(policyId) };
+  } catch (error) {
+    return { error: describeError(error) };
+  }
+}
+
+export async function setPolicyEnabledAction(id: string, enabled: boolean): Promise<void> {
+  const user = await requirePermission('configure');
+  const policy = await prisma.backupPolicy.update({ where: { id }, data: { enabled } });
+  await audit(enabled ? 'backup.policy_enabled' : 'backup.policy_disabled', { name: policy.name, strategy: policy.strategy }, { projectId: policy.projectId, userId: user.id });
   revalidatePath('/p', 'layout');
 }
 

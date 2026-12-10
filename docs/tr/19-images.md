@@ -44,7 +44,7 @@ npm run image:publish -- --image docker.io/<namespace>/wizmoni
 
 Varsayılan builder iki platformu birden derleyemiyorsa (containerd imaj deposu olmayan Docker Engine), komut `docker-container` türünde bir `wizmoni-builder` oluşturur ve onu kullanır; `--builder` başkasını seçer.
 
-Adım adım bir sürüm: `package.json`'da sürümü ayarla ve commit'le, `npm run check` çalıştır, yayınla, sonra yayınlanan etiketi [Sunucuda çalıştırmak](15-docker.md) sayfasındaki kurulum betiğiyle temiz bir makinede dene.
+Adım adım bir sürüm: `package.json`'da sürümü ayarla, `CHANGELOG.md` ve `CHANGELOG.tr.md` dosyalarına bölümünü ekle (`## <sürüm>`, ardından `### New` / `### Yeni`, `### Improved` / `### İyileştirmeler`, `### Fixed` / `### Düzeltmeler` ya da `### Upgrade notes` / `### Yükseltme notları` altında madde başına kısa bir satır, iki dilde aynı maddeler) ve commit'le, `npm run check` çalıştır, yayınla, sonra yayınlanan etiketi [Sunucuda çalıştırmak](15-docker.md) sayfasındaki kurulum betiğiyle temiz bir makinede dene.
 
 ## İş akışı
 
@@ -61,7 +61,7 @@ Adım adım bir sürüm: `package.json`'da sürümü ayarla ve commit'le, `npm r
 |---|---|
 | Pull request | İki platform derlenir ve atılır |
 | `main`'e push | `edge` ve `sha-<commit>` olarak yayınlanır |
-| `v<sürüm>` etiketi | Sürüm etiketleriyle yayınlanır; etiket `package.json`'daki sürümle aynı olmalı |
+| `v<sürüm>` etiketi | Sürüm etiketleriyle yayınlanır; etiket `package.json`'daki sürümle aynı olmalı ve değişiklik dosyalarında o sürümün notları bulunmalı, bu hiçbir şey gönderilmeden önce kontrol edilir. İmaj çıktıktan sonra İngilizce notlarla ve Türkçe notlara bağlantıyla `wizmoni <sürüm>` adlı bir GitHub sürümü açılır; sürümde `-beta.3` gibi bir ek varsa ön sürüm olarak işaretlenir |
 
 Sürüm çıkarmak için sürüm değişikliği `main`'e girdikten sonra: `git tag v0.2.0 && git push origin v0.2.0`.
 
@@ -94,5 +94,5 @@ sh deploy/install.sh --image localhost:5000/wizmoni --version 0.1.0 --dir /tmp/w
 `docker/hub-readme.md`, deponun Docker Hub'daki tanıtım sayfasıdır: wizmoni'nin ne olduğu, platformlar, hızlı başlangıç, etiketler ve ayarlar. Bir kez deponun ayarlarına yapıştır ya da `DOCKERHUB_OVERVIEW` ile iş akışının kopyalamasına izin ver.
 
 <!-- foot -->
-← Önceki: [Bulut ve şirket içi](18-environments.md) · [Dokümantasyon](README.md)
+← Önceki: [Bulut ve şirket içi](18-environments.md) · [Dokümantasyon](README.md) · Sonraki: [ClickHouse'u izlemek](20-clickhouse.md) →
 <!-- /foot -->

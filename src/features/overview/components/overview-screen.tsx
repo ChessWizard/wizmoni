@@ -13,6 +13,7 @@ import { Icon } from '@/shared/ui/icons';
 import { ResourceMark } from '@/shared/ui/tech-logos';
 import { ButtonLink, Empty, PageHead, Panel } from '@/shared/ui/primitives';
 import { SeverityChip, StatusChip, StatusDot } from '@/shared/ui/status';
+import type { Positions } from '@/core/topology/layout';
 import { TopologyMap } from '@/features/topology/components/topology-map';
 
 export interface OverviewFinding {
@@ -39,10 +40,12 @@ function useTrail(value: number | null | undefined, stamp: number | undefined): 
 
 export function OverviewScreen({
   project,
+  layout,
   initial,
   findings,
 }: {
   project: { id: string; slug: string; name: string; description: string | null };
+  layout: Positions;
   initial: ProjectLive;
   findings: OverviewFinding[];
 }) {
@@ -124,7 +127,7 @@ export function OverviewScreen({
       </div>
 
       <Panel title={t('overview.topology')} icon="topology" actions={<ButtonLink href={`/p/${project.slug}/topology`} small variant="ghost">{t('common.open')}</ButtonLink>} glow>
-        <TopologyMap live={live} slug={project.slug} />
+        <TopologyMap key={JSON.stringify(layout)} live={live} slug={project.slug} projectId={project.id} layout={layout} canArrange={false} />
       </Panel>
 
       <div className="overview-pair">
@@ -241,12 +244,16 @@ export function OverviewScreen({
                     <StatusChip status={resource.status} />
                   </td>
                   <td className="num">
-                    {resource.kind === 'nats'
-                      ? format.rate(resource.headline.inRate as number | null)
+                    {resource.kind === 'nats' || resource.kind === 'cluster'
+                      ? format.rate(resource.headline.workRate as number | null)
                       : resource.kind === 'api'
                         ? format.rate(resource.headline.requestRate as number | null)
                         : resource.kind === 'redis'
                           ? format.rate(resource.headline.opsRate as number | null)
+                        : resource.kind === 'clickhouse'
+                          ? format.rate(resource.headline.queryRate as number | null)
+                        : resource.kind === 'postgres'
+                          ? format.rate(resource.headline.tps as number | null)
                         : resource.kind === 'endpoint'
                         ? resource.headline.latencyMs === null || resource.headline.latencyMs === undefined
                           ? '—'

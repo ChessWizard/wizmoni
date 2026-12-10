@@ -2,7 +2,7 @@
 
 ## What this is
 
-A self-hosted console for monitoring and operating the resources a system runs on (today NATS servers, workers, APIs, Redis and endpoints, as kinds with roles), acting on their metrics, and asking Claude about the system whenever wanted. It collects, derives rates and queues, raises findings, plans capacity, runs flows (autoscaling among them), backs NATS up, notifies the inbox and Slack, and talks to Claude with live context.
+A self-hosted console for monitoring and operating the resources a system runs on (today NATS servers, workers, APIs, Redis, ClickHouse, endpoints and clusters of servers, as kinds with declared traits), acting on their metrics, and asking Claude about the system whenever wanted. It collects, derives rates and queues, raises findings, plans capacity, runs flows (autoscaling among them), backs up every kind that holds data, answers Explorer questions and reads logs where each resource runs, notifies the inbox and Slack, and talks to Claude with live context. Nothing may assume NATS is present: code reads a kind's traits, not its name.
 
 Read `docs/en/01-overview.md` first, then `docs/en/13-architecture.md` for the code layout and `docs/en/14-development.md` for the commands and conventions. The user-facing documentation is the specification; keep it true when behaviour changes.
 
@@ -10,9 +10,9 @@ Read `docs/en/01-overview.md` first, then `docs/en/13-architecture.md` for the c
 
 1. **Layers.** `core ← services ← features ← app`, with `shared` beside them. `core` is pure: no I/O and no Node, React, Next, Prisma or SDK imports. `shared` never imports `services` or `features`. A `'use client'` file never imports server code (type-only imports are fine). `tests/architecture.test.ts` enforces this.
 2. **No invented numbers.** Every rate, projection and requirement comes from measured counters times explicit factors. When something is not known — a pull consumer's instances, a per-instance rate from an idle worker — say so (`null`, *lower bound*) instead of guessing.
-3. **The database holds only what wizmoni owns.** Never copy message bodies, stream contents, subject lists or cloud state into PostgreSQL; read them live.
+3. **The database holds only what wizmoni owns.** Never copy message bodies, stream contents, subject lists, keys, query results, log lines or cloud state into PostgreSQL; read them live. Reading contents is audited with what was asked, never what came back.
 4. **Secrets.** Store them encrypted with `encryptSecret` / `encryptJson`, never send them back to the browser, never put them on a command line (`services/shell/exec.ts` takes them through the environment and masks them in shown commands) and never log them. Server action arguments are not logged (`logging.serverFunctions: false`).
-5. **No outbound request except the ones configured:** the NATS servers, the Google Cloud APIs of the project's credentials, the Docker socket, Slack and flow webhooks, and Anthropic for the API engine. No telemetry.
+5. **No outbound request except the ones configured:** the resources themselves (NATS, Redis, ClickHouse, endpoints, their TLS addresses), the Google Cloud APIs of the project's credentials, the Kubernetes API servers and Docker engines of its connections, backup targets, Slack and flow webhooks, and Anthropic for the API engine. No telemetry.
 6. **Outward actions are explicit.** Scaling, deleting and anything that changes a system outside wizmoni goes through a confirmation that names what changes, and is written to the audit log. New flows start disabled and in dry run.
 7. **Every visible string is a catalogue key** in `src/shared/i18n/messages/{en,tr}.json` with the same keys and placeholders in both. Whole sentences with named placeholders; never fragments joined in code. Keys chosen at runtime (rule texts, reasons, notification titles) must exist too: `tests/i18n.test.ts` checks them.
 8. **Times on screen go through `useFormat()`**, which hydrates with the server's clock and time zone; never call `Date.now()` or `toLocaleString()` while rendering a client component.

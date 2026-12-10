@@ -27,7 +27,7 @@ const pendingHits: Map<string, number> = hitStore.__wizmoniFindingHits ?? new Ma
 hitStore.__wizmoniFindingHits = pendingHits;
 
 /** Rules that can still be evaluated when a collection failed. */
-const ERROR_RULES = new Set(['nats.down', 'redis.down', 'worker.platform.unreachable', 'api.platform.unreachable']);
+const ERROR_RULES = new Set(['nats.down', 'redis.down', 'clickhouse.down', 'postgres.down', 'worker.platform.unreachable', 'api.platform.unreachable', 'cluster.member.down', 'cluster.quorum.lost']);
 
 const overrideCache = new Map<string, { at: number; value: Record<string, Override> }>();
 

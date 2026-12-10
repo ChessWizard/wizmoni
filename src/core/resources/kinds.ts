@@ -2,14 +2,25 @@ import { z } from 'zod';
 
 /**
  * The resource types wizmoni can watch and how they fit together. A new type adds its schema
- * and role here, a collector, a deriver, rules and a screen; every exhaustive switch over
+ * and its traits here, a collector, a deriver, rules and a screen; every exhaustive switch over
  * `ResourceKind` that does not handle it fails to compile, which lists what is left to do.
  */
-export const RESOURCE_KINDS = ['nats', 'redis', 'worker', 'api', 'endpoint'] as const;
+export const RESOURCE_KINDS = ['nats', 'redis', 'clickhouse', 'postgres', 'worker', 'api', 'endpoint', 'cluster'] as const;
 export type ResourceKind = (typeof RESOURCE_KINDS)[number];
+
+/** Every kind but `cluster`: what a cluster groups, and what a relation's ends resolve to. */
+export type MemberKind = Exclude<ResourceKind, 'cluster'>;
+
+/** The kinds that run as servers several of which can form one cluster. */
+export const CLUSTERABLE_KINDS = ['nats', 'redis', 'clickhouse'] as const;
+export type ClusterableKind = (typeof CLUSTERABLE_KINDS)[number];
 
 export function isResourceKind(value: string): value is ResourceKind {
   return (RESOURCE_KINDS as readonly string[]).includes(value);
+}
+
+export function isClusterableKind(value: string): value is ClusterableKind {
+  return (CLUSTERABLE_KINDS as readonly string[]).includes(value);
 }
 
 /**
@@ -18,21 +29,56 @@ export function isResourceKind(value: string): value is ResourceKind {
  */
 export type KindRole = 'hub' | 'service' | 'endpoint' | 'store';
 
-export const KIND_ROLE: Record<ResourceKind, KindRole> = {
-  nats: 'hub',
-  redis: 'store',
-  worker: 'service',
-  api: 'service',
-  endpoint: 'endpoint',
+export const RELATION_KINDS = ['consumes', 'produces', 'calls', 'uses', 'depends'] as const;
+export type RelationKind = (typeof RELATION_KINDS)[number];
+
+/**
+ * What a kind is and can do, as data: its role, whether several of it form a cluster, which
+ * relations it starts and accepts, whether it carries channels and whose message contents can
+ * be read. Relations, forms, topology and the explorer read these traits instead of naming
+ * kinds, so a new kind declares its traits and is placed and connected without other changes.
+ * A cluster has no traits of its own: it takes those of the kind it groups.
+ */
+export interface KindTraits {
+  role: KindRole;
+  clusterable: boolean;
+  starts: readonly RelationKind[];
+  accepts: readonly RelationKind[];
+  channels: boolean;
+  messages: boolean;
+  intervalSec: number;
+}
+
+export const KIND_TRAITS: Record<MemberKind, KindTraits> = {
+  nats: { role: 'hub', clusterable: true, starts: ['depends'], accepts: ['consumes', 'produces', 'depends'], channels: true, messages: true, intervalSec: 10 },
+  redis: { role: 'store', clusterable: true, starts: ['depends'], accepts: ['uses', 'depends'], channels: false, messages: false, intervalSec: 10 },
+  clickhouse: { role: 'store', clusterable: true, starts: ['depends'], accepts: ['uses', 'depends'], channels: false, messages: false, intervalSec: 30 },
+  postgres: { role: 'store', clusterable: false, starts: ['depends'], accepts: ['uses', 'depends'], channels: false, messages: false, intervalSec: 30 },
+  worker: { role: 'service', clusterable: false, starts: ['consumes', 'produces', 'calls', 'uses', 'depends'], accepts: ['calls', 'depends'], channels: false, messages: false, intervalSec: 30 },
+  api: { role: 'service', clusterable: false, starts: ['consumes', 'produces', 'calls', 'uses', 'depends'], accepts: ['calls', 'depends'], channels: false, messages: false, intervalSec: 30 },
+  endpoint: { role: 'endpoint', clusterable: false, starts: ['depends'], accepts: ['calls', 'depends'], channels: false, messages: false, intervalSec: 30 },
 };
 
+export const KIND_ROLE: Record<MemberKind, KindRole> = Object.fromEntries(Object.entries(KIND_TRAITS).map(([kind, traits]) => [kind, traits.role])) as Record<MemberKind, KindRole>;
+
 export const DEFAULT_INTERVAL_SEC: Record<ResourceKind, number> = {
-  nats: 10,
-  redis: 10,
-  worker: 30,
-  api: 30,
-  endpoint: 30,
+  ...(Object.fromEntries(Object.entries(KIND_TRAITS).map(([kind, traits]) => [kind, traits.intervalSec])) as Record<MemberKind, number>),
+  cluster: 10,
 };
+
+/** The kind a resource behaves as: itself, or for a cluster the kind of its members. */
+export function effectiveKind(kind: ResourceKind, memberKind?: string | null): MemberKind {
+  if (kind !== 'cluster') return kind;
+  return memberKind && isClusterableKind(memberKind) ? memberKind : 'nats';
+}
+
+export function traitsOf(kind: ResourceKind, memberKind?: string | null): KindTraits {
+  return KIND_TRAITS[effectiveKind(kind, memberKind)];
+}
+
+export function roleOf(kind: ResourceKind, memberKind?: string | null): KindRole {
+  return traitsOf(kind, memberKind).role;
+}
 
 export function assertNever(value: never): never {
   throw new Error(`Unhandled value: ${String(value)}`);
@@ -59,47 +105,14 @@ export const httpAuthSchema = z.object({
 export type HttpAuthConfig = z.infer<typeof httpAuthSchema>;
 export const HTTP_AUTH_DEFAULT: HttpAuthConfig = { mode: 'none', username: '', headerName: '' };
 
-export const NATS_HOSTS = ['gce', 'docker', 'kubernetes', 'other'] as const;
-export const NATS_AUTH_MODES = ['none', 'token', 'userpass', 'nkey', 'creds'] as const;
-export type NatsAuthMode = (typeof NATS_AUTH_MODES)[number];
-
-export const natsConfigSchema = z.object({
-  monitorUrl: z.url(),
-  monitorAuth: httpAuthSchema.default(HTTP_AUTH_DEFAULT),
-  monitorTls: tlsSchema.default(TLS_DEFAULT),
-  serverUrl: z.string().trim().default(''),
-  account: z.string().trim().default(''),
-  authMode: z.enum(NATS_AUTH_MODES).default('none'),
-  username: z.string().trim().default(''),
-  clientTls: tlsSchema.default(TLS_DEFAULT),
-  host: z.enum(NATS_HOSTS).default('other'),
-  gce: z
-    .object({
-      project: z.string().trim().default(''),
-      zone: z.string().trim().default(''),
-      disks: z.array(z.string().trim()).default([]),
-    })
-    .default({ project: '', zone: '', disks: [] }),
-  dlqStreams: z.array(z.string().trim()).default([]),
-});
-export type NatsConfig = z.infer<typeof natsConfigSchema>;
-
-export const natsSecretSchema = z.object({
-  token: z.string().optional(),
-  password: z.string().optional(),
-  nkeySeed: z.string().optional(),
-  creds: z.string().optional(),
-  clientKey: z.string().optional(),
-  monitorPassword: z.string().optional(),
-  monitorToken: z.string().optional(),
-  monitorHeader: z.string().optional(),
-  monitorKey: z.string().optional(),
-});
-export type NatsSecret = z.infer<typeof natsSecretSchema>;
-
-export const WORKER_PLATFORMS = ['none', 'cloud_run_service', 'cloud_run_worker_pool', 'kubernetes', 'docker'] as const;
-export type WorkerPlatform = (typeof WORKER_PLATFORMS)[number];
-
+/**
+ * Where a server runs: a Compute Engine VM, a Docker container, a Kubernetes workload, or
+ * somewhere wizmoni has no way into. It decides what the explorer, the logs, certificates and
+ * backups can reach beyond the server's own protocol; the resource's credential is the way in.
+ */
+export const SERVER_HOSTS = ['gce', 'docker', 'kubernetes', 'other'] as const;
+export type ServerHost = (typeof SERVER_HOSTS)[number];
+export const NATS_HOSTS = SERVER_HOSTS;
 export const KUBERNETES_WORKLOADS = ['deployment', 'statefulset'] as const;
 
 /** Where a service runs, read the same way whatever the service does: a Cloud Run service or worker pool, a Kubernetes workload, a Docker container. */
@@ -133,6 +146,70 @@ const dockerTargetSchema = z
     tls: tlsSchema.default(TLS_DEFAULT),
   })
   .default({ host: '', socketPath: '/var/run/docker.sock', container: '', composeProject: '', composeService: '', composeFile: '', tls: TLS_DEFAULT });
+
+const gceTargetSchema = z
+  .object({
+    project: z.string().trim().default(''),
+    zone: z.string().trim().default(''),
+    instance: z.string().trim().default(''),
+    disks: z.array(z.string().trim()).default([]),
+  })
+  .default({ project: '', zone: '', instance: '', disks: [] });
+
+/** The fields every server kind carries to say where it runs. */
+const serverHostFields = {
+  host: z.enum(SERVER_HOSTS).default('other'),
+  gce: gceTargetSchema,
+  docker: dockerTargetSchema,
+  kubernetes: kubernetesTargetSchema,
+};
+
+export type ServerHostConfig = {
+  host: ServerHost;
+  gce: z.infer<typeof gceTargetSchema>;
+  docker: z.infer<typeof dockerTargetSchema>;
+  kubernetes: z.infer<typeof kubernetesTargetSchema>;
+};
+
+export const SERVER_HOST_DEFAULT: ServerHostConfig = {
+  host: 'other',
+  gce: { project: '', zone: '', instance: '', disks: [] },
+  docker: { host: '', socketPath: '/var/run/docker.sock', container: '', composeProject: '', composeService: '', composeFile: '', tls: TLS_DEFAULT },
+  kubernetes: { apiUrl: '', namespace: 'default', workload: 'deployment', name: '', container: '', tls: TLS_DEFAULT },
+};
+
+export const NATS_AUTH_MODES = ['none', 'token', 'userpass', 'nkey', 'creds'] as const;
+export type NatsAuthMode = (typeof NATS_AUTH_MODES)[number];
+
+export const natsConfigSchema = z.object({
+  monitorUrl: z.url(),
+  monitorAuth: httpAuthSchema.default(HTTP_AUTH_DEFAULT),
+  monitorTls: tlsSchema.default(TLS_DEFAULT),
+  serverUrl: z.string().trim().default(''),
+  account: z.string().trim().default(''),
+  authMode: z.enum(NATS_AUTH_MODES).default('none'),
+  username: z.string().trim().default(''),
+  clientTls: tlsSchema.default(TLS_DEFAULT),
+  ...serverHostFields,
+  dlqStreams: z.array(z.string().trim()).default([]),
+});
+export type NatsConfig = z.infer<typeof natsConfigSchema>;
+
+export const natsSecretSchema = z.object({
+  token: z.string().optional(),
+  password: z.string().optional(),
+  nkeySeed: z.string().optional(),
+  creds: z.string().optional(),
+  clientKey: z.string().optional(),
+  monitorPassword: z.string().optional(),
+  monitorToken: z.string().optional(),
+  monitorHeader: z.string().optional(),
+  monitorKey: z.string().optional(),
+});
+export type NatsSecret = z.infer<typeof natsSecretSchema>;
+
+export const WORKER_PLATFORMS = ['none', 'cloud_run_service', 'cloud_run_worker_pool', 'kubernetes', 'docker'] as const;
+export type WorkerPlatform = (typeof WORKER_PLATFORMS)[number];
 
 export const workerConfigSchema = z.object({
   platform: z.enum(WORKER_PLATFORMS).default('none'),
@@ -231,6 +308,7 @@ export const redisConfigSchema = z
         instance: z.string().trim().default(''),
       })
       .default({ project: '', region: '', instance: '' }),
+    ...serverHostFields,
   })
   .refine((config) => config.platform !== 'self_managed' || Boolean(config.address), { message: 'A self-managed Redis needs an address', path: ['address'] })
   .refine((config) => config.platform !== 'gcp_memorystore' || Boolean(config.memorystore.project && config.memorystore.region && config.memorystore.instance), {
@@ -244,6 +322,74 @@ export const redisSecretSchema = z.object({
   key: z.string().optional(),
 });
 export type RedisSecret = z.infer<typeof redisSecretSchema>;
+
+/**
+ * A ClickHouse server, read over its HTTP interface (8123, or 8443 with TLS) with the user and
+ * password wizmoni is given; a read-only user (`readonly = 1` or a profile that allows SELECT
+ * on `system.*`) is enough for everything but native backups. `cluster` names the server's own
+ * ClickHouse cluster when its replicated tables should be read across replicas.
+ */
+export const clickhouseConfigSchema = z.object({
+  url: z
+    .string()
+    .trim()
+    .refine((value) => isHttpAddress(value), { message: 'A ClickHouse address is http:// or https:// with a host, such as http://clickhouse:8123' }),
+  username: z.string().trim().default('default'),
+  database: z.string().trim().default('default'),
+  tls: tlsSchema.default(TLS_DEFAULT),
+  timeoutMs: z.number().int().min(500).max(60_000).default(8_000),
+  cluster: z.string().trim().default(''),
+  ...serverHostFields,
+});
+export type ClickHouseConfig = z.infer<typeof clickhouseConfigSchema>;
+
+export const clickhouseSecretSchema = z.object({
+  password: z.string().optional(),
+  key: z.string().optional(),
+});
+export type ClickHouseSecret = z.infer<typeof clickhouseSecretSchema>;
+
+export const POSTGRES_SSL_MODES = ['disable', 'prefer', 'require', 'verify-full'] as const;
+export type PostgresSslMode = (typeof POSTGRES_SSL_MODES)[number];
+
+export const postgresConfigSchema = z.object({
+  address: z
+    .string()
+    .trim()
+    .min(1)
+    .refine((value) => !/[\s/]/.test(value), { message: 'A PostgreSQL host is a name or an address without a scheme, such as db.internal or 10.0.0.5' }),
+  port: z.number().int().min(1).max(65_535).default(5432),
+  database: z.string().trim().min(1).default('postgres'),
+  username: z.string().trim().min(1).default('postgres'),
+  sslMode: z.enum(POSTGRES_SSL_MODES).default('prefer'),
+  tls: tlsSchema.default(TLS_DEFAULT),
+  timeoutMs: z.number().int().min(500).max(60_000).default(8_000),
+  ...serverHostFields,
+});
+export type PostgresConfig = z.infer<typeof postgresConfigSchema>;
+
+export const postgresSecretSchema = z.object({
+  password: z.string().optional(),
+  key: z.string().optional(),
+});
+export type PostgresSecret = z.infer<typeof postgresSecretSchema>;
+
+/**
+ * Servers of one kind that work as one system: three NATS servers of one JetStream cluster,
+ * a Redis primary and its replicas, ClickHouse replicas. The members are resources of their
+ * own (their CPU, disk and restarts stay theirs); the cluster reads what they share — streams,
+ * consumers, replication, the real client load — once, from the member that leads it.
+ * `quorum` is how many members must be up for it to work; empty means a majority.
+ */
+export const clusterConfigSchema = z.object({
+  memberKind: z.enum(CLUSTERABLE_KINDS),
+  quorum: z.number().int().min(1).max(64).nullable().default(null),
+  note: z.string().trim().max(200).default(''),
+});
+export type ClusterConfig = z.infer<typeof clusterConfigSchema>;
+
+export const clusterSecretSchema = z.object({});
+export type ClusterSecret = z.infer<typeof clusterSecretSchema>;
 
 /** The platforms that serve HTTP; a Cloud Run worker pool takes no requests. */
 export const API_PLATFORMS = ['none', 'cloud_run_service', 'kubernetes', 'docker'] as const;
@@ -311,8 +457,8 @@ export const apiSecretSchema = z.object({
 });
 export type ApiSecret = z.infer<typeof apiSecretSchema>;
 
-export type ResourceConfig = NatsConfig | RedisConfig | WorkerConfig | ApiConfig | EndpointConfig;
-export type ResourceSecret = NatsSecret | RedisSecret | WorkerSecret | ApiSecret | EndpointSecret;
+export type ResourceConfig = NatsConfig | RedisConfig | ClickHouseConfig | PostgresConfig | WorkerConfig | ApiConfig | EndpointConfig | ClusterConfig;
+export type ResourceSecret = NatsSecret | RedisSecret | ClickHouseSecret | PostgresSecret | WorkerSecret | ApiSecret | EndpointSecret | ClusterSecret;
 
 export function configSchemaFor(kind: ResourceKind) {
   switch (kind) {
@@ -320,6 +466,12 @@ export function configSchemaFor(kind: ResourceKind) {
       return natsConfigSchema;
     case 'redis':
       return redisConfigSchema;
+    case 'clickhouse':
+      return clickhouseConfigSchema;
+    case 'postgres':
+      return postgresConfigSchema;
+    case 'cluster':
+      return clusterConfigSchema;
     case 'worker':
       return workerConfigSchema;
     case 'api':
@@ -337,6 +489,12 @@ export function secretSchemaFor(kind: ResourceKind) {
       return natsSecretSchema;
     case 'redis':
       return redisSecretSchema;
+    case 'clickhouse':
+      return clickhouseSecretSchema;
+    case 'postgres':
+      return postgresSecretSchema;
+    case 'cluster':
+      return clusterSecretSchema;
     case 'worker':
       return workerSecretSchema;
     case 'api':
@@ -356,6 +514,9 @@ export function parseConfig(kind: ResourceKind, value: unknown): ResourceConfig 
 export const SECRET_FIELDS: Record<ResourceKind, readonly string[]> = {
   nats: Object.keys(natsSecretSchema.shape),
   redis: Object.keys(redisSecretSchema.shape),
+  clickhouse: Object.keys(clickhouseSecretSchema.shape),
+  postgres: Object.keys(postgresSecretSchema.shape),
+  cluster: [],
   worker: Object.keys(workerSecretSchema.shape),
   api: Object.keys(apiSecretSchema.shape),
   endpoint: Object.keys(endpointSecretSchema.shape),
@@ -363,7 +524,9 @@ export const SECRET_FIELDS: Record<ResourceKind, readonly string[]> = {
 
 /** A resource may change kind only within its role, where its relations stay valid: a service modelled as a worker can become an API. */
 export function canSwitchKind(from: ResourceKind, to: ResourceKind): boolean {
-  return from === to || (KIND_ROLE[from] === 'service' && KIND_ROLE[to] === 'service');
+  if (from === to) return true;
+  if (from === 'cluster' || to === 'cluster') return false;
+  return KIND_ROLE[from] === 'service' && KIND_ROLE[to] === 'service';
 }
 
 /** Stored secrets with new values laid over them; an empty value keeps what was stored, a cleared field removes it. */
@@ -374,9 +537,6 @@ export function mergeSecret(stored: Record<string, string | undefined>, patch: R
   for (const key of clear) delete next[key];
   return next;
 }
-
-export const RELATION_KINDS = ['consumes', 'produces', 'calls', 'uses'] as const;
-export type RelationKind = (typeof RELATION_KINDS)[number];
 
 /**
  * A service draining a NATS consumer (`mode: durable`) or listening on a subject with a
@@ -410,7 +570,17 @@ export const usesConfigSchema = z.object({
 });
 export type UsesConfig = z.infer<typeof usesConfigSchema>;
 
-export type RelationConfig = ConsumesConfig | ProducesConfig | CallsConfig | UsesConfig;
+/**
+ * Anything that needs another resource to work without one of the relations above saying how:
+ * an endpoint in front of an API, a server on a disk or behind a proxy. Down there means a
+ * problem here; the note says why.
+ */
+export const dependsConfigSchema = z.object({
+  note: z.string().trim().max(200).default(''),
+});
+export type DependsConfig = z.infer<typeof dependsConfigSchema>;
+
+export type RelationConfig = ConsumesConfig | ProducesConfig | CallsConfig | UsesConfig | DependsConfig;
 
 export interface RelationShape {
   id: string;
@@ -430,6 +600,8 @@ export function relationSchemaFor(kind: RelationKind) {
       return callsConfigSchema;
     case 'uses':
       return usesConfigSchema;
+    case 'depends':
+      return dependsConfigSchema;
     default:
       return assertNever(kind);
   }
@@ -439,20 +611,13 @@ export function parseRelationConfig(kind: RelationKind, value: unknown): Relatio
   return relationSchemaFor(kind).parse(value);
 }
 
-/** The relations one kind may start towards another, decided by their roles, not their names. */
-export function relationKindsBetween(from: ResourceKind, to: ResourceKind): RelationKind[] {
-  if (KIND_ROLE[from] !== 'service') return [];
-  switch (KIND_ROLE[to]) {
-    case 'hub':
-      return ['consumes', 'produces'];
-    case 'endpoint':
-    case 'service':
-      return ['calls'];
-    case 'store':
-      return ['uses'];
-    default:
-      return [];
-  }
+/**
+ * The relations one kind may start towards another, read from their traits: what the first
+ * starts and the second accepts. Clusters are passed as the kind they group.
+ */
+export function relationKindsBetween(from: MemberKind, to: MemberKind): RelationKind[] {
+  const accepts = new Set(KIND_TRAITS[to].accepts);
+  return KIND_TRAITS[from].starts.filter((kind) => accepts.has(kind));
 }
 
 /** The channel a relation reads or writes on its hub, when it has one: a NATS stream today. */

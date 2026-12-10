@@ -62,6 +62,11 @@ export const varzSchema = z.looseObject({
   out_bytes: num,
   auth_required: z.boolean().catch(false),
   tls_required: z.boolean().catch(false),
+  routes: num,
+  remotes: num,
+  leafnodes: num,
+  cluster: z.looseObject({ name: str }).optional().catch(undefined),
+  gateway: z.looseObject({ name: str }).optional().catch(undefined),
   jetstream: jetstreamVarz,
 });
 export type Varz = z.infer<typeof varzSchema>;
@@ -73,6 +78,29 @@ const sequenceInfo = z
     last_active: z.string().optional().catch(undefined),
   })
   .catch({ consumer_seq: 0, stream_seq: 0 });
+
+/**
+ * Who holds a replicated stream or consumer, as one server reports it: the leader's name and
+ * the other replicas with whether they are current, how far behind they are (`lag`, in
+ * operations) and when they were last heard from (`active`, nanoseconds ago).
+ */
+export const clusterInfoSchema = z.looseObject({
+  name: str,
+  leader: str,
+  replicas: z
+    .array(
+      z.looseObject({
+        name: str,
+        current: z.boolean().catch(false),
+        offline: z.boolean().catch(false),
+        active: num,
+        lag: num,
+        peer: str,
+      }),
+    )
+    .catch([]),
+});
+export type ClusterInfo = z.infer<typeof clusterInfoSchema>;
 
 export const consumerDetailSchema = z.looseObject({
   stream_name: str,
@@ -99,6 +127,7 @@ export const consumerDetailSchema = z.looseObject({
   num_waiting: num,
   num_pending: num,
   push_bound: z.boolean().optional().catch(undefined),
+  cluster: clusterInfoSchema.optional().catch(undefined),
 });
 export type ConsumerDetail = z.infer<typeof consumerDetailSchema>;
 
@@ -148,11 +177,14 @@ export const streamDetailSchema = z.looseObject({
     })
     .catch({ messages: 0, bytes: 0, first_seq: 0, first_ts: '', last_seq: 0, last_ts: '', consumer_count: 0 }),
   consumer_detail: z.array(consumerDetailSchema).catch([]),
+  cluster: clusterInfoSchema.optional().catch(undefined),
 });
 export type StreamDetail = z.infer<typeof streamDetailSchema>;
 
 export const jszSchema = z.looseObject({
   now: str,
+  server_id: str,
+  meta_cluster: clusterInfoSchema.extend({ cluster_size: num }).optional().catch(undefined),
   memory: num,
   storage: num,
   streams: num,
@@ -200,6 +232,76 @@ export const connzSchema = z.looseObject({
 });
 export type Connz = z.infer<typeof connzSchema>;
 
+const linkCounters = {
+  in_msgs: num,
+  out_msgs: num,
+  in_bytes: num,
+  out_bytes: num,
+};
+
+/** The routes to the other servers of the cluster: replication, interest and system chatter, not client work. */
+export const routezSchema = z.looseObject({
+  num_routes: num,
+  routes: z
+    .array(z.looseObject({ rid: num, remote_id: str, remote_name: str, ip: str, port: num, pending_size: num, rtt: str, ...linkCounters }))
+    .catch([]),
+});
+
+const gatewayConnection = z.looseObject({ connection: z.looseObject({ cid: num, name: str, ...linkCounters }).optional().catch(undefined) });
+
+/** Connections to other clusters of a super-cluster. */
+export const gatewayzSchema = z.looseObject({
+  name: str,
+  outbound_gateways: z.record(z.string(), gatewayConnection).catch({}),
+  inbound_gateways: z.record(z.string(), z.array(gatewayConnection).catch([])).catch({}),
+});
+
+/** Leaf node connections: servers that extend this one, from the edge or another account. */
+export const leafzSchema = z.looseObject({
+  leafnodes: num,
+  leafs: z.array(z.looseObject({ name: str, account: str, ip: str, port: num, rtt: str, ...linkCounters })).catch([]),
+});
+
+/** One server-to-server connection's counters, whatever kind it is. */
+export interface LinkCounter {
+  id: string;
+  kind: 'route' | 'gateway' | 'leaf';
+  name: string;
+  inMsgs: number;
+  outMsgs: number;
+  inBytes: number;
+  outBytes: number;
+}
+
+/** The connections a server keeps to other servers, read from routez, gatewayz and leafz. */
+export function linksOf(input: { routez?: unknown; gatewayz?: unknown; leafz?: unknown }): LinkCounter[] {
+  const links: LinkCounter[] = [];
+  if (input.routez) {
+    for (const route of routezSchema.parse(input.routez).routes) {
+      links.push({ id: `r:${route.rid}`, kind: 'route', name: route.remote_name || route.remote_id || `${route.ip}:${route.port}`, inMsgs: route.in_msgs, outMsgs: route.out_msgs, inBytes: route.in_bytes, outBytes: route.out_bytes });
+    }
+  }
+  if (input.gatewayz) {
+    const gatewayz = gatewayzSchema.parse(input.gatewayz);
+    for (const [name, gateway] of Object.entries(gatewayz.outbound_gateways)) {
+      const connection = gateway.connection;
+      if (connection) links.push({ id: `go:${name}:${connection.cid}`, kind: 'gateway', name, inMsgs: connection.in_msgs, outMsgs: connection.out_msgs, inBytes: connection.in_bytes, outBytes: connection.out_bytes });
+    }
+    for (const [name, list] of Object.entries(gatewayz.inbound_gateways)) {
+      for (const gateway of list) {
+        const connection = gateway.connection;
+        if (connection) links.push({ id: `gi:${name}:${connection.cid}`, kind: 'gateway', name, inMsgs: connection.in_msgs, outMsgs: connection.out_msgs, inBytes: connection.in_bytes, outBytes: connection.out_bytes });
+      }
+    }
+  }
+  if (input.leafz) {
+    for (const leaf of leafzSchema.parse(input.leafz).leafs) {
+      links.push({ id: `l:${leaf.ip}:${leaf.port}`, kind: 'leaf', name: leaf.name || `${leaf.ip}:${leaf.port}`, inMsgs: leaf.in_msgs, outMsgs: leaf.out_msgs, inBytes: leaf.in_bytes, outBytes: leaf.out_bytes });
+    }
+  }
+  return links;
+}
+
 /** What one collection of a NATS server holds. */
 export interface NatsSnapshot {
   at: number;
@@ -209,6 +311,8 @@ export interface NatsSnapshot {
   varz: Varz;
   jsz: Jsz | null;
   connz: Connz | null;
+  /** Server-to-server connections, read only when the server has routes, gateways or leaf nodes; null when not read. */
+  links: LinkCounter[] | null;
   /** Whether the monitoring address resolved to a public IP when it was read. */
   monitorPublic: boolean | null;
 }

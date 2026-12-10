@@ -15,6 +15,18 @@ Kurallar her toplamadan sonra çalışır. Buldukları, kanıtı ve düzeltmesiy
 
 Açılma ve ağırlaşma, her önem düzeyi için bir kez gelen kutusuna ve eşleşen Slack kanallarına bildirilir; duyurulmuş bir bulgu çözüldüğünde yeniden bildirilir; bilgi seviyesindeki bulgular sessiz kalır. Her bulgu kategorisini, ilk ve son görülmesini, tekrar sayısını, kanıtı ve numaralı düzeltmeleri gösterir ve analiz için Claude'a gönderilebilir; analiz o kaynaktaki o kuralın kayıtlı çözümü olarak saklanır (bkz. [Claude asistanı](11-assistant.md)). Etkin bulgular önem derecesine, sonra açıldıkları zamana göre; çözülenler çözüldükleri zamana göre otuzar otuzar listelenir. Bir bulgu açık ve değişmeden kaldıkça sayıları ve son görülmesi en fazla 30 saniyede bir yazılır; önem derecesindeki bir değişiklik hemen yazılır.
 
+**İncele** altında her bulgu kendisini açıklayanı açar:
+
+- **O anın logları** — kaynağın loglarını bulgunun ilk görülmesinden 10 dakika öncesinden son görülmesinden (ya da çözülmesinden) 5 dakika sonrasına kadar açar: uyarı ya da kritik bir bulgu için uyarılar ve hatalar, bilgi seviyesindeki için her şey. Bir üyeyle ilgili cluster bulgusu o üyenin loglarını açar.
+- **Explorer'da aç** — bulgunun konusunu gösteren [Explorer](22-explorer.md) sorusunu parametreleri doldurulmuş olarak açar: stream ya da consumer, başarısız ya da uzun ClickHouse sorguları, part'lar ya da replikalar, pod'lar, revizyonlar. Yalnızca kaynak o soruyu yanıtlayabiliyorsa sunulur.
+- Orada düzeltilen bulgular için **Sertifikalar**, **Revizyonlar**, **Yedekler** ya da **cluster** sayfası.
+
+Liste, etkin bulguların önem derecesine ve kategoriye göre sayılarıyla açılır.
+
+**Tahminler.** `*.forecast` kuralları bir ölçümün yakın geçmişine düz bir çizgi oturtur ve mevcut hızla sınırına ne zaman ulaşacağını söyler. Okumalar en az 30 dakikayı kapsamadıkça, çizgi okumaları iyi açıklamadıkça (0,6 ya da daha iyi uyum) ve sınır uyarı ufkunun içinde olmadıkça sessiz kalırlar; böylece tek bir ani artış bulgu açmaz. Bulgu hızı, kalan saati ve okunduğu pencereyi söyler.
+
+**Cluster'lar.** Stream ve consumer kuralları bir [cluster](21-clusters.md)'da, her liderden okuduğu veri üzerinde bir kez çalışır; üyeleri sunucunun kendisiyle ilgili kuralları tutar (düşme, CPU, depolama, yeniden başlama, sürüm, TLS). Cluster geneli kurallar — düşen üyeler, quorum, liderler, replikalar, sürümler, yük — cluster'da çalışır.
+
 ## Kurallar
 
 | Kural | Kontrol eder | Varsayılanlar |
@@ -23,6 +35,7 @@ Açılma ve ağırlaşma, her önem düzeyi için bir kez gelen kutusuna ve eşl
 | `nats.jetstream.off` | JetStream'in açık olmaması | — |
 | `nats.storage.usage` | Kullanılan JetStream depolamasının `max_storage`'a oranı | uyarı %70, kritik %85 |
 | `nats.storage.projection` | Öngörülen stream boyutlarının `max_storage`'a oranı | uyarı 0,8, kritik 1,0 |
+| `nats.storage.forecast` | Son toplamaların hızıyla JetStream depolamasının `max_storage`'a ne zaman ulaşacağı | uyarı 24 sa önce, kritik 6 sa; en az 30 dk'ya yayılan 120 toplama, uyum 0,6 |
 | `nats.store.volatile` | `/tmp` altındaki `store_dir` | — |
 | `nats.slow_consumers` | Yavaş consumer sayacındaki artış | 30 toplama boyunca |
 | `nats.version.min` | En düşük sürümün altındaki sunucu sürümü | 2.11.0 |
@@ -39,6 +52,7 @@ Açılma ve ağırlaşma, her önem düzeyi için bir kez gelen kutusuna ve eşl
 | `nats.cpu.high` | Kullanılabilir çekirdek başına sunucu CPU'sunun penceredeki her toplamada yüksek olması | uyarı %75, kritik %90, 6 toplama |
 | `nats.jetstream.api_errors` | JetStream'in API isteklerine süregelen şekilde hatayla yanıt vermesi | 6 toplamada dakikada 1 |
 | `nats.restarted` | Sunucunun son toplamadan beri yeniden başlaması | — |
+| `nats.cluster.ungrouped` | Cluster route'ları bildiren ama burada bir cluster'ın üyesi olmayan sunucu | — |
 | `stream.near_limit` | Stream'in bayt ya da mesaj sayısının kendi `max_bytes` / `max_msgs` değerine oranı; discard `new` ise kritik | uyarı %80, kritik %95 |
 | `stream.no_consumers` | Hiçbir consumer'ın okumadığı bir stream'e mesaj gelmesi | 6 toplama |
 | `stream.memory_storage` | Yalnızca bellekte tutulan stream | — |
@@ -77,6 +91,7 @@ Açılma ve ağırlaşma, her önem düzeyi için bir kez gelen kutusuna ve eşl
 | `redis.down` | Redis'in doğrudan ya da sağlayıcı üzerinden yanıt vermemesi | 2 toplama |
 | `redis.direct.unreachable` | Doğrudan bağlantı başarısız olduğu için yönetilen bir Redis'in yalnızca sağlayıcıdan okunması | bilgi |
 | `redis.memory.high` | Penceredeki her toplamada belleğin `maxmemory`'ye yakın olması; politika tasarım gereği tahliye ediyorsa (`allkeys-*`) atlanır | uyarı %80, kritik %95, 3 toplama |
+| `redis.memory.forecast` | Mevcut hızla kullanılan belleğin `maxmemory`'ye ne zaman ulaşacağı; yalnızca politika her anahtarı silmiyorsa | uyarı 24 sa önce, kritik 6 sa, yukarıdaki gibi |
 | `redis.maxmemory.unset` | `maxmemory` yok: Redis makine dolana kadar büyür | — |
 | `redis.system_memory.high` | Yönetilen bir düğümün belleğinin makinesine oranı; sağlayıcı yük devri için bunu izler | uyarı %80, kritik %90 |
 | `redis.evictions` | Bellek baskısıyla anahtarların tahliye edilmesi | süreklilik |
@@ -101,6 +116,56 @@ Açılma ve ağırlaşma, her önem düzeyi için bir kez gelen kutusuna ve eşl
 | `redis.ha.none` | Yüksek erişilebilirliği olmayan yönetilen örnek (BASIC katman) | bilgi |
 | `redis.auth.off` | AUTH istenmemesi | — |
 | `redis.transit.plaintext` | Trafiğin aktarımda şifrelenmemesi | — |
+| `clickhouse.down` | HTTP arayüzünün yanıt vermemesi, girişi reddetmesi ya da okuma sorgusunun başarısız olması | — |
+| `clickhouse.restarted` | Çalışma süresinin iki okuma arasında azalması | — |
+| `clickhouse.disk.usage` | Bir diskin kullanılan alanı | uyarı %80, kritik %90 |
+| `clickhouse.disk.forecast` | Mevcut hızla bir diskin boş alanının ne zaman biteceği | uyarı 24 sa önce, kritik 6 sa, yukarıdaki gibi |
+| `clickhouse.memory.high` | İzlenen belleğin `max_server_memory_usage`'a oranı | uyarı %80, kritik %90, 3 toplama |
+| `clickhouse.parts.too_many` | Bir partition'daki en fazla part sayısının `parts_to_delay_insert`'e oranı | %50, 3 toplama |
+| `clickhouse.inserts.delayed` | Sunucunun insert'leri yavaşlatması | — |
+| `clickhouse.inserts.rejected` | `parts_to_throw_insert` aşılınca insert'lerin reddedilmesi | — |
+| `clickhouse.replica.readonly` | Replike tabloların salt okunur hâle gelmesi | — |
+| `clickhouse.replica.delay` | En büyük replika gecikmesi | uyarı 5 dk, kritik 30 dk, 3 toplama |
+| `clickhouse.replication.queue` | Uzun kalan bir replikasyon kuyruğu | 100 kayıt, 20 toplama |
+| `clickhouse.keeper.session` | Keeper ya da ZooKeeper oturumunun kaybı | — |
+| `clickhouse.mutations.stuck` | Başarısız olan ya da uzun süredir çalışan bir mutation | 1 saat |
+| `clickhouse.queries.failing` | wizmoni'nin kendi sorguları hariç başarısız sorgu payı | %5, dakikada en az 10, 3 toplama |
+| `clickhouse.queries.long` | Uzun süredir çalışan bir sorgu | 10 dk, 2 toplama |
+| `clickhouse.connections.high` | Bağlantıların `max_connections`'a oranı | %80, 3 toplama |
+| `clickhouse.merges.saturated` | Arka plan merge havuzunun sürekli dolu olması | %90, 20 toplama |
+| `clickhouse.distributed.pending` | Distributed tabloların henüz göndermediği dosyalar; bozuk dosya varsa kritik | 1.000 dosya, 10 toplama |
+| `postgres.down` | Bağlantının ya da okuma sorgusunun başarısız olması | — |
+| `postgres.restarted` | İki okuma arasında uptime'ın düşmesi | — |
+| `postgres.connections.high` | Kullanılabilir bağlantılara göre oturumlar | uyarı %80, kritik %95, 3 toplama |
+| `postgres.queries.long` | En uzun süren sorgu | 5 dk, 2 toplama |
+| `postgres.transactions.idle` | Transaction içinde en uzun boşta bekleyen oturum | uyarı 5 dk, kritik 1 sa |
+| `postgres.locks.waiting` | Kilit bekleyen oturumlar | 3 oturum, 3 toplama |
+| `postgres.deadlocks` | Son toplamadan beri deadlock'lar | herhangi biri |
+| `postgres.cache.low` | Bloklar diskten okunurken önbellek isabeti | uyarı %95 altı, kritik %90 altı, 6 toplama |
+| `postgres.wraparound` | Sınıra göre transaction ID yaşı | uyarı %25, kritik %50 |
+| `postgres.replication.lag` | Saniye ya da bayt cinsinden standby gecikmesi | uyarı 60 sn ya da 1 GB, kritik 10 dk |
+| `postgres.replication.broken` | Akış almayan bir standby ya da WAL receiver | — |
+| `postgres.slots.retaining` | WAL tutan pasif ya da kayıp slot | uyarı 5 GB, kritik 20 GB ya da kayıp |
+| `postgres.rollbacks.high` | Geri alınan transaction payı | 1 tx/sn ve üzerinde %10 |
+| `postgres.temp.high` | Saniyede yazılan geçici dosya | 20 MB/sn |
+| `postgres.tables.bloat` | Büyük bir tablodaki ölü satırlar | %20 ve 100.000 satır |
+| `cluster.member.down` | Üç aralığı boyunca okunamayan bir üye | — |
+| `cluster.quorum.lost` | Ayaktaki üyelerin quorum'dan az olması | — |
+| `cluster.leaderless` | NATS meta lideri ya da Redis primary'si olmaması | 2 toplama |
+| `cluster.split_brain` | Aynı anda iki Redis primary'si | kritik |
+| `cluster.stream.leaderless` | Lideri olmayan replike bir stream | — |
+| `cluster.replica.behind` | Çevrim dışı ya da güncel olmayan bir stream replikası | 6 toplama; 5 dk gecikme |
+| `cluster.peer.unmonitored` | Cluster'ın bildirdiği ama burada üye olmayan peer'lar | — |
+| `cluster.version.mixed` | Üyelerin uzun süre farklı sürümlerde kalması | 30 toplama |
+| `cluster.leaders.unbalanced` | Stream ve consumer'ların çoğunun liderliğinin tek bir üyede olması | %70, en az 6 |
+| `cluster.load.skewed` | Üç ya da daha fazla üye ayaktayken istemci yükünün çoğunu tek bir üyenin alması | %80, saniyede en az 50 mesaj, 10 toplama |
+| `cluster.relations.members` | Cluster yerine hâlâ bir üyede biten ilişkiler | — |
+| `cert.expiry` | Bir TLS adresinin sunduğu sertifikanın bitiş tarihi | uyarı 21 gün, kritik 7 |
+| `cert.invalid` | Kaynağa verilen güvene göre doğrulanmayan bir sertifika | — |
+| `cert.handshake` | El sıkışmasının tamamlanmadığı bir TLS adresi | — |
+| `cert.weak` | 1.2'den eski TLS, 2048 bitten kısa RSA, 256 bitten kısa EC anahtarları | — |
+| `backup.unprotected` | Bir şey tutan, stratejisi olan ama etkin politikası olmayan veri deposu (bilgi) | — |
+| `backup.failing` | Etkin bir politikanın art arda başarısız çalışmaları | uyarı 2, kritik 3 |
 
 ## Proje bazında kurallar
 

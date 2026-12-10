@@ -87,11 +87,16 @@ describe('worker shapes', () => {
 
 describe('relations and secrets', () => {
   it('lets a service consume from a hub, produce to it, and call an endpoint or another service', () => {
-    expect(relationKindsBetween('worker', 'nats')).toEqual(['consumes', 'produces']);
-    expect(relationKindsBetween('worker', 'endpoint')).toEqual(['calls']);
-    expect(relationKindsBetween('worker', 'worker')).toEqual(['calls']);
-    expect(relationKindsBetween('nats', 'worker')).toEqual([]);
-    expect(relationKindsBetween('endpoint', 'nats')).toEqual([]);
+    expect(relationKindsBetween('worker', 'nats')).toEqual(['consumes', 'produces', 'depends']);
+    expect(relationKindsBetween('worker', 'endpoint')).toEqual(['calls', 'depends']);
+    expect(relationKindsBetween('worker', 'worker')).toEqual(['calls', 'depends']);
+    expect(relationKindsBetween('api', 'redis')).toEqual(['uses', 'depends']);
+  });
+
+  it('lets any kind depend on any other, and nothing more than that when it has no role for the pair', () => {
+    expect(relationKindsBetween('nats', 'worker')).toEqual(['depends']);
+    expect(relationKindsBetween('endpoint', 'nats')).toEqual(['depends']);
+    expect(relationKindsBetween('clickhouse', 'redis')).toEqual(['depends']);
   });
 
   it('keeps a stored secret unless it is replaced or cleared', () => {

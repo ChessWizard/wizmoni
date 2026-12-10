@@ -1,0 +1,176 @@
+/**
+ * The parts of a backup that can be worked out without a server: how a ClickHouse statement
+ * names things safely, the order a schema is recreated in, what a Redis full synchronisation
+ * announces before its snapshot, whether a snapshot file is whole, which fields of a platform
+ * definition the platform keeps for itself, and the commands that put a backup back.
+ */
+
+/** A ClickHouse identifier in backquotes, safe for any name. */
+export function chIdentifier(name: string): string {
+  return `\`${name.replace(/\\/g, '\\\\').replace(/`/g, '\\`')}\``;
+}
+
+/** A ClickHouse string literal in single quotes. */
+export function chString(value: string): string {
+  return `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
+}
+
+/** A word for a POSIX shell, in single quotes when it needs them. */
+export function shellQuote(value: string): string {
+  return /^[A-Za-z0-9_@%+=:,./-]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
+/** A name for a ClickHouse statement typed in a shell: bare when it is a plain word, in double quotes otherwise. */
+function plainName(name: string): string {
+  return /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ? name : `"${name.replace(/["\\]/g, '\\$&')}"`;
+}
+
+/** A file name made of safe characters only. */
+export function safeFileName(name: string): string {
+  return name.replace(/[^A-Za-z0-9_.-]+/g, '_').replace(/^\.+/, '_') || '_';
+}
+
+/** Engines that keep rows of their own. Views, dictionaries and engines that read from elsewhere keep none. */
+const DATA_ENGINES = /MergeTree$|^(Log|TinyLog|StripeLog|Memory|Set|Join|EmbeddedRocksDB)$/;
+
+export function holdsData(engine: string): boolean {
+  return DATA_ENGINES.test(engine);
+}
+
+function schemaRank(engine: string): number {
+  if (engine === 'MaterializedView') return 3;
+  if (engine === 'View' || engine === 'LiveView' || engine === 'WindowView') return 2;
+  if (engine === 'Dictionary') return 1;
+  return 0;
+}
+
+/** The order a schema is recreated in: tables, then dictionaries, then views, then materialized views; by name within each. */
+export function schemaOrder<T extends { name: string; engine: string }>(tables: T[]): T[] {
+  return [...tables].sort((a, b) => schemaRank(a.engine) - schemaRank(b.engine) || a.name.localeCompare(b.name));
+}
+
+/** What a native ClickHouse backup covers: the whole database, or the tables named. */
+function backupSubject(database: string, tables: string[]): string {
+  return tables.length ? tables.map((table) => `TABLE ${chIdentifier(database)}.${chIdentifier(table)}`).join(', ') : `DATABASE ${chIdentifier(database)}`;
+}
+
+export function nativeBackupStatement(database: string, tables: string[], disk: string, path: string): string {
+  return `BACKUP ${backupSubject(database, tables)} TO Disk(${chString(disk)}, ${chString(path)}) ASYNC`;
+}
+
+export function nativeRestoreStatement(database: string, tables: string[], disk: string, path: string): string {
+  return `RESTORE ${backupSubject(database, tables)} FROM Disk(${chString(disk)}, ${chString(path)})`;
+}
+
+/** The commands that load one exported table back: its rows, after schema.sql has recreated it. */
+export function tableRestoreCommand(database: string, table: string, file: string): string {
+  return `gunzip -c ${shellQuote(file)} | clickhouse-client --query ${shellQuote(`INSERT INTO ${plainName(database)}.${plainName(table)} FORMAT Native`)}`;
+}
+
+export type SyncHeader = { kind: 'sized'; bytes: number } | { kind: 'eof'; mark: string } | { kind: 'error'; message: string };
+
+/**
+ * The line a Redis server sends before the snapshot of a full synchronisation: the snapshot's
+ * size, or (when it streams the snapshot without a file) the 40-character mark that will end
+ * it, or an error. Anything else is not a header.
+ */
+export function parseSyncHeader(line: string): SyncHeader | null {
+  if (line.startsWith('-')) return { kind: 'error', message: line.slice(1).trim() };
+  const eof = /^\$EOF:(.{40})$/.exec(line);
+  if (eof) return { kind: 'eof', mark: eof[1] };
+  const sized = /^\$(\d+)$/.exec(line);
+  if (sized) return { kind: 'sized', bytes: Number(sized[1]) };
+  return null;
+}
+
+/**
+ * Whether a Redis snapshot looks whole: it starts with the RDB header (REDIS and a
+ * four-digit version, or VALKEY and a three-digit one) and ends with the end-of-file opcode
+ * followed by the eight-byte checksum. Returns what is wrong, or null.
+ */
+export function rdbProblem(head: Uint8Array, tail: Uint8Array, size: number): string | null {
+  if (size < 18 || head.length < 9 || tail.length < 9) return 'the file is too short to be a snapshot';
+  const start = String.fromCharCode(...head.slice(0, 9));
+  if (!/^(REDIS\d{4}|VALKEY\d{3})/.test(start)) return 'the file does not start with a snapshot header';
+  if (tail[tail.length - 9] !== 0xff) return 'the file does not end with the end-of-file marker';
+  return null;
+}
+
+export type DefinitionHost = 'cloud_run_service' | 'cloud_run_worker_pool' | 'kubernetes' | 'docker';
+
+const RUN_OUTPUT_ONLY = [
+  'uid',
+  'generation',
+  'createTime',
+  'updateTime',
+  'deleteTime',
+  'expireTime',
+  'creator',
+  'lastModifier',
+  'observedGeneration',
+  'terminalCondition',
+  'conditions',
+  'latestReadyRevision',
+  'latestCreatedRevision',
+  'trafficStatuses',
+  'instanceSplitStatuses',
+  'uri',
+  'urls',
+  'reconciling',
+  'etag',
+  'satisfiesPzs',
+];
+const KUBE_METADATA = ['managedFields', 'resourceVersion', 'uid', 'creationTimestamp', 'generation', 'selfLink'];
+const KUBE_ANNOTATIONS = ['kubectl.kubernetes.io/last-applied-configuration', 'deployment.kubernetes.io/revision'];
+
+/**
+ * A platform definition without what the platform keeps for itself (status, ids, versions,
+ * timestamps), so it can be applied again. The last-applied annotation goes too: it is a
+ * second copy of the definition, environment values included. Docker's answer is kept as is:
+ * it is a record to recreate the container from, not something to apply.
+ */
+export function cleanDefinition(host: DefinitionHost, value: Record<string, unknown>): Record<string, unknown> {
+  if (host === 'docker') return value;
+  const out: Record<string, unknown> = { ...value };
+  if (host === 'kubernetes') {
+    delete out.status;
+    const metadata: Record<string, unknown> = { ...((out.metadata ?? {}) as Record<string, unknown>) };
+    for (const key of KUBE_METADATA) delete metadata[key];
+    const annotations: Record<string, unknown> = { ...((metadata.annotations ?? {}) as Record<string, unknown>) };
+    for (const key of KUBE_ANNOTATIONS) delete annotations[key];
+    if (Object.keys(annotations).length) metadata.annotations = annotations;
+    else delete metadata.annotations;
+    out.metadata = metadata;
+    return out;
+  }
+  for (const key of RUN_OUTPUT_ONLY) delete out[key];
+  return out;
+}
+
+export type DefinitionPlace =
+  | { type: 'cloud_run_service' | 'cloud_run_worker_pool'; project: string; region: string; name: string }
+  | { type: 'kubernetes' }
+  | { type: 'docker'; composeProject: string; composeService: string };
+
+/** The command that applies a saved definition again, with a reminder first when its environment values were masked. */
+export function definitionRestoreCommand(place: DefinitionPlace, file: string, masked: boolean): string {
+  const lines: string[] = [];
+  if (masked) lines.push('# Environment values were masked (•••): put the real values into the file first.');
+  if (place.type === 'docker') {
+    if (place.composeProject && place.composeService) {
+      lines.push(`# Recreate it from the compose files in the container's labels; ${file} lists the image, environment, mounts and ports it ran with.`);
+      lines.push(`docker compose -p ${shellQuote(place.composeProject)} up -d ${shellQuote(place.composeService)}`);
+    } else {
+      lines.push(`# Recreate the container from ${file}: its image (Config.Image), environment (Config.Env), mounts (Mounts) and ports (HostConfig.PortBindings).`);
+    }
+  } else if (place.type === 'kubernetes') {
+    lines.push(`kubectl apply -f ${shellQuote(file)}`);
+  } else {
+    const collection = place.type === 'cloud_run_service' ? 'services' : 'workerPools';
+    lines.push(
+      `curl -X PATCH -H "Authorization: Bearer $(gcloud auth print-access-token)" -H "Content-Type: application/json" --data @${shellQuote(file)} ` +
+        `"https://run.googleapis.com/v2/projects/${place.project}/locations/${place.region}/${collection}/${place.name}?allowMissing=true"`,
+    );
+  }
+  return lines.join('\n');
+}

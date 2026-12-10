@@ -21,7 +21,7 @@ function tcpProbe(target: string, timeoutMs: number): Promise<EndpointProbe> {
   });
 }
 
-function authOf(config: EndpointConfig, secret: EndpointSecret): HttpAuth {
+export function authOf(config: EndpointConfig, secret: EndpointSecret): HttpAuth {
   switch (config.auth.mode) {
     case 'basic':
       return { mode: 'basic', username: config.auth.username, password: secret.password ?? '' };

@@ -32,22 +32,25 @@ Komutlar, kodun uyduğu kurallar ve bir kural, bir flow aksiyonu ya da yepyeni b
 
 ## Kural eklemek
 
-1. `src/core/rules/nats-rules.ts` ya da `worker-rules.ts` içinde tanımla: anahtar, tür, kategori, varsayılanlar, düzeltme sayısı ve `evaluate`.
+1. Kuralı türünün kural dosyasında (`nats-rules.ts`, `redis-rules.ts`, `clickhouse-rules.ts`, `worker-rules.ts`…) ya da tek bir türe ait olmayan kurallar için `cluster-rules.ts`, `cert-rules.ts` veya `backup-rules.ts` içinde tanımla: anahtar, `appliesTo` (bir tür, `cluster` ya da her türün sahip olabileceği bir şey için `any`), `scope` (stream ve consumer kuralları için `channel`; bir cluster bunları liderlerinin sayıları üzerinde bir kez çalıştırır), kategori, varsayılanlar, düzeltme sayısı ve `evaluate`. Bir sınıra ulaşmayı öngören bir kural `forecast.ts` içindeki `forecastTo`'yu kullanır.
 2. Dışa aktarılan listeye ekle.
-3. Her iki kataloğa `rule.<anahtar>.title`, `.message`, `.about` ve `.fix.1…n` ekle; mesaj eşleşmenin parametrelerini ve `{resource}`'u kullanabilir.
-4. `tests/rules.test.ts` içine bir test ekle.
+3. İki kataloğa da `rule.<key>.title`, `.message`, `.about` ve `.fix.1…n` ekle; mesaj eşleşmenin parametrelerini ve `{resource}`'u kullanabilir.
+4. Konusunu gösteren bir Explorer sorusu varsa kuralı `src/core/insights/links.ts` içinde ona eşle; böylece bulgu onu açar.
+5. `tests/rules.test.ts` ya da `tests/insights-rules.test.ts` içine bir test ekle.
 
 ## Kaynak türü eklemek
 
-Bir tür rolünü bildirir; harita, ilişkiler, canlı görünümler ve Claude'un bağlamı bundan çıkar. Yeni bir türün ele alınması gereken her yeri derleyici listeler: türler üzerindeki her switch `assertNever` ile biter.
+Bir tür özelliklerini bildirir; harita, ilişkiler, canlı görünümler, kurallar, Explorer, yedekler ve Claude'un bağlamı bunlardan türer. Derleyici yeni bir türün ele alınması gereken her yeri listeler: türler üzerindeki her switch `assertNever` ile biter. ClickHouse, baştan sona eklenmiş bir deponun örneğidir.
 
-1. `src/core/resources/kinds.ts`: onu `RESOURCE_KINDS`'a, rolünü `KIND_ROLE`'a ekle; bir aralık, bir ayar şeması ve bir gizli bilgi şeması (`SECRET_FIELDS` ile) tanımla.
-2. `src/core/<tür>/derive.ts` içinde saf bir türetme ve `src/core/metrics/flatten.ts` içinde metrikleri.
-3. `src/services/<tür>/` içinde bir toplayıcı ve `collectByKind` içinde dalı (`src/services/collectors/collect.ts`).
-4. `src/services/live/views.ts` içinde başlık değerleri ve küçük grafikleri, `src/services/claude/context.ts` içinde özeti, `src/core/rules/` içinde kuralları.
-5. `features/resources/components/resource-form.tsx` içinde form alanları, bir ekran, `KIND_ICON` içinde bir ikon ve `kind.*` metinleri.
+1. `src/core/resources/kinds.ts`: türü `RESOURCE_KINDS`'a `KIND_TRAITS` ile ekle — rol, bir cluster'da gruplanıp gruplanamayacağı (öyleyse `CLUSTERABLE_KINDS`'a da), başlattığı ve kabul ettiği ilişkiler, kanallar, okunabilir mesajlar ve aralığı — bir yapılandırma şeması ve bir gizli bilgi şeması (`SECRET_FIELDS` ile). Bir sunucu türü `serverHostFields`'ı yayarak **Çalıştığı yer** alanını, onunla da logları, platform sorularını, snapshot'ları ve tanım yedeklerini alır.
+2. `src/core/<tür>/derive.ts` içinde saf bir türetme ve metrikleri `src/core/metrics/flatten.ts` içinde.
+3. `src/services/<tür>/` içinde bir toplayıcı ve `collectByKind` içindeki dalı (`src/services/collectors/collect.ts`).
+4. `src/core/system/adapters.ts` içinde düğümü, `src/services/live/views.ts` içinde başlığı ve küçük grafikleri, `src/services/claude/context.ts` içinde özeti, `src/core/rules/` içinde kuralları.
+5. Ona neler sorulabileceği: `src/core/explorer/catalog.ts` içindeki sorular ve `src/services/explorer/` içindeki yanıtları; `src/core/certs/targets.ts` içinde TLS adresleri; altyapısında yoksa kendi logları `src/services/logs/read.ts` içinde; yedek stratejileri `strategiesFor` (`src/core/backups/types.ts`) ve `src/services/backups/strategies.ts` içinde.
+6. Cluster oluşturabiliyorsa üyelerin nasıl birleştiği `src/core/clusters/derive.ts` içinde.
+7. `features/resources/components/resource-form.tsx` içinde form alanları, bir ekran, `KIND_ICON` içinde bir ikon ve `kind.*` metinleri.
 
-Endpoint ve API türleri işlenmiş örneklerdir; API türü aynı rolü başka bir türle paylaşan bir türü de gösterir (`canSwitchKind`).
+Endpoint ve API türleri daha küçük örneklerdir; API türü ayrıca bir rolü başka bir türle paylaşan bir türü de gösterir (`canSwitchKind`).
 
 ## Flow aksiyonu eklemek
 

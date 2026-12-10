@@ -1,10 +1,11 @@
 import { can } from '@/core/auth/roles';
 import type { BackupStrategy, RetentionRule, TargetKind } from '@/core/backups/types';
-import { backupOverdue, gcsTargetSchema, localTargetSchema, sftpTargetSchema } from '@/core/backups/types';
-import type { NatsConfig } from '@/core/resources/kinds';
+import { backupOverdue, backupSubject, gcsTargetSchema, localTargetSchema, sftpTargetSchema, strategiesFor } from '@/core/backups/types';
+import type { ClickHouseConfig, PostgresConfig, NatsConfig } from '@/core/resources/kinds';
 import { requireUser } from '@/services/auth/guard';
 import { listCredentials } from '@/services/credentials/repo';
 import { prisma } from '@/services/db/client';
+import type { ResourceRecord } from '@/services/resources/repo';
 import { listResources } from '@/services/resources/repo';
 import type { BackupRunRow } from '@/features/backups/components/backups-screen';
 import { BackupsScreen } from '@/features/backups/components/backups-screen';
@@ -106,12 +107,22 @@ export default async function BackupsPage({ params }: { params: Promise<{ slug: 
           })),
         }),
       )}
-      resources={resources
-        .filter((resource) => resource.kind === 'nats')
-        .map((resource) => {
-          const config = resource.config as NatsConfig;
-          return { id: resource.id, name: resource.name, hasClient: Boolean(config.serverUrl), gce: config.gce };
-        })}
+      resources={resources.map((resource) => {
+        const subject = backupSubject(resource.kind, resource.config);
+        const members = resources.filter((item) => item.clusterId === resource.id);
+        const natsClient = (item: ResourceRecord) => item.kind === 'nats' && Boolean((item.config as NatsConfig).serverUrl);
+        return {
+          id: resource.id,
+          name: resource.name,
+          kind: resource.kind,
+          memberKind: subject.memberKind,
+          strategies: strategiesFor(subject),
+          hasClient: natsClient(resource) || members.some(natsClient),
+          gce: subject.gce,
+          database: resource.kind === 'clickhouse' ? (resource.config as ClickHouseConfig).database : resource.kind === 'postgres' ? (resource.config as PostgresConfig).database : '',
+          clusterName: resource.clusterId ? (resources.find((item) => item.id === resource.clusterId)?.name ?? null) : null,
+        };
+      })}
     />
   );
 }

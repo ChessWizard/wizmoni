@@ -68,3 +68,9 @@ export async function deleteSnapshot(credentialId: string | null, project: strin
     quotaProject: project,
   });
 }
+
+/** A disk's provisioned size in GB, as the API reports it. */
+export async function diskSizeGb(credentialId: string | null, project: string, zone: string, disk: string): Promise<number | null> {
+  const info = await gcpFetch<{ sizeGb?: string }>(credentialId, `${BASE}/projects/${project}/zones/${zone}/disks/${disk}`, { quotaProject: project });
+  return info.sizeGb ? Number(info.sizeGb) : null;
+}

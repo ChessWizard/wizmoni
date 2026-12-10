@@ -1,8 +1,11 @@
 import type { ApiDerived } from '@/core/apis/derive';
+import type { ClickHouseDerived } from '@/core/clickhouse/derive';
+import type { PostgresDerived } from '@/core/postgres/derive';
+import type { ClusterDerived } from '@/core/clusters/derive';
 import type { EndpointDerived } from '@/core/endpoints/derive';
 import type { NatsDerived } from '@/core/nats/derive';
 import type { RedisDerived } from '@/core/redis/derive';
-import type { CallsConfig, ConsumesConfig, ProducesConfig, RelationShape, ResourceKind, UsesConfig } from '@/core/resources/kinds';
+import type { CallsConfig, ClusterConfig, ConsumesConfig, DependsConfig, ProducesConfig, RelationShape, ResourceKind, UsesConfig } from '@/core/resources/kinds';
 import { assertNever, isResourceKind } from '@/core/resources/kinds';
 import type { ResourceDerived } from '@/core/resources/derived';
 import type { WorkerDerived } from '@/core/workers/derive';
@@ -38,6 +41,10 @@ export interface ResourceSummary {
   id: string;
   name: string;
   kind: ResourceKind;
+  /** For a cluster, the kind of its members. */
+  memberKind: string | null;
+  /** The cluster this resource is a member of. */
+  clusterId: string | null;
   status: LiveStatus;
   enabled: boolean;
   collectedAt: number | null;
@@ -47,7 +54,7 @@ export interface ResourceSummary {
 
 export interface RelationLive {
   id: string;
-  kind: 'consumes' | 'produces' | 'calls' | 'uses';
+  kind: 'consumes' | 'produces' | 'calls' | 'uses' | 'depends';
   fromId: string;
   toId: string;
   label: string;
@@ -121,8 +128,61 @@ function sparkKeys(derived: ResourceDerived | null): string[] {
       ...derived.produces.map((item) => `out.${item.relationId}.pub_rate`),
     ];
   }
+  if (derived.kind === 'postgres') {
+    return [
+      'pg.tps',
+      'pg.rows_read_rate',
+      'pg.rows_written_rate',
+      'pg.cache_hit_pct',
+      'pg.connections',
+      'pg.connections_pct',
+      'pg.lock_waits',
+      'pg.longest_query_sec',
+      'pg.idle_tx_sec',
+      'pg.replication_lag_bytes',
+      'pg.wal_bytes_rate',
+      'pg.temp_bytes_rate',
+      'pg.wraparound_pct',
+      'pg.latency_ms',
+    ];
+  }
+  if (derived.kind === 'clickhouse') {
+    return [
+      'ch.query_rate',
+      'ch.insert_rate',
+      'ch.inserted_rows_rate',
+      'ch.read_rows_rate',
+      'ch.failed_pct',
+      'ch.mean_query_ms',
+      'ch.memory_pct',
+      'ch.cpu',
+      'ch.max_parts',
+      'ch.replica_delay',
+      'ch.connections',
+      'ch.queries_running',
+      'ch.latency_ms',
+    ];
+  }
+  if (derived.kind === 'cluster') {
+    return [
+      'cluster.up',
+      'cluster.load_in',
+      'cluster.load_out',
+      'cluster.internal_in',
+      'cluster.internal_out',
+      'total.backlog',
+      'total.pub_rate',
+      ...derived.members.flatMap((member) => [`member.${member.id}.in`, `member.${member.id}.up`]),
+      ...(derived.nats?.streams ?? []).map((stream) => `stream.${stream.name}.pub_rate`),
+      ...(derived.nats?.consumers ?? []).flatMap((consumer) => [`consumer.${consumer.key}.backlog`, `consumer.${consumer.key}.ack_rate`]),
+    ];
+  }
   if (derived.kind === 'nats') {
     return [
+      'server.client_in_rate',
+      'server.client_out_rate',
+      'server.route_in_rate',
+      'server.route_out_rate',
       'server.in_msgs_rate',
       'server.out_msgs_rate',
       'server.in_bytes_rate',
@@ -134,6 +194,7 @@ function sparkKeys(derived: ResourceDerived | null): string[] {
       ...derived.consumers.flatMap((consumer) => [`consumer.${consumer.key}.backlog`, `consumer.${consumer.key}.ack_rate`]),
     ];
   }
+  if (derived.kind !== 'worker') return [];
   return [
     'worker.instances',
     'worker.ack_rate',
@@ -203,12 +264,61 @@ function headline(derived: ResourceDerived | null): Record<string, number | stri
       certDaysLeft: derived.certificate?.daysLeft ?? null,
     };
   }
+  if (derived.kind === 'postgres') {
+    return {
+      version: derived.server.version,
+      role: derived.server.role,
+      tps: derived.load.tps,
+      cacheHit: derived.load.cacheHit,
+      connections: derived.connections.total,
+      connectionsPct: derived.connections.share === null ? null : derived.connections.share * 100,
+      replicationLagBytes: derived.replication.maxLagBytes,
+      bytes: derived.storage.bytes,
+      latencyMs: derived.server.latencyMs,
+    };
+  }
+  if (derived.kind === 'clickhouse') {
+    return {
+      version: derived.server.version,
+      queryRate: derived.load.queryRate,
+      insertedRowsRate: derived.load.insertedRowsRate,
+      failedPct: derived.load.failedShare === null ? null : derived.load.failedShare * 100,
+      memPct: derived.memory.share,
+      maxParts: derived.parts.maxPerPartition,
+      replicaDelay: derived.replication.maxDelaySec,
+      bytes: derived.storage.bytes,
+      latencyMs: derived.server.latencyMs,
+    };
+  }
+  if (derived.kind === 'cluster') {
+    return {
+      memberKind: derived.memberKind,
+      up: derived.health.up,
+      size: derived.health.size,
+      quorum: derived.health.quorum,
+      leader: derived.health.leader,
+      inRate: derived.load.inRate,
+      outRate: derived.load.outRate,
+      internalRate: derived.load.internalInRate,
+      pubRate: derived.load.publishedRate,
+      processedRate: derived.load.processedRate,
+      workRate: derived.load.publishedRate ?? derived.load.inRate,
+      unit: derived.load.unit,
+      backlog: derived.nats?.totals.backlog ?? null,
+      streams: derived.nats?.streams.length ?? null,
+      consumers: derived.nats?.consumers.length ?? null,
+    };
+  }
   if (derived.kind === 'nats') {
     return {
       version: derived.server.version,
-      inRate: derived.server.inMsgsRate,
-      outRate: derived.server.outMsgsRate,
+      inRate: derived.server.traffic.clientInMsgsRate ?? derived.server.inMsgsRate,
+      outRate: derived.server.traffic.clientOutMsgsRate ?? derived.server.outMsgsRate,
+      internalRate: derived.server.traffic.routeInMsgsRate,
+      cluster: derived.server.clusterName || null,
       pubRate: derived.totals.pubRate,
+      processedRate: derived.totals.processedRate,
+      workRate: derived.totals.pubRate ?? derived.server.traffic.clientInMsgsRate ?? derived.server.inMsgsRate,
       backlog: derived.totals.backlog,
       storagePct: derived.jetstream.storagePct,
       connections: derived.server.connections,
@@ -216,6 +326,7 @@ function headline(derived: ResourceDerived | null): Record<string, number | stri
       consumers: derived.consumers.length,
     };
   }
+  if (derived.kind !== 'worker') return {};
   return {
     platform: derived.platform,
     instances: derived.instances,
@@ -234,13 +345,41 @@ interface LiveMaps {
   endpointById: Map<string, EndpointDerived | null>;
   apiById: Map<string, ApiDerived | null>;
   redisById: Map<string, RedisDerived | null>;
+  clickhouseById: Map<string, ClickHouseDerived | null>;
+  postgresById: Map<string, PostgresDerived | null>;
+  clusterById: Map<string, ClusterDerived | null>;
   statusById: Map<string, LiveStatus>;
 }
 
+/** What a store or a cluster of stores serves per second: Redis commands, ClickHouse queries, a cluster's client load. */
+function storeRate(id: string, maps: LiveMaps): number | null {
+  const redis = maps.redisById.get(id);
+  if (redis) return redis.rates.ops;
+  const clickhouse = maps.clickhouseById.get(id);
+  if (clickhouse) return clickhouse.load.queryRate;
+  const postgres = maps.postgresById.get(id);
+  if (postgres) return postgres.load.tps;
+  return maps.clusterById.get(id)?.load.inRate ?? null;
+}
+
 function relationLive(relation: RelationShape, maps: LiveMaps, names: Map<string, string>): RelationLive {
-  const { natsById, workerById, endpointById, apiById, redisById, statusById } = maps;
+  const { natsById, workerById, endpointById, apiById, statusById } = maps;
+  if (relation.kind === 'depends') {
+    const note = (relation.config as DependsConfig).note;
+    return {
+      id: relation.id,
+      kind: 'depends',
+      fromId: relation.fromId,
+      toId: relation.toId,
+      label: note || (names.get(relation.toId) ?? ''),
+      stream: null,
+      streamRate: null,
+      rate: null,
+      backlog: null,
+      stalled: statusById.get(relation.toId) === 'DOWN',
+    };
+  }
   if (relation.kind === 'uses') {
-    const store = redisById.get(relation.toId) ?? null;
     const note = (relation.config as UsesConfig).note;
     return {
       id: relation.id,
@@ -250,7 +389,7 @@ function relationLive(relation: RelationShape, maps: LiveMaps, names: Map<string
       label: note || (names.get(relation.toId) ?? ''),
       stream: null,
       streamRate: null,
-      rate: store?.rates.ops ?? null,
+      rate: storeRate(relation.toId, maps),
       backlog: null,
       stalled: statusById.get(relation.toId) === 'DOWN',
     };
@@ -331,6 +470,9 @@ export async function projectLive(projectId: string): Promise<ProjectLive> {
   const endpointById = new Map<string, EndpointDerived | null>();
   const apiById = new Map<string, ApiDerived | null>();
   const redisById = new Map<string, RedisDerived | null>();
+  const clickhouseById = new Map<string, ClickHouseDerived | null>();
+  const postgresById = new Map<string, PostgresDerived | null>();
+  const clusterById = new Map<string, ClusterDerived | null>();
   const statusById = new Map<string, LiveStatus>();
   const names = new Map(resources.map((resource) => [resource.id, resource.name]));
   for (const resource of resources) {
@@ -351,6 +493,18 @@ export async function projectLive(projectId: string): Promise<ProjectLive> {
       case 'endpoint':
         endpointById.set(resource.id, state.derived?.kind === 'endpoint' ? state.derived : null);
         break;
+      case 'clickhouse':
+        clickhouseById.set(resource.id, state.derived?.kind === 'clickhouse' ? state.derived : null);
+        break;
+      case 'postgres':
+        postgresById.set(resource.id, state.derived?.kind === 'postgres' ? state.derived : null);
+        break;
+      case 'cluster': {
+        const cluster = state.derived?.kind === 'cluster' ? state.derived : null;
+        clusterById.set(resource.id, cluster);
+        if ((resource.config as ClusterConfig).memberKind === 'nats') natsById.set(resource.id, cluster?.nats ?? null);
+        break;
+      }
       default:
         assertNever(resource.kind);
     }
@@ -364,11 +518,14 @@ export async function projectLive(projectId: string): Promise<ProjectLive> {
       platform: typeof platform === 'string' ? platform : null,
       status: (resource.enabled ? state.status : 'UNKNOWN') as NodeStatus,
       derived: state.derived,
+      memberKind: resource.kind === 'cluster' ? (resource.config as ClusterConfig).memberKind : null,
     });
     summaries.push({
       id: resource.id,
       name: resource.name,
       kind: resource.kind,
+      memberKind: resource.kind === 'cluster' ? (resource.config as ClusterConfig).memberKind : null,
+      clusterId: resource.clusterId,
       status: resource.enabled ? state.status : 'UNKNOWN',
       enabled: resource.enabled,
       collectedAt: state.collectedAt,
@@ -391,7 +548,7 @@ export async function projectLive(projectId: string): Promise<ProjectLive> {
   return {
     at: Date.now(),
     resources: summaries,
-    relations: relations.map((relation) => relationLive(relation, { natsById, workerById, endpointById, apiById, redisById, statusById }, names)),
+    relations: relations.map((relation) => relationLive(relation, { natsById, workerById, endpointById, apiById, redisById, clickhouseById, postgresById, clusterById, statusById }, names)),
     findings: counts,
     unread,
     work: workSummary(model),
@@ -399,7 +556,10 @@ export async function projectLive(projectId: string): Promise<ProjectLive> {
       instances: sum([...workerById.values()].map((worker) => worker?.instances)),
       apiInstances: sum([...apiById.values()].map((api) => api?.instances)),
       apiRequestRate: sum([...apiById.values()].map((api) => api?.traffic?.requestRate)),
-      storeOps: sum([...redisById.values()].map((store) => store?.rates.ops)),
+      storeOps: sum([
+        ...[...redisById.values()].map((store) => store?.rates.ops),
+        ...[...clusterById.values()].map((cluster) => (cluster?.memberKind === 'redis' ? cluster.load.inRate : null)),
+      ]),
     },
   };
 }

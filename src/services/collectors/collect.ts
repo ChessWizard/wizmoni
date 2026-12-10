@@ -1,17 +1,24 @@
 import type { ApiDerived } from '@/core/apis/derive';
 import { apiHealthFrom, deriveApi, healthEndpointConfig } from '@/core/apis/derive';
+import type { ClickHouseCounters, ClickHouseDerived } from '@/core/clickhouse/derive';
+import { deriveClickHouse } from '@/core/clickhouse/derive';
+import type { PostgresCounters } from '@/core/postgres/derive';
+import { derivePostgres } from '@/core/postgres/derive';
+import type { ClusterDerived, MemberReading, MemberStatus } from '@/core/clusters/derive';
+import { clusterStatus, mergeClickHouse, mergeNats, mergeRedis } from '@/core/clusters/derive';
 import type { EndpointDerived } from '@/core/endpoints/derive';
 import { deriveEndpoint } from '@/core/endpoints/derive';
 import type { NatsCounters, NatsDerived } from '@/core/nats/derive';
 import { deriveNats } from '@/core/nats/derive';
 import type { Frame } from '@/core/metrics/flatten';
-import { flattenApi, flattenEndpoint, flattenNats, flattenRedis, flattenWorker } from '@/core/metrics/flatten';
+import { flattenApi, flattenClickHouse, flattenCluster, flattenEndpoint, flattenNats, flattenPostgres, flattenRedis, flattenWorker } from '@/core/metrics/flatten';
+import type { NatsSnapshot } from '@/core/nats/monitor';
 import { percentilesOf } from '@/core/metrics/percentiles';
-import type { RedisCounters, RedisSnapshot } from '@/core/redis/derive';
+import type { RedisCounters, RedisDerived, RedisSnapshot } from '@/core/redis/derive';
 import type { ManagedRedis, ProviderRedisMetrics } from '@/core/redis/managed';
 import { deriveRedis, evictsWhenFull } from '@/core/redis/derive';
 import { evaluateRules } from '@/core/rules/catalog';
-import type { ApiConfig, ApiSecret, EndpointConfig, EndpointSecret, NatsConfig, RedisConfig, WorkerConfig } from '@/core/resources/kinds';
+import type { ApiConfig, ApiSecret, ClickHouseConfig, ClusterConfig, EndpointConfig, EndpointSecret, NatsConfig, PostgresConfig, RedisConfig, WorkerConfig } from '@/core/resources/kinds';
 import { assertNever } from '@/core/resources/kinds';
 import type { ResourceDerived } from '@/core/resources/derived';
 import type { RelationInput, WorkerDerived } from '@/core/workers/derive';
@@ -26,7 +33,11 @@ import { collectNats } from '@/services/nats/monitor';
 import { platformInfo } from '@/services/platforms/workers';
 import { relationsOfWorker } from '@/services/relations/repo';
 import type { ResourceRecord } from '@/services/resources/repo';
-import { apiSecretOf, endpointSecretOf, getResource, natsSecretOf, redisSecretOf, workerSecretOf } from '@/services/resources/repo';
+import { apiSecretOf, clickhouseSecretOf, clusterMembers, endpointSecretOf, getResource, natsSecretOf, postgresSecretOf, redisSecretOf, workerSecretOf } from '@/services/resources/repo';
+import { collectClickHouse } from '@/services/clickhouse/monitor';
+import { collectPostgres } from '@/services/postgres/monitor';
+import { latestCertificates } from '@/services/certs/check';
+import { ruleData } from '@/services/insights/rule-data';
 import { collectRedis } from '@/services/redis/monitor';
 import { memorystoreInstance, memorystoreMetrics } from '@/services/gcp/memorystore';
 import { apiTraffic } from '@/services/apis/traffic';
@@ -36,13 +47,29 @@ import { describeError } from '@/core/format/errors';
 /** Connections are the part of a NATS snapshot that grows with traffic; the stored copy keeps the busiest. */
 const STORED_CONNECTIONS = 50;
 
-/** The latest NATS view, from memory or, after a restart, from the stored state. */
+/**
+ * The latest NATS view, from memory or, after a restart, from the stored state. For a NATS
+ * cluster it is the cluster's merged view: every stream and consumer once, from its leader.
+ */
 export async function natsDerivedOf(resourceId: string): Promise<NatsDerived | undefined> {
   const live = peekLive(resourceId);
   if (live?.derived?.kind === 'nats') return live.derived;
+  if (live?.derived?.kind === 'cluster' && live.derived.nats) return live.derived.nats;
   const state = await prisma.resourceState.findUnique({ where: { resourceId } });
-  const derived = state?.derived as NatsDerived | null | undefined;
-  return derived?.kind === 'nats' ? derived : undefined;
+  const derived = state?.derived as ResourceDerived | null | undefined;
+  if (derived?.kind === 'nats') return derived;
+  if (derived?.kind === 'cluster' && derived.nats) return derived.nats;
+  return undefined;
+}
+
+/** Subject → ids of the connections subscribed to it, from a connection list read with subscriptions. */
+function subscriberMap(snapshot: NatsSnapshot): Record<string, number[]> | null {
+  if (!snapshot.connz) return null;
+  const map: Record<string, number[]> = {};
+  for (const connection of snapshot.connz.connections ?? []) {
+    for (const subject of connection.subscriptions_list ?? []) (map[subject] ??= []).push(connection.cid);
+  }
+  return map;
 }
 
 /** How many recent collections the rolling response-time percentiles are read from. */
@@ -60,6 +87,7 @@ async function collectNatsResource(resource: ResourceRecord, entry: LiveEntry) {
   const snapshot = await collectNats(config, await natsSecretOf(resource.id));
   const { derived, counters } = deriveNats(snapshot, entry.kind === 'nats' ? (entry.counters as NatsCounters | null) : null, { dlqStreams: config.dlqStreams });
   entry.counters = counters;
+  entry.subscribers = subscriberMap(snapshot);
   const status: LiveStatus = derived.server.healthy ? 'UP' : 'DEGRADED';
   return { derived, frame: flattenNats(derived), status, latencyMs: snapshot.latencyMs };
 }
@@ -140,6 +168,88 @@ async function collectRedisResource(resource: ResourceRecord, entry: LiveEntry) 
   return { derived, frame: flattenRedis(derived), status, latencyMs: snapshot?.latencyMs ?? null };
 }
 
+async function collectPostgresResource(resource: ResourceRecord, entry: LiveEntry) {
+  const config = resource.config as PostgresConfig;
+  const snapshot = await collectPostgres(resource.id, config, await postgresSecretOf(resource.id));
+  const previous = entry.counters && 'ownTotal' in entry.counters ? (entry.counters as PostgresCounters) : null;
+  const { derived, counters } = derivePostgres(snapshot, previous);
+  entry.counters = counters;
+  let status: LiveStatus = 'UP';
+  const lostSlot = derived.replication.slots.some((slot) => slot.walStatus === 'lost');
+  const brokenReceiver = derived.server.role === 'standby' && derived.replication.receiver !== null && derived.replication.receiver.status !== 'streaming';
+  if ((derived.connections.share ?? 0) >= 0.95 || derived.wraparound.share >= 0.5 || lostSlot || brokenReceiver) status = 'DEGRADED';
+  return { derived, frame: flattenPostgres(derived), status, latencyMs: snapshot.latencyMs };
+}
+
+/** A ClickHouse server: its system tables over HTTP, without the load wizmoni's own reading puts on it. */
+async function collectClickHouseResource(resource: ResourceRecord, entry: LiveEntry) {
+  const config = resource.config as ClickHouseConfig;
+  const snapshot = await collectClickHouse(resource.id, config, await clickhouseSecretOf(resource.id));
+  const previous = entry.counters && 'errors' in entry.counters && 'events' in entry.counters ? (entry.counters as ClickHouseCounters) : null;
+  const { derived, counters } = deriveClickHouse(snapshot, previous);
+  entry.counters = counters;
+  let status: LiveStatus = 'UP';
+  const fullDisk = derived.disks.some((disk) => (disk.usedShare ?? 0) >= 0.95);
+  if (derived.replication.readonly > 0 || (derived.parts.rejectedRate ?? 0) > 0 || fullDisk || (derived.memory.share ?? 0) >= 0.95 || derived.replication.keeperSession === false) status = 'DEGRADED';
+  return { derived, frame: flattenClickHouse(derived), status, latencyMs: snapshot.latencyMs };
+}
+
+/** The latest reading of each member: from memory, or from the stored state after a restart. */
+async function memberReadings<D>(members: ResourceRecord[]): Promise<MemberReading<D>[]> {
+  const missing = members.filter((member) => !peekLive(member.id)?.collectedAt).map((member) => member.id);
+  const stored = missing.length ? await prisma.resourceState.findMany({ where: { resourceId: { in: missing } } }) : [];
+  return members.map((member) => {
+    const live = peekLive(member.id);
+    if (live?.collectedAt) {
+      return {
+        id: member.id,
+        name: member.name,
+        status: live.status as MemberStatus,
+        enabled: member.enabled,
+        collectedAt: live.lastSuccessAt === live.collectedAt ? live.collectedAt : live.lastSuccessAt,
+        intervalSec: member.intervalSec,
+        error: live.error,
+        derived: (live.derived as D | null) ?? null,
+        subscribers: live.subscribers ?? null,
+      };
+    }
+    const state = stored.find((row) => row.resourceId === member.id);
+    return {
+      id: member.id,
+      name: member.name,
+      status: (state?.status as MemberStatus | undefined) ?? 'UNKNOWN',
+      enabled: member.enabled,
+      collectedAt: state?.lastSuccessAt?.getTime() ?? null,
+      intervalSec: member.intervalSec,
+      error: state?.lastError ?? null,
+      derived: (state?.derived as D | null) ?? null,
+      subscribers: null,
+    };
+  });
+}
+
+/**
+ * A cluster: its members are collected as resources of their own; the cluster reads their
+ * latest readings and merges them, each NATS stream and consumer from its leader. It opens no
+ * connection of its own, so a cluster adds no load to the servers it describes.
+ */
+async function collectClusterResource(resource: ResourceRecord) {
+  const config = resource.config as ClusterConfig;
+  const members = (await clusterMembers(resource.id)).filter((member) => member.kind === config.memberKind);
+  if (!members.length) throw new Error('This cluster has no members yet: add its servers on the cluster page.');
+  const now = Date.now();
+  let derived: ClusterDerived;
+  if (config.memberKind === 'nats') {
+    derived = mergeNats({ name: resource.name, members: await memberReadings<NatsDerived>(members), now, quorum: config.quorum });
+  } else if (config.memberKind === 'redis') {
+    derived = mergeRedis({ members: await memberReadings<RedisDerived>(members), now, quorum: config.quorum });
+  } else {
+    derived = mergeClickHouse({ members: await memberReadings<ClickHouseDerived>(members), now, quorum: config.quorum });
+  }
+  if (derived.health.up === 0) throw new Error(`None of the ${members.length} members has a fresh reading.`);
+  return { derived, frame: flattenCluster(derived), status: clusterStatus(derived) as LiveStatus, latencyMs: null };
+}
+
 async function collectWorkerResource(resource: ResourceRecord) {
   const config = resource.config as WorkerConfig;
   const secret = await workerSecretOf(resource.id);
@@ -212,6 +322,12 @@ function collectByKind(resource: ResourceRecord, entry: LiveEntry) {
       return collectApiResource(resource, entry);
     case 'endpoint':
       return collectEndpointResource(resource, entry);
+    case 'clickhouse':
+      return collectClickHouseResource(resource, entry);
+    case 'postgres':
+      return collectPostgresResource(resource, entry);
+    case 'cluster':
+      return collectClusterResource(resource);
     default:
       return assertNever(resource.kind);
   }
@@ -219,6 +335,7 @@ function collectByKind(resource: ResourceRecord, entry: LiveEntry) {
 
 function storedCopy(derived: ResourceDerived): object {
   if (derived.kind === 'nats') return { ...derived, connections: derived.connections.slice(0, STORED_CONNECTIONS) };
+  if (derived.kind === 'cluster' && derived.nats) return { ...derived, nats: { ...derived.nats, connections: derived.nats.connections.slice(0, STORED_CONNECTIONS) } };
   return derived;
 }
 
@@ -290,15 +407,19 @@ export async function collectResource(resourceId: string): Promise<void> {
       entry.stateSignature = signature;
     }
 
+    const extra = await ruleData(resource).catch(() => null);
     const hits = evaluateRules(
       {
         now: at,
-        resource: { id: resource.id, name: resource.name, kind: resource.kind, config: resource.config },
+        resource: { id: resource.id, name: resource.name, kind: resource.kind, config: resource.config, clusterId: resource.clusterId },
         derived: error ? null : entry.derived,
         error,
         history: entry.history,
+        certificates: await latestCertificates(resource.id),
+        ...(extra ? { backups: extra.backups, relations: extra.relations } : {}),
       },
       await ruleOverrides(resource.projectId),
+      { memberKind: resource.kind === 'cluster' ? (resource.config as ClusterConfig).memberKind : null, inCluster: Boolean(resource.clusterId) },
     );
     await reconcileFindings({
       projectId: resource.projectId,

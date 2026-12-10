@@ -36,6 +36,12 @@ export const SECTIONS = [
   { slug: '17-troubleshooting', en: 'Troubleshooting', tr: 'Sorun giderme' },
   { slug: '18-environments', en: 'Cloud and on-premises', tr: 'Bulut ve şirket içi' },
   { slug: '19-images', en: 'Building and publishing images', tr: 'İmajları derlemek ve yayınlamak' },
+  { slug: '20-clickhouse', en: 'Watching ClickHouse', tr: "ClickHouse'u izlemek" },
+  { slug: '21-clusters', en: 'Clusters', tr: "Cluster'lar" },
+  { slug: '22-explorer', en: 'Server Query Explorer', tr: 'Server Query Explorer' },
+  { slug: '23-logs', en: 'Logs Explorer', tr: 'Logs Explorer' },
+  { slug: '24-revisions-certificates', en: 'Revisions, traffic and certificates', tr: 'Revizyonlar, trafik ve sertifikalar' },
+  { slug: '25-postgres', en: 'Watching PostgreSQL', tr: "PostgreSQL'i izlemek" },
 ];
 
 const WORDS = {

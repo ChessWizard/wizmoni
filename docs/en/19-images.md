@@ -44,7 +44,7 @@ npm run image:publish -- --image docker.io/<namespace>/wizmoni
 
 When the default builder cannot make two platforms at once (Docker Engine without the containerd image store), the command creates a `wizmoni-builder` builder of the `docker-container` kind and uses it; `--builder` picks another.
 
-A release, step by step: set the version in `package.json` and commit, run `npm run check`, publish, then try the published tag on a clean machine with the installer from [Running on a server](15-docker.md).
+A release, step by step: set the version in `package.json`, add its section to `CHANGELOG.md` and `CHANGELOG.tr.md` (`## <version>`, then `### New`, `### Improved`, `### Fixed` or `### Upgrade notes` with one short line per item, the same items in both) and commit, run `npm run check`, publish, then try the published tag on a clean machine with the installer from [Running on a server](15-docker.md).
 
 ## The workflow
 
@@ -61,7 +61,7 @@ A release, step by step: set the version in `package.json` and commit, run `npm 
 |---|---|
 | Pull request | Both platforms are built and discarded |
 | Push to `main` | Published as `edge` and `sha-<commit>` |
-| Tag `v<version>` | Published under the release tags; the tag must equal the version in `package.json` |
+| Tag `v<version>` | Published under the release tags; the tag must equal the version in `package.json` and the changelogs must have its notes, checked before anything is pushed. Once the image is out, a GitHub release `wizmoni <version>` is opened with the English notes and a link to the Turkish ones, marked pre-release when the version has a suffix such as `-beta.3` |
 
 To release: `git tag v0.2.0 && git push origin v0.2.0` after the version change is on `main`.
 
@@ -94,5 +94,5 @@ sh deploy/install.sh --image localhost:5000/wizmoni --version 0.1.0 --dir /tmp/w
 `docker/hub-readme.md` is the repository's overview on Docker Hub: what wizmoni is, the platforms, the quick start, the tags and the settings. Paste it into the repository's settings once, or let the workflow copy it with `DOCKERHUB_OVERVIEW`.
 
 <!-- foot -->
-← Previous: [Cloud and on-premises](18-environments.md) · [Documentation](README.md)
+← Previous: [Cloud and on-premises](18-environments.md) · [Documentation](README.md) · Next: [Watching ClickHouse](20-clickhouse.md) →
 <!-- /foot -->

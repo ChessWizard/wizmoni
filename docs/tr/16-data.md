@@ -15,7 +15,7 @@ Konsolun verisinin çoğu ilişkiseldir: projeler, kaynaklar, ilişkiler, bulgul
 | Veri | Nerede |
 |---|---|
 | Kişiler, oturumlar, konsol ayarları, denetim | `User`, `Session`, `Setting`, `AuditEvent` |
-| Projeler, kimlik bilgileri (şifreli), kaynaklar (gizli bilgileri şifreli), ilişkiler | `Project`, `Credential`, `Resource`, `Relation` |
+| Projeler (kişilerin kaydettiği harita konumlarıyla), kimlik bilgileri (şifreli), kaynaklar (gizli bilgileri şifreli, her birinin ait olduğu cluster'la), ilişkiler | `Project` (`topologyLayout`), `Credential`, `Resource` (`clusterId`), `Relation` |
 | Kaynak başına son durum; yeni açılmış bir konsolun yedeği | `ResourceState` |
 | Metrik geçmişi | `wizmoni_metrics`: `frames_raw`, `frames_1m`, `frames_1h`, `metric_keys`, `meta` |
 | Kural geçersiz kılmaları ve bulgular | `RuleOverride`, `Finding`, `Analysis` |
@@ -26,7 +26,7 @@ Konsolun verisinin çoğu ilişkiseldir: projeler, kaynaklar, ilişkiler, bulgul
 
 ## Ne saklanmaz
 
-Mesaj gövdeleri, stream içerikleri, subject listeleri, bulut kaynaklarının durumu ve container listeleri bir ekran ihtiyaç duyduğunda okunur, asla kopyalanmaz.
+Mesaj gövdeleri, stream içerikleri, subject listeleri, Redis anahtarları ve değerleri, ClickHouse ve PostgreSQL sorgu sonuçları, log satırları, bulut kaynaklarının durumu, revizyonlar, sertifikalar ve container listeleri bir ekran, Explorer, Logs Explorer ya da asistan ihtiyaç duyduğunda okunur, asla kopyalanmaz. İçerik okumak, neyin geri geldiğini değil neyin sorulduğunu içeren bir denetim kaydı bırakır.
 
 ## Üç katmanlı metrik geçmişi
 

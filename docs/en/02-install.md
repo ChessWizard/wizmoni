@@ -62,7 +62,7 @@ The demo is an order pipeline: it creates four streams (`INTAKE`, `ORDERS`, `AUD
 | `WIZMONI_METRICS_ENGINE` | `auto` (default) uses TimescaleDB for metric history when the server has it, else plain PostgreSQL; `postgres` or `timescaledb` to choose. Read once, when the metric store is created. |
 | `WIZMONI_SECURE_COOKIES` | `true` when served over HTTPS. |
 | `ANTHROPIC_API_KEY` | Optional; a key stored in Settings takes precedence. |
-| `CLAUDE_BIN`, `NATS_BIN`, `DOCKER_BIN` | Optional full paths when `PATH` finds the wrong program. |
+| `CLAUDE_BIN`, `NATS_BIN`, `DOCKER_BIN`, `PG_DUMP_BIN`, `PG_DUMPALL_BIN` | Optional full paths when `PATH` finds the wrong program, or a newer `pg_dump` and `pg_dumpall` for PostgreSQL servers newer than the client installed. |
 
 ## Production
 

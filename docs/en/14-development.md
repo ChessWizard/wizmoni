@@ -32,22 +32,25 @@ The commands, the rules the code keeps, and how to add a rule, a flow action or 
 
 ## Adding a rule
 
-1. Define it in `src/core/rules/nats-rules.ts` or `worker-rules.ts`: key, kind, category, defaults, number of fixes and `evaluate`.
+1. Define it in the rules file of its kind (`nats-rules.ts`, `redis-rules.ts`, `clickhouse-rules.ts`, `worker-rules.ts`…), or in `cluster-rules.ts`, `cert-rules.ts` or `backup-rules.ts` for rules that are not about one kind: key, `appliesTo` (a kind, `cluster`, or `any` for something every kind can have), `scope` (`channel` for stream and consumer rules, which a cluster runs once on its leaders' numbers), category, defaults, number of fixes and `evaluate`. A rule that predicts reaching a limit uses `forecastTo` from `forecast.ts`.
 2. Add it to the exported list.
 3. Add `rule.<key>.title`, `.message`, `.about` and `.fix.1…n` to both catalogues; the message may use the hit's params and `{resource}`.
-4. Add a test in `tests/rules.test.ts`.
+4. When an Explorer question shows its subject, map the rule to it in `src/core/insights/links.ts`, so the finding opens it.
+5. Add a test in `tests/rules.test.ts` or `tests/insights-rules.test.ts`.
 
 ## Adding a resource kind
 
-A kind declares its role, and the map, relations, live views and Claude's context follow from that. The compiler lists every place a new kind must be handled: each switch over kinds ends in `assertNever`.
+A kind declares its traits, and the map, relations, live views, rules, the Explorer, backups and Claude's context follow from them. The compiler lists every place a new kind must be handled: each switch over kinds ends in `assertNever`. ClickHouse is the worked example of a store added end to end.
 
-1. `src/core/resources/kinds.ts`: add it to `RESOURCE_KINDS` with its role in `KIND_ROLE` and an interval, a config schema and a secret schema (with `SECRET_FIELDS`).
+1. `src/core/resources/kinds.ts`: add it to `RESOURCE_KINDS` with its `KIND_TRAITS` — role, whether it can be grouped in a cluster (then also `CLUSTERABLE_KINDS`), the relations it starts and accepts, channels, readable messages and its interval — a config schema and a secret schema (with `SECRET_FIELDS`). A server kind spreads `serverHostFields` to get **Runs on**, and with it logs, platform questions, snapshots and definition backups.
 2. A pure derivation in `src/core/<kind>/derive.ts` and its metrics in `src/core/metrics/flatten.ts`.
 3. A collector in `src/services/<kind>/` and its branch in `collectByKind` (`src/services/collectors/collect.ts`).
-4. Its headline and sparklines in `src/services/live/views.ts`, its summary in `src/services/claude/context.ts`, rules in `src/core/rules/`.
-5. Form fields in `features/resources/components/resource-form.tsx`, a screen, an icon in `KIND_ICON`, and the `kind.*` texts.
+4. Its node in `src/core/system/adapters.ts`, its headline and sparklines in `src/services/live/views.ts`, its summary in `src/services/claude/context.ts`, rules in `src/core/rules/`.
+5. What it can be asked: questions in `src/core/explorer/catalog.ts` answered in `src/services/explorer/`; its TLS addresses in `src/core/certs/targets.ts`; its own logs, if the host does not have them, in `src/services/logs/read.ts`; its backup strategies in `strategiesFor` (`src/core/backups/types.ts`) and `src/services/backups/strategies.ts`.
+6. If it can form clusters, how members merge in `src/core/clusters/derive.ts`.
+7. Form fields in `features/resources/components/resource-form.tsx`, a screen, an icon in `KIND_ICON`, and the `kind.*` texts.
 
-The endpoint and API kinds are worked examples; the API kind also shows a kind that shares a role with another (`canSwitchKind`).
+The endpoint and API kinds are smaller examples; the API kind also shows a kind that shares a role with another (`canSwitchKind`).
 
 ## Adding a flow action
 

@@ -1,6 +1,8 @@
 import { compareVersions } from '../nats/monitor';
 import type { NatsDerived } from '../nats/derive';
 import { mean } from '../metrics/flatten';
+import type { ForecastParams } from './forecast';
+import { FORECAST_DEFAULTS, forecastTo, trendEvidence } from './forecast';
 import type { RuleDefinition, RuleHit } from './types';
 import { lastValues } from './types';
 
@@ -62,6 +64,35 @@ export const storageUsage: RuleDefinition<{ warnPct: number; critPct: number }> 
           maxGb: round(server.jetstream.storageMax / GB, 2),
         },
         evidence: { storageUsed: server.jetstream.storageUsed, storageMax: server.jetstream.storageMax },
+      },
+    ];
+  },
+};
+
+/** At the rate of the recent past JetStream reaches max_storage soon; publishes then fail with "insufficient resources". */
+export const storageForecast: RuleDefinition<ForecastParams> = {
+  key: 'nats.storage.forecast',
+  appliesTo: 'nats',
+  category: 'capacity',
+  defaults: FORECAST_DEFAULTS,
+  fixes: 3,
+  evaluate({ derived, history, params }) {
+    const server = nats(derived);
+    if (!server || server.jetstream.storageMax <= 0) return [];
+    const forecast = forecastTo(history, 'js.storage', server.jetstream.storageMax, params);
+    if (!forecast) return [];
+    return [
+      {
+        subject: 'jetstream',
+        severity: forecast.hours <= params.critHours ? 'CRIT' : 'WARN',
+        params: {
+          hours: round(forecast.hours),
+          rate: round((forecast.trend.slope * 3600) / GB, 2),
+          usedGb: round(server.jetstream.storageUsed / GB, 2),
+          maxGb: round(server.jetstream.storageMax / GB, 2),
+          window: Math.round(forecast.trend.spanSec / 60),
+        },
+        evidence: { storageUsed: server.jetstream.storageUsed, storageMax: server.jetstream.storageMax, trend: trendEvidence(forecast.trend) },
       },
     ];
   },
@@ -208,6 +239,7 @@ export const plaintextClient: RuleDefinition<{ _: boolean }> = {
 export const streamNoByteLimit: RuleDefinition<{ warnShare: number }> = {
   key: 'stream.no_byte_limit',
   appliesTo: 'nats',
+  scope: 'channel',
   category: 'capacity',
   defaults: { warnShare: 0.25 },
   fixes: 2,
@@ -239,6 +271,7 @@ export const streamNoByteLimit: RuleDefinition<{ warnShare: number }> = {
 export const dlqActivity: RuleDefinition<{ windowFrames: number }> = {
   key: 'stream.dlq.activity',
   appliesTo: 'nats',
+  scope: 'channel',
   category: 'performance',
   defaults: { windowFrames: 30 },
   fixes: 2,
@@ -262,6 +295,7 @@ export const dlqActivity: RuleDefinition<{ windowFrames: number }> = {
 export const consumerSaturated: RuleDefinition<{ critRatio: number; forFrames: number }> = {
   key: 'consumer.saturated',
   appliesTo: 'nats',
+  scope: 'channel',
   category: 'performance',
   defaults: { critRatio: 0.9, forFrames: 2 },
   fixes: 3,
@@ -295,6 +329,7 @@ export const consumerSaturated: RuleDefinition<{ critRatio: number; forFrames: n
 export const backlogGrowing: RuleDefinition<{ windowFrames: number; minGrowing: number; minBacklog: number; critBacklog: number }> = {
   key: 'consumer.backlog.growing',
   appliesTo: 'nats',
+  scope: 'channel',
   category: 'performance',
   defaults: { windowFrames: 6, minGrowing: 4, minBacklog: 100, critBacklog: 10_000 },
   fixes: 3,
@@ -327,6 +362,7 @@ export const backlogGrowing: RuleDefinition<{ windowFrames: number; minGrowing: 
 export const consumerUnbound: RuleDefinition<{ _: boolean }> = {
   key: 'consumer.unbound',
   appliesTo: 'nats',
+  scope: 'channel',
   category: 'availability',
   defaults: { _: true },
   fixes: 2,
@@ -364,6 +400,7 @@ const sum = (values: number[]) => values.reduce((total, value) => total + value,
 export const redelivery: RuleDefinition<{ windowFrames: number; minDeliveries: number; maxAmplification: number; minRedelivered: number; persistFrames: number }> = {
   key: 'consumer.redelivery',
   appliesTo: 'nats',
+  scope: 'channel',
   category: 'performance',
   defaults: { windowFrames: 12, minDeliveries: 30, maxAmplification: 1.5, minRedelivered: 10, persistFrames: 12 },
   fixes: 4,
@@ -411,6 +448,7 @@ export const redelivery: RuleDefinition<{ windowFrames: number; minDeliveries: n
 export const consumerRetrying: RuleDefinition<{ windowFrames: number }> = {
   key: 'consumer.retrying',
   appliesTo: 'nats',
+  scope: 'channel',
   category: 'performance',
   defaults: { windowFrames: 6 },
   fixes: 2,
@@ -444,6 +482,7 @@ export const consumerRetrying: RuleDefinition<{ windowFrames: number }> = {
 export const consumerStalled: RuleDefinition<{ stallSec: number; critSec: number }> = {
   key: 'consumer.stalled',
   appliesTo: 'nats',
+  scope: 'channel',
   category: 'availability',
   defaults: { stallSec: 300, critSec: 900 },
   fixes: 4,
@@ -569,6 +608,7 @@ export const serverRestarted: RuleDefinition<{ _: boolean }> = {
 export const streamNearLimit: RuleDefinition<{ warnPct: number; critPct: number }> = {
   key: 'stream.near_limit',
   appliesTo: 'nats',
+  scope: 'channel',
   category: 'capacity',
   defaults: { warnPct: 80, critPct: 95 },
   fixes: 3,
@@ -596,6 +636,7 @@ export const streamNearLimit: RuleDefinition<{ warnPct: number; critPct: number 
 export const streamNoConsumers: RuleDefinition<{ windowFrames: number }> = {
   key: 'stream.no_consumers',
   appliesTo: 'nats',
+  scope: 'channel',
   category: 'configuration',
   defaults: { windowFrames: 6 },
   fixes: 2,
@@ -622,6 +663,7 @@ export const streamNoConsumers: RuleDefinition<{ windowFrames: number }> = {
 export const streamMemoryStorage: RuleDefinition<{ _: boolean }> = {
   key: 'stream.memory_storage',
   appliesTo: 'nats',
+  scope: 'channel',
   category: 'durability',
   defaults: { _: true },
   fixes: 2,
@@ -643,6 +685,7 @@ export const streamMemoryStorage: RuleDefinition<{ _: boolean }> = {
 export const unlimitedRedelivery: RuleDefinition<{ _: boolean }> = {
   key: 'consumer.max_deliver.unlimited',
   appliesTo: 'nats',
+  scope: 'channel',
   category: 'durability',
   defaults: { _: true },
   fixes: 2,
@@ -666,6 +709,7 @@ export const unlimitedRedelivery: RuleDefinition<{ _: boolean }> = {
 export const consumerExpiryRisk: RuleDefinition<{ warnShare: number }> = {
   key: 'consumer.expiry_risk',
   appliesTo: 'nats',
+  scope: 'channel',
   category: 'durability',
   defaults: { warnShare: 0.5 },
   fixes: 3,
@@ -695,6 +739,7 @@ export const consumerExpiryRisk: RuleDefinition<{ warnShare: number }> = {
 export const consumerDrainSlow: RuleDefinition<{ warnMin: number; critMin: number; minBacklog: number }> = {
   key: 'consumer.drain.slow',
   appliesTo: 'nats',
+  scope: 'channel',
   category: 'performance',
   defaults: { warnMin: 15, critMin: 60, minBacklog: 100 },
   fixes: 3,
@@ -718,11 +763,37 @@ export const consumerDrainSlow: RuleDefinition<{ warnMin: number; critMin: numbe
 };
 
 
+/**
+ * The server is part of a NATS cluster but is watched on its own: its streams and consumers are
+ * read from it alone, so what other servers lead is not judged here and the subscribers on the
+ * other servers are not counted. Grouping its servers into a cluster reads each once, from its leader.
+ */
+export const natsClusterUngrouped: RuleDefinition<{ _: boolean }> = {
+  key: 'nats.cluster.ungrouped',
+  appliesTo: 'nats',
+  category: 'configuration',
+  defaults: { _: true },
+  fixes: 2,
+  evaluate({ derived, resource }) {
+    const server = nats(derived);
+    if (!server || resource.clusterId || server.server.routes === 0) return [];
+    return [
+      {
+        subject: 'cluster',
+        severity: 'INFO',
+        params: { cluster: server.server.clusterName || '—', routes: server.server.routes },
+        evidence: { clusterName: server.server.clusterName, routes: server.server.routes, metaLeader: server.server.meta?.leader ?? null },
+      },
+    ];
+  },
+};
+
 export const NATS_RULES = [
   natsDown,
   jetstreamOff,
   storageUsage,
   storageProjection,
+  storageForecast,
   volatileStore,
   slowConsumers,
   versionMin,
@@ -745,4 +816,5 @@ export const NATS_RULES = [
   unlimitedRedelivery,
   consumerExpiryRisk,
   consumerDrainSlow,
+  natsClusterUngrouped,
 ];

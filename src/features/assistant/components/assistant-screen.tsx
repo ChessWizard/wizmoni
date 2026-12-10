@@ -110,6 +110,7 @@ function Conversation({
     const resource = rest.join(':');
     if (kind === 'history.list') return t('assistant.status.historyList', { resource });
     if (kind === 'history.read') return t('assistant.status.historyRead', { resource });
+    if (kind === 'logs.search') return t('assistant.status.logsSearch', { resource });
     return status || null;
   };
 

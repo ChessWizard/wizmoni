@@ -4,16 +4,28 @@
 
 # Yedekler
 
-Bir yedekleme politikası neyin, nereye, ne sıklıkla yedekleneceğini ve ne kadar saklanacağını söyler. Her yedek vardığı yerde kontrol edilir, sunucudan çıkmadan önce şifrelenebilir ve wizmoni olmadan açılır.
+Bir yedekleme politikası neyin, nereye, ne sıklıkla yedekleneceğini ve ne kadar saklanacağını söyler. Her kaynak türünün kendisine uyan bir stratejisi vardır; yeni bir politika kapalı başlar ve önce dry run ile kontrol edilir; her yedek vardığı yerde kontrol edilir, sunucudan çıkmadan önce şifrelenebilir ve wizmoni olmadan açılır.
 
 ## Stratejiler
 
-| Strateji | Ne yapar | Geri yükleme |
-|---|---|---|
-| NATS stream yedeği | Seçilen her stream için (hiçbiri seçilmezse hepsi için) `nats stream backup` çalıştırır, isteğe bağlı olarak consumer yapılandırmasıyla. Her stream, `backup.json` ve `stream.tar.s2` içeren bir klasör olur. | `nats stream restore <klasör>`; yedeğin `RESTORE.txt` dosyasına yazılır |
-| Compute Engine disk snapshot'ı | JetStream verisini tutan VM'in disklerinin snapshot'ını Compute API üzerinden alır. Çökme tutarlıdır (crash-consistent). | Snapshot'tan bir disk oluştur ve bağla |
+wizmoni bir kaynağa yalnızca türüne ve çalıştığı yere uyan stratejileri sunar. Önce kaynağın tuttuğu veri gelir, sonra çalıştığı altyapının kopyalayabildikleri.
 
-Stream yedekleri wizmoni sunucusunda `nats` CLI'ı (container imajında var) ve NATS kaynağının istemci URL'ini ister. Kimlik bilgileri, NKey'ler, `.creds` dosyaları ve TLS dosyaları CLI'a ortam değişkenleri ve özel geçici dosyalarla gider, asla komut satırında değil.
+| Strateji | Kimin için | Ne yapar | Kopya nerede durur | Geri yükleme |
+|---|---|---|---|---|
+| NATS stream yedeği | NATS sunucuları ve NATS cluster'ları | Seçilen her stream için (hiçbiri seçilmezse hepsi için) `nats stream backup` çalıştırır, isteğe bağlı olarak consumer yapılandırmasıyla. Bir cluster bir kez yedeklenir; yanıt veren herhangi bir üye üzerinden, o düşerse sıradakine geçerek. | Hedeflerin | `nats stream restore <klasör>` |
+| Redis RDB kopyası | Kendi yönettiğin Redis | Redis'ten replikasyon protokolüyle bir snapshot ister (`redis-cli --rdb` gibi) ve başlığını ve bitiş işaretini kontrol eder. Redis sunucusuna hiçbir şey yazılmaz. | Hedeflerin | Redis'i durdur, `dump.rdb`'yi `CONFIG GET dir` / `dbfilename`'in gösterdiği yere koy, AOF kapalıyken başlat |
+| Memorystore dışa aktarımı | Memorystore for Redis | Google'dan instance'ı bir Cloud Storage bucket'ına dışa aktarmasını ister ve nesnenin geldiğini kontrol eder. | GCS hedefin, şifresiz (dosyayı Google yazar) | `gcloud redis instances import` |
+| ClickHouse dışa aktarımı | ClickHouse | `schema.sql` (veritabanı ve tablolar, geri yüklenecek sırada) ve veri tutan her tablo için gzip'li bir Native dosyası yazar. Taşınabilir: her ClickHouse okur. | Hedeflerin | `clickhouse-client < schema.sql`, sonra tablo başına bir `INSERT … FORMAT Native` |
+| ClickHouse yerel yedeği | ClickHouse | `BACKUP … TO Disk(…) ASYNC` çalıştırır ve `system.backups` üzerinden izler. Sunucu yapılandırmasında bir yedek diski (`backups.allowed_disk`) ister. | O diskte; wizmoni asla silmez | `RESTORE … FROM Disk(…)` |
+| PostgreSQL dökümü | PostgreSQL | Seçilen her veritabanı için (hiçbiri seçilmezse ayarlardaki, ya da kullanıcının bağlanabildiği tümü) yazmaları durdurmadan tek bir tutarlı anlık görüntüden `pg_dump --format=custom` çalıştırır; isteğe bağlı olarak rolleri ve tablespace'leri `pg_dumpall --globals-only --no-role-passwords` ile alır. `pg_dump` en az sunucunun ana sürümünde olmalıdır ([PostgreSQL'i izlemek](25-postgres.md)). | Hedeflerin | `pg_restore --clean --if-exists --no-owner -d <veritabanı> <dosya>.dump`; roller için önce `psql -f globals.sql` |
+| Platform tanımı | Cloud Run, Kubernetes ya da Docker'daki her şey | Servis, worker pool, workload ya da container tanımını, platformun kendisinin yazdığı alanlar olmadan kaydeder. Tüm hedefler şifrelemiyorsa ortam değişkenlerinin değerleri maskelenir. | Hedeflerin | Cloud Run için `curl -X PATCH …`, `kubectl apply -f`, `docker compose up -d` |
+| Compute Engine disk snapshot'ı | Compute Engine VM'indeki her şey | VM'in disklerinin snapshot'ını Compute API üzerinden alır. Çökme tutarlıdır (crash-consistent). | Compute Engine'de, seçtiğin depolama konumunda | Snapshot'tan bir disk oluştur ve bağla |
+
+Her set, bu komutları kendi dosya adlarıyla yazılmış hâlde `RESTORE.txt` içinde taşır. Stream yedekleri wizmoni sunucusunda `nats` CLI'ını (container imajında var) ve kaynakta ya da cluster üyelerinden birinde bir istemci URL'ini ister. Kimlik bilgileri, NKey'ler, `.creds` dosyaları ve TLS dosyaları CLI'a ortam değişkenleri ve özel geçici dosyalarla gider, asla komut satırında değil.
+
+## Önce kontrol et, sonra aç
+
+Yeni bir politika **kapalı** kaydedilir. **Kontrol et (deneme)** — kaydetmeden önce formda ve kaydedilmiş her politikada — hiçbir şey yazmadan kaynağı ve hedefi okur: kopyalayacağı stream'leri, tabloları ya da anahtarları ölçülen boyutlarıyla, hedefin onları alıp alamayacağını ve neyin beklendiğini (fork edilmesi gereken bir Redis snapshot'ı, yedek diski olmayan bir ClickHouse sunucusu, maskelenecek ortam değerleri) gösterir. Kontrol doğru göründüğünde politikayı aç. Bir politikanın kaydedilmesi, açılıp kapanması ve her başarılı çalışma denetim kaydına yazılır.
 
 ## İzlediği iyi uygulamalar
 
@@ -25,7 +37,7 @@ Stream yedekleri wizmoni sunucusunda `nats` CLI'ı (container imajında var) ve 
 | Çıkmadan önce şifrelenir | Hedef başına: OpenSSL'in kendi biçiminde PBKDF2-SHA256 (200.000 tur) ile AES-256-CBC; yani `openssl` ve parola onu açar, wizmoni gerekmez. |
 | 3-2-1 | Bir politika hedefine teslim eder ve **ayrıca şuraya kopyalar**: ikinci bir ortam, farklı bir konum. |
 | Geçmişi koruyan saklama | En yeni N tanesi, artı son günlerin, haftaların ve ayların her birinin en yenisi (dede-baba-oğul). Başarısız çalışmalar günlükleri için tutulur. |
-| Sessizlik fark edilir | İki aralık ve on dakika boyunca hiçbir şey başarılı olmazsa kritik bir *yedek gecikti* bildirimi gider; bir sonraki başarıya kadar bir kez. |
+| Sessizlik fark edilir | İki aralık ve on dakika boyunca hiçbir şey başarılı olmazsa bir *yedek gecikti* uyarısı gider; bir sonraki başarıya kadar bir kez. |
 
 ## Hedefler
 
@@ -33,7 +45,7 @@ Stream yedekleri wizmoni sunucusunda `nats` CLI'ı (container imajında var) ve 
 - **Google Cloud Storage** — bir bucket ve önek; nesne oluşturabilen, listeleyebilen ve silebilen bir proje kimlik bilgisiyle. Silinmeye karşı bucket'ta nesne sürümlemeyi ya da bir saklama kilidini aç.
 - **SFTP sunucusu** — SSH üzerinden SFTP konuşan herhangi bir sunucu: bir NAS, bir yedek sunucusu, bir depolama kutusu. Yalnızca anahtarla kimlik doğrulama, sunucunun host anahtarı sabitlenmiş olarak.
 
-Her çalışma hedefin altına `<proje>/<kaynak>/<zaman>/` yazar. Disk snapshot'larının hedefe ihtiyacı yoktur; seçilen depolama konumunda Compute Engine'de kalırlar.
+Her çalışma hedefin altına `<proje>/<kaynak>/<zaman>/` yazar. Disk snapshot'ları ve ClickHouse yerel yedekleri hedef istemez: onları sağlayıcı tutar. Memorystore dışa aktarımı şifresiz bir Cloud Storage hedefi ister, çünkü dosyayı Google'ın kendisi yazar.
 
 ## Örnek: bir SFTP sunucusuna şifreli yedekler
 
@@ -90,11 +102,18 @@ for f in $(find . -name '*.enc'); do openssl enc -d -aes-256-cbc -pbkdf2 -iter 2
 NATS_URL=nats://nats.example.com:4222 nats stream restore ./orders
 ```
 
-Hâlâ var olan bir stream önce silinmeli ya da yeniden adlandırılmalıdır; `nats stream restore` var olanın üzerine yazmaz. Arada bir test sunucusuna geri yükleme alıştırması yap: kimsenin geri yüklemediği bir yedek bir umuttur.
+Hâlâ var olan bir stream önce silinmeli ya da yeniden adlandırılmalıdır; `nats stream restore` var olanın üzerine yazmaz. Diğer stratejiler de aynı sırayı izler — kontrol et, şifreyi çöz, sonra yukarıdaki tablodaki komut — ve `RESTORE.txt` bunu açıkça yazar. Bir ClickHouse dışa aktarımı tablo tablo geri yüklenir:
+
+```bash
+clickhouse-client --multiquery < schema.sql
+gunzip -c events.logs.native.gz | clickhouse-client --query 'INSERT INTO events.logs FORMAT Native'
+```
+
+Arada bir test sunucusuna geri yükleme alıştırması yap: kimsenin geri yüklemediği bir yedek bir umuttur.
 
 ## Zamanlama, saklama ve uyarılar
 
-Bir politika her N dakikada bir çalışır (varsayılan günde bir); zamanlayıcı her 30 saniyede bir kontrol eder. Başarılı bir çalışmadan sonra saklama kuralı, artık tutmadığı yedekleri teslim edildikleri her yerden siler. **Şimdi çalıştır** hemen bir çalışma başlatır; bir flow da bir politikayı çalıştırabilir. Başarı ve başarısızlık bildirilir; başarısızlık ve geciken politika kritiktir.
+Bir politika her N dakikada bir çalışır (varsayılan günde bir); zamanlayıcı her 30 saniyede bir kontrol eder. Başarılı bir çalışmadan sonra saklama kuralı, artık tutmadığı yedekleri teslim edildikleri her yerden siler. **Şimdi çalıştır** hemen bir çalışma başlatır; bir flow da bir politikayı çalıştırabilir. Başarı ve başarısızlık bildirilir: başarısızlık kritik, geciken bir politika uyarıdır. Insights iki bulgu ekler: etkin bir politikanın kapsamadığı bir veri deposu için **Yedeği olmayan veri**, bir politikanın son çalışmalarının hepsi başarısızken **Yedekler üst üste başarısız**. Disk snapshot'larını ve ClickHouse yerel yedeklerini wizmoni budamaz; onları kendi araçları tutar ya da siler.
 
 <!-- foot -->
 ← Önceki: [Flow'lar ve otomatik ölçekleme](08-flows.md) · [Dokümantasyon](README.md) · Sonraki: [Bildirimler ve Slack](10-notifications.md) →

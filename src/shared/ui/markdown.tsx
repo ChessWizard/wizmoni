@@ -1,12 +1,24 @@
+import Link from 'next/link';
 import type { ReactNode } from 'react';
+import type { IconName } from './icons';
+import { Icon } from './icons';
+import { isProjectPath } from '@/shared/lib/paths';
 
 /**
  * A small Markdown reader for assistant answers. It builds React elements and never
  * accepts HTML: headings, lists, fenced code, tables, bold, inline code and http links.
+ * Links to paths inside wizmoni (/p/…) become buttons that open the page in place: the
+ * assistant uses them to send the engineer to the right logs or Explorer query.
  */
+function iconOf(path: string): IconName {
+  if (/\/logs(\?|$)/.test(path)) return 'logs';
+  if (/\/explorer(\?|$)/.test(path)) return 'search';
+  return 'link';
+}
+
 function inline(text: string, keyBase: string): ReactNode[] {
   const out: ReactNode[] = [];
-  const pattern = /(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\((https?:\/\/[^)\s]+)\))/g;
+  const pattern = /(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\((https?:\/\/[^)\s]+|\/p\/[^)\s]+)\))/g;
   let last = 0;
   let index = 0;
   for (const match of text.matchAll(pattern)) {
@@ -18,11 +30,25 @@ function inline(text: string, keyBase: string): ReactNode[] {
     else if (token.startsWith('**')) out.push(<strong key={key}>{token.slice(2, -2)}</strong>);
     else {
       const label = token.slice(1, token.indexOf(']'));
-      out.push(
-        <a key={key} href={match[2]} target="_blank" rel="noreferrer noopener">
-          {label}
-        </a>,
-      );
+      const target = match[2];
+      if (target.startsWith('/p/')) {
+        out.push(
+          isProjectPath(target) ? (
+            <Link key={key} href={target} className="md-action">
+              <Icon name={iconOf(target)} size={13} />
+              {label}
+            </Link>
+          ) : (
+            label
+          ),
+        );
+      } else {
+        out.push(
+          <a key={key} href={target} target="_blank" rel="noreferrer noopener">
+            {label}
+          </a>,
+        );
+      }
     }
     last = start + token.length;
   }

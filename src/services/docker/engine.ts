@@ -2,7 +2,7 @@ import { dirname } from 'node:path';
 import type { PlatformInfo } from '@/core/workers/derive';
 import { EMPTY_PLATFORM } from '@/core/workers/derive';
 import type { WorkerConfig, WorkerSecret } from '@/core/resources/kinds';
-import { httpJson } from '@/services/net/http';
+import { httpCall, httpJson } from '@/services/net/http';
 import { run } from '@/services/shell/exec';
 import { withSecretFiles } from '@/services/shell/secret-files';
 
@@ -10,7 +10,7 @@ import { withSecretFiles } from '@/services/shell/secret-files';
  * The Docker Engine API, over the local unix socket or a remote engine's TCP port with
  * TLS (`tcp://host:2376`), for workers that run as containers on premises.
  */
-type DockerTarget = WorkerConfig['docker'];
+export type DockerTarget = WorkerConfig['docker'];
 
 function engineUrl(target: DockerTarget, path: string): { url: string; socketPath?: string } {
   if (!target.host) return { url: `http://localhost${path}`, socketPath: target.socketPath };
@@ -113,4 +113,38 @@ export async function scaleCompose(target: DockerTarget, secret: WorkerSecret, i
   });
   if (result.code !== 0) throw new Error(result.stderr.trim() || `docker compose exited with ${result.code}`);
   return result.command;
+}
+
+/** A GET on the Docker Engine API. */
+export function dockerGet<T>(target: DockerTarget, secret: WorkerSecret, path: string, timeoutMs = 10_000): Promise<T> {
+  return call<T>(target, secret, path, timeoutMs);
+}
+
+/** The bytes of an Engine API answer, for the multiplexed log stream. */
+export async function dockerRaw(target: DockerTarget, secret: WorkerSecret, path: string, timeoutMs = 15_000): Promise<Buffer> {
+  const { url, socketPath } = engineUrl(target, path);
+  const result = await httpCall(url, {
+    socketPath,
+    timeoutMs,
+    maxBytes: 16 * 1024 * 1024,
+    tls: { ca: target.tls.ca, cert: target.tls.cert, key: secret.dockerKey, serverName: target.tls.serverName, insecure: target.tls.insecure },
+  });
+  if (result.status < 200 || result.status >= 300) throw new Error(`${path.split('?')[0]} answered ${result.status}: ${result.body.trim().slice(0, 200)}`);
+  return result.raw;
+}
+
+export interface DockerContainer {
+  Id: string;
+  Names: string[];
+  Image: string;
+  State: string;
+  Status: string;
+  Created: number;
+  Ports?: { PrivatePort: number; PublicPort?: number; Type: string; IP?: string }[];
+  Labels?: Record<string, string>;
+}
+
+/** The containers a target names: one by name, or every container of a compose service. */
+export function containersOf(target: DockerTarget, secret: WorkerSecret): Promise<DockerContainer[]> {
+  return call<DockerContainer[]>(target, secret, `/containers/json?all=true&filters=${encodeURIComponent(filtersFor(target))}`);
 }

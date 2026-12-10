@@ -17,8 +17,9 @@ wizmoni'nin söylediği her şey projenin gelen kutusuna düşer ve Slack kanall
 | | Bulgu çözüldü | Duyurulmuş bir bulgu düzelir; duyurulduğu önem düzeyinde gönderilir, böylece uyarıyı alan kanal çözüldüğünü de alır |
 | Claude analizleri | Aksiyon planı hazır | Claude, açılan bir bulgu için adımları yazdı (otomatik analiz) |
 | | Periyodik inceleme | Proje incelemesi seçilen riske ulaşır |
-| Yedekler | Yedek başarısız / gecikti / başarılı | Bir çalışma biter ya da iki aralık boyunca hiçbiri başarılı olmaz |
+| Yedekler | Yedek başarısız / gecikti / başarılı | Bir çalışma biter ya da iki aralık boyunca hiçbiri başarılı olmaz; *Yedeği olmayan veri* ve *Yedekler üst üste başarısız* bulgu olarak gelir |
 | Akışlar | Akış başarısız / uygulandı / deneme | Bir akış başarısız olur, eylemini çalıştırır ya da deneme modunda karar verir |
+| wizmoni'den yapılan değişiklikler | Trafik dağılımı değişti / Rollout işlemi / Sertifika yenileme istendi | Biri wizmoni'den bir Cloud Run dağılımını değiştirir, bir Kubernetes rollout'unu yeniden başlatır, duraklatır, sürdürür ya da geri alır veya bir cert-manager sertifikasını yeniler; bilgi seviyesindedir, kimin yaptığını söyler ve sayfaya bağlanır |
 | — | Test | Biri test gönderir; her zaman iletilir |
 
 Bir bulgu her önem düzeyi için bir kez duyurulur: kritiğe yükselen bir uyarı yeniden duyurulur, uyarıya inip yeniden kritik olan bir bulgu duyurulmaz. Bildirimler varsayılan olarak 30 gün tutulur (Ayarlar → Veri).

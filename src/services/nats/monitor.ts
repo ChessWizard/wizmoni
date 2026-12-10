@@ -1,5 +1,5 @@
-import type { Connz, Jsz, NatsSnapshot, Varz } from '@/core/nats/monitor';
-import { connzSchema, jszSchema, varzSchema } from '@/core/nats/monitor';
+import type { Connz, Jsz, LinkCounter, NatsSnapshot, Varz } from '@/core/nats/monitor';
+import { connzSchema, jszSchema, linksOf, varzSchema } from '@/core/nats/monitor';
 import type { NatsConfig, NatsSecret } from '@/core/resources/kinds';
 import type { HttpAuth, TlsMaterial } from '@/services/net/http';
 import { httpJson } from '@/services/net/http';
@@ -44,17 +44,25 @@ export async function collectNats(config: NatsConfig, secret: NatsSecret = {}): 
   const latencyMs = Date.now() - started;
   const varz: Varz = varzSchema.parse(varzRaw);
 
-  const [jszRaw, connzRaw, health, monitorPublic] = await Promise.all([
+  const wantsRoutes = varz.routes > 0;
+  const wantsGateways = Boolean(varz.gateway?.name);
+  const wantsLeafs = varz.leafnodes > 0;
+  const [jszRaw, connzRaw, health, monitorPublic, routezRaw, gatewayzRaw, leafzRaw] = await Promise.all([
     getJson(access, `jsz?streams=true&consumers=true&config=true${account}`, 10_000).catch(() => null),
     getJson(access, 'connz?subs=1&limit=1024', 10_000).catch(() => null),
     getJson(access, 'healthz?js-enabled-only=true')
       .then(() => ({ ok: true as const }))
       .catch((error: Error) => ({ ok: false as const, error: error.message })),
     isPublicHost(access.base),
+    wantsRoutes ? getJson(access, 'routez').catch(() => undefined) : Promise.resolve(null),
+    wantsGateways ? getJson(access, 'gatewayz').catch(() => undefined) : Promise.resolve(null),
+    wantsLeafs ? getJson(access, 'leafz').catch(() => undefined) : Promise.resolve(null),
   ]);
 
   const jsz: Jsz | null = jszRaw ? jszSchema.parse(jszRaw) : null;
   const connz: Connz | null = connzRaw ? connzSchema.parse(connzRaw) : null;
+  const linksMissing = routezRaw === undefined || gatewayzRaw === undefined || leafzRaw === undefined;
+  const links: LinkCounter[] | null = linksMissing ? null : wantsRoutes || wantsGateways || wantsLeafs ? linksOf({ routez: routezRaw, gatewayz: gatewayzRaw, leafz: leafzRaw }) : null;
 
   return {
     at: Date.now(),
@@ -64,6 +72,7 @@ export async function collectNats(config: NatsConfig, secret: NatsSecret = {}): 
     varz,
     jsz,
     connz,
+    links,
     monitorPublic,
   };
 }

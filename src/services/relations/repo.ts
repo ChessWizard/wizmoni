@@ -1,6 +1,12 @@
-import type { ConsumesConfig, RelationConfig, RelationKind, RelationShape } from '@/core/resources/kinds';
-import { isResourceKind, parseRelationConfig, RELATION_KINDS, relationKindsBetween, relationSchemaFor } from '@/core/resources/kinds';
+import type { ConsumesConfig, MemberKind, RelationConfig, RelationKind, RelationShape, ResourceKind } from '@/core/resources/kinds';
+import { effectiveKind, isResourceKind, parseRelationConfig, RELATION_KINDS, relationKindsBetween, relationSchemaFor } from '@/core/resources/kinds';
 import { prisma } from '@/services/db/client';
+
+/** The kind whose relations a resource takes: its own, or for a cluster its members'. */
+function memberKindOf(row: { kind: string; config: unknown }): MemberKind {
+  const memberKind = row.kind === 'cluster' ? ((row.config ?? {}) as { memberKind?: string }).memberKind : null;
+  return effectiveKind(row.kind as ResourceKind, memberKind);
+}
 
 function toShape(row: { id: string; kind: string; fromId: string; toId: string; config: unknown }): RelationShape | null {
   if (!(RELATION_KINDS as readonly string[]).includes(row.kind)) return null;
@@ -28,7 +34,7 @@ export async function createRelation(
     prisma.resource.findUnique({ where: { id: input.toId } }),
   ]);
   if (!from || !to || from.projectId !== projectId || to.projectId !== projectId) throw new Error('relation.error.project');
-  if (from.id === to.id || !isResourceKind(from.kind) || !isResourceKind(to.kind) || !relationKindsBetween(from.kind, to.kind).includes(input.kind)) {
+  if (from.id === to.id || !isResourceKind(from.kind) || !isResourceKind(to.kind) || !relationKindsBetween(memberKindOf(from), memberKindOf(to)).includes(input.kind)) {
     throw new Error('relation.error.kinds');
   }
   const config = parseRelationConfig(input.kind, input.config);

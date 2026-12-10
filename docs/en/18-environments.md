@@ -91,6 +91,32 @@ Without `metrics-server` the instance count and limits still show; usage stays e
 
 The URL, plus what the endpoint asks for: headers, basic or bearer authentication, a private CA, a client certificate for mutual TLS. An internal endpoint must be reachable from wizmoni, exactly like a NATS server.
 
+## ClickHouse
+
+- **Same private network** — `http://10.0.0.8:8123` and a read-only user (`GRANT SELECT ON system.*`, plus `SELECT` on the databases you want to explore). Allow the HTTP port only from wizmoni's address.
+- **TLS** — `https://clickhouse.internal:8443` with the CA when it is private, and a client certificate when the server checks clients.
+- **ClickHouse Cloud or a managed service** — its HTTPS address and a user it gives you; **Runs on** stays *Other*, so logs come from the server's `system.text_log`.
+- **Native backups** need a backup disk in the server's configuration (`backups.allowed_disk`); the portable export needs nothing on the server. See [Watching ClickHouse](20-clickhouse.md).
+
+## PostgreSQL
+
+- **Same private network** — the server's address and port 5432 with a monitoring role: `CREATE ROLE wizmoni LOGIN PASSWORD '…'; GRANT pg_monitor TO wizmoni;`, and in `pg_hba.conf` a line that lets it in from wizmoni's address only. SSL mode `prefer` uses TLS when the server offers it.
+- **TLS** — `require` encrypts without checking the certificate; `verify-full` checks it against the CA in the TLS section and the host name, the right choice across networks.
+- **Cloud SQL or another managed service** — its private IP or the Cloud SQL Auth Proxy's address, a user it gives you with `pg_monitor` (Cloud SQL: `cloudsqlsuperuser` grants it), **Runs on** *Other*. Server log files cannot be read there, so logs come from Cloud Logging when the project is set, otherwise not at all.
+- **Backups** run `pg_dump` from the wizmoni server, so its client must be at least the server's major version. See [Watching PostgreSQL](25-postgres.md).
+
+## Logs, the Explorer and certificates
+
+What wizmoni can read beside a server's own protocol depends on **Runs on**, and each place needs its own permission:
+
+| Where it runs | Logs need | Platform questions and revisions need |
+|---|---|---|
+| Compute Engine, Cloud Run, Memorystore | `roles/logging.viewer` on the Google Cloud connection | Compute Viewer, Cloud Run Viewer (Cloud Run Developer to change splits), Memorystore Redis Viewer |
+| Kubernetes, GKE or on premises | `get` on `pods/log` in the namespace | `get`/`list` on pods, events, the workload and its ReplicaSets or ControllerRevisions; `patch` on deployments for rollouts; `get`/`patch` on cert-manager `certificates/status` to renew |
+| Docker | The engine connection (socket or TLS port) | The same connection |
+
+Certificates are read by a TLS handshake from the wizmoni server, so a TLS address must be reachable from it, like any other address. See [Server Query Explorer](22-explorer.md), [Logs Explorer](23-logs.md) and [Revisions, traffic and certificates](24-revisions-certificates.md).
+
 ## Backups, flows and the assistant
 
 - **Backups** — in Google Cloud, a bucket with versioning; on premises, an SFTP server or a mounted NAS folder; in both, **also copy to** a target in the other place for 3-2-1. See [Backups](09-backups.md).

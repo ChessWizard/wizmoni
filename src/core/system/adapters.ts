@@ -1,10 +1,14 @@
 import type { ApiDerived } from '../apis/derive';
+import type { ClickHouseDerived } from '../clickhouse/derive';
+import type { PostgresDerived } from '../postgres/derive';
+import { XID_LIMIT } from '../postgres/derive';
+import type { ClusterDerived } from '../clusters/derive';
 import type { EndpointDerived } from '../endpoints/derive';
 import type { NatsDerived } from '../nats/derive';
 import type { RedisDerived } from '../redis/derive';
 import type { ResourceDerived } from '../resources/derived';
 import type { ResourceKind } from '../resources/kinds';
-import { KIND_ROLE } from '../resources/kinds';
+import { roleOf } from '../resources/kinds';
 import type { ConsumePerf, PlatformInfo, ProducePerf, WorkerDerived } from '../workers/derive';
 import type { ChannelInfo, Dimension, EdgeKind, NodeStatus, Redundancy, SystemEdge, SystemModel, SystemNode, Throughput } from './model';
 
@@ -20,6 +24,8 @@ export interface ResourceInput {
   platform: string | null;
   status: NodeStatus;
   derived: ResourceDerived | null;
+  /** For a cluster, the kind of its members. */
+  memberKind?: string | null;
 }
 
 export interface RelationInputLite {
@@ -171,7 +177,7 @@ function natsNode(base: Omit<SystemNode, 'throughput' | 'latencyMs' | 'errorShar
   const someReplicated = derived.streams.some((stream) => stream.replicas >= 2);
   return {
     ...base,
-    throughput: { rate: derived.server.inMsgsRate, capacityNow: null, capacityMax: null, sourceKey: 'system.source.server', waiting: derived.totals.backlog },
+    throughput: { rate: derived.totals.pubRate ?? derived.server.traffic.clientInMsgsRate ?? derived.server.inMsgsRate, capacityNow: null, capacityMax: null, sourceKey: 'system.source.server', waiting: derived.totals.backlog },
     latencyMs: null,
     errorShare: null,
     dimensions,
@@ -208,6 +214,79 @@ function redisNode(base: Omit<SystemNode, 'throughput' | 'latencyMs' | 'errorSha
   };
 }
 
+function clickhouseNode(base: Omit<SystemNode, 'throughput' | 'latencyMs' | 'errorShare' | 'dimensions' | 'channels' | 'redundancy'>, derived: ClickHouseDerived): SystemNode {
+  const dimensions: Dimension[] = [];
+  if (derived.memory.tracked !== null && derived.memory.limit) {
+    dimensions.push({ key: 'memory', labelKey: 'system.dim.memory', unit: 'bytes', current: derived.memory.tracked, limit: derived.memory.limit, scales: 'load', raise: 'size', assumptionKey: 'system.assume.memory' });
+  }
+  for (const disk of derived.disks) {
+    if (disk.total > 0) dimensions.push({ key: `disk:${disk.name}`, labelKey: 'system.dim.disk', params: { disk: disk.name }, unit: 'bytes', current: disk.total - disk.free, limit: disk.total, scales: 'load', raise: 'size' });
+  }
+  if (derived.parts.maxPerPartition !== null && derived.parts.delayAt) {
+    dimensions.push({ key: 'parts', labelKey: 'system.dim.parts', unit: 'count', current: derived.parts.maxPerPartition, limit: derived.parts.delayAt, scales: 'load', raise: 'config', assumptionKey: 'system.assume.parts' });
+  }
+  if (derived.connections.max) {
+    dimensions.push({ key: 'clients', labelKey: 'system.dim.clients', unit: 'count', current: derived.connections.total, limit: derived.connections.max, scales: 'load', raise: 'config', assumptionKey: 'system.assume.clients' });
+  }
+  const replicated = (derived.replication.replicatedTables ?? 0) > 0;
+  return {
+    ...base,
+    throughput: { rate: derived.load.queryRate, capacityNow: null, capacityMax: null, sourceKey: 'system.source.queries', completed: derived.load.queryRate === null ? null : derived.load.queryRate - (derived.load.failedRate ?? 0) },
+    latencyMs: derived.load.meanQueryMs ?? derived.server.latencyMs,
+    errorShare: derived.load.failedShare,
+    dimensions,
+    channels: [],
+    redundancy: replicated ? { level: 'partial', noteKey: 'system.redundancy.replicatedTables' } : { level: 'none', noteKey: 'system.redundancy.singleServer' },
+  };
+}
+
+function postgresNode(base: Omit<SystemNode, 'throughput' | 'latencyMs' | 'errorShare' | 'dimensions' | 'channels' | 'redundancy'>, derived: PostgresDerived): SystemNode {
+  const dimensions: Dimension[] = [
+    { key: 'clients', labelKey: 'system.dim.clients', unit: 'count', current: derived.connections.total, limit: derived.connections.usable, scales: 'load', raise: 'config', assumptionKey: 'system.assume.pgConnections' },
+    { key: 'wraparound', labelKey: 'system.dim.wraparound', unit: 'count', current: derived.wraparound.maxAge, limit: XID_LIMIT, scales: 'fixed', raise: 'config', assumptionKey: 'system.assume.wraparound' },
+  ];
+  const streaming = derived.replication.standbys.filter((standby) => standby.state === 'streaming').length;
+  const redundancy: SystemNode['redundancy'] =
+    derived.server.role === 'standby'
+      ? { level: 'partial', noteKey: 'system.redundancy.pgStandby' }
+      : streaming > 0
+        ? { level: 'partial', noteKey: 'system.redundancy.pgStandbys' }
+        : { level: 'none', noteKey: 'system.redundancy.pgSingle' };
+  return {
+    ...base,
+    throughput: { rate: derived.load.tps, capacityNow: null, capacityMax: null, sourceKey: 'system.source.transactions', completed: derived.load.commitRate },
+    latencyMs: derived.server.latencyMs,
+    errorShare: derived.load.rollbackShare,
+    dimensions,
+    channels: [],
+    redundancy,
+  };
+}
+
+function clusterNode(base: Omit<SystemNode, 'throughput' | 'latencyMs' | 'errorShare' | 'dimensions' | 'channels' | 'redundancy'>, derived: ClusterDerived): SystemNode {
+  const up = derived.health.up;
+  const spare = up - derived.health.quorum;
+  const redundancy =
+    spare >= 1
+      ? ({ level: 'full', noteKey: 'system.redundancy.clusterSpare', params: { up, quorum: derived.health.quorum } } as const)
+      : up > 0
+        ? ({ level: 'partial', noteKey: 'system.redundancy.clusterNoSpare', params: { up, quorum: derived.health.quorum } } as const)
+        : ({ level: 'none', noteKey: 'system.redundancy.clusterDown' } as const);
+  if (derived.nats) {
+    const node = natsNode(base, derived.nats);
+    return { ...node, throughput: { ...node.throughput, rate: derived.load.publishedRate ?? derived.load.inRate ?? node.throughput.rate }, redundancy };
+  }
+  return {
+    ...base,
+    throughput: { rate: derived.load.inRate, capacityNow: null, capacityMax: null, sourceKey: derived.memberKind === 'redis' ? 'system.source.mainThread' : 'system.source.queries' },
+    latencyMs: null,
+    errorShare: null,
+    dimensions: [],
+    channels: [],
+    redundancy,
+  };
+}
+
 function endpointNode(base: Omit<SystemNode, 'throughput' | 'latencyMs' | 'errorShare' | 'dimensions' | 'channels' | 'redundancy'>, derived: EndpointDerived | null): SystemNode {
   return {
     ...base,
@@ -221,12 +300,15 @@ function endpointNode(base: Omit<SystemNode, 'throughput' | 'latencyMs' | 'error
 }
 
 export function nodeOf(resource: ResourceInput): SystemNode {
-  const base = { id: resource.id, name: resource.name, kind: resource.kind, role: KIND_ROLE[resource.kind], status: resource.status, enabled: resource.enabled, platform: resource.platform };
+  const base = { id: resource.id, name: resource.name, kind: resource.kind, role: roleOf(resource.kind, resource.memberKind), status: resource.status, enabled: resource.enabled, platform: resource.platform };
   const derived = resource.derived;
   if (derived?.kind === 'worker') return workerNode(base, derived);
   if (derived?.kind === 'api') return apiNode(base, derived);
   if (derived?.kind === 'nats') return natsNode(base, derived);
   if (derived?.kind === 'redis') return redisNode(base, derived);
+  if (derived?.kind === 'clickhouse') return clickhouseNode(base, derived);
+  if (derived?.kind === 'postgres') return postgresNode(base, derived);
+  if (derived?.kind === 'cluster') return clusterNode(base, derived);
   if (resource.kind === 'endpoint') return endpointNode(base, derived?.kind === 'endpoint' ? derived : null);
   return { ...base, throughput: NO_THROUGHPUT, latencyMs: null, errorShare: null, dimensions: [], channels: [], redundancy: { level: 'unknown', noteKey: 'system.redundancy.unknown' } };
 }
@@ -236,7 +318,7 @@ function servicePerf(derived: ResourceDerived | null): { consumes: ConsumePerf[]
   return { consumes: [], produces: [], maxInstances: null };
 }
 
-const EDGE_KINDS: readonly EdgeKind[] = ['consumes', 'produces', 'calls', 'uses'];
+const EDGE_KINDS: readonly EdgeKind[] = ['consumes', 'produces', 'calls', 'uses', 'depends'];
 
 export function edgeOf(relation: RelationInputLite, byId: Map<string, ResourceInput>): SystemEdge | null {
   if (!(EDGE_KINDS as readonly string[]).includes(relation.kind)) return null;

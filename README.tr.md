@@ -8,19 +8,20 @@
 
 wizmoni, sistemlerinin üzerinde çalıştığı kaynakları izlemek ve yönetmek için kendi sunucunda çalışan bir konsoldur. Metriklerini toplar, gördüğünü açıklar, ölçümlere göre kurallar ve flow'larla aksiyon alır ve istediğin an Claude'a sistem hakkında soru sorup yanıtıyla aynı ekrandan harekete geçmeni sağlar.
 
-Tek bir teknolojiye bağlı değildir: her kaynak rolü olan bir türdür (mesaj hub'ı, servis, depo ya da endpoint) ve harita, kurallar, kapasite modeli ve Claude'un bağlamı bu rolden türer. Bugünkü türler NATS sunucuları, worker'lar, API'ler, Redis ve HTTP/TCP endpoint'leridir; Google Cloud, Kubernetes, Docker ya da düz adresler üzerinde. Yeni bir teknoloji yeni bir türdür.
+Tek bir teknolojiye bağlı değildir: her kaynak rolü olan bir türdür (mesaj hub'ı, servis, depo ya da endpoint) ve harita, kurallar, kapasite modeli ve Claude'un bağlamı bu rolden türer. Bugünkü türler NATS sunucuları, worker'lar, API'ler, Redis, ClickHouse, PostgreSQL, HTTP/TCP endpoint'leri ve sunucu cluster'larıdır; Google Cloud, Kubernetes, Docker ya da düz adresler üzerinde. Yeni bir teknoloji yeni bir türdür.
 
-[English](README.md) · [Dokümantasyon](docs/tr/README.md)
+[English](README.md) · [Dokümantasyon](docs/tr/README.md) · [Değişiklikler](CHANGELOG.tr.md)
 
 ## Neler yapar
 
-- **Her türden kaynak** — NATS sunucuları (stream'ler, consumer'lar, bağlantılar, JetStream depolaması), Cloud Run, Kubernetes ya da Docker üzerindeki worker'lar ve API'ler (instance'lar, kullanım, istek hızı, p50/p95/p99 gecikme, hata oranı), kendi kurduğun ya da Memorystore Redis (bellek, isabet oranı, komutlar, kalıcılık, replikasyon) ve HTTP/TCP endpoint'leri (gecikme, durum, gövde, sertifika süresi).
+- **Her türden kaynak** — NATS sunucuları (stream'ler, consumer'lar, bağlantılar, JetStream depolaması), Cloud Run, Kubernetes ya da Docker üzerindeki worker'lar ve API'ler (instance'lar, kullanım, istek hızı, p50/p95/p99 gecikme, hata oranı), kendi kurduğun ya da Memorystore Redis (bellek, isabet oranı, komutlar, kalıcılık, replikasyon), ClickHouse (sorgular, insert'ler, part'lar, merge'ler, replikasyon, diskler), PostgreSQL (transaction'lar, önbellek isabeti, bağlantılar, kilitler, wraparound, replikasyon ve slot'lar, en ağır tablolar ve sorgular) ve HTTP/TCP endpoint'leri (gecikme, durum, gövde, sertifika süresi). NATS, Redis ya da ClickHouse sunucularından oluşan bir cluster tek bir kaynaktır; üyelerin birlikte tuttuğu bir kez sayılır.
 - **Canlı izleme ve geçmiş** — her kaynağın değişen metrikleri, kaynakların birbirini nasıl beslediğini ve çağırdığını gösteren hareketli bir harita ve ham, dakikalık ve saatlik katmanlarda 15 dakikadan bir yıla geçmiş.
+- **Sunucuya sor, loglarını oku** — Sorgu Gezgini her kaynağa, türünün ve altyapısının yanıtlayabildiklerini sorar: NATS stream'leri ve mesajları, Redis anahtarları, salt okunur ClickHouse ve PostgreSQL SQL'i, oturumlar, kilitler ve sorgular, Cloud Run revizyonları, Kubernetes pod'ları, Docker container'ları; her satır eksiksiz açılır, kopyalanır ve kendi detayına götürür. Logs Explorer Cloud Logging, Kubernetes, Docker, ClickHouse ve PostgreSQL loglarını tek bir sorgu diliyle okur. Trafikleriyle revizyonlar ve her TLS adresinin sunduğu sertifikalar da yanlarında.
 - **Bulgular** — erişilebilirlik, kapasite, performans, kalıcılık, güvenlik ve yapılandırma kuralları her toplamadan sonra çalışır; kanıt ve numaralı düzeltmelerle, proje bazında eşiklerle; bilerek yapılan yeniden denemeler hatadan ayrılır.
 - **Sistem analizi ve kapasite** — akış dengesi, yollar, etki alanı, tek hata noktaları ve "bugünkü trafiğin iki katında ilk ne bozulur" gibi yük senaryoları; hepsi ölçülmüş değerlerden.
 - **Metriklerden aksiyon** — aralık, (bir saat diliminde) cron, bulgu ya da dış tetikleyicili flow'lar, koşullar ve aksiyonlar: ölçekleme, otomatik ölçekleme, boyutlandırma, bildirim, webhook, yedek; dry run ve bekleme süresi. Aynı aksiyonlar her kaynakta bir onayın arkasında, denetim kaydına yazılarak.
 - **İstediğin an Claude** — bir proje konuşmasında ya da herhangi bir bulgu, kaynak ya da analizden sistem hakkında sor; her zaman en güncel ölçümlerle. Yanıtlar öncelik sırasına konmuş aksiyonlar olarak gelir, wizmoni'nin yapabildikleri işaretlenir. Claude yeni bulguları kendiliğinden analiz edebilir ve projeyi düzenli olarak gözden geçirebilir; iyi yanıtlar bir sonraki seferi çağrı yapmadan yanıtlayan kayıtlı çözümler olarak saklanır. Anthropic API, sunucudaki Claude Code ya da herkesin kendi eşleştirilmiş makinesindeki Claude Code üzerinden; model her çağrıda seçilir.
-- **Yedekler** — bir klasöre, Cloud Storage'a ya da bir SFTP sunucusuna NATS stream yedekleri: çıkmadan önce şifrelenir, vardığı yerde doğrulanır, 3-2-1 için kopyalanır, günlük, haftalık ve aylık saklanır, yalnızca `openssl` ile açılır. Compute Engine disk snapshot'ları.
+- **Yedekler** — NATS stream'leri, Redis RDB kopyaları ve Memorystore dışa aktarımları, ClickHouse dışa aktarımları ve yerel yedekleri, PostgreSQL dökümleri ve platform tanımları bir klasöre, Cloud Storage'a ya da bir SFTP sunucusuna: çıkmadan önce şifrelenir, vardığı yerde doğrulanır, 3-2-1 için kopyalanır, günlük, haftalık ve aylık saklanır, yalnızca `openssl` ile açılır, her biri kendi geri yükleme komutlarıyla. Compute Engine disk snapshot'ları.
 - **Bildirimler** — uygulama içi gelen kutusu ve önem derecesi ve tür filtreli Slack kanalları; düzeltme ya da Claude'un planı mesajın içinde.
 - **Bulut ve şirket içi** — Google Cloud, Docker ve Kubernetes sağlayıcıları; özel CA'lar ve karşılıklı TLS, token'lar, NKey'ler ve `.creds`, izlemenin önünde vekiller, TLS üzerinden Docker.
 - **Türkçe ve İngilizce**, koyu ve açık tema, kendi markan, roller, davetler ve denetim, saklanırken şifrelenen gizli bilgiler. Telemetri yok.
@@ -62,11 +63,11 @@ docker run -d --name wizmoni --restart unless-stopped -p 3200:3200 -v wizmoni-da
 Kalıcı bir makine için kurulum betikleri sürümü sabitler, ilk sahibi oluşturur, istenirse HTTPS ya da ayrı bir veritabanı ekler ve tek komutla günceller. Docker'lı bir Debian ya da Ubuntu sunucuda:
 
 ```bash
-sudo docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.2 /opt/wizmoni/deploy/install.sh > install.sh
+sudo docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.3 /opt/wizmoni/deploy/install.sh > install.sh
 ```
 
 ```bash
-sudo sh install.sh --version 0.1.0-beta.2 --owner-email sen@ornek.com
+sudo sh install.sh --version 0.1.0-beta.3 --owner-email sen@ornek.com
 ```
 
 [Debian ya da Ubuntu](docs/tr/15-docker.md#debian-ya-da-ubuntu-adım-adım), [Windows](docs/tr/15-docker.md#windows-10-ve-11-adım-adım) ve [macOS](docs/tr/15-docker.md#macos-adım-adım) için adım adım kurulum ve [kurulumdan sonraki ilk adımlar](docs/tr/15-docker.md#kurulumdan-sonra) [Sunucuda çalıştırmak](docs/tr/15-docker.md) sayfasındadır. İmajı yayınlamak: [İmajları derlemek ve yayınlamak](docs/tr/19-images.md).

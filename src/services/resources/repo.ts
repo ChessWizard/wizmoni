@@ -1,5 +1,18 @@
-import type { ApiSecret, EndpointSecret, NatsSecret, RedisSecret, ResourceConfig, ResourceKind, WorkerSecret } from '@/core/resources/kinds';
-import { apiSecretSchema, canSwitchKind, endpointSecretSchema, isResourceKind, mergeSecret, natsSecretSchema, parseConfig, redisSecretSchema, SECRET_FIELDS, workerSecretSchema } from '@/core/resources/kinds';
+import type { ApiSecret, ClickHouseSecret, ClusterConfig, EndpointSecret, NatsSecret, PostgresSecret, RedisSecret, ResourceConfig, ResourceKind, WorkerSecret } from '@/core/resources/kinds';
+import {
+  apiSecretSchema,
+  canSwitchKind,
+  clickhouseSecretSchema,
+  postgresSecretSchema,
+  endpointSecretSchema,
+  isResourceKind,
+  mergeSecret,
+  natsSecretSchema,
+  parseConfig,
+  redisSecretSchema,
+  SECRET_FIELDS,
+  workerSecretSchema,
+} from '@/core/resources/kinds';
 import { ruleByKey } from '@/core/rules/catalog';
 import { fingerprintOf } from '@/core/rules/types';
 import { prisma } from '@/services/db/client';
@@ -17,6 +30,7 @@ export interface ResourceRecord {
   hasSecret: boolean;
   secretFields: string[];
   credentialId: string | null;
+  clusterId: string | null;
   intervalSec: number;
   enabled: boolean;
 }
@@ -41,6 +55,7 @@ function toRecord(row: NonNullable<Row>): ResourceRecord {
     hasSecret: Boolean(row.secret),
     secretFields: Object.keys(secret).filter((key) => secret[key]),
     credentialId: row.credentialId,
+    clusterId: row.clusterId,
     intervalSec: row.intervalSec,
     enabled: row.enabled,
   };
@@ -79,6 +94,95 @@ export async function apiSecretOf(resourceId: string): Promise<ApiSecret> {
 
 export async function endpointSecretOf(resourceId: string): Promise<EndpointSecret> {
   return endpointSecretSchema.parse(await secretRow(resourceId));
+}
+
+/** Every secret field of a resource, decrypted; for server code that reads a field by name, such as a client key for a TLS check. */
+export async function rawSecretOf(resourceId: string): Promise<Record<string, string>> {
+  return secretRow(resourceId);
+}
+
+export async function postgresSecretOf(resourceId: string): Promise<PostgresSecret> {
+  return postgresSecretSchema.parse(await secretRow(resourceId));
+}
+
+export async function clickhouseSecretOf(resourceId: string): Promise<ClickHouseSecret> {
+  return clickhouseSecretSchema.parse(await secretRow(resourceId));
+}
+
+/** The members of a cluster resource. */
+export async function clusterMembers(clusterId: string): Promise<ResourceRecord[]> {
+  const rows = await prisma.resource.findMany({ where: { clusterId }, orderBy: { name: 'asc' } });
+  return rows.map(toRecord);
+}
+
+/**
+ * Make these resources the cluster's members: each must be in the same project, of the
+ * cluster's member kind and not in another cluster. Members left out are released.
+ */
+export async function setClusterMembers(clusterId: string, memberIds: string[]): Promise<void> {
+  const cluster = await prisma.resource.findUnique({ where: { id: clusterId } });
+  if (!cluster || cluster.kind !== 'cluster') throw new Error('cluster.error.missing');
+  const config = parseConfig('cluster', cluster.config) as ClusterConfig;
+  const wanted = [...new Set(memberIds)];
+  const rows = await prisma.resource.findMany({ where: { id: { in: wanted } } });
+  for (const row of rows) {
+    if (row.projectId !== cluster.projectId || row.kind !== config.memberKind) throw new Error('cluster.error.memberKind');
+    if (row.clusterId && row.clusterId !== clusterId) throw new Error('cluster.error.otherCluster');
+  }
+  await prisma.$transaction([
+    prisma.resource.updateMany({ where: { clusterId, id: { notIn: wanted } }, data: { clusterId: null } }),
+    prisma.resource.updateMany({ where: { id: { in: rows.map((row) => row.id) } }, data: { clusterId } }),
+  ]);
+}
+
+/**
+ * Point the relations that end on a member at the cluster instead. The relations keep their
+ * ids, so the history stored under them (`rel.<id>.*` on the service) carries on; a relation the
+ * cluster already has (same service, kind and channel) is left where it is and reported. Open
+ * stream and consumer findings of the members move to the cluster, where those rules now run.
+ */
+export async function moveRelationsToCluster(clusterId: string): Promise<{ moved: number; kept: number; findings: number }> {
+  const members = await prisma.resource.findMany({ where: { clusterId }, select: { id: true } });
+  const memberIds = members.map((member) => member.id);
+  if (!memberIds.length) return { moved: 0, kept: 0, findings: 0 };
+  const [relations, existing] = await Promise.all([
+    prisma.relation.findMany({ where: { toId: { in: memberIds } }, orderBy: { createdAt: 'asc' } }),
+    prisma.relation.findMany({ where: { toId: clusterId } }),
+  ]);
+  const signature = (relation: { fromId: string; kind: string; config: unknown }) => {
+    const config = (relation.config ?? {}) as Record<string, unknown>;
+    return [relation.fromId, relation.kind, config.stream ?? '', config.consumer ?? '', config.subject ?? '', config.note ?? ''].join('|');
+  };
+  const taken = new Set(existing.map(signature));
+  let moved = 0;
+  let kept = 0;
+  for (const relation of relations) {
+    const key = signature(relation);
+    if (taken.has(key)) {
+      kept += 1;
+      continue;
+    }
+    taken.add(key);
+    await prisma.relation.update({ where: { id: relation.id }, data: { toId: clusterId } });
+    moved += 1;
+  }
+  const open = await prisma.finding.findMany({
+    where: { resourceId: { in: memberIds }, status: { in: ['OPEN', 'ACKNOWLEDGED'] }, OR: [{ subject: { startsWith: 'stream:' } }, { subject: { startsWith: 'consumer:' } }] },
+    orderBy: { lastSeenAt: 'desc' },
+  });
+  const carried = new Set<string>();
+  let findings = 0;
+  for (const finding of open) {
+    const fingerprint = fingerprintOf(clusterId, finding.ruleKey, finding.subject);
+    if (carried.has(fingerprint) || (await prisma.finding.count({ where: { fingerprint, status: { in: ['OPEN', 'ACKNOWLEDGED'] } } }))) {
+      await prisma.finding.update({ where: { id: finding.id }, data: { status: 'RESOLVED', resolvedAt: new Date() } });
+      continue;
+    }
+    carried.add(fingerprint);
+    await prisma.finding.update({ where: { id: finding.id }, data: { resourceId: clusterId, fingerprint } });
+    findings += 1;
+  }
+  return { moved, kept, findings };
 }
 
 export interface ResourceInput {

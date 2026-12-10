@@ -55,9 +55,9 @@ ARG EMBEDDED_POSTGRES=true
 ARG INSTALL_DOCKER_CLI=true
 ARG INSTALL_CLAUDE_CODE=false
 
-RUN apk add --no-cache libc6-compat openssl tini su-exec openssh-client \
+RUN apk add --no-cache libc6-compat openssl tini su-exec openssh-client "postgresql${POSTGRES_MAJOR}-client" \
  && if [ "$EMBEDDED_POSTGRES" = "true" ]; then \
-      apk add --no-cache "postgresql${POSTGRES_MAJOR}" "postgresql${POSTGRES_MAJOR}-client"; \
+      apk add --no-cache "postgresql${POSTGRES_MAJOR}"; \
     fi \
  && if [ "$INSTALL_DOCKER_CLI" = "true" ]; then \
       apk add --no-cache docker-cli docker-cli-compose; \

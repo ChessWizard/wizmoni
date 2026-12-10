@@ -8,7 +8,7 @@ import { isClaudeSessionVar } from '@/core/agent/protocol';
  * Every external program wizmoni runs goes through here: never a shell, always an
  * argument list, always a timeout, and only a binary from the allowlist.
  */
-export const ALLOWED_BINARIES = ['claude', 'nats', 'docker', 'sftp', 'ssh-keyscan'] as const;
+export const ALLOWED_BINARIES = ['claude', 'nats', 'docker', 'sftp', 'ssh-keyscan', 'pg_dump', 'pg_dumpall'] as const;
 export type Binary = (typeof ALLOWED_BINARIES)[number];
 
 export class BinaryMissing extends Error {

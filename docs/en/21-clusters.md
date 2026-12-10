@@ -1,0 +1,55 @@
+<!-- nav -->
+[wizmoni](../../README.md) · [Documentation](README.md) · [Türkçe](../tr/21-clusters.md)
+<!-- /nav -->
+
+# Clusters
+
+A cluster groups resources of one kind — three NATS servers, a Redis primary with its replicas, ClickHouse replicas — into one resource. Relations attach to the cluster, so a replicated stream is counted once, the servers' own chatter stays apart from real load, and findings land where they belong.
+
+## Making one
+
+Add a resource of kind **Cluster**, choose what its members are (NATS, Redis or ClickHouse) and pick the members on its page. A resource belongs to at most one cluster, and only resources of the chosen kind can join. The members keep their own settings, collection and history; the cluster has no connection of its own and reads everything through them.
+
+| Setting | Meaning |
+|---|---|
+| Member kind | NATS, Redis or ClickHouse. It decides which views, rules, Explorer questions and backups the cluster gets. |
+| Quorum | How many members must answer for the cluster to be healthy. Empty: a majority for NATS (2 of 3), one member for the others. |
+| Note | Free text shown on the page and on the map. |
+
+## How a NATS cluster is read
+
+Every collection merges the members that answered recently (within three of their intervals, at least 30 seconds):
+
+- **Each stream and consumer once, from its leader.** Every member lists the replicated streams it holds; wizmoni takes the leader's copy. When the leader does not answer, it takes the most advanced copy (highest sequence) from a healthy member, says it is not the leader's, and still names the leader. When the leader comes back, it reads from it again.
+- **Subscribers and instances from all members.** A worker connected to `nats-1` and another connected to `nats-3` are two instances of the same consumer: the members' connection lists are merged before they are counted.
+- **Real load apart from chatter.** Servers in a cluster talk to each other over routes (and gateways and leaf nodes): heartbeats, RAFT traffic, interest updates. wizmoni reads those links' counters and subtracts them, so the cluster's *in* and *out* rates are what clients send and receive. An idle three-node cluster shows its few messages a second as internal chatter, not as load.
+- **Real messages apart from connection traffic.** What clients send still includes acknowledgements, pull requests and heartbeats, so the headline numbers of a NATS cluster are **published** (the streams' sequences, each stream once, from its leader) and **processed** (what the consumers acknowledged). Beside them, two stacked tiles show *client traffic* (everything on the connections, in and out) and the traffic *between members* (replication, RAFT and routing), which is never counted as load.
+
+The cluster page shows the members with their role, version, client and internal rates, connections, CPU and the streams and consumers each one leads; health (members up, quorum, meta leader, peers the cluster reports that wizmoni does not watch, mixed versions); and the merged streams and consumers with the member each was read from. On a NATS cluster with JetStream the member table also shows each member's Published and Processed: the messages written to the streams it leads and acknowledged on the consumers it leads. A client may send through any member, but only the stream leader writes the message, so these columns add up to the cluster's Published and Processed, while Client in also carries acks, pulls and heartbeats.
+
+Redis and ClickHouse clusters merge in the same spirit: Redis shows primaries, replicas with their link and lag, and operations, memory and keys across members; ClickHouse shows queries and inserted rows across members, the largest replica delay, read-only replicas and members that lost Keeper.
+
+## Relations belong to the cluster
+
+Draw consumes and produces relations to the cluster, not to a member: the cluster reads each stream from its leader, so its numbers are right whichever member a service happens to connect to. Relations that already point at members can be moved with **Move N relations to the cluster** on the cluster page. A moved relation keeps its id and therefore its history; a relation that would duplicate one already on the cluster stays where it is; open stream and consumer findings of the members move with it. While any relation still points at a member, the finding **Relations point at single members** says which.
+
+## Findings in the right place
+
+| Findings | Raised on |
+|---|---|
+| Streams and consumers (backlog, stalled, redelivery, saturation…) | The cluster only, from the leader-read view: one finding per stream or consumer, not three |
+| The server itself: down, restarts, CPU, memory, disk and storage with their forecasts, slow consumers, version, TLS | Each member, for itself |
+| Member down, quorum lost, no leader, a replicated stream without a leader, split brain, replicas behind, unmonitored peers, mixed versions, unbalanced leaders, skewed load, relations on members | The cluster |
+| Backups | The cluster for NATS (its streams are backed up once); each member for Redis and ClickHouse |
+
+## On the map
+
+A cluster is one framed box with its members inside it as small pills, each showing its own status, so a group reads as a group. Relations are drawn to the box, also those that still point at a member, since a replicated stream is one stream; the finding above tells you to move those. A NATS server that reports cluster routes but belongs to no cluster here gets the finding **Clustered server watched alone**.
+
+## Explorer and logs on a cluster
+
+The [Server Query Explorer](22-explorer.md) asks a cluster's questions through its members: questions about the data (streams, consumers, messages) once, through any member that answers; questions about a server (connections, routes, memory) on one chosen member or on all of them, merged with a column naming the member. The [Logs Explorer](23-logs.md) merges the members' logs and can narrow them to one member.
+
+<!-- foot -->
+← Previous: [Watching ClickHouse](20-clickhouse.md) · [Documentation](README.md) · Next: [Server Query Explorer](22-explorer.md) →
+<!-- /foot -->

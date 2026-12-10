@@ -28,7 +28,8 @@ NATS'ın izleme portunun kendine ait bir kimlik doğrulaması yoktur: onu özel 
 
 ## NATS ekranı
 
-- Temel değerler: giren ve çıkan mesaj ve baytlar, backlog, CPU, bellek, bağlantılar, yavaş consumer'lar ve güvenlik (kimlik doğrulama, TLS, herkese açık izleme).
+- Temel değerler: **yayınlanan** (stream'lerin sakladığı mesajlar, her stream'in sıra numarasından) ve **işlenen** (consumer'ların onayladığı mesajlar, yeniden denemeler hariç), backlog, CPU, bellek, bağlantılar, yavaş consumer'lar ve güvenlik (kimlik doğrulama, TLS, herkese açık izleme). JetStream yoksa ilk ikisinin yerinde istemci trafiği görünür.
+- **Gerçek iş ve bağlantı trafiği.** Sunucunun mesaj sayaçları bir bağlantıdaki her şeyi sayar: worker'ın her mesaj için gönderdiği onayı (ack), boşta bekleyen worker'ın sürekli gönderdiği pull isteklerini ve sunucunun boşta heartbeat'lerini. Onaylayan tek consumer'ı olan bir stream, mesajlarının yaklaşık iki katını istemci trafiği olarak gösterir. Bu trafik yanlarındaki üst üste iki küçük kartta (*istemci trafiği*, gelen ve giden; ve *sunucular arası*, cluster'daki kopyalama, RAFT ve yönlendirme) ve *Bağlantı trafiği* grafiğinde görünmeye devam eder, ama üstteki sayılar JetStream'in kendi sayaçlarından gelir. CPU ile bellek ve bağlantılar ile yavaş consumer'lar da aynı şekilde çift kart olarak durur. İki consumer'ın okuduğu bir stream *İşlenen*'de iki kez sayılır, çünkü ikisi de her mesajı işler.
 - **Akış hattı**: yayıncılar → stream'ler → consumer'lar → aboneler; hızları ölçülen oranları izleyen hareketli noktalarla. Doymuş consumer'lar nabız gibi atar, abonesiz olanlar kırmızıya döner.
 - **JetStream**: kullanılan depolama, sınır, öngörü, depolama dizini ve API hataları.
 - **Stream'ler**: mesajlar, boyut, ortalama boyut, oran, eğilim, sınırlar ve öngörü. **Subject'ler** bir stream'deki subject'leri listeler; **Göz at** son mesajları gösterir (yalnızca ekranda, asla saklanmaz).

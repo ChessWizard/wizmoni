@@ -4,16 +4,28 @@
 
 # Backups
 
-A backup policy says what to back up, where, how often and how long to keep it. Every backup is checked where it lands, can be encrypted before it leaves the server, and opens without wizmoni.
+A backup policy says what to back up, where, how often and how long to keep it. Every kind of resource has a strategy that fits it, a new policy starts switched off with a dry run to check it first, every backup is checked where it lands, can be encrypted before it leaves the server, and opens without wizmoni.
 
 ## Strategies
 
-| Strategy | What it does | Restore |
-|---|---|---|
-| NATS stream backup | Runs `nats stream backup` for each chosen stream (all when none is chosen), optionally with consumer configuration. Each stream becomes a folder with `backup.json` and `stream.tar.s2`. | `nats stream restore <folder>`, written into the backup's `RESTORE.txt` |
-| Compute Engine disk snapshot | Snapshots the disks of the VM that holds JetStream data through the Compute API. Crash-consistent. | Create a disk from the snapshot and attach it |
+wizmoni offers a resource only the strategies that fit its kind and where it runs. What the resource keeps comes first; what its host can copy comes after.
 
-Stream backups need the `nats` CLI on the wizmoni server (it is in the container image) and the NATS resource's client URL. Credentials, NKeys, `.creds` files and TLS material go to the CLI through its environment and private temporary files, never on the command line.
+| Strategy | For | What it does | Where the copy is kept | Restore |
+|---|---|---|---|---|
+| NATS stream backup | NATS servers and NATS clusters | Runs `nats stream backup` for each chosen stream (all when none is chosen), optionally with consumer configuration. A cluster is backed up once, through any member that answers, failing over to the next. | Your targets | `nats stream restore <folder>` |
+| Redis RDB copy | Self-managed Redis | Asks Redis for a snapshot over the replication protocol, the way `redis-cli --rdb` does, and checks its header and end marker. Nothing is written on the Redis server. | Your targets | Stop Redis, put `dump.rdb` where `CONFIG GET dir` / `dbfilename` point, start it with AOF off |
+| Memorystore export | Memorystore for Redis | Asks Google to export the instance into a Cloud Storage bucket and checks the object arrived. | Your GCS target, unencrypted (Google writes it) | `gcloud redis instances import` |
+| ClickHouse export | ClickHouse | Writes `schema.sql` (database and tables in an order that restores) and one gzip-compressed Native file per table that stores data. Portable: any ClickHouse reads it. | Your targets | `clickhouse-client < schema.sql`, then one `INSERT … FORMAT Native` per table |
+| ClickHouse native backup | ClickHouse | Runs `BACKUP … TO Disk(…) ASYNC` and follows it in `system.backups`. Needs a backup disk in the server's configuration (`backups.allowed_disk`). | On that disk; wizmoni never deletes it | `RESTORE … FROM Disk(…)` |
+| PostgreSQL dump | PostgreSQL | Runs `pg_dump --format=custom` for each chosen database (the configured one when none is chosen, or every database the user may connect to), from one consistent snapshot without stopping writes; optionally roles and tablespaces with `pg_dumpall --globals-only --no-role-passwords`. `pg_dump` must be at least the server's major version ([Watching PostgreSQL](25-postgres.md)). | Your targets | `pg_restore --clean --if-exists --no-owner -d <database> <file>.dump`; `psql -f globals.sql` first for roles |
+| Platform definition | Anything on Cloud Run, Kubernetes or Docker | Saves the service, worker pool, workload or container definition, without what the platform writes itself. Environment values are masked unless every target encrypts. | Your targets | `curl -X PATCH …` for Cloud Run, `kubectl apply -f`, `docker compose up -d` |
+| Compute Engine disk snapshot | Anything on a Compute Engine VM | Snapshots the VM's disks through the Compute API. Crash-consistent. | In Compute Engine, in the storage location you choose | Create a disk from the snapshot and attach it |
+
+Every set carries `RESTORE.txt` with these commands written out for its own files. Stream backups need the `nats` CLI on the wizmoni server (it is in the container image) and a client URL on the resource or on one of the cluster's members. Credentials, NKeys, `.creds` files and TLS material reach the CLI through its environment and private temporary files, never the command line.
+
+## Check first, then switch on
+
+A new policy is saved **off**. **Check (dry run)** — on the form before saving and on every saved policy — reads the resource and the target without writing anything: the streams, tables or keys it would copy with their sizes as measured, whether the target can take them, and what to expect (a Redis snapshot that has to be forked, a ClickHouse server with no backup disk, environment values that would be masked). Switch the policy on when the check reads right. Saving a policy, switching it on or off and every successful run are written to the audit log.
 
 ## The practices it follows
 
@@ -25,7 +37,7 @@ Stream backups need the `nats` CLI on the wizmoni server (it is in the container
 | It is encrypted before it leaves | Per target: AES-256-CBC with PBKDF2-SHA256 (200,000 iterations) in OpenSSL's own format, so `openssl` and the passphrase open it, wizmoni not needed. |
 | 3-2-1 | A policy delivers to its target and **also copies to** further targets: a second medium, a different site. |
 | Retention that keeps history | The newest N, plus the newest of each of the last days, weeks and months (grandfather-father-son). Failed runs are kept for their logs. |
-| Silence is noticed | When nothing has succeeded for two intervals and ten minutes, a critical *backup overdue* notification goes out, once until the next success. |
+| Silence is noticed | When nothing has succeeded for two intervals and ten minutes, a *backup overdue* warning goes out, once until the next success. |
 
 ## Targets
 
@@ -33,7 +45,7 @@ Stream backups need the `nats` CLI on the wizmoni server (it is in the container
 - **Google Cloud Storage** — a bucket and prefix, with a project credential that can create, list and delete objects. Turn on object versioning or a retention lock on the bucket for protection against deletion.
 - **SFTP server** — any server that speaks SFTP over SSH: a NAS, a backup host, a storage box. Key authentication only, with the server's host key pinned.
 
-Each run writes `<project>/<resource>/<timestamp>/` under the target. Disk snapshots need no target; they stay in Compute Engine in the chosen storage location.
+Each run writes `<project>/<resource>/<timestamp>/` under the target. Disk snapshots and ClickHouse native backups need no target: the provider keeps them. A Memorystore export needs a Cloud Storage target without encryption, because Google writes the file itself.
 
 ## Example: encrypted backups to an SFTP server
 
@@ -90,11 +102,18 @@ for f in $(find . -name '*.enc'); do openssl enc -d -aes-256-cbc -pbkdf2 -iter 2
 NATS_URL=nats://nats.example.com:4222 nats stream restore ./orders
 ```
 
-A stream that still exists must be deleted or renamed first; `nats stream restore` does not overwrite one. Practise a restore into a test server now and then: a backup nobody has restored is a hope.
+A stream that still exists must be deleted or renamed first; `nats stream restore` does not overwrite one. The other strategies follow the same shape — check, decrypt, then the command from the table above — and `RESTORE.txt` spells it out. A ClickHouse export restores table by table:
+
+```bash
+clickhouse-client --multiquery < schema.sql
+gunzip -c events.logs.native.gz | clickhouse-client --query 'INSERT INTO events.logs FORMAT Native'
+```
+
+Practise a restore into a test server now and then: a backup nobody has restored is a hope.
 
 ## Schedule, retention and alerts
 
-A policy runs every N minutes (daily by default); the scheduler checks every 30 seconds. After a successful run, retention removes what the rule no longer keeps from every place it was delivered to. **Run now** starts a run immediately; a flow can run a policy too. Success and failure are notified; a failure and an overdue policy are critical.
+A policy runs every N minutes (daily by default); the scheduler checks every 30 seconds. After a successful run, retention removes what the rule no longer keeps from every place it was delivered to. **Run now** starts a run immediately; a flow can run a policy too. Success and failure are notified: a failure is critical, an overdue policy a warning. Insights adds two findings: **Data without a backup** for a data store that no enabled policy covers, and **Backups keep failing** while the latest runs of a policy all failed. Disk snapshots and ClickHouse native backups are not pruned by wizmoni; their own tools keep or delete them.
 
 <!-- foot -->
 ← Previous: [Flows and autoscaling](08-flows.md) · [Documentation](README.md) · Next: [Notifications and Slack](10-notifications.md) →

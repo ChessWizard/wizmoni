@@ -4,14 +4,14 @@
 
 # Sunucuda çalıştırmak
 
-Yayınlanan imaj konsolu, arka plan işlerini, `nats` CLI'ını, Compose'lu Docker CLI'ını, SFTP yedek hedefleri için `sftp` ve `ssh-keyscan`'i ve kendi veritabanını göstermediğin sürece PostgreSQL 17'yi taşır. Tek etiket hem `linux/amd64` hem `linux/arm64` içerir; aynı komut bir Debian sunucusunda, bir Mac'te ve bir Windows makinesinde çalışır.
+Yayınlanan imaj konsolu, arka plan işlerini, `nats` CLI'ını, Compose'lu Docker CLI'ını, SFTP yedek hedefleri için `sftp` ve `ssh-keyscan`'i, PostgreSQL yedekleri için PostgreSQL 17 istemcisini (`pg_dump`, `pg_dumpall`) ve kendi veritabanını göstermediğin sürece PostgreSQL 17'yi taşır. Tek etiket hem `linux/amd64` hem `linux/arm64` içerir; aynı komut bir Debian sunucusunda, bir Mac'te ve bir Windows makinesinde çalışır.
 
 ## Docker Hub'daki imaj
 
-İmaj [hub.docker.com/r/chesswizard07/wizmoni](https://hub.docker.com/r/chesswizard07/wizmoni) adresinde `chesswizard07/wizmoni` adıyla yayınlanır. **Tags** sekmesi her sürümü listeler; bu sayfadaki örnekler `0.1.0-beta.2`'yi kullanır. Kalıcı bir makinede bir sürümü sabitle ve daha yenisine ne zaman geçeceğine sen karar ver (bkz. [Güncellemeler](#güncellemeler)); `latest` en yeni sürümdür, `edge` ana branch'i izler ve yalnızca denemek içindir.
+İmaj [hub.docker.com/r/chesswizard07/wizmoni](https://hub.docker.com/r/chesswizard07/wizmoni) adresinde `chesswizard07/wizmoni` adıyla yayınlanır. **Tags** sekmesi her sürümü listeler; bu sayfadaki örnekler `0.1.0-beta.3`'yi kullanır. Kalıcı bir makinede bir sürümü sabitle ve daha yenisine ne zaman geçeceğine sen karar ver (bkz. [Güncellemeler](#güncellemeler)); `latest` en yeni sürümdür, `edge` ana branch'i izler ve yalnızca denemek içindir.
 
 ```bash
-docker pull chesswizard07/wizmoni:0.1.0-beta.2
+docker pull chesswizard07/wizmoni:0.1.0-beta.3
 ```
 
 ## Nerede çalışır
@@ -58,13 +58,13 @@ sudo docker compose version
 **2. Kurulum betiğini imajdan çıkar.**
 
 ```bash
-sudo docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.2 /opt/wizmoni/deploy/install.sh > install.sh
+sudo docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.3 /opt/wizmoni/deploy/install.sh > install.sh
 ```
 
 **3. Çalıştır.** İlk sahibin e-postasını ver; parolayı sorar (en az 10 karakter).
 
 ```bash
-sudo sh install.sh --version 0.1.0-beta.2 --owner-email sen@ornek.com
+sudo sh install.sh --version 0.1.0-beta.3 --owner-email sen@ornek.com
 ```
 
 `/opt/wizmoni/compose.yaml` ve `/opt/wizmoni/.env` dosyalarını yazar, konsolu başlatır, healthy olana kadar bekler, sahip hesabını oluşturur ve adresi yazar. Adres varsayılan olarak `http://<sunucunun ilk IP'si>:3200` olur; insanlar bir adla bağlanıyorsa `--url http://wizmoni.ornek.com:3200`, HTTPS için `--domain wizmoni.ornek.com` ver (bkz. [HTTPS](#https)). Docker açılışta başladığı ve servis durdurulmadıkça yeniden başladığı için container'lar sunucuyla birlikte geri gelir.
@@ -102,13 +102,13 @@ docker version
 **3. Kurulum betiğini imajdan çıkar.** PowerShell'de, dosyanın durmasını istediğin klasörde:
 
 ```powershell
-docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.2 /opt/wizmoni/deploy/install.ps1 > install.ps1
+docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.3 /opt/wizmoni/deploy/install.ps1 > install.ps1
 ```
 
 **4. Çalıştır.** Sahibin parolasını sorar.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\install.ps1 -Version 0.1.0-beta.2 -OwnerEmail sen@ornek.com
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Version 0.1.0-beta.3 -OwnerEmail sen@ornek.com
 ```
 
 Kurulum `%USERPROFILE%\wizmoni` klasörüne gider (`-Dir` ile seç) ve http://localhost:3200 adresinde açılır. Betik Windows PowerShell 5.1 ve PowerShell 7'de çalışır ve Linux betiğiyle aynı seçenekleri alır (bkz. [Kurulum seçenekleri](#kurulum-seçenekleri)). Docker Desktop'ı kendisi başlatırsa bir dakika bekle.
@@ -134,13 +134,13 @@ docker compose version
 **2. Kurulum betiğini imajdan çıkar.**
 
 ```bash
-docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.2 /opt/wizmoni/deploy/install.sh > install.sh
+docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.3 /opt/wizmoni/deploy/install.sh > install.sh
 ```
 
 **3. Çalıştır.** Sahibin parolasını sorar.
 
 ```bash
-sh install.sh --version 0.1.0-beta.2 --owner-email sen@ornek.com
+sh install.sh --version 0.1.0-beta.3 --owner-email sen@ornek.com
 ```
 
 `sudo` olmadan kurulum `~/wizmoni` klasörüne gider ve http://localhost:3200 adresinde açılır. wizmoni'nin yeniden başlatmadan sonra geri gelmesi için Docker Desktop'ın ya da OrbStack'in oturum açılınca başlamasına izin ver.
@@ -224,7 +224,7 @@ Kendi proxy'nin (nginx, Traefik, bir yük dengeleyici) arkasında 3200 portuna y
 Bir makine birden fazla uygulamayı her biri kendi yolunda sunuyorsa (`https://ornek.com/wizmoni` ile `https://ornek.com/baska` yan yana), wizmoni'ye yolunu ver. İmaj bu yolu container başlarken konsola yazar; yayınlanan imaj yeniden derlenmeden her yolda çalışır.
 
 ```bash
-sudo sh install.sh --version 0.1.0-beta.2 --base-path /wizmoni --bind 127.0.0.1 --url https://ornek.com/wizmoni --owner-email sen@ornek.com
+sudo sh install.sh --version 0.1.0-beta.3 --base-path /wizmoni --bind 127.0.0.1 --url https://ornek.com/wizmoni --owner-email sen@ornek.com
 ```
 
 `--bind 127.0.0.1` 3200 portuna yalnızca bu makineden erişilmesini sağlar, böylece insanlar nginx üzerinden gelir; `https://` ile başlayan bir adres güvenli çerezleri açar. Elle aynısı `.env` içinde `WIZMONI_BASE_PATH=/wizmoni`, `WIZMONI_BIND=127.0.0.1`, `WIZMONI_URL=https://ornek.com/wizmoni` ve `WIZMONI_SECURE_COOKIES=true`, ardından `docker compose up -d`. Konsol sağlık kontrolüne `http://127.0.0.1:3200/wizmoni/api/health` adresinde yanıt verir, kökte hiçbir şeye yanıt vermez.

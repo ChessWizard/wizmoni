@@ -11,8 +11,8 @@ Who can do what, what the console-wide settings hold, and how secrets, sessions 
 | Role | Can |
 |---|---|
 | Viewer | Read every screen |
-| Operator | Also acknowledge findings, run flows and backups, scale workers, ask Claude |
-| Admin | Also change projects, resources, relations, rules, flows, backups, channels, credentials, settings — and people |
+| Operator | Also acknowledge findings, run flows and backups, scale workers, ask Claude, read logs and contents in the Explorer (messages, keys, SQL, query texts), change traffic splits and rollouts, renew certificates |
+| Admin | Also change projects, resources and clusters, relations (moving them to a cluster too), the saved map layout, rules, flows, backups, channels, credentials, settings — and people |
 | Owner | Like admin; cannot be removed or demoted |
 
 Admins add people under **Settings → People** with a role and an initial password, give roles up to their own (never owner), disable accounts (which ends their sessions) and set new passwords. Everyone can change their own password under **My account**. Passwords are at least 10 characters and stored with scrypt.
@@ -42,11 +42,11 @@ Sessions last 14 days in an HTTP-only cookie. Serve wizmoni over HTTPS behind a 
 
 ## What wizmoni connects to
 
-Only what you configure: your NATS servers, your endpoints, the Google Cloud APIs of your credentials (Cloud Run, Cloud Monitoring, Compute Engine, Cloud Storage, OAuth token endpoint, or the metadata server), Kubernetes API servers, Docker engines, SFTP servers, your Slack webhooks and flow webhooks, and Anthropic when the API engine is used. Paired machines connect to wizmoni, never the other way. No telemetry.
+Only what you configure: your NATS, Redis, ClickHouse and PostgreSQL servers, your endpoints and every TLS address for its certificate, the Google Cloud APIs of your credentials (Cloud Run, Cloud Monitoring, Cloud Logging, Compute Engine, Memorystore, Cloud Storage, OAuth token endpoint, or the metadata server), Kubernetes API servers, Docker engines, SFTP servers, your Slack webhooks and flow webhooks, and Anthropic when the API engine is used. Paired machines connect to wizmoni, never the other way. No telemetry.
 
 ## Audit
 
-Changes and actions — sign-ins, projects, resources, relations, rules, flows, flow actions, backups, channels, credentials, settings, people and scaling — are written to the audit log with who did them.
+Changes and actions — sign-ins, projects, resources, cluster members, relations and moving them to a cluster, the map layout, rules, flows, flow actions, backup targets, policies (switched on or off too) and runs, channels, credentials, settings, people, scaling, traffic splits, rollouts and certificate renewals — are written to the audit log with who did them. So are reads of contents: Explorer questions that show messages, keys or SQL results, and every log read, also when the assistant reads logs for someone.
 
 <!-- foot -->
 ← Previous: [The Claude assistant](11-assistant.md) · [Documentation](README.md) · Next: [How the code is organised](13-architecture.md) →

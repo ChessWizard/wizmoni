@@ -3,8 +3,9 @@ import { agentReady, readyAgentFor } from '@/services/agent/registry';
 import { prisma } from '@/services/db/client';
 import { anthropicKey, assistantSettings } from '@/services/settings/settings';
 import { buildContext } from './context';
-import type { ChatChunk, HistoryTurn } from './engines';
+import type { ChatChunk, ChatTools, HistoryTurn } from './engines';
 import { agentChat, apiChat, cliChat } from './engines';
+import { logTools } from './log-tools';
 import { historyTools } from './metric-history';
 
 export class ChatUnavailable extends Error {
@@ -86,6 +87,18 @@ export async function deleteChat(id: string): Promise<void> {
   await prisma.chatSession.delete({ where: { id } });
 }
 
+/** Several tool sets offered as one: every definition, each call sent to the set that defines it. */
+function combineTools(...sets: (ChatTools | undefined)[]): ChatTools | undefined {
+  const present = sets.filter((set): set is ChatTools => Boolean(set));
+  if (!present.length) return undefined;
+  const owner = (name: string) => present.find((set) => set.definitions.some((definition) => definition.name === name));
+  return {
+    definitions: present.flatMap((set) => set.definitions),
+    status: (name, input) => owner(name)?.status(name, input) ?? name,
+    run: async (name, input) => (await owner(name)?.run(name, input)) ?? { content: `Unknown tool ${name}.`, isError: true },
+  };
+}
+
 /**
  * One turn: store the question, build fresh context from the latest measurements, stream
  * the answer from the session's engine, store the answer. Previous turns are sent as
@@ -125,6 +138,7 @@ export async function* replyStream(sessionId: string, question: string, userId: 
   }
 
   const settings = await assistantSettings();
+  const project = await prisma.project.findUnique({ where: { id: session.projectId }, select: { id: true, slug: true } });
   const context = await buildContext({ projectId: session.projectId, resourceId: session.resourceId, findingId: session.findingId, history: settings.history });
   const history: HistoryTurn[] = session.messages
     .filter((message) => message.role === 'user' || message.role === 'assistant')
@@ -158,7 +172,7 @@ export async function* replyStream(sessionId: string, question: string, userId: 
       history,
       context,
       question,
-      tools: settings.history ? historyTools(session.projectId) : undefined,
+      tools: combineTools(settings.history ? historyTools(session.projectId) : undefined, project ? logTools(project, userId) : undefined),
     });
   }
 

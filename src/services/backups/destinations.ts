@@ -135,3 +135,18 @@ export async function removeDestination(target: TargetRecord, destination: Desti
   const path = sftpPath(destination.location);
   await sftpBatch(config, target.secret, removeTree(config.path.startsWith('/') ? `/${path}` : path, destination.files), 10 * 60_000);
 }
+
+/**
+ * Checks a set the provider wrote itself (a Memorystore export), which has no manifest: every
+ * file is still in the bucket and not empty. Only Cloud Storage sets are written this way.
+ */
+export async function verifyProviderFiles(target: TargetRecord, destination: Destination): Promise<string | null> {
+  if (target.kind !== 'gcs') return 'a set without a manifest can only be checked in Cloud Storage';
+  const config = gcsTargetSchema.parse(target.config);
+  const prefix = destination.location.replace(`gs://${config.bucket}/`, '');
+  const objects = new Map((await listObjects(target.credentialId, config.bucket, `${prefix}/`)).map((object) => [object.name.slice(prefix.length + 1), object.size]));
+  for (const file of destination.files) {
+    if (!objects.get(file)) return `${file} is missing or empty in the bucket`;
+  }
+  return null;
+}

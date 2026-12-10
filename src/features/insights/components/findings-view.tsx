@@ -5,6 +5,9 @@ import { useRouter } from 'next/navigation';
 import { useLocale, useTranslator } from '@/shared/i18n/provider';
 import { translateDynamic } from '@/shared/i18n/translate';
 import { useFormat } from '@/shared/lib/format';
+import type { FindingLink } from '@/core/insights/links';
+import { LOGS_AFTER_MIN, LOGS_BEFORE_MIN } from '@/core/insights/links';
+import type { IconName } from '@/shared/ui/icons';
 import { Icon } from '@/shared/ui/icons';
 import type { PageOf } from '@/shared/lib/use-paged';
 import { usePaged } from '@/shared/lib/use-paged';
@@ -33,7 +36,17 @@ export interface FindingRow {
   fixes: number;
   category: string;
   latestAnalysisId: string | null;
+  links: FindingLink[];
 }
+
+const LINK_ICON: Record<FindingLink['kind'], IconName> = {
+  logs: 'logs',
+  explorer: 'search',
+  certificates: 'shield',
+  revisions: 'split',
+  backups: 'backups',
+  cluster: 'cluster',
+};
 
 export function FindingsView({
   project,
@@ -49,7 +62,7 @@ export function FindingsView({
   first: PageOf<FindingRow>;
   /** The finding named in the address, read on its own when it is not on the first page. */
   focused: FindingRow | null;
-  counts: { active: number; resolved: number };
+  counts: { active: number; resolved: number; bySeverity: Record<'INFO' | 'WARN' | 'CRIT', number>; byCategory: Record<string, number> };
   canOperate: boolean;
   statusFilter: 'active' | 'resolved';
   /** Opened from a notification's "Analyse with Claude": bring the analysis panel into view. */
@@ -82,6 +95,26 @@ export function FindingsView({
           </div>
         }
       >
+        {statusFilter === 'active' && counts.active > 0 ? (
+          <div className="row wrap finding-summary">
+            {(['CRIT', 'WARN', 'INFO'] as const)
+              .filter((severity) => counts.bySeverity[severity] > 0)
+              .map((severity) => (
+                <span key={severity} className="row" style={{ gap: 4 }}>
+                  <SeverityChip severity={severity} />
+                  <strong>{format.number(counts.bySeverity[severity])}</strong>
+                </span>
+              ))}
+            <span className="faint">·</span>
+            {Object.entries(counts.byCategory)
+              .sort((a, b) => b[1] - a[1])
+              .map(([category, count]) => (
+                <Chip key={category} tone="muted">
+                  {t(`category.${category}` as Parameters<typeof t>[0])} · {format.number(count)}
+                </Chip>
+              ))}
+          </div>
+        ) : null}
         {findings.length === 0 ? (
           <Empty title={statusFilter === 'active' ? t('insights.none.title') : t('insights.noneResolved')} body={statusFilter === 'active' ? t('insights.none.body') : undefined} />
         ) : (
@@ -135,6 +168,20 @@ export function FindingsView({
                   ...(selected.resolvedAt ? ([[t('finding.resolvedAt'), format.dateTime(selected.resolvedAt)]] as [string, string][]) : []),
                 ]}
               />
+              {selected.links.length ? (
+                <div className="stack" style={{ gap: 6 }}>
+                  <span className="eyebrow">{t('finding.investigate')}</span>
+                  <div className="row wrap">
+                    {selected.links.map((link) => (
+                      <Link key={link.kind} href={link.href} className="btn btn-sm">
+                        <Icon name={LINK_ICON[link.kind]} size={14} />
+                        {t(`finding.link.${link.kind}`)}
+                      </Link>
+                    ))}
+                  </div>
+                  {selected.links.some((link) => link.kind === 'logs') ? <span className="faint xs">{t('finding.link.logsHint', { before: LOGS_BEFORE_MIN, after: LOGS_AFTER_MIN })}</span> : null}
+                </div>
+              ) : null}
               {selected.fixes > 0 ? (
                 <div className="stack" style={{ gap: 6 }}>
                   <span className="eyebrow">{t('finding.fixes')}</span>

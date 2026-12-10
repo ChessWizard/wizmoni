@@ -1,6 +1,10 @@
+import { createWriteStream } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { connect as connectTcp } from 'node:net';
 import type { Socket } from 'node:net';
 import { connect as connectTls } from 'node:tls';
+import type { SyncHeader } from '@/core/backups/formats';
+import { parseSyncHeader } from '@/core/backups/formats';
 import type { RedisConfig, RedisSecret } from '@/core/resources/kinds';
 
 /**
@@ -138,5 +142,122 @@ export async function redisCommands(config: RedisConfig, secret: RedisSecret, co
       }
     });
     socket.write(Buffer.concat(all.map(encode)));
+  });
+}
+
+/**
+ * Copy the server's snapshot to a file the way `redis-cli --rdb` does: log in, say that only
+ * the snapshot is wanted (`REPLCONF rdb-only`, which servers before 7.0 refuse and which is
+ * then simply skipped), ask for a full synchronisation as a new replica would, write the
+ * snapshot as it arrives and hang up before any replication stream follows. The server forks
+ * once to make the snapshot, exactly as it does for a new replica. The file is written as the
+ * bytes come, so a large snapshot never sits in memory. Each command waits for the answer to
+ * the one before: Redis refuses SYNC while an earlier reply is still on its way out.
+ */
+export async function redisRdbDump(config: RedisConfig, secret: RedisSecret, file: string, idleMs = 120_000): Promise<{ bytes: number }> {
+  const socket = await openSocket(config, secret);
+  const out = createWriteStream(file, { mode: 0o600 });
+  const login: string[][] = secret.password ? [config.username ? ['AUTH', config.username, secret.password] : ['AUTH', secret.password]] : [];
+  const steps = [...login, ['REPLCONF', 'rdb-only', '1']];
+  const prelude = steps.length;
+  return new Promise((resolve, reject) => {
+    let buffer = Buffer.alloc(0);
+    let lines = 0;
+    let header: SyncHeader | null = null;
+    let received = 0;
+    let tail = Buffer.alloc(0);
+    let settled = false;
+
+    const fail = (error: Error) => {
+      if (settled) return;
+      settled = true;
+      socket.destroy();
+      out.destroy();
+      void rm(file, { force: true }).finally(() => reject(error));
+    };
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      socket.removeAllListeners('data');
+      socket.destroy();
+      out.end(() => resolve({ bytes: received }));
+    };
+    const write = (chunk: Buffer) => {
+      if (!chunk.length) return;
+      if (!out.write(chunk)) {
+        socket.pause();
+        out.once('drain', () => socket.resume());
+      }
+    };
+    const payload = (chunk: Buffer) => {
+      if (!header || header.kind === 'error') return;
+      if (header.kind === 'sized') {
+        const take = chunk.subarray(0, header.bytes - received);
+        write(take);
+        received += take.length;
+        if (received >= header.bytes) finish();
+        return;
+      }
+      const mark = Buffer.from(header.mark, 'latin1');
+      const joined = Buffer.concat([tail, chunk]);
+      if (joined.length >= mark.length && joined.subarray(joined.length - mark.length).equals(mark)) {
+        const body = joined.subarray(0, joined.length - mark.length);
+        write(body);
+        received += body.length;
+        finish();
+        return;
+      }
+      const keep = Math.min(mark.length, joined.length);
+      const body = joined.subarray(0, joined.length - keep);
+      write(body);
+      received += body.length;
+      tail = Buffer.from(joined.subarray(joined.length - keep));
+    };
+
+    socket.setTimeout(idleMs, () => fail(new Error(`Redis sent nothing for ${Math.round(idleMs / 1000)} s while the snapshot was being copied.`)));
+    socket.once('error', (error) => fail(error));
+    socket.once('close', () => fail(new Error('Redis closed the connection before the snapshot was complete.')));
+    out.once('error', (error) => fail(error));
+    socket.on('data', (chunk: Buffer) => {
+      if (header) {
+        payload(chunk);
+        return;
+      }
+      buffer = Buffer.concat([buffer, chunk]);
+      while (!header) {
+        if (lines >= prelude) {
+          let skip = 0;
+          while (skip < buffer.length && buffer[skip] === 0x0a) skip++;
+          buffer = buffer.subarray(skip);
+        }
+        const end = buffer.indexOf('\r\n');
+        if (end < 0) return;
+        const line = buffer.subarray(0, end).toString('latin1');
+        buffer = buffer.subarray(end + 2);
+        if (lines < prelude) {
+          lines++;
+          if (lines <= login.length && line.startsWith('-')) {
+            fail(new Error(`Redis refused the login: ${line.slice(1).trim()}`));
+            return;
+          }
+          socket.write(encode(lines < prelude ? steps[lines] : ['SYNC']));
+          continue;
+        }
+        const parsed = parseSyncHeader(line);
+        if (!parsed) {
+          fail(new Error(`Redis answered the synchronisation request with ${JSON.stringify(line.slice(0, 80))}.`));
+          return;
+        }
+        if (parsed.kind === 'error') {
+          fail(new Error(`Redis refused to send a snapshot: ${parsed.message}`));
+          return;
+        }
+        header = parsed;
+        const rest = buffer;
+        buffer = Buffer.alloc(0);
+        payload(rest);
+      }
+    });
+    socket.write(encode(steps[0]));
   });
 }

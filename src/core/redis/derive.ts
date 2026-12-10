@@ -12,6 +12,11 @@ export interface RedisSnapshot {
   latencyMs: number;
   info: InfoSections;
   slowlogLen: number | null;
+  /**
+   * Commands wizmoni itself sends per reading (AUTH, PING, INFO, SLOWLOG LEN), and the one
+   * connection it opens: Redis counts them like any client's, so they come off the rates.
+   */
+  own?: { commands: number; connections: number };
 }
 
 /** Cumulative counters kept between collections to turn them into rates. */
@@ -232,6 +237,12 @@ export function deriveRedis(input: { snapshot: RedisSnapshot | null; previous: R
   return fromProvider(sources.provider, input.previous, input.address ?? sources.managed?.host ?? '', sources);
 }
 
+/** A per-second rate less what wizmoni's own reading added to the counter over the same interval. */
+function withoutOwn(perSecond: number | null, ownPerReading: number, seconds: number): number | null {
+  if (perSecond === null || seconds <= 0) return perSecond;
+  return Math.max(0, perSecond - ownPerReading / seconds);
+}
+
 function sourceOf(sources: Sources, direct: boolean): RedisDerived['source'] {
   return { direct, directError: sources.directError, provider: sources.provider !== null || sources.managed !== null, providerError: sources.providerError };
 }
@@ -296,7 +307,7 @@ function fromInfo(snapshot: RedisSnapshot, previous: RedisCounters | null, rtt: 
       usedPct: connected !== null && maxClients && maxClients > 0 ? connected / maxClients : null,
     },
     rates: {
-      ops: delta((value) => value.commands),
+      ops: withoutOwn(delta((value) => value.commands), snapshot.own?.commands ?? 0, seconds),
       hits,
       misses,
       hitRatio: lookups !== null && lookups > 0 && hits !== null ? hits / lookups : null,
@@ -307,7 +318,7 @@ function fromInfo(snapshot: RedisSnapshot, previous: RedisCounters | null, rtt: 
       oom: delta((value) => value.oom),
       netIn: delta((value) => value.netIn),
       netOut: delta((value) => value.netOut),
-      connections: delta((value) => value.connections),
+      connections: withoutOwn(delta((value) => value.connections), snapshot.own?.connections ?? 0, seconds),
       cpuPct: cpu === null ? null : cpu * 100,
     },
     lifetimeHitRatio: lifetimeLookups > 0 ? counters.hits / lifetimeLookups : null,

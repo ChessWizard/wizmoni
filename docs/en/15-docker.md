@@ -4,14 +4,14 @@
 
 # Running on a server
 
-The published image carries the console, its background jobs, the `nats` CLI, the Docker CLI with Compose, `sftp` and `ssh-keyscan` for SFTP backup targets and, unless you point it at your own database, PostgreSQL 17. One tag holds `linux/amd64` and `linux/arm64`, so the same command works on a Debian server, a Mac and a Windows machine.
+The published image carries the console, its background jobs, the `nats` CLI, the Docker CLI with Compose, `sftp` and `ssh-keyscan` for SFTP backup targets, the PostgreSQL 17 client (`pg_dump`, `pg_dumpall`) for PostgreSQL backups and, unless you point it at your own database, PostgreSQL 17. One tag holds `linux/amd64` and `linux/arm64`, so the same command works on a Debian server, a Mac and a Windows machine.
 
 ## The image on Docker Hub
 
-The image is published at [hub.docker.com/r/chesswizard07/wizmoni](https://hub.docker.com/r/chesswizard07/wizmoni) as `chesswizard07/wizmoni`. Its **Tags** tab lists every version; the examples on this page use `0.1.0-beta.2`. Pin a version on a server you keep and move to a newer one when you choose (see [Upgrades](#upgrades)); `latest` is the newest release and `edge` follows the main branch, for trying only.
+The image is published at [hub.docker.com/r/chesswizard07/wizmoni](https://hub.docker.com/r/chesswizard07/wizmoni) as `chesswizard07/wizmoni`. Its **Tags** tab lists every version; the examples on this page use `0.1.0-beta.3`. Pin a version on a server you keep and move to a newer one when you choose (see [Upgrades](#upgrades)); `latest` is the newest release and `edge` follows the main branch, for trying only.
 
 ```bash
-docker pull chesswizard07/wizmoni:0.1.0-beta.2
+docker pull chesswizard07/wizmoni:0.1.0-beta.3
 ```
 
 ## Where it runs
@@ -58,13 +58,13 @@ sudo docker compose version
 **2. Take the installer out of the image.**
 
 ```bash
-sudo docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.2 /opt/wizmoni/deploy/install.sh > install.sh
+sudo docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.3 /opt/wizmoni/deploy/install.sh > install.sh
 ```
 
 **3. Run it.** Give the e-mail of the first owner; it asks for the password (at least 10 characters).
 
 ```bash
-sudo sh install.sh --version 0.1.0-beta.2 --owner-email you@example.com
+sudo sh install.sh --version 0.1.0-beta.3 --owner-email you@example.com
 ```
 
 It writes `/opt/wizmoni/compose.yaml` and `/opt/wizmoni/.env`, starts the console, waits until it is healthy, creates the owner and prints the address. The address defaults to `http://<the server's first IP>:3200`; give `--url http://wizmoni.example.com:3200` when people reach it by a name, or `--domain wizmoni.example.com` for HTTPS (see [HTTPS](#https)). The containers start again with the server, since Docker starts on boot and the service restarts unless stopped.
@@ -102,13 +102,13 @@ Under `Server`, `OS/Arch` must read `linux/amd64` or `linux/arm64`.
 **3. Take the installer out of the image.** In PowerShell, in the folder you want the file in:
 
 ```powershell
-docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.2 /opt/wizmoni/deploy/install.ps1 > install.ps1
+docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.3 /opt/wizmoni/deploy/install.ps1 > install.ps1
 ```
 
 **4. Run it.** It asks for the owner's password.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\install.ps1 -Version 0.1.0-beta.2 -OwnerEmail you@example.com
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Version 0.1.0-beta.3 -OwnerEmail you@example.com
 ```
 
 The setup goes to `%USERPROFILE%\wizmoni` (`-Dir` to choose) and opens at http://localhost:3200. The script works in Windows PowerShell 5.1 and PowerShell 7 and takes the same options as the Linux installer (see [Installer options](#installer-options)). If it starts Docker Desktop itself, allow a minute.
@@ -134,13 +134,13 @@ docker compose version
 **2. Take the installer out of the image.**
 
 ```bash
-docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.2 /opt/wizmoni/deploy/install.sh > install.sh
+docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.3 /opt/wizmoni/deploy/install.sh > install.sh
 ```
 
 **3. Run it.** It asks for the owner's password.
 
 ```bash
-sh install.sh --version 0.1.0-beta.2 --owner-email you@example.com
+sh install.sh --version 0.1.0-beta.3 --owner-email you@example.com
 ```
 
 Without `sudo` the setup goes to `~/wizmoni` and opens at http://localhost:3200. For wizmoni to come back after a restart, let Docker Desktop or OrbStack start when you sign in.
@@ -224,7 +224,7 @@ Behind a proxy of your own (nginx, Traefik, a load balancer), forward to port 32
 When one host serves several applications, each under its own path (`https://example.com/wizmoni` next to `https://example.com/other`), give wizmoni its path. The image writes it into the console when the container starts, so the published image serves under any path without being rebuilt.
 
 ```bash
-sudo sh install.sh --version 0.1.0-beta.2 --base-path /wizmoni --bind 127.0.0.1 --url https://example.com/wizmoni --owner-email you@example.com
+sudo sh install.sh --version 0.1.0-beta.3 --base-path /wizmoni --bind 127.0.0.1 --url https://example.com/wizmoni --owner-email you@example.com
 ```
 
 `--bind 127.0.0.1` keeps port 3200 reachable from this host only, so people come in through nginx, and an `https://` address turns on secure cookies. By hand, the same is `WIZMONI_BASE_PATH=/wizmoni`, `WIZMONI_BIND=127.0.0.1`, `WIZMONI_URL=https://example.com/wizmoni` and `WIZMONI_SECURE_COOKIES=true` in `.env`, then `docker compose up -d`. The console answers its health check at `http://127.0.0.1:3200/wizmoni/api/health`, and nothing at the root.

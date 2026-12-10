@@ -49,12 +49,29 @@ const PATHS = {
   eye: 'M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12zm11 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
   stop: 'M6 6h12v12H6z',
   upload: 'M12 16V4m0 0-5 5m5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3',
+  cluster: 'M12 3a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM5 15a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zm14 0a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM10.8 7.6 6.2 15.2M13.2 7.6l4.6 7.6M7.5 17.5h9',
+  columns: 'M4 4h3v16H4zM10.5 4h3v16h-3zM17 9h3v6h-3z',
+  terminal: 'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm3 4 3 3-3 3m5 0h5',
+  logs: 'M4 6h16M4 10h16M4 14h10M4 18h7',
+  lock: 'M6 11h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1zm2 0V8a4 4 0 0 1 8 0v3',
+  split: 'M6 3v6a4 4 0 0 0 4 4h4a4 4 0 0 1 4 4v4M18 3v6M6 21v-4',
+  message: 'M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-5 4V6a1 1 0 0 1 1-1z',
+  grip: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01',
 } as const;
 
 export type IconName = keyof typeof PATHS;
 
 /** The icon each kind of resource is drawn with. */
-export const KIND_ICON = { nats: 'nats', redis: 'database', worker: 'worker', api: 'api', endpoint: 'globe' } as const satisfies Record<string, IconName>;
+export const KIND_ICON = {
+  nats: 'nats',
+  redis: 'database',
+  clickhouse: 'columns',
+  postgres: 'database',
+  worker: 'worker',
+  api: 'api',
+  endpoint: 'globe',
+  cluster: 'cluster',
+} as const satisfies Record<string, IconName>;
 
 export function Icon({ name, size = 18, ...props }: { name: IconName; size?: number } & SVGProps<SVGSVGElement>) {
   return (

@@ -91,6 +91,32 @@ roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: wizmoni }
 
 URL ve endpoint'in istedikleri: başlıklar, basic ya da bearer kimlik doğrulama, özel bir CA, karşılıklı TLS için istemci sertifikası. İç ağdaki bir endpoint'e, tıpkı bir NATS sunucusu gibi wizmoni'den ulaşılabilmelidir.
 
+## ClickHouse
+
+- **Aynı özel ağ** — `http://10.0.0.8:8123` ve salt okunur bir kullanıcı (`GRANT SELECT ON system.*` ve keşfetmek istediğin veritabanlarında `SELECT`). HTTP portuna yalnızca wizmoni'nin adresinden izin ver.
+- **TLS** — özel ise CA ile `https://clickhouse.internal:8443` ve sunucu istemcileri kontrol ediyorsa bir istemci sertifikası.
+- **ClickHouse Cloud ya da yönetilen bir servis** — HTTPS adresi ve sana verdiği bir kullanıcı; **Çalıştığı yer** *Diğer* kalır, bu yüzden loglar sunucunun `system.text_log` tablosundan gelir.
+- **Yerel yedekler** sunucu yapılandırmasında bir yedek diski (`backups.allowed_disk`) ister; taşınabilir dışa aktarım sunucuda hiçbir şey istemez. Bkz. [ClickHouse'u izlemek](20-clickhouse.md).
+
+## PostgreSQL
+
+- **Aynı özel ağ** — sunucunun adresi ve 5432 portu, bir izleme rolüyle: `CREATE ROLE wizmoni LOGIN PASSWORD '…'; GRANT pg_monitor TO wizmoni;` ve `pg_hba.conf` içinde yalnızca wizmoni'nin adresinden girişe izin veren bir satır. `prefer` SSL modu, sunucu sunuyorsa TLS kullanır.
+- **TLS** — `require` sertifikayı kontrol etmeden şifreler; `verify-full` onu TLS bölümündeki CA'ya ve ana makine adına göre doğrular, ağlar arasında doğru seçim budur.
+- **Cloud SQL ya da başka bir yönetilen servis** — özel IP'si ya da Cloud SQL Auth Proxy'nin adresi, verdiği ve `pg_monitor` yetkisi olan bir kullanıcı (Cloud SQL'de `cloudsqlsuperuser` bunu verir), **Çalıştığı yer** *Diğer*. Orada sunucunun log dosyaları okunamaz; loglar proje ayarlıysa Cloud Logging'den gelir, değilse hiç gelmez.
+- **Yedekler** `pg_dump`'ı wizmoni sunucusundan çalıştırır; istemcisi en az sunucunun ana sürümünde olmalıdır. Bkz. [PostgreSQL'i izlemek](25-postgres.md).
+
+## Loglar, Explorer ve sertifikalar
+
+wizmoni'nin bir sunucunun kendi protokolünün yanında neleri okuyabileceği **Çalıştığı yer**'e bağlıdır ve her yer kendi iznini ister:
+
+| Nerede çalışıyor | Loglar için gereken | Platform soruları ve revizyonlar için gereken |
+|---|---|---|
+| Compute Engine, Cloud Run, Memorystore | Google Cloud bağlantısında `roles/logging.viewer` | Compute Viewer, Cloud Run Viewer (dağılımları değiştirmek için Cloud Run Developer), Memorystore Redis Viewer |
+| Kubernetes, GKE ya da şirket içi | Namespace'te `pods/log` üzerinde `get` | Pod'lar, olaylar, workload ve onun ReplicaSet'leri ya da ControllerRevision'ları üzerinde `get`/`list`; rollout'lar için deployment'larda `patch`; yenilemek için cert-manager `certificates/status` üzerinde `get`/`patch` |
+| Docker | Engine bağlantısı (socket ya da TLS portu) | Aynı bağlantı |
+
+Sertifikalar wizmoni sunucusundan bir TLS el sıkışmasıyla okunur; bu yüzden bir TLS adresi, diğer her adres gibi ondan erişilebilir olmalıdır. Bkz. [Server Query Explorer](22-explorer.md), [Logs Explorer](23-logs.md) ve [Revizyonlar, trafik ve sertifikalar](24-revisions-certificates.md).
+
 ## Yedekler, flow'lar ve asistan
 
 - **Yedekler** — Google Cloud'da sürümlemesi açık bir bucket; on-prem'de bir SFTP sunucusu ya da bağlanmış bir NAS klasörü; ikisinde de 3-2-1 için diğer konumdaki bir hedefe **ayrıca şuraya kopyala**. Bkz. [Yedekler](09-backups.md).

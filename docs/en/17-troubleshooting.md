@@ -60,6 +60,14 @@ Check the key and that the model in Settings exists for it. The test reads the m
 
 `nats is not on PATH` — install the CLI or set `NATS_BIN`. A missing client URL or wrong credentials on the NATS resource also fail it; the run's log shows the command with secrets masked.
 
+## A PostgreSQL resource shows few sessions or no statements
+
+Without `pg_monitor` (or a superuser) the server hides other users' queries and some statistics: `GRANT pg_monitor TO wizmoni;`, and **Test connection** confirms it. The costliest statements need `pg_stat_statements` in `shared_preload_libraries` (a restart) and `CREATE EXTENSION pg_stat_statements;` in the database wizmoni connects to. A `no pg_hba.conf entry` error means the server does not let wizmoni's address in; `SSL off` or `does not support SSL` means the SSL mode asks for TLS the server does not offer.
+
+## A PostgreSQL dump fails
+
+`pg_dump is not installed` — install the PostgreSQL client on the wizmoni server or set `PG_DUMP_BIN`. `server version mismatch` — the client is older than the server: set `PG_DUMP_BIN` and `PG_DUMPALL_BIN` to a client of the server's major version or newer; the dry run shows both versions. `permission denied for table …` — the user needs `SELECT` on every table it dumps, or a role such as `pg_read_all_data`. `could not obtain lock on relation` — another session held an exclusive lock on a table for over a minute; run it again when that ends.
+
 ## Google Cloud calls fail
 
 **Project settings → Credentials → Test** shows whether a token can be issued. A 403 names the missing permission: Cloud Run needs `run.services.get` and `run.services.update` (or the worker pool equivalents), metrics need `monitoring.timeSeries.list`, snapshots need Compute Engine disk and snapshot permissions, Cloud Storage targets need object create and delete on the bucket. User credentials also need a quota project.

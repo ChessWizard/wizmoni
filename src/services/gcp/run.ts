@@ -148,3 +148,100 @@ export async function setCloudRunResources(
   });
   return { field: 'template.containers[0].resources.limits', previous };
 }
+
+export type CloudRunKind = 'service' | 'workerPool';
+
+/** The service or worker pool as the API describes it. */
+export function cloudRunResource(credentialId: string | null, target: CloudRunTarget, kind: CloudRunKind): Promise<Record<string, unknown>> {
+  return gcpFetch<Record<string, unknown>>(credentialId, kind === 'service' ? servicePath(target) : poolPath(target), { quotaProject: target.project });
+}
+
+export interface RunRevision {
+  name: string;
+  uid?: string;
+  createTime?: string;
+  generation?: string;
+  launchStage?: string;
+  scaling?: { minInstanceCount?: number; maxInstanceCount?: number };
+  maxInstanceRequestConcurrency?: number;
+  containers?: RunContainer[];
+  conditions?: { type?: string; state?: string; reason?: string; message?: string }[];
+  serviceAccount?: string;
+  [field: string]: unknown;
+}
+
+/** Every revision of a service or worker pool, newest first. */
+export async function cloudRunRevisions(credentialId: string | null, target: CloudRunTarget, kind: CloudRunKind): Promise<RunRevision[]> {
+  const parent = kind === 'service' ? servicePath(target) : poolPath(target);
+  const revisions: RunRevision[] = [];
+  let pageToken = '';
+  do {
+    const page = await gcpFetch<{ revisions?: RunRevision[]; nextPageToken?: string }>(credentialId, `${parent}/revisions?pageSize=100${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`, { quotaProject: target.project });
+    revisions.push(...(page.revisions ?? []));
+    pageToken = page.nextPageToken ?? '';
+  } while (pageToken && revisions.length < 500);
+  return revisions.sort((a, b) => (b.createTime ?? '').localeCompare(a.createTime ?? ''));
+}
+
+export interface TrafficTarget {
+  type: 'TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST' | 'TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION';
+  revision?: string;
+  percent: number;
+  tag?: string;
+}
+
+/**
+ * Split a service's requests, or a worker pool's instances, between revisions. With
+ * `validateOnly` Cloud Run checks the change and makes none, which is how a dry run is done.
+ */
+export async function setCloudRunSplit(
+  credentialId: string | null,
+  target: CloudRunTarget,
+  kind: CloudRunKind,
+  split: TrafficTarget[],
+  validateOnly: boolean,
+): Promise<{ field: string; previous: unknown; operation: string | null }> {
+  const path = kind === 'service' ? servicePath(target) : poolPath(target);
+  const field = kind === 'service' ? 'traffic' : 'instanceSplits';
+  const current = await gcpFetch<Record<string, unknown>>(credentialId, path, { quotaProject: target.project });
+  const operation = await gcpFetch<{ name?: string }>(credentialId, `${path}?updateMask=${field}${validateOnly ? '&validateOnly=true' : ''}`, {
+    method: 'PATCH',
+    body: { [field]: split },
+    quotaProject: target.project,
+  });
+  return { field, previous: current[field] ?? null, operation: operation.name ?? null };
+}
+
+export function cloudRunPath(target: CloudRunTarget, kind: CloudRunKind): string {
+  return kind === 'service' ? servicePath(target) : poolPath(target);
+}
+
+export function cloudRunRevision(credentialId: string | null, target: CloudRunTarget, kind: CloudRunKind, revision: string): Promise<RunRevision> {
+  return gcpFetch<RunRevision>(credentialId, `${cloudRunPath(target, kind)}/revisions/${encodeURIComponent(revision)}`, { quotaProject: target.project });
+}
+
+export async function patchCloudRun(
+  credentialId: string | null,
+  target: CloudRunTarget,
+  kind: CloudRunKind,
+  fields: string[],
+  body: Record<string, unknown>,
+  validateOnly: boolean,
+): Promise<string | null> {
+  const operation = await gcpFetch<{ name?: string }>(credentialId, `${cloudRunPath(target, kind)}?updateMask=${fields.join(',')}${validateOnly ? '&validateOnly=true' : ''}`, {
+    method: 'PATCH',
+    body,
+    quotaProject: target.project,
+    timeoutMs: 60_000,
+  });
+  return operation.name ?? null;
+}
+
+export async function deleteCloudRunRevision(credentialId: string | null, target: CloudRunTarget, kind: CloudRunKind, revision: string, etag: string | undefined, validateOnly: boolean): Promise<string | null> {
+  const query = [validateOnly ? 'validateOnly=true' : '', etag ? `etag=${encodeURIComponent(etag)}` : ''].filter(Boolean).join('&');
+  const operation = await gcpFetch<{ name?: string }>(credentialId, `${cloudRunPath(target, kind)}/revisions/${encodeURIComponent(revision)}${query ? `?${query}` : ''}`, {
+    method: 'DELETE',
+    quotaProject: target.project,
+  });
+  return operation.name ?? null;
+}

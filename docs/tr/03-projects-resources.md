@@ -27,8 +27,13 @@ wizmoni kaynakları ürüne göre değil, oynadıkları role göre tanır; bu y�
 | API | Servis: isteklere yanıt verir; bir hub'a yayınlayıp ondan okuyabilir, endpoint'leri ve başka servisleri çağırabilir | Platformu; Cloud Run'da ayrıca Cloud Monitoring'den durum koduna göre istekler, gecikme yüzdelikleri ve eşzamanlılık; wizmoni'den kendi sağlık kontrolü | 30 sn |
 | Endpoint | Endpoint: bir şeyin bağımlı olduğu HTTP ya da TCP adresi | wizmoni'nin attığı istek: durum, gecikme, gövde, sertifika | 30 sn |
 | Redis | Depo: servislerin kullandığı veriyi tutar | Doğrudan bağlantı üzerinden INFO; Memorystore için ayrıca Redis yönetim API'sinden örnek bilgisi ve Cloud Monitoring metrikleri | 10 sn |
+| ClickHouse | Depo: servislerin yazdığı ve sorguladığı veriyi tutar | HTTP arayüzü üzerinden sistem tabloları ([ClickHouse'u izlemek](20-clickhouse.md)) | 30 sn |
+| PostgreSQL | Depo: servislerin yazdığı ve sorguladığı veriyi tutar | Normal bir bağlantı üzerinden istatistik görünümleri ([PostgreSQL'i izlemek](25-postgres.md)) | 30 sn |
+| Cluster | Üyelerinin rolünü alır: tek bir kaynakta toplanmış NATS sunucuları, Redis ya da ClickHouse | Üyelerinin son okumaları, birleştirilmiş ([Cluster'lar](21-clusters.md)) | 10 sn |
 
 Her kaynağın projede benzersiz bir adı, bir aralığı, bir **Topla** anahtarı ve isteğe bağlı bir açıklaması vardır. **Bağlantıyı test et**, ayarları yazıldığı haliyle ve saklı gizli bilgilerle birlikte kaydetmeden önce dener; **Şimdi topla** hemen bir toplama çalıştırır. Yeni bir kaynak türü kodda bir kez eklenir ve her yerde görünür: bkz. [wizmoni üzerinde çalışmak](14-development.md).
+
+Her tür özelliklerini tek bir yerde bildirir: rolünü, bir cluster'da gruplanıp gruplanamayacağını, hangi ilişkileri başlatıp kabul edebileceğini, kanalları ve okunabilir mesajları olup olmadığını ve varsayılan aralığını. Formlar, ilişki düzenleyicisi, harita, kurallar, Explorer ve yedekler türlerin adını değil bu özellikleri okur; böylece hiçbir şey NATS'ın orada olduğunu varsaymaz: API'lerden, bir Redis'ten ve bir ClickHouse'tan oluşan bir proje, bir kuyruk etrafında kurulmuş bir proje gibi çalışır.
 
 ### NATS sunucusu ayarları
 
@@ -37,7 +42,7 @@ Her kaynağın projede benzersiz bir adı, bir aralığı, bir **Topla** anahtar
 - **İstemci kimlik doğrulaması** — yok, token, kullanıcı ve şifre, NKey seed'i ya da bir `.creds` dosyası. **İstemci TLS'i** özel bir CA, karşılıklı TLS (mTLS) için istemci sertifikası ve anahtarı, beklenen sunucu adı ve test ortamı için doğrulamayı atlama seçeneğini alır.
 - **Hesap** — okunacak JetStream hesabı; hesap yoksa `$G`.
 - **Dead-letter stream'leri** — adında `dlq` ya da `dead` geçenlere ek olarak dead-letter sayılacak stream adları.
-- **Çalıştığı yer** — bilgi amaçlı; Compute Engine için ayrıca disk snapshot yedeklerinin kullandığı proje, zone ve diskler.
+- **Çalıştığı yer** — Compute Engine VM, Docker, Kubernetes ya da diğer; aynı alan Redis ve ClickHouse'ta da vardır. wizmoni'nin sunucunun kendi protokolünün yanında neleri okuyacağını belirler: bir VM'de durumunu, Cloud Logging'deki loglarını ve yedek olarak disk snapshot'larını; Docker'da container'ın durumunu, süreçlerini ve loglarını ve yedek olarak tanımını; Kubernetes'te pod'ları, logları ve olayları, rollout'ları ve namespace'in cert-manager sertifikalarını. **Diğer** seçiliyse wizmoni yalnızca sunucunun kendisini okur.
 
 Gizli bilgiler — şifreler, token'lar, seed'ler, `.creds` dosyaları ve özel anahtarlar — şifreli saklanır ve bir daha gösterilmez. Saklı değeri korumak için alanı boş bırak; **Saklanan gizli bilgiyi kaldır** hepsini siler.
 
@@ -67,12 +72,33 @@ Bir worker ayarlarından API'ye, bir API de worker'a çevrilebilir; ilişkiler, 
 
 Doğrudan bağlantıyla wizmoni INFO, PING ve SLOWLOG okur: `maxmemory`'ye ve tahliye politikasına göre bellek, parçalanma, istemciler, komut başına p50/p99 ile saniyedeki komutlar, isabet oranı, tahliyeler, süresi dolanlar, reddedilen bağlantılar, kalıcılık ve replikasyon. Doğrudan bağlantısı olmayan Memorystore için aynı değerler Cloud Monitoring'den gelir; örneğin durumu, katmanı, boyutu, sürümü, bakım penceresi ve düğüm belleğiyle birlikte.
 
+### ClickHouse ayarları
+
+HTTP adresi, salt okunur bir kullanıcı, varsayılan veritabanı, TLS, `remote_servers` cluster adı ve nerede çalıştığı. Bkz. [ClickHouse'u izlemek](20-clickhouse.md).
+
+### Cluster ayarları
+
+Üyelerinin türü, isteğe bağlı bir quorum ve bir not; üyeler cluster'ın sayfasında seçilir. Bkz. [Cluster'lar](21-clusters.md).
+
 ### Endpoint ayarları
 
 - **Adres** — `https://api.example.com/health`, `http://10.0.0.7:8080/ready` ya da `tcp://db.internal:5432`.
 - **Yöntem**, **beklenen durum** (`200-399`, `200,204`, `2xx`), **gövdede geçmeli**, **zaman aşımı** ve **yavaş** eşiği.
 - Her satıra bir `Ad: değer` olacak şekilde **başlıklar** ve **kimlik doğrulama**: basic, bearer ya da adlandırılmış bir başlık.
 - **TLS**: özel bir CA, istemci sertifikası ve anahtarı, sunucu adı ya da doğrulamayı atlamak. Sertifikanın kalan gün sayısı her kontrolde ölçülür.
+
+## Bir kaynağın sekmeleri
+
+| Sekme | Ne zaman görünür | Ne içerir |
+|---|---|---|
+| Genel bakış | Her zaman | Türüne göre düzenlenmiş canlı metrikler, geçmiş, ilişkiler ve bulgular |
+| Sorgu Gezgini | Türü ya da çalıştığı yer soru yanıtlayabiliyorsa | [Server Query Explorer](22-explorer.md) |
+| Loglar | Logları olan bir yerde çalışıyorsa (Compute Engine, Cloud Run, Memorystore, Kubernetes, Docker) ya da bir ClickHouse ise | [Logs Explorer](23-logs.md) |
+| Revizyonlar ve trafik | Cloud Run ya da Kubernetes'te çalışıyorsa | [Revizyonlar ve trafik](24-revisions-certificates.md) |
+| Sertifikalar | Bir TLS adresi varsa | [Sertifikalar](24-revisions-certificates.md#sertifikalar) |
+| Ayarlar | Her zaman | Yukarıdaki form |
+
+Bir cluster üyesi sekmelerinden cluster'ına bağlanır; bir cluster üyelerini listeler.
 
 ## Genel bakış ekranı
 

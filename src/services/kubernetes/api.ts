@@ -4,7 +4,7 @@ import { cpuCores, memoryBytes } from '@/core/workers/quantity';
 import type { PlatformInfo } from '@/core/workers/derive';
 import { EMPTY_PLATFORM } from '@/core/workers/derive';
 import type { HttpAuth, TlsMaterial } from '@/services/net/http';
-import { httpJson } from '@/services/net/http';
+import { httpCall, httpJson } from '@/services/net/http';
 
 /**
  * A Deployment or StatefulSet through the Kubernetes API: its replicas, readiness, restarts
@@ -12,7 +12,7 @@ import { httpJson } from '@/services/net/http';
  * `/scale` subresource and resizing through a patch of the container's resources. Inside a
  * cluster it uses the pod's service account; outside, an API address, a token and the CA.
  */
-type KubeTarget = WorkerConfig['kubernetes'];
+export type KubeTarget = WorkerConfig['kubernetes'];
 
 interface KubeAccess {
   base: string;
@@ -22,7 +22,7 @@ interface KubeAccess {
 
 const SERVICE_ACCOUNT = '/var/run/secrets/kubernetes.io/serviceaccount';
 
-async function access(target: KubeTarget, secret: WorkerSecret): Promise<KubeAccess> {
+export async function access(target: KubeTarget, secret: WorkerSecret): Promise<KubeAccess> {
   if (target.apiUrl) {
     return {
       base: target.apiUrl.replace(/\/$/, ''),
@@ -37,7 +37,7 @@ async function access(target: KubeTarget, secret: WorkerSecret): Promise<KubeAcc
   return { base: `https://${host.includes(':') ? `[${host}]` : host}:${port}`, auth: { mode: 'bearer', token: token.trim() }, tls: { ca } };
 }
 
-function workloadPath(target: KubeTarget): string {
+export function workloadPath(target: KubeTarget): string {
   const plural = target.workload === 'statefulset' ? 'statefulsets' : 'deployments';
   return `/apis/apps/v1/namespaces/${encodeURIComponent(target.namespace || 'default')}/${plural}/${encodeURIComponent(target.name)}`;
 }
@@ -144,4 +144,79 @@ export async function resizeKubernetes(target: KubeTarget, secret: WorkerSecret,
     tls: api.tls,
   });
   return { container: container.name, previous: container.resources?.limits ?? {} };
+}
+
+/** A GET, PATCH or POST on the Kubernetes API with the target's credentials; `dryRun` asks the server to check a write without making it. */
+export async function kubeJson<T>(
+  target: KubeTarget,
+  secret: WorkerSecret,
+  path: string,
+  init: { method?: string; body?: unknown; contentType?: string; dryRun?: boolean; timeoutMs?: number } = {},
+): Promise<T> {
+  const api = await access(target, secret);
+  const url = new URL(`${api.base}${path}`);
+  if (init.dryRun) url.searchParams.set('dryRun', 'All');
+  return httpJson<T>(url.toString(), {
+    method: init.method ?? 'GET',
+    headers: init.body === undefined ? undefined : { 'content-type': init.contentType ?? 'application/merge-patch+json' },
+    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    auth: api.auth,
+    tls: api.tls,
+    timeoutMs: init.timeoutMs ?? 10_000,
+  });
+}
+
+/** A text answer of the API, such as a pod's log. */
+export async function kubeText(target: KubeTarget, secret: WorkerSecret, path: string, timeoutMs = 15_000): Promise<string> {
+  const api = await access(target, secret);
+  const result = await httpCall(`${api.base}${path}`, { auth: api.auth, tls: api.tls, timeoutMs, maxBytes: 16 * 1024 * 1024, headers: { accept: 'text/plain, */*' } });
+  if (result.status < 200 || result.status >= 300) throw new Error(`${path.split('?')[0]} answered ${result.status}: ${result.body.trim().slice(0, 200)}`);
+  return result.body;
+}
+
+export interface KubeWorkload {
+  metadata?: { name?: string; uid?: string; generation?: number; annotations?: Record<string, string>; labels?: Record<string, string>; creationTimestamp?: string };
+  spec?: {
+    replicas?: number;
+    paused?: boolean;
+    strategy?: Record<string, unknown>;
+    selector?: { matchLabels?: Record<string, string> };
+    template?: { metadata?: { annotations?: Record<string, string>; labels?: Record<string, string> }; spec?: Record<string, unknown> & { containers?: (Container & { image?: string })[] } };
+  };
+  status?: Record<string, unknown> & { readyReplicas?: number; updatedReplicas?: number; availableReplicas?: number; replicas?: number; observedGeneration?: number; conditions?: { type: string; status: string; reason?: string; message?: string; lastUpdateTime?: string }[] };
+}
+
+export async function workloadOf(target: KubeTarget, secret: WorkerSecret): Promise<KubeWorkload> {
+  if (!target.name) throw new Error('No workload name is configured.');
+  return kubeJson<KubeWorkload>(target, secret, workloadPath(target));
+}
+
+/** The label selector of a workload, as the API takes it in `labelSelector`. */
+export function workloadSelector(workload: KubeWorkload): string {
+  return Object.entries(workload.spec?.selector?.matchLabels ?? {})
+    .map(([key, value]) => `${key}=${value}`)
+    .join(',');
+}
+
+export interface KubePod {
+  metadata: { name: string; uid?: string; creationTimestamp?: string; labels?: Record<string, string>; ownerReferences?: { kind: string; name: string }[] };
+  spec?: { nodeName?: string; containers?: { name: string; image?: string }[] };
+  status?: {
+    phase?: string;
+    podIP?: string;
+    startTime?: string;
+    reason?: string;
+    conditions?: { type: string; status: string }[];
+    containerStatuses?: { name: string; ready?: boolean; restartCount?: number; image?: string; state?: Record<string, { reason?: string; startedAt?: string; exitCode?: number }>; lastState?: Record<string, { reason?: string; exitCode?: number; finishedAt?: string }> }[];
+  };
+}
+
+/** The pods a workload runs, found through its selector. */
+export async function workloadPods(target: KubeTarget, secret: WorkerSecret): Promise<{ workload: KubeWorkload; pods: KubePod[] }> {
+  const workload = await workloadOf(target, secret);
+  const selector = workloadSelector(workload);
+  if (!selector) return { workload, pods: [] };
+  const namespace = encodeURIComponent(target.namespace || 'default');
+  const list = await kubeJson<{ items: KubePod[] }>(target, secret, `/api/v1/namespaces/${namespace}/pods?labelSelector=${encodeURIComponent(selector)}`);
+  return { workload, pods: list.items };
 }

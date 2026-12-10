@@ -2,7 +2,9 @@
 
 **See inside every resource, know when to act, act from the same screen.**
 
-wizmoni is a self-hosted console for monitoring and operating the resources your systems run on. It collects their metrics, explains what it sees, raises findings with concrete fixes, analyses capacity and failure impact, acts on the measurements through flows (scale, resize, notify, webhook, backup), and lets you ask Claude about the system at any moment and act on the answer from the same screen. Resources today: NATS servers, workers and APIs on Cloud Run, Kubernetes or Docker, Redis (self-managed or Memorystore) and HTTP/TCP endpoints. No telemetry.
+wizmoni is a self-hosted console for monitoring and operating the resources your systems run on. It collects their metrics, explains what it sees, raises findings with concrete fixes, analyses capacity and failure impact, acts on the measurements through flows (scale, resize, notify, webhook, backup), and lets you ask Claude about the system at any moment and act on the answer from the same screen. Resources today: NATS servers, workers and APIs on Cloud Run, Kubernetes or Docker, Redis (self-managed or Memorystore), ClickHouse, PostgreSQL, HTTP/TCP endpoints and clusters of servers. Each resource has a Query Explorer with read-only SQL where the kind has it and a Logs Explorer, and backups cover NATS, Redis, ClickHouse, PostgreSQL and platform definitions. No telemetry.
+
+What each version brings: [CHANGELOG](https://github.com/ChessWizard/wizmoni/blob/main/CHANGELOG.md) and the repository's releases.
 
 ## Platforms
 
@@ -22,15 +24,15 @@ Open http://localhost:3200 and create the owner account. On first start the cont
 
 ## Install, step by step
 
-The examples pin `0.1.0-beta.2`; the **Tags** tab lists every version. Each installer asks for the first owner's password (at least 10 characters), writes `compose.yaml` and `.env` into one folder, starts the console, waits until it answers and prints the address.
+The examples pin `0.1.0-beta.3`; the **Tags** tab lists every version. Each installer asks for the first owner's password (at least 10 characters), writes `compose.yaml` and `.env` into one folder, starts the console, waits until it answers and prints the address.
 
 ### Debian or Ubuntu server
 
 Install Docker Engine with the Compose plugin from Docker's apt repository (https://docs.docker.com/engine/install/debian/ or `/ubuntu/`); Debian's `docker.io` package lacks Compose v2. Then:
 
 ```bash
-sudo docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.2 /opt/wizmoni/deploy/install.sh > install.sh
-sudo sh install.sh --version 0.1.0-beta.2 --owner-email you@example.com
+sudo docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.3 /opt/wizmoni/deploy/install.sh > install.sh
+sudo sh install.sh --version 0.1.0-beta.3 --owner-email you@example.com
 curl -s http://localhost:3200/api/health
 ```
 
@@ -41,8 +43,8 @@ The setup goes to `/opt/wizmoni` and opens at `http://<the server's IP>:3200`. D
 Install Docker Desktop (`winget install -e --id Docker.DockerDesktop`), start it once and leave it in Linux containers mode; `docker version` must show `linux` under `Server`. Then, in PowerShell:
 
 ```powershell
-docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.2 /opt/wizmoni/deploy/install.ps1 > install.ps1
-powershell -ExecutionPolicy Bypass -File .\install.ps1 -Version 0.1.0-beta.2 -OwnerEmail you@example.com
+docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.3 /opt/wizmoni/deploy/install.ps1 > install.ps1
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Version 0.1.0-beta.3 -OwnerEmail you@example.com
 ```
 
 The setup goes to `%USERPROFILE%\wizmoni` and opens at http://localhost:3200. On Windows Server, run the Debian steps inside a WSL 2 distribution.
@@ -52,8 +54,8 @@ The setup goes to `%USERPROFILE%\wizmoni` and opens at http://localhost:3200. On
 With Docker Desktop or OrbStack running:
 
 ```bash
-docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.2 /opt/wizmoni/deploy/install.sh > install.sh
-sh install.sh --version 0.1.0-beta.2 --owner-email you@example.com
+docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.3 /opt/wizmoni/deploy/install.sh > install.sh
+sh install.sh --version 0.1.0-beta.3 --owner-email you@example.com
 ```
 
 The setup goes to `~/wizmoni` and opens at http://localhost:3200.

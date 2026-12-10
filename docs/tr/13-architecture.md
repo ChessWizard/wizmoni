@@ -23,13 +23,24 @@ src/
 
 | Modül | Rolü |
 |---|---|
-| `core/resources/kinds.ts` | Kaynak türleri, her birinin rolü (hub, servis, endpoint), ayarları ve gizli bilgileri, aralarına hangi ilişkilerin kurulabileceği |
+| `core/resources/kinds.ts` | Kaynak türleri ve özellikleri (rol, cluster'a girebilme, başlatıp kabul ettiği ilişkiler, kanallar, mesajlar, aralık), ayarları ve gizli bilgileri; bir cluster üyelerinin özelliklerini alır |
 | `core/nats/monitor.ts` | İzleme uç noktalarının esnek şemaları |
 | `core/nats/derive.ts` | Sayaçlar → oranlar, consumer'lar, bağlantılar, öngörüler |
 | `core/workers/derive.ts`, `capacity.ts` | Worker instance'ları, ortak metrikler, kapasite tahminleri |
 | `core/apis/derive.ts`, `cloud-run.ts` | API trafiği, hata payları, eşzamanlılık ve sağlık; Cloud Run trafiğinin bir dakikasını okumak |
 | `core/metrics/distribution.ts` | Bir Cloud Monitoring dağılımından yüzdelikler |
 | `core/rules/*` | Kural tanımları ve değerlendirilmeleri |
+| `core/rules/forecast.ts` | Tahmin kuralları için geçmiş üzerinde en küçük kareler eğilimleri ve bir sınıra kalan süre |
+| `core/hosts/*` | Bir sunucunun nerede çalıştığı (VM, Cloud Run, Kubernetes, Docker, Memorystore), o altyapının neler verebildiği (loglar, revizyonlar, rollout'lar, snapshot'lar, tanımlar, cert-manager) ve ortam değerlerinin maskelenmesi |
+| `core/clusters/derive.ts` | Üyeleri bir cluster'da birleştirmek: lider öncelikli, düşünce diğerine geçen stream ve consumer okumaları, birleştirilmiş bağlantılar, route ve gateway konuşmasından ayrı istemci yükü, quorum |
+| `core/clickhouse/derive.ts` | ClickHouse okumaları → wizmoni'nin kendi sorguları hariç hızlar, part'lar, merge'ler, replikasyon |
+| `core/postgres/*` | PostgreSQL okumaları → wizmoni'nin kendi transaction'ları hariç hızlar, bağlantılar, wraparound, replikasyon; salt okunur ifade denetimi, log ayrıştırma ve geri yükleme komutları |
+| `core/explorer/catalog.ts` | Her Explorer sorusu: parametreleri, rolü, denetimi, kapsamı (ortak ya da üye başına) ve bir kaynağın onu ne zaman sunduğu; JSON, metin ya da hex olarak çözülen mesaj gövdeleri |
+| `core/logs/query.ts` | Log sorgusu, satırlardan okunan seviyeler, Cloud Logging filtreleri, Docker akışlarının ayrıştırılması, Logs Explorer bağlantıları |
+| `core/certs/*`, `core/revisions/split.ts` | Bir kaynağın hangi adreslerinin TLS konuştuğu; bir trafik dağılımının kontrolü |
+| `core/topology/layout.ts` | Haritanın geometrisi: bakan kenarlar, eğri yollar, yelpaze gibi açılan paralel bağlantılar, ızgaraya oturma ve kayıtlı konumlar |
+| `core/insights/links.ts` | Bir bulgunun açtıkları: log penceresi, Explorer sorusu ve onu düzelten sayfa |
+| `core/backups/*` | Tür ve altyapıya göre yedek stratejileri, hedefler ve saklama; güvenli tırnaklama ve ClickHouse yedek ve geri yükleme ifadeleri |
 | `core/system/*` | Teknolojiden bağımsız sistem modeli (tür başına adaptörler → düğümler ve kenarlar), akış dengesi, yollar, etki alanı, tek hata noktaları, yük senaryoları ve Claude'un bunlardan okudukları |
 | `core/redis/*` | INFO ayrıştırma, sayaçlar → hızlar, Memorystore'un yönetim ve Monitoring okumaları |
 | `core/providers/registry.ts` | Altyapı sağlayıcıları, uydukları ortamlar ve bağlantı türleri |
@@ -52,6 +63,16 @@ src/
 | `services/platforms/workers.ts` | Worker'lar ve API'ler için Cloud Run, Kubernetes ve Docker üzerinde tek arayüz: okuma, ölçekleme, boyutlandırma |
 | `services/apis/traffic.ts` | Bir API'nin istek değerleri, platformundan en fazla dakikada bir okunur |
 | `services/net/http.ts` | İzleme, endpoint'ler ve API'ler için özel CA, karşılıklı TLS ve kimlik doğrulamalı HTTP |
+| `services/hosts/*` | Bir kaynağa ve cluster üyelerine gizli bilgileri ve platform bağlantısıyla ulaşmak; bir kaynağın sunduğu sekmeler |
+| `services/explorer/*` | Explorer sorularını teknolojiye göre yanıtlamak (NATS, Redis, ClickHouse, PostgreSQL, platformlar), rolü kontrol etmek ve denetim kaydını yazmak |
+| `services/logs/read.ts` | Logları Cloud Logging'den, Kubernetes'ten, Docker'dan, ClickHouse'tan ve PostgreSQL'den okumak, cluster üyeleri arasında birleştirmek |
+| `services/revisions/read.ts`, `services/certs/*` | Cloud Run revizyonları ve dağılımları, Kubernetes rollout'ları; sertifika kontrolleri ve cert-manager yenilemeleri |
+| `services/clickhouse/*` | ClickHouse HTTP istemcisi ve toplaması |
+| `services/postgres/*` | PostgreSQL istemcisi (TLS modları, salt okunur transaction'lar), toplaması ve `pg_dump` yedekleri |
+| `services/backups/strategies.ts` | Her yedek stratejisinin planı (dry run) ve çalışması |
+| `services/claude/log-tools.ts` | Asistanın `search_logs` aracı |
+| `services/insights/rule-data.ts` | Kurallara verilen yedek politikaları ve ilişkiler, proje başına önbellekli |
+| `services/notifications/changes.ts` | wizmoni'den yapılan değişikliklerin bildirimleri (trafik, rollout'lar, sertifikalar) |
 
 ## Arka plan işleri
 

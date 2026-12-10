@@ -4,7 +4,8 @@ import { useMemo, useState, useTransition } from 'react';
 import useSWR from 'swr';
 import type { NatsDerived } from '@/core/nats/derive';
 import type { RelationKind, ResourceKind } from '@/core/resources/kinds';
-import { KIND_ROLE, relationKindsBetween } from '@/core/resources/kinds';
+import { effectiveKind, KIND_TRAITS, relationKindsBetween } from '@/core/resources/kinds';
+import type { Positions } from '@/core/topology/layout';
 import type { ProjectLive } from '@/services/live/views';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -26,18 +27,30 @@ export interface ResourceOption {
   id: string;
   name: string;
   kind: ResourceKind;
+  memberKind: string | null;
+  clusterId: string | null;
 }
 
-/** A relation between two resources; which kinds are offered follows from their roles. */
+const asKind = (resource: ResourceOption) => effectiveKind(resource.kind, resource.memberKind);
+
+/** Whether one resource may relate to another: their traits allow a kind, and neither is a member of the other. */
+function relatable(from: ResourceOption, to: ResourceOption): RelationKind[] {
+  if (from.id === to.id || to.clusterId === from.id || from.clusterId === to.id) return [];
+  return relationKindsBetween(asKind(from), asKind(to));
+}
+
+/** A relation between two resources; which kinds are offered follows from the traits of their kinds. */
 function RelationForm({ projectId, resources, nats }: { projectId: string; resources: ResourceOption[]; nats: NatsOption[] }) {
   const t = useTranslator();
-  const sources = resources.filter((resource) => KIND_ROLE[resource.kind] === 'service');
+  const roleRank = (resource: ResourceOption) => (KIND_TRAITS[asKind(resource)].role === 'service' ? 0 : 1);
+  const sources = [...resources].filter((resource) => resources.some((other) => relatable(resource, other).length > 0)).sort((a, b) => roleRank(a) - roleRank(b) || a.name.localeCompare(b.name));
   const [fromId, setFromId] = useState(sources[0]?.id ?? '');
   const from = resources.find((resource) => resource.id === fromId);
-  const targets = from ? resources.filter((resource) => resource.id !== from.id && relationKindsBetween(from.kind, resource.kind).length > 0) : [];
+  const targets = from ? resources.filter((resource) => relatable(from, resource).length > 0) : [];
   const [toId, setToId] = useState(targets[0]?.id ?? '');
   const to = targets.find((resource) => resource.id === toId) ?? targets[0];
-  const kinds = from && to ? relationKindsBetween(from.kind, to.kind) : [];
+  const kinds = from && to ? relatable(from, to) : [];
+  const toCluster = to?.clusterId ? resources.find((resource) => resource.id === to.clusterId) : undefined;
   const [chosen, setChosen] = useState<RelationKind>('consumes');
   const kind = kinds.includes(chosen) ? chosen : (kinds[0] ?? 'consumes');
   const [mode, setMode] = useState<'durable' | 'core'>('durable');
@@ -52,7 +65,7 @@ function RelationForm({ projectId, resources, nats }: { projectId: string; resou
   const streams = server?.streams.map((item) => item.name) ?? [];
   const consumers = server?.consumers.filter((item) => item.stream === stream).map((item) => item.name) ?? [];
 
-  if (!sources.length || !resources.some((resource) => sources.some((source) => relationKindsBetween(source.kind, resource.kind).length && source.id !== resource.id))) {
+  if (!sources.length) {
     return <Notice>{t('topology.needBoth')}</Notice>;
   }
 
@@ -71,7 +84,9 @@ function RelationForm({ projectId, resources, nats }: { projectId: string; resou
                 ? await createRelationAction(projectId, { kind, fromId, toId: to.id, config: { stream, subjects: subjects.split(',').map((item) => item.trim()).filter(Boolean) } })
                 : kind === 'uses'
                   ? await createRelationAction(projectId, { kind, fromId, toId: to.id, config: { note } })
-                  : await createRelationAction(projectId, { kind, fromId, toId: to.id, config: { note } });
+                  : kind === 'depends'
+                    ? await createRelationAction(projectId, { kind, fromId, toId: to.id, config: { note } })
+                    : await createRelationAction(projectId, { kind, fromId, toId: to.id, config: { note } });
           if (result?.error) setError(result.error);
           else {
             setConsumer('');
@@ -104,10 +119,20 @@ function RelationForm({ projectId, resources, nats }: { projectId: string; resou
           </select>
         </div>
       </div>
+      {toCluster && (kind === 'consumes' || kind === 'produces') ? (
+        <Notice tone="warn">
+          <span className="row wrap">
+            {t('relation.memberHint', { name: to?.name ?? '', cluster: toCluster.name })}
+            <button type="button" className="btn btn-sm" onClick={() => setToId(toCluster.id)}>
+              {t('relation.useCluster')}
+            </button>
+          </span>
+        </Notice>
+      ) : null}
       {kinds.length > 1 ? <Segmented value={kind} onChange={setChosen} options={kinds.map((value) => ({ value, label: t(`relation.${value}`) }))} /> : null}
       <span className="hint">{t(`relation.${kind}Hint`)}</span>
       <div className="form-grid">
-        {kind === 'calls' || kind === 'uses' ? (
+        {kind === 'calls' || kind === 'uses' || kind === 'depends' ? (
           <div className="field full">
             <label htmlFor="rel-note">{t('relation.note')}</label>
             <input id="rel-note" className="input" value={note} onChange={(event) => setNote(event.target.value)} placeholder={t('relation.notePlaceholder')} />
@@ -177,12 +202,14 @@ export function TopologyScreen({
   initial,
   resources,
   nats,
+  layout,
   canConfigure,
 }: {
   project: { id: string; slug: string };
   initial: ProjectLive;
   resources: ResourceOption[];
   nats: NatsOption[];
+  layout: Positions;
   canConfigure: boolean;
 }) {
   const t = useTranslator();
@@ -195,7 +222,7 @@ export function TopologyScreen({
     <div className="page">
       <PageHead eyebrow={t('nav.topology')} title={t('topology.title')} lede={t('topology.lede')} />
       <Panel title={t('topology.map')} icon="topology" glow>
-        <TopologyMap live={live} slug={project.slug} />
+        <TopologyMap key={JSON.stringify(layout)} live={live} slug={project.slug} projectId={project.id} layout={layout} canArrange={canConfigure} />
       </Panel>
       <div className="split">
         <Panel title={t('topology.relations')} icon="link">
@@ -228,7 +255,7 @@ export function TopologyScreen({
                         <div className="faint xs">{nameOf.get(relation.toId)}</div>
                       </td>
                       <td className="num">
-                        {relation.stalled ? <Chip tone="crit">{t('relation.stalled')}</Chip> : relation.kind === 'calls' ? '—' : format.rate(relation.rate)}
+                        {relation.stalled ? <Chip tone="crit">{t('relation.stalled')}</Chip> : relation.kind === 'consumes' || relation.kind === 'produces' ? format.rate(relation.rate) : '—'}
                       </td>
                       <td className="num">{format.compact(relation.backlog)}</td>
                       <td className="right">

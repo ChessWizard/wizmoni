@@ -26,6 +26,7 @@ export async function collectRedis(config: RedisConfig, secret: RedisSecret): Pr
     latencyMs: Math.round(firstReplyMs * 100) / 100,
     info: parseInfo(info),
     slowlogLen: typeof slowlog === 'number' ? slowlog : null,
+    own: { commands: 3 + (secret.password ? 1 : 0), connections: 1 },
   };
 }
 

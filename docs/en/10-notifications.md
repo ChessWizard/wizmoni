@@ -17,8 +17,9 @@ The bell in the top bar shows the unread count and the latest notifications; **N
 | | Finding resolved | An announced finding clears; sent at the severity that was announced, so a channel that got the alert gets the all-clear |
 | Claude analyses | Action plan ready | Claude has written the steps for a finding that opened (automatic analysis) |
 | | Periodic review | The review of the project reaches the chosen risk |
-| Backups | Backup failed / overdue / succeeded | A run ends, or nothing has succeeded for two intervals |
+| Backups | Backup failed / overdue / succeeded | A run ends, or nothing has succeeded for two intervals; *Data without a backup* and *Backups keep failing* arrive as findings |
 | Flows | Flow failed / acted / dry run | A flow fails, runs its action, or decides in dry run |
+| Changes made in wizmoni | Traffic split changed / rollout action / certificate renewal requested | Someone changes a Cloud Run split, restarts, pauses, resumes or rolls back a Kubernetes rollout, or renews a cert-manager certificate from wizmoni; informational, naming who did it and linking to the page |
 | — | Test | Someone sends a test; always delivered |
 
 A finding announces once per severity: a warning that becomes critical is announced again, a critical that drops to warning and back is not. Notifications are kept for 30 days by default (Settings → Data).

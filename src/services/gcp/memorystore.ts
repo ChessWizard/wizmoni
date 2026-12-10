@@ -58,7 +58,7 @@ function filterFor(target: MemorystoreTarget, type: string): string {
     `metric.type="redis.googleapis.com/${type}"`,
     'resource.type="redis_instance"',
     `resource.labels.region="${target.region.replace(/"/g, '')}"`,
-    `(resource.labels.instance_id="${id}" OR resource.labels.instance_id=ends_with("/instances/${id}"))`,
+    `resource.labels.instance_id=ends_with("/instances/${id}")`,
     'metric.labels.role="primary"',
   ].join(' AND ');
 }
@@ -81,4 +81,31 @@ export async function memorystoreMetrics(credentialId: string | null, target: Me
     );
     return providerMetricsFrom(Date.now(), lists);
   });
+}
+
+interface RedisOperation {
+  name: string;
+  done?: boolean;
+  error?: { code?: number; message?: string };
+}
+
+/**
+ * Export the instance's data as an RDB file to Cloud Storage and wait until it is written.
+ * Memorystore writes the file itself, with the instance's service agent, so that agent needs
+ * permission to create objects in the bucket. The instance keeps serving while it exports.
+ */
+export async function exportMemorystore(credentialId: string | null, target: MemorystoreTarget, uri: string, timeoutMs = 60 * 60_000): Promise<void> {
+  const base = 'https://redis.googleapis.com/v1';
+  let operation = await gcpFetch<RedisOperation>(credentialId, `${base}/${instancePath(target)}:export`, {
+    method: 'POST',
+    body: { outputConfig: { gcsDestination: { uri } } },
+    quotaProject: target.project,
+  });
+  const deadline = Date.now() + timeoutMs;
+  while (!operation.done) {
+    if (Date.now() > deadline) throw new Error(`The export did not finish in ${Math.round(timeoutMs / 60_000)} minutes (operation ${operation.name}).`);
+    await new Promise((resolve) => setTimeout(resolve, 5_000));
+    operation = await gcpFetch<RedisOperation>(credentialId, `${base}/${operation.name}`, { quotaProject: target.project });
+  }
+  if (operation.error) throw new Error(operation.error.message || `The export failed with code ${operation.error.code ?? '?'}.`);
 }

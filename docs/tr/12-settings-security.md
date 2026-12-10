@@ -11,8 +11,8 @@ Kim neyi yapabilir, konsol çapındaki ayarlar neleri tutar ve gizli bilgiler, o
 | Rol | Yapabilir |
 |---|---|
 | İzleyici | Her ekranı okur |
-| Operatör | Ayrıca bulguları onaylar, flow ve yedek çalıştırır, worker ölçekler, Claude'a sorar |
-| Yönetici | Ayrıca projeleri, kaynakları, ilişkileri, kuralları, flow'ları, yedekleri, kanalları, kimlik bilgilerini, ayarları — ve kişileri değiştirir |
+| Operatör | Ayrıca bulguları onaylar, flow ve yedek çalıştırır, worker ölçekler, Claude'a sorar, logları ve Explorer'daki içerikleri (mesajlar, anahtarlar, SQL, sorgu metinleri) okur, trafik dağılımlarını ve rollout'ları değiştirir, sertifika yeniler |
+| Yönetici | Ayrıca projeleri, kaynakları ve cluster'ları, ilişkileri (bir cluster'a taşımayı da), kaydedilen harita yerleşimini, kuralları, flow'ları, yedekleri, kanalları, kimlik bilgilerini, ayarları — ve kişileri değiştirir |
 | Sahip | Yönetici gibidir; kaldırılamaz ve rolü düşürülemez |
 
 Yöneticiler **Ayarlar → Kişiler** altında bir rol ve ilk şifreyle kişi ekler, kendi rollerine kadar rol verir (asla sahip değil), hesapları devre dışı bırakır (bu oturumlarını kapatır) ve yeni şifre belirler. Herkes kendi şifresini **Hesabım** altında değiştirebilir. Şifreler en az 10 karakterdir ve scrypt ile saklanır.
@@ -42,11 +42,11 @@ Oturumlar HTTP-only bir çerezde 14 gün sürer. wizmoni'yi bir reverse proxy ar
 
 ## wizmoni nereye bağlanır
 
-Yalnızca senin yapılandırdıklarına: NATS sunucularına, endpoint'lerine, kimlik bilgilerinin Google Cloud API'lerine (Cloud Run, Cloud Monitoring, Compute Engine, Cloud Storage, OAuth token uç noktası ya da metadata sunucusu), Kubernetes API sunucularına, Docker engine'lerine, SFTP sunucularına, Slack webhook'larına ve flow webhook'larına ve API motoru kullanılıyorsa Anthropic'e. Eşleştirilmiş makineler wizmoni'ye bağlanır, asla tersi değil. Telemetri yok.
+Yalnızca senin yapılandırdıklarına: NATS, Redis, ClickHouse ve PostgreSQL sunucularına, endpoint'lerine ve sertifikası için her TLS adresine, kimlik bilgilerinin Google Cloud API'lerine (Cloud Run, Cloud Monitoring, Cloud Logging, Compute Engine, Memorystore, Cloud Storage, OAuth token uç noktası ya da metadata sunucusu), Kubernetes API sunucularına, Docker engine'lerine, SFTP sunucularına, Slack webhook'larına ve flow webhook'larına ve API motoru kullanılıyorsa Anthropic'e. Eşleştirilmiş makineler wizmoni'ye bağlanır, asla tersi değil. Telemetri yok.
 
 ## Denetim
 
-Değişiklikler ve aksiyonlar — girişler, projeler, kaynaklar, ilişkiler, kurallar, flow'lar, flow aksiyonları, yedekler, kanallar, kimlik bilgileri, ayarlar, kişiler ve ölçekleme — kimin yaptığıyla birlikte denetim kaydına yazılır.
+Değişiklikler ve aksiyonlar — girişler, projeler, kaynaklar, cluster üyeleri, ilişkiler ve bir cluster'a taşınmaları, harita yerleşimi, kurallar, flow'lar, flow aksiyonları, yedek hedefleri, politikalar (açılıp kapanmaları da) ve çalışmalar, kanallar, kimlik bilgileri, ayarlar, kişiler, ölçekleme, trafik dağılımları, rollout'lar ve sertifika yenilemeleri — kimin yaptığıyla birlikte denetim kaydına yazılır. İçerik okumaları da öyle: mesajları, anahtarları ya da SQL sonuçlarını gösteren Explorer soruları ve her log okuması, asistan biri adına log okuduğunda da.
 
 <!-- foot -->
 ← Önceki: [Claude asistanı](11-assistant.md) · [Dokümantasyon](README.md) · Sonraki: [Kodun düzeni](13-architecture.md) →

@@ -60,6 +60,14 @@ Anahtarı ve Ayarlar'daki modelin o anahtar için mevcut olduğunu kontrol et. T
 
 `nats is not on PATH` — CLI'ı kur ya da `NATS_BIN`'i ayarla. NATS kaynağında istemci URL'inin olmaması ya da yanlış kimlik bilgileri de başarısız olmasına yol açar; çalışmanın logu gizli bilgileri maskelenmiş komutu gösterir.
 
+## Bir PostgreSQL kaynağı az oturum ya da hiç sorgu göstermiyor
+
+`pg_monitor` (ya da süper kullanıcı) olmadan sunucu diğer kullanıcıların sorgularını ve bazı istatistikleri gizler: `GRANT pg_monitor TO wizmoni;`; **Bağlantıyı test et** bunu doğrular. En pahalı sorgular için `pg_stat_statements` `shared_preload_libraries` içinde olmalı (yeniden başlatma ister) ve wizmoni'nin bağlandığı veritabanında `CREATE EXTENSION pg_stat_statements;` çalıştırılmalıdır. `no pg_hba.conf entry` hatası sunucunun wizmoni'nin adresini içeri almadığını; `SSL off` ya da `does not support SSL` SSL modunun sunucunun sunmadığı TLS'i istediğini gösterir.
+
+## Bir PostgreSQL dökümü başarısız
+
+`pg_dump is not installed` — wizmoni sunucusuna PostgreSQL istemcisini kur ya da `PG_DUMP_BIN`'i ayarla. `server version mismatch` — istemci sunucudan eski: `PG_DUMP_BIN` ve `PG_DUMPALL_BIN`'i sunucunun ana sürümünde ya da daha yeni bir istemciye ayarla; kuru çalıştırma iki sürümü de gösterir. `permission denied for table …` — kullanıcının döktüğü her tabloda `SELECT` yetkisi ya da `pg_read_all_data` gibi bir rolü olmalı. `could not obtain lock on relation` — başka bir oturum bir tabloda bir dakikadan uzun süre özel bir kilit tuttu; o bitince yeniden çalıştır.
+
 ## Google Cloud çağrıları başarısız
 
 **Proje ayarları → Kimlik bilgileri → Test et**, bir token alınıp alınamadığını gösterir. Bir 403, eksik izni adlandırır: Cloud Run `run.services.get` ve `run.services.update` (ya da worker pool karşılıkları), metrikler `monitoring.timeSeries.list`, snapshot'lar Compute Engine disk ve snapshot izinleri, Cloud Storage hedefleri bucket üzerinde nesne oluşturma ve silme ister. Kullanıcı kimlik bilgileri ayrıca bir kota projesi ister.

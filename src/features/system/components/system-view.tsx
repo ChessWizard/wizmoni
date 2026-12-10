@@ -18,7 +18,7 @@ import { analyseSystemAction } from '@/features/insights/actions';
 type Tone = 'ok' | 'warn' | 'crit' | 'info' | 'muted' | 'accent';
 
 export const VERDICT_TONE: Record<FlowVerdict | 'no-consumer', Tone> = { ok: 'ok', tight: 'warn', behind: 'crit', idle: 'muted', unknown: 'muted', 'no-consumer': 'warn' };
-const IMPACT_TONE: Record<Impact, Tone> = { 'publish-fails': 'crit', 'input-stops': 'warn', 'calls-fail': 'crit', 'store-unavailable': 'warn', 'output-stops': 'warn' };
+const IMPACT_TONE: Record<Impact, Tone> = { 'publish-fails': 'crit', 'input-stops': 'warn', 'calls-fail': 'crit', 'store-unavailable': 'warn', 'output-stops': 'warn', 'dependency-down': 'warn' };
 const QUESTIONS: { type: Exclude<SystemQuestion, 'scenario'>; icon: IconName }[] = [
   { type: 'flow', icon: 'flows' },
   { type: 'path', icon: 'topology' },

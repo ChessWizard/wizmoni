@@ -64,7 +64,7 @@ An endpoint resource checks an HTTP or TCP address on its interval: whether it a
 
 ## Relations
 
-Create relations on the **Topology** page. What may connect to what follows from the roles, so a new kind fits in without new relation types:
+Create relations on the **Topology** page. What may connect to what follows from each kind's traits — the relations it can start and the ones it accepts — so a new kind fits in without new relation types:
 
 | Relation | From → to | Carries |
 |---|---|---|
@@ -72,8 +72,13 @@ Create relations on the **Topology** page. What may connect to what follows from
 | Produces | Service → hub | A stream, with the subjects it publishes |
 | Calls | Service → endpoint, or service → service | A note, for example the path or the purpose |
 | Uses | Service → store | A note; the store's operations stand for the traffic, and a store that is down marks the relation stalled |
+| Depends on | Any resource → any other | A note. No measured flow: one needs the other to work, such as a server that needs another server. When the other one fails, this one is in its blast radius. |
 
-The map lays resources out in columns by role — services that only publish, hubs with their channels, services, endpoints — and draws each relation with its rate and backlog; calls are dotted. Hovering a resource dims everything it is not connected to.
+Relations to a NATS server that belongs to a [cluster](21-clusters.md) belong on the cluster, which reads each replicated stream once; the cluster page moves existing ones there with their history.
+
+The map lays resources out in columns by role — services that only publish, hubs with their channels, services, stores and endpoints — and draws each relation with its rate and backlog as a curve from the side that faces the other box; several relations between the same pair fan out instead of covering one another. Calls are dotted, dependencies dashed. A cluster is one framed box with its members inside. Hovering a resource dims everything it is not connected to.
+
+**Arrange** lets you drag the boxes where you want them (links are off meanwhile); they snap to an 8-pixel grid, and with the keyboard a focused box moves with the arrow keys, further with Shift. **Save layout** (admins) keeps the positions for everyone in the project; **Automatic layout** goes back to the columns. A box added later gets an automatic place until you move it.
 
 ## Joint metrics
 

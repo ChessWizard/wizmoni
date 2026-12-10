@@ -1,4 +1,4 @@
-import type { NatsSnapshot } from '@/core/nats/monitor';
+import type { LinkCounter, NatsSnapshot } from '@/core/nats/monitor';
 import { connzSchema, jszSchema, varzSchema } from '@/core/nats/monitor';
 
 /**
@@ -24,6 +24,9 @@ export interface ConsumerFixture {
   lastDelivered?: string;
   lastAcked?: string;
   waiting?: number;
+  /** The consumer's leader and other replicas, as this server reports them; absent for a server that is not clustered. */
+  leader?: string;
+  replicas?: { name: string; current: boolean; lag?: number; offline?: boolean }[];
 }
 
 export interface StreamFixture {
@@ -38,6 +41,9 @@ export interface StreamFixture {
   discard?: 'old' | 'new';
   storage?: 'file' | 'memory';
   consumers?: ConsumerFixture[];
+  numReplicas?: number;
+  leader?: string;
+  replicas?: { name: string; current: boolean; lag?: number; offline?: boolean }[];
 }
 
 export interface SnapshotFixture {
@@ -55,6 +61,17 @@ export interface SnapshotFixture {
   withConnz?: boolean;
   monitorPublic?: boolean;
   totalConnections?: number;
+  serverName?: string;
+  clusterName?: string;
+  routes?: number;
+  links?: LinkCounter[] | null;
+  metaLeader?: string;
+  metaSize?: number;
+}
+
+function clusterOf(leader: string | undefined, replicas: { name: string; current: boolean; lag?: number; offline?: boolean }[] | undefined, name = 'gw') {
+  if (leader === undefined && !replicas) return undefined;
+  return { name, leader: leader ?? '', replicas: (replicas ?? []).map((replica) => ({ name: replica.name, current: replica.current, lag: replica.lag ?? 0, offline: replica.offline ?? false, active: 1_000_000 })) };
 }
 
 const NANOS = 1e9;
@@ -64,7 +81,9 @@ export function snapshot(input: SnapshotFixture): NatsSnapshot {
   const connections = input.connections ?? [];
   const varz = varzSchema.parse({
     server_id: 'NTEST',
-    server_name: 'test',
+    server_name: input.serverName ?? 'test',
+    routes: input.routes ?? 0,
+    cluster: input.clusterName ? { name: input.clusterName } : {},
     version: input.version ?? '2.11.4',
     start: input.start ?? '2026-12-01T00:00:00Z',
     uptime: '1h2m3s',
@@ -87,6 +106,7 @@ export function snapshot(input: SnapshotFixture): NatsSnapshot {
     },
   });
   const jsz = jszSchema.parse({
+    meta_cluster: input.metaLeader !== undefined ? { ...clusterOf(input.metaLeader, [], input.clusterName ?? 'gw'), cluster_size: input.metaSize ?? 3 } : undefined,
     storage: input.storage ?? 0,
     streams: streams.length,
     account_details: [
@@ -104,8 +124,9 @@ export function snapshot(input: SnapshotFixture): NatsSnapshot {
             max_age: (stream.maxAgeSec ?? 86_400) * NANOS,
             discard: stream.discard ?? 'old',
             storage: stream.storage ?? 'file',
-            num_replicas: 1,
+            num_replicas: stream.numReplicas ?? 1,
           },
+          cluster: clusterOf(stream.leader, stream.replicas),
           state: {
             messages: stream.messages,
             bytes: stream.bytes,
@@ -136,6 +157,7 @@ export function snapshot(input: SnapshotFixture): NatsSnapshot {
             num_waiting: consumer.waiting ?? 0,
             num_pending: consumer.pending,
             push_bound: consumer.pushBound,
+            cluster: clusterOf(consumer.leader, consumer.replicas),
           })),
         })),
       },
@@ -168,6 +190,7 @@ export function snapshot(input: SnapshotFixture): NatsSnapshot {
     varz,
     jsz,
     connz,
+    links: input.links ?? null,
     monitorPublic: input.monitorPublic ?? false,
   };
 }
