@@ -37,7 +37,7 @@ export const PROVIDERS: readonly Provider[] = [
     environments: ['CLOUD', 'HYBRID'],
     connectionKinds: ['gcp-service-account', 'gcp-adc', 'gcp-metadata'],
     capabilities: ['cloudRun', 'memorystore', 'monitoring', 'storage'],
-    platforms: ['cloud_run_service', 'cloud_run_worker_pool', 'gcp_memorystore'],
+    platforms: ['cloud_run_service', 'cloud_run_worker_pool', 'cloud_run_job', 'gcp_memorystore'],
     status: 'available',
   },
   {

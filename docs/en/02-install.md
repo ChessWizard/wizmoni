@@ -56,7 +56,7 @@ The demo is an order pipeline: it creates four streams (`INTAKE`, `ORDERS`, `AUD
 | `AUTH_SECRET` | Signs sessions and encrypts every stored secret. Keep it; changing it makes stored secrets unreadable. |
 | `OWNER_EMAIL`, `OWNER_NAME`, `OWNER_PASSWORD` | The first owner, created once when no user exists. |
 | `WIZMONI_HOME` | Folder for local backups and the assistant's working folder. Default `./.wizmoni`. |
-| `WIZMONI_URL` | The address people open wizmoni at; used for links in Slack messages and flow trigger URLs. |
+| `WIZMONI_URL` | The address people open wizmoni at; used for links in messages, the acknowledge links in pages, flow trigger URLs, the single sign-on redirect, and the public status page's address and feed links. Without it messages carry no buttons, pages no acknowledge link, and the status page address is shown relative to where the console runs. |
 | `WIZMONI_BASE_PATH` | The path wizmoni is served under behind a shared proxy, such as `/wizmoni`; empty for the root. Read at build time here, and at start in the image. |
 | `WIZMONI_JOBS` | `on` (default) runs collectors, rules, flows, backups and retention. Set `off` on extra instances. |
 | `WIZMONI_METRICS_ENGINE` | `auto` (default) uses TimescaleDB for metric history when the server has it, else plain PostgreSQL; `postgres` or `timescaledb` to choose. Read once, when the metric store is created. |

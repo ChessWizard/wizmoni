@@ -1,18 +1,21 @@
 import { can } from '@/core/auth/roles';
 import { decryptSecret } from '@/services/auth/crypto';
+import { channelEditView, channelTarget, readChannelConfig } from '@/core/notifications/channels';
+import type { ChannelEditView } from '@/core/notifications/channels';
 import { requireUser } from '@/services/auth/guard';
 import { prisma } from '@/services/db/client';
 import { notificationsPage } from '@/services/notifications/list';
 import { unreadCount } from '@/services/notifications/notify';
+import { mailConfigured } from '@/services/mail/settings';
 import { NotificationsScreen } from '@/features/notifications/components/notifications-screen';
 import { loadProject } from '@/features/projects/load';
 
 /** The inbox's first page and every channel; the webhook address is sent only to people who may change it. */
 export default async function NotificationsPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const [user, project] = await Promise.all([requireUser(), loadProject(slug)]);
-  const canConfigure = can(user.role, 'configure');
-  const [first, unread, channels] = await Promise.all([
+  const [, project] = await Promise.all([requireUser(), loadProject(slug)]);
+  const canConfigure = can(project.role, 'configure');
+  const [first, unread, channels, mailReady] = await Promise.all([
     notificationsPage(project.id, null),
     unreadCount(project.id),
     prisma.notificationChannel.findMany({
@@ -20,11 +23,13 @@ export default async function NotificationsPage({ params }: { params: Promise<{ 
       orderBy: { createdAt: 'asc' },
       include: { deliveries: { orderBy: { at: 'desc' }, take: 5 } },
     }),
+    mailConfigured(),
   ]);
   return (
     <NotificationsScreen
       project={{ id: project.id, slug: project.slug }}
       canConfigure={canConfigure}
+      mailReady={mailReady}
       first={first}
       unread={unread}
       channels={channels.map((channel) => ({
@@ -35,10 +40,21 @@ export default async function NotificationsPage({ params }: { params: Promise<{ 
         locale: channel.locale === 'tr' ? ('tr' as const) : ('en' as const),
         kinds: Array.isArray(channel.kinds) ? (channel.kinds as string[]) : [],
         enabled: channel.enabled,
-        webhookUrl: canConfigure ? decryptSecret(channel.secret) : null,
+        config: canConfigure ? editViewOf(channel.kind, decryptSecret(channel.secret)) : null,
+        target: targetOf(channel.kind, decryptSecret(channel.secret)),
         createdAt: channel.createdAt.getTime(),
         deliveries: channel.deliveries.map((delivery) => ({ ok: delivery.ok, error: delivery.error, at: delivery.at.getTime() })),
       }))}
     />
   );
+}
+
+function editViewOf(kind: string, plain: string | null): ChannelEditView | null {
+  const config = readChannelConfig(kind, plain);
+  return config ? channelEditView(config) : null;
+}
+
+function targetOf(kind: string, plain: string | null): string | null {
+  const config = readChannelConfig(kind, plain);
+  return config ? channelTarget(config) : null;
 }

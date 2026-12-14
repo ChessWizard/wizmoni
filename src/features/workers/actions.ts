@@ -10,7 +10,7 @@ import { getResource } from '@/services/resources/repo';
 
 /** Set a worker's or an API's instance count by hand, on whatever platform runs it. */
 export async function scaleWorkerAction(workerId: string, instances: number): Promise<{ detail: string }> {
-  const user = await requirePermission('operate');
+  const user = await requirePermission('operate', { resource: workerId });
   const count = z.number().int().min(0).max(1000).parse(instances);
   const worker = await getResource(workerId);
   if (!worker || (worker.kind !== 'worker' && worker.kind !== 'api')) throw new Error('not found');

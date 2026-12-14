@@ -100,11 +100,12 @@ const BY_RULE: readonly [string, string, Record<string, string>?][] = [
 ];
 
 /** Platform rules of services and workers, answered by the host's own question. */
-const PLATFORM_RULES = /^(api|worker)\.(not_ready|restarts|cpu|memory|cpu_throttled|platform|no_instances|at_max|capacity|overprovisioned)/;
+const PLATFORM_RULES = /^(api|worker)\.(not_ready|restarts|cpu|memory|cpu_throttled|platform|no_instances|at_max|capacity|overprovisioned|job_failed)/;
 
 const PLATFORM_QUERY: Partial<Record<HostType, string>> = {
   cloud_run_service: 'cloudrun.revisions',
   cloud_run_worker_pool: 'cloudrun.revisions',
+  cloud_run_job: 'cloudrun.service',
   kubernetes: 'k8s.pods',
   docker: 'docker.containers',
   gce: 'gce.instance',

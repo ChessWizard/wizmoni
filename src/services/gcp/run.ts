@@ -21,6 +21,7 @@ interface RunService {
 
 interface RunContainer {
   name?: string;
+  image?: string;
   resources?: { cpuIdle?: boolean; limits?: Record<string, string> };
   [field: string]: unknown;
 }
@@ -68,6 +69,7 @@ export async function cloudRunServiceInfo(credentialId: string | null, target: C
     memoryUtilization: metrics?.memory ?? null,
     ready: service.terminalCondition?.state ? service.terminalCondition.state === 'CONDITION_SUCCEEDED' : null,
     revision: service.latestReadyRevision?.split('/').pop() ?? null,
+    image: service.template?.containers?.[0]?.image ?? null,
     concurrencyLimit: service.template?.maxInstanceRequestConcurrency ?? null,
     url: service.uri ?? null,
   };
@@ -87,6 +89,7 @@ export async function cloudRunPoolInfo(credentialId: string | null, target: Clou
     memoryUtilization: metrics?.memory ?? null,
     ready: pool.terminalCondition?.state ? pool.terminalCondition.state === 'CONDITION_SUCCEEDED' : null,
     revision: pool.latestReadyRevision?.split('/').pop() ?? null,
+    image: pool.template?.containers?.[0]?.image ?? null,
     cpuLimit: pool.template?.containers?.[0]?.resources?.limits?.cpu ?? null,
     memoryLimit: pool.template?.containers?.[0]?.resources?.limits?.memory ?? null,
   };

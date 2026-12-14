@@ -205,6 +205,20 @@ export function WorkerScreen({
         </Panel>
         <div className="stack-lg">
           <Panel title={t('worker.platform')} icon="cloud">
+            {info.job ? (
+              <Kv
+                items={[
+                  [t('worker.platform.label'), t(`worker.platform.${derived.platform}` as MessageKey)],
+                  [t('worker.job.running'), format.number(info.instances)],
+                  [t('worker.job.tasks'), format.number(info.manualInstances)],
+                  [t('worker.job.parallelism'), format.number(info.maxInstances)],
+                  [t('worker.job.latest'), info.revision ?? '—'],
+                  [t('worker.job.lastFinished'), info.job.lastFinished ?? '—'],
+                  [t('worker.job.lastState'), info.job.lastState ? t(`executions.state.${info.job.lastState}` as MessageKey) : '—'],
+                  [t('worker.job.retries'), format.number(info.restarts)],
+                ]}
+              />
+            ) : (
             <Kv
               items={[
                 [t('worker.platform.label'), t(`worker.platform.${derived.platform}` as MessageKey)],
@@ -218,7 +232,15 @@ export function WorkerScreen({
                 [t('worker.restarts'), format.number(info.restarts)],
               ]}
             />
-            {canOperate && derived.platform !== 'none' ? (
+            )}
+            {info.job ? (
+              <div className="row" style={{ marginTop: 14 }}>
+                <ButtonLink href={`/p/${project.slug}/resources/${live.id}/executions`} icon="play">
+                  {t('worker.job.open')}
+                </ButtonLink>
+              </div>
+            ) : null}
+            {canOperate && derived.platform !== 'none' && !info.job ? (
               <div className="stack" style={{ marginTop: 14 }}>
                 <span className="label">{t('worker.scale.label')}</span>
                 <ScaleControl workerId={live.id} current={derived.instances} />

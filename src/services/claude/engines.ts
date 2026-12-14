@@ -2,6 +2,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import type { BetaMessageParam, BetaTool, BetaToolResultBlockParam, BetaToolUseBlock } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import { mkdir } from 'node:fs/promises';
+import type { z } from 'zod';
 import type { ClaudeJob } from '@/core/agent/protocol';
 import { claudeArgs, claudeFlagsFromHelp, claudeHasAuthCommand, claudeLoginFrom } from '@/core/agent/protocol';
 import { effortFor, modelTraits } from '@/core/claude/models';
@@ -402,6 +403,98 @@ export async function agentAnalysis(input: { agentId: string; context: string; i
   if (result.code !== 0) throw new Error(result.stderr.trim().slice(-400) || result.stdout.trim().slice(-400) || `claude exited with ${result.code}`);
   const outcome = analysisFromEnvelope(result.stdout);
   return { ...outcome, model: outcome.model ?? input.model };
+}
+
+export interface StructuredOutcome<T> {
+  result: T | null;
+  text: string;
+  model?: string;
+}
+
+export type StructuredTarget = { engine: 'api'; apiKey: string; fallbacks: boolean } | { engine: 'claude-code' } | { engine: 'agent'; agentId: string; machine: string };
+
+export interface StructuredRequest<S extends z.ZodType> {
+  target: StructuredTarget;
+  schema: S;
+  jsonSchema: string;
+  jsonShape: string;
+  context: string;
+  instruction: string;
+  model: string;
+  effort: Effort;
+}
+
+export function structuredFromEnvelope<S extends z.ZodType>(stdout: string, schema: S): StructuredOutcome<z.infer<S>> {
+  let text = stdout;
+  let model: string | undefined;
+  try {
+    const envelope = JSON.parse(stdout) as { result?: unknown; is_error?: boolean; structured_output?: unknown; modelUsage?: Record<string, unknown> };
+    if (envelope.is_error) throw new Error(typeof envelope.result === 'string' && envelope.result ? envelope.result : 'Claude Code reported an error.');
+    if (typeof envelope.result === 'string') text = envelope.result;
+    model = envelope.modelUsage ? Object.keys(envelope.modelUsage)[0] : undefined;
+    const structured = schema.safeParse(envelope.structured_output);
+    if (structured.success) return { result: structured.data, text, model };
+  } catch (error) {
+    if (error instanceof SyntaxError) return { result: null, text, model };
+    throw error;
+  }
+  const parsed = schema.safeParse(extractJsonObject(text));
+  return { result: parsed.success ? parsed.data : null, text, model };
+}
+
+function structuredJob<S extends z.ZodType>(input: StructuredRequest<S>): ClaudeJob {
+  return {
+    prompt: `${input.instruction}\n\n${input.jsonShape}`,
+    system: ASSISTANT_SYSTEM,
+    input: contextInput(input.context),
+    format: 'json',
+    persist: false,
+    model: input.model,
+    effort: effortFor(input.model, input.effort) ?? undefined,
+    schema: input.jsonSchema,
+  };
+}
+
+export async function structuredCall<S extends z.ZodType>(input: StructuredRequest<S>): Promise<StructuredOutcome<z.infer<S>>> {
+  const target = input.target;
+  if (target.engine === 'api') {
+    const client = new Anthropic({ apiKey: target.apiKey });
+    const options = modelOptions(input.model, input.effort, target.fallbacks);
+    try {
+      const response = await client.beta.messages.parse({
+        model: input.model,
+        max_tokens: Math.min(16_000, options.traits.maxOutput),
+        system: [{ type: 'text', text: ASSISTANT_SYSTEM, cache_control: { type: 'ephemeral' } }],
+        messages: [{ role: 'user', content: userTurn(input.context, input.instruction) }],
+        ...options.thinking,
+        output_config: { ...(options.effort ? { effort: options.effort } : {}), format: betaZodOutputFormat(input.schema) },
+        ...options.fallbacks,
+      });
+      if (response.stop_reason === 'refusal') throw new Error(response.stop_details?.explanation ?? 'The model declined this request.');
+      const text = response.content
+        .map((block) => (block.type === 'text' ? block.text : ''))
+        .join('')
+        .trim();
+      return { result: (response.parsed_output ?? null) as z.infer<S> | null, text, model: response.model };
+    } catch (error) {
+      throw new Error(apiError(error));
+    }
+  }
+  const job = structuredJob(input);
+  if (target.engine === 'claude-code') {
+    const status = await claudeCodeStatus();
+    if (!status.available) throw new Error(`Claude Code is not available on the wizmoni server: ${status.error ?? 'unknown'}`);
+    const result = await run('claude', claudeArgs(job, status.flags), { cwd: await assistantDir(), input: job.input, timeoutMs: CLI_TIMEOUT_MS });
+    if (result.code !== 0) throw new Error(result.stderr.trim().slice(-400) || result.stdout.trim().slice(-400) || `claude exited with ${result.code}`);
+    const outcome = structuredFromEnvelope(result.stdout, input.schema);
+    return { ...outcome, model: outcome.model ?? input.model };
+  }
+  const jobId = await enqueueClaude(target.agentId, job, { label: 'analysis', timeoutMs: CLI_TIMEOUT_MS });
+  const result = await waitForJob(jobId, CLI_TIMEOUT_MS);
+  if (result.error) throw new Error(agentRefusal(result.error));
+  if (result.code !== 0) throw new Error(result.stderr.trim().slice(-400) || result.stdout.trim().slice(-400) || `claude exited with ${result.code}`);
+  const outcome = structuredFromEnvelope(result.stdout, input.schema);
+  return { ...outcome, model: `${outcome.model ?? input.model} · ${target.machine}` };
 }
 
 /** Whether the key answers and knows the model. Reads model metadata only, so no tokens are spent. */

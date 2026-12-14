@@ -1,6 +1,7 @@
 import { cookies } from 'next/headers';
 import type { ReactNode } from 'react';
 import { ensureOwner } from '@/services/auth/bootstrap';
+import { visibleProjectIds } from '@/services/auth/access';
 import { requireUser } from '@/services/auth/guard';
 import { branding } from '@/services/branding/branding';
 import { prisma } from '@/services/db/client';
@@ -15,10 +16,11 @@ function renderedAt(): number {
 export default async function AppLayout({ children }: { children: ReactNode }) {
   await ensureOwner();
   const user = await requireUser();
+  const visible = await visibleProjectIds(user);
   const [locale, theme, projects, jar, brand] = await Promise.all([
     getLocale(),
     getTheme(),
-    prisma.project.findMany({ orderBy: { name: 'asc' }, select: { id: true, slug: true, name: true, environment: true } }),
+    prisma.project.findMany({ where: { id: { in: visible } }, orderBy: { name: 'asc' }, select: { id: true, slug: true, name: true, environment: true } }),
     cookies(),
     branding(),
   ]);

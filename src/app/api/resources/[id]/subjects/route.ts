@@ -7,8 +7,8 @@ import { describeError } from '@/core/format/errors';
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  if (!(await apiUser('operate'))) return new Response('unauthorized', { status: 401 });
   const { id } = await params;
+  if (!(await apiUser('operate', { resource: id }))) return new Response('unauthorized', { status: 401 });
   const stream = new URL(request.url).searchParams.get('stream');
   const resource = await getResource(id);
   if (!resource || resource.kind !== 'nats' || !stream) return new Response('not found', { status: 404 });

@@ -17,7 +17,7 @@ function checkedAt(): number {
 
 export default async function BackupsPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const [user, project] = await Promise.all([requireUser(), loadProject(slug)]);
+  const [, project] = await Promise.all([requireUser(), loadProject(slug)]);
   const [targets, policies, runs, resources, credentials] = await Promise.all([
     prisma.backupTarget.findMany({ where: { projectId: project.id }, orderBy: { createdAt: 'asc' } }),
     prisma.backupPolicy.findMany({
@@ -43,8 +43,8 @@ export default async function BackupsPage({ params }: { params: Promise<{ slug: 
   return (
     <BackupsScreen
       project={{ id: project.id, slug: project.slug }}
-      canOperate={can(user.role, 'operate')}
-      canConfigure={can(user.role, 'configure')}
+      canOperate={can(project.role, 'operate')}
+      canConfigure={can(project.role, 'configure')}
       credentials={credentials.map((item) => ({ id: item.id, name: item.name }))}
       targets={targets.map((target) => {
         const kind = target.kind as TargetKind;

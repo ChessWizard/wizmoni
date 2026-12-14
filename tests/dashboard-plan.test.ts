@@ -1,0 +1,143 @@
+import { describe, expect, it } from 'vitest';
+import type { Widget } from '@/core/dashboards/model';
+import { MAX_WIDGETS } from '@/core/dashboards/model';
+import type { DashboardPlan, PlannedWidget, PlanSources } from '@/core/dashboards/plan';
+import { DASHBOARD_PLAN_JSON_SCHEMA, DASHBOARD_PLAN_JSON_SHAPE, dashboardPlanSchema, mergePlan, planCatalog, planInstruction, planSourcesBlock, planWidgets } from '@/core/dashboards/plan';
+import { describeMetric, metricPattern, metricStem } from '@/core/metrics/catalog';
+
+const sources: PlanSources = {
+  resources: [
+    { id: 'r1', name: 'nats-prod', kind: 'nats', keys: ['consumer.ORDERS/fulfiller.backlog', 'consumer.ORDERS/fulfiller.ack_rate', 'js.storage_pct', 'rel.rel1.backlog', 'custom.thing'] },
+    { id: 'r2', name: 'edge-api', kind: 'api', keys: ['api.error_pct', 'api.latency_p99', 'api.rate.2xx', 'api.rate.5xx'] },
+    { id: 'r3', name: 'fresh', kind: 'redis', keys: [] },
+  ],
+  relations: new Map([['rel1', 'billing-worker → nats-prod (ORDERS/billing)']]),
+  slos: [{ id: 's1', name: 'API availability' }],
+  checks: [{ id: 'c1', name: 'Login page' }],
+  budgets: [],
+};
+
+function planned(patch: Partial<PlannedWidget>): PlannedWidget {
+  return {
+    kind: 'metric',
+    title: '',
+    reason: '',
+    w: 6,
+    h: 2,
+    resourceId: null,
+    keys: [],
+    aggregate: null,
+    direction: null,
+    warn: null,
+    crit: null,
+    severity: null,
+    scope: null,
+    limit: null,
+    targetId: null,
+    resourceIds: [],
+    markdown: null,
+    ...patch,
+  };
+}
+
+function plan(widgets: PlannedWidget[]): DashboardPlan {
+  return { name: '  Queues  ', summary: 'What backs up and why.', gaps: [' ', 'Consumer processing time is not measured.'], widgets };
+}
+
+describe('dashboard plan', () => {
+  it('keeps what fits the project, fills defaults and explains what it dropped', () => {
+    const board = planWidgets(
+      plan([
+        planned({ kind: 'stat', title: 'JetStream storage', reason: 'Storage fills first.', w: 2, h: 1, resourceId: 'r1', keys: ['js.storage_pct'], warn: 75, crit: 90 }),
+        planned({ kind: 'metric', resourceId: 'r1', keys: ['consumer.ORDERS/fulfiller.backlog', 'nope', 'consumer.ORDERS/fulfiller.backlog'] }),
+        planned({ kind: 'metric', title: 'Ghost', resourceId: 'r9', keys: ['api.error_pct'] }),
+        planned({ kind: 'metric', title: 'Wrong keys', resourceId: 'r2', keys: ['api.nothing'] }),
+        planned({ kind: 'slo', title: 'Missing SLO', targetId: 'zzz' }),
+        planned({ kind: 'findings', resourceId: 'r9', limit: 50, h: 7, w: 5 }),
+        planned({ kind: 'text', title: 'Empty note', markdown: '   ' }),
+        planned({ kind: 'resources', w: 12, h: 1, resourceIds: ['r1', 'r9', 'r1'] }),
+        planned({ kind: 'check', targetId: 'c1', w: 3, h: 1 }),
+      ]),
+      planCatalog(sources),
+      [{ id: 'w3' }],
+      40,
+    );
+    expect(board.name).toBe('Queues');
+    expect(board.gaps).toEqual(['Consumer processing time is not measured.']);
+    expect(board.widgets.map((widget) => widget.id)).toEqual(['w4', 'w5', 'w6', 'w7', 'w8']);
+    expect(board.widgets[0]).toMatchObject({ kind: 'stat', w: 3, h: 1, key: 'js.storage_pct', aggregate: 'last', direction: 'above', warn: 75, crit: 90 });
+    expect(board.widgets[1]).toMatchObject({ kind: 'metric', keys: ['consumer.ORDERS/fulfiller.backlog'] });
+    expect(board.widgets[2]).toMatchObject({ kind: 'findings', resourceId: null, limit: 20, h: 3, severity: 'all' });
+    expect(board.widgets[3]).toMatchObject({ kind: 'resources', resourceIds: ['r1'] });
+    expect(board.widgets[4]).toMatchObject({ kind: 'check', checkId: 'c1' });
+    expect(board.notes).toEqual({ w4: 'Storage fills first.' });
+    expect(board.dropped).toEqual([
+      { title: 'Ghost', reason: 'resource' },
+      { title: 'Wrong keys', reason: 'keys' },
+      { title: 'Missing SLO', reason: 'target' },
+      { title: 'Empty note', reason: 'empty' },
+    ]);
+  });
+
+  it('stops at the room the board has left', () => {
+    const many = Array.from({ length: 5 }, () => planned({ kind: 'incidents' }));
+    const board = planWidgets(plan(many), planCatalog(sources), [], 2);
+    expect(board.widgets).toHaveLength(2);
+    expect(board.dropped.map((item) => item.reason)).toEqual(['full', 'full', 'full']);
+    expect(planWidgets(plan(Array.from({ length: 30 }, () => planned({ kind: 'incidents' }))), planCatalog(sources), [], 40).widgets).toHaveLength(16);
+  });
+
+  it('adds to a board without clashing ids, or replaces it', () => {
+    const current: Widget[] = [
+      { id: 'w1', kind: 'incidents', title: '', w: 6, h: 2, scope: 'active', limit: 6 },
+      { id: 'w2', kind: 'text', title: '', w: 6, h: 1, markdown: 'hi' },
+    ];
+    const proposal: Widget[] = [{ id: 'w1', kind: 'findings', title: '', w: 6, h: 2, resourceId: null, severity: 'all', limit: 6 }];
+    expect(mergePlan(current, proposal, 'append').map((widget) => widget.id)).toEqual(['w1', 'w2', 'w3']);
+    expect(mergePlan(current, proposal, 'replace')).toEqual(proposal);
+    const full = Array.from({ length: MAX_WIDGETS }, (_, index) => ({ ...current[1], id: `w${index + 1}` }));
+    expect(mergePlan(full, proposal, 'append')).toHaveLength(MAX_WIDGETS);
+  });
+
+  it('lists every source in a compact form Claude can expand', () => {
+    const block = planSourcesBlock(sources, (id) => `doc:${id}`);
+    expect(block).toContain('- nats-prod (id: r1, kind: nats)');
+    expect(block).toContain('  consumer.ORDERS/fulfiller.{backlog, ack_rate}');
+    expect(block).toContain('  js.{storage_pct}');
+    expect(block).toContain('  rel.rel1.{backlog} (relation billing-worker → nats-prod (ORDERS/billing))');
+    expect(block).toContain('  other keys: custom.thing');
+    expect(block).toContain('  api.rate.{2xx, 5xx}');
+    expect(block).toContain('  no metrics recorded yet');
+    expect(block).toContain('- consumer.<name>.backlog: doc:consumer.backlog');
+    expect(block).toContain('- api.rate.<class>: doc:api.rate');
+    expect(block).toContain('- API availability (id: s1)');
+    expect(block).toContain('Cost budgets: none');
+    expect(block.startsWith('<dashboard_sources>') && block.endsWith('</dashboard_sources>')).toBe(true);
+  });
+
+  it('asks for a reply every engine can parse', () => {
+    const schema = JSON.parse(DASHBOARD_PLAN_JSON_SCHEMA) as { required: string[]; properties: Record<string, { items?: { required: string[]; properties: Record<string, unknown> } }> };
+    expect(schema.required.sort()).toEqual(['gaps', 'name', 'summary', 'widgets']);
+    const item = schema.properties.widgets.items;
+    expect(item?.required.sort()).toEqual(Object.keys(item?.properties ?? {}).sort());
+    for (const key of Object.keys(dashboardPlanSchema.shape.widgets.element.shape)) expect(DASHBOARD_PLAN_JSON_SHAPE).toContain(`"${key}"`);
+    expect(planInstruction('new', 12, 'tr')).toContain('At most 12 widgets');
+    expect(planInstruction('new', 12, 'tr')).toContain('in Turkish');
+    expect(planInstruction('append', 4, 'en')).toContain('<current_board>');
+  });
+});
+
+describe('metric key stems', () => {
+  it('splits a key into its stem and the measure', () => {
+    expect(metricStem(describeMetric('consumer.A/b.ack_pending'))).toEqual({ stem: 'consumer.A/b', leaf: 'ack_pending' });
+    expect(metricStem(describeMetric('api.rate.5xx'))).toEqual({ stem: 'api.rate', leaf: '5xx' });
+    expect(metricStem(describeMetric('pg.tps'))).toEqual({ stem: 'pg', leaf: 'tps' });
+    expect(metricStem(describeMetric('redis.cmd.client|list.p99'))).toEqual({ stem: 'redis.cmd.client|list', leaf: 'p99' });
+    expect(metricStem(describeMetric('ch.disk.default.used_pct'))).toEqual({ stem: 'ch.disk.default', leaf: 'used_pct' });
+    expect(metricStem(describeMetric('custom.thing'))).toBeNull();
+    expect(metricPattern(describeMetric('consumer.A/b.ack_pending'))).toBe('consumer.<name>.ack_pending');
+    expect(metricPattern(describeMetric('redis.cmd.get.usec'))).toBe('redis.cmd.<name>.usec');
+    expect(metricPattern(describeMetric('api.rate.2xx'))).toBe('api.rate.<class>');
+    expect(metricPattern(describeMetric('server.cpu'))).toBe('server.cpu');
+  });
+});

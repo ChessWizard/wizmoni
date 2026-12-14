@@ -105,7 +105,8 @@ export async function revisionsOf(target: Reachable): Promise<RevisionsView> {
     }
   }
   if (!target.kube) throw new Error('The resource has no revisions wizmoni can read.');
-  const kind = target.kube.workload;
+  const kind = target.kube.workload === 'cronjob' ? 'statefulset' : target.kube.workload;
+  if (target.kube.workload === 'cronjob') return { platform: 'kubernetes', kind, rows: [], latestReady: null, paused: false, error: 'A CronJob has executions, not revisions.', resourceName: target.kube.name };
   try {
     const workload = await workloadOf(target.kube, target.platformSecret);
     if (kind === 'deployment') {

@@ -100,7 +100,7 @@ export async function setPlaybookStatus(id: string, status: PlaybookStatus): Pro
 }
 
 /** The announcement wizmoni sends when a finding opens or gets worse: with the stored plan when there is one, in the language set for plans written while nobody is there. */
-setAnnouncer(async (finding, kind, params, link) => {
+setAnnouncer(async (finding, kind, params, link, extra) => {
   const language = (await assistantSettings().catch(() => null))?.auto.language ?? 'en';
   const playbook = await playbookFor(finding, language, true).catch(() => null);
   const reused = playbook ? await reusePlaybook(playbook, finding, 'auto').catch(() => null) : null;
@@ -108,11 +108,12 @@ setAnnouncer(async (finding, kind, params, link) => {
     projectId: finding.projectId,
     kind,
     severity: finding.severity,
-    titleKey: `rule.${finding.ruleKey}.title`,
+    titleKey: extra?.titleKey ?? `rule.${finding.ruleKey}.title`,
     bodyKey: `rule.${finding.ruleKey}.message`,
-    params,
+    params: { ...params, ...extra?.params },
     link,
     findingId: finding.id,
+    incidentId: extra?.incidentId,
     analysisId: reused?.analysisId,
     actions: reused ? planOf(reused.result, 'playbook', playbook?.model ?? null, true) : null,
   });

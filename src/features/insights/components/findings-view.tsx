@@ -17,6 +17,12 @@ import { SeverityChip } from '@/shared/ui/status';
 import type { PlaybookView } from '@/features/assistant/components/ask-claude';
 import { AnalyseButton, AskClaudeButton } from '@/features/assistant/components/ask-claude';
 import { acknowledgeAction, loadFindingsAction, reopenAction } from '../actions';
+import { useState } from 'react';
+import type { MessageKey } from '@/shared/i18n/translate';
+import { CommandBlock } from '@/shared/ui/interactive';
+import { silenceFindingAction } from '@/features/incidents/actions';
+import { SilenceDialog } from '@/features/incidents/components/incident-detail';
+import { STATUS_TONE } from '@/features/incidents/components/shared';
 
 export interface FindingRow {
   id: string;
@@ -37,6 +43,15 @@ export interface FindingRow {
   category: string;
   latestAnalysisId: string | null;
   links: FindingLink[];
+  source?: string;
+  suppressedBy?: string | null;
+  incident?: { id: string; number: number; status: string } | null;
+}
+
+export interface FindingRunbook {
+  id: string;
+  name: string;
+  steps: { id: string; title: string; command: string | null; url: string | null }[];
 }
 
 const LINK_ICON: Record<FindingLink['kind'], IconName> = {
@@ -57,6 +72,7 @@ export function FindingsView({
   statusFilter,
   analyse,
   playbooks,
+  runbooks,
 }: {
   project: { id: string; slug: string };
   first: PageOf<FindingRow>;
@@ -69,6 +85,7 @@ export function FindingsView({
   analyse: boolean;
   /** The stored playbooks for the finding shown, one per language that has one. */
   playbooks: PlaybookView[];
+  runbooks: FindingRunbook[];
 }) {
   const t = useTranslator();
   const locale = useLocale();
@@ -78,6 +95,7 @@ export function FindingsView({
   const findings = list.items;
   const selected = focused ?? findings[0] ?? null;
   const base = `/p/${project.slug}/insights`;
+  const [silencing, setSilencing] = useState<string | null>(null);
 
   return (
     <div className="split">
@@ -126,6 +144,8 @@ export function FindingsView({
                   <div className="row spread wrap">
                     <span className="title small">{translateDynamic(locale, `rule.${finding.ruleKey}.title`, undefined, finding.ruleKey)}</span>
                     <div className="row">
+                      {finding.incident ? <Chip tone={STATUS_TONE[finding.incident.status] ?? 'muted'}>#{finding.incident.number}</Chip> : null}
+                      {finding.suppressedBy ? <Chip tone="muted">{t(`incident.hold.${finding.suppressedBy.split(':')[0]}` as MessageKey)}</Chip> : null}
                       {finding.status === 'ACKNOWLEDGED' ? <Chip tone="info">{t('finding.acknowledged')}</Chip> : null}
                       <SeverityChip severity={finding.severity} />
                     </div>
@@ -159,6 +179,17 @@ export function FindingsView({
               <p>{translateDynamic(locale, `rule.${selected.ruleKey}.message`, selected.params)}</p>
               <Kv
                 items={[
+                  ...(selected.incident
+                    ? ([
+                        [
+                          t('finding.incident'),
+                          <Link key="i" href={`/p/${project.slug}/incidents/${selected.incident.number}`}>
+                            #{selected.incident.number} · {t(`incident.status.${selected.incident.status}` as MessageKey)}
+                          </Link>,
+                        ],
+                      ] as [string, React.ReactNode][])
+                    : []),
+                  ...(selected.suppressedBy ? ([[t('finding.suppressed'), t(`incident.hold.${selected.suppressedBy.split(':')[0]}` as MessageKey)]] as [string, string][]) : []),
                   [t('finding.resource'), selected.resourceId ? <Link key="r" href={`/p/${project.slug}/resources/${selected.resourceId}`}>{selected.resourceName}</Link> : '—'],
                   [t('finding.subject'), <span key="s" className="mono xs">{selected.subject}</span>],
                   [t('finding.category'), t(`category.${selected.category}` as Parameters<typeof t>[0])],
@@ -180,6 +211,37 @@ export function FindingsView({
                     ))}
                   </div>
                   {selected.links.some((link) => link.kind === 'logs') ? <span className="faint xs">{t('finding.link.logsHint', { before: LOGS_BEFORE_MIN, after: LOGS_AFTER_MIN })}</span> : null}
+                </div>
+              ) : null}
+              {runbooks.length ? (
+                <div className="stack" style={{ gap: 6 }}>
+                  <span className="eyebrow">{t('finding.runbooks')}</span>
+                  {runbooks.map((runbook) => (
+                    <details key={runbook.id} className="action-card small">
+                      <summary style={{ cursor: 'pointer' }}>
+                        <Icon name="book" size={13} /> <b>{runbook.name}</b> <span className="faint">· {t('runbooks.steps', { count: runbook.steps.length })}</span>
+                      </summary>
+                      <ol className="runbook-steps" style={{ marginTop: 8 }}>
+                        {runbook.steps.map((step) => (
+                          <li key={step.id} className="runbook-step">
+                            {step.title}
+                            {step.command ? <CommandBlock command={step.command} /> : null}
+                            {step.url ? (
+                              <a href={step.url} target="_blank" rel="noreferrer" className="xs">
+                                {step.url}
+                              </a>
+                            ) : null}
+                          </li>
+                        ))}
+                      </ol>
+                      {selected.incident ? (
+                        <Link className="btn btn-sm" href={`/p/${project.slug}/incidents/${selected.incident.number}`}>
+                          <Icon name="incident" size={13} />
+                          {t('finding.runInIncident')}
+                        </Link>
+                      ) : null}
+                    </details>
+                  ))}
                 </div>
               ) : null}
               {selected.fixes > 0 ? (
@@ -212,6 +274,12 @@ export function FindingsView({
                       {t('finding.reopen')}
                     </ActionButton>
                   ) : null}
+                  {selected.status !== 'RESOLVED' && !selected.suppressedBy ? (
+                    <button type="button" className="btn" onClick={() => setSilencing(selected.id)}>
+                      <Icon name="mute" size={14} />
+                      {t('finding.silence')}
+                    </button>
+                  ) : null}
                   <AskClaudeButton
                     projectId={project.id}
                     slug={project.slug}
@@ -240,6 +308,7 @@ export function FindingsView({
           </Panel>
         </div>
       ) : null}
+      {silencing ? <SilenceDialog findingId={silencing} onClose={() => setSilencing(null)} onSilence={(minutes, reason) => silenceFindingAction(silencing, minutes, reason)} /> : null}
     </div>
   );
 }

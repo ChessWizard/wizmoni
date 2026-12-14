@@ -4,7 +4,7 @@
 
 # Kapasite ve sistem analizi
 
-wizmoni projeyi tek bir çizge olarak okur: her kaynak taşıdığı yük ve taşıyabileceği en fazla yükle, her ilişki boyunca akan iş miktarıyla. **İçgörüler** altındaki iki sekme bu çizgeyle çalışır: **Sistem analizi** parçaların bugün birlikte nasıl davrandığını söyler, **Kapasite** onları daha fazla yük altında projekte eder. İkisi de sayı uydurmaz: her değer ölçülmüştür, her projeksiyon ölçülmüş bir değerin bir çarpanla çarpımıdır.
+wizmoni projeyi tek bir çizge olarak okur: her kaynak taşıdığı yük ve taşıyabileceği en fazla yükle, her ilişki boyunca akan iş miktarıyla. İki ekran bu çizgeyle çalışır: **İçgörüler → Sistem analizi** parçaların bugün birlikte nasıl davrandığını söyler, **Planlama → Ya olursa** onları daha fazla yük altında projekte eder. [Planlama](29-planning.md) ayrıca sınırlara ne zaman ulaşılacağını tahmin eder, kapasiteyi yük testleriyle ölçer ve dayanıklılığı kaos deneyleriyle kanıtlar. İkisi de sayı uydurmaz: her değer ölçülmüştür, her projeksiyon ölçülmüş bir değerin bir çarpanla çarpımıdır.
 
 ## İkisinin arkasındaki model
 
@@ -33,10 +33,10 @@ Yeni bir kaynak türü yalnızca kendi adaptörünü ister (`src/core/system/ada
 
 ## Yük senaryoları
 
-**İçgörüler → Kapasite** bir senaryo çalıştırır:
+**Planlama → Ya olursa** bir senaryo çalıştırır (eski **İçgörüler → Kapasite** adresi oraya yönlendirir):
 
 - **Ne büyüyor** — tüm sistem ya da bir servis ve beslediği her şey. Bir servisle sınırlandığında yalnızca o servisin başlattığı akışlar ölçeklenir; geri kalanı ölçüldüğü gibi kalır.
-- **Ne kadar** — bir çarpan (×1,5'ten ×10'a ya da herhangi bir sayı) ya da tek bir servis için bugünkünün çarpanına çevrilen bir hedef hız.
+- **Ne kadar** — bir çarpan (×1,5'ten ×10'a ya da herhangi bir sayı) ya da tek bir servis için bir hedef hız veya `50M` gibi bir günlük hacim. İkisi de bugünkü hızın bir çarpanına çevrilir; günlük hacim son haftada ölçülen zirve çarpanıyla en yoğun saatin hızına dönüşür ve bir büyüme takvimi o hacmin ve ilk sınırın ne zaman geleceğini tarihler ([Planlama](29-planning.md#ya-olursa)).
 - **Hedef kullanım** — bir sınırın kullanmayı kabul ettiğin payı; geri kalanı sıçramalara kalır.
 
 Tablo her boyut için şimdiki değeri, senaryodaki değeri, sınırı ve aksiyonu gösterir: N instance çalıştır, instance tavanını N yap, bir boyuta büyüt ya da bir ayarı yükselt. **İlk kırılan**, ölçülmüş bir sınıra ilk ulaşan kaynağı ve hangi çarpanda ulaştığını söyler.
@@ -53,7 +53,7 @@ Tablo her boyut için şimdiki değeri, senaryodaki değeri, sınırı ve aksiyo
 ## Doğru okumak
 
 - Hızlar son toplamalardan gelir. Senaryoyu sakin değil yoğun bir saatte çalıştır.
-- *Alt sınır* işaretli instance başı hız, hiç doymamış bir worker'dan gelir. Bunun hesabına kapasite almadan önce hızı bir yük testinden worker'a gir ya da bir kuyruğun bir kez birikmesine izin ver.
+- *Alt sınır* işaretli instance başı hız, hiç doymamış bir worker'dan gelir. Bunun hesabına kapasite almadan önce onu bir yük testiyle ölç ve sonucu uygula ([Planlama → Yük testleri](29-planning.md#yük-testleri)) ya da bir kuyruğun bir kez birikmesine izin ver.
 - Yaş sınırı olan bir stream bayt hızı × yaş kadar saklar; olmayan şu an tuttuğu kadar. Redis belleğinin trafikle büyüdüğü varsayılır; anahtar uzayı sabit bir önbellek daha az büyür.
 
 ## Örnek

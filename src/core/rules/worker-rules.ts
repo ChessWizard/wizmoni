@@ -7,6 +7,11 @@ function worker(derived: unknown): WorkerDerived | null {
   return derived && (derived as { kind?: string }).kind === 'worker' ? (derived as WorkerDerived) : null;
 }
 
+function service(derived: unknown): WorkerDerived | null {
+  const current = worker(derived);
+  return current && !current.platformInfo.job ? current : null;
+}
+
 export const capacityShort: RuleDefinition<{ _: boolean }> = {
   key: 'worker.capacity.short',
   appliesTo: 'worker',
@@ -14,7 +19,7 @@ export const capacityShort: RuleDefinition<{ _: boolean }> = {
   defaults: { _: true },
   fixes: 3,
   evaluate({ derived }) {
-    const current = worker(derived);
+    const current = service(derived);
     if (!current || current.instances === null) return [];
     const hits: RuleHit[] = [];
     for (const item of current.consumes) {
@@ -49,7 +54,7 @@ export const noInstances: RuleDefinition<{ _: boolean }> = {
   defaults: { _: true },
   fixes: 2,
   evaluate({ derived }) {
-    const current = worker(derived);
+    const current = service(derived);
     if (!current || current.instances !== 0 || current.throughput.backlog === 0) return [];
     return [
       {
@@ -89,7 +94,7 @@ export const outputSilent: RuleDefinition<{ windowFrames: number; minMessages: n
   defaults: { windowFrames: 6, minMessages: 20 },
   fixes: 2,
   evaluate({ derived, history, params }) {
-    const current = worker(derived);
+    const current = service(derived);
     if (!current || current.consumes.length === 0) return [];
     const input = mean(lastValues(history, 'worker.arrival_rate', params.windowFrames));
     if (!input || input <= 0) return [];
@@ -181,7 +186,7 @@ export const restarting: RuleDefinition<{ windowFrames: number; minRestarts: num
   defaults: { windowFrames: 30, minRestarts: 1, critRestarts: 5 },
   fixes: 2,
   evaluate({ derived, history, params }) {
-    const current = worker(derived);
+    const current = service(derived);
     if (!current) return [];
     const recent = lastValues(history, 'platform.restarts', params.windowFrames);
     if (recent.length < 2) return [];
@@ -206,7 +211,7 @@ export const atMaxInstances: RuleDefinition<{ _: boolean }> = {
   defaults: { _: true },
   fixes: 2,
   evaluate({ derived }) {
-    const current = worker(derived);
+    const current = service(derived);
     const max = current?.platformInfo.maxInstances ?? null;
     if (!current || current.instances === null || max === null || max <= 0 || current.instances < max) return [];
     const busy = current.throughput.backlog > 0 || current.consumes.some((item) => (item.capacity.utilization ?? 0) >= 0.9);
@@ -230,7 +235,7 @@ export const notReady: RuleDefinition<{ forFrames: number }> = {
   defaults: { forFrames: 2 },
   fixes: 2,
   evaluate({ derived, history, params }) {
-    const current = worker(derived);
+    const current = service(derived);
     if (!current || current.platformInfo.ready !== false) return [];
     const recent = lastValues(history, 'platform.ready', params.forFrames);
     if (recent.length >= params.forFrames && recent.some((value) => value > 0)) return [];
@@ -274,7 +279,7 @@ export const overProvisioned: RuleDefinition<{ factor: number; windowFrames: num
   defaults: { factor: 3, windowFrames: 30 },
   fixes: 2,
   evaluate({ derived, history, params }) {
-    const current = worker(derived);
+    const current = service(derived);
     if (!current || current.instances === null || current.instances <= 1 || current.consumes.length === 0) return [];
     if (current.consumes.some((item) => item.capacity.requiredInstances === null || item.capacity.requiredIsUpperBound || item.capacity.rateSource === 'lower-bound')) return [];
     const peaks = current.consumes.map((item) => Math.max(item.capacity.requiredInstances ?? 0, ...lastValues(history, `rel.${item.relationId}.required_instances`, params.windowFrames)));
@@ -291,6 +296,20 @@ export const overProvisioned: RuleDefinition<{ factor: number; windowFrames: num
   },
 };
 
+export const jobFailed: RuleDefinition<{ _: boolean }> = {
+  key: 'worker.job_failed',
+  appliesTo: 'worker',
+  category: 'availability',
+  defaults: { _: true },
+  fixes: 2,
+  evaluate({ derived }) {
+    const current = worker(derived);
+    const job = current?.platformInfo.job;
+    if (!job || job.lastState !== 'failed') return [];
+    return [{ subject: 'platform', severity: 'CRIT', params: { execution: job.lastFinished ?? '—' }, evidence: { execution: job.lastFinished } }];
+  },
+};
+
 export const WORKER_RULES = [
   capacityShort,
   noInstances,
@@ -302,6 +321,7 @@ export const WORKER_RULES = [
   restarting,
   atMaxInstances,
   notReady,
+  jobFailed,
   relationMissing,
   overProvisioned,
 ];

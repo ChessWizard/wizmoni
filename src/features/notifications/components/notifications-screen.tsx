@@ -15,6 +15,8 @@ import { SeverityChip } from '@/shared/ui/status';
 import { loadNotificationsAction, markReadAction, setChannelEnabledAction, testChannelsAction } from '../actions';
 import type { ChannelRow } from './channel-dialog';
 import { ChannelDialog } from './channel-dialog';
+import type { ChannelKind } from '@/core/notifications/channels';
+import { CHANNEL_LABEL } from '@/core/notifications/channels';
 
 export interface NotificationRow {
   id: string;
@@ -152,7 +154,7 @@ function ChannelCard({ channel, canConfigure, onOpen }: { channel: ChannelRow; c
         <span className="row" style={{ minWidth: 0 }}>
           <Icon name="send" size={14} />
           <b style={{ overflowWrap: 'anywhere' }}>{channel.name}</b>
-          <Chip tone="accent">Slack</Chip>
+          <Chip tone="accent">{CHANNEL_LABEL[channel.kind as ChannelKind] ?? channel.kind}</Chip>
         </span>
         <Chip tone={channel.enabled ? 'ok' : 'muted'}>{channel.enabled ? t('flow.on') : t('flow.off')}</Chip>
       </div>
@@ -164,7 +166,7 @@ function ChannelCard({ channel, canConfigure, onOpen }: { channel: ChannelRow; c
         {' · '}
         {channel.locale === 'tr' ? 'Türkçe' : 'English'}
       </div>
-      {channel.webhookUrl ? <div className="xs faint mono channel-url">{channel.webhookUrl}</div> : null}
+      {channel.target ? <div className="xs faint mono channel-url">{channel.config?.kind === 'slack' || channel.config?.kind === 'webhook' ? channel.config.url : channel.target}</div> : null}
       {last ? (
         <div className={`xs ${last.ok ? 'faint' : 'error-text'}`}>
           {last.ok ? t('channel.lastOk', { ago: format.ago(last.at) }) : t('channel.lastFail', { ago: format.ago(last.at), error: last.error ?? '' })}
@@ -197,12 +199,14 @@ export function NotificationsScreen({
   unread,
   channels,
   canConfigure,
+  mailReady,
 }: {
   project: { id: string; slug: string };
   first: PageOf<NotificationRow>;
   unread: number;
   channels: ChannelRow[];
   canConfigure: boolean;
+  mailReady: boolean;
 }) {
   const t = useTranslator();
   const inbox = usePaged(first, (cursor) => loadNotificationsAction(project.id, cursor) as Promise<PageOf<NotificationRow>>);
@@ -280,7 +284,7 @@ export function NotificationsScreen({
           </Panel>
         </div>
       </div>
-      {dialog ? <ChannelDialog key={dialog.channel?.id ?? 'new'} projectId={project.id} channel={dialog.channel} open onClose={() => setDialog(null)} /> : null}
+      {dialog ? <ChannelDialog key={dialog.channel?.id ?? 'new'} projectId={project.id} channel={dialog.channel} open onClose={() => setDialog(null)} mailReady={mailReady} /> : null}
     </div>
   );
 }

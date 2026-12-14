@@ -9,7 +9,7 @@ import { FlowsScreen } from '@/features/flows/components/flows-screen';
 
 export default async function FlowsPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const [user, project] = await Promise.all([requireUser(), loadProject(slug)]);
+  const [, project] = await Promise.all([requireUser(), loadProject(slug)]);
   const [flows, runs, resources, policies] = await Promise.all([
     prisma.flow.findMany({ where: { projectId: project.id }, orderBy: { createdAt: 'asc' } }),
     prisma.flowRun.findMany({ where: { projectId: project.id }, orderBy: { at: 'desc' }, take: 60, include: { flow: { select: { name: true } } } }),
@@ -19,12 +19,12 @@ export default async function FlowsPage({ params }: { params: Promise<{ slug: st
   const names: Record<string, string> = {};
   for (const resource of resources) names[resource.id] = resource.name;
   for (const policy of policies) names[policy.id] = policy.name;
-  const canConfigure = can(user.role, 'configure');
+  const canConfigure = can(project.role, 'configure');
   return (
     <FlowsScreen
       project={{ id: project.id, slug: project.slug }}
       names={names}
-      canOperate={can(user.role, 'operate')}
+      canOperate={can(project.role, 'operate')}
       canConfigure={canConfigure}
       publicBase={publicUrl() ?? 'http://localhost:3200'}
       flows={flows.map((flow) => ({

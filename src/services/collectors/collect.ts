@@ -43,6 +43,8 @@ import { memorystoreInstance, memorystoreMetrics } from '@/services/gcp/memoryst
 import { apiTraffic } from '@/services/apis/traffic';
 import { consoleSettings } from '@/services/settings/settings';
 import { describeError } from '@/core/format/errors';
+import '@/services/incidents/register';
+import { noteVersion } from '@/services/deploys/record';
 
 /** Connections are the part of a NATS snapshot that grows with traffic; the stored copy keeps the busiest. */
 const STORED_CONNECTIONS = 50;
@@ -378,6 +380,7 @@ export async function collectResource(resourceId: string): Promise<void> {
     if (frame) {
       pushHistory(entry, { at, values: frame });
       await writeFrame(resource.id, at, frame);
+      await noteVersion(resource, entry.derived, new Date(at)).catch(() => null);
     }
 
     const signature = `${entry.status}|${error ?? ''}`;

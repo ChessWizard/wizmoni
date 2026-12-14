@@ -116,5 +116,5 @@ Arada bir test sunucusuna geri yükleme alıştırması yap: kimsenin geri yükl
 Bir politika her N dakikada bir çalışır (varsayılan günde bir); zamanlayıcı her 30 saniyede bir kontrol eder. Başarılı bir çalışmadan sonra saklama kuralı, artık tutmadığı yedekleri teslim edildikleri her yerden siler. **Şimdi çalıştır** hemen bir çalışma başlatır; bir flow da bir politikayı çalıştırabilir. Başarı ve başarısızlık bildirilir: başarısızlık kritik, geciken bir politika uyarıdır. Insights iki bulgu ekler: etkin bir politikanın kapsamadığı bir veri deposu için **Yedeği olmayan veri**, bir politikanın son çalışmalarının hepsi başarısızken **Yedekler üst üste başarısız**. Disk snapshot'larını ve ClickHouse yerel yedeklerini wizmoni budamaz; onları kendi araçları tutar ya da siler.
 
 <!-- foot -->
-← Önceki: [Flow'lar ve otomatik ölçekleme](08-flows.md) · [Dokümantasyon](README.md) · Sonraki: [Bildirimler ve Slack](10-notifications.md) →
+← Önceki: [Flow'lar ve otomatik ölçekleme](08-flows.md) · [Dokümantasyon](README.md) · Sonraki: [Bildirimler ve kanallar](10-notifications.md) →
 <!-- /foot -->

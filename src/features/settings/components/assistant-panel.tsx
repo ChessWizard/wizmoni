@@ -16,6 +16,7 @@ import { Chip, Kv, Notice, Panel } from '@/shared/ui/primitives';
 import type { FormResult } from '../actions';
 import { saveAssistantAction, setApiKeyAction, testApiKeyAction } from '../actions';
 import { FormResultLine } from './form-result';
+import { PasswordInput } from '@/shared/ui/password-input';
 
 export interface AssistantReadiness {
   key: { masked: string | null; source: 'settings' | 'env' | 'none' };
@@ -296,7 +297,7 @@ export function AssistantPanel({ initial, ready, canConfigure }: { initial: Scop
           >
             <div className="field">
               <label htmlFor="set-key">{t('settings.key.new')}</label>
-              <input id="set-key" className="input mono" type="password" value={newKey} onChange={(event) => setNewKey(event.target.value)} placeholder="sk-ant-…" autoComplete="off" />
+              <PasswordInput id="set-key" className="input mono" value={newKey} onChange={(event) => setNewKey(event.target.value)} placeholder="sk-ant-…" autoComplete="off" />
               <span className="hint">{t('settings.key.hint')}</span>
             </div>
             <FormResultLine result={keyForm.result} />

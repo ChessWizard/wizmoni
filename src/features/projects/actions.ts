@@ -24,7 +24,7 @@ export async function createProjectAction(input: z.input<typeof projectSchema>):
 }
 
 export async function updateProjectAction(id: string, input: z.input<typeof projectSchema>): Promise<{ error: string } | undefined> {
-  const user = await requirePermission('configure');
+  const user = await requirePermission('configure', id);
   const parsed = projectSchema.safeParse(input);
   if (!parsed.success) return { error: 'form.error.invalid' };
   const project = await updateProject(id, parsed.data);
@@ -34,7 +34,7 @@ export async function updateProjectAction(id: string, input: z.input<typeof proj
 }
 
 export async function deleteProjectAction(id: string): Promise<void> {
-  const user = await requirePermission('configure');
+  const user = await requirePermission('configure', id);
   await deleteProject(id);
   await audit('project.deleted', { id }, { userId: user.id });
   revalidatePath('/', 'layout');

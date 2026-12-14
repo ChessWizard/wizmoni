@@ -7,7 +7,7 @@ import { decodeCursor, pageOf, pageSize } from '@/services/db/cursor';
  * Everything Claude was asked, in wizmoni or by wizmoni, and every stored playbook: one
  * page at a time, newest first, so the record can grow without the screen slowing down.
  */
-export type AnalysisFilter = 'all' | 'finding' | 'resource' | 'project' | 'capacity' | 'system' | 'auto' | 'review' | 'reused';
+export type AnalysisFilter = 'all' | 'finding' | 'resource' | 'project' | 'capacity' | 'system' | 'postmortem' | 'auto' | 'review' | 'reused';
 
 export interface AnalysisItem {
   id: string;

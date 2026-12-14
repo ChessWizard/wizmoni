@@ -38,12 +38,14 @@ export async function access(target: KubeTarget, secret: WorkerSecret): Promise<
 }
 
 export function workloadPath(target: KubeTarget): string {
+  if (target.workload === 'cronjob') return `/apis/batch/v1/namespaces/${encodeURIComponent(target.namespace || 'default')}/cronjobs/${encodeURIComponent(target.name)}`;
   const plural = target.workload === 'statefulset' ? 'statefulsets' : 'deployments';
   return `/apis/apps/v1/namespaces/${encodeURIComponent(target.namespace || 'default')}/${plural}/${encodeURIComponent(target.name)}`;
 }
 
 interface Container {
   name: string;
+  image?: string;
   resources?: { limits?: Record<string, string>; requests?: Record<string, string> };
 }
 
@@ -74,6 +76,10 @@ function selectorOf(workload: Workload): string {
 
 export async function kubernetesWorkerInfo(target: KubeTarget, secret: WorkerSecret): Promise<PlatformInfo> {
   if (!target.name) return { ...EMPTY_PLATFORM, error: 'No workload name is configured.' };
+  if (target.workload === 'cronjob') {
+    const { cronJobInfo } = await import('./jobs');
+    return cronJobInfo(target, secret);
+  }
   const api = await access(target, secret);
   const call = <T,>(path: string) => httpJson<T>(`${api.base}${path}`, { auth: api.auth, tls: api.tls, timeoutMs: 10_000 });
   const workload = await call<Workload>(workloadPath(target));
@@ -109,6 +115,7 @@ export async function kubernetesWorkerInfo(target: KubeTarget, secret: WorkerSec
     ready: replicas === null ? null : ready >= replicas,
     restarts: pods ? pods.items.reduce((total, pod) => total + (pod.status?.containerStatuses ?? []).reduce((sum, status) => sum + (status.restartCount ?? 0), 0), 0) : null,
     revision: workload.metadata?.annotations?.['deployment.kubernetes.io/revision'] ?? workload.status?.currentRevision ?? null,
+    image: container?.image ?? null,
     cpuLimit: container?.resources?.limits?.cpu ?? null,
     memoryLimit: container?.resources?.limits?.memory ?? null,
   };
@@ -214,6 +221,10 @@ export interface KubePod {
 /** The pods a workload runs, found through its selector. */
 export async function workloadPods(target: KubeTarget, secret: WorkerSecret): Promise<{ workload: KubeWorkload; pods: KubePod[] }> {
   const workload = await workloadOf(target, secret);
+  if (target.workload === 'cronjob') {
+    const { cronJobPods } = await import('./jobs');
+    return { workload, pods: await cronJobPods(target, secret) };
+  }
   const selector = workloadSelector(workload);
   if (!selector) return { workload, pods: [] };
   const namespace = encodeURIComponent(target.namespace || 'default');

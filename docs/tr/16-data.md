@@ -19,14 +19,23 @@ Konsolun verisinin çoğu ilişkiseldir: projeler, kaynaklar, ilişkiler, bulgul
 | Kaynak başına son durum; yeni açılmış bir konsolun yedeği | `ResourceState` |
 | Metrik geçmişi | `wizmoni_metrics`: `frames_raw`, `frames_1m`, `frames_1h`, `metric_keys`, `meta` |
 | Kural geçersiz kılmaları ve bulgular | `RuleOverride`, `Finding`, `Analysis` |
-| Bildirimler, Slack kanalları (şifreli), gönderimler | `Notification`, `NotificationChannel`, `NotificationDelivery` |
+| Bildirimler, kanallar (şifreli), gönderimler | `Notification`, `NotificationChannel`, `NotificationDelivery` |
+| Olaylar ve zaman çizelgeleri, runbook'lar, susturmalar, bakım pencereleri, nöbet çizelgeleri, eskalasyon politikaları; her projenin olay ayarları | `Incident`, `IncidentEvent`, `Runbook`, `Silence`, `MaintenanceWindow`, `OnCallSchedule`, `EscalationPolicy`; `Project` (`incidentSettings`) |
+| SLO'lar ve dakikalık örnekleri, sentetik kontroller (gizli değerleri şifreli) son sonuçları ve dikkat çeken çalışmalarıyla, log sayaçları, deploy işaretleri, veri alım token'ları (HMAC olarak); her projenin iz ayarları | `Slo`, `SloSample`, `SyntheticCheck`, `CheckRun`, `LogMetric`, `DeployMarker`, `IngestToken`; `Project` (`traceSettings`) |
+| Saklanan izlerin span'leri | `wizmoni_metrics.spans`, günde bir bölüm (bkz. [İzler](28-traces.md)) |
+| k6 özeti ve analiziyle yük testleri, kaos deneyleri ve çalıştırmaları (plan, geri alma durumu, sonuç); her projenin planlama ayarları ve her ilişkinin bildirilen hata davranışı | `LoadTest`, `ChaosExperiment`, `ChaosRun`; `Project` (`planningSettings`), `Relation` (`resilience`) (bkz. [Planlama](29-planning.md)) |
+| Fatura dışa aktarımları ve günlük satırları, girilen fiyatlar, kaynaklara atanan faturalı kalemler, bütçeler, kararlarıyla tasarruf önerileri; her projenin maliyet ayarları (birim maliyet metriği, olağan dışı gün uyarısı, boşta gün sayısı, son tarama) | `CostSource`, `CostLine`, `CostRate`, `CostAssignment`, `CostBudget`, `CostSaving`; `Project` (`costSettings`) (bkz. [Maliyetler](30-costs.md)) |
+| Kimin, hangi tarihe kadar kabul ettiğiyle birlikte güvenlik ögeleri, her projenin güvenlik ayarları ve son taraması, proje üyeleri ve bir projenin kısıtlı olup olmadığı, saklanan her gizli bilginin son değiştiği an, tek oturum açma ayarları ve her kişinin bağlı kimliği, konumlarıyla birlikte denetim dışa aktarımı hedefleri | `SecurityItem`; `Project` (`securitySettings`, `restricted`); `ProjectMember`; `Resource` ve `Credential` (`secretChangedAt`); `Setting` (`sso`); `User` (`externalId`); `AuditExport` (bkz. [Güvenlik](31-security.md)) |
+| Widget'ları ve varsayılan aralıklarıyla panolar; sahibi, yolu, filtreleri ve seçenekleriyle kayıtlı görünümler; bileşenleri, görünümü, özel alan adı ve otomatik olay ayarıyla her projenin herkese açık durum sayfası (olaylar sayfadaki başlıklarını, etkilerini, seçilen bileşenlerini ve sayfadan gizlenip gizlenmediklerini saklar) | `Dashboard`, `SavedView`, `StatusPage` (bkz. [Panolar, kayıtlı görünümler ve arama](32-dashboards-views-search.md) ve [Durum sayfası ve mobil nöbet](33-status-page-oncall.md)) |
 | Flow'lar ve çalışmaları | `Flow`, `FlowRun` |
 | Yedek hedefleri, politikaları ve çalışmaları | `BackupTarget`, `BackupPolicy`, `BackupRun` |
 | Asistan konuşmaları | `ChatSession`, `ChatMessage` |
 
+Sentetik kontroller, log sayaçları ve izlenen servisler serilerini kaynaklarla aynı metrik deposunda, `check:<id>`, `logm:<id>` ve `trace:<proje>:<servis>` kimlikleri altında tutar; böylece aynı katmanlara ve saklama sürelerine sahiptirler; kontrolü, sayacı ya da projeyi silmek onları da siler. Bir kontrolün sonuçları, doğrulamalarının gördüğünü her biri için en fazla 200 karakter olarak saklar.
+
 ## Ne saklanmaz
 
-Mesaj gövdeleri, stream içerikleri, subject listeleri, Redis anahtarları ve değerleri, ClickHouse ve PostgreSQL sorgu sonuçları, log satırları, bulut kaynaklarının durumu, revizyonlar, sertifikalar ve container listeleri bir ekran, Explorer, Logs Explorer ya da asistan ihtiyaç duyduğunda okunur, asla kopyalanmaz. İçerik okumak, neyin geri geldiğini değil neyin sorulduğunu içeren bir denetim kaydı bırakır.
+Mesaj gövdeleri, stream içerikleri, subject listeleri, Redis anahtarları ve değerleri, ClickHouse ve PostgreSQL sorgu sonuçları, log satırları, bulut kaynaklarının durumu, revizyonlar, sertifikalar ve container listeleri bir ekran, Explorer, Logs Explorer ya da asistan ihtiyaç duyduğunda okunur, asla kopyalanmaz. İçerik okumak, neyin geri geldiğini değil neyin sorulduğunu içeren bir denetim kaydı bırakır. Log sayaçları sayıları tutar, saydıkları satırları asla.
 
 ## Üç katmanlı metrik geçmişi
 
@@ -36,7 +45,7 @@ Her toplama, ölçülenleri metrik anahtarı ve sayıdan oluşan bir kayda düzl
 |---|---|---|---|---|
 | Her toplama | `frames_raw` | bir toplama | süresiz | 15 dakikalık, 1 ve 6 saatlik grafikler; yeniden başlatmadan sonra kuralların geriye baktığı veri |
 | Dakikalık özetler | `frames_1m` | bir dakika: her metriğin ortalaması, en düşüğü, en yükseği ve içerdiği toplama sayısı | süresiz | 24 saatlik grafik |
-| Saatlik özetler | `frames_1h` | bir saat; dakikalık özetlerden aynı şekilde üretilir | süresiz | 7, 30 ve 90 günlük, 1 yıllık grafikler ve uzun vadeli eğilimler |
+| Saatlik özetler | `frames_1h` | bir saat; dakikalık özetlerden aynı şekilde üretilir | süresiz | 7, 30 ve 90 günlük, 1 yıllık grafikler, uzun vadeli eğilimler ve Planlama tahminleri |
 
 - **Özetleme.** Bir iş, bir dakikayı iki dakika geçtikten sonra, bir saati de dakikaları tamamlanınca özetler. Her katmanın bir su işareti (watermark) nereye kadar geldiğini tutar. Durdurulmuş bir konsol yeniden açıldığında en eskiden başlayarak, sınırlı adımlarla yetişir. Bir özetlemeyi yeniden çalıştırmak hiçbir şeyi değiştirmez.
 - **Tam ortalamalar.** Grafik, aralığına uyan katmandan okur. Henüz özetlenmemiş kısım daha ayrıntılı katmanlardan gelir. Her satır arkasındaki toplama sayısıyla ağırlıklandırıldığı için ortalamalar katmanların birleştiği yerde de tam kalır. Grafiğin altındaki çözünürlük satırı her noktanın ne olduğunu söyler.

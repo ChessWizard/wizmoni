@@ -1,0 +1,282 @@
+import { z } from 'zod';
+import type { GitHubErrorKey } from '@/core/delivery/github';
+import { tailText } from '@/core/delivery/logs';
+import { contentPath, ghBranchSchema, ghCompareSchema, ghContentSchema, ghGitCommitSchema, ghJobSchema, ghJobsSchema, ghPendingSchema, ghRepoSchema, ghRunSchema, ghRunsSchema, ghTagSchema, ghTreeSchema, ghUserSchema, ghWorkflowsSchema, githubErrorKey } from '@/core/delivery/github';
+import { HOST_TRAITS, workflowFile } from '@/core/delivery/model';
+import type { InlineComment, MergeMethod, ReviewEvent } from '@/core/delivery/pulls';
+import { ghCheckRunsSchema, ghIssueCommentSchema, ghPullFileSchema, ghPullSchema, ghReviewCommentSchema, ghReviewSchema, ghStatusSchema } from '@/core/delivery/pulls';
+import { describeError } from '@/core/format/errors';
+
+export class GitHubError extends Error {
+  constructor(
+    readonly key: GitHubErrorKey,
+    readonly status: number,
+    detail: string,
+  ) {
+    super(detail || key);
+    this.name = 'GitHubError';
+  }
+}
+
+const TIMEOUT_MS = 15_000;
+
+interface Reply {
+  status: number;
+  json: unknown;
+  headers: Headers;
+}
+
+type Query = Record<string, string | number | undefined>;
+
+export function gitHub(token: string, apiUrl?: string | null) {
+  const base = (apiUrl || HOST_TRAITS.github.defaultApi).replace(/\/+$/, '');
+
+  const authHeaders = (): Record<string, string> => ({
+    Accept: 'application/vnd.github+json',
+    Authorization: `Bearer ${token}`,
+    'X-GitHub-Api-Version': '2022-11-28',
+    'User-Agent': 'wizmoni',
+  });
+
+  async function call(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, options: { body?: unknown; etag?: string | null; query?: Query } = {}): Promise<Reply> {
+    const url = new URL(base + path);
+    for (const [key, value] of Object.entries(options.query ?? {})) if (value !== undefined && value !== '') url.searchParams.set(key, String(value));
+    const headers: Record<string, string> = authHeaders();
+    if (options.etag) headers['If-None-Match'] = options.etag;
+    if (options.body !== undefined) headers['Content-Type'] = 'application/json';
+    let response: Response;
+    try {
+      response = await fetch(url, { method, headers, body: options.body === undefined ? undefined : JSON.stringify(options.body), signal: AbortSignal.timeout(TIMEOUT_MS), cache: 'no-store' });
+    } catch (error) {
+      throw new GitHubError('delivery.error.unreachable', 0, describeError(error));
+    }
+    if (response.status === 304) return { status: 304, json: null, headers: response.headers };
+    const raw = await response.text();
+    let json: unknown = null;
+    if (raw) {
+      try {
+        json = JSON.parse(raw);
+      } catch {
+        json = null;
+      }
+    }
+    if (!response.ok) {
+      const message = json && typeof json === 'object' && typeof (json as { message?: unknown }).message === 'string' ? (json as { message: string }).message : raw.slice(0, 200);
+      throw new GitHubError(githubErrorKey(response.status, response.headers.get('x-ratelimit-remaining')), response.status, message);
+    }
+    return { status: response.status, json, headers: response.headers };
+  }
+
+  function parse<S extends z.ZodType>(schema: S, json: unknown): z.infer<S> {
+    const parsed = schema.safeParse(json);
+    if (!parsed.success) throw new GitHubError('delivery.error.upstream', 200, 'GitHub answered in an unexpected shape.');
+    return parsed.data;
+  }
+
+  const repo = (owner: string, name: string) => `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
+
+  return {
+    async viewer() {
+      const reply = await call('GET', '/user');
+      return { user: parse(ghUserSchema, reply.json), scopes: reply.headers.get('x-oauth-scopes'), expires: reply.headers.get('github-authentication-token-expiration') };
+    },
+    async repositories(page = 1) {
+      const reply = await call('GET', '/user/repos', { query: { per_page: 100, page, sort: 'pushed', affiliation: 'owner,collaborator,organization_member' } });
+      return parse(z.array(ghRepoSchema), reply.json);
+    },
+    async repository(owner: string, name: string) {
+      return parse(ghRepoSchema, (await call('GET', repo(owner, name))).json);
+    },
+    async workflows(owner: string, name: string) {
+      return parse(ghWorkflowsSchema, (await call('GET', `${repo(owner, name)}/actions/workflows`, { query: { per_page: 100 } })).json).workflows;
+    },
+    async branches(owner: string, name: string) {
+      return parse(ghBranchSchema, (await call('GET', `${repo(owner, name)}/branches`, { query: { per_page: 100 } })).json);
+    },
+    async tags(owner: string, name: string) {
+      return parse(ghTagSchema, (await call('GET', `${repo(owner, name)}/tags`, { query: { per_page: 100 } })).json);
+    },
+    async runs(owner: string, name: string, etag?: string | null) {
+      const reply = await call('GET', `${repo(owner, name)}/actions/runs`, { etag, query: { per_page: 30 } });
+      if (reply.status === 304) return { changed: false as const, runs: [], etag: etag ?? null };
+      return { changed: true as const, runs: parse(ghRunsSchema, reply.json).workflow_runs, etag: reply.headers.get('etag') };
+    },
+    async run(owner: string, name: string, id: string) {
+      return parse(ghRunSchema, (await call('GET', `${repo(owner, name)}/actions/runs/${encodeURIComponent(id)}`)).json);
+    },
+    async jobs(owner: string, name: string, id: string) {
+      return parse(ghJobsSchema, (await call('GET', `${repo(owner, name)}/actions/runs/${encodeURIComponent(id)}/jobs`, { query: { per_page: 100 } })).json).jobs;
+    },
+    async job(owner: string, name: string, jobId: number) {
+      return parse(ghJobSchema, (await call('GET', `${repo(owner, name)}/actions/jobs/${encodeURIComponent(String(jobId))}`)).json);
+    },
+    async jobLog(owner: string, name: string, jobId: number): Promise<{ state: 'ready'; text: string; truncated: boolean } | { state: 'pending' } | { state: 'gone' }> {
+      const url = `${base}${repo(owner, name)}/actions/jobs/${encodeURIComponent(String(jobId))}/logs`;
+      let response: Response;
+      try {
+        response = await fetch(url, { method: 'GET', headers: authHeaders(), redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS), cache: 'no-store' });
+      } catch (error) {
+        throw new GitHubError('delivery.error.unreachable', 0, describeError(error));
+      }
+      if (response.status === 404) return { state: 'pending' };
+      if (response.status === 410) return { state: 'gone' };
+      let body: Response = response;
+      if (response.status >= 300 && response.status < 400) {
+        const location = response.headers.get('location');
+        if (!location) throw new GitHubError('delivery.error.upstream', response.status, 'GitHub sent no log address.');
+        try {
+          body = await fetch(location, { method: 'GET', headers: { 'User-Agent': 'wizmoni' }, signal: AbortSignal.timeout(60_000), cache: 'no-store' });
+        } catch (error) {
+          throw new GitHubError('delivery.error.unreachable', 0, describeError(error));
+        }
+        if (body.status === 404) return { state: 'pending' };
+        if (!body.ok) throw new GitHubError('delivery.error.upstream', body.status, `The log download answered ${body.status}.`);
+      } else if (!response.ok) {
+        const raw = await response.text();
+        throw new GitHubError(githubErrorKey(response.status, response.headers.get('x-ratelimit-remaining')), response.status, raw.slice(0, 200));
+      }
+      const tail = tailText(await body.text());
+      return { state: 'ready', text: tail.text, truncated: tail.truncated };
+    },
+    async pending(owner: string, name: string, id: string) {
+      return parse(ghPendingSchema, (await call('GET', `${repo(owner, name)}/actions/runs/${encodeURIComponent(id)}/pending_deployments`)).json);
+    },
+    async reviewPending(owner: string, name: string, id: string, environmentIds: number[], state: 'approved' | 'rejected', comment: string) {
+      await call('POST', `${repo(owner, name)}/actions/runs/${encodeURIComponent(id)}/pending_deployments`, { body: { environment_ids: environmentIds, state, comment } });
+    },
+    async dispatch(owner: string, name: string, workflow: string, ref: string, inputs: Record<string, string>) {
+      await call('POST', `${repo(owner, name)}/actions/workflows/${encodeURIComponent(workflowFile(workflow))}/dispatches`, { body: { ref, inputs } });
+    },
+    async rerun(owner: string, name: string, id: string, failedOnly: boolean) {
+      await call('POST', `${repo(owner, name)}/actions/runs/${encodeURIComponent(id)}/${failedOnly ? 'rerun-failed-jobs' : 'rerun'}`);
+    },
+    async cancel(owner: string, name: string, id: string) {
+      await call('POST', `${repo(owner, name)}/actions/runs/${encodeURIComponent(id)}/cancel`);
+    },
+    async pulls(owner: string, name: string, etag?: string | null) {
+      const reply = await call('GET', `${repo(owner, name)}/pulls`, { etag, query: { state: 'open', sort: 'updated', direction: 'desc', per_page: 50 } });
+      if (reply.status === 304) return { changed: false as const, pulls: [], etag: etag ?? null };
+      return { changed: true as const, pulls: parse(z.array(ghPullSchema), reply.json), etag: reply.headers.get('etag') };
+    },
+    async pullsPage(owner: string, name: string, state: 'open' | 'closed' | 'all', page: number, perPage = 30) {
+      return parse(z.array(ghPullSchema), (await call('GET', `${repo(owner, name)}/pulls`, { query: { state, sort: 'updated', direction: 'desc', per_page: perPage, page } })).json);
+    },
+    async pull(owner: string, name: string, number: number) {
+      return parse(ghPullSchema, (await call('GET', `${repo(owner, name)}/pulls/${number}`)).json);
+    },
+    async pullFiles(owner: string, name: string, number: number) {
+      const out: z.infer<typeof ghPullFileSchema>[] = [];
+      for (let page = 1; page <= 3; page += 1) {
+        const batch = parse(z.array(ghPullFileSchema), (await call('GET', `${repo(owner, name)}/pulls/${number}/files`, { query: { per_page: 100, page } })).json);
+        out.push(...batch);
+        if (batch.length < 100) break;
+      }
+      return out;
+    },
+    async reviews(owner: string, name: string, number: number) {
+      return parse(z.array(ghReviewSchema), (await call('GET', `${repo(owner, name)}/pulls/${number}/reviews`, { query: { per_page: 100 } })).json);
+    },
+    async issueComments(owner: string, name: string, number: number) {
+      return parse(z.array(ghIssueCommentSchema), (await call('GET', `${repo(owner, name)}/issues/${number}/comments`, { query: { per_page: 100 } })).json);
+    },
+    async reviewComments(owner: string, name: string, number: number) {
+      return parse(z.array(ghReviewCommentSchema), (await call('GET', `${repo(owner, name)}/pulls/${number}/comments`, { query: { per_page: 100 } })).json);
+    },
+    async checkRuns(owner: string, name: string, sha: string) {
+      return parse(ghCheckRunsSchema, (await call('GET', `${repo(owner, name)}/commits/${encodeURIComponent(sha)}/check-runs`, { query: { per_page: 100 } })).json).check_runs;
+    },
+    async status(owner: string, name: string, sha: string) {
+      return parse(ghStatusSchema, (await call('GET', `${repo(owner, name)}/commits/${encodeURIComponent(sha)}/status`)).json);
+    },
+    async comment(owner: string, name: string, number: number, body: string) {
+      await call('POST', `${repo(owner, name)}/issues/${number}/comments`, { body: { body } });
+    },
+    async review(owner: string, name: string, number: number, input: { sha: string; event: ReviewEvent; body: string; comments: InlineComment[] }) {
+      await call('POST', `${repo(owner, name)}/pulls/${number}/reviews`, {
+        body: { commit_id: input.sha, event: input.event, body: input.body, ...(input.comments.length ? { comments: input.comments.map((comment) => ({ path: comment.path, line: comment.line, side: 'RIGHT', body: comment.body })) } : {}) },
+      });
+    },
+    async file(owner: string, name: string, path: string, ref?: string | null): Promise<{ sha: string; text: string; size: number } | null> {
+      let reply: Reply;
+      try {
+        reply = await call('GET', `${repo(owner, name)}/contents/${contentPath(path)}`, { query: { ref: ref ?? undefined } });
+      } catch (error) {
+        if (error instanceof GitHubError && error.status === 404) return null;
+        throw error;
+      }
+      const item = parse(ghContentSchema, reply.json);
+      if (item.type !== 'file') throw new GitHubError('delivery.error.invalid', 200, `${path} is not a file.`);
+      if (item.encoding !== 'base64' || typeof item.content !== 'string') throw new GitHubError('delivery.error.invalid', 200, `${path} is too large to read through the API.`);
+      const bytes = Buffer.from(item.content, 'base64');
+      if (bytes.includes(0)) throw new GitHubError('delivery.error.invalid', 200, `${path} is a binary file.`);
+      return { sha: item.sha, text: bytes.toString('utf8'), size: item.size ?? bytes.length };
+    },
+    async directory(owner: string, name: string, path: string, ref?: string | null) {
+      let reply: Reply;
+      try {
+        reply = await call('GET', `${repo(owner, name)}/contents/${contentPath(path)}`, { query: { ref: ref ?? undefined } });
+      } catch (error) {
+        if (error instanceof GitHubError && error.status === 404) return [];
+        throw error;
+      }
+      return Array.isArray(reply.json) ? parse(z.array(ghContentSchema), reply.json) : [];
+    },
+    async putFile(owner: string, name: string, path: string, input: { message: string; text: string; sha?: string | null; branch: string }) {
+      const reply = await call('PUT', `${repo(owner, name)}/contents/${contentPath(path)}`, {
+        body: { message: input.message, content: Buffer.from(input.text, 'utf8').toString('base64'), branch: input.branch, ...(input.sha ? { sha: input.sha } : {}) },
+      });
+      return parse(z.object({ commit: z.object({ sha: z.string(), html_url: z.string().nullable().optional() }), content: z.object({ sha: z.string(), path: z.string() }).nullable().optional() }), reply.json);
+    },
+    async branchHead(owner: string, name: string, branch: string): Promise<string> {
+      const reply = await call('GET', `${repo(owner, name)}/git/ref/heads/${contentPath(branch)}`);
+      return parse(z.object({ object: z.object({ sha: z.string() }) }), reply.json).object.sha;
+    },
+    async createBranch(owner: string, name: string, branch: string, sha: string) {
+      const reply = await call('POST', `${repo(owner, name)}/git/refs`, { body: { ref: `refs/heads/${branch}`, sha } });
+      return parse(z.object({ ref: z.string(), object: z.object({ sha: z.string() }) }), reply.json);
+    },
+    async moveBranch(owner: string, name: string, branch: string, sha: string) {
+      const reply = await call('PATCH', `${repo(owner, name)}/git/refs/heads/${contentPath(branch)}`, { body: { sha, force: false } });
+      return parse(z.object({ ref: z.string(), object: z.object({ sha: z.string() }) }), reply.json);
+    },
+    async openPull(owner: string, name: string, input: { title: string; head: string; base: string; body: string; draft?: boolean }) {
+      const reply = await call('POST', `${repo(owner, name)}/pulls`, { body: { title: input.title, head: input.head, base: input.base, body: input.body, draft: Boolean(input.draft) } });
+      return parse(ghPullSchema, reply.json);
+    },
+    async compare(owner: string, name: string, base: string, head: string) {
+      const reply = await call('GET', `${repo(owner, name)}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}`, { query: { per_page: 1 } });
+      return parse(ghCompareSchema, reply.json);
+    },
+    async gitCommit(owner: string, name: string, sha: string) {
+      return parse(ghGitCommitSchema, (await call('GET', `${repo(owner, name)}/git/commits/${encodeURIComponent(sha)}`)).json);
+    },
+    async tree(owner: string, name: string, sha: string, recursive = false) {
+      return parse(ghTreeSchema, (await call('GET', `${repo(owner, name)}/git/trees/${encodeURIComponent(sha)}`, { query: { recursive: recursive ? 1 : undefined } })).json);
+    },
+    async createTree(owner: string, name: string, baseTree: string, entries: { path: string; mode: string; type: 'blob' | 'commit'; sha?: string | null; content?: string }[]) {
+      const reply = await call('POST', `${repo(owner, name)}/git/trees`, { body: { base_tree: baseTree, tree: entries } });
+      return parse(z.object({ sha: z.string() }), reply.json);
+    },
+    async createCommit(owner: string, name: string, input: { message: string; tree: string; parents: string[] }) {
+      const reply = await call('POST', `${repo(owner, name)}/git/commits`, { body: input });
+      return parse(ghGitCommitSchema, reply.json);
+    },
+    async merge(owner: string, name: string, number: number, method: MergeMethod, sha: string) {
+      const reply = await call('PUT', `${repo(owner, name)}/pulls/${number}/merge`, { body: { merge_method: method, sha } });
+      return parse(z.object({ sha: z.string().nullable().optional(), merged: z.boolean(), message: z.string().nullable().optional() }), reply.json);
+    },
+    call,
+    parse,
+  };
+}
+
+export type GitHubClient = ReturnType<typeof gitHub>;
+
+export function gitHubFailure(error: unknown): string {
+  return error instanceof GitHubError ? error.key : describeError(error);
+}
+
+export function gitHubDetail(error: unknown): string | null {
+  if (!(error instanceof GitHubError) || !error.message || error.message === error.key) return null;
+  return error.key === 'delivery.error.invalid' || error.key === 'delivery.error.notMergeable' || error.key === 'delivery.error.conflict' || error.key === 'delivery.error.forbidden' ? error.message.slice(0, 300) : null;
+}

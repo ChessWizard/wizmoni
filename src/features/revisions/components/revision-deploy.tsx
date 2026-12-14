@@ -12,6 +12,7 @@ import { ConfirmButton } from '@/shared/ui/interactive';
 import { Chip, Notice, Panel } from '@/shared/ui/primitives';
 import type { DeployResult } from '../actions';
 import { compareRevisionAction, deleteRevisionAction, deployRevisionAction, tagRevisionAction } from '../actions';
+import { PasswordInput } from '@/shared/ui/password-input';
 
 type Translator = ReturnType<typeof useTranslator>;
 
@@ -304,10 +305,9 @@ export function DeployPanel({ resourceId, view, source, onSource }: { resourceId
                   setEnv(env.map((item, at) => (at === index ? { ...item, name: event.target.value } : item)));
                 }}
               />
-              <input
+              <PasswordInput
                 className="input input-sm mono"
                 style={{ flex: 1, minWidth: 200 }}
-                type="password"
                 autoComplete="off"
                 disabled={row.remove}
                 placeholder={t('revisions.deploy.envValue')}

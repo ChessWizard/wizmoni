@@ -1,6 +1,10 @@
+import { resolveChoice } from '@/core/claude/processes';
+import type { ChatSubject } from '@/core/claude/subject';
+import { chatSubjectOf, subjectBlock } from '@/core/claude/subject';
 import type { Engine } from '@/core/claude/prompts';
 import { agentReady, readyAgentFor } from '@/services/agent/registry';
 import { prisma } from '@/services/db/client';
+import { projectClaude } from '@/services/settings/project-claude';
 import { anthropicKey, assistantSettings } from '@/services/settings/settings';
 import { buildContext } from './context';
 import type { ChatChunk, ChatTools, HistoryTurn } from './engines';
@@ -20,6 +24,7 @@ export async function createChat(input: {
   projectId: string;
   resourceId?: string | null;
   findingId?: string | null;
+  subject?: ChatSubject | null;
   title: string;
   engine?: Engine;
   userId: string;
@@ -37,6 +42,7 @@ export async function createChat(input: {
       projectId: input.projectId,
       resourceId: input.resourceId ?? null,
       findingId: input.findingId ?? null,
+      ...(input.subject ? { subject: input.subject as object } : {}),
       title: input.title.slice(0, 120),
       engine,
       agentId,
@@ -138,8 +144,11 @@ export async function* replyStream(sessionId: string, question: string, userId: 
   }
 
   const settings = await assistantSettings();
+  const choice = resolveChoice(settings, await projectClaude(session.projectId), 'chat');
   const project = await prisma.project.findUnique({ where: { id: session.projectId }, select: { id: true, slug: true } });
-  const context = await buildContext({ projectId: session.projectId, resourceId: session.resourceId, findingId: session.findingId, history: settings.history });
+  const subject = chatSubjectOf(session.subject);
+  const live = await buildContext({ projectId: session.projectId, resourceId: session.resourceId, findingId: session.findingId, history: settings.history });
+  const context = subject ? `${live}\n\n${subjectBlock(subject)}` : live;
   const history: HistoryTurn[] = session.messages
     .filter((message) => message.role === 'user' || message.role === 'assistant')
     .slice(-20)
@@ -147,7 +156,7 @@ export async function* replyStream(sessionId: string, question: string, userId: 
 
   let source: AsyncGenerator<ChatChunk>;
   if (session.engine === 'claude-code') {
-    source = cliChat({ question, context, resumeId: session.externalId, model: settings.chat.model, effort: settings.chat.effort });
+    source = cliChat({ question, context, resumeId: session.externalId, model: choice.model, effort: choice.effort });
   } else if (session.engine === 'agent' && machine) {
     source = agentChat({
       agentId: machine.id,
@@ -155,8 +164,8 @@ export async function* replyStream(sessionId: string, question: string, userId: 
       question,
       context,
       resumeId: session.externalId,
-      model: settings.chat.model,
-      effort: settings.chat.effort,
+      model: choice.model,
+      effort: choice.effort,
     });
   } else {
     const { key } = await anthropicKey();
@@ -166,8 +175,8 @@ export async function* replyStream(sessionId: string, question: string, userId: 
     }
     source = apiChat({
       apiKey: key,
-      model: settings.chat.model,
-      effort: settings.chat.effort,
+      model: choice.model,
+      effort: choice.effort,
       fallbacks: settings.fallbacks,
       history,
       context,

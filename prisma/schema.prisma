@@ -54,6 +54,13 @@ enum RunStatus {
   FAILED
 }
 
+enum IncidentStatus {
+  OPEN
+  ACKNOWLEDGED
+  MONITORING
+  RESOLVED
+}
+
 enum AgentJobState {
   QUEUED
   CLAIMED
@@ -70,18 +77,22 @@ enum FlowOutcome {
 }
 
 model User {
-  id           String         @id @default(cuid())
-  email        String         @unique
+  id           String          @id @default(cuid())
+  email        String          @unique
   name         String
   passwordHash String
-  role         UserRole       @default(VIEWER)
+  role         UserRole        @default(VIEWER)
   locale       String?
-  disabled     Boolean        @default(false)
-  createdAt    DateTime       @default(now())
+  disabled     Boolean         @default(false)
+  createdAt    DateTime        @default(now())
   lastLoginAt  DateTime?
   sessions     Session[]
   agents       Agent[]
   pairings     AgentPairing[]
+  externalId   String?         @unique
+  memberships  ProjectMember[]
+  dashboards   Dashboard[]
+  savedViews   SavedView[]
 }
 
 model Session {
@@ -104,73 +115,126 @@ model Setting {
 }
 
 model Project {
-  id             String                @id @default(cuid())
-  slug           String                @unique
-  name           String
-  description    String?
-  environment    Environment           @default(CLOUD)
+  id               String                @id @default(cuid())
+  slug             String                @unique
+  name             String
+  description      String?
+  environment      Environment           @default(CLOUD)
   /// Where people placed resources on the topology map: resource id → { x, y }.
-  topologyLayout Json                  @default("{}")
-  createdAt      DateTime              @default(now())
-  updatedAt      DateTime              @updatedAt
-  resources      Resource[]
-  relations      Relation[]
-  credentials    Credential[]
-  findings       Finding[]
-  ruleOverrides  RuleOverride[]
-  notifications  Notification[]
-  channels       NotificationChannel[]
-  backupTargets  BackupTarget[]
-  backupPolicies BackupPolicy[]
-  backupRuns     BackupRun[]
-  flows          Flow[]
-  playbooks      Playbook[]
-  flowRuns       FlowRun[]
-  analyses       Analysis[]
-  chats          ChatSession[]
-  audit          AuditEvent[]
+  topologyLayout   Json                  @default("{}")
+  incidentSettings Json                  @default("{}")
+  traceSettings    Json                  @default("{}")
+  planningSettings Json                  @default("{}")
+  costSettings     Json                  @default("{}")
+  securitySettings Json                  @default("{}")
+  claudeSettings   Json                  @default("{}")
+  restricted       Boolean               @default(false)
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
+  resources        Resource[]
+  relations        Relation[]
+  credentials      Credential[]
+  findings         Finding[]
+  ruleOverrides    RuleOverride[]
+  notifications    Notification[]
+  channels         NotificationChannel[]
+  backupTargets    BackupTarget[]
+  backupPolicies   BackupPolicy[]
+  backupRuns       BackupRun[]
+  flows            Flow[]
+  playbooks        Playbook[]
+  flowRuns         FlowRun[]
+  analyses         Analysis[]
+  chats            ChatSession[]
+  audit            AuditEvent[]
+  incidents        Incident[]
+  silences         Silence[]
+  maintenance      MaintenanceWindow[]
+  runbooks         Runbook[]
+  schedules        OnCallSchedule[]
+  escalations      EscalationPolicy[]
+  costSources      CostSource[]
+  costLines        CostLine[]
+  costRates        CostRate[]
+  costAssignments  CostAssignment[]
+  deploys          DeployMarker[]
+  checks           SyntheticCheck[]
+  logMetrics       LogMetric[]
+  slos             Slo[]
+  ingestTokens     IngestToken[]
+  loadTests        LoadTest[]
+  chaosExperiments ChaosExperiment[]
+  chaosRuns        ChaosRun[]
+  costBudgets      CostBudget[]
+  costSavings      CostSaving[]
+  securityItems    SecurityItem[]
+  members          ProjectMember[]
+  dashboards       Dashboard[]
+  savedViews       SavedView[]
+  statusPage       StatusPage?
+  repositories     CodeRepository[]
+  repoLinks        RepoLink[]
+  pipelineRuns     PipelineRun[]
+  deployChecks     DeployCheck[]
 }
 
 /// A reusable secret for a cloud API: a service account key, local ADC, or the metadata server.
 model Credential {
-  id            String         @id @default(cuid())
-  projectId     String
-  kind          String
-  name          String
-  secret        String?
-  meta          Json?
-  createdAt     DateTime       @default(now())
-  project       Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  resources     Resource[]
-  backupTargets BackupTarget[]
+  id              String           @id @default(cuid())
+  projectId       String
+  kind            String
+  name            String
+  secret          String?
+  meta            Json?
+  createdAt       DateTime         @default(now())
+  project         Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  resources       Resource[]
+  backupTargets   BackupTarget[]
+  costSources     CostSource[]
+  costRates       CostRate[]
+  auditExports    AuditExport[]
+  secretChangedAt DateTime?
+  repositories    CodeRepository[]
 
   @@unique([projectId, name])
 }
 
 model Resource {
-  id             String         @id @default(cuid())
-  projectId      String
-  kind           String
-  name           String
-  description    String?
-  config         Json
-  secret         String?
-  credentialId   String?
+  id              String           @id @default(cuid())
+  projectId       String
+  kind            String
+  name            String
+  description     String?
+  config          Json
+  secret          String?
+  credentialId    String?
   /// The cluster resource this server belongs to; its shared streams, consumers and replication are read there.
-  clusterId      String?
-  intervalSec    Int            @default(10)
-  enabled        Boolean        @default(true)
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
-  project        Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  credential     Credential?    @relation(fields: [credentialId], references: [id], onDelete: SetNull)
-  cluster        Resource?      @relation("ClusterMembers", fields: [clusterId], references: [id], onDelete: SetNull)
-  members        Resource[]     @relation("ClusterMembers")
-  state          ResourceState?
-  outgoing       Relation[]     @relation("RelationFrom")
-  incoming       Relation[]     @relation("RelationTo")
-  findings       Finding[]
-  backupPolicies BackupPolicy[]
+  clusterId       String?
+  intervalSec     Int              @default(10)
+  enabled         Boolean          @default(true)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  secretChangedAt DateTime?
+  project         Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  credential      Credential?      @relation(fields: [credentialId], references: [id], onDelete: SetNull)
+  cluster         Resource?        @relation("ClusterMembers", fields: [clusterId], references: [id], onDelete: SetNull)
+  members         Resource[]       @relation("ClusterMembers")
+  state           ResourceState?
+  outgoing        Relation[]       @relation("RelationFrom")
+  incoming        Relation[]       @relation("RelationTo")
+  findings        Finding[]
+  backupPolicies  BackupPolicy[]
+  costRates       CostRate[]
+  costAssignments CostAssignment[]
+  deploys         DeployMarker[]
+  checks          SyntheticCheck[]
+  logMetrics      LogMetric[]
+  slos            Slo[]
+  loadTests       LoadTest[]
+  costBudgets     CostBudget[]
+  costSavings     CostSaving[]
+  repoLinks       RepoLink[]
+  deployChecks    DeployCheck[]
 
   @@unique([projectId, name])
   @@index([clusterId])
@@ -192,16 +256,17 @@ model ResourceState {
 
 /// How two resources work together: a worker consumes from or produces into NATS.
 model Relation {
-  id        String   @id @default(cuid())
-  projectId String
-  fromId    String
-  toId      String
-  kind      String
-  config    Json
-  createdAt DateTime @default(now())
-  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  from      Resource @relation("RelationFrom", fields: [fromId], references: [id], onDelete: Cascade)
-  to        Resource @relation("RelationTo", fields: [toId], references: [id], onDelete: Cascade)
+  id         String   @id @default(cuid())
+  projectId  String
+  fromId     String
+  toId       String
+  kind       String
+  config     Json
+  resilience Json     @default("{}")
+  createdAt  DateTime @default(now())
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  from       Resource @relation("RelationFrom", fields: [fromId], references: [id], onDelete: Cascade)
+  to         Resource @relation("RelationTo", fields: [toId], references: [id], onDelete: Cascade)
 
   @@index([projectId])
 }
@@ -218,32 +283,41 @@ model RuleOverride {
 }
 
 model Finding {
-  id             String        @id @default(cuid())
-  projectId      String
-  resourceId     String?
-  ruleKey        String
-  fingerprint    String
-  subject        String
-  severity       Severity
-  status         FindingStatus @default(OPEN)
-  params         Json
-  evidence       Json
-  occurrences    Int           @default(1)
-  missed         Int           @default(0)
-  firstSeenAt    DateTime      @default(now())
-  lastSeenAt     DateTime      @default(now())
-  acknowledgedAt DateTime?
-  acknowledgedBy String?
-  resolvedAt     DateTime?
+  id               String        @id @default(cuid())
+  projectId        String
+  resourceId       String?
+  ruleKey          String
+  fingerprint      String
+  subject          String
+  severity         Severity
+  status           FindingStatus @default(OPEN)
+  params           Json
+  evidence         Json
+  occurrences      Int           @default(1)
+  missed           Int           @default(0)
+  firstSeenAt      DateTime      @default(now())
+  lastSeenAt       DateTime      @default(now())
+  acknowledgedAt   DateTime?
+  acknowledgedBy   String?
+  resolvedAt       DateTime?
   /// The highest severity a notification was sent for; a later hit is announced only above it.
   notifiedSeverity Severity?
   /// How many times this finding came back within the quiet window after resolving.
-  reopens        Int           @default(0)
-  project        Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  resource       Resource?     @relation(fields: [resourceId], references: [id], onDelete: Cascade)
-  analyses       Analysis[]
+  reopens          Int           @default(0)
+  source           String        @default("collector")
+  scopeKey         String?
+  incidentId       String?
+  suppressedBy     String?
+  announcePending  Boolean       @default(false)
+  project          Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  resource         Resource?     @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  incident         Incident?     @relation(fields: [incidentId], references: [id], onDelete: SetNull)
+  analyses         Analysis[]
 
   @@index([projectId, status])
+  @@index([incidentId])
+  @@index([projectId, source, scopeKey, status])
+  @@index([announcePending, status])
   @@index([projectId, status, resolvedAt])
   @@index([fingerprint, status])
 }
@@ -342,6 +416,7 @@ model Notification {
   analysisId String?
   /// The action plan as it was sent: causes, numbered actions and what to watch.
   actions    Json?
+  incidentId String?
   readAt     DateTime?
   createdAt  DateTime               @default(now())
   project    Project                @relation(fields: [projectId], references: [id], onDelete: Cascade)
@@ -478,6 +553,7 @@ model ChatSession {
   externalId  String?
   /// For the agent engine: the paired machine this conversation runs on, since a Claude Code session resumes only where it began.
   agentId     String?
+  subject     Json?
   createdById String?
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
@@ -510,6 +586,7 @@ model AuditEvent {
   project   Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@index([projectId, at])
+  @@index([at, id])
 }
 
 /// A person's own machine, paired with a code, that runs Claude Code for them.
@@ -583,4 +660,681 @@ model AgentJobChunk {
   job    AgentJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
 
   @@unique([jobId, seq])
+}
+
+model Incident {
+  id                   String          @id @default(cuid())
+  projectId            String
+  number               Int
+  title                String?
+  summary              String?
+  severity             Severity
+  severityLocked       Boolean         @default(false)
+  status               IncidentStatus  @default(OPEN)
+  origin               String          @default("auto")
+  leadFindingId        String?
+  rootResourceId       String?
+  resourceIds          Json            @default("[]")
+  ownerId              String?
+  escalationPolicyId   String?
+  escalationChoice     String          @default("default")
+  escalationStep       Int             @default(0)
+  escalationRound      Int             @default(0)
+  nextEscalationAt     DateTime?
+  autoResolveAt        DateTime?
+  notifiedSeverity     Severity?
+  public               Boolean         @default(false)
+  publicTitle          String?
+  statusImpact         String?
+  statusComponents     Json            @default("[]")
+  statusHidden         Boolean         @default(false)
+  postmortem           String?
+  postmortemStatus     String?
+  postmortemAnalysisId String?
+  startedAt            DateTime        @default(now())
+  acknowledgedAt       DateTime?
+  acknowledgedById     String?
+  monitoringAt         DateTime?
+  resolvedAt           DateTime?
+  resolvedById         String?
+  lastActivityAt       DateTime        @default(now())
+  createdById          String?
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
+  project              Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  findings             Finding[]
+  events               IncidentEvent[]
+
+  @@unique([projectId, number])
+  @@index([projectId, status])
+  @@index([projectId, startedAt])
+  @@index([status, nextEscalationAt])
+}
+
+model IncidentEvent {
+  id         String   @id @default(cuid())
+  incidentId String
+  kind       String
+  userId     String?
+  detail     Json
+  public     Boolean  @default(false)
+  at         DateTime @default(now())
+  incident   Incident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+
+  @@index([incidentId, at])
+}
+
+model Silence {
+  id          String   @id @default(cuid())
+  projectId   String
+  reason      String?
+  matchers    Json
+  startsAt    DateTime @default(now())
+  endsAt      DateTime
+  createdById String?
+  createdAt   DateTime @default(now())
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, endsAt])
+}
+
+model MaintenanceWindow {
+  id            String   @id @default(cuid())
+  projectId     String
+  name          String
+  description   String?
+  resourceIds   Json     @default("[]")
+  schedule      Json
+  announceAfter Boolean  @default(true)
+  public        Boolean  @default(false)
+  enabled       Boolean  @default(true)
+  createdById   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+}
+
+model Runbook {
+  id          String   @id @default(cuid())
+  projectId   String
+  name        String
+  description String?
+  match       Json
+  steps       Json
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, name])
+}
+
+model OnCallSchedule {
+  id        String   @id @default(cuid())
+  projectId String
+  name      String
+  timeZone  String   @default("UTC")
+  rotation  Json
+  overrides Json     @default("[]")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, name])
+}
+
+model EscalationPolicy {
+  id          String   @id @default(cuid())
+  projectId   String
+  name        String
+  minSeverity Severity @default(CRIT)
+  steps       Json
+  repeat      Int      @default(0)
+  isDefault   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, name])
+}
+
+model CostSource {
+  id           String           @id @default(cuid())
+  projectId    String
+  kind         String
+  name         String
+  credentialId String?
+  config       Json
+  enabled      Boolean          @default(true)
+  lastSyncAt   DateTime?
+  lastFullAt   DateTime?
+  lastError    String?
+  lastBytes    BigInt?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  project      Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  credential   Credential?      @relation(fields: [credentialId], references: [id], onDelete: SetNull)
+  lines        CostLine[]
+  assignments  CostAssignment[]
+
+  @@unique([projectId, name])
+}
+
+model CostLine {
+  id           String     @id @default(cuid())
+  projectId    String
+  sourceId     String
+  day          DateTime   @db.Date
+  account      String
+  service      String
+  sku          String
+  resourceName String
+  globalName   String
+  region       String
+  currency     String
+  cost         Float
+  credits      Float
+  usage        Float?
+  unit         String?
+  project      Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  source       CostSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, day])
+  @@index([sourceId, day])
+}
+
+model CostRate {
+  id           String      @id @default(cuid())
+  projectId    String
+  name         String
+  resourceId   String?
+  credentialId String?
+  monthly      Float
+  currency     String
+  split        String      @default("equal")
+  startsOn     DateTime?   @db.Date
+  endsOn       DateTime?   @db.Date
+  note         String?
+  createdAt    DateTime    @default(now())
+  project      Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  resource     Resource?   @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  credential   Credential? @relation(fields: [credentialId], references: [id], onDelete: Cascade)
+}
+
+model CostAssignment {
+  id         String     @id @default(cuid())
+  projectId  String
+  sourceId   String
+  key        String
+  resourceId String
+  createdAt  DateTime   @default(now())
+  project    Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  source     CostSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  resource   Resource   @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceId, key])
+}
+
+model CostBudget {
+  id         String    @id @default(cuid())
+  projectId  String
+  name       String
+  amount     Float
+  currency   String
+  scope      String    @default("project")
+  resourceId String?
+  service    String?
+  thresholds Json      @default("[50, 90, 100]")
+  forecast   Boolean   @default(true)
+  enabled    Boolean   @default(true)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  project    Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  resource   Resource? @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, name])
+}
+
+model CostSaving {
+  id          String    @id @default(cuid())
+  projectId   String
+  key         String
+  kind        String
+  name        String
+  account     String
+  location    String
+  resourceId  String?
+  detail      Json
+  monthly     Float?
+  currency    String?
+  firstSeenAt DateTime  @default(now())
+  lastSeenAt  DateTime  @default(now())
+  dismissedAt DateTime?
+  dismissedBy String?
+  note        String?
+  project     Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  resource    Resource? @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, key])
+  @@index([projectId, kind])
+}
+
+model DeployMarker {
+  id               String       @id @default(cuid())
+  projectId        String
+  resourceId       String?
+  at               DateTime     @default(now())
+  source           String
+  revision         String?
+  previousRevision String?
+  image            String?
+  previousImage    String?
+  version          String?
+  description      String?
+  link             String?
+  author           String?
+  createdAt        DateTime     @default(now())
+  pipelineRunId    String?
+  project          Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  resource         Resource?    @relation(fields: [resourceId], references: [id], onDelete: SetNull)
+  pipelineRun      PipelineRun? @relation(fields: [pipelineRunId], references: [id], onDelete: SetNull)
+  check            DeployCheck?
+
+  @@index([projectId, at])
+  @@index([resourceId, at])
+  @@index([pipelineRunId])
+}
+
+model SyntheticCheck {
+  id            String     @id @default(cuid())
+  projectId     String
+  resourceId    String?
+  name          String
+  kind          String
+  config        Json
+  secret        String?
+  intervalSec   Int        @default(60)
+  timeoutMs     Int        @default(10000)
+  failAfter     Int        @default(2)
+  severity      Severity   @default(CRIT)
+  enabled       Boolean    @default(true)
+  failures      Int        @default(0)
+  lastRunAt     DateTime?
+  lastOk        Boolean?
+  lastLatencyMs Int?
+  lastError     String?
+  lastResult    Json?
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+  project       Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  resource      Resource?  @relation(fields: [resourceId], references: [id], onDelete: SetNull)
+  runs          CheckRun[]
+
+  @@index([projectId])
+}
+
+model CheckRun {
+  id        String         @id @default(cuid())
+  checkId   String
+  at        DateTime       @default(now())
+  ok        Boolean
+  latencyMs Int?
+  error     String?
+  result    Json
+  check     SyntheticCheck @relation(fields: [checkId], references: [id], onDelete: Cascade)
+
+  @@index([checkId, at])
+}
+
+model LogMetric {
+  id            String    @id @default(cuid())
+  projectId     String
+  resourceId    String
+  name          String
+  text          String    @default("")
+  level         String    @default("all")
+  source        String    @default("")
+  intervalSec   Int       @default(300)
+  alert         Json?
+  enabled       Boolean   @default(true)
+  breaches      Int       @default(0)
+  lastRunAt     DateTime?
+  lastCount     Int?
+  lastTruncated Boolean   @default(false)
+  lastError     String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  project       Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  resource      Resource  @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+}
+
+model Slo {
+  id             String      @id @default(cuid())
+  projectId      String
+  resourceId     String?
+  name           String
+  description    String      @default("")
+  objective      Float
+  windowDays     Int         @default(28)
+  indicator      Json
+  alerting       Json        @default("{}")
+  enabled        Boolean     @default(true)
+  evaluatedUntil DateTime?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+  project        Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  resource       Resource?   @relation(fields: [resourceId], references: [id], onDelete: SetNull)
+  samples        SloSample[]
+
+  @@index([projectId])
+}
+
+model SloSample {
+  sloId String
+  at    DateTime
+  good  Float
+  total Float
+  slo   Slo      @relation(fields: [sloId], references: [id], onDelete: Cascade)
+
+  @@id([sloId, at])
+}
+
+model IngestToken {
+  id          String    @id @default(cuid())
+  projectId   String
+  name        String
+  tokenHash   String    @unique
+  prefix      String
+  scopes      String[]
+  createdById String?
+  createdAt   DateTime  @default(now())
+  lastUsedAt  DateTime?
+  expiresAt   DateTime?
+  revokedAt   DateTime?
+  project     Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+}
+
+model LoadTest {
+  id          String    @id @default(cuid())
+  projectId   String
+  resourceId  String?
+  name        String
+  source      String
+  format      String
+  startedAt   DateTime
+  endedAt     DateTime
+  summary     Json
+  instances   Int?
+  analysis    Json      @default("{}")
+  appliedAt   DateTime?
+  appliedRate Float?
+  createdById String?
+  createdAt   DateTime  @default(now())
+  project     Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  resource    Resource? @relation(fields: [resourceId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, endedAt])
+  @@index([resourceId])
+}
+
+model ChaosExperiment {
+  id           String     @id @default(cuid())
+  projectId    String
+  targetId     String
+  name         String
+  hypothesis   String     @default("")
+  fault        Json
+  durationMin  Int
+  recoveryMin  Int        @default(15)
+  expectations Json       @default("[]")
+  guardrails   Json       @default("[]")
+  quietAlerts  Boolean    @default(true)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  project      Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  runs         ChaosRun[]
+
+  @@index([projectId])
+}
+
+model ChaosRun {
+  id           String          @id @default(cuid())
+  experimentId String
+  projectId    String
+  targetId     String
+  status       String
+  verdict      String?
+  endReason    String?
+  plan         Json
+  startedAt    DateTime        @default(now())
+  endsAt       DateTime
+  endedAt      DateTime?
+  recoveredAt  DateTime?
+  finishedAt   DateTime?
+  rollback     Json            @default("{}")
+  abortDetail  String?
+  result       Json            @default("{}")
+  startedById  String?
+  experiment   ChaosExperiment @relation(fields: [experimentId], references: [id], onDelete: Cascade)
+  project      Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, startedAt])
+  @@index([status])
+  @@index([experimentId])
+}
+
+model SecurityItem {
+  id            String    @id @default(cuid())
+  projectId     String
+  key           String
+  kind          String
+  severity      String
+  name          String
+  account       String    @default("")
+  resourceId    String?
+  credentialId  String?
+  detail        Json
+  expiresAt     DateTime?
+  firstSeenAt   DateTime  @default(now())
+  lastSeenAt    DateTime  @default(now())
+  acceptedAt    DateTime?
+  acceptedBy    String?
+  acceptedUntil DateTime?
+  note          String?
+  project       Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, key])
+  @@index([projectId, kind])
+}
+
+model ProjectMember {
+  id        String   @id @default(cuid())
+  projectId String
+  userId    String
+  role      String
+  createdAt DateTime @default(now())
+  createdBy String?
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@index([userId])
+}
+
+model AuditExport {
+  id            String      @id @default(cuid())
+  name          String      @unique
+  kind          String
+  enabled       Boolean     @default(true)
+  config        Json
+  secret        String?
+  credentialId  String?
+  cursorAt      DateTime?
+  cursorId      String?
+  lastRunAt     DateTime?
+  lastSuccessAt DateTime?
+  lastError     String?
+  failures      Int         @default(0)
+  exported      Int         @default(0)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  credential    Credential? @relation(fields: [credentialId], references: [id], onDelete: SetNull)
+}
+
+model Dashboard {
+  id          String   @id @default(cuid())
+  projectId   String
+  name        String
+  description String?
+  widgets     Json     @default("[]")
+  range       String   @default("6h")
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy   User?    @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@unique([projectId, name])
+}
+
+model SavedView {
+  id        String   @id @default(cuid())
+  projectId String
+  userId    String
+  name      String
+  path      String
+  search    String   @default("")
+  shared    Boolean  @default(false)
+  pinned    Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, userId])
+  @@index([projectId, shared])
+}
+
+model StatusPage {
+  id            String   @id @default(cuid())
+  projectId     String   @unique
+  slug          String   @unique
+  enabled       Boolean  @default(false)
+  title         String
+  description   String?
+  components    Json     @default("[]")
+  uptimeDays    Int      @default(90)
+  historyDays   Int      @default(14)
+  noindex       Boolean  @default(true)
+  domain        String?  @unique
+  theme         String   @default("classic")
+  layout        String   @default("standard")
+  accent        String?
+  autoIncidents String   @default("off")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+model CodeRepository {
+  id            String        @id @default(cuid())
+  projectId     String
+  credentialId  String
+  provider      String        @default("github")
+  owner         String
+  name          String
+  externalId    String?
+  defaultBranch String?
+  url           String?
+  private       Boolean       @default(false)
+  description   String?
+  etag          String?
+  syncedAt      DateTime?
+  syncError     String?
+  createdAt     DateTime      @default(now())
+  project       Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  credential    Credential    @relation(fields: [credentialId], references: [id], onDelete: Cascade)
+  links         RepoLink[]
+  runs          PipelineRun[]
+
+  @@unique([projectId, provider, owner, name])
+  @@index([projectId])
+}
+
+model RepoLink {
+  id           String         @id @default(cuid())
+  projectId    String
+  repositoryId String
+  resourceId   String
+  workflow     String?
+  ref          String?
+  tagPattern   String?
+  environment  String?
+  paths        String[]       @default([])
+  inputs       Json?
+  createdAt    DateTime       @default(now())
+  project      Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  repository   CodeRepository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  resource     Resource       @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  @@unique([repositoryId, resourceId])
+  @@index([projectId])
+  @@index([resourceId])
+}
+
+model PipelineRun {
+  id            String         @id @default(cuid())
+  projectId     String
+  repositoryId  String
+  externalId    String
+  number        Int
+  attempt       Int            @default(1)
+  workflow      String
+  workflowPath  String?
+  title         String?
+  event         String
+  branch        String?
+  sha           String?
+  actor         String?
+  status        String
+  conclusion    String?
+  url           String?
+  pullNumbers   Int[]          @default([])
+  waitingOn     String[]       @default([])
+  startedAt     DateTime?
+  finishedAt    DateTime?
+  deployedAt    DateTime?
+  triggeredById String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  project       Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  repository    CodeRepository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  deploys       DeployMarker[]
+
+  @@unique([repositoryId, externalId])
+  @@index([projectId, startedAt])
+  @@index([repositoryId, startedAt])
+}
+
+model DeployCheck {
+  id         String       @id @default(cuid())
+  projectId  String
+  deployId   String       @unique
+  resourceId String
+  status     String
+  windowMin  Int
+  results    Json
+  checkedAt  DateTime     @default(now())
+  project    Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  deploy     DeployMarker @relation(fields: [deployId], references: [id], onDelete: Cascade)
+  resource   Resource     @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, checkedAt])
+  @@index([resourceId, checkedAt])
 }

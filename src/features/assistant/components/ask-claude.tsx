@@ -1,8 +1,9 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from 'react';
 import useSWR from 'swr';
+import type { ClaudeProcess } from '@/core/claude/processes';
 import type { AnalysisResult, Effort, OutputLanguage } from '@/core/claude/prompts';
 import { DEFAULT_MODEL, EFFORTS, OUTPUT_LANGUAGES, isOutputLanguage } from '@/core/claude/prompts';
 import type { MessageKey } from '@/shared/i18n/translate';
@@ -67,6 +68,8 @@ export interface ModelChoice {
   defaultModel: string;
   defaultEffort: Effort;
   options: { id: string; name: string }[];
+  source?: 'project' | 'global';
+  scope?: string;
 }
 
 export interface PlaybookView {
@@ -129,9 +132,10 @@ export function ModelPicker({ choice, value, onChange }: { choice: ModelChoice; 
 const FALLBACK_CHOICE: ModelChoice = { engine: 'api', defaultModel: DEFAULT_MODEL, defaultEffort: 'high', options: [{ id: DEFAULT_MODEL, name: 'Claude Opus 5.5' }] };
 
 /** The models and defaults every call site shares, read once and kept. */
-export function useModelChoice(): ModelChoice {
-  const { data } = useSWR<ModelChoice>('/api/claude/choice', fetchJson, { revalidateOnFocus: false, dedupingInterval: 300_000 });
-  return data ?? FALLBACK_CHOICE;
+export function useModelChoice(projectId?: string | null, process?: ClaudeProcess): ModelChoice {
+  const scope = projectId && process ? `${projectId}:${process}` : undefined;
+  const { data } = useSWR<ModelChoice>(scope ? `/api/claude/choice?project=${encodeURIComponent(projectId as string)}&process=${process}` : '/api/claude/choice', fetchJson, { revalidateOnFocus: false, dedupingInterval: 300_000 });
+  return useMemo(() => ({ ...(data ?? FALLBACK_CHOICE), scope }), [data, scope]);
 }
 
 const PICK_EVENT = 'wizmoni:analysis-pick';
@@ -145,20 +149,22 @@ function subscribePick(callback: () => void): () => void {
   };
 }
 
-function readPick(): string | null {
+function readPick(key: string): string | null {
   try {
-    return window.localStorage.getItem(PICK_KEY);
+    return window.localStorage.getItem(key);
   } catch {
     return null;
   }
 }
 
-function parsePick(raw: string | null, language: OutputLanguage): AnalysisPick | null {
+function parsePick(raw: string | null, language: OutputLanguage, choice: ModelChoice): AnalysisPick | null {
   if (!raw) return null;
   try {
-    const saved = JSON.parse(raw) as { model?: unknown; effort?: unknown; language?: unknown } | null;
+    const saved = JSON.parse(raw) as { model?: unknown; effort?: unknown; language?: unknown; base?: { model?: unknown; effort?: unknown } } | null;
     if (!saved || typeof saved.model !== 'string' || !saved.model) return null;
-    return { model: saved.model, effort: EFFORTS.includes(saved.effort as Effort) ? (saved.effort as Effort) : 'high', language: isOutputLanguage(saved.language) ? saved.language : language };
+    const savedLanguage = isOutputLanguage(saved.language) ? saved.language : language;
+    if (saved.base && (saved.base.model !== choice.defaultModel || saved.base.effort !== choice.defaultEffort)) return { model: choice.defaultModel, effort: choice.defaultEffort, language: savedLanguage };
+    return { model: saved.model, effort: EFFORTS.includes(saved.effort as Effort) ? (saved.effort as Effort) : 'high', language: savedLanguage };
   } catch {
     return null;
   }
@@ -167,14 +173,16 @@ function parsePick(raw: string | null, language: OutputLanguage): AnalysisPick |
 /** The pick shared by every call site in this browser, read from storage after hydration so server and client agree. */
 export function useModelPick(choice: ModelChoice) {
   const locale = useLocale();
-  const raw = useSyncExternalStore(subscribePick, readPick, () => null);
-  const stored = useMemo(() => parsePick(raw, locale), [raw, locale]);
+  const key = choice.scope ? `${PICK_KEY}:${choice.scope}` : PICK_KEY;
+  const read = useCallback(() => readPick(key), [key]);
+  const raw = useSyncExternalStore(subscribePick, read, () => null);
+  const stored = useMemo(() => parsePick(raw, locale, choice), [raw, locale, choice]);
   const [local, setLocal] = useState<AnalysisPick | null>(null);
   const pick: AnalysisPick = local ?? stored ?? { model: choice.defaultModel, effort: choice.defaultEffort, language: locale };
   const update = (next: AnalysisPick) => {
     setLocal(next);
     try {
-      window.localStorage.setItem(PICK_KEY, JSON.stringify(next));
+      window.localStorage.setItem(key, JSON.stringify(choice.scope ? { ...next, base: { model: choice.defaultModel, effort: choice.defaultEffort } } : next));
       window.dispatchEvent(new Event(PICK_EVENT));
     } catch {
       // Storage may be unavailable; the pick then lasts only for this page.
@@ -382,7 +390,7 @@ export function AnalyseButton({
   playbooks?: PlaybookView[];
   focus?: boolean;
 }) {
-  const models = useModelChoice();
+  const models = useModelChoice(projectId, 'analysis');
   const t = useTranslator();
   const [analysisId, setAnalysisId] = useState<string | null>(initialId ?? null);
   const [pending, start] = useTransition();

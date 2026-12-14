@@ -1,5 +1,5 @@
 import type { ConsumesConfig } from '@/core/resources/kinds';
-import { RULES } from '@/core/rules/catalog';
+import { allRuleKeys } from '@/core/rules/catalog';
 import { prisma } from '@/services/db/client';
 import { latestKeys } from '@/services/metrics/store';
 import { listRelations } from '@/services/relations/repo';
@@ -32,6 +32,6 @@ export async function flowEditorOptions(projectId: string): Promise<FlowEditorOp
           }),
       })),
     policies,
-    ruleKeys: RULES.map((rule) => rule.key),
+    ruleKeys: allRuleKeys(),
   };
 }

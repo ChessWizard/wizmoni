@@ -16,7 +16,7 @@ export interface ResourceFrame {
   hostReady: boolean;
   abilities: HostAbilities;
   consoleLinks: { key: string; url: string }[];
-  tabs: { explorer: boolean; logs: boolean; certificates: boolean; revisions: boolean };
+  tabs: { explorer: boolean; logs: boolean; certificates: boolean; revisions: boolean; executions: boolean };
   cluster: { id: string; name: string } | null;
   members: { id: string; name: string; host: HostTarget['type'] }[];
 }
@@ -37,6 +37,7 @@ export async function resourceFrame(resource: ResourceRecord): Promise<ResourceF
       logs: targets.some((target) => hostAbilities(target.host).logs !== null || target.kind === 'clickhouse' || target.kind === 'postgres'),
       certificates,
       revisions: abilities.revisions !== null,
+      executions: abilities.executions !== null,
     },
     cluster: parent ? { id: parent.id, name: parent.name } : null,
     members: resource.kind === 'cluster' ? targets.map((target) => ({ id: target.id, name: target.name, host: target.host.type })) : [],

@@ -10,7 +10,7 @@ import { CertificatesScreen } from '@/features/certificates/components/certifica
 
 export default async function CertificatesPage({ params }: { params: Promise<{ slug: string; id: string }> }) {
   const { slug, id } = await params;
-  const [user, project, resource] = await Promise.all([requireUser(), loadProject(slug), getResource(id)]);
+  const [, project, resource] = await Promise.all([requireUser(), loadProject(slug), getResource(id)]);
   if (!resource || resource.projectId !== project.id) notFound();
   const targets = await reachableTargets(resource);
   const groups = await Promise.all(
@@ -28,7 +28,7 @@ export default async function CertificatesPage({ params }: { params: Promise<{ s
       managed={managed}
       managedOwner={kube?.id ?? resource.id}
       hostType={targets[0]?.host.type ?? 'none'}
-      canOperate={can(user.role, 'operate')}
+      canOperate={can(project.role, 'operate')}
     />
   );
 }

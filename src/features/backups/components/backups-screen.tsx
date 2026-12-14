@@ -24,6 +24,7 @@ import {
   setPolicyEnabledAction,
   verifyRunAction,
 } from '../actions';
+import { PasswordInput } from '@/shared/ui/password-input';
 
 export interface BackupTargetRow {
   id: string;
@@ -265,7 +266,7 @@ function TargetForm({ projectId, credentials }: { projectId: string; credentials
         {encrypt ? (
           <div className="field full">
             <label htmlFor="bt-pass">{t('backup.field.passphrase')}</label>
-            <input id="bt-pass" className="input" type="password" value={passphrase} onChange={(event) => setPassphrase(event.target.value)} minLength={16} required autoComplete="new-password" />
+            <PasswordInput id="bt-pass" className="input" value={passphrase} onChange={(event) => setPassphrase(event.target.value)} minLength={16} required autoComplete="new-password" />
             <span className="hint">{t('backup.field.passphraseHint')}</span>
           </div>
         ) : null}

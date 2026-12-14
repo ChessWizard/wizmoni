@@ -57,7 +57,7 @@ async function cloudLogs(target: Reachable, query: LogQuery): Promise<{ entries:
       at: Date.parse(entry.timestamp ?? '') || 0,
       level: levelOfSeverity(entry.severity),
       text: cloudText(entry),
-      source: labels.revision_name ?? labels.instance_id?.split('/').pop() ?? entry.labels?.['compute.googleapis.com/resource_name'] ?? target.name,
+      source: labels.revision_name ?? entry.labels?.['run.googleapis.com/execution_name'] ?? labels.instance_id?.split('/').pop() ?? entry.labels?.['compute.googleapis.com/resource_name'] ?? target.name,
       fields: { severity: entry.severity, log: entry.logName?.split('/').pop(), resource: entry.resource, labels: entry.labels, jsonPayload: entry.jsonPayload, httpRequest: entry.httpRequest, trace: entry.trace },
     };
   });

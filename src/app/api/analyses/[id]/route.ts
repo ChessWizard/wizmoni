@@ -5,8 +5,8 @@ export const dynamic = 'force-dynamic';
 
 /** One analysis, polled while it runs; with the playbook behind it when a stored answer was used. */
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
-  if (!(await apiUser('view'))) return new Response('unauthorized', { status: 401 });
   const { id } = await params;
+  if (!(await apiUser('view', { analysis: id }))) return new Response('unauthorized', { status: 401 });
   const row = await prisma.analysis.findUnique({ where: { id } });
   if (!row) return new Response('not found', { status: 404 });
   const playbook = row.playbookId ? await prisma.playbook.findUnique({ where: { id: row.playbookId }, select: { id: true, status: true, uses: true, updatedAt: true, model: true, language: true } }) : null;

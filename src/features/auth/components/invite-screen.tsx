@@ -13,6 +13,7 @@ import { BrandLockup } from '@/shared/ui/brand';
 import { Icon } from '@/shared/ui/icons';
 import { Notice } from '@/shared/ui/primitives';
 import { LanguageSwitch } from '@/features/shell/components/language-switch';
+import { PasswordInput } from '@/shared/ui/password-input';
 
 /**
  * Accepting an invitation: the address it was sent for, the role it gives, and the name
@@ -82,12 +83,12 @@ export function InviteScreen({
             </div>
             <div className="field">
               <label htmlFor="invite-password">{t('auth.password')}</label>
-              <input id="invite-password" className="input" type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="new-password" required minLength={PASSWORD_MIN} />
+              <PasswordInput id="invite-password" className="input" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="new-password" required minLength={PASSWORD_MIN} />
               <span className="hint">{t('users.passwordHint', { min: PASSWORD_MIN })}</span>
             </div>
             <div className="field">
               <label htmlFor="invite-confirm">{t('invite.confirm')}</label>
-              <input id="invite-confirm" className="input" type="password" value={confirm} onChange={(event) => setConfirm(event.target.value)} autoComplete="new-password" required />
+              <PasswordInput id="invite-confirm" className="input" value={confirm} onChange={(event) => setConfirm(event.target.value)} autoComplete="new-password" required />
             </div>
             <span className="xs faint">{t('invite.expires', { at: format.dateTime(invitation.expiresAt) })}</span>
             {error ? <div className="error-text">{t(error as MessageKey)}</div> : null}

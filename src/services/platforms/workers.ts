@@ -4,6 +4,7 @@ import type { PlatformInfo } from '@/core/workers/derive';
 import { EMPTY_PLATFORM } from '@/core/workers/derive';
 import { dockerWorkerInfo, scaleCompose } from '@/services/docker/engine';
 import { cloudRunPoolInfo, cloudRunServiceInfo, setCloudRunInstances, setCloudRunResources } from '@/services/gcp/run';
+import { cloudRunJobInfo } from '@/services/gcp/jobs';
 import { kubernetesWorkerInfo, resizeKubernetes, scaleKubernetes } from '@/services/kubernetes/api';
 import { withConnection } from '@/services/credentials/connections';
 import { apiSecretOf, getResource, workerSecretOf } from '@/services/resources/repo';
@@ -20,6 +21,7 @@ export const PLATFORM_ABILITIES: Record<WorkerPlatform, { scale: boolean; resize
   none: { scale: false, resize: false },
   cloud_run_service: { scale: true, resize: true },
   cloud_run_worker_pool: { scale: true, resize: true },
+  cloud_run_job: { scale: false, resize: false },
   kubernetes: { scale: true, resize: true },
   docker: { scale: true, resize: false },
 };
@@ -34,6 +36,8 @@ export async function platformInfo(target: PlatformTarget, credentialId: string 
         return await cloudRunServiceInfo(credentialId, config.cloudRun);
       case 'cloud_run_worker_pool':
         return await cloudRunPoolInfo(credentialId, config.cloudRun);
+      case 'cloud_run_job':
+        return await cloudRunJobInfo(credentialId, config.cloudRun);
       case 'kubernetes':
         return await kubernetesWorkerInfo(config.kubernetes, secret);
       case 'docker':
@@ -63,9 +67,12 @@ export async function scaleWorker(workerId: string, instances: number): Promise<
     case 'cloud_run_worker_pool':
       return { platform: config.platform, ...(await setCloudRunInstances(worker.credentialId, config.cloudRun, 'workerPool', instances)) };
     case 'kubernetes':
+      if (config.kubernetes.workload === 'cronjob') throw new Error('A CronJob runs on its schedule; start it from the executions page instead of scaling it.');
       return { platform: config.platform, ...(await scaleKubernetes(config.kubernetes, secret, instances)) };
     case 'docker':
       return { platform: config.platform, command: await scaleCompose(config.docker, secret, instances) };
+    case 'cloud_run_job':
+      throw new Error('A Cloud Run job runs as executions; start one from the executions page instead of scaling it.');
     case 'none':
       throw new Error('This service has no platform connected, so wizmoni cannot change its instance count.');
     default:
@@ -82,9 +89,12 @@ export async function resizeWorker(workerId: string, shape: { cpu: string; memor
     case 'cloud_run_worker_pool':
       return { platform: config.platform, ...(await setCloudRunResources(worker.credentialId, config.cloudRun, 'workerPool', shape)) };
     case 'kubernetes':
+      if (config.kubernetes.workload === 'cronjob') throw new Error('A CronJob is sized in its job template; change it there and wizmoni will see the new size.');
       return { platform: config.platform, ...(await resizeKubernetes(config.kubernetes, secret, shape)) };
     case 'docker':
       throw new Error('A compose service is sized in its compose file; change it there and wizmoni will see the new size.');
+    case 'cloud_run_job':
+      throw new Error('A Cloud Run job is sized in its task template; change it there and wizmoni will see the new size.');
     case 'none':
       throw new Error('This service has no platform connected, so wizmoni cannot change its size.');
     default:

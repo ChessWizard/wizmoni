@@ -29,7 +29,7 @@ const QUESTIONS: { type: Exclude<SystemQuestion, 'scenario'>; icon: IconName }[]
 /** Ask Claude to read a computed analysis, with the model and effort picked here. */
 export function ClaudeInterpret({ projectId, ask, label, canOperate }: { projectId: string; ask: SystemAsk; label: string; canOperate: boolean }) {
   const t = useTranslator();
-  const choice = useModelChoice();
+  const choice = useModelChoice(projectId, 'analysis');
   const [pick, setPick] = useModelPick(choice);
   const [analysisId, setAnalysisId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);

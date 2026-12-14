@@ -170,6 +170,15 @@ export async function deleteResourceMetrics(resourceIds: string[]): Promise<void
   }
 }
 
+export async function deleteSeriesWithPrefix(prefix: string): Promise<void> {
+  if (!prefix) return;
+  await metricStore();
+  const pattern = `${prefix.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+  for (const name of ['frames_raw', 'frames_1m', 'frames_1h']) {
+    await prisma.$executeRaw(Prisma.sql`DELETE FROM ${table(name)} WHERE resource_id LIKE ${pattern}`);
+  }
+}
+
 export async function lastJob<T>(name: 'rollup' | 'retention' | 'legacy_import'): Promise<T | null> {
   await metricStore();
   return readMeta<T>(name === 'legacy_import' ? name : `job:${name}`);

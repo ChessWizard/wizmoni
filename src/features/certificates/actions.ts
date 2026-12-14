@@ -12,7 +12,7 @@ import { clusterMembers, getResource } from '@/services/resources/repo';
 
 /** Check every TLS address of a resource (each member's for a cluster) now, instead of waiting for the hourly check. */
 export async function checkCertificatesAction(resourceId: string): Promise<{ ok: true } | { error: string }> {
-  await requirePermission('operate');
+  await requirePermission('operate', { resource: resourceId });
   const resource = await getResource(resourceId);
   if (!resource) return { error: 'certs.error.missing' };
   const ids = resource.kind === 'cluster' ? (await clusterMembers(resource.id)).map((member) => member.id) : [resource.id];
@@ -23,7 +23,7 @@ export async function checkCertificatesAction(resourceId: string): Promise<{ ok:
 
 /** Ask cert-manager to issue a certificate again now; a dry run has the API server check the request first. */
 export async function renewCertificateAction(resourceId: string, name: string, dryRun: boolean): Promise<{ ok: true; dryRun: boolean } | { error: string }> {
-  const user = await requirePermission('operate');
+  const user = await requirePermission('operate', { resource: resourceId });
   const resource = await getResource(resourceId);
   if (!resource) return { error: 'certs.error.missing' };
   try {

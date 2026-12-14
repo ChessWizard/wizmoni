@@ -36,7 +36,7 @@ function replay(steps: Step[], consumer: Partial<ConsumerFixture> = {}) {
             messages: 1000,
             bytes: 100_000,
             lastSeq: step.lastSeq ?? 1000,
-            consumers: [{ name: 'dispatcher-group', filter: 'event.message.>', deliverSubject: 'deliver.d', pushBound: true, maxAckPending: 100, ...consumer, ...step }],
+            consumers: [{ name: 'fulfiller-group', filter: 'orders.created.>', deliverSubject: 'deliver.d', pushBound: true, maxAckPending: 100, ...consumer, ...step }],
           },
         ],
       }),

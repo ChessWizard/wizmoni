@@ -247,8 +247,10 @@ export function ResourceForm({
   const switchService = (next: ResourceKind) => {
     if (next === kind) return;
     if (next === 'api') {
-      const platform = (API_PLATFORMS as readonly string[]).includes(worker.platform) ? (worker.platform as ApiConfig['platform']) : 'none';
-      setApi((current) => ({ ...current, platform, cloudRun: worker.cloudRun, kubernetes: worker.kubernetes, docker: worker.docker, natsConnectionName: worker.natsConnectionName }));
+      const cron = worker.kubernetes.workload === 'cronjob';
+      const platform = (API_PLATFORMS as readonly string[]).includes(worker.platform) && !(cron && worker.platform === 'kubernetes') ? (worker.platform as ApiConfig['platform']) : 'none';
+      const kubernetes = { ...worker.kubernetes, workload: cron ? 'deployment' : worker.kubernetes.workload } as ApiConfig['kubernetes'];
+      setApi((current) => ({ ...current, platform, cloudRun: worker.cloudRun, kubernetes, docker: worker.docker, natsConnectionName: worker.natsConnectionName }));
     } else if (next === 'worker') {
       setWorker((current) => ({ ...current, platform: api.platform, cloudRun: api.cloudRun, kubernetes: api.kubernetes, docker: api.docker, natsConnectionName: api.natsConnectionName }));
     }
@@ -692,6 +694,19 @@ export function ResourceForm({
               </div>
             ) : null}
             <div className="field">
+              <label htmlFor="a-rate">{t('api.field.perInstanceRate')}</label>
+              <input
+                id="a-rate"
+                className="input"
+                type="number"
+                min={0}
+                step="any"
+                value={api.perInstanceRate ?? ''}
+                onChange={(event) => patchApi({ perInstanceRate: Number(event.target.value) > 0 ? Number(event.target.value) : undefined })}
+              />
+              <span className="hint">{t('api.field.perInstanceRateHint')}</span>
+            </div>
+            <div className="field">
               <label htmlFor="a-conn">{t('worker.field.connectionName')}</label>
               <input id="a-conn" className="input mono" value={api.natsConnectionName} onChange={(event) => patchApi({ natsConnectionName: event.target.value })} />
               <span className="hint">{t('api.field.connectionNameHint')}</span>
@@ -842,7 +857,7 @@ export function ResourceForm({
           {pending ? <Icon name="refresh" size={14} className="spin" /> : <Icon name="check" size={16} />}
           {initial ? t('common.save') : t('resources.add')}
         </button>
-        <button type="button" className="btn" disabled={testing} onClick={() => startTest(async () => setTest(await testResourceAction(input(), initial?.id ?? null)))}>
+        <button type="button" className="btn" disabled={testing} onClick={() => startTest(async () => setTest(await testResourceAction(projectId, input(), initial?.id ?? null)))}>
           {testing ? <Icon name="refresh" size={14} className="spin" /> : <Icon name="zap" size={16} />}
           {t('resources.test')}
         </button>

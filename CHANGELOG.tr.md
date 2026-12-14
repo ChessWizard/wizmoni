@@ -4,6 +4,35 @@ Her sürümün getirdikleri, en yenisi önce. Her sürümün imajı Docker Hub'd
 
 [English](CHANGELOG.md)
 
+## 0.1.0-beta.4
+
+### Yeni
+
+- **Olaylar ve nöbet** — ilişkili bulgular sahibi, zaman çizelgesi, runbook'ları ve postmortem'i olan tek bir olaya dönüşür; nöbet çizelgeleri, eskalasyon politikaları, susturmalar ve bakım pencereleri.
+- **Daha fazla bildirim kanalı** — Slack'in yanında webhook, PagerDuty, Opsgenie ve e-posta.
+- **Güvenilirlik** — hata bütçeli ve burn-rate alarmlı SLO'lar, sentetik kontroller, log sayaçları ve grafiklerde deploy zaman çizelgesi.
+- **İzler** — OTLP/HTTP ile OpenTelemetry, servis başına istek, hata ve gecikme serileri, her iz için şelale görünümü.
+- **Planlama** — tahminler, what-if yük hedefleri, yük testleri ve kaos çalıştırmaları; hepsi ölçülmüş değerlerden.
+- **Maliyetler** — kaynak başına günlük, haftalık ve aylık maliyet, bütçeler, 1.000 mesaj başına maliyet ve kullanılmadan ödenenler; Google Cloud faturasından ya da girilen fiyatlardan.
+- **Güvenlik** — açık yönetim portları, anahtar, sertifika ve token'ların yaşı ve bitiş tarihi, proje rolleri, tek oturum açma (Google Workspace, OpenID Connect) ve denetim kaydı dışa aktarımı.
+- **Panolar, kayıtlı görünümler ve arama** — kendi panolarınız, filtreleriyle kaydedilen sayfalar ve komutlu ⌘K araması.
+- **Durum sayfası ve mobil nöbet** — temalı, yerleşimli ve özel alan adlı herkese açık durum sayfası; telefona kurulabilen `/oncall` görünümü.
+- **Teslimat** — canlı iş loglarıyla GitHub pipeline'ları, wizmoni'den deploy ve onaylar, tag deploy'ları, her deploy'dan sonra 30 dakikalık regresyon izleme; inceleme, birleştirme, geçmiş ve Claude etki analiziyle pull request'ler.
+- **CI/CD'de Claude** — Claude başarısız bir çalıştırmayı loglarından açıklar ve düzeltme önerir; workflow stüdyosu workflow dosyalarını yazar, denetler ve pull request olarak kaydeder; conflict çözücü çakışan pull request'leri adım adım birleştirir, istenirse Claude önerir.
+- **Süreç başına Claude** — her proje her süreç için (sohbet, analizler, teslimat ve diğerleri) Claude modelini ve eforunu seçer.
+- **İş çalıştırmaları** — Cloud Run job'ları ve Kubernetes CronJob'ları Çalıştırmalar sekmesi kazanır: çalıştırmalar, görevler, loglar, şimdi çalıştırma, durdurma ve duraklatma.
+
+### İyileşen
+
+- **Yükleme** — sekme geçişleri, kenar menü geçişleri ve her sayfa, eski sayfada donmak yerine tıklandığı anda skeleton ve ince bir ilerleme çubuğu gösterir.
+- **Şifre alanları** — her şifre ve secret alanında değeri gösterip gizleyen bir göz düğmesi var.
+
+### Yükseltme notları
+
+- On dört veritabanı migration'ı açılışta kendiliğinden çalışır; önce yedek alın.
+- Teslimat bir GitHub token'ı ister: Contents, Workflows, Actions ve Pull requests (okuma ve yazma) ile Metadata izinli fine-grained ya da `repo` ve `workflow` kapsamlı classic ([Teslimat](docs/tr/34-delivery.md)).
+- Maliyetlerde gerçek harcama için BigQuery'de Cloud Billing ayrıntılı dışa aktarımı gerekir ([Maliyetler](docs/tr/30-costs.md)).
+
 ## 0.1.0-beta.3
 
 ### Yeni

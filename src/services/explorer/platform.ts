@@ -8,6 +8,7 @@ import { gcpFetch } from '@/services/gcp/auth';
 import type { CloudRunKind } from '@/services/gcp/run';
 import { cloudRunResource, cloudRunRevisions } from '@/services/gcp/run';
 import { kubeJson, workloadPods } from '@/services/kubernetes/api';
+import { cloudRunJob } from '@/services/gcp/jobs';
 import { httpCall } from '@/services/net/http';
 import type { Reachable } from '@/services/hosts/access';
 import { MASKED, maskEnv } from '@/core/hosts/mask';
@@ -76,6 +77,7 @@ export async function platformQuery(id: string, target: Reachable, params: Recor
       return { type: 'json', value: { ...rest, machineType: last(rest.machineType as string), zone: last(rest.zone as string), metadataKeys: (metadata?.items ?? []).map((item) => item.key) }, note: 'explorer.note.metadataKeys' };
     }
     case 'cloudrun.service':
+      if (target.host.type === 'cloud_run_job') return { type: 'json', value: maskEnv(await cloudRunJob(target.credentialId, { project: target.host.project, region: target.host.region, name: target.host.name })), note: 'explorer.note.envHidden' };
       return { type: 'json', value: maskEnv(await cloudRunResource(target.credentialId, runTarget(target), cloudRunKind(target))), note: 'explorer.note.envHidden' };
     case 'cloudrun.revisions': {
       const run = runTarget(target);

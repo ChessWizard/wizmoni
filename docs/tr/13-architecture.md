@@ -73,6 +73,7 @@ src/
 | `services/claude/log-tools.ts` | Asistanın `search_logs` aracı |
 | `services/insights/rule-data.ts` | Kurallara verilen yedek politikaları ve ilişkiler, proje başına önbellekli |
 | `services/notifications/changes.ts` | wizmoni'den yapılan değişikliklerin bildirimleri (trafik, rollout'lar, sertifikalar) |
+| `proxy.ts` | Katmanların dışında: her ekran isteğinden önce çalışır ve sayfanın yolunu iletir; böylece oturumu olmayan biri giriş yaptıktan sonra o sayfaya döner (hangi yolların güvenli olduğuna `core/auth/return-path.ts` karar verir); API, statik dosyalar, durum sayfaları ve giriş bundan geçmez |
 
 ## Arka plan işleri
 

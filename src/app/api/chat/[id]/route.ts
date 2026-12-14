@@ -6,9 +6,9 @@ export const dynamic = 'force-dynamic';
 
 /** One assistant turn, streamed back as server-sent events. */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const user = await apiUser('operate');
-  if (!user) return new Response('unauthorized', { status: 401 });
   const { id } = await params;
+  const user = await apiUser('operate', { chat: id });
+  if (!user) return new Response('unauthorized', { status: 401 });
   const body = (await request.json().catch(() => ({}))) as { message?: string };
   const message = body.message?.trim();
   if (!message) return new Response('message is required', { status: 400 });

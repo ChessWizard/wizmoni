@@ -13,7 +13,7 @@ Kurallar her toplamadan sonra çalışır. Buldukları, kanıtı ve düzeltmesiy
 3. Art arda üç temiz toplama onu **çözer**. Aynı sorun 30 dakika içinde geri gelirse eski bulgu, yeni bir duyuru yapılmadan ve yeniden açılma sayılarak sessizce yeniden açılır.
 4. Operatör rolündeki herkes bir bulguyu **onaylayabilir** ya da **yeniden açabilir**.
 
-Açılma ve ağırlaşma, her önem düzeyi için bir kez gelen kutusuna ve eşleşen Slack kanallarına bildirilir; duyurulmuş bir bulgu çözüldüğünde yeniden bildirilir; bilgi seviyesindeki bulgular sessiz kalır. Her bulgu kategorisini, ilk ve son görülmesini, tekrar sayısını, kanıtı ve numaralı düzeltmeleri gösterir ve analiz için Claude'a gönderilebilir; analiz o kaynaktaki o kuralın kayıtlı çözümü olarak saklanır (bkz. [Claude asistanı](11-assistant.md)). Etkin bulgular önem derecesine, sonra açıldıkları zamana göre; çözülenler çözüldükleri zamana göre otuzar otuzar listelenir. Bir bulgu açık ve değişmeden kaldıkça sayıları ve son görülmesi en fazla 30 saniyede bir yazılır; önem derecesindeki bir değişiklik hemen yazılır.
+Açılma ve ağırlaşma, her önem düzeyi için bir kez gelen kutusuna ve eşleşen kanallara bildirilir; duyurulmuş bir bulgu çözüldüğünde yeniden bildirilir; bilgi seviyesindeki bulgular sessiz kalır. Projenin olay eşiğindeki ya da üstündeki bir bulgu, katıldığı [olay](26-incidents.md) üzerinden duyurulur; bulgunun sayfası o olayı, bekletiliyorsa neden sessiz olduğunu (susturuldu, bakım penceresi ya da deploy toleransı), ona uyan runbook'ları ve **Sustur** düğmesini gösterir. Her bulgu kategorisini, ilk ve son görülmesini, tekrar sayısını, kanıtı ve numaralı düzeltmeleri gösterir ve analiz için Claude'a gönderilebilir; analiz o kaynaktaki o kuralın kayıtlı çözümü olarak saklanır (bkz. [Claude asistanı](11-assistant.md)). Etkin bulgular önem derecesine, sonra açıldıkları zamana göre; çözülenler çözüldükleri zamana göre otuzar otuzar listelenir. Bir bulgu açık ve değişmeden kaldıkça sayıları ve son görülmesi en fazla 30 saniyede bir yazılır; önem derecesindeki bir değişiklik hemen yazılır.
 
 **İncele** altında her bulgu kendisini açıklayanı açar:
 
@@ -69,6 +69,7 @@ Liste, etkin bulguların önem derecesine ve kategoriye göre sayılarıyla aç�
 | `worker.restarts` | Instance'ların yeniden başlaması | 30 toplamada 1, 5'te kritik |
 | `worker.at_max` | İş beklerken platformun en çok instance sınırında olmak | — |
 | `worker.not_ready` | Platformun revision'ı ya da replica'ları hazır değil bildirmesi | 2 toplama |
+| `worker.job_failed` | Bir job'un son biten çalıştırmasının başarısız olması; sonraki başarılı olunca kapanır | — |
 | `worker.relation.missing` | NATS'ta artık olmayan bir consumer ya da stream'e ilişki | — |
 | `worker.overprovisioned` | Ölçülen trafiğin gerektirdiğinden çok daha fazla instance (bilgi amaçlı) | 30 toplamadaki tepenin 3 katı |
 | `api.down` | API'nin sağlık kontrolünün art arda başarısız olması | 2 kontrol |

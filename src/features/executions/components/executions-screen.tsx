@@ -1,0 +1,499 @@
+'use client';
+
+import { useRouter } from 'next/navigation';
+import { Fragment, useEffect, useState, useTransition } from 'react';
+import type { ExecutionRow, ExecutionState, ExecutionTask, ExecutionsView, JobSchedule, RunOverrides } from '@/core/executions/model';
+import { argsFromText, canCancel, checkOverrides, durationSeconds, envFromText } from '@/core/executions/model';
+import type { LogLine } from '@/services/executions/read';
+import type { MessageKey } from '@/shared/i18n/translate';
+import { useTranslator } from '@/shared/i18n/provider';
+import { useFormat } from '@/shared/lib/format';
+import { Icon } from '@/shared/ui/icons';
+import { ConfirmButton, Segmented } from '@/shared/ui/interactive';
+import { Chip, Empty, Kv, Notice, PageHead, Panel } from '@/shared/ui/primitives';
+import { executionAction, executionLogsAction, executionTasksAction, runJobAction, scheduleAction } from '../actions';
+import { TableSkeleton } from '@/shared/ui/skeleton';
+
+type Result = { ok: true } | { error: string };
+type Filter = 'all' | 'active' | 'failed';
+
+const STATE_TONE: Record<ExecutionState, 'ok' | 'crit' | 'info' | 'warn' | 'muted'> = {
+  succeeded: 'ok',
+  failed: 'crit',
+  running: 'info',
+  pending: 'muted',
+  cancelled: 'warn',
+};
+
+function clock(): number {
+  return Date.now();
+}
+
+function useMessage() {
+  const t = useTranslator();
+  return (error: string): string => (/^executions\.[a-zA-Z.]+$/.test(error) ? t(error as MessageKey) : error);
+}
+
+function useOutcome() {
+  const message = useMessage();
+  return (result: Result | { ok: true; dryRun: boolean }): void => {
+    if ('error' in result) throw new Error(message(result.error));
+  };
+}
+
+function StateChip({ state }: { state: ExecutionState }) {
+  const t = useTranslator();
+  return <Chip tone={STATE_TONE[state]}>{t(`executions.state.${state}` as MessageKey)}</Chip>;
+}
+
+function LogView({ lines }: { lines: LogLine[] }) {
+  const t = useTranslator();
+  const format = useFormat();
+  if (!lines.length) return <span className="muted xs">{t('executions.logs.empty')}</span>;
+  return (
+    <pre className="code explorer-pre">
+      {lines.map((line) => `${line.at ? format.dateTime(line.at) : ''}${line.source ? `  [${line.source}]` : ''}${line.severity && line.severity !== 'DEFAULT' ? `  ${line.severity}` : ''}  ${line.text}`).join('\n') || ''}
+    </pre>
+  );
+}
+
+function ExecutionDetail({ resourceId, row, platform, canOperate }: { resourceId: string; row: ExecutionRow; platform: ExecutionsView['platform']; canOperate: boolean }) {
+  const t = useTranslator();
+  const format = useFormat();
+  const message = useMessage();
+  const [tasks, setTasks] = useState<ExecutionTask[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [logs, setLogs] = useState<{ key: string; lines: LogLine[] } | null>(null);
+  const [logError, setLogError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  useEffect(() => {
+    let live = true;
+    void executionTasksAction(resourceId, row.name).then((result) => {
+      if (!live) return;
+      if ('error' in result) setError(result.error);
+      else setTasks(result.tasks);
+    });
+    return () => {
+      live = false;
+    };
+  }, [resourceId, row.name]);
+  const readLogs = (task: string | null, previous: boolean) =>
+    start(async () => {
+      setLogError(null);
+      const result = await executionLogsAction(resourceId, row.name, task, previous);
+      if ('error' in result) setLogError(message(result.error));
+      else setLogs({ key: `${task ?? '*'}${previous ? ':previous' : ''}`, lines: result.lines });
+    });
+  const now = clock();
+  return (
+    <div className="stack">
+      {row.message ? <Notice tone={row.state === 'failed' ? 'crit' : 'info'}>{row.message}</Notice> : null}
+      {error ? <Notice tone="crit">{message(error)}</Notice> : null}
+      {tasks === null && !error ? <TableSkeleton rows={3} columns={4} /> : null}
+      {tasks && tasks.length ? (
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>{t(platform === 'cloud_run' ? 'executions.col.task' : 'executions.col.pod')}</th>
+                <th>{t('executions.col.state')}</th>
+                <th>{t('executions.col.started')}</th>
+                <th>{t('executions.col.duration')}</th>
+                <th>{t('executions.col.exitCode')}</th>
+                <th>{t(platform === 'cloud_run' ? 'executions.col.retries' : 'executions.col.restarts')}</th>
+                <th>{t('executions.col.message')}</th>
+                {canOperate ? <th /> : null}
+              </tr>
+            </thead>
+            <tbody>
+              {tasks.map((task) => {
+                const key = platform === 'cloud_run' ? String(task.index ?? '') : task.name;
+                return (
+                  <tr key={task.name}>
+                    <td className="mono xs">{platform === 'cloud_run' ? `#${task.index ?? '—'}` : task.name}</td>
+                    <td>
+                      <StateChip state={task.state} />
+                    </td>
+                    <td className="xs">{task.started ? format.dateTime(task.started) : '—'}</td>
+                    <td className="xs num">{format.duration(durationSeconds(task.started, task.finished, now))}</td>
+                    <td className="xs num">{task.exitCode ?? '—'}</td>
+                    <td className="xs num">{task.retries}</td>
+                    <td className="xs explorer-cell" title={task.message ?? undefined}>
+                      {task.message ?? (task.node ? t('executions.onNode', { node: task.node }) : '—')}
+                    </td>
+                    {canOperate ? (
+                      <td>
+                        <span className="row">
+                          <button type="button" className="btn btn-sm btn-ghost" disabled={pending} onClick={() => readLogs(key, false)}>
+                            <Icon name="logs" size={14} />
+                            {t('executions.logs.task')}
+                          </button>
+                          {platform === 'kubernetes' && task.retries > 0 ? (
+                            <button type="button" className="btn btn-sm btn-ghost" disabled={pending} onClick={() => readLogs(key, true)}>
+                              {t('executions.logs.previous')}
+                            </button>
+                          ) : null}
+                        </span>
+                      </td>
+                    ) : null}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : tasks ? (
+        <span className="muted xs">{t('executions.noTasks')}</span>
+      ) : null}
+      {canOperate ? (
+        <div className="row wrap">
+          <button type="button" className="btn btn-sm" disabled={pending} onClick={() => readLogs(null, false)}>
+            <Icon name="logs" size={14} />
+            {t('executions.logs.all')}
+          </button>
+          {row.logUrl ? (
+            <a className="btn btn-sm btn-ghost" href={row.logUrl} target="_blank" rel="noreferrer">
+              <Icon name="external" size={14} />
+              {t('executions.logs.console')}
+            </a>
+          ) : null}
+          {logs ? <span className="muted xs">{t('executions.logs.showing', { count: logs.lines.length })}</span> : null}
+        </div>
+      ) : null}
+      {logError ? <Notice tone="crit">{logError}</Notice> : null}
+      {logs ? <LogView lines={logs.lines} /> : null}
+    </div>
+  );
+}
+
+function SchedulesPanel({ resourceId, view, canOperate }: { resourceId: string; view: ExecutionsView; canOperate: boolean }) {
+  const t = useTranslator();
+  const format = useFormat();
+  const router = useRouter();
+  const outcome = useOutcome();
+  const toggle = async (schedule: JobSchedule) => {
+    outcome(await scheduleAction(resourceId, schedule.id, !schedule.paused, true));
+    outcome(await scheduleAction(resourceId, schedule.id, !schedule.paused, false));
+    router.refresh();
+  };
+  const cron = view.platform === 'kubernetes';
+  return (
+    <Panel title={t('executions.schedules.title')} icon="calendar">
+      <div className="stack">
+        <p className="muted small">{t(cron ? 'executions.schedules.aboutCron' : 'executions.schedules.aboutScheduler')}</p>
+        {view.scheduleError ? <Notice tone="warn">{t('executions.schedules.unreadable', { error: view.scheduleError })}</Notice> : null}
+        {view.schedules.length ? (
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>{t('executions.col.schedule')}</th>
+                  <th>{t('executions.col.expression')}</th>
+                  <th>{t('executions.col.state')}</th>
+                  <th>{t('executions.col.lastRun')}</th>
+                  {cron ? null : <th>{t('executions.col.nextRun')}</th>}
+                  {canOperate ? <th /> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {view.schedules.map((schedule) => (
+                  <tr key={schedule.id}>
+                    <td className="mono xs">{schedule.label}</td>
+                    <td className="mono xs">
+                      {schedule.schedule || '—'}
+                      {schedule.timeZone ? <span className="muted"> · {schedule.timeZone}</span> : null}
+                    </td>
+                    <td>{schedule.paused ? <Chip tone="warn">{t(cron ? 'executions.schedules.suspended' : 'executions.schedules.paused')}</Chip> : <Chip tone="ok">{t('executions.schedules.active')}</Chip>}</td>
+                    <td className="xs">{schedule.lastRun ? format.dateTime(schedule.lastRun) : '—'}</td>
+                    {cron ? null : <td className="xs">{schedule.nextRun ? format.dateTime(schedule.nextRun) : '—'}</td>}
+                    {canOperate ? (
+                      <td>
+                        {schedule.paused ? (
+                          <ConfirmButton
+                            small
+                            icon="play"
+                            label={t('executions.schedules.resume')}
+                            title={t('executions.schedules.resume')}
+                            body={t(cron ? 'executions.schedules.resumeCronBody' : 'executions.schedules.resumeBody', { schedule: schedule.label })}
+                            confirmLabel={t('executions.schedules.resume')}
+                            onConfirm={() => toggle(schedule)}
+                          />
+                        ) : (
+                          <ConfirmButton
+                            small
+                            icon="stop"
+                            label={t(cron ? 'executions.schedules.suspend' : 'executions.schedules.pause')}
+                            title={t(cron ? 'executions.schedules.suspend' : 'executions.schedules.pause')}
+                            body={t(cron ? 'executions.schedules.suspendBody' : 'executions.schedules.pauseBody', { schedule: schedule.label })}
+                            confirmLabel={t(cron ? 'executions.schedules.suspend' : 'executions.schedules.pause')}
+                            onConfirm={() => toggle(schedule)}
+                          />
+                        )}
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : view.scheduleError ? null : (
+          <span className="muted xs">{t('executions.schedules.none')}</span>
+        )}
+      </div>
+    </Panel>
+  );
+}
+
+function RunPanel({ resourceId, view }: { resourceId: string; view: ExecutionsView }) {
+  const t = useTranslator();
+  const router = useRouter();
+  const message = useMessage();
+  const outcome = useOutcome();
+  const [replaceArgs, setReplaceArgs] = useState(false);
+  const [args, setArgs] = useState((view.job?.args ?? []).join('\n'));
+  const [env, setEnv] = useState('');
+  const [tasks, setTasks] = useState('');
+  const [timeout, setTimeoutValue] = useState('');
+  const [checked, setChecked] = useState<{ tone: 'ok' | 'crit'; text: string } | null>(null);
+  const [started, setStarted] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const overrides: RunOverrides = {
+    args: replaceArgs ? argsFromText(args) : null,
+    env: envFromText(env),
+    taskCount: tasks.trim() ? Math.round(Number(tasks)) : null,
+    timeoutSeconds: timeout.trim() ? Math.round(Number(timeout)) : null,
+  };
+  const numbersBad = (overrides.taskCount !== null && !(overrides.taskCount >= 1)) || (overrides.timeoutSeconds !== null && !(overrides.timeoutSeconds >= 1));
+  const invalid = numbersBad ? 'executions.error.number' : checkOverrides(overrides);
+  const cron = view.platform === 'kubernetes';
+  const summary = [
+    overrides.args !== null ? t('executions.run.summaryArgs', { count: overrides.args.length }) : null,
+    overrides.env.length ? t('executions.run.summaryEnv', { names: overrides.env.map((entry) => entry.name).join(', ') }) : null,
+    overrides.taskCount !== null ? t('executions.run.summaryTasks', { count: overrides.taskCount }) : null,
+    overrides.timeoutSeconds !== null ? t('executions.run.summaryTimeout', { seconds: overrides.timeoutSeconds }) : null,
+  ].filter(Boolean);
+  return (
+    <Panel title={t('executions.run.title')} icon="play">
+      <div className="stack">
+        <p className="muted small">{t(cron ? 'executions.run.aboutCron' : 'executions.run.aboutCloudRun')}</p>
+        <div className="form-grid">
+          <label className="field full row">
+            <input type="checkbox" checked={replaceArgs} onChange={(event) => setReplaceArgs(event.target.checked)} />
+            <span>{t('executions.run.replaceArgs')}</span>
+          </label>
+          {replaceArgs ? (
+            <div className="field full">
+              <label htmlFor="ex-args">{t('executions.run.args')}</label>
+              <textarea id="ex-args" className="input mono" rows={4} value={args} onChange={(event) => setArgs(event.target.value)} />
+              <span className="hint">{t('executions.run.argsHint')}</span>
+            </div>
+          ) : null}
+          <div className="field full">
+            <label htmlFor="ex-env">{t('executions.run.env')}</label>
+            <textarea id="ex-env" className="input mono" rows={3} value={env} onChange={(event) => setEnv(event.target.value)} placeholder="KEY=value" />
+            <span className="hint">{t('executions.run.envHint')}</span>
+          </div>
+          <div className="field">
+            <label htmlFor="ex-tasks">{t(cron ? 'executions.run.completions' : 'executions.run.tasks')}</label>
+            <input id="ex-tasks" className="input num" type="number" min={1} value={tasks} placeholder={String(view.job?.taskCount ?? 1)} onChange={(event) => setTasks(event.target.value)} />
+          </div>
+          <div className="field">
+            <label htmlFor="ex-timeout">{t('executions.run.timeout')}</label>
+            <input id="ex-timeout" className="input num" type="number" min={1} value={timeout} placeholder={view.job?.timeoutSeconds ? String(view.job.timeoutSeconds) : '—'} onChange={(event) => setTimeoutValue(event.target.value)} />
+            <span className="hint">{t(cron ? 'executions.run.timeoutHintCron' : 'executions.run.timeoutHint')}</span>
+          </div>
+        </div>
+        {invalid ? <span className="error-text xs">{t(invalid as MessageKey)}</span> : null}
+        {checked ? <span className={checked.tone === 'ok' ? 'ok-text xs' : 'error-text xs'}>{checked.text}</span> : null}
+        {started ? <Notice tone="ok">{t('executions.run.started', { execution: started })}</Notice> : null}
+        <div className="row wrap">
+          <button
+            type="button"
+            className="btn"
+            disabled={Boolean(invalid) || pending}
+            onClick={() =>
+              start(async () => {
+                setChecked(null);
+                const result = await runJobAction(resourceId, overrides, true);
+                setChecked('error' in result ? { tone: 'crit', text: message(result.error) } : { tone: 'ok', text: t('executions.run.checked') });
+              })
+            }
+          >
+            <Icon name="check" size={14} />
+            {t('executions.check')}
+          </button>
+          <ConfirmButton
+            variant="primary"
+            icon="play"
+            disabled={Boolean(invalid)}
+            label={t('executions.run.now')}
+            title={t('executions.run.confirmTitle', { name: view.resourceName })}
+            body={summary.length ? t('executions.run.confirmOverrides', { overrides: summary.join(' · ') }) : t('executions.run.confirmPlain')}
+            confirmLabel={t('executions.run.now')}
+            onConfirm={async () => {
+              outcome(await runJobAction(resourceId, overrides, true));
+              const result = await runJobAction(resourceId, overrides, false);
+              outcome(result);
+              setStarted('execution' in result ? (result.execution ?? '—') : '—');
+              router.refresh();
+            }}
+          />
+        </div>
+      </div>
+    </Panel>
+  );
+}
+
+export function ExecutionsScreen({ resource, view, canOperate }: { resource: { id: string; name: string }; view: ExecutionsView; canOperate: boolean }) {
+  const t = useTranslator();
+  const format = useFormat();
+  const router = useRouter();
+  const outcome = useOutcome();
+  const [open, setOpen] = useState<string | null>(null);
+  const [filter, setFilter] = useState<Filter>('all');
+  const active = view.rows.some((row) => canCancel(row.state));
+  useEffect(() => {
+    if (!active) return;
+    const timer = setInterval(() => router.refresh(), 10_000);
+    return () => clearInterval(timer);
+  }, [active, router]);
+  const act = async (action: 'cancel' | 'delete', name: string) => {
+    outcome(await executionAction(resource.id, action, name, true));
+    outcome(await executionAction(resource.id, action, name, false));
+    if (open === name && action === 'delete') setOpen(null);
+    router.refresh();
+  };
+  const isRun = view.platform === 'cloud_run';
+  const rows = view.rows.filter((row) => (filter === 'all' ? true : filter === 'active' ? canCancel(row.state) : row.state === 'failed'));
+  const finished = view.rows.filter((row) => row.state === 'succeeded' || row.state === 'failed').slice(0, 20);
+  const successRate = finished.length ? finished.filter((row) => row.state === 'succeeded').length / finished.length : null;
+  const now = clock();
+  const job = view.job;
+  return (
+    <div className="page">
+      <PageHead eyebrow={t('executions.eyebrow')} title={resource.name} lede={t(isRun ? 'executions.lede.cloudRun' : 'executions.lede.kubernetes')} />
+      {view.error ? <Notice tone="crit">{view.error}</Notice> : null}
+      {view.suspended ? <Notice tone="warn">{t('executions.suspendedNote')}</Notice> : null}
+      {canOperate ? <Notice>{t('executions.dryRunNote')}</Notice> : null}
+      <div className="split">
+        <Panel title={t('executions.job.title')} icon="worker">
+          {job ? (
+            <Kv
+              items={[
+                [t('executions.job.image'), <span key="image" className="mono xs">{job.image ?? '—'}</span>],
+                [t('executions.job.command'), <span key="command" className="mono xs">{[...job.command, ...job.args].join(' ') || '—'}</span>],
+                [t('executions.job.env'), job.envNames.length ? <span key="env" className="mono xs">{job.envNames.join(', ')}</span> : '—'],
+                [t(isRun ? 'executions.job.tasks' : 'executions.job.completions'), format.number(job.taskCount)],
+                [t('executions.job.parallelism'), job.parallelism ? format.number(job.parallelism) : t('executions.job.unlimited')],
+                [t(isRun ? 'executions.job.retries' : 'executions.job.backoff'), format.number(job.maxRetries)],
+                [t('executions.job.timeout'), job.timeoutSeconds ? format.duration(job.timeoutSeconds) : '—'],
+                [t('executions.job.account'), <span key="sa" className="mono xs">{job.serviceAccount ?? '—'}</span>],
+                [t('executions.job.count'), format.number(job.executionCount)],
+                [t('executions.job.successRate'), successRate === null ? '—' : t('executions.job.successRateValue', { pct: Math.round(successRate * 100), count: finished.length })],
+              ]}
+            />
+          ) : (
+            <span className="muted xs">—</span>
+          )}
+        </Panel>
+        <SchedulesPanel resourceId={resource.id} view={view} canOperate={canOperate} />
+      </div>
+      <Panel
+        title={t('executions.history')}
+        icon="layers"
+        actions={<Segmented<Filter> value={filter} onChange={setFilter} options={[{ value: 'all', label: t('executions.filter.all') }, { value: 'active', label: t('executions.filter.active') }, { value: 'failed', label: t('executions.filter.failed') }]} />}
+      >
+        {rows.length ? (
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>{t('executions.col.execution')}</th>
+                  <th>{t('executions.col.state')}</th>
+                  <th>{t('executions.col.trigger')}</th>
+                  <th>{t('executions.col.created')}</th>
+                  <th>{t('executions.col.duration')}</th>
+                  <th>{t('executions.col.tasks')}</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <Fragment key={row.name}>
+                    <tr>
+                      <td className="mono xs">{row.name}</td>
+                      <td>
+                        <span className="row">
+                          <StateChip state={row.state} />
+                          {row.cancelledBy ? <span className="muted xs">{t('executions.cancelledBy', { who: row.cancelledBy })}</span> : null}
+                        </span>
+                      </td>
+                      <td className="xs">
+                        <span className="row">
+                          <Chip tone={row.trigger === 'schedule' ? 'info' : 'muted'}>{t(`executions.trigger.${row.trigger}` as MessageKey)}</Chip>
+                          {row.by ? (
+                            <span className="muted xs explorer-cell" title={row.by}>
+                              {row.by}
+                            </span>
+                          ) : null}
+                        </span>
+                      </td>
+                      <td className="xs">{row.created ? format.dateTime(row.created) : '—'}</td>
+                      <td className="xs num">{format.duration(durationSeconds(row.started, row.finished, now))}</td>
+                      <td className="xs num">
+                        {t('executions.tasksValue', { done: row.tasks.succeeded, total: row.tasks.total })}
+                        {row.tasks.running ? <span className="muted"> · {t('executions.tasksRunning', { count: row.tasks.running })}</span> : null}
+                        {row.tasks.failed ? <span className="error-text"> · {t('executions.tasksFailed', { count: row.tasks.failed })}</span> : null}
+                      </td>
+                      <td>
+                        <span className="row">
+                          <button type="button" className="btn btn-sm btn-ghost" onClick={() => setOpen(open === row.name ? null : row.name)} aria-expanded={open === row.name}>
+                            <Icon name={open === row.name ? 'chevron' : 'down'} size={14} />
+                            {t('executions.details')}
+                          </button>
+                          {canOperate && canCancel(row.state) ? (
+                            <ConfirmButton
+                              small
+                              icon="stop"
+                              label={t('executions.cancel')}
+                              title={t('executions.cancel')}
+                              body={t(isRun ? 'executions.cancelBody' : 'executions.cancelBodyCron', { execution: row.name })}
+                              confirmLabel={t('executions.cancel')}
+                              onConfirm={() => act('cancel', row.name)}
+                            />
+                          ) : null}
+                          {canOperate && !canCancel(row.state) ? (
+                            <ConfirmButton
+                              small
+                              variant="danger"
+                              icon="trash"
+                              label={t('executions.delete')}
+                              title={t('executions.delete')}
+                              body={t(isRun ? 'executions.deleteBody' : 'executions.deleteBodyCron', { execution: row.name })}
+                              confirmLabel={t('executions.delete')}
+                              onConfirm={() => act('delete', row.name)}
+                            />
+                          ) : null}
+                        </span>
+                      </td>
+                    </tr>
+                    {open === row.name ? (
+                      <tr>
+                        <td colSpan={7}>
+                          <ExecutionDetail resourceId={resource.id} row={row} platform={view.platform} canOperate={canOperate} />
+                        </td>
+                      </tr>
+                    ) : null}
+                  </Fragment>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <Empty title={t(view.rows.length ? 'executions.emptyFilter' : 'executions.empty')} body={view.rows.length ? undefined : t(isRun ? 'executions.emptyBodyCloudRun' : 'executions.emptyBodyCron')} />
+        )}
+      </Panel>
+      {canOperate && !view.error ? <RunPanel resourceId={resource.id} view={view} /> : null}
+    </div>
+  );
+}

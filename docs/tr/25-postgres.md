@@ -73,5 +73,5 @@ SQL konsolu tek bir okuma sorgusunu (`SELECT`, `WITH`, `VALUES`, `TABLE`, `SHOW`
 `pg_dump` en az sunucunun ana sürümünde olmalıdır. İmaj PostgreSQL 17 istemcisini içerir; daha yeni sunucular için `PG_DUMP_BIN` ve `PG_DUMPALL_BIN` ile daha yeni bir istemci gösterin. Kuru çalıştırma iki sürümü, diskteki boyutları ve kullanıcının bağlanamadığı veritabanlarını gösterir.
 
 <!-- foot -->
-← Önceki: [Revizyonlar, trafik ve sertifikalar](24-revisions-certificates.md) · [Dokümantasyon](README.md)
+← Önceki: [Revizyonlar, trafik ve sertifikalar](24-revisions-certificates.md) · [Dokümantasyon](README.md) · Sonraki: [Olaylar](26-incidents.md) →
 <!-- /foot -->

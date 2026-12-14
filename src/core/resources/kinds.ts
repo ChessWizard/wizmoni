@@ -114,6 +114,8 @@ export const SERVER_HOSTS = ['gce', 'docker', 'kubernetes', 'other'] as const;
 export type ServerHost = (typeof SERVER_HOSTS)[number];
 export const NATS_HOSTS = SERVER_HOSTS;
 export const KUBERNETES_WORKLOADS = ['deployment', 'statefulset'] as const;
+export const WORKER_KUBERNETES_WORKLOADS = ['deployment', 'statefulset', 'cronjob'] as const;
+export type WorkerKubernetesWorkload = (typeof WORKER_KUBERNETES_WORKLOADS)[number];
 
 /** Where a service runs, read the same way whatever the service does: a Cloud Run service or worker pool, a Kubernetes workload, a Docker container. */
 const cloudRunTargetSchema = z
@@ -124,16 +126,21 @@ const cloudRunTargetSchema = z
   })
   .default({ project: '', region: '', name: '' });
 
-const kubernetesTargetSchema = z
-  .object({
-    apiUrl: z.string().trim().default(''),
-    namespace: z.string().trim().default('default'),
-    workload: z.enum(KUBERNETES_WORKLOADS).default('deployment'),
-    name: z.string().trim().default(''),
-    container: z.string().trim().default(''),
-    tls: tlsSchema.default(TLS_DEFAULT),
-  })
-  .default({ apiUrl: '', namespace: 'default', workload: 'deployment', name: '', container: '', tls: TLS_DEFAULT });
+function kubernetesTarget<const W extends readonly [string, ...string[]]>(workloads: W) {
+  return z
+    .object({
+      apiUrl: z.string().trim().default(''),
+      namespace: z.string().trim().default('default'),
+      workload: z.enum(workloads).default(workloads[0] as W[0]),
+      name: z.string().trim().default(''),
+      container: z.string().trim().default(''),
+      tls: tlsSchema.default(TLS_DEFAULT),
+    })
+    .default({ apiUrl: '', namespace: 'default', workload: workloads[0] as W[0], name: '', container: '', tls: TLS_DEFAULT });
+}
+
+const kubernetesTargetSchema = kubernetesTarget(KUBERNETES_WORKLOADS);
+const workerKubernetesTargetSchema = kubernetesTarget(WORKER_KUBERNETES_WORKLOADS);
 
 const dockerTargetSchema = z
   .object({
@@ -208,13 +215,13 @@ export const natsSecretSchema = z.object({
 });
 export type NatsSecret = z.infer<typeof natsSecretSchema>;
 
-export const WORKER_PLATFORMS = ['none', 'cloud_run_service', 'cloud_run_worker_pool', 'kubernetes', 'docker'] as const;
+export const WORKER_PLATFORMS = ['none', 'cloud_run_service', 'cloud_run_worker_pool', 'cloud_run_job', 'kubernetes', 'docker'] as const;
 export type WorkerPlatform = (typeof WORKER_PLATFORMS)[number];
 
 export const workerConfigSchema = z.object({
   platform: z.enum(WORKER_PLATFORMS).default('none'),
   cloudRun: cloudRunTargetSchema,
-  kubernetes: kubernetesTargetSchema,
+  kubernetes: workerKubernetesTargetSchema,
   docker: dockerTargetSchema,
   natsConnectionName: z.string().trim().default(''),
   concurrency: z.number().int().min(1).max(10_000).default(1),
@@ -443,6 +450,7 @@ export const apiConfigSchema = z.object({
   latencyMs: z.number().int().min(1).max(600_000).default(2_000),
   errorPct: z.number().min(0.01).max(100).default(1),
   concurrency: z.number().int().min(1).max(100_000).optional(),
+  perInstanceRate: z.number().positive().optional(),
 });
 export type ApiConfig = z.infer<typeof apiConfigSchema>;
 

@@ -1,6 +1,10 @@
+import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
+import { loginPathFor, RETURN_PATH_HEADER } from '@/core/auth/return-path';
 import type { Permission } from '@/core/auth/roles';
 import { can } from '@/core/auth/roles';
+import { prisma } from '@/services/db/client';
+import { projectRoleOf } from './access';
 import type { SignedInUser } from './session';
 import { currentUser } from './session';
 
@@ -11,22 +15,93 @@ export class Forbidden extends Error {
   }
 }
 
+type Owner = { projectId: string } | null;
+
+const OWNERS = {
+  resource: (id: string): Promise<Owner> => prisma.resource.findUnique({ where: { id }, select: { projectId: true } }),
+  incident: (id: string): Promise<Owner> => prisma.incident.findUnique({ where: { id }, select: { projectId: true } }),
+  finding: (id: string): Promise<Owner> => prisma.finding.findUnique({ where: { id }, select: { projectId: true } }),
+  analysis: (id: string): Promise<Owner> => prisma.analysis.findUnique({ where: { id }, select: { projectId: true } }),
+  playbook: (id: string): Promise<Owner> => prisma.playbook.findUnique({ where: { id }, select: { projectId: true } }),
+  chat: (id: string): Promise<Owner> => prisma.chatSession.findUnique({ where: { id }, select: { projectId: true } }),
+  flow: (id: string): Promise<Owner> => prisma.flow.findUnique({ where: { id }, select: { projectId: true } }),
+  channel: (id: string): Promise<Owner> => prisma.notificationChannel.findUnique({ where: { id }, select: { projectId: true } }),
+  credential: (id: string): Promise<Owner> => prisma.credential.findUnique({ where: { id }, select: { projectId: true } }),
+  backupTarget: (id: string): Promise<Owner> => prisma.backupTarget.findUnique({ where: { id }, select: { projectId: true } }),
+  backupPolicy: (id: string): Promise<Owner> => prisma.backupPolicy.findUnique({ where: { id }, select: { projectId: true } }),
+  backupRun: (id: string): Promise<Owner> => prisma.backupRun.findUnique({ where: { id }, select: { projectId: true } }),
+  silence: (id: string): Promise<Owner> => prisma.silence.findUnique({ where: { id }, select: { projectId: true } }),
+  maintenance: (id: string): Promise<Owner> => prisma.maintenanceWindow.findUnique({ where: { id }, select: { projectId: true } }),
+  runbook: (id: string): Promise<Owner> => prisma.runbook.findUnique({ where: { id }, select: { projectId: true } }),
+  schedule: (id: string): Promise<Owner> => prisma.onCallSchedule.findUnique({ where: { id }, select: { projectId: true } }),
+  escalation: (id: string): Promise<Owner> => prisma.escalationPolicy.findUnique({ where: { id }, select: { projectId: true } }),
+  relation: (id: string): Promise<Owner> => prisma.relation.findUnique({ where: { id }, select: { projectId: true } }),
+  costSource: (id: string): Promise<Owner> => prisma.costSource.findUnique({ where: { id }, select: { projectId: true } }),
+  costRate: (id: string): Promise<Owner> => prisma.costRate.findUnique({ where: { id }, select: { projectId: true } }),
+  budget: (id: string): Promise<Owner> => prisma.costBudget.findUnique({ where: { id }, select: { projectId: true } }),
+  saving: (id: string): Promise<Owner> => prisma.costSaving.findUnique({ where: { id }, select: { projectId: true } }),
+  slo: (id: string): Promise<Owner> => prisma.slo.findUnique({ where: { id }, select: { projectId: true } }),
+  check: (id: string): Promise<Owner> => prisma.syntheticCheck.findUnique({ where: { id }, select: { projectId: true } }),
+  logMetric: (id: string): Promise<Owner> => prisma.logMetric.findUnique({ where: { id }, select: { projectId: true } }),
+  deploy: (id: string): Promise<Owner> => prisma.deployMarker.findUnique({ where: { id }, select: { projectId: true } }),
+  loadTest: (id: string): Promise<Owner> => prisma.loadTest.findUnique({ where: { id }, select: { projectId: true } }),
+  experiment: (id: string): Promise<Owner> => prisma.chaosExperiment.findUnique({ where: { id }, select: { projectId: true } }),
+  chaosRun: (id: string): Promise<Owner> => prisma.chaosRun.findUnique({ where: { id }, select: { projectId: true } }),
+  ingestToken: (id: string): Promise<Owner> => prisma.ingestToken.findUnique({ where: { id }, select: { projectId: true } }),
+  securityItem: (id: string): Promise<Owner> => prisma.securityItem.findUnique({ where: { id }, select: { projectId: true } }),
+  dashboard: (id: string): Promise<Owner> => prisma.dashboard.findUnique({ where: { id }, select: { projectId: true } }),
+  savedView: (id: string): Promise<Owner> => prisma.savedView.findUnique({ where: { id }, select: { projectId: true } }),
+  repository: (id: string): Promise<Owner> => prisma.codeRepository.findUnique({ where: { id }, select: { projectId: true } }),
+  repoLink: (id: string): Promise<Owner> => prisma.repoLink.findUnique({ where: { id }, select: { projectId: true } }),
+  pipelineRun: (id: string): Promise<Owner> => prisma.pipelineRun.findUnique({ where: { id }, select: { projectId: true } }),
+};
+
+type OwnerKind = keyof typeof OWNERS;
+export type AccessTarget = string | { [K in OwnerKind]: Record<K, string> }[OwnerKind];
+
+export async function projectOfTarget(target: AccessTarget): Promise<string | null> {
+  if (typeof target === 'string') return target;
+  const [kind, id] = Object.entries(target)[0] as [OwnerKind, string];
+  const lookup = OWNERS[kind];
+  if (!lookup || typeof id !== 'string' || !id) return null;
+  return (await lookup(id))?.projectId ?? null;
+}
+
+async function scoped(user: SignedInUser, permission: Permission, target: AccessTarget | undefined, belongs: AccessTarget | null | undefined): Promise<SignedInUser | null> {
+  if (target === undefined) return can(user.role, permission) ? user : null;
+  const projectId = await projectOfTarget(target);
+  if (!projectId) return can(user.role, permission) ? user : null;
+  if (belongs) {
+    const owner = await projectOfTarget(belongs);
+    if (owner && owner !== projectId) return null;
+  }
+  const role = await projectRoleOf(user, projectId);
+  if (!role || !can(role, permission)) return null;
+  return { ...user, role };
+}
+
+export async function signInPath(): Promise<string> {
+  return loginPathFor((await headers()).get(RETURN_PATH_HEADER) ?? '/');
+}
+
 /** For screens: the signed-in user, or a redirect to sign-in. */
 export async function requireUser(): Promise<SignedInUser> {
   const user = await currentUser();
-  if (!user) redirect('/login');
+  if (!user) redirect(await signInPath());
   return user;
 }
 
 /** For server actions and route handlers: the user if they hold the permission, else it throws. */
-export async function requirePermission(permission: Permission): Promise<SignedInUser> {
+export async function requirePermission(permission: Permission, target?: AccessTarget, belongs?: AccessTarget | null): Promise<SignedInUser> {
   const user = await currentUser();
-  if (!user || !can(user.role, permission)) throw new Forbidden();
-  return user;
+  if (!user) throw new Forbidden();
+  const allowed = await scoped(user, permission, target, belongs);
+  if (!allowed) throw new Forbidden();
+  return allowed;
 }
 
-export async function apiUser(permission: Permission = 'view'): Promise<SignedInUser | null> {
+export async function apiUser(permission: Permission = 'view', target?: AccessTarget): Promise<SignedInUser | null> {
   const user = await currentUser();
-  if (!user || !can(user.role, permission)) return null;
-  return user;
+  if (!user) return null;
+  return scoped(user, permission, target, undefined);
 }

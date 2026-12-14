@@ -51,7 +51,7 @@ export function PlatformFields({
         <Segmented value={value.platform} onChange={(platform) => onChange({ platform })} options={platforms.map((item) => ({ value: item, label: t(`worker.platform.${item}` as MessageKey) }))} />
         <span className="hint">{t(`${hintPrefix}.${value.platform}` as MessageKey)}</span>
       </div>
-      {value.platform === 'cloud_run_service' || value.platform === 'cloud_run_worker_pool' ? (
+      {value.platform === 'cloud_run_service' || value.platform === 'cloud_run_worker_pool' || value.platform === 'cloud_run_job' ? (
         <>
           <div className="field">
             <label htmlFor="w-project">{t('gcp.field.project')}</label>
@@ -87,7 +87,9 @@ export function PlatformFields({
             <select id="k-kind" className="select" value={kubernetes.workload} onChange={(event) => onChange({ kubernetes: { ...kubernetes, workload: event.target.value as WorkerConfig['kubernetes']['workload'] } })}>
               <option value="deployment">Deployment</option>
               <option value="statefulset">StatefulSet</option>
+              {platforms.includes('cloud_run_job') ? <option value="cronjob">CronJob</option> : null}
             </select>
+            {kubernetes.workload === 'cronjob' ? <span className="hint">{t('worker.field.kubeCronHint')}</span> : null}
           </div>
           <div className="field">
             <label htmlFor="k-name">{t('worker.field.kubeName')}</label>

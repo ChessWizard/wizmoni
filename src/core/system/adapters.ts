@@ -97,7 +97,8 @@ function apiNode(base: Omit<SystemNode, 'throughput' | 'latencyMs' | 'errorShare
   const max = derived.platformInfo.maxInstances;
   const meanSec = derived.traffic?.latency.mean ? derived.traffic.latency.mean / 1000 : null;
   const limit = derived.capacity.limit;
-  const perInstanceRate = limit && meanSec ? limit / meanSec : null;
+  const configured = derived.capacity.perInstanceRate ?? null;
+  const perInstanceRate = configured ?? (limit && meanSec ? limit / meanSec : null);
   const dimensions: Dimension[] = [];
   if (derived.traffic) {
     dimensions.push({
@@ -121,7 +122,7 @@ function apiNode(base: Omit<SystemNode, 'throughput' | 'latencyMs' | 'errorShare
       rate: derived.traffic?.requestRate ?? null,
       capacityNow: perInstanceRate !== null && derived.instances ? perInstanceRate * derived.instances : null,
       capacityMax: perInstanceRate !== null && max ? perInstanceRate * max : null,
-      sourceKey: 'system.source.concurrency',
+      sourceKey: configured ? 'system.source.configuredRate' : 'system.source.concurrency',
       completed: sum([derived.traffic?.requestRate ?? null, ...derived.consumes.map((item) => item.ackRate)]),
     },
     latencyMs: derived.traffic?.latency.p95 ?? derived.health?.latencyMs ?? null,

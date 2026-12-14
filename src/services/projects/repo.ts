@@ -2,7 +2,9 @@ import { providerOfConnection, providerOfPlatform } from '@/core/providers/regis
 import type { Environment } from '@prisma/client';
 import { slugify } from '@/core/projects/slug';
 import { prisma } from '@/services/db/client';
-import { deleteResourceMetrics } from '@/services/metrics/store';
+import { checkSeries, logMetricSeries, traceSeries } from '@/core/observe/rules';
+import { deleteResourceMetrics, deleteSeriesWithPrefix } from '@/services/metrics/store';
+import { deleteProjectSpans } from '@/services/traces/store';
 
 export interface ProjectSummary {
   id: string;
@@ -17,8 +19,9 @@ export interface ProjectSummary {
   providers: string[];
 }
 
-export async function listProjects(): Promise<ProjectSummary[]> {
+export async function listProjects(ids?: string[]): Promise<ProjectSummary[]> {
   const projects = await prisma.project.findMany({
+    where: ids ? { id: { in: ids } } : undefined,
     orderBy: { name: 'asc' },
     include: { _count: { select: { resources: true } }, resources: { select: { kind: true, config: true } }, credentials: { select: { kind: true } } },
   });
@@ -93,9 +96,15 @@ export async function updateProject(id: string, input: { name: string; descripti
 }
 
 export async function deleteProject(id: string): Promise<void> {
-  const resources = await prisma.resource.findMany({ where: { projectId: id }, select: { id: true } });
+  const [resources, checks, logMetrics] = await Promise.all([
+    prisma.resource.findMany({ where: { projectId: id }, select: { id: true } }),
+    prisma.syntheticCheck.findMany({ where: { projectId: id }, select: { id: true } }),
+    prisma.logMetric.findMany({ where: { projectId: id }, select: { id: true } }),
+  ]);
   await prisma.project.delete({ where: { id } });
-  await deleteResourceMetrics(resources.map((resource) => resource.id));
+  await deleteResourceMetrics([...resources.map((resource) => resource.id), ...checks.map((check) => checkSeries(check.id)), ...logMetrics.map((metric) => logMetricSeries(metric.id))]);
+  await deleteSeriesWithPrefix(traceSeries(id, ''));
+  await deleteProjectSpans(id);
 }
 
 /** Where the user placed boxes on the topology map; an empty map means the automatic layout. */

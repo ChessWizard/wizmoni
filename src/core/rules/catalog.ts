@@ -10,7 +10,8 @@ import { CLUSTER_RULES } from './cluster-rules';
 import { ENDPOINT_RULES } from './endpoint-rules';
 import { NATS_RULES } from './nats-rules';
 import { REDIS_RULES } from './redis-rules';
-import type { RuleContext, RuleDefinition, RuleHit, RuleParams } from './types';
+import type { RuleCategory, RuleContext, RuleDefinition, RuleHit, RuleParams } from './types';
+import { OBSERVE_RULE_KEYS, observeRule } from '../observe/rules';
 import { WORKER_RULES } from './worker-rules';
 
 export const RULES: RuleDefinition[] = [
@@ -49,6 +50,15 @@ export function rulesFor(kind: ResourceKind, target: RuleTarget = {}): RuleDefin
 
 export function ruleByKey(key: string): RuleDefinition | undefined {
   return RULES.find((rule) => rule.key === key);
+}
+
+export function ruleMeta(key: string): { category: RuleCategory; fixes: number } | undefined {
+  const rule = ruleByKey(key) ?? observeRule(key);
+  return rule ? { category: rule.category, fixes: rule.fixes } : undefined;
+}
+
+export function allRuleKeys(): string[] {
+  return [...RULES.map((rule) => rule.key), ...OBSERVE_RULE_KEYS];
 }
 
 export interface Override {

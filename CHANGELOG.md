@@ -4,6 +4,35 @@ What each release brings, newest first. The image for every version is on Docker
 
 [Türkçe](CHANGELOG.tr.md)
 
+## 0.1.0-beta.4
+
+### New
+
+- **Incidents and on-call** — related findings become one incident with an owner, a timeline, runbooks and a postmortem; on-call schedules, escalation policies, silences and maintenance windows.
+- **More notification channels** — webhooks, PagerDuty, Opsgenie and email beside Slack.
+- **Reliability** — SLOs with error budgets and burn-rate alerts, synthetic checks, log counters and a deploy timeline on the charts.
+- **Traces** — OpenTelemetry over OTLP/HTTP, per-service request, error and latency series, and a waterfall for each trace.
+- **Planning** — forecasts, what-if load targets, load tests and chaos runs, each from measured figures.
+- **Costs** — daily, weekly and monthly cost per resource, budgets, cost per 1,000 messages and unused spend, from the Google Cloud bill or prices you enter.
+- **Security** — open management ports, the age and expiry of keys, certificates and tokens, project roles, single sign-on (Google Workspace, OpenID Connect) and audit log export.
+- **Dashboards, saved views and search** — boards of your own, pages saved with their filters, and ⌘K search with commands.
+- **Status page and mobile on-call** — a public status page with themes, layouts and a custom domain; an installable `/oncall` view for the phone.
+- **Delivery** — GitHub pipelines with live job logs, deploys and approvals from wizmoni, tag deploys, a 30-minute regression watch after every deploy, and pull requests with reviews, merges, history and a Claude impact analysis.
+- **Claude in CI/CD** — Claude explains a failed run from its logs and proposes a fix; a workflow studio writes and checks workflow files and saves them as a pull request; a conflict resolver merges conflicting pull requests step by step, with Claude's suggestions on request.
+- **Claude per process** — each project picks the Claude model and effort for every process (chat, analyses, delivery and more).
+- **Job executions** — Cloud Run jobs and Kubernetes CronJobs get an Executions tab: runs, tasks, logs, run now, stop and pause.
+
+### Improved
+
+- **Loading** — tab switches, sidebar moves and every page show a skeleton the moment you click, with a thin progress bar, instead of freezing on the old page.
+- **Password fields** — every password and secret field has an eye button to show or hide its value.
+
+### Upgrade notes
+
+- Fourteen database migrations run by themselves on start; take a backup first.
+- Delivery needs a GitHub token: fine-grained with Contents, Workflows, Actions and Pull requests (read and write) plus Metadata, or classic with `repo` and `workflow` ([Delivery](docs/en/34-delivery.md)).
+- Real spend in Costs needs the Cloud Billing detailed export in BigQuery ([Costs](docs/en/30-costs.md)).
+
 ## 0.1.0-beta.3
 
 ### New

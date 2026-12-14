@@ -69,10 +69,10 @@ describe('cursor paging', () => {
 });
 
 describe('notification routing', () => {
-  it('offers every kind but the test, each in exactly one group', () => {
+  it('offers every kind but the test and the direct page, each in exactly one group', () => {
     const grouped = NOTIFICATION_GROUPS.flatMap((group) => group.kinds);
     expect(new Set(grouped).size).toBe(grouped.length);
-    expect([...SELECTABLE_KINDS].sort()).toEqual(NOTIFICATION_KINDS.filter((kind) => kind !== 'channel.test').sort());
+    expect([...SELECTABLE_KINDS].sort()).toEqual(NOTIFICATION_KINDS.filter((kind) => kind !== 'channel.test' && kind !== 'incident.page').sort());
   });
 
   it('applies the severity floor and the kinds, but always lets a test through', () => {
@@ -82,6 +82,9 @@ describe('notification routing', () => {
     expect(channelWants(channel, 'backup.failed', 'CRIT')).toBe(false);
     expect(channelWants({ minSeverity: 'CRIT', kinds: [] }, 'channel.test', 'INFO')).toBe(true);
     expect(channelWants({ minSeverity: 'INFO', kinds: [] }, 'analysis.ready', 'WARN')).toBe(true);
+    expect(channelWants({ minSeverity: 'CRIT', kinds: ['backup.failed'] }, 'incident.page', 'INFO')).toBe(true);
+    expect(channelWants({ minSeverity: 'INFO', kinds: ['finding.escalated'] }, 'incident.reopened', 'WARN')).toBe(true);
+    expect(channelWants({ minSeverity: 'INFO', kinds: ['finding.resolved'] }, 'incident.resolved', 'WARN')).toBe(true);
   });
 
   it('draws a second button and the all-clear emoji when asked', () => {

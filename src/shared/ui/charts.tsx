@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { niceScale } from '@/core/format/scale';
 import { useNumberLocale } from '@/shared/i18n/provider';
 import { cn } from '@/shared/lib/cn';
 
@@ -9,10 +10,11 @@ import { cn } from '@/shared/lib/cn';
 export function Sparkline({
   values,
   width: fixedWidth = 120,
-  height = 32,
+  height: fixedHeight = 32,
   color = 'var(--chart-1)',
   area = true,
   fluid = false,
+  fill = false,
 }: {
   values: number[];
   width?: number;
@@ -20,17 +22,19 @@ export function Sparkline({
   color?: string;
   area?: boolean;
   fluid?: boolean;
+  fill?: boolean;
 }) {
   const id = useId();
   const box = useRef<HTMLDivElement>(null);
-  const [measured, setMeasured] = useState<number | null>(null);
+  const [measured, setMeasured] = useState<{ width: number; height: number } | null>(null);
   useEffect(() => {
-    if (!fluid || !box.current) return;
-    const observer = new ResizeObserver((entries) => setMeasured(Math.max(40, Math.floor(entries[0].contentRect.width))));
+    if (!(fluid || fill) || !box.current) return;
+    const observer = new ResizeObserver((entries) => setMeasured({ width: Math.max(40, Math.floor(entries[0].contentRect.width)), height: Math.max(16, Math.floor(entries[0].contentRect.height)) }));
     observer.observe(box.current);
     return () => observer.disconnect();
-  }, [fluid]);
-  const width = fluid ? (measured ?? fixedWidth) : fixedWidth;
+  }, [fluid, fill]);
+  const width = fluid || fill ? (measured?.width ?? fixedWidth) : fixedWidth;
+  const height = fill ? (measured?.height ?? fixedHeight) : fixedHeight;
   const svg = (() => {
     if (values.length < 2) return <svg className="spark" width={width} height={height} aria-hidden="true" />;
     const min = Math.min(...values);
@@ -57,9 +61,9 @@ export function Sparkline({
       </svg>
     );
   })();
-  if (!fluid) return svg;
+  if (!fluid && !fill) return svg;
   return (
-    <div ref={box} className="spark-fluid">
+    <div ref={box} className={cn('spark-fluid', fill && 'is-fill')}>
       {svg}
     </div>
   );
@@ -178,10 +182,30 @@ export function QueueTank({ ratio, label, width = 64, height = 84, tone }: { rat
   );
 }
 
+export interface ChartMarker {
+  at: number;
+  label: string;
+  tone?: 'accent' | 'warn' | 'crit';
+}
+
 export interface ChartSeries {
   label: string;
   color: string;
   points: { at: number; value: number }[];
+  dashed?: boolean;
+  fill?: boolean;
+}
+
+export interface ChartBand {
+  label: string;
+  color: string;
+  points: { at: number; low: number; high: number }[];
+}
+
+export interface ChartLine {
+  value: number;
+  label: string;
+  tone?: 'accent' | 'warn' | 'crit';
 }
 
 /** A time-series chart with a hover readout. Every series shares the time axis. */
@@ -214,6 +238,11 @@ export function AreaChart({
   empty,
   window: span,
   gapMs,
+  markers = [],
+  maxValue,
+  bands = [],
+  lines = [],
+  fit = false,
 }: {
   series: ChartSeries[];
   height?: number;
@@ -221,6 +250,225 @@ export function AreaChart({
   empty: ReactNode;
   window?: { from: number; to: number };
   gapMs?: number;
+  markers?: ChartMarker[];
+  maxValue?: number;
+  bands?: ChartBand[];
+  lines?: ChartLine[];
+  fit?: boolean;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const uid = useId().replace(/[^A-Za-z0-9_-]/g, '');
+  const [width, setWidth] = useState(640);
+  const [boxHeight, setBoxHeight] = useState(0);
+  const [hover, setHover] = useState<number | null>(null);
+  useEffect(() => {
+    if (!ref.current) return;
+    const observer = new ResizeObserver((entries) => {
+      setWidth(entries[0].contentRect.width);
+      setBoxHeight(entries[0].contentRect.height);
+    });
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, []);
+
+  const locale = useNumberLocale();
+  const legend = !fit || series.length > 1;
+  const plotHeight = fit ? Math.max(48, Math.floor(boxHeight || height) - (legend ? 24 : 0)) : height;
+  const top = fit ? 10 : 8;
+  const bottom = 22;
+  const all = series.flatMap((item) => item.points);
+  const domain = all.length
+    ? (() => {
+        const times = [...all.map((point) => point.at), ...bands.flatMap((band) => band.points.map((point) => point.at))];
+        const t0 = span?.from ?? Math.min(...times);
+        const t1 = span?.to ?? Math.max(...times);
+        const high = Math.max(...all.map((point) => point.value), ...bands.flatMap((band) => band.points.map((point) => point.high)), ...lines.map((line) => line.value));
+        if (fit) {
+          const low = Math.min(0, ...all.map((point) => point.value));
+          const scale = niceScale(low, maxValue ?? high, Math.max(2, Math.min(5, Math.floor((plotHeight - top - bottom) / 30))));
+          return { t0, t1, min: scale.min, max: scale.max, ticks: scale.ticks };
+        }
+        const max = maxValue ?? (high <= 0 ? 1 : high * 1.12);
+        return { t0, t1, min: 0, max, ticks: [0, 0.25, 0.5, 0.75, 1].map((ratio) => max * ratio) };
+      })()
+    : null;
+
+  if (!domain)
+    return (
+      <div className={cn('chart', fit && 'is-fit')} ref={ref}>
+        <div className="empty small">{empty}</div>
+      </div>
+    );
+  const labels = domain.ticks.map((tick) => format(tick));
+  const left = fit ? Math.min(88, Math.max(30, Math.round(Math.max(...labels.map((label) => label.length)) * 6.2 + 12))) : 52;
+  const innerW = Math.max(10, width - left - (fit ? 10 : 8));
+  const innerH = Math.max(10, plotHeight - bottom - top);
+  const x = (t: number) => left + ((t - domain.t0) / Math.max(1, domain.t1 - domain.t0)) * innerW;
+  const y = (v: number) => top + innerH - ((v - domain.min) / Math.max(1e-9, domain.max - domain.min)) * innerH;
+  const timeCount = fit ? Math.max(2, Math.min(6, Math.floor(innerW / 110) + 1)) : 4;
+  const timeTicks = fit ? Array.from({ length: timeCount }, (_, index) => domain.t0 + ((domain.t1 - domain.t0) * index) / (timeCount - 1)) : [0, 0.33, 0.66, 1].map((ratio) => domain.t0 + (domain.t1 - domain.t0) * ratio);
+  const hoverTime = hover === null ? null : domain.t0 + ((hover - left) / innerW) * (domain.t1 - domain.t0);
+  const nearest =
+    hoverTime === null
+      ? []
+      : series.map((item) => item.points.reduce<{ at: number; value: number } | null>((best, point) => (!best || Math.abs(point.at - hoverTime) < Math.abs(best.at - hoverTime) ? point : best), null));
+  const anchor = (index: number): 'start' | 'middle' | 'end' => (!fit ? 'middle' : index === 0 ? 'start' : index === timeTicks.length - 1 ? 'end' : 'middle');
+
+  return (
+    <div className={cn('chart', fit && 'is-fit')} ref={ref}>
+      <svg
+        height={plotHeight}
+        onMouseMove={(event) => {
+          const box = event.currentTarget.getBoundingClientRect();
+          const px = event.clientX - box.left;
+          setHover(px >= left && px <= left + innerW ? px : null);
+        }}
+        onMouseLeave={() => setHover(null)}
+      >
+        {fit ? (
+          <defs>
+            {series.map((item, index) => (
+              <linearGradient key={index} id={`${uid}-${index}`} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stopColor={item.color} stopOpacity="0.34" />
+                <stop offset="1" stopColor={item.color} stopOpacity="0.02" />
+              </linearGradient>
+            ))}
+          </defs>
+        ) : null}
+        <g className="axis">
+          {domain.ticks.map((tick, index) => (
+            <g key={tick}>
+              <line className="grid-line" x1={left} x2={left + innerW} y1={y(tick)} y2={y(tick)} />
+              <text x={left - 8} y={y(tick) + 3} textAnchor="end">
+                {labels[index]}
+              </text>
+            </g>
+          ))}
+          {timeTicks.map((tick, index) => (
+            <text key={index} x={x(tick)} y={plotHeight - 4} textAnchor={anchor(index)}>
+              {timeLabel(tick, domain.t1 - domain.t0, locale)}
+            </text>
+          ))}
+        </g>
+        {bands.map((band) =>
+          band.points.length > 1 ? (
+            <path
+              key={band.label}
+              className="chart-band"
+              fill={band.color}
+              d={`${band.points.map((point, index) => `${index ? 'L' : 'M'}${x(point.at).toFixed(1)} ${y(Math.min(point.high, domain.max)).toFixed(1)}`).join(' ')} ${[...band.points]
+                .reverse()
+                .map((point) => `L${x(point.at).toFixed(1)} ${y(Math.max(domain.min, point.low)).toFixed(1)}`)
+                .join(' ')} Z`}
+            />
+          ) : null,
+        )}
+        {series.map((item, seriesIndex) => (
+          <g key={item.label}>
+            {runs(item.points, gapMs).map((run) => {
+              if (run.length === 1) return <circle key={run[0].at} cx={x(run[0].at)} cy={y(run[0].value)} r="2.2" fill={item.color} />;
+              const d = run.map((point, index) => `${index ? 'L' : 'M'}${x(point.at).toFixed(1)} ${y(point.value).toFixed(1)}`).join(' ');
+              const area = `${d} L${x(run[run.length - 1].at)} ${y(0)} L${x(run[0].at)} ${y(0)} Z`;
+              return (
+                <g key={run[0].at}>
+                  {item.fill === false ? null : <path className={cn('series-area', fit && 'is-gradient')} d={area} fill={fit ? `url(#${uid}-${seriesIndex})` : item.color} />}
+                  <path className={`series${item.dashed ? ' is-dashed' : ''}`} d={d} stroke={item.color} />
+                </g>
+              );
+            })}
+          </g>
+        ))}
+        {lines
+          .filter((line) => line.value <= domain.max && line.value >= domain.min)
+          .map((line) => (
+            <g key={`${line.label}-${line.value}`} className={`chart-line${line.tone ? ` is-${line.tone}` : ''}`}>
+              <line x1={left} x2={left + innerW} y1={y(line.value)} y2={y(line.value)} />
+              <text x={left + innerW - 4} y={y(line.value) - 4} textAnchor="end">
+                {line.label}
+              </text>
+            </g>
+          ))}
+        {markers
+          .filter((marker) => marker.at >= domain.t0 && marker.at <= domain.t1)
+          .map((marker) => (
+            <g key={`${marker.at}-${marker.label}`} className={`chart-marker${marker.tone ? ` is-${marker.tone}` : ''}`}>
+              <title>{`${new Date(marker.at).toLocaleString(locale)} · ${marker.label}`}</title>
+              <line x1={x(marker.at)} x2={x(marker.at)} y1={top} y2={top + innerH} />
+              <path d={`M${x(marker.at) - 4} ${top - 2} L${x(marker.at) + 4} ${top - 2} L${x(marker.at)} ${top + 4} Z`} />
+            </g>
+          ))}
+        {hover !== null ? <line className="hover-line" x1={hover} x2={hover} y1={top} y2={top + innerH} /> : null}
+        {fit && hover !== null ? nearest.map((point, index) => (point ? <circle key={index} className="hover-dot" cx={x(point.at)} cy={y(point.value)} r="3.5" fill={series[index].color} /> : null)) : null}
+      </svg>
+      {hover !== null && hoverTime !== null ? (
+        <div className={cn('tooltip', fit && 'is-side')} style={fit ? (hover > width / 2 ? { right: width - hover + 12, top } : { left: hover + 12, top }) : { left: hover, top: 30 }}>
+          <div className="faint">{new Date(hoverTime).toLocaleString(locale)}</div>
+          {series.map((item, index) => {
+            const point = nearest[index];
+            return point ? (
+              <div key={item.label} className="row" style={{ gap: 6 }}>
+                <i style={{ width: 8, height: 8, borderRadius: 4, background: item.color, display: 'inline-block' }} />
+                {item.label}: <b className="num">{format(point.value)}</b>
+              </div>
+            ) : null;
+          })}
+        </div>
+      ) : null}
+      {legend ? (
+        <div className={cn('legend', fit && 'is-fit')} style={fit ? undefined : { marginTop: 6 }}>
+          {series.map((item) => (
+            <span key={item.label} title={item.label}>
+              <i style={{ background: item.color }} />
+              {fit ? <span className="legend-text">{item.label}</span> : item.label}
+            </span>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export const SERIES_COLORS = [
+  'var(--chart-1)',
+  'var(--chart-2)',
+  'var(--chart-3)',
+  'var(--chart-4)',
+  'var(--chart-5)',
+  'var(--chart-6)',
+  'color-mix(in oklab, var(--chart-1) 50%, var(--chart-5))',
+  'color-mix(in oklab, var(--chart-2) 50%, var(--chart-4))',
+];
+
+export interface StackedBucket {
+  key: string;
+  label: string;
+  total: number;
+  values: Record<string, number>;
+  partial?: boolean;
+}
+
+export interface StackedSeries {
+  key: string;
+  label: string;
+  color: string;
+}
+
+export function StackedBars({
+  buckets,
+  series,
+  format,
+  empty,
+  onSelect,
+  lines = [],
+  height = 220,
+}: {
+  buckets: StackedBucket[];
+  series: StackedSeries[];
+  format: (value: number) => string;
+  empty: ReactNode;
+  onSelect?: (seriesKey: string) => void;
+  lines?: ChartLine[];
+  height?: number;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(640);
@@ -231,41 +479,34 @@ export function AreaChart({
     observer.observe(ref.current);
     return () => observer.disconnect();
   }, []);
-
-  const locale = useNumberLocale();
-  const all = series.flatMap((item) => item.points);
-  const domain = all.length
-    ? (() => {
-        const times = all.map((point) => point.at);
-        const max = Math.max(...all.map((point) => point.value));
-        return { t0: span?.from ?? Math.min(...times), t1: span?.to ?? Math.max(...times), max: max <= 0 ? 1 : max * 1.12 };
-      })()
-    : null;
-
-  if (!domain)
+  const positive = (bucket: StackedBucket) => series.reduce((sum, item) => sum + Math.max(0, bucket.values[item.key] ?? 0), 0);
+  const peak = Math.max(0, ...buckets.map(positive), ...lines.map((line) => line.value));
+  if (!buckets.length || peak <= 0)
     return (
       <div className="chart" ref={ref}>
         <div className="empty small">{empty}</div>
       </div>
     );
-  const left = 52;
+  const max = peak * 1.12;
+  const left = 56;
+  const top = 8;
   const bottom = 22;
   const innerW = Math.max(10, width - left - 8);
-  const innerH = height - bottom - 8;
-  const x = (t: number) => left + ((t - domain.t0) / Math.max(1, domain.t1 - domain.t0)) * innerW;
-  const y = (v: number) => 8 + innerH - (v / domain.max) * innerH;
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map((ratio) => domain.max * ratio);
-  const timeTicks = [0, 0.33, 0.66, 1].map((ratio) => domain.t0 + (domain.t1 - domain.t0) * ratio);
-  const hoverTime = hover === null ? null : domain.t0 + ((hover - left) / innerW) * (domain.t1 - domain.t0);
-
+  const innerH = height - top - bottom;
+  const slot = innerW / buckets.length;
+  const barW = Math.max(2, Math.min(48, slot * 0.72));
+  const y = (value: number) => top + innerH - (value / max) * innerH;
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map((ratio) => max * ratio);
+  const every = Math.max(1, Math.ceil(buckets.length / Math.max(2, Math.floor(innerW / 72))));
+  const active = hover === null ? null : buckets[hover];
   return (
     <div className="chart" ref={ref}>
       <svg
         height={height}
         onMouseMove={(event) => {
           const box = event.currentTarget.getBoundingClientRect();
-          const px = event.clientX - box.left;
-          setHover(px >= left && px <= left + innerW ? px : null);
+          const index = Math.floor((event.clientX - box.left - left) / slot);
+          setHover(index >= 0 && index < buckets.length ? index : null);
         }}
         onMouseLeave={() => setHover(null)}
       >
@@ -278,53 +519,83 @@ export function AreaChart({
               </text>
             </g>
           ))}
-          {timeTicks.map((tick, index) => (
-            <text key={index} x={x(tick)} y={height - 4} textAnchor="middle">
-              {timeLabel(tick, domain.t1 - domain.t0, locale)}
-            </text>
-          ))}
+          {buckets.map((bucket, index) =>
+            index % every === 0 ? (
+              <text key={bucket.key} x={left + slot * index + slot / 2} y={height - 4} textAnchor="middle">
+                {bucket.label}
+              </text>
+            ) : null,
+          )}
         </g>
-        {series.map((item) => (
-          <g key={item.label}>
-            {runs(item.points, gapMs).map((run) => {
-              if (run.length === 1) return <circle key={run[0].at} cx={x(run[0].at)} cy={y(run[0].value)} r="2.2" fill={item.color} />;
-              const d = run.map((point, index) => `${index ? 'L' : 'M'}${x(point.at).toFixed(1)} ${y(point.value).toFixed(1)}`).join(' ');
-              const area = `${d} L${x(run[run.length - 1].at)} ${y(0)} L${x(run[0].at)} ${y(0)} Z`;
-              return (
-                <g key={run[0].at}>
-                  <path className="series-area" d={area} fill={item.color} />
-                  <path className="series" d={d} stroke={item.color} />
-                </g>
-              );
-            })}
-          </g>
-        ))}
-        {hover !== null ? <line className="hover-line" x1={hover} x2={hover} y1={8} y2={8 + innerH} /> : null}
+        {hover !== null ? <rect className="bar-hover" x={left + slot * hover} y={top} width={slot} height={innerH} /> : null}
+        {buckets.map((bucket, index) => {
+          const x = left + slot * index + (slot - barW) / 2;
+          let base = 0;
+          return (
+            <g key={bucket.key} className={cn('bar-stack', bucket.partial && 'is-partial')}>
+              {series.map((item) => {
+                const value = Math.max(0, bucket.values[item.key] ?? 0);
+                if (!value) return null;
+                const y0 = y(base + value);
+                const h = Math.max(1, y(base) - y0);
+                base += value;
+                return (
+                  <rect
+                    key={item.key}
+                    className={cn('bar', onSelect && 'is-clickable')}
+                    x={x}
+                    y={y0}
+                    width={barW}
+                    height={h}
+                    fill={item.color}
+                    onClick={onSelect ? () => onSelect(item.key) : undefined}
+                  />
+                );
+              })}
+            </g>
+          );
+        })}
+        {lines
+          .filter((line) => line.value <= max)
+          .map((line) => (
+            <g key={`${line.label}-${line.value}`} className={`chart-line${line.tone ? ` is-${line.tone}` : ''}`}>
+              <line x1={left} x2={left + innerW} y1={y(line.value)} y2={y(line.value)} />
+              <text x={left + innerW - 4} y={y(line.value) - 4} textAnchor="end">
+                {line.label}
+              </text>
+            </g>
+          ))}
       </svg>
-      {hover !== null && hoverTime !== null ? (
-        <div className="tooltip" style={{ left: hover, top: 30 }}>
-          <div className="faint">{new Date(hoverTime).toLocaleString(locale)}</div>
-          {series.map((item) => {
-            const nearest = item.points.reduce<{ at: number; value: number } | null>(
-              (best, point) => (!best || Math.abs(point.at - hoverTime) < Math.abs(best.at - hoverTime) ? point : best),
-              null,
-            );
-            return nearest ? (
-              <div key={item.label} className="row" style={{ gap: 6 }}>
+      {active && hover !== null ? (
+        <div className="tooltip" style={{ left: left + slot * hover + slot / 2, top: 30 }}>
+          <div className="faint">{active.label}</div>
+          {series
+            .filter((item) => (active.values[item.key] ?? 0) !== 0)
+            .map((item) => (
+              <div key={item.key} className="row" style={{ gap: 6 }}>
                 <i style={{ width: 8, height: 8, borderRadius: 4, background: item.color, display: 'inline-block' }} />
-                {item.label}: <b className="num">{format(nearest.value)}</b>
+                {item.label}: <b className="num">{format(active.values[item.key] ?? 0)}</b>
               </div>
-            ) : null;
-          })}
+            ))}
+          <div className="row" style={{ gap: 6 }}>
+            Σ <b className="num">{format(active.total)}</b>
+          </div>
         </div>
       ) : null}
       <div className="legend" style={{ marginTop: 6 }}>
-        {series.map((item) => (
-          <span key={item.label}>
-            <i style={{ background: item.color }} />
-            {item.label}
-          </span>
-        ))}
+        {series.map((item) =>
+          onSelect ? (
+            <button key={item.key} type="button" className="legend-btn" onClick={() => onSelect(item.key)}>
+              <i style={{ background: item.color }} />
+              {item.label}
+            </button>
+          ) : (
+            <span key={item.key}>
+              <i style={{ background: item.color }} />
+              {item.label}
+            </span>
+          ),
+        )}
       </div>
     </div>
   );

@@ -13,7 +13,7 @@ export async function notifyChange(input: {
   titleKey: string;
   bodyKey: string;
   params: Record<string, string | number>;
-  page: 'revisions' | 'certificates';
+  page: 'revisions' | 'executions' | 'certificates';
   by: { name: string; email: string };
 }): Promise<void> {
   try {

@@ -199,6 +199,9 @@ export function cloudLoggingFilter(host: HostTarget, query: LogQuery): string | 
     case 'cloud_run_worker_pool':
       parts.push('resource.type="cloud_run_worker_pool"', `resource.labels.worker_pool_name=${quoted(host.name)}`, `resource.labels.location=${quoted(host.region)}`);
       break;
+    case 'cloud_run_job':
+      parts.push('resource.type="cloud_run_job"', `resource.labels.job_name=${quoted(host.name)}`, `resource.labels.location=${quoted(host.region)}`);
+      break;
     case 'memorystore':
       parts.push('resource.type="redis_instance"', `resource.labels.instance_id:${quoted(`instances/${host.instance}`)}`, `resource.labels.region=${quoted(host.region)}`);
       break;

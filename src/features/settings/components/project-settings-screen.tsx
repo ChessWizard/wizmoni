@@ -1,7 +1,7 @@
 'use client';
 
-import Link from 'next/link';
 import { useState, useTransition } from 'react';
+import type { ComponentProps } from 'react';
 import type { Environment, Provider, ProviderId } from '@/core/providers/registry';
 import { PROVIDERS, providerOfConnection } from '@/core/providers/registry';
 import type { MessageKey } from '@/shared/i18n/translate';
@@ -19,7 +19,16 @@ import { deleteCredentialAction, testCredentialAction } from '../actions';
 import type { ProjectTab } from '../project-tabs';
 import { PROJECT_TABS } from '../project-tabs';
 import { ConnectionForm } from './connection-forms';
+import type { IncidentSettings } from '@/core/incidents/settings';
+import { IncidentSettingsForm } from '@/features/incidents/components/incident-settings-form';
 import { FormResultLine } from './form-result';
+import { IngestPanel } from './ingest-panel';
+import type { StatusSettingsView, StatusSourcesView } from '@/features/status/components/status-settings';
+import { StatusIncidentsPanel } from '@/features/status/components/status-incidents';
+import { StatusPagePanel } from '@/features/status/components/status-settings';
+import type { StatusBoard } from '@/services/status/incidents';
+import { ClaudeProcessesPanel } from './claude-processes';
+import { TabNav } from '@/shared/ui/tab-nav';
 
 export interface CredentialRow {
   id: string;
@@ -31,7 +40,7 @@ export interface CredentialRow {
   usedBy: number;
 }
 
-const TAB_ICON: Record<ProjectTab, IconName> = { general: 'layers', providers: 'key', danger: 'alert' };
+const TAB_ICON: Record<ProjectTab, IconName> = { general: 'layers', providers: 'key', incidents: 'incident', ingest: 'upload', status: 'globe', claude: 'assistant', danger: 'alert' };
 
 function ConnectionCard({ credential, canConfigure }: { credential: CredentialRow; canConfigure: boolean }) {
   const t = useTranslator();
@@ -133,12 +142,20 @@ export function ProjectSettingsScreen({
   counts,
   canConfigure,
   tab,
+  incidents,
+  ingest,
+  status,
+  claude,
 }: {
   project: { id: string; slug: string; name: string; description: string | null; environment: Environment };
   credentials: CredentialRow[];
   counts: { resources: number; flows: number; policies: number };
   canConfigure: boolean;
   tab: ProjectTab;
+  incidents: { settings: IncidentSettings; apiReady: boolean } | null;
+  ingest: Omit<ComponentProps<typeof IngestPanel>, 'projectId' | 'canConfigure'> | null;
+  status: { settings: StatusSettingsView; sources: StatusSourcesView; board: StatusBoard; canOperate: boolean } | null;
+  claude: Omit<ComponentProps<typeof ClaudeProcessesPanel>, 'projectId' | 'canConfigure'> | null;
 }) {
   const t = useTranslator();
   const [adding, setAdding] = useState<ProviderId | null>(null);
@@ -151,14 +168,7 @@ export function ProjectSettingsScreen({
   return (
     <div className="page">
       <PageHead eyebrow={t('nav.projectSettings')} title={t('projectSettings.title', { name: project.name })} lede={t('projectSettings.lede')} />
-      <nav className="tabs" aria-label={t('nav.projectSettings')}>
-        {tabs.map((item) => (
-          <Link key={item} href={item === 'general' ? base : `${base}?tab=${item}`} className={`tab${tab === item ? ' is-on' : ''}`} aria-current={tab === item ? 'page' : undefined}>
-            <Icon name={TAB_ICON[item]} size={15} />
-            {t(`projectSettings.tab.${item}` as MessageKey)}
-          </Link>
-        ))}
-      </nav>
+      <TabNav label={t('nav.projectSettings')} skeleton="form" items={tabs.map((item) => ({ href: item === 'general' ? base : `${base}?tab=${item}`, label: t(`projectSettings.tab.${item}` as MessageKey), icon: TAB_ICON[item], on: tab === item }))} />
 
       {tab === 'general' ? (
         <Panel title={t('projectSettings.project')} icon="layers">
@@ -183,6 +193,26 @@ export function ProjectSettingsScreen({
           </div>
         </div>
       ) : null}
+
+      {tab === 'incidents' && incidents ? (
+        <Panel title={t('incidentSettings.title')} icon="incident">
+          <div className="stack">
+            <div className="small muted">{t('incidentSettings.lede')}</div>
+            <IncidentSettingsForm projectId={project.id} initial={incidents.settings} canConfigure={canConfigure} apiReady={incidents.apiReady} />
+          </div>
+        </Panel>
+      ) : null}
+
+      {tab === 'ingest' && ingest ? <IngestPanel projectId={project.id} canConfigure={canConfigure} {...ingest} /> : null}
+
+      {tab === 'status' && status ? (
+        <div className="stack-lg">
+          <StatusIncidentsPanel projectId={project.id} slug={project.slug} board={status.board} components={status.settings.components} canOperate={status.canOperate} />
+          <StatusPagePanel projectId={project.id} initial={status.settings} sources={status.sources} canConfigure={canConfigure} />
+        </div>
+      ) : null}
+
+      {tab === 'claude' && claude ? <ClaudeProcessesPanel projectId={project.id} canConfigure={canConfigure} {...claude} /> : null}
 
       {tab === 'danger' && canConfigure ? (
         <Panel title={t('projectSettings.danger')} icon="alert">

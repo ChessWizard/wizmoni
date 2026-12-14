@@ -41,6 +41,24 @@ Arka plan işlemlerinin her birinin kendi modeli vardır: **otomatik analiz** (b
 
 wizmoni her isteği modelin aldığı biçime göre kurar: adaptif düşünme yalnızca desteklendiği yerde, modelin almadığı bir efor en yakın aldığına indirilir (form hangisinin gönderildiğini söyler) ve sunucu tarafı yedek model yalnızca onu sunan modellerde kullanılır. **Sunucu tarafı yedek model** açıkken bir modelin reddettiği ya da karşılayamadığı istek başarısız olmak yerine yedek modelle yanıtlanır.
 
+## Bu projede Claude
+
+**Proje ayarları → Claude**, bir projede her iş türünün modelini ve eforunu, Ayarlar → Claude asistanı'nın üzerine belirler:
+
+| Grup | Süreçler |
+|---|---|
+| Asistan | Sohbetler, İstek üzerine analiz |
+| İşletim | Otomatik analiz, Periyodik inceleme, Postmortem'ler, Gösterge paneli planlama |
+| Teslimat (CI/CD) | Pull request etki analizi, Pipeline hataları, Workflow yazma, Birleştirme çakışmaları |
+
+Seçim yapılmamış bir süreç modeli ve eforu Ayarlar'dan alır. Tek bir çağrı için sıra şöyledir:
+
+1. o çağrı için düğmenin yanında seçilen model ya da efor;
+2. projenin o süreç için seçimi;
+3. Ayarlar.
+
+Motor (Anthropic API, sunucudaki Claude Code ya da kendi makinen) ve API anahtarı bütün konsol için Ayarlar'da kalır; otomatik analiz ve periyodik inceleme her zaman API'de çalışır. Bu seçimleri değiştirmek için yapılandırma (configure) yetkisi gerekir.
+
 ## Makineni eşleştirmek
 
 Ayarlar → **Makinelerim** → **Makine eşleştir**, tek kullanımlık ve on dakika geçerli bir kod ile bilgisayarında çalıştıracağın komutları gösterir (Node 18 veya üstü):
@@ -91,9 +109,9 @@ Claude yalnızca şu anı görmez. Her soru ve her analiz bir **geçmiş özeti*
 | `metric_history` | Bir kaynağın en fazla 8 metriği, bir pencerede: bir aralık (15 dakikadan bir yıla ya da `all`) veya bir başlangıç/bitiş zamanı; ortalama, en düşük ve en yüksek değerle yaklaşık 120 dilim ve bir özet |
 | `search_logs` | Projedeki adıyla bir kaynağın log satırları: son N dakika ya da bir başlangıç/bitiş zamanı (en fazla 7 gün geriye), en düşük seviye, aranacak kelimeler, tek bir kaynak (bir container, bir pod ya da bir cluster üyesi), her biri 400 karaktere kısaltılmış en fazla 200 satır ve aynı sorgunun Logs Explorer yolu |
 
-Böylece *"dispatcher'ın backlog'u bu hafta ne zaman büyümeye başladı?"*, *"bugünkü trafik geçen pazartesiden fazla mı?"* ya da *"Redis belleği ay boyunca nasıl değişti?"* gibi bir soru wizmoni'nin sakladıklarından yanıtlanır; ekran Claude'un o sırada hangi kaynağı okuduğunu gösterir. Birkaç saatlik pencereler ham toplamalardan, birkaç günlükler dakikalık özetlerden, daha uzunları saatlik özetlerden okunur; bu yüzden uzun bir penceredeki kısa bir sıçrama ortalamada değil en yüksek değerde görünür. Bir soru en fazla sekiz tur sorgu yapar; araç çağrıları da diğerleri gibi girdi ve çıktı token'ı sayılır. Claude Code motorları ve analizler özeti alır, araçları almaz.
+Böylece *"fulfiller'ın backlog'u bu hafta ne zaman büyümeye başladı?"*, *"bugünkü trafik geçen pazartesiden fazla mı?"* ya da *"Redis belleği ay boyunca nasıl değişti?"* gibi bir soru wizmoni'nin sakladıklarından yanıtlanır; ekran Claude'un o sırada hangi kaynağı okuduğunu gösterir. Birkaç saatlik pencereler ham toplamalardan, birkaç günlükler dakikalık özetlerden, daha uzunları saatlik özetlerden okunur; bu yüzden uzun bir penceredeki kısa bir sıçrama ortalamada değil en yüksek değerde görünür. Bir soru en fazla sekiz tur sorgu yapar; araç çağrıları da diğerleri gibi girdi ve çıktı token'ı sayılır. Claude Code motorları ve analizler özeti alır, araçları almaz.
 
-`search_logs`, [Loglar sekmesinin](23-logs.md) okuduğunu, soran kişi olarak okur: konuşmalar sekme gibi operate rolünü ister ve her okuma asistandan geldiği işaretlenerek denetim kaydına yazılır. Böylece *"dispatcher gece 3'te neden yeniden başladı?"* sorusu o saatin satırlarından, alıntılanarak ve bağlantısı verilerek yanıtlanır.
+`search_logs`, [Loglar sekmesinin](23-logs.md) okuduğunu, soran kişi olarak okur: konuşmalar sekme gibi operate rolünü ister ve her okuma asistandan geldiği işaretlenerek denetim kaydına yazılır. Böylece *"fulfiller gece 3'te neden yeniden başladı?"* sorusu o saatin satırlarından, alıntılanarak ve bağlantısı verilerek yanıtlanır.
 
 **Ayarlar → Asistan → Toplanan geçmişi kullan** geçmiş özetini ve iki geçmiş aracını kapatır; o zaman yalnızca anlık durum gönderilir; log aracı kalır. Her katmanın ne kadar saklandığı Ayarlar → Veri'de belirlenir (bkz. [Veri nerede tutulur](16-data.md)); Claude hâlâ saklanan her şeyi okuyabilir.
 
@@ -120,5 +138,5 @@ Bulguda **Claude'suz uygula** onu kayıtlı çözümden yeniden yanıtlar; **Do�
 **Otomatik analiz** (Ayarlar → Asistan), seçilen önemdeki bir bulgu açıldığında ve onu yanıtlayan kayıtlı bir çözüm yoksa, günlük sınır içinde Claude'dan bir plan ister; plan **Aksiyon planı hazır** olarak gönderilir. Seçilen riskin üstündeki bir periyodik inceleme de projenin kanallarına, ona bağlantı vererek bildirilir.
 
 <!-- foot -->
-← Önceki: [Bildirimler ve Slack](10-notifications.md) · [Dokümantasyon](README.md) · Sonraki: [Ayarlar, kişiler ve güvenlik](12-settings-security.md) →
+← Önceki: [Bildirimler ve kanallar](10-notifications.md) · [Dokümantasyon](README.md) · Sonraki: [Ayarlar, kişiler ve güvenlik](12-settings-security.md) →
 <!-- /foot -->

@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { can } from '@/core/auth/roles';
 import { signatureOf } from '@/core/claude/playbook';
 import { OUTPUT_LANGUAGES } from '@/core/claude/prompts';
@@ -7,22 +7,22 @@ import { requireUser } from '@/services/auth/guard';
 import { analysesPage, analysisCounts, playbooksPage } from '@/services/claude/history';
 import { prisma } from '@/services/db/client';
 import { findingCounts, findingInProject, findingsPage } from '@/services/insights/list';
+import { runbooksForFinding } from '@/services/incidents/read';
 import { serverTranslator } from '@/services/panel/translator';
 import { systemModel } from '@/services/system/model';
 import { PageHead } from '@/shared/ui/primitives';
-import { Icon } from '@/shared/ui/icons';
 import type { IconName } from '@/shared/ui/icons';
 import { loadProject } from '@/features/projects/load';
 import { AnalysesView } from '@/features/insights/components/analyses-view';
-import { CapacityView } from '@/features/insights/components/capacity-view';
 import { FindingsView } from '@/features/insights/components/findings-view';
 import { RulesView } from '@/features/insights/components/rules-view';
 import { SystemView } from '@/features/system/components/system-view';
 import type { AnalysisFilter } from '@/services/claude/history';
+import { TabNav } from '@/shared/ui/tab-nav';
 
-const TABS = ['findings', 'system', 'capacity', 'analyses', 'rules'] as const;
+const TABS = ['findings', 'system', 'analyses', 'rules'] as const;
 type Tab = (typeof TABS)[number];
-const TAB_ICON: Record<Tab, IconName> = { findings: 'alert', system: 'topology', capacity: 'layers', analyses: 'assistant', rules: 'shield' };
+const TAB_ICON: Record<Tab, IconName> = { findings: 'alert', system: 'topology', analyses: 'assistant', rules: 'shield' };
 
 export default async function InsightsPage({
   params,
@@ -33,10 +33,11 @@ export default async function InsightsPage({
 }) {
   const { slug } = await params;
   const query = await searchParams;
-  const [user, project, t] = await Promise.all([requireUser(), loadProject(slug), serverTranslator()]);
+  const [, project, t] = await Promise.all([requireUser(), loadProject(slug), serverTranslator()]);
+  if (query.tab === 'capacity') redirect(`/p/${project.slug}/planning?tab=whatif`);
   const tab: Tab = (TABS as readonly string[]).includes(query.tab ?? '') ? (query.tab as Tab) : 'findings';
   const base = `/p/${project.slug}/insights`;
-  const canOperate = can(user.role, 'operate');
+  const canOperate = can(project.role, 'operate');
 
   let body: React.ReactNode = null;
   if (tab === 'findings') {
@@ -49,6 +50,7 @@ export default async function InsightsPage({
     const focused = named ?? first.items[0] ?? null;
     const stored = focused ? await prisma.playbook.findMany({ where: { projectId: project.id, signature: signatureOf(focused.resourceId, focused.ruleKey) } }) : [];
     const playbooks = OUTPUT_LANGUAGES.flatMap((language) => stored.filter((row) => row.language === language));
+    const runbooks = focused ? await runbooksForFinding(project.id, { ruleKey: focused.ruleKey, resourceId: focused.resourceId, kind: focused.resourceKind ?? null, severity: focused.severity }) : [];
     body = (
       <FindingsView
         project={{ id: project.id, slug: project.slug }}
@@ -58,6 +60,11 @@ export default async function InsightsPage({
         counts={counts}
         statusFilter={statusFilter}
         analyse={query.analyse === '1'}
+        runbooks={runbooks.map((runbook) => ({
+          id: runbook.id,
+          name: runbook.name,
+          steps: runbook.steps.map((step) => ({ id: step.id, title: step.title, command: step.action.type === 'command' ? step.action.command : null, url: step.action.type === 'link' ? step.action.url : null })),
+        }))}
         playbooks={playbooks.map((row) => ({
           id: row.id,
           status: row.status as 'active' | 'approved' | 'retired',
@@ -69,17 +76,12 @@ export default async function InsightsPage({
         }))}
       />
     );
-  } else if (tab === 'system' || tab === 'capacity') {
+  } else if (tab === 'system') {
     const model = await systemModel(project.id);
-    body =
-      tab === 'system' ? (
-        <SystemView project={{ id: project.id, slug: project.slug }} model={model} canOperate={canOperate} />
-      ) : (
-        <CapacityView project={{ id: project.id, slug: project.slug }} model={model} canOperate={canOperate} />
-      );
+    body = <SystemView project={{ id: project.id, slug: project.slug }} model={model} canOperate={canOperate} />;
   } else if (tab === 'analyses') {
     const view = query.view === 'playbooks' ? 'playbooks' : 'analyses';
-    const filter: AnalysisFilter = ['finding', 'resource', 'project', 'capacity', 'system', 'auto', 'review', 'reused'].includes(query.kind ?? '') ? (query.kind as AnalysisFilter) : 'all';
+    const filter: AnalysisFilter = ['finding', 'resource', 'project', 'capacity', 'system', 'postmortem', 'auto', 'review', 'reused'].includes(query.kind ?? '') ? (query.kind as AnalysisFilter) : 'all';
     const [analyses, playbooks, counts] = await Promise.all([
       view === 'analyses' ? analysesPage(project.id, filter, null) : Promise.resolve({ items: [], next: null }),
       view === 'playbooks' ? playbooksPage(project.id, null) : Promise.resolve({ items: [], next: null }),
@@ -103,7 +105,7 @@ export default async function InsightsPage({
     body = (
       <RulesView
         projectId={project.id}
-        canConfigure={can(user.role, 'configure')}
+        canConfigure={can(project.role, 'configure')}
         rules={RULES.map((rule) => {
           const override = byKey.get(rule.key);
           return {
@@ -123,14 +125,7 @@ export default async function InsightsPage({
   return (
     <div className="page">
       <PageHead eyebrow={t('nav.insights')} title={t('insights.title')} lede={t('insights.lede')} />
-      <nav className="tabs" aria-label={t('insights.title')}>
-        {TABS.map((item) => (
-          <Link key={item} href={item === 'findings' ? base : `${base}?tab=${item}`} className={`tab${tab === item ? ' is-on' : ''}`} aria-current={tab === item ? 'page' : undefined}>
-            <Icon name={TAB_ICON[item]} size={15} />
-            {t(`insights.tab.${item}`)}
-          </Link>
-        ))}
-      </nav>
+      <TabNav label={t('insights.title')} skeleton="list" items={TABS.map((item) => ({ href: item === 'findings' ? base : `${base}?tab=${item}`, label: t(`insights.tab.${item}`), icon: TAB_ICON[item], on: tab === item }))} />
       {body}
     </div>
   );

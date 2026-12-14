@@ -73,6 +73,7 @@ src/
 | `services/claude/log-tools.ts` | The assistant's `search_logs` tool |
 | `services/insights/rule-data.ts` | Backup policies and relations given to the rules, cached per project |
 | `services/notifications/changes.ts` | Notifications for changes made from wizmoni (traffic, rollouts, certificates) |
+| `proxy.ts` | Outside the layers: runs before each screen request and passes the page's path on, so that a signed-out visitor returns to it after signing in (`core/auth/return-path.ts` decides which paths are safe); the API, assets, status pages and sign-in skip it |
 
 ## Background jobs
 

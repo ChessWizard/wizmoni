@@ -10,11 +10,13 @@ A project groups everything about one system; a resource is one thing in it that
 
 Create a project from **Projects → New project** with a name, an optional description and where it runs: **cloud**, **on-premises** or **hybrid**. Its address is derived from the name. Where it runs decides which providers are suggested first, Google Cloud for cloud and Docker for on-premises; every provider stays available. The projects list shows each project's resources by kind, the providers they run on and their open findings.
 
-**Project settings** has three tabs:
+**Project settings** has five tabs:
 
 - **General** — name, description and environment.
 - **Providers and connections** — one card per provider (Google Cloud, Docker, Kubernetes; AWS and Azure are listed as planned) with what wizmoni does with it and its connections. A connection is one way in: a Google Cloud key file, application default credentials or the metadata server; a Docker engine through its unix socket or its TLS port; a Kubernetes API server with a service-account token. Each can be tested without changing anything (a Google token, the engine's or the cluster's version). Workers and APIs on Docker or Kubernetes pick a connection instead of repeating its address and key, so ten services on one engine share one connection.
-- **Danger zone** — deleting the project with its resources, findings, flows, backups and history. Backup files already written are never deleted.
+- **Incidents** — how findings become incidents, what channels receive and the deploy grace; see [Incidents](26-incidents.md).
+- **Ingest** — the tokens services and pipelines send traces and deploy reports with, and the trace settings; see [Traces](28-traces.md).
+- **Danger zone** — deleting the project with its resources, findings, flows, backups, SLOs, checks, traces and history. Backup files already written are never deleted.
 
 ## Resource kinds
 

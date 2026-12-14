@@ -26,7 +26,7 @@ export const SECTIONS = [
   { slug: '07-capacity', en: 'Capacity and system analysis', tr: 'Kapasite ve sistem analizi' },
   { slug: '08-flows', en: 'Flows and autoscaling', tr: "Flow'lar ve otomatik ölçekleme" },
   { slug: '09-backups', en: 'Backups', tr: 'Yedekler' },
-  { slug: '10-notifications', en: 'Notifications and Slack', tr: 'Bildirimler ve Slack' },
+  { slug: '10-notifications', en: 'Notifications and channels', tr: 'Bildirimler ve kanallar' },
   { slug: '11-assistant', en: 'The Claude assistant', tr: 'Claude asistanı' },
   { slug: '12-settings-security', en: 'Settings, people and security', tr: 'Ayarlar, kişiler ve güvenlik' },
   { slug: '13-architecture', en: 'How the code is organised', tr: 'Kodun düzeni' },
@@ -42,6 +42,16 @@ export const SECTIONS = [
   { slug: '23-logs', en: 'Logs Explorer', tr: 'Logs Explorer' },
   { slug: '24-revisions-certificates', en: 'Revisions, traffic and certificates', tr: 'Revizyonlar, trafik ve sertifikalar' },
   { slug: '25-postgres', en: 'Watching PostgreSQL', tr: "PostgreSQL'i izlemek" },
+  { slug: '26-incidents', en: 'Incidents', tr: 'Olaylar' },
+  { slug: '27-reliability', en: 'Reliability', tr: 'Güvenilirlik' },
+  { slug: '28-traces', en: 'Traces', tr: 'İzler' },
+  { slug: '29-planning', en: 'Planning', tr: 'Planlama' },
+  { slug: '30-costs', en: 'Costs', tr: 'Maliyetler' },
+  { slug: '31-security', en: 'Security', tr: 'Güvenlik' },
+  { slug: '32-dashboards-views-search', en: 'Dashboards, saved views and search', tr: 'Panolar, kayıtlı görünümler ve arama' },
+  { slug: '33-status-page-oncall', en: 'Status page and mobile on-call', tr: 'Durum sayfası ve mobil nöbet' },
+  { slug: '34-delivery', en: 'Delivery: GitHub, pipelines, pull requests and deploys', tr: "Teslimat: GitHub, pipeline'lar, pull request'ler ve deploy'lar" },
+  { slug: '35-executions', en: 'Job executions: Cloud Run jobs and Kubernetes CronJobs', tr: "Job çalıştırmaları: Cloud Run job'ları ve Kubernetes CronJob'ları" },
 ];
 
 const WORDS = {

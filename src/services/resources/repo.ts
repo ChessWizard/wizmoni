@@ -16,6 +16,7 @@ import {
 import { ruleByKey } from '@/core/rules/catalog';
 import { fingerprintOf } from '@/core/rules/types';
 import { prisma } from '@/services/db/client';
+import { invalidateProjectGraph } from '@/services/incidents/graph';
 import { decryptJson, encryptJson } from '@/services/auth/crypto';
 import { forgetLive } from '@/services/live/cache';
 import { deleteResourceMetrics } from '@/services/metrics/store';
@@ -133,6 +134,7 @@ export async function setClusterMembers(clusterId: string, memberIds: string[]):
     prisma.resource.updateMany({ where: { clusterId, id: { notIn: wanted } }, data: { clusterId: null } }),
     prisma.resource.updateMany({ where: { id: { in: rows.map((row) => row.id) } }, data: { clusterId } }),
   ]);
+  invalidateProjectGraph(cluster.projectId);
 }
 
 /**
@@ -166,6 +168,7 @@ export async function moveRelationsToCluster(clusterId: string): Promise<{ moved
     await prisma.relation.update({ where: { id: relation.id }, data: { toId: clusterId } });
     moved += 1;
   }
+  if (moved) invalidateProjectGraph(relations[0].projectId);
   const open = await prisma.finding.findMany({
     where: { resourceId: { in: memberIds }, status: { in: ['OPEN', 'ACKNOWLEDGED'] }, OR: [{ subject: { startsWith: 'stream:' } }, { subject: { startsWith: 'consumer:' } }] },
     orderBy: { lastSeenAt: 'desc' },
@@ -210,6 +213,15 @@ function secretFor(kind: ResourceKind, stored: Record<string, string>, input: Re
   return Object.keys(merged).length ? encryptJson(merged) : null;
 }
 
+function secretChanged(kind: ResourceKind, stored: Record<string, string>, input: ResourceInput): boolean {
+  const allowed = new Set(SECRET_FIELDS[kind]);
+  const before = Object.fromEntries(Object.entries(stored).filter(([key, value]) => allowed.has(key) && value));
+  const patch = Object.fromEntries(Object.entries(input.secret ?? {}).filter(([key]) => allowed.has(key)));
+  const after = mergeSecret(before, patch, input.clearSecrets ?? []);
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+  return [...keys].some((key) => before[key] !== after[key]);
+}
+
 function clampInterval(value: number): number {
   return Math.max(2, Math.min(3600, Math.round(value)));
 }
@@ -228,6 +240,7 @@ export async function createResource(projectId: string, input: ResourceInput): P
       enabled: input.enabled,
     },
   });
+  invalidateProjectGraph(projectId);
   return toRecord(row);
 }
 
@@ -250,6 +263,7 @@ export async function updateResource(id: string, input: ResourceInput): Promise<
   if (!current) throw new Error('resource.error.missing');
   const from = isResourceKind(current.kind) ? current.kind : input.kind;
   if (!canSwitchKind(from, input.kind)) throw new Error('resource.error.kind');
+  const stored = await secretRow(id);
   const row = await prisma.resource.update({
     where: { id },
     data: {
@@ -257,7 +271,8 @@ export async function updateResource(id: string, input: ResourceInput): Promise<
       name: input.name.trim(),
       description: input.description?.trim() || null,
       config: parseConfig(input.kind, input.config),
-      secret: secretFor(input.kind, await secretRow(id), input),
+      secret: secretFor(input.kind, stored, input),
+      ...(secretChanged(input.kind, stored, input) ? { secretChangedAt: new Date() } : {}),
       credentialId: input.credentialId || null,
       intervalSec: clampInterval(input.intervalSec),
       enabled: input.enabled,
@@ -271,7 +286,8 @@ export async function updateResource(id: string, input: ResourceInput): Promise<
 }
 
 export async function deleteResource(id: string): Promise<void> {
-  await prisma.resource.delete({ where: { id } });
+  const row = await prisma.resource.delete({ where: { id } });
+  invalidateProjectGraph(row.projectId);
   forgetLive(id);
   await deleteResourceMetrics([id]);
 }

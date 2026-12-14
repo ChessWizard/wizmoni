@@ -55,3 +55,18 @@ export async function deleteObject(credentialId: string | null, bucket: string, 
     method: 'DELETE',
   });
 }
+
+export async function uploadText(credentialId: string | null, bucket: string, objectName: string, text: string, contentType: string): Promise<{ bytes: number; existed: boolean }> {
+  const auth = await gcpAuth(credentialId);
+  const body = Buffer.from(text, 'utf8');
+  const url = `https://storage.googleapis.com/upload/storage/v1/b/${encodeURIComponent(bucket)}/o?uploadType=media&ifGenerationMatch=0&name=${encodeURIComponent(objectName)}`;
+  const headers: Record<string, string> = { authorization: `Bearer ${auth.token}`, 'content-type': contentType };
+  if (auth.quotaProject) headers['x-goog-user-project'] = auth.quotaProject;
+  const response = await fetch(url, { method: 'POST', headers, body, signal: AbortSignal.timeout(60_000) });
+  if (response.status === 412) return { bytes: body.length, existed: true };
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error(`upload of ${objectName} failed: ${response.status} ${detail.slice(0, 300)}`);
+  }
+  return { bytes: body.length, existed: false };
+}

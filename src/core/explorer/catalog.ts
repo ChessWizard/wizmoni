@@ -264,7 +264,7 @@ export const EXPLORER_QUERIES: QueryDef[] = [
   { id: 'http.probe', group: 'server', permission: 'view', params: [], scope: 'member', when: (context) => context.kind === 'endpoint' || (context.kind === 'api' && context.hasHealth) },
 
   { id: 'gce.instance', group: 'platform', permission: 'view', params: [], scope: 'member', when: onHost('gce') },
-  { id: 'cloudrun.service', group: 'platform', permission: 'view', params: [], scope: 'member', when: onHost('cloud_run_service', 'cloud_run_worker_pool') },
+  { id: 'cloudrun.service', group: 'platform', permission: 'view', params: [], scope: 'member', when: onHost('cloud_run_service', 'cloud_run_worker_pool', 'cloud_run_job') },
   { id: 'cloudrun.revisions', group: 'platform', permission: 'view', params: [], scope: 'member', when: onHost('cloud_run_service', 'cloud_run_worker_pool') },
   { id: 'k8s.workload', group: 'platform', permission: 'view', params: [], scope: 'member', when: onHost('kubernetes') },
   { id: 'k8s.pods', group: 'platform', permission: 'view', params: [], scope: 'member', rowLinks: [{ query: 'k8s.pod', params: { pod: 'name' } }], when: onHost('kubernetes') },
@@ -324,6 +324,7 @@ export function settingsContext(resource: SettingsTarget, members: SettingsTarge
 /** Which host a platform query needs; null for queries that speak the resource's own protocol. */
 export function queryHost(id: string): HostType[] | null {
   if (id.startsWith('gce.')) return ['gce'];
+  if (id === 'cloudrun.service') return ['cloud_run_service', 'cloud_run_worker_pool', 'cloud_run_job'];
   if (id.startsWith('cloudrun.')) return ['cloud_run_service', 'cloud_run_worker_pool'];
   if (id.startsWith('k8s.')) return ['kubernetes'];
   if (id.startsWith('docker.')) return ['docker'];

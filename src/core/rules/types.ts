@@ -14,7 +14,7 @@ export function atLeast(severity: Severity, floor: Severity): boolean {
   return severityRank(severity) >= severityRank(floor);
 }
 
-export type RuleCategory = 'availability' | 'capacity' | 'performance' | 'durability' | 'security' | 'configuration';
+export type RuleCategory = 'availability' | 'capacity' | 'performance' | 'durability' | 'security' | 'configuration' | 'cost';
 
 export type RuleParams = Record<string, number | string | boolean>;
 

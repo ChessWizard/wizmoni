@@ -2,7 +2,7 @@ import type { Finding, Prisma, Severity } from '@prisma/client';
 import type { FindingLink } from '@/core/insights/links';
 import { findingLinks } from '@/core/insights/links';
 import type { ResourceKind } from '@/core/resources/kinds';
-import { ruleByKey } from '@/core/rules/catalog';
+import { ruleMeta } from '@/core/rules/catalog';
 import { SEVERITIES } from '@/core/rules/types';
 import { prisma } from '@/services/db/client';
 import type { Page } from '@/services/db/cursor';
@@ -20,6 +20,7 @@ export interface FindingItem {
   evidence: unknown;
   resourceId: string | null;
   resourceName: string | null;
+  resourceKind: string | null;
   firstSeenAt: number;
   lastSeenAt: number;
   resolvedAt: number | null;
@@ -30,22 +31,28 @@ export interface FindingItem {
   latestAnalysisId: string | null;
   /** Where its evidence can be read: logs around it, the matching Explorer question, the page that fixes it. */
   links: FindingLink[];
+  source: string;
+  suppressedBy: string | null;
+  announcePending: boolean;
+  incident: { id: string; number: number; status: string } | null;
 }
 
 type Row = Finding & {
   project: { slug: string };
   resource: { name: string; kind: string; config: unknown; members: { kind: string; config: unknown }[] } | null;
   analyses: { id: string }[];
+  incident: { id: string; number: number; status: string } | null;
 };
 
 const INCLUDE = {
   project: { select: { slug: true } },
   resource: { select: { name: true, kind: true, config: true, members: { select: { kind: true, config: true } } } },
   analyses: { orderBy: { createdAt: 'desc' as const }, take: 1, select: { id: true } },
+  incident: { select: { id: true, number: true, status: true } },
 };
 
 export function findingItem(row: Row): FindingItem {
-  const rule = ruleByKey(row.ruleKey);
+  const rule = ruleMeta(row.ruleKey);
   const resource = row.resource && row.resourceId
     ? {
         id: row.resourceId,
@@ -64,6 +71,7 @@ export function findingItem(row: Row): FindingItem {
     evidence: row.evidence,
     resourceId: row.resourceId,
     resourceName: row.resource?.name ?? null,
+    resourceKind: row.resource?.kind ?? null,
     firstSeenAt: row.firstSeenAt.getTime(),
     lastSeenAt: row.lastSeenAt.getTime(),
     resolvedAt: row.resolvedAt?.getTime() ?? null,
@@ -78,6 +86,10 @@ export function findingItem(row: Row): FindingItem {
       resource,
       Date.now(),
     ),
+    source: row.source,
+    suppressedBy: row.suppressedBy,
+    announcePending: row.announcePending,
+    incident: row.incident ? { id: row.incident.id, number: row.incident.number, status: row.incident.status } : null,
   };
 }
 
@@ -153,7 +165,7 @@ export async function findingCounts(projectId: string): Promise<FindingCounts> {
     const count = group._count._all;
     active += count;
     bySeverity[group.severity] += count;
-    const category = ruleByKey(group.ruleKey)?.category ?? 'configuration';
+    const category = ruleMeta(group.ruleKey)?.category ?? 'configuration';
     byCategory[category] = (byCategory[category] ?? 0) + count;
   }
   return { active, resolved, bySeverity, byCategory };

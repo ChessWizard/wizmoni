@@ -2,6 +2,8 @@
 
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
+import type { EntryProfile } from '@/core/planning/volume';
+import { dateAfterWeeks, factorForVolume, parseVolume, volumeAtFactor, weeksToVolume } from '@/core/planning/volume';
 import type { Outcome, Projection, SystemModel, Unit } from '@/core/system/model';
 import { entryCandidates, factorForRate, simulate } from '@/core/system/model';
 import type { MessageKey } from '@/shared/i18n/translate';
@@ -11,6 +13,7 @@ import { Segmented } from '@/shared/ui/interactive';
 import { Chip, Empty, Notice, Panel } from '@/shared/ui/primitives';
 import { ResourceMark } from '@/shared/ui/tech-logos';
 import { ClaudeInterpret } from '@/features/system/components/system-view';
+import { useDay } from '@/features/planning/components/shared';
 
 const OUTCOME_TONE: Record<Outcome, 'ok' | 'warn' | 'crit' | 'info' | 'muted'> = { ok: 'ok', tight: 'warn', raise: 'crit', blocked: 'crit', check: 'info', unknown: 'muted' };
 const PRESETS = [1.5, 2, 3, 5, 10];
@@ -61,20 +64,68 @@ function LoadBar({ load, target }: { load: number | null; target: number }) {
  * one resource sends onwards, and each resource shows the level it needs at the target
  * utilisation and how to get there.
  */
-export function CapacityView({ project, model, canOperate }: { project: { id: string; slug: string }; model: SystemModel; canOperate: boolean }) {
+function Timeline({ profile, currentRate, peak, target, firstFactor, now }: { profile: EntryProfile; currentRate: number | null; peak: number; target: number | null; firstFactor: number | null; now: number }) {
+  const t = useTranslator();
+  const format = useFormat();
+  const dayOf = useDay();
+  const day = (at: number | null) => (at === null ? '—' : dayOf(at));
+  const breakVolume = firstFactor !== null ? volumeAtFactor(currentRate, firstFactor, peak) : null;
+  const toTarget = weeksToVolume(profile, target);
+  const toBreak = weeksToVolume(profile, breakVolume);
+  const weeks = (value: number | null) => (value === null ? t('whatif.never') : value === 0 ? t('whatif.already') : t('whatif.weeks', { weeks: format.number(value, value < 10 ? 1 : 0), date: day(dateAfterWeeks(now, value)) }));
+  return (
+    <Panel title={t('whatif.timeline')} icon="calendar">
+      <div className="grid cols-4">
+        <div className="panel tile">
+          <div className="tile-label">{t('whatif.today')}</div>
+          <div className="tile-value small">{format.compact(profile.dailyVolume)}</div>
+          <div className="tile-sub">{t('whatif.todaySub', { days: format.number(profile.days, 1), peak: format.number(profile.peakFactor ?? 1, 2) })}</div>
+        </div>
+        <div className="panel tile">
+          <div className="tile-label">{t('whatif.growth')}</div>
+          <div className="tile-value small">{profile.growthPct === null ? '—' : `${profile.growthPct >= 0 ? '+' : ''}${format.percent(profile.growthPct, 1)}`}</div>
+          <div className="tile-sub">{profile.growthPerWeek === null ? t('whatif.growthUnknown') : t('whatif.growthSub', { value: format.compact(profile.growthPerWeek) })}</div>
+        </div>
+        <div className="panel tile">
+          <div className="tile-label">{t('whatif.toTarget')}</div>
+          <div className="tile-value small">{target === null ? '—' : weeks(toTarget)}</div>
+          <div className="tile-sub">{target === null ? t('whatif.toTargetNone') : t('whatif.toTargetSub', { volume: format.compact(target) })}</div>
+        </div>
+        <div className="panel tile">
+          <div className="tile-label">{t('whatif.toBreak')}</div>
+          <div className="tile-value small">{breakVolume === null ? '—' : weeks(toBreak)}</div>
+          <div className="tile-sub">{breakVolume === null ? t('whatif.toBreakNone') : t('whatif.toBreakSub', { volume: format.compact(breakVolume) })}</div>
+        </div>
+      </div>
+      <div className="xs faint" style={{ marginTop: 8 }}>
+        {t('whatif.timelineHint')}
+      </div>
+    </Panel>
+  );
+}
+
+export function CapacityView({ project, model, canOperate, profiles, now = model.at }: { project: { id: string; slug: string }; model: SystemModel; canOperate: boolean; profiles?: Record<string, EntryProfile>; now?: number }) {
   const t = useTranslator();
   const format = useFormat();
   const value = useValue();
   const entries = entryCandidates(model);
   const [scope, setScope] = useState<'all' | 'entry'>('all');
   const [entryId, setEntryId] = useState(entries[0]?.id ?? '');
-  const [basis, setBasis] = useState<'factor' | 'rate'>('factor');
+  const [basis, setBasis] = useState<'factor' | 'rate' | 'daily'>('factor');
   const [factorText, setFactorText] = useState('2');
   const [rateText, setRateText] = useState('');
+  const [volumeText, setVolumeText] = useState('50M');
+  const [peakText, setPeakText] = useState('');
   const [target, setTarget] = useState(Math.round(model.targetUtilization * 100));
   const entry = model.nodes.find((node) => node.id === entryId) ?? null;
+  const profile = entryId ? (profiles?.[entryId] ?? null) : null;
+  const measuredPeak = profile?.peakFactor ?? null;
+  const peak = Number(peakText) >= 1 ? Number(peakText) : (measuredPeak ?? 1.5);
+  const volume = useMemo(() => parseVolume(volumeText), [volumeText]);
   const rateFactor = basis === 'rate' && scope === 'entry' && entryId ? factorForRate(model, entryId, Number(rateText)) : null;
-  const factor = basis === 'rate' && scope === 'entry' ? rateFactor : Number(factorText) > 0 ? Number(factorText) : null;
+  const currentRate = useMemo(() => model.nodes.find((node) => node.id === entryId)?.throughput.rate ?? null, [model, entryId]);
+  const volumeFactor = basis === 'daily' && scope === 'entry' && volume !== null ? factorForVolume(volume, peak, currentRate) : null;
+  const factor = scope === 'entry' && basis === 'rate' ? rateFactor : scope === 'entry' && basis === 'daily' ? volumeFactor : Number(factorText) > 0 ? Number(factorText) : null;
   const simulation = useMemo(
     () => (factor ? simulate(model, { factor, entryId: scope === 'entry' ? entryId : null, targetUtilization: target / 100 }) : null),
     [model, factor, scope, entryId, target],
@@ -118,16 +169,37 @@ export function CapacityView({ project, model, canOperate }: { project: { id: st
           <div className="field">
             <span className="label">{t('capacity.basis')}</span>
             {scope === 'entry' ? (
-              <Segmented<'factor' | 'rate'>
+              <Segmented<'factor' | 'rate' | 'daily'>
                 value={basis}
                 onChange={setBasis}
                 options={[
                   { value: 'factor', label: t('capacity.basis.factor') },
                   { value: 'rate', label: t('capacity.basis.rate') },
+                  { value: 'daily', label: t('capacity.basis.daily') },
                 ]}
               />
             ) : null}
-            {basis === 'factor' || scope === 'all' ? (
+            {scope === 'entry' && basis === 'daily' ? (
+              <>
+                <div className="row wrap" style={{ gap: 6 }}>
+                  <input className="input" style={{ width: 140 }} value={volumeText} onChange={(event) => setVolumeText(event.target.value)} aria-label={t('capacity.basis.daily')} placeholder="50M" />
+                  <span className="small muted">{t('whatif.perDay')}</span>
+                  <input className="input input-sm" style={{ width: 80 }} type="number" min={1} step="any" value={peakText} placeholder={format.number(measuredPeak ?? 1.5, 2)} onChange={(event) => setPeakText(event.target.value)} aria-label={t('whatif.peak')} />
+                  <span className="small muted">{t('whatif.peak')}</span>
+                </div>
+                <span className="hint">
+                  {volume === null
+                    ? t('whatif.volumeInvalid')
+                    : t('whatif.volumeHint', {
+                        volume: format.compact(volume),
+                        peakRate: format.rate((volume / 86_400) * peak),
+                        peak: format.number(peak, 2),
+                        source: measuredPeak !== null && !(Number(peakText) >= 1) ? t('whatif.peakMeasured') : t('whatif.peakGiven'),
+                        factor: volumeFactor ? format.number(volumeFactor, 2) : '—',
+                      })}
+                </span>
+              </>
+            ) : basis === 'factor' || scope === 'all' ? (
               <>
                 <div className="row wrap" style={{ gap: 6 }}>
                   {PRESETS.map((preset) => (
@@ -157,6 +229,10 @@ export function CapacityView({ project, model, canOperate }: { project: { id: st
           </div>
         </div>
       </Panel>
+
+      {scope === 'entry' && profile && profile.dailyVolume !== null ? (
+        <Timeline profile={profile} currentRate={currentRate} peak={peak} target={basis === 'daily' ? volume : factor && profile.dailyVolume ? profile.dailyVolume * factor : null} firstFactor={simulation?.firstLimit?.atFactor ?? null} now={now} />
+      ) : null}
 
       {simulation ? (
         <div className="grid cols-4">

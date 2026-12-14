@@ -13,7 +13,7 @@ Rules run after every collection. What they find becomes a finding with evidence
 3. Three clean collections in a row **resolve** it. The same problem coming back within 30 minutes reopens the old finding quietly, counting the reopen, instead of announcing a new one.
 4. Anyone with the operator role can **acknowledge** a finding or **reopen** it.
 
-Opening and escalating notify the inbox and matching Slack channels once per severity, and an announced finding notifies again when it resolves; informational findings stay quiet. Each finding shows its category, first and last seen, occurrences, the evidence and numbered fixes, and can be sent to Claude for an analysis, which is kept as the playbook for that rule on that resource (see [The Claude assistant](11-assistant.md)). Active findings are listed by severity and then by when they opened, resolved ones by when they resolved, thirty at a time. While a finding stays open and unchanged, its numbers and last seen are written at most every 30 seconds; a change in severity is written at once.
+Opening and escalating notify the inbox and matching channels once per severity, and an announced finding notifies again when it resolves; informational findings stay quiet. A finding at or above the project's incident threshold is announced through the [incident](26-incidents.md) it joins; its page shows that incident, why it is quiet when it is held (silenced, maintenance window or deploy grace), the runbooks that match it and **Silence**. Each finding shows its category, first and last seen, occurrences, the evidence and numbered fixes, and can be sent to Claude for an analysis, which is kept as the playbook for that rule on that resource (see [The Claude assistant](11-assistant.md)). Active findings are listed by severity and then by when they opened, resolved ones by when they resolved, thirty at a time. While a finding stays open and unchanged, its numbers and last seen are written at most every 30 seconds; a change in severity is written at once.
 
 Under **Investigate** each finding opens what explains it:
 
@@ -69,6 +69,7 @@ The list opens with the active findings counted by severity and by category.
 | `worker.restarts` | Instances restarting | 1 over 30 collections, critical at 5 |
 | `worker.at_max` | At the platform's maximum instances with work waiting | — |
 | `worker.not_ready` | The platform reporting the revision or replicas not ready | 2 collections |
+| `worker.job_failed` | A job's last finished execution failed; closes when a later one succeeds | — |
 | `worker.relation.missing` | A relation to a consumer or stream NATS no longer has | — |
 | `worker.overprovisioned` | Far more instances than the measured traffic needed (informational) | 3× the peak over 30 collections |
 | `api.down` | The API's health check failing several times in a row | 2 checks |

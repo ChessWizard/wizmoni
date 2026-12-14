@@ -30,6 +30,7 @@ export function TechLogo({ tech, size = 18, title, ...props }: { tech: Tech; siz
 const PLATFORM_TECH: Record<string, Tech> = {
   cloud_run_service: 'gcp',
   cloud_run_worker_pool: 'gcp',
+  cloud_run_job: 'gcp',
   kubernetes: 'kubernetes',
   docker: 'docker',
 };

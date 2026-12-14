@@ -6,9 +6,10 @@ import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { fetchJson } from '@/shared/lib/fetcher';
 import { useFormat } from '@/shared/lib/format';
-import type { ChartSeries } from '@/shared/ui/charts';
+import type { ChartMarker, ChartSeries } from '@/shared/ui/charts';
 import { AreaChart } from '@/shared/ui/charts';
 import { Segmented } from '@/shared/ui/interactive';
+import { ChartSkeleton } from '@/shared/ui/skeleton';
 
 export interface ChartPreset {
   id: string;
@@ -38,6 +39,7 @@ export function HistoryChart({ resourceId, presets }: { resourceId: string; pres
   const preset = presets.find((item) => item.id === presetId) ?? presets[0];
   const query = preset ? `/api/resources/${resourceId}/series?range=${range}&${preset.keys.map((item) => `key=${encodeURIComponent(item.key)}`).join('&')}` : null;
   const { data } = useSWR<SeriesPayload>(query, fetchJson, { refreshInterval: range === '15m' || range === '1h' ? 15_000 : 60_000 });
+  const { data: deploys } = useSWR<{ markers: ChartMarker[] }>(data ? `/api/resources/${resourceId}/deploys?from=${data.from}&to=${data.to}` : null, fetchJson, { refreshInterval: 60_000 });
   const series: ChartSeries[] = preset
     ? preset.keys.map((item, index) => ({
         label: item.label,
@@ -61,13 +63,18 @@ export function HistoryChart({ resourceId, presets }: { resourceId: string; pres
         </select>
         <Segmented value={range} onChange={setRange} options={RANGES.map((value) => ({ value, label: value }))} />
       </div>
-      <AreaChart
-        series={series}
-        format={formatter}
-        empty={t('chart.empty')}
-        window={data ? { from: data.from, to: data.to } : undefined}
-        gapMs={data ? data.bucketSec * 2_500 : undefined}
-      />
+      {data ? (
+        <AreaChart
+          series={series}
+          format={formatter}
+          empty={t('chart.empty')}
+          window={{ from: data.from, to: data.to }}
+          gapMs={data.bucketSec * 2_500}
+          markers={deploys?.markers ?? []}
+        />
+      ) : (
+        <ChartSkeleton height={220} />
+      )}
       {data ? (
         <div className="xs faint">
           {data.tiers.length ? t(`chart.resolution.${data.tiers[0]}`, { step: format.duration(data.bucketSec) }) : null}

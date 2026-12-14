@@ -42,6 +42,7 @@ export interface ApiCapacity {
   utilization: number | null;
   /** Requests being served at any moment, by Little's law: rate × mean latency. */
   inFlight: number | null;
+  perInstanceRate?: number | null;
 }
 
 export interface ApiDerived {
@@ -137,6 +138,7 @@ export function deriveApi(input: {
       peak: traffic?.concurrency.peak ?? null,
       utilization: limit !== null && limit > 0 && used !== null ? used / limit : null,
       inFlight: traffic && traffic.latency.mean !== null ? (traffic.requestRate * traffic.latency.mean) / 1000 : null,
+      perInstanceRate: config.perInstanceRate ?? null,
     },
     slo: { latencyMs: config.latencyMs, errorPct: config.errorPct },
     consumes: base.consumes,

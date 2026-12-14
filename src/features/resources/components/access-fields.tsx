@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react';
 import type { HttpAuthConfig, TlsConfig } from '@/core/resources/kinds';
 import { useTranslator } from '@/shared/i18n/provider';
+import { PasswordInput } from '@/shared/ui/password-input';
 
 /** A secret input that never shows what is stored: empty keeps it, typing replaces it. */
 export function SecretInput({
@@ -30,7 +31,7 @@ export function SecretInput({
       {multiline ? (
         <textarea id={id} className="textarea" value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} autoComplete="off" spellCheck={false} />
       ) : (
-        <input id={id} className="input" type="password" value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} autoComplete="off" />
+        <PasswordInput id={id} className="input" value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} autoComplete="off" />
       )}
       {hint ? <span className="hint">{hint}</span> : null}
     </div>

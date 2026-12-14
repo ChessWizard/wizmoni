@@ -8,7 +8,7 @@ import { LogsScreen } from '@/features/logs/components/logs-screen';
 
 export default async function LogsPage({ params, searchParams }: { params: Promise<{ slug: string; id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const [{ slug, id }, query] = await Promise.all([params, searchParams]);
-  const [, project, resource] = await Promise.all([requirePermission('operate'), loadProject(slug), getResource(id)]);
+  const [, project, resource] = await Promise.all([requirePermission('operate', { resource: id }), loadProject(slug), getResource(id)]);
   if (!resource || resource.projectId !== project.id) notFound();
   const text = (value: string | string[] | undefined) => (typeof value === 'string' ? value : '');
   const windowMinutes = Number(text(query.window)) || null;

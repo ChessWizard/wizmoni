@@ -1,13 +1,37 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { AUDIT_EXPORT_KINDS, AUDIT_EXPORT_START } from '@/core/audit/export';
+import { PROJECT_ROLES } from '@/core/auth/access';
 import { ROLES } from '@/core/auth/roles';
+import { PASSWORD_MODES, SSO_PROVIDERS } from '@/core/auth/sso';
 import { BACKUP_STRATEGIES } from '@/core/backups/types';
+import { ASSERT_OPS, ASSERT_TARGETS, CHECK_KINDS } from '@/core/checks/model';
 import { EFFORTS } from '@/core/claude/prompts';
+import { BUDGET_LEVELS, BUDGET_SCOPES } from '@/core/costs/budgets';
+import { COST_GROUPS, COST_RANGES } from '@/core/costs/query';
+import { COST_SPLITS } from '@/core/costs/rates';
+import { SAVING_KINDS } from '@/core/costs/savings';
+import { VOLUME_KEYS } from '@/core/costs/settings';
+import { UNIT_RANGES } from '@/core/costs/unit';
+import { STAT_AGGREGATES, WIDGET_HEIGHTS, WIDGET_KINDS, WIDGET_WIDTHS } from '@/core/dashboards/model';
+import { DEPLOY_SOURCES } from '@/core/deploys/model';
+import { INGEST_SCOPES } from '@/core/ingest/tokens';
 import { NOTIFICATION_KINDS } from '@/core/notifications/types';
+import { OBSERVE_RULES, OBSERVE_SOURCES } from '@/core/observe/rules';
+import { END_REASONS, FAULT_TYPES, RUN_STATUSES, VERDICTS } from '@/core/planning/chaos';
+import { FAILURE_BEHAVIOURS } from '@/core/planning/dependencies';
+import { FORECAST_KEYS } from '@/core/planning/forecast';
+import { LOAD_FORMATS, LOAD_SIGNALS } from '@/core/planning/loadtest';
 import { RESOURCE_KINDS, WORKER_PLATFORMS } from '@/core/resources/kinds';
 import { RULES } from '@/core/rules/catalog';
 import { SEVERITIES } from '@/core/rules/types';
+import { SEARCH_KINDS } from '@/core/search/rank';
+import { SECURITY_KINDS, SECURITY_STATES } from '@/core/security/inventory';
+import { PORT_SERVICES } from '@/core/security/ports';
+import { COMPONENT_SOURCES, STATUS_LEVELS } from '@/core/status/model';
+import { PROJECT_TABS } from '@/features/settings/project-tabs';
+import { SETTINGS_TABS } from '@/features/settings/tabs';
 import en from '@/shared/i18n/messages/en.json';
 import tr from '@/shared/i18n/messages/tr.json';
 
@@ -43,7 +67,7 @@ describe('catalogues', () => {
 
 describe('keys chosen at runtime', () => {
   it('cover every rule: title, message, about and each fix', () => {
-    for (const rule of RULES) {
+    for (const rule of [...RULES, ...OBSERVE_RULES]) {
       for (const part of ['title', 'message', 'about']) expect(EN, `${rule.key}.${part}`).toHaveProperty([`rule.${rule.key}.${part}`]);
       for (let index = 1; index <= rule.fixes; index++) expect(EN).toHaveProperty([`rule.${rule.key}.fix.${index}`]);
       expect(EN).toHaveProperty([`category.${rule.category}`]);
@@ -75,6 +99,73 @@ describe('keys chosen at runtime', () => {
       ['analysis.urgency.', ['now', 'soon', 'later']],
       ['analysis.kind.', ['scale', 'configuration', 'code', 'infrastructure', 'investigate', 'backup', 'other']],
       ['settings.key.source.', ['settings', 'env', 'none']],
+      ['finding.source.', ['collector', ...OBSERVE_SOURCES]],
+      ['check.kind.', CHECK_KINDS],
+      ['check.op.', ASSERT_OPS],
+      ['check.target.', ASSERT_TARGETS],
+      ['slo.kind.', ['ratio', 'threshold', 'check', 'traces']],
+      ['deploy.source.', DEPLOY_SOURCES],
+      ['ingest.scope.', INGEST_SCOPES],
+      ['reliability.tab.', ['slos', 'checks', 'logs', 'deploys']],
+      ['planning.tab.', ['forecast', 'whatif', 'loadtests', 'chaos', 'dependencies']],
+      ['forecast.metric.', FORECAST_KEYS],
+      ['forecast.season.', ['weekly', 'daily', 'none']],
+      ['forecast.confidence.', ['high', 'medium', 'low']],
+      ['forecast.status.', ['crit', 'warn', 'ok', 'none']],
+      ['forecast.limitSource.', ['const', 'series', 'capacity']],
+      ['loadtest.format.', LOAD_FORMATS],
+      ['loadtest.signal.', LOAD_SIGNALS],
+      ['loadtest.capacity.', ['measured', 'lower-bound']],
+      ['loadtest.source.', ['upload', 'api']],
+      ['loadtest.rateSource.', ['server', 'client', 'none']],
+      ['loadtest.instancesSource.', ['measured', 'given']],
+      ['chaos.status.', RUN_STATUSES],
+      ['chaos.verdict.', ['none', ...VERDICTS]],
+      ['chaos.endReason.', END_REASONS],
+      ['chaos.reason.', [...END_REASONS.filter((reason) => reason !== 'elapsed'), 'expectation', 'recovery', 'noData']],
+      ['chaos.fault.', FAULT_TYPES],
+      ['deps.behaviour.', FAILURE_BEHAVIOURS],
+      ['costs.tab.', ['overview', 'budgets', 'unit', 'savings', 'sources']],
+      ['costs.range.', [...COST_RANGES, ...UNIT_RANGES]],
+      ['costs.group.', COST_GROUPS],
+      ['costs.granularity.', ['day', 'week', 'month']],
+      ['costs.rate.split.', COST_SPLITS],
+      ['costs.budget.scope.', BUDGET_SCOPES],
+      ['costs.budget.scopeHint.', BUDGET_SCOPES],
+      ['costs.budget.level.', BUDGET_LEVELS],
+      ['costs.savings.kind.', SAVING_KINDS],
+      ['costs.savings.kindHint.', SAVING_KINDS],
+      ['costs.savings.fix.', SAVING_KINDS],
+      ['costs.unit.key.', VOLUME_KEYS],
+      ['security.tab.', ['overview', 'exposure', 'keys', 'access']],
+      ['security.kind.', SECURITY_KINDS],
+      ['security.kindHint.', SECURITY_KINDS],
+      ['security.state.', [...SECURITY_STATES, 'accepted']],
+      ['security.port.', PORT_SERVICES],
+      ['security.settings.', ['keyRotationDays', 'secretRotationDays', 'warnDays', 'critDays', 'keyRotationDaysHint', 'secretRotationDaysHint', 'warnDaysHint', 'critDaysHint']],
+      ['members.role.', ['default', ...PROJECT_ROLES]],
+      ['sso.provider.', SSO_PROVIDERS],
+      ['sso.passwordLogin.', PASSWORD_MODES],
+      ['auditExport.kind.', AUDIT_EXPORT_KINDS],
+      ['auditExport.kindHint.', AUDIT_EXPORT_KINDS],
+      ['auditExport.start.', AUDIT_EXPORT_START],
+      ['auditExport.roleHint.', ['gcs', 'bigquery']],
+      ['auditExport.secret.', ['signing', 'token']],
+      ['auditExport.secretHint.', ['signing', 'token']],
+      ['settings.tab.', SETTINGS_TABS],
+      ['projectSettings.tab.', PROJECT_TABS],
+      ['dashboards.kind.', WIDGET_KINDS],
+      ['dashboards.kindHint.', WIDGET_KINDS],
+      ['dashboards.aggregate.', STAT_AGGREGATES],
+      ['dashboards.width.', WIDGET_WIDTHS.map(String)],
+      ['dashboards.height.', WIDGET_HEIGHTS.map(String)],
+      ['palette.kind.', ['page', 'action', ...SEARCH_KINDS]],
+      ['statusPage.level.', STATUS_LEVELS],
+      ['statusPage.banner.', STATUS_LEVELS],
+      ['statusPage.source.', COMPONENT_SOURCES],
+      ['statusPage.automaticHint.', COMPONENT_SOURCES],
+      ['statusPage.incident.', ['investigating', 'identified', 'monitoring', 'resolved']],
+      ['mobile.scope.', ['all', 'mine']],
     ];
     for (const [prefix, values] of families) {
       for (const value of values) expect(EN, prefix + value).toHaveProperty([prefix + value]);
@@ -94,5 +185,54 @@ describe('keys chosen at runtime', () => {
     }
     expect(used.size).toBeGreaterThan(40);
     for (const key of used) expect(EN, key).toHaveProperty([key]);
+  });
+
+  it('cover every security, sign-in and audit export error the code can return', () => {
+    const keys = new Set<string>();
+    const files = [
+      ...sources('src/core/security'),
+      ...sources('src/services/security'),
+      ...sources('src/features/security'),
+      'src/core/auth/sso.ts',
+      'src/services/auth/sso.ts',
+      'src/core/audit/export.ts',
+      'src/services/audit/export.ts',
+      'src/features/settings/security-actions.ts',
+    ];
+    for (const file of files) {
+      for (const match of readFileSync(file, 'utf8').matchAll(/'((?:sso|auditExport|security|members|auth)(?:\.[A-Za-z]+)*\.error\.[\w-]+)'/g)) keys.add(match[1]);
+    }
+    expect(keys.size).toBeGreaterThan(50);
+    for (const key of keys) expect(EN, key).toHaveProperty([key]);
+  });
+
+  it('cover every dashboard, saved view and status page error the code can return', () => {
+    const keys = new Set<string>();
+    const files = [
+      ...sources('src/core/dashboards'),
+      ...sources('src/services/dashboards'),
+      ...sources('src/features/dashboards'),
+      ...sources('src/core/views'),
+      ...sources('src/services/views'),
+      ...sources('src/features/views'),
+      ...sources('src/core/status'),
+      ...sources('src/services/status'),
+      ...sources('src/features/status'),
+      ...sources('src/features/oncall'),
+    ];
+    for (const file of files) {
+      for (const match of readFileSync(file, 'utf8').matchAll(/'((?:dashboards|views|statusPage|mobile)\.error\.[\w-]+)'/g)) keys.add(match[1]);
+    }
+    expect(keys.size).toBeGreaterThan(25);
+    for (const key of keys) expect(EN, key).toHaveProperty([key]);
+  });
+
+  it('cover every planning error the services can raise', () => {
+    const keys = new Set<string>();
+    for (const file of [...sources('src/core/planning'), ...sources('src/services/planning'), ...sources('src/features/planning')]) {
+      for (const match of readFileSync(file, 'utf8').matchAll(/'((?:chaos|loadtest|forecast)\.error\.[\w-]+)'/g)) keys.add(match[1]);
+    }
+    expect(keys.size).toBeGreaterThan(20);
+    for (const key of keys) expect(EN, key).toHaveProperty([key]);
   });
 });

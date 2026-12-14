@@ -1,20 +1,24 @@
 import { can } from '@/core/auth/roles';
 import { isAgentOnline } from '@/core/agent/protocol';
 import { claudeOf, listAgents, pendingPairing } from '@/services/agent/registry';
+import { exportCredentials, listAuditExports } from '@/services/audit/export';
 import { requireUser } from '@/services/auth/guard';
 import { invitationState, listInvitations } from '@/services/auth/invitations';
+import { redirectUri, ssoView } from '@/services/auth/sso';
 import { branding, storedBranding } from '@/services/branding/branding';
 import { claudeCodeStatus } from '@/services/claude/engines';
 import { modelOptions } from '@/services/claude/models';
 import { prisma } from '@/services/db/client';
 import { storageStatus } from '@/services/metrics/maintenance';
 import { getTheme } from '@/services/panel/locale';
+import { mailView } from '@/services/mail/settings';
 import { publicUrl } from '@/services/paths';
 import { anthropicKey, assistantSettings, consoleSettings, maskedAnthropicKey, retentionSettings } from '@/services/settings/settings';
 import type { SettingsData } from '@/features/settings/components/console-settings-screen';
 import { ConsoleSettingsScreen } from '@/features/settings/components/console-settings-screen';
 import type { SettingsTab } from '@/features/settings/tabs';
 import { SETTINGS_TABS } from '@/features/settings/tabs';
+import { headers } from 'next/headers';
 
 function checkedAt(): number {
   return Date.now();
@@ -25,7 +29,7 @@ export default async function ConsoleSettingsPage({ searchParams }: { searchPara
   const user = await requireUser();
   const canAdmin = can(user.role, 'admin');
   const canConfigure = can(user.role, 'configure');
-  const tabs = SETTINGS_TABS.filter((item) => (item === 'people' ? canAdmin : item === 'data' || item === 'assistant' ? canConfigure : true));
+  const tabs = SETTINGS_TABS.filter((item) => (item === 'people' || item === 'mail' || item === 'security' ? canAdmin : item === 'data' || item === 'assistant' ? canConfigure : true));
   const requested = (await searchParams).tab as SettingsTab | undefined;
   const tab: SettingsTab = requested && tabs.includes(requested) ? requested : 'general';
   const data: SettingsData = {};
@@ -88,6 +92,14 @@ export default async function ConsoleSettingsPage({ searchParams }: { searchPara
       }),
       pendingPairing: pairing ? { expiresAt: pairing.expiresAt.getTime() } : null,
     };
+  } else if (tab === 'security') {
+    const list = await headers();
+    const host = list.get('x-forwarded-host') ?? list.get('host') ?? 'localhost';
+    const origin = `${list.get('x-forwarded-proto') ?? 'http'}://${host}`;
+    const [sso, exports, credentials] = await Promise.all([ssoView(), listAuditExports(), exportCredentials()]);
+    data.security = { sso, redirectUri: redirectUri(origin), stable: Boolean(publicUrl()), exports, credentials };
+  } else if (tab === 'mail') {
+    data.mail = { view: await mailView() };
   } else if (tab === 'data') {
     const retention = await retentionSettings();
     data.data = { retention, storage: await storageStatus(retention) };

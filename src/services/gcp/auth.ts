@@ -120,6 +120,10 @@ export async function gcpAuth(credentialId: string | null | undefined): Promise<
   return auth;
 }
 
+export function forgetGcpToken(credentialId: string): void {
+  tokens.delete(credentialId);
+}
+
 export class GcpError extends Error {
   constructor(
     readonly status: number,

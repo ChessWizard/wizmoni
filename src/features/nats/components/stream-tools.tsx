@@ -9,6 +9,7 @@ import { useFormat } from '@/shared/lib/format';
 import { Meter } from '@/shared/ui/charts';
 import { Icon } from '@/shared/ui/icons';
 import { Modal } from '@/shared/ui/interactive';
+import { InlineSkeleton } from '@/shared/ui/skeleton';
 
 interface SubjectsPayload {
   subjects?: { subject: string; count: number }[];
@@ -28,7 +29,7 @@ function SubjectsBody({ resourceId, stream }: { resourceId: string; stream: stri
     const response = await fetch(withBasePath(url));
     return (await response.json()) as SubjectsPayload;
   });
-  if (isLoading || !data) return <div className="muted small">{t('common.loading')}</div>;
+  if (isLoading || !data) return <InlineSkeleton lines={4} />;
   if (data.error) return <div className="notice crit small">{data.error}</div>;
   const subjects = data.subjects ?? [];
   const top = subjects[0]?.count ?? 1;
@@ -65,7 +66,7 @@ function MessagesBody({ resourceId, stream }: { resourceId: string; stream: stri
   const t = useTranslator();
   const format = useFormat();
   const { data, isLoading } = useSWR<MessagesPayload>(`/api/resources/${resourceId}/messages?stream=${encodeURIComponent(stream)}&count=10`, fetchJson);
-  if (isLoading || !data) return <div className="muted small">{t('common.loading')}</div>;
+  if (isLoading || !data) return <InlineSkeleton lines={4} />;
   if (data.error) return <div className="notice crit small">{data.error}</div>;
   return (
     <div className="stack">

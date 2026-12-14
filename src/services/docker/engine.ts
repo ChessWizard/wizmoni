@@ -32,6 +32,8 @@ interface ContainerSummary {
   Id: string;
   Names: string[];
   State: string;
+  Image?: string;
+  ImageID?: string;
 }
 
 interface ContainerStats {
@@ -90,6 +92,7 @@ export async function dockerWorkerInfo(target: DockerTarget, secret: WorkerSecre
     memoryUtilization: measured ? memoryRatio / measured : null,
     ready: running.length > 0 ? healthy : false,
     restarts,
+    image: running[0] ? (running[0].ImageID ? `${running[0].Image ?? ''}@${running[0].ImageID}` : (running[0].Image ?? null)) : null,
   };
 }
 

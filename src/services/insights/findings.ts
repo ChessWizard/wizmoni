@@ -53,6 +53,21 @@ export function onFinding(hook: Hook): void {
   if (!hooks.includes(hook)) hooks.push(hook);
 }
 
+type ResolvedHook = (finding: Finding) => Promise<boolean | void>;
+const resolvedHooks: ResolvedHook[] = [];
+
+export function onFindingResolved(hook: ResolvedHook): void {
+  if (!resolvedHooks.includes(hook)) resolvedHooks.push(hook);
+}
+
+async function runResolvedHooks(finding: Finding): Promise<boolean> {
+  let handled = false;
+  for (const hook of resolvedHooks) {
+    if ((await hook(finding).catch(() => false)) === true) handled = true;
+  }
+  return handled;
+}
+
 /**
  * Bring the stored findings of one resource in line with what the rules saw this time:
  * new hits open a finding, repeated hits refresh it, missed ones count down to resolved.
@@ -65,9 +80,40 @@ export async function reconcileFindings(input: {
   hits: EvaluatedHit[];
   collectionFailed: boolean;
 }): Promise<void> {
-  const { projectId, resourceId, hits } = input;
+  await reconcile({ ...input, source: 'collector', scopeKey: null });
+}
+
+export async function reconcileScope(input: {
+  projectId: string;
+  projectSlug: string;
+  source: string;
+  scopeKey: string;
+  resourceId: string | null;
+  resourceName: string;
+  hits: EvaluatedHit[];
+}): Promise<void> {
+  await reconcile({ ...input, collectionFailed: false });
+}
+
+export async function clearScope(input: { projectId: string; projectSlug: string; source: string; scopeKey: string; resourceId: string | null; resourceName: string }): Promise<void> {
+  await reconcile({ ...input, hits: [], collectionFailed: false, forceResolve: true });
+}
+
+async function reconcile(input: {
+  projectId: string;
+  projectSlug: string;
+  source: string;
+  scopeKey: string | null;
+  resourceId: string | null;
+  resourceName: string;
+  hits: EvaluatedHit[];
+  collectionFailed: boolean;
+  forceResolve?: boolean;
+}): Promise<void> {
+  const { projectId, resourceId, hits, source, scopeKey } = input;
+  const scope = scopeKey ?? resourceId ?? projectId;
   const active = await prisma.finding.findMany({
-    where: { projectId, resourceId, status: { in: ['OPEN', 'ACKNOWLEDGED'] } },
+    where: { projectId, source, ...(scopeKey ? { scopeKey } : { resourceId }), status: { in: ['OPEN', 'ACKNOWLEDGED'] } },
   });
   const byFingerprint = new Map(active.map((finding) => [finding.fingerprint, finding]));
   const seen = new Set<string>();
@@ -75,7 +121,7 @@ export async function reconcileFindings(input: {
   const link = `/p/${input.projectSlug}/insights`;
 
   for (const hit of hits) {
-    const fingerprint = fingerprintOf(resourceId, hit.ruleKey, hit.subject);
+    const fingerprint = fingerprintOf(scope, hit.ruleKey, hit.subject);
     seen.add(fingerprint);
     const params = { ...hit.params, resource: input.resourceName };
     const existing = byFingerprint.get(fingerprint);
@@ -111,6 +157,8 @@ export async function reconcileFindings(input: {
         data: {
           projectId,
           resourceId,
+          source,
+          scopeKey,
           ruleKey: hit.ruleKey,
           fingerprint,
           subject: hit.subject,
@@ -155,15 +203,19 @@ export async function reconcileFindings(input: {
   for (const finding of active) {
     if (seen.has(finding.fingerprint)) continue;
     if (input.collectionFailed && !ERROR_RULES.has(finding.ruleKey)) continue;
-    const missed = finding.missed + 1;
+    const missed = input.forceResolve ? Math.max(RESOLVE_AFTER, finding.missed + 1) : finding.missed + 1;
     if (missed < RESOLVE_AFTER) {
       await prisma.finding.update({ where: { id: finding.id }, data: { missed } });
       continue;
     }
     const hitsSince = pendingHits.get(finding.id) ?? 0;
     pendingHits.delete(finding.id);
-    await prisma.finding.update({ where: { id: finding.id }, data: { missed, status: 'RESOLVED', resolvedAt: now, ...(hitsSince ? { occurrences: { increment: hitsSince } } : {}) } });
-    if (finding.notifiedSeverity !== null) {
+    const resolved = await prisma.finding.update({
+      where: { id: finding.id },
+      data: { missed, status: 'RESOLVED', resolvedAt: now, announcePending: false, ...(hitsSince ? { occurrences: { increment: hitsSince } } : {}) },
+    });
+    const handled = await runResolvedHooks(resolved);
+    if (!handled && finding.notifiedSeverity !== null) {
       await notify({
         projectId,
         kind: 'finding.resolved',
@@ -178,19 +230,28 @@ export async function reconcileFindings(input: {
   }
 }
 
-type Announcer = (finding: Finding, kind: 'finding.opened' | 'finding.escalated', params: Record<string, string | number>, link: string) => Promise<void>;
+export type AnnounceKind = 'finding.opened' | 'finding.escalated' | 'incident.opened' | 'incident.escalated' | 'incident.reopened';
+
+export interface AnnounceExtra {
+  titleKey?: string;
+  incidentId?: string;
+  params?: Record<string, string | number>;
+}
+
+type Announcer = (finding: Finding, kind: AnnounceKind, params: Record<string, string | number>, link: string, extra?: AnnounceExtra) => Promise<void>;
 
 /** The plain announcement; the analysis module replaces it with one that carries an action plan. */
-let announcer: Announcer = async (finding, kind, params, link) => {
+let announcer: Announcer = async (finding, kind, params, link, extra) => {
   await notify({
     projectId: finding.projectId,
     kind,
     severity: finding.severity,
-    titleKey: `rule.${finding.ruleKey}.title`,
+    titleKey: extra?.titleKey ?? `rule.${finding.ruleKey}.title`,
     bodyKey: `rule.${finding.ruleKey}.message`,
-    params,
+    params: { ...params, ...extra?.params },
     link,
     findingId: finding.id,
+    incidentId: extra?.incidentId,
   });
 };
 
@@ -198,8 +259,33 @@ export function setAnnouncer(next: Announcer): void {
   announcer = next;
 }
 
+export interface RouteInput {
+  finding: Finding;
+  kind: 'finding.opened' | 'finding.escalated';
+  params: Record<string, string | number>;
+  link: string;
+  announce: (kind?: AnnounceKind, link?: string, extra?: AnnounceExtra) => Promise<void>;
+}
+
+type Router = (input: RouteInput) => Promise<void>;
+let router: Router | null = null;
+
+export function setFindingRouter(next: Router): void {
+  router = next;
+}
+
 async function announceFinding(finding: Finding, kind: 'finding.opened' | 'finding.escalated', params: Record<string, string | number>, link: string): Promise<void> {
-  await announcer(finding, kind, params, link);
+  const announce = (override?: AnnounceKind, overrideLink?: string, extra?: AnnounceExtra) => announcer(finding, override ?? kind, params, overrideLink ?? link, extra);
+  if (router) {
+    await router({ finding, kind, params, link, announce });
+    return;
+  }
+  await announce();
+}
+
+export async function releaseFinding(finding: Finding, resourceName: string, projectSlug: string): Promise<void> {
+  const params = { ...(finding.params as Record<string, string | number>), resource: resourceName };
+  await announceFinding(finding, 'finding.opened', params, `/p/${projectSlug}/insights?f=${finding.id}`);
 }
 
 export async function acknowledgeFinding(id: string, userId: string): Promise<void> {

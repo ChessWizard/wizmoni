@@ -13,12 +13,15 @@ A worker is a service that consumes from or publishes into NATS and calls other 
 | None | Instances from NATS: matching connection names, or the subscribers of a push consumer | — | — |
 | Cloud Run service | Instance count, CPU and memory utilisation (Cloud Monitoring), minimum and maximum instances, CPU throttling, revision, limits | `scaling.minInstanceCount` (or the manual count when the service uses manual scaling) | Container limits, as a new revision |
 | Cloud Run worker pool | Manual instance count, the same utilisation, limits | `scaling.manualInstanceCount` | Container limits |
+| Cloud Run job | Running tasks, tasks per execution, parallelism, the latest and last finished execution and its result, retries, limits | — (runs as executions) | — (edit the task template) |
 | Kubernetes | Replicas (desired, ready), pods and restarts, CPU and memory from `metrics.k8s.io`, limits | The deployment's or stateful set's `/scale` subresource | The container's limits and requests |
+| Kubernetes CronJob | Active jobs, completions, parallelism, the latest and last finished job and its result, failed pods, limits | — (runs on its schedule) | — (edit the job template) |
 | Docker | Running containers of a compose service or a container, restarts | `docker compose up --scale` | — (edit the compose file) |
 
 - **Cloud Run** needs a Google Cloud credential on the project with `run.services.get` and `run.services.update` (or the worker pool equivalents) and `monitoring.timeSeries.list`.
 - **Kubernetes** reaches the API server in one of two ways. Inside the cluster, leave the API URL empty and wizmoni uses the pod's service account. From outside, give the API URL, a token and the cluster's CA. The account needs `get` and `patch` on the deployment or stateful set and its `scale` subresource, `list` on pods, and `get` and `list` on `pods.metrics.k8s.io` for usage.
 - **Docker** reads the local socket, or a remote engine at `tcp://host:2376` with the client certificate and key the engine trusts. Scaling a compose service needs the docker CLI with compose and the compose file path.
+- **Jobs** — a worker that runs to completion instead of serving: a *Cloud Run job*, or a *Kubernetes* worker with the workload *CronJob*. It has an **Executions** tab instead of revisions and scaling: its runs, their tasks and logs, run now with overrides, stop, delete and pause the schedule. The rules that judge a service between runs (no instances, not ready, at the maximum, restarts, silent output, over-provisioned) stay quiet for a job; `worker.job_failed` raises a finding when the last finished execution failed. See [Job executions](35-executions.md).
 
 ## APIs
 

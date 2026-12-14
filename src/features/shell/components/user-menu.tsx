@@ -73,6 +73,10 @@ export function UserMenu({ user, theme }: { user: { name: string; email: string 
             <Icon name="users" size={16} />
             <span className="grow">{t('nav.myAccount')}</span>
           </Link>
+          <Link href="/oncall" role="menuitem" className="menu-item" onClick={() => setOpen(false)}>
+            <Icon name="phoneScreen" size={16} />
+            <span className="grow">{t('nav.oncall')}</span>
+          </Link>
           <button type="button" role="menuitem" className="menu-item" onClick={() => start(() => signOut())}>
             <Icon name="logout" size={16} />
             <span className="grow">{t('nav.signOut')}</span>

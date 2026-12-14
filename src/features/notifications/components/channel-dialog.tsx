@@ -1,6 +1,8 @@
 'use client';
 
 import { useState, useTransition } from 'react';
+import type { ChannelDraft, ChannelEditView, ChannelKind } from '@/core/notifications/channels';
+import { CHANNEL_KINDS, CHANNEL_LABEL } from '@/core/notifications/channels';
 import type { NotificationKind } from '@/core/notifications/types';
 import { NOTIFICATION_GROUPS, SELECTABLE_KINDS } from '@/core/notifications/types';
 import type { MessageKey } from '@/shared/i18n/translate';
@@ -10,6 +12,7 @@ import { Icon } from '@/shared/ui/icons';
 import { ConfirmButton, CopyButton, Modal, Segmented } from '@/shared/ui/interactive';
 import { Chip } from '@/shared/ui/primitives';
 import { deleteChannelAction, saveChannelAction, testChannelAction, updateChannelAction } from '../actions';
+import { PasswordInput } from '@/shared/ui/password-input';
 
 type Severity = 'INFO' | 'WARN' | 'CRIT';
 
@@ -22,14 +25,21 @@ export interface ChannelRow {
   locale: 'en' | 'tr';
   enabled: boolean;
   /** Present only for people who may change the channel. */
-  webhookUrl: string | null;
+  config: ChannelEditView | null;
+  target: string | null;
   createdAt: number;
   deliveries: { ok: boolean; error: string | null; at: number }[];
 }
 
 interface Draft {
   name: string;
-  webhookUrl: string;
+  channelKind: ChannelKind;
+  url: string;
+  secret: string;
+  clearSecret: boolean;
+  headers: { name: string; value: string; kept: boolean }[];
+  region: 'us' | 'eu';
+  to: string;
   locale: 'en' | 'tr';
   minSeverity: Severity;
   mode: 'all' | 'only';
@@ -39,9 +49,16 @@ interface Draft {
 
 function draftOf(channel: ChannelRow | null): Draft {
   const kinds = (channel?.kinds ?? []).filter((kind): kind is NotificationKind => (SELECTABLE_KINDS as readonly string[]).includes(kind));
+  const config = channel?.config ?? null;
   return {
     name: channel?.name ?? '',
-    webhookUrl: channel?.webhookUrl ?? '',
+    channelKind: config?.kind ?? (channel && (CHANNEL_KINDS as readonly string[]).includes(channel.kind) ? (channel.kind as ChannelKind) : 'slack'),
+    url: config?.kind === 'slack' || config?.kind === 'webhook' ? config.url : '',
+    secret: '',
+    clearSecret: false,
+    headers: config?.kind === 'webhook' ? config.headers.map((header) => ({ name: header.name, value: '', kept: header.hasValue })) : [],
+    region: config?.kind === 'opsgenie' ? config.region : 'us',
+    to: config?.kind === 'email' ? config.to.join(', ') : '',
     locale: channel?.locale ?? 'en',
     minSeverity: channel?.minSeverity ?? 'WARN',
     mode: kinds.length ? 'only' : 'all',
@@ -53,7 +70,12 @@ function draftOf(channel: ChannelRow | null): Draft {
 function sameDraft(a: Draft, b: Draft): boolean {
   return (
     a.name === b.name &&
-    a.webhookUrl === b.webhookUrl &&
+    a.channelKind === b.channelKind &&
+    a.url === b.url &&
+    a.secret === b.secret &&
+    a.region === b.region &&
+    a.to === b.to &&
+    JSON.stringify(a.headers) === JSON.stringify(b.headers) &&
     a.locale === b.locale &&
     a.minSeverity === b.minSeverity &&
     a.mode === b.mode &&
@@ -66,7 +88,7 @@ function sameDraft(a: Draft, b: Draft): boolean {
  * One place for everything about a channel: where it posts, in which language, from which
  * severity up and which kinds of event. Used both to add a channel and to change one.
  */
-export function ChannelDialog({ projectId, channel, open, onClose }: { projectId: string; channel: ChannelRow | null; open: boolean; onClose: () => void }) {
+export function ChannelDialog({ projectId, channel, open, onClose, mailReady }: { projectId: string; channel: ChannelRow | null; open: boolean; onClose: () => void; mailReady: boolean }) {
   const t = useTranslator();
   const format = useFormat();
   const initial = draftOf(channel);
@@ -85,7 +107,7 @@ export function ChannelDialog({ projectId, channel, open, onClose }: { projectId
         setError('channel.error.noKinds');
         return;
       }
-      const input = { name: draft.name, webhookUrl: draft.webhookUrl, locale: draft.locale, minSeverity: draft.minSeverity, kinds: draft.mode === 'all' ? [] : draft.kinds, enabled: draft.enabled };
+      const input = { name: draft.name, config: configOf(draft, channel?.config ?? null), locale: draft.locale, minSeverity: draft.minSeverity, kinds: draft.mode === 'all' ? [] : draft.kinds, enabled: draft.enabled };
       const result = channel ? await updateChannelAction(channel.id, input) : await saveChannelAction(projectId, input);
       if (result && 'error' in result) setError(result.error);
       else onClose();
@@ -100,7 +122,7 @@ export function ChannelDialog({ projectId, channel, open, onClose }: { projectId
         <span className="row" style={{ gap: 8 }}>
           <Icon name="send" size={16} />
           {channel ? channel.name : t('channel.add')}
-          <Chip tone="accent">Slack</Chip>
+          <Chip tone="accent">{CHANNEL_LABEL[draft.channelKind]}</Chip>
         </span>
       }
       footer={
@@ -173,13 +195,11 @@ export function ChannelDialog({ projectId, channel, open, onClose }: { projectId
             <span className="hint">{t('channel.field.localeHint')}</span>
           </div>
           <div className="field full">
-            <label htmlFor="ch-url">{t('channel.field.webhook')}</label>
-            <div className="input-group">
-              <input id="ch-url" className="input mono" type="url" inputMode="url" value={draft.webhookUrl} onChange={(event) => set('webhookUrl', event.target.value)} autoComplete="off" spellCheck={false} required />
-              {draft.webhookUrl ? <CopyButton text={draft.webhookUrl} /> : null}
-            </div>
-            <span className="hint">{t('channel.field.webhookHint')}</span>
+            <span className="label">{t('channel.field.kind')}</span>
+            <Segmented<ChannelKind> value={draft.channelKind} onChange={(value) => set('channelKind', value)} options={CHANNEL_KINDS.map((value) => ({ value, label: CHANNEL_LABEL[value] }))} />
+            <span className="hint">{t(`channel.kindHint.${draft.channelKind}` as MessageKey)}</span>
           </div>
+          <TargetFields draft={draft} set={set} saved={channel?.config ?? null} mailReady={mailReady} />
           <div className="field full">
             <span className="label">{t('channel.field.minSeverity')}</span>
             <Segmented<Severity>
@@ -259,5 +279,105 @@ export function ChannelDialog({ projectId, channel, open, onClose }: { projectId
         ) : null}
       </form>
     </Modal>
+  );
+}
+
+function configOf(draft: Draft, saved: ChannelEditView | null): ChannelDraft {
+  const same = saved?.kind === draft.channelKind;
+  switch (draft.channelKind) {
+    case 'slack':
+      return { kind: 'slack', url: draft.url };
+    case 'webhook':
+      return { kind: 'webhook', url: draft.url, signingSecret: draft.secret ? draft.secret : !draft.clearSecret && same && saved?.kind === 'webhook' && saved.hasSigningSecret ? null : '', headers: draft.headers.map((header) => ({ name: header.name, value: header.value })) };
+    case 'pagerduty':
+      return { kind: 'pagerduty', routingKey: draft.secret || (same ? null : '') };
+    case 'opsgenie':
+      return { kind: 'opsgenie', apiKey: draft.secret || (same ? null : ''), region: draft.region };
+    case 'email':
+      return { kind: 'email', to: draft.to.split(/[\s,;]+/).filter(Boolean) };
+  }
+}
+
+function TargetFields({ draft, set, saved, mailReady }: { draft: Draft; set: <K extends keyof Draft>(key: K, value: Draft[K]) => void; saved: ChannelEditView | null; mailReady: boolean }) {
+  const t = useTranslator();
+  const same = saved?.kind === draft.channelKind ? saved : null;
+  if (draft.channelKind === 'slack' || draft.channelKind === 'webhook') {
+    return (
+      <>
+        <div className="field full">
+          <label htmlFor="ch-url">{t(draft.channelKind === 'slack' ? 'channel.field.webhook' : 'channel.field.url')}</label>
+          <div className="input-group">
+            <input id="ch-url" className="input mono" type="url" inputMode="url" value={draft.url} onChange={(event) => set('url', event.target.value)} autoComplete="off" spellCheck={false} required />
+            {draft.url ? <CopyButton text={draft.url} /> : null}
+          </div>
+          <span className="hint">{t(draft.channelKind === 'slack' ? 'channel.field.webhookHint' : 'channel.field.urlHint')}</span>
+        </div>
+        {draft.channelKind === 'webhook' ? (
+          <>
+            <div className="field full">
+              <label htmlFor="ch-secret">{t('channel.field.signingSecret')}</label>
+              <PasswordInput id="ch-secret" className="input mono" value={draft.secret} onChange={(event) => set('secret', event.target.value)} autoComplete="new-password" disabled={draft.clearSecret} placeholder={same?.kind === 'webhook' && same.hasSigningSecret ? t('channel.keepSecret') : ''} />
+              {same?.kind === 'webhook' && same.hasSigningSecret ? (
+                <label className="check small">
+                  <input type="checkbox" checked={draft.clearSecret} onChange={(event) => set('clearSecret', event.target.checked)} />
+                  {t('channel.clearSecret')}
+                </label>
+              ) : null}
+              <span className="hint">{t('channel.field.signingSecretHint')}</span>
+            </div>
+            <div className="field full">
+              <span className="label">{t('channel.field.headers')}</span>
+              <div className="stack" style={{ gap: 6 }}>
+                {draft.headers.map((header, index) => (
+                  <div key={index} className="row" style={{ gap: 6 }}>
+                    <input className="input input-sm mono" placeholder="Authorization" value={header.name} onChange={(event) => set('headers', draft.headers.map((item, at) => (at === index ? { ...item, name: event.target.value } : item)))} aria-label={t('channel.field.headerName')} />
+                    <PasswordInput className="input input-sm mono grow" value={header.value} placeholder={header.kept ? t('channel.keepSecret') : ''} onChange={(event) => set('headers', draft.headers.map((item, at) => (at === index ? { ...item, value: event.target.value } : item)))} aria-label={t('channel.field.headerValue')} autoComplete="new-password" />
+                    <button type="button" className="icon-btn" aria-label={t('common.delete')} onClick={() => set('headers', draft.headers.filter((_, at) => at !== index))}>
+                      <Icon name="x" size={14} />
+                    </button>
+                  </div>
+                ))}
+                {draft.headers.length < 10 ? (
+                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => set('headers', [...draft.headers, { name: '', value: '', kept: false }])}>
+                    <Icon name="plus" size={13} />
+                    {t('channel.addHeader')}
+                  </button>
+                ) : null}
+              </div>
+              <span className="hint">{t('channel.field.headersHint')}</span>
+            </div>
+          </>
+        ) : null}
+      </>
+    );
+  }
+  if (draft.channelKind === 'pagerduty' || draft.channelKind === 'opsgenie') {
+    const hint = same && (same.kind === 'pagerduty' || same.kind === 'opsgenie') ? same.hint : null;
+    return (
+      <>
+        <div className="field full">
+          <label htmlFor="ch-key">{t(draft.channelKind === 'pagerduty' ? 'channel.field.routingKey' : 'channel.field.apiKey')}</label>
+          <PasswordInput id="ch-key" className="input mono" value={draft.secret} onChange={(event) => set('secret', event.target.value)} autoComplete="new-password" placeholder={hint ? t('channel.keepKey', { hint }) : ''} required={!hint} />
+          <span className="hint">{t(draft.channelKind === 'pagerduty' ? 'channel.field.routingKeyHint' : 'channel.field.apiKeyHint')}</span>
+        </div>
+        {draft.channelKind === 'opsgenie' ? (
+          <div className="field">
+            <label htmlFor="ch-region">{t('channel.field.region')}</label>
+            <select id="ch-region" className="select" value={draft.region} onChange={(event) => set('region', event.target.value as 'us' | 'eu')}>
+              <option value="us">US · api.opsgenie.com</option>
+              <option value="eu">EU · api.eu.opsgenie.com</option>
+            </select>
+          </div>
+        ) : null}
+      </>
+    );
+  }
+  return (
+    <div className="field full">
+      <label htmlFor="ch-to">{t('channel.field.to')}</label>
+      <input id="ch-to" className="input" value={draft.to} onChange={(event) => set('to', event.target.value)} placeholder="oncall@example.com, ops@example.com" autoComplete="off" required />
+      <span className="hint">{t('channel.field.toHint')}</span>
+      {!mailReady ? <div className="notice warn small">{t('channel.mailMissing')}</div> : null}
+    </div>
   );
 }

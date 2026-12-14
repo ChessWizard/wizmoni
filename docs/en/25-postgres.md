@@ -73,5 +73,5 @@ The **PostgreSQL dump** strategy runs `pg_dump --format=custom` for each chosen 
 `pg_dump` must be at least the server's major version. The image ships the PostgreSQL 17 client; set `PG_DUMP_BIN` and `PG_DUMPALL_BIN` to a newer client for newer servers. The dry run shows both versions, the sizes on disk and any database the user may not connect to.
 
 <!-- foot -->
-← Previous: [Revisions, traffic and certificates](24-revisions-certificates.md) · [Documentation](README.md)
+← Previous: [Revisions, traffic and certificates](24-revisions-certificates.md) · [Documentation](README.md) · Next: [Incidents](26-incidents.md) →
 <!-- /foot -->

@@ -47,6 +47,8 @@ Whatever wizmoni runs on, it must reach each address from there. `curl http://<h
 
 Platform *Cloud Run service* or *Cloud Run worker pool*, with the project, region and name, and a Google Cloud credential on the project. Reading needs `run.services.get` and `monitoring.timeSeries.list` (Cloud Run Viewer and Monitoring Viewer); scaling and resizing also need `run.services.update` (Cloud Run Developer). On Google Cloud the credential can be the metadata server, with no key file.
 
+Platform *Cloud Run job* reads the job, its executions and tasks with Cloud Run Viewer (`run.jobs.get`, `run.executions.list`, `run.tasks.list`), the tasks' logs with Logs Viewer, and the Cloud Scheduler triggers with Cloud Scheduler Viewer. Running it with overrides, stopping and deleting executions need Cloud Run Developer (`run.jobs.runWithOverrides`, `run.executions.cancel`, `run.executions.delete`), plus Service Account User on the job's service account if Cloud Run asks for `iam.serviceAccounts.actAs`. Pausing a trigger needs Cloud Scheduler Admin.
+
 ### Kubernetes (GKE or on premises)
 
 Give wizmoni a service account that can read and scale one namespace's workloads and nothing else:
@@ -75,6 +77,17 @@ kind: RoleBinding
 metadata: { name: wizmoni, namespace: workers }
 subjects: [{ kind: ServiceAccount, name: wizmoni, namespace: workers }]
 roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: wizmoni }
+```
+
+For a CronJob worker add these rules to the role, and `get` on `pods/log` to read the jobs' logs:
+
+```yaml
+  - apiGroups: [batch]
+    resources: [cronjobs]
+    verbs: [get, patch]
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [get, list, create, patch, delete]
 ```
 
 - **wizmoni inside the cluster** — run its pod with `serviceAccountName: wizmoni` and leave the worker's API URL empty: the pod's token and CA are used.
@@ -117,11 +130,26 @@ What wizmoni can read beside a server's own protocol depends on **Runs on**, and
 
 Certificates are read by a TLS handshake from the wizmoni server, so a TLS address must be reachable from it, like any other address. See [Server Query Explorer](22-explorer.md), [Logs Explorer](23-logs.md) and [Revisions, traffic and certificates](24-revisions-certificates.md).
 
+## Costs
+
+- **Google Cloud** — the Cloud Billing export to BigQuery (detailed usage cost), read with `roles/bigquery.jobUser` on the project that runs the queries and `roles/bigquery.dataViewer` on the export dataset; the savings scan needs `roles/compute.viewer` on every project it reads. Google gives spend nowhere else: neither the Budget, Cloud Billing nor Catalog APIs return it.
+- **On premises, Docker and Kubernetes** — no bill to read: enter a monthly price per server, connection or resource, and wizmoni spreads it over the resources on it. See [Costs](30-costs.md).
+
+## Security
+
+- **Google Cloud** — the open-port scan reads firewall rules and VMs with `roles/compute.viewer` on each project. The real creation dates of service account keys come from IAM, with `roles/iam.serviceAccountViewer` on the project that owns the account. Audit export writes to Cloud Storage with `roles/storage.objectCreator` on the bucket, and to BigQuery with `roles/bigquery.dataEditor` on the dataset. Single sign-on with Google Workspace uses an OAuth client of type Web application.
+- **On premises, Docker and Kubernetes** — there is no firewall API to read, so ports are not scanned; certificates, tokens and stored secrets are checked the same way. Audit events can go to a webhook, Splunk or a syslog server over TLS (with your own CA if needed), and single sign-on works with any OpenID Connect provider, such as Keycloak or Authentik, that both wizmoni and the browsers can reach over HTTPS. See [Security](31-security.md).
+
 ## Backups, flows and the assistant
 
 - **Backups** — in Google Cloud, a bucket with versioning; on premises, an SFTP server or a mounted NAS folder; in both, **also copy to** a target in the other place for 3-2-1. See [Backups](09-backups.md).
 - **Flows** — schedules and intervals run inside wizmoni anywhere. Cloud Scheduler is an option in Google Cloud when wizmoni's address is reachable for it; on premises a crontab or a Kubernetes CronJob does the same. See [Flows and autoscaling](08-flows.md).
 - **Assistant** — the API engine needs outbound HTTPS to `api.anthropic.com` (set `HTTPS_PROXY` where traffic goes through a proxy). Paired machines dial out to wizmoni, so wizmoni itself needs no route to them. See [The Claude assistant](11-assistant.md).
+
+## Status page and the on-call app
+
+- **Status page** — customers' browsers load `/status/<address>`, `/api/status/<address>` with its `/feed`, and the page's scripts and styles under `/_next/`, all under the base path if there is one. When the console itself is private (behind a VPN or an internal load balancer), publish only those paths through your reverse proxy and keep everything else internal. Set `WIZMONI_URL` to the public address, so the settings show the link customers use and the feed's links work. A page with its own domain needs none of this on the console's address: point the domain's reverse proxy at wizmoni with the `Host` header kept, and only the status page answers there. See [Status page and mobile on-call](33-status-page-oncall.md#your-own-domain).
+- **On-call app** — installing needs HTTPS (see [Running on a server](15-docker.md)), and phones reach the console the same way people's browsers do: on a console reachable only through a VPN, the phone needs the VPN too. Nothing is pushed to phones; the view polls the console every 20 seconds while it is open, and pages keep reaching people through email, PagerDuty and Opsgenie.
 
 ## Watching a production system safely
 

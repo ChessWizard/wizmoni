@@ -10,7 +10,8 @@ export type HostTarget =
   | { type: 'gce'; project: string; zone: string; instance: string; disks: string[] }
   | { type: 'cloud_run_service'; project: string; region: string; name: string }
   | { type: 'cloud_run_worker_pool'; project: string; region: string; name: string }
-  | { type: 'kubernetes'; namespace: string; workload: 'deployment' | 'statefulset'; name: string; container: string }
+  | { type: 'cloud_run_job'; project: string; region: string; name: string }
+  | { type: 'kubernetes'; namespace: string; workload: 'deployment' | 'statefulset' | 'cronjob'; name: string; container: string }
   | { type: 'docker'; container: string; composeProject: string; composeService: string }
   | { type: 'memorystore'; project: string; region: string; instance: string }
   | { type: 'none' };
@@ -35,6 +36,8 @@ function platformHost(config: WorkerConfig | ApiConfig): HostTarget {
       return { type: 'cloud_run_service', ...config.cloudRun };
     case 'cloud_run_worker_pool':
       return { type: 'cloud_run_worker_pool', ...config.cloudRun };
+    case 'cloud_run_job':
+      return { type: 'cloud_run_job', ...config.cloudRun };
     case 'kubernetes':
       return { type: 'kubernetes', namespace: config.kubernetes.namespace || 'default', workload: config.kubernetes.workload, name: config.kubernetes.name, container: config.kubernetes.container };
     case 'docker':
@@ -72,6 +75,7 @@ export function hostReady(host: HostTarget): boolean {
       return Boolean(host.project && host.zone && host.instance);
     case 'cloud_run_service':
     case 'cloud_run_worker_pool':
+    case 'cloud_run_job':
       return Boolean(host.project && host.region && host.name);
     case 'kubernetes':
       return Boolean(host.name);
@@ -86,7 +90,7 @@ export function hostReady(host: HostTarget): boolean {
 
 /** Google Cloud hosts are reached with a Google Cloud key; Docker and Kubernetes through a project connection. */
 export function hostCloud(host: HostTarget): 'gcp' | 'connection' | null {
-  if (host.type === 'gce' || host.type === 'cloud_run_service' || host.type === 'cloud_run_worker_pool' || host.type === 'memorystore') return 'gcp';
+  if (host.type === 'gce' || host.type === 'cloud_run_service' || host.type === 'cloud_run_worker_pool' || host.type === 'cloud_run_job' || host.type === 'memorystore') return 'gcp';
   if (host.type === 'docker' || host.type === 'kubernetes') return 'connection';
   return null;
 }
@@ -99,6 +103,7 @@ export function hostCloud(host: HostTarget): 'gcp' | 'connection' | null {
 export interface HostAbilities {
   logs: 'cloud_logging' | 'kubernetes' | 'docker' | null;
   revisions: 'cloud_run' | 'kubernetes' | null;
+  executions: 'cloud_run' | 'kubernetes' | null;
   traffic: boolean;
   rollout: boolean;
   snapshots: boolean;
@@ -108,7 +113,7 @@ export interface HostAbilities {
 
 export function hostAbilities(host: HostTarget): HostAbilities {
   const ready = hostReady(host);
-  const none: HostAbilities = { logs: null, revisions: null, traffic: false, rollout: false, snapshots: false, configExport: false, certManager: false };
+  const none: HostAbilities = { logs: null, revisions: null, executions: null, traffic: false, rollout: false, snapshots: false, configExport: false, certManager: false };
   if (!ready) return none;
   switch (host.type) {
     case 'gce':
@@ -117,7 +122,10 @@ export function hostAbilities(host: HostTarget): HostAbilities {
       return { ...none, logs: 'cloud_logging', revisions: 'cloud_run', traffic: true, configExport: true };
     case 'cloud_run_worker_pool':
       return { ...none, logs: 'cloud_logging', revisions: 'cloud_run', configExport: true };
+    case 'cloud_run_job':
+      return { ...none, logs: 'cloud_logging', executions: 'cloud_run' };
     case 'kubernetes':
+      if (host.workload === 'cronjob') return { ...none, logs: 'kubernetes', executions: 'kubernetes', configExport: true };
       return { ...none, logs: 'kubernetes', revisions: 'kubernetes', rollout: host.workload === 'deployment', configExport: true, certManager: true };
     case 'docker':
       return { ...none, logs: 'docker', configExport: true };
@@ -139,6 +147,8 @@ export function consoleLinks(host: HostTarget): { key: 'console.vm' | 'console.c
       return [{ key: 'console.cloudRun', url: `https://console.cloud.google.com/run/detail/${encodeURIComponent(host.region)}/${encodeURIComponent(host.name)}/revisions${project(host.project)}` }];
     case 'cloud_run_worker_pool':
       return [{ key: 'console.cloudRun', url: `https://console.cloud.google.com/run${project(host.project)}` }];
+    case 'cloud_run_job':
+      return [{ key: 'console.cloudRun', url: `https://console.cloud.google.com/run/jobs/details/${encodeURIComponent(host.region)}/${encodeURIComponent(host.name)}/executions${project(host.project)}` }];
     case 'memorystore':
       return [{ key: 'console.memorystore', url: `https://console.cloud.google.com/memorystore/redis/locations/${encodeURIComponent(host.region)}/instances/${encodeURIComponent(host.instance)}/details/overview${project(host.project)}` }];
     default:
@@ -148,5 +158,5 @@ export function consoleLinks(host: HostTarget): { key: 'console.vm' | 'console.c
 
 /** The Google Cloud project a host belongs to, for its logs and console links. */
 export function hostProject(host: HostTarget): string | null {
-  return host.type === 'gce' || host.type === 'cloud_run_service' || host.type === 'cloud_run_worker_pool' || host.type === 'memorystore' ? host.project || null : null;
+  return host.type === 'gce' || host.type === 'cloud_run_service' || host.type === 'cloud_run_worker_pool' || host.type === 'cloud_run_job' || host.type === 'memorystore' ? host.project || null : null;
 }

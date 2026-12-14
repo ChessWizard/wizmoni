@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, useSyncExternalStore, useTransition } from 'react';
 import type { Role } from '@/core/auth/roles';
@@ -9,7 +8,6 @@ import type { ScopesInput } from '@/core/claude/scopes';
 import type { StorageStatus } from '@/services/metrics/maintenance';
 import { LOCALES } from '@/shared/i18n/config';
 import { useLocale, useTranslator } from '@/shared/i18n/provider';
-import { cn } from '@/shared/lib/cn';
 import { BASE_PATH, withBasePath } from '@/shared/lib/base-path';
 import { useFormat } from '@/shared/lib/format';
 import type { ThemeChoice } from '@/shared/lib/preferences';
@@ -24,6 +22,8 @@ import { Chip, Kv, PageHead, Panel } from '@/shared/ui/primitives';
 import type { MessageKey } from '@/shared/i18n/translate';
 import type { FormResult } from '../actions';
 import type { SettingsTab } from '../tabs';
+import type { SecuritySettingsData } from './security-panel';
+import { SecurityPanel } from './security-panel';
 import {
   addUserAction,
   changePasswordAction,
@@ -42,6 +42,10 @@ import type { AssistantReadiness } from './assistant-panel';
 import { AssistantPanel } from './assistant-panel';
 import { FormResultLine } from './form-result';
 import { StoragePanel } from './storage-panel';
+import type { MailView } from '@/services/mail/settings';
+import { MailPanel } from './mail-panel';
+import { TabNav } from '@/shared/ui/tab-nav';
+import { PasswordInput } from '@/shared/ui/password-input';
 
 export interface UserRow {
   id: string;
@@ -258,7 +262,7 @@ function UserLine({ user, me }: { user: UserRow; me: { id: string; role: Role } 
                   });
                 }}
               >
-                <input className="input" type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder={t('users.newPassword', { min: PASSWORD_MIN })} autoComplete="new-password" />
+                <PasswordInput className="input" value={password} onChange={(event) => setPassword(event.target.value)} placeholder={t('users.newPassword', { min: PASSWORD_MIN })} autoComplete="new-password" />
                 <button type="submit" className="btn btn-sm btn-primary" disabled={form.pending}>
                   {t('common.save')}
                 </button>
@@ -339,7 +343,7 @@ function UsersPanel({ users, me }: { users: UserRow[]; me: { id: string; role: R
             </div>
             <div className="field">
               <label htmlFor="user-password">{t('users.password')}</label>
-              <input id="user-password" className="input" type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="new-password" required />
+              <PasswordInput id="user-password" className="input" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="new-password" required />
               <span className="hint">{t('users.passwordHint', { min: PASSWORD_MIN })}</span>
             </div>
           </div>
@@ -388,11 +392,11 @@ function AccountPanel({ me }: { me: { name: string; email: string; role: Role } 
           <div className="form-grid">
             <div className="field">
               <label htmlFor="acc-current">{t('account.current')}</label>
-              <input id="acc-current" className="input" type="password" value={current} onChange={(event) => setCurrent(event.target.value)} autoComplete="current-password" required />
+              <PasswordInput id="acc-current" className="input" value={current} onChange={(event) => setCurrent(event.target.value)} autoComplete="current-password" required />
             </div>
             <div className="field">
               <label htmlFor="acc-next">{t('account.next')}</label>
-              <input id="acc-next" className="input" type="password" value={next} onChange={(event) => setNext(event.target.value)} autoComplete="new-password" required />
+              <PasswordInput id="acc-next" className="input" value={next} onChange={(event) => setNext(event.target.value)} autoComplete="new-password" required />
               <span className="hint">{t('users.passwordHint', { min: PASSWORD_MIN })}</span>
             </div>
           </div>
@@ -578,7 +582,7 @@ function AppearancePanel({ theme }: { theme: ThemeChoice }) {
   );
 }
 
-const TAB_ICON: Record<SettingsTab, IconName> = { general: 'settings', people: 'users', assistant: 'assistant', machines: 'server', data: 'layers', account: 'shield' };
+const TAB_ICON: Record<SettingsTab, IconName> = { general: 'settings', people: 'users', security: 'lock', assistant: 'assistant', mail: 'send', machines: 'server', data: 'layers', account: 'shield' };
 
 export interface SettingsData {
   general?: { retention: { notificationDays: number }; console: { targetUtilization: number }; brand: BrandView & { faviconUrl: string | null }; storedBrand: { name: string; description: string } | null };
@@ -587,6 +591,8 @@ export interface SettingsData {
   machines?: { machines: MachineRow[]; pendingPairing: { expiresAt: number } | null };
   data?: { retention: { rawDays: number; minuteDays: number; hourDays: number; notificationDays: number }; storage: StorageStatus };
   account?: { theme: ThemeChoice };
+  mail?: { view: MailView };
+  security?: SecuritySettingsData;
 }
 
 /**
@@ -616,14 +622,7 @@ export function ConsoleSettingsScreen({
   return (
     <div className="page">
       <PageHead eyebrow={t('nav.consoleSettings')} title={t('settings.title')} lede={t('settings.lede')} />
-      <nav className="tabs" aria-label={t('settings.title')}>
-        {tabs.map((item) => (
-          <Link key={item} href={item === 'general' ? '/settings' : `/settings?tab=${item}`} className={cn('tab', tab === item && 'is-on')} aria-current={tab === item ? 'page' : undefined}>
-            <Icon name={TAB_ICON[item]} size={15} />
-            {t(`settings.tab.${item}`)}
-          </Link>
-        ))}
-      </nav>
+      <TabNav label={t('settings.title')} skeleton="form" items={tabs.map((item) => ({ href: item === 'general' ? '/settings' : `/settings?tab=${item}`, label: t(`settings.tab.${item}`), icon: TAB_ICON[item], on: tab === item }))} />
       {tab === 'general' && data.general ? (
         <div className="stack-lg">
           {data.general.storedBrand ? <BrandingPanel brand={data.general.brand} stored={data.general.storedBrand} /> : null}
@@ -636,7 +635,9 @@ export function ConsoleSettingsScreen({
           <UsersPanel users={data.people.users} me={me} />
         </div>
       ) : null}
+      {tab === 'security' && data.security ? <SecurityPanel data={data.security} /> : null}
       {tab === 'assistant' && data.assistant ? <AssistantPanel initial={data.assistant.assistant} ready={data.assistant.ready} canConfigure={canConfigure} /> : null}
+      {tab === 'mail' && data.mail ? <MailPanel initial={data.mail.view} /> : null}
       {tab === 'machines' && data.machines ? <MachinesPanel machines={data.machines.machines} pending={data.machines.pendingPairing} panelUrl={panelUrl} canPair={canPair} /> : null}
       {tab === 'data' && data.data ? <StoragePanel status={data.data.storage} retention={data.data.retention} canConfigure={canConfigure} /> : null}
       {tab === 'account' && data.account ? (

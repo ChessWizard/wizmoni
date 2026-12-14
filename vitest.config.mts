@@ -8,5 +8,6 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['tests/**/*.test.ts'],
+    fileParallelism: !process.env.WIZMONI_TEST_DATABASE_URL,
   },
 });

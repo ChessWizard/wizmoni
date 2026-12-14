@@ -5,6 +5,14 @@ export const NOTIFICATION_KINDS = [
   'finding.opened',
   'finding.escalated',
   'finding.resolved',
+  'incident.opened',
+  'incident.escalated',
+  'incident.reopened',
+  'incident.acknowledged',
+  'incident.resolved',
+  'incident.page',
+  'incident.update',
+  'postmortem.ready',
   'analysis.ready',
   'assistant.review',
   'backup.failed',
@@ -16,7 +24,12 @@ export const NOTIFICATION_KINDS = [
   'change.traffic',
   'change.rollout',
   'change.revision',
+  'change.execution',
   'change.certificate',
+  'delivery.approval',
+  'delivery.failed',
+  'delivery.deployed',
+  'delivery.regression',
   'channel.test',
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
@@ -24,19 +37,30 @@ export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 /** The kinds a channel can choose from, in the groups the channel form shows. A test always goes through. */
 export const NOTIFICATION_GROUPS: readonly { key: string; kinds: readonly NotificationKind[] }[] = [
   { key: 'findings', kinds: ['finding.opened', 'finding.escalated', 'finding.resolved'] },
+  { key: 'incidents', kinds: ['incident.opened', 'incident.escalated', 'incident.reopened', 'incident.acknowledged', 'incident.resolved', 'incident.update', 'postmortem.ready'] },
   { key: 'assistant', kinds: ['analysis.ready', 'assistant.review'] },
   { key: 'backups', kinds: ['backup.failed', 'backup.overdue', 'backup.succeeded'] },
   { key: 'flows', kinds: ['flow.failed', 'flow.acted', 'flow.dry_run'] },
-  { key: 'changes', kinds: ['change.traffic', 'change.rollout', 'change.revision', 'change.certificate'] },
+  { key: 'changes', kinds: ['change.traffic', 'change.rollout', 'change.revision', 'change.execution', 'change.certificate'] },
+  { key: 'delivery', kinds: ['delivery.approval', 'delivery.failed', 'delivery.deployed', 'delivery.regression'] },
 ];
 
 export const SELECTABLE_KINDS: readonly NotificationKind[] = NOTIFICATION_GROUPS.flatMap((group) => group.kinds);
 
+const KIND_ALIAS: Partial<Record<NotificationKind, NotificationKind>> = {
+  'incident.opened': 'finding.opened',
+  'incident.escalated': 'finding.escalated',
+  'incident.reopened': 'finding.escalated',
+  'incident.resolved': 'finding.resolved',
+};
+
 /** Whether a channel with this filter takes a message of this kind and severity. */
 export function channelWants(channel: { minSeverity: Severity; kinds: readonly string[] }, kind: NotificationKind, severity: Severity): boolean {
-  if (kind === 'channel.test') return true;
+  if (kind === 'channel.test' || kind === 'incident.page') return true;
   if (severityRank(severity) < severityRank(channel.minSeverity)) return false;
-  return channel.kinds.length === 0 || channel.kinds.includes(kind);
+  if (channel.kinds.length === 0 || channel.kinds.includes(kind)) return true;
+  const alias = KIND_ALIAS[kind];
+  return alias ? channel.kinds.includes(alias) : false;
 }
 
 const EMOJI: Record<Severity, string> = {

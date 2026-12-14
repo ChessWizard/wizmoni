@@ -41,6 +41,24 @@ The background operations each have their own model: **automatic analysis** (the
 
 wizmoni shapes each request to what the model takes: adaptive thinking only where it is supported, an effort the model does not have stepped down to the nearest one it does (the form says which is sent), and server-side fallback only for the models that offer it. With **server-side fallback** on, a request a model declines or cannot serve is answered by a fallback model instead of failing.
 
+## Claude in this project
+
+**Project settings → Claude** sets the model and effort of each kind of work for one project, on top of Settings → Claude assistant:
+
+| Group | Processes |
+|---|---|
+| Assistant | Conversations, On-demand analysis |
+| Operations | Automatic analysis, Periodic review, Postmortems, Dashboard planning |
+| Delivery (CI/CD) | Pull request impact, Pipeline failures, Writing workflows, Merge conflicts |
+
+A process with nothing chosen inherits the model and effort from Settings. For a single call the order is:
+
+1. the model or effort picked next to the button for that call;
+2. the project's choice for the process;
+3. Settings.
+
+The engine (the Anthropic API, Claude Code on the server, or your own machine) and the API key stay in Settings for the whole console, and automatic analysis and the periodic review always run on the API. Changing these choices needs the configure role.
+
 ## Pairing your machine
 
 Settings → **My machines** → **Pair a machine** shows a code that works once, for ten minutes, and the commands to run on your computer (Node 18 or newer):
@@ -91,9 +109,9 @@ In a conversation on the **Anthropic API** engine Claude can also read the histo
 | `metric_history` | Up to 8 metrics of one resource over a window: a range (15 minutes to a year, or `all`) or a from/to time, in about 120 buckets of average, lowest and highest value, with a summary |
 | `search_logs` | The log lines of one resource, named as in the project: the last N minutes or a from/to time (up to 7 days back), the lowest level, words to look for, one source (a container, a pod or a cluster member), up to 200 lines with each cut to 400 characters, and the Logs Explorer path of the same query |
 
-So a question like *"when did the dispatcher's backlog start growing this week?"*, *"is today's traffic higher than last Monday's?"* or *"how did Redis memory change over the month?"* is answered from what wizmoni stored, and the screen says which resource Claude is reading while it does. Windows of a few hours read the raw collections, a few days the minute rollups and longer ones the hourly rollups, so a short spike inside a long window shows in the highest value rather than the average. A question takes at most eight rounds of lookups; the tool calls count as input and output tokens like the rest. The Claude Code engines and analyses get the digest but not the tools.
+So a question like *"when did the fulfiller's backlog start growing this week?"*, *"is today's traffic higher than last Monday's?"* or *"how did Redis memory change over the month?"* is answered from what wizmoni stored, and the screen says which resource Claude is reading while it does. Windows of a few hours read the raw collections, a few days the minute rollups and longer ones the hourly rollups, so a short spike inside a long window shows in the highest value rather than the average. A question takes at most eight rounds of lookups; the tool calls count as input and output tokens like the rest. The Claude Code engines and analyses get the digest but not the tools.
 
-`search_logs` reads exactly what the [Logs tab](23-logs.md) reads, as the person asking: conversations need the operate role, like the tab, and every read is written to the audit log marked as coming from the assistant. So *"why did the dispatcher restart at 3 am?"* is answered from the lines of that hour, quoted, with the link to them.
+`search_logs` reads exactly what the [Logs tab](23-logs.md) reads, as the person asking: conversations need the operate role, like the tab, and every read is written to the audit log marked as coming from the assistant. So *"why did the fulfiller restart at 3 am?"* is answered from the lines of that hour, quoted, with the link to them.
 
 **Settings → Assistant → Use the collected history** turns the history digest and the two history tools off, so that only the present state is sent; the log tool stays. How long each tier is kept is set under Settings → Data (see [Where the data lives](16-data.md)); Claude can read whatever is still kept.
 
@@ -120,5 +138,5 @@ On the finding, **Apply without Claude** answers it from the playbook again; **M
 **Automatic analysis** (Settings → Assistant) asks Claude for a plan when a finding at the chosen severity opens and no playbook answers it, within a daily limit; the plan is sent as **Action plan ready**. A periodic review at or above the chosen risk also notifies the project's channels, linking back to it.
 
 <!-- foot -->
-← Previous: [Notifications and Slack](10-notifications.md) · [Documentation](README.md) · Next: [Settings, people and security](12-settings-security.md) →
+← Previous: [Notifications and channels](10-notifications.md) · [Documentation](README.md) · Next: [Settings, people and security](12-settings-security.md) →
 <!-- /foot -->

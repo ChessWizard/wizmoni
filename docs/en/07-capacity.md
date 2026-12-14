@@ -4,7 +4,7 @@
 
 # Capacity and system analysis
 
-wizmoni reads the project as one graph: every resource with what it carries and the most it can carry, every relation with the flow along it. Two tabs under **Insights** work on that graph: **System analysis** says how the parts behave together today, **Capacity** projects them under more load. Neither invents a number: every figure is measured, and every projection is a measured figure times a factor.
+wizmoni reads the project as one graph: every resource with what it carries and the most it can carry, every relation with the flow along it. Two screens work on that graph: **Insights → System analysis** says how the parts behave together today, **Planning → What-if** projects them under more load. [Planning](29-planning.md) also forecasts when limits are reached, measures capacity with load tests and proves resilience with chaos experiments. Neither invents a number: every figure is measured, and every projection is a measured figure times a factor.
 
 ## The model behind both
 
@@ -33,10 +33,10 @@ Pick a question at the top of **Insights → System analysis**:
 
 ## Load scenarios
 
-**Insights → Capacity** runs a scenario:
+**Planning → What-if** runs a scenario (the old **Insights → Capacity** address leads there):
 
 - **What grows** — the whole system, or one service and everything it feeds. Scoped to a service, only the flows that service starts are scaled; the rest stays as measured.
-- **How much** — a factor (×1.5 to ×10, or any number), or, for one service, a target rate that is turned into a factor of today's.
+- **How much** — a factor (×1.5 to ×10, or any number), or, for one service, a target rate or a daily volume such as `50M`. Both are turned into a factor of today's rate; a daily volume goes through the busiest hour, using the peak factor measured over the last week, and a growth timeline dates when that volume and the first limit arrive ([Planning](29-planning.md#what-if)).
 - **Target utilisation** — the share of a limit you are willing to use, leaving the rest for spikes.
 
 For every dimension the table shows the figure now, under the scenario, the limit and the action: run N instances, raise the instance cap to N, grow to a size, or raise a setting. **Breaks first** names the resource and the factor at which a measured limit is reached first.
@@ -53,7 +53,7 @@ For every dimension the table shows the figure now, under the scenario, the limi
 ## Reading it correctly
 
 - Rates come from the latest collections. Run a scenario on a busy hour, not a quiet one.
-- A per-instance rate marked *lower bound* comes from a worker that was never saturated. Set the rate on the worker from a load test, or let a queue back up once, before buying capacity on its account.
+- A per-instance rate marked *lower bound* comes from a worker that was never saturated. Measure it with a load test and apply the result ([Planning → Load tests](29-planning.md#load-tests)), or let a queue back up once, before buying capacity on its account.
 - A stream with an age limit stores byte rate × age; one without stores what it holds now. Redis memory is assumed to grow with traffic; a cache with a fixed key space grows less.
 
 ## Example

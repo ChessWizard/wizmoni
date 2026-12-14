@@ -22,7 +22,7 @@ const flowSchema = z.object({
 export type FlowInput = z.input<typeof flowSchema>;
 
 export async function saveFlowAction(projectId: string, flowId: string | null, input: FlowInput): Promise<{ id: string } | { error: string }> {
-  const user = await requirePermission('configure');
+  const user = await requirePermission('configure', projectId, flowId ? { flow: flowId } : null);
   const parsed = flowSchema.safeParse(input);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? 'form.error.invalid' };
   const data = {
@@ -43,14 +43,14 @@ export async function saveFlowAction(projectId: string, flowId: string | null, i
 }
 
 export async function setFlowFlagAction(flowId: string, field: 'enabled' | 'dryRun', value: boolean): Promise<void> {
-  const user = await requirePermission('configure');
+  const user = await requirePermission('configure', { flow: flowId });
   const flow = await prisma.flow.update({ where: { id: flowId }, data: { [field]: value } });
   await audit('flow.flag', { name: flow.name, field, value }, { projectId: flow.projectId, userId: user.id });
   revalidatePath('/p', 'layout');
 }
 
 export async function runFlowNowAction(flowId: string): Promise<{ outcome: string; reasonKey: string; params: Record<string, string | number> } | null> {
-  const user = await requirePermission('operate');
+  const user = await requirePermission('operate', { flow: flowId });
   const result = await runFlow(flowId, { type: 'manual', userId: user.id });
   revalidatePath('/p', 'layout');
   if (!result) return null;
@@ -58,14 +58,14 @@ export async function runFlowNowAction(flowId: string): Promise<{ outcome: strin
 }
 
 export async function deleteFlowAction(flowId: string): Promise<void> {
-  const user = await requirePermission('configure');
+  const user = await requirePermission('configure', { flow: flowId });
   const flow = await prisma.flow.delete({ where: { id: flowId } });
   await audit('flow.deleted', { name: flow.name }, { projectId: flow.projectId, userId: user.id });
   revalidatePath('/p', 'layout');
 }
 
 export async function rotateFlowTokenAction(flowId: string): Promise<void> {
-  const user = await requirePermission('configure');
+  const user = await requirePermission('configure', { flow: flowId });
   const flow = await prisma.flow.update({ where: { id: flowId }, data: { token: randomBytes(24).toString('base64url') } });
   await audit('flow.token_rotated', { name: flow.name }, { projectId: flow.projectId, userId: user.id });
   revalidatePath('/p', 'layout');

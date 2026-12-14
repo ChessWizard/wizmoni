@@ -1,6 +1,7 @@
 import type { ConsumesConfig, MemberKind, RelationConfig, RelationKind, RelationShape, ResourceKind } from '@/core/resources/kinds';
 import { effectiveKind, isResourceKind, parseRelationConfig, RELATION_KINDS, relationKindsBetween, relationSchemaFor } from '@/core/resources/kinds';
 import { prisma } from '@/services/db/client';
+import { invalidateProjectGraph } from '@/services/incidents/graph';
 
 /** The kind whose relations a resource takes: its own, or for a cluster its members'. */
 function memberKindOf(row: { kind: string; config: unknown }): MemberKind {
@@ -44,9 +45,11 @@ export async function createRelation(
   const row = await prisma.relation.create({
     data: { projectId, kind: input.kind, fromId: input.fromId, toId: input.toId, config },
   });
+  invalidateProjectGraph(projectId);
   return toShape(row) as RelationShape;
 }
 
 export async function deleteRelation(id: string): Promise<void> {
-  await prisma.relation.delete({ where: { id } });
+  const row = await prisma.relation.delete({ where: { id } });
+  invalidateProjectGraph(row.projectId);
 }

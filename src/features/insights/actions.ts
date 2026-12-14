@@ -20,12 +20,12 @@ import { analysesPage, playbooksPage } from '@/services/claude/history';
 import { systemModel } from '@/services/system/model';
 
 export async function loadAnalysesAction(projectId: string, filter: AnalysisFilter, cursor: string): Promise<Page<AnalysisItem>> {
-  await requirePermission('view');
+  await requirePermission('view', projectId);
   return analysesPage(projectId, filter, cursor);
 }
 
 export async function loadPlaybooksAction(projectId: string, cursor: string): Promise<Page<PlaybookItem>> {
-  await requirePermission('view');
+  await requirePermission('view', projectId);
   return playbooksPage(projectId, cursor);
 }
 
@@ -47,7 +47,7 @@ const systemAsk = z.object({
  * whatever the browser sent.
  */
 export async function analyseSystemAction(projectId: string, input: z.input<typeof systemAsk>): Promise<{ id: string }> {
-  const user = await requirePermission('operate');
+  const user = await requirePermission('operate', projectId);
   const ask = systemAsk.parse(input);
   const model = await systemModel(projectId);
   const report = systemReport(model, ask);
@@ -67,18 +67,18 @@ export async function analyseSystemAction(projectId: string, input: z.input<type
 
 /** The next page of findings after the cursor the last page ended on. */
 export async function loadFindingsAction(projectId: string, status: 'active' | 'resolved', cursor: string): Promise<Page<FindingItem>> {
-  await requirePermission('view');
+  await requirePermission('view', projectId);
   return findingsPage(projectId, status === 'resolved' ? 'resolved' : 'active', cursor);
 }
 
 export async function acknowledgeAction(findingId: string): Promise<void> {
-  const user = await requirePermission('operate');
+  const user = await requirePermission('operate', { finding: findingId });
   await acknowledgeFinding(findingId, user.id);
   revalidatePath('/p', 'layout');
 }
 
 export async function reopenAction(findingId: string): Promise<void> {
-  await requirePermission('operate');
+  await requirePermission('operate', { finding: findingId });
   await reopenFinding(findingId);
   revalidatePath('/p', 'layout');
 }
@@ -98,7 +98,7 @@ function cleanParams(ruleKey: string, params: Record<string, unknown>): RulePara
 }
 
 export async function saveRuleAction(projectId: string, ruleKey: string, enabled: boolean, params: Record<string, unknown>): Promise<void> {
-  const user = await requirePermission('configure');
+  const user = await requirePermission('configure', projectId);
   if (!ruleByKey(ruleKey)) throw new Error('unknown rule');
   const clean = cleanParams(ruleKey, params);
   await prisma.ruleOverride.upsert({
@@ -112,7 +112,7 @@ export async function saveRuleAction(projectId: string, ruleKey: string, enabled
 }
 
 export async function resetRuleAction(projectId: string, ruleKey: string): Promise<void> {
-  const user = await requirePermission('configure');
+  const user = await requirePermission('configure', projectId);
   await prisma.ruleOverride.deleteMany({ where: { projectId, ruleKey } });
   invalidateOverrides(projectId);
   await audit('rule.reset', { ruleKey }, { projectId, userId: user.id });

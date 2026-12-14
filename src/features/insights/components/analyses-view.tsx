@@ -16,11 +16,12 @@ import { AnalysisView } from '@/features/assistant/components/ask-claude';
 import { setPlaybookStatusAction } from '@/features/assistant/actions';
 import { loadAnalysesAction, loadPlaybooksAction } from '../actions';
 
-const FILTERS: AnalysisFilter[] = ['all', 'finding', 'resource', 'project', 'capacity', 'system', 'auto', 'review', 'reused'];
+const FILTERS: AnalysisFilter[] = ['all', 'finding', 'resource', 'project', 'capacity', 'system', 'postmortem', 'auto', 'review', 'reused'];
 const STATUS_TONE = { RUNNING: 'info', SUCCEEDED: 'ok', FAILED: 'crit' } as const;
 const RISK_TONE: Record<string, 'ok' | 'info' | 'warn' | 'crit'> = { low: 'ok', medium: 'info', high: 'warn', critical: 'crit' };
 
 function titleOf(item: AnalysisItem, locale: ReturnType<typeof useLocale>, t: ReturnType<typeof useTranslator>): string {
+  if (item.kind === 'postmortem' && item.label) return item.label;
   if (item.finding) return translateDynamic(locale, `rule.${item.finding.ruleKey}.title`, item.finding.params, item.finding.ruleKey);
   if (item.label) return item.label;
   if (item.kind === 'project') return t('analyses.projectReview');

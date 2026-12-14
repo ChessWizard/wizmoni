@@ -1,7 +1,9 @@
 import type { Severity } from '@prisma/client';
 import type { NotificationKind } from '@/core/notifications/types';
 import type { SlackFact, SlackSection } from '@/core/notifications/types';
-import { channelWants, notificationTime, slackPayload } from '@/core/notifications/types';
+import { channelWants, notificationTime } from '@/core/notifications/types';
+import { readChannelConfig } from '@/core/notifications/channels';
+import { channelTakes, deliver } from './deliver';
 import { ruleByKey } from '@/core/rules/catalog';
 import { prisma } from '@/services/db/client';
 import { decryptSecret } from '@/services/auth/crypto';
@@ -26,6 +28,30 @@ export interface NotifyInput {
   actions?: NotificationActions | null;
   /** Deliver only to these channels, as a test of one channel does. */
   channelIds?: string[];
+  incidentId?: string | null;
+}
+
+export interface IncidentMessageDetail {
+  id: string;
+  number: number;
+  status: string;
+  title: string | null;
+  leadRuleKey: string | null;
+  leadParams: Record<string, string | number>;
+  startedAt: Date;
+  resolvedAt: Date | null;
+  root: string | null;
+  findings: number;
+  activeFindings: number;
+  owner: string | null;
+  ackUrl: string | null;
+}
+
+type IncidentLoader = (incidentId: string) => Promise<IncidentMessageDetail | null>;
+let incidentLoader: IncidentLoader | null = null;
+
+export function setIncidentLoader(loader: IncidentLoader): void {
+  incidentLoader = loader;
 }
 
 export interface NotificationActions {
@@ -71,25 +97,39 @@ export async function notify(input: NotifyInput): Promise<void> {
       findingId: input.findingId ?? null,
       analysisId: input.analysisId ?? null,
       actions: input.actions ? (input.actions as object) : undefined,
+      incidentId: input.incidentId ?? null,
     },
   });
 
+  if (!input.channelIds && input.kind === 'incident.page') return;
   const channels = await prisma.notificationChannel.findMany({
-    where: { projectId: input.projectId, ...(input.channelIds ? { id: { in: input.channelIds } } : { enabled: true }) },
+    where: { projectId: input.projectId, ...(input.channelIds ? { id: { in: input.channelIds }, ...(input.kind === 'channel.test' ? {} : { enabled: true }) } : { enabled: true }) },
   });
   if (!channels.length) return;
   const finding = input.findingId ? await prisma.finding.findUnique({ where: { id: input.findingId }, include: { resource: { select: { name: true, kind: true } } } }) : null;
+  const incident = input.incidentId && incidentLoader ? await incidentLoader(input.incidentId).catch(() => null) : null;
 
   for (const channel of channels) {
     const kinds = Array.isArray(channel.kinds) ? (channel.kinds as string[]) : [];
     if (!channelWants({ minSeverity: channel.minSeverity, kinds }, input.kind, input.severity)) continue;
+    const config = readChannelConfig(channel.kind, decryptSecret(channel.secret));
+    if (config && !channelTakes(config, input.kind)) continue;
     let ok = true;
     let error: string | null = null;
     try {
-      const webhook = decryptSecret(channel.secret);
-      if (!webhook) throw new Error('The webhook address cannot be read. Was AUTH_SECRET changed?');
+      if (!config) throw new Error('The channel settings cannot be read. Was AUTH_SECRET changed?');
       const locale: Locale = isLocale(channel.locale) ? channel.locale : DEFAULT_LOCALE;
-      await postSlack(webhook, slackPayload(messageFor(locale, input, project, notification.createdAt, finding)));
+      const message = messageFor(locale, input, project, notification.createdAt, finding, incident);
+      await deliver(config, message, {
+        notificationId: notification.id,
+        kind: input.kind,
+        severity: input.severity,
+        at: notification.createdAt,
+        project: { name: project.name, slug: project.slug },
+        incidentId: input.incidentId ?? null,
+        findingId: input.findingId ?? null,
+        resource: finding?.resource?.name ?? (typeof input.params.resource === 'string' ? input.params.resource : null),
+      });
     } catch (failure) {
       ok = false;
       error = describeError(failure);
@@ -100,14 +140,18 @@ export async function notify(input: NotifyInput): Promise<void> {
   }
 }
 
+const EXPLAINED = new Set<NotificationKind>(['finding.opened', 'finding.escalated', 'incident.opened', 'incident.escalated', 'incident.reopened', 'incident.page']);
+
 type FindingDetail = { ruleKey: string; subject: string; firstSeenAt: Date; occurrences: number; resource: { name: string; kind: string } | null } | null;
 
 /** One notification written for one channel's language: what happened, where, what it means and what to do. */
-export function messageFor(locale: Locale, input: NotifyInput, project: { name: string; environment: string }, at: Date, finding: FindingDetail) {
+export function messageFor(locale: Locale, input: NotifyInput, project: { name: string; environment: string }, at: Date, finding: FindingDetail, incident: IncidentMessageDetail | null = null) {
   const t = (key: string, params?: Record<string, string | number>, fallback = '') => translateDynamic(locale, key, params, fallback);
   const when = notificationTime(at, NUMBER_LOCALE[locale]);
+  const incidentTitle = incident ? (incident.title ?? (incident.leadRuleKey ? t(`rule.${incident.leadRuleKey}.title`, incident.leadParams, incident.leadRuleKey) : `#${incident.number}`)) : '';
+  const params = incident ? { ...input.params, number: incident.number, title: incidentTitle } : input.params;
   const facts: SlackFact[] = [
-    { label: t('notif.slack.field.severity'), value: input.kind === 'finding.resolved' ? t('notif.slack.wasSeverity', { severity: t(`severity.${input.severity}`, undefined, input.severity) }) : t(`severity.${input.severity}`, undefined, input.severity) },
+    { label: t('notif.slack.field.severity'), value: input.kind === 'finding.resolved' || input.kind === 'incident.resolved' ? t('notif.slack.wasSeverity', { severity: t(`severity.${input.severity}`, undefined, input.severity) }) : t(`severity.${input.severity}`, undefined, input.severity) },
     { label: t('notif.slack.field.project'), value: `${project.name} · ${t(`project.env.${project.environment}`, undefined, project.environment)}` },
   ];
   const sections: SlackSection[] = [];
@@ -117,8 +161,8 @@ export function messageFor(locale: Locale, input: NotifyInput, project: { name: 
     const rule = ruleByKey(finding.ruleKey);
     facts.push({ label: t('notif.slack.field.subject'), value: finding.subject });
     if (rule) facts.push({ label: t('notif.slack.field.category'), value: t(`category.${rule.category}`, undefined, rule.category) });
-    if (input.kind !== 'finding.opened') facts.push({ label: t('notif.slack.field.since'), value: notificationTime(finding.firstSeenAt, NUMBER_LOCALE[locale]) });
-    if (rule && input.kind !== 'finding.resolved') {
+    if (input.kind !== 'finding.opened' && !incident) facts.push({ label: t('notif.slack.field.since'), value: notificationTime(finding.firstSeenAt, NUMBER_LOCALE[locale]) });
+    if (rule && EXPLAINED.has(input.kind)) {
       sections.push({ heading: t('notif.slack.means'), lines: [t(`rule.${rule.key}.about`, input.params)].filter(Boolean) });
       if (!input.actions?.steps.length) {
         const fixes = Array.from({ length: rule.fixes }, (_, index) => t(`rule.${rule.key}.fix.${index + 1}`, input.params)).filter(Boolean);
@@ -131,22 +175,37 @@ export function messageFor(locale: Locale, input: NotifyInput, project: { name: 
   if (typeof input.params.flow === 'string') facts.push({ label: t('notif.slack.field.flow'), value: input.params.flow });
   if (input.kind === 'backup.failed' || input.kind === 'backup.overdue') sections.push({ heading: t('notif.slack.todo'), lines: [t('notif.backup.todo.1'), t('notif.backup.todo.2')], numbered: true });
   if (input.kind === 'flow.failed') sections.push({ heading: t('notif.slack.todo'), lines: [t('notif.flow.todo.1'), t('notif.flow.todo.2')], numbered: true });
+  if (incident) {
+    facts.unshift({ label: t('notif.slack.field.incident'), value: `#${incident.number} · ${t(`incident.status.${incident.status}`, undefined, incident.status)}` });
+    if (incident.root) facts.push({ label: t('notif.slack.field.root'), value: incident.root });
+    facts.push({ label: t('notif.slack.field.findings'), value: t('notif.slack.findingsCount', { active: incident.activeFindings, total: incident.findings }) });
+    if (incident.owner) facts.push({ label: t('notif.slack.field.owner'), value: incident.owner });
+    if (input.kind !== 'incident.opened') facts.push({ label: t('notif.slack.field.since'), value: notificationTime(incident.startedAt, NUMBER_LOCALE[locale]) });
+    if (incident.resolvedAt) {
+      const minutes = Math.max(1, Math.round((incident.resolvedAt.getTime() - incident.startedAt.getTime()) / 60_000));
+      facts.push({ label: t('notif.slack.field.duration'), value: t('notif.slack.minutes', { count: minutes }) });
+    }
+    const paged = input.params.paged;
+    if (typeof paged === 'string' && paged) sections.unshift({ heading: t('notif.slack.paged'), lines: [paged.startsWith('msg:') ? t(paged.slice(4), input.params, paged) : paged] });
+  }
   facts.push({ label: t('notif.slack.field.when'), value: when });
-  const resolved = input.kind === 'finding.resolved';
+  const resolved = input.kind === 'finding.resolved' || input.kind === 'incident.resolved';
+  const ackable = incident && incident.ackUrl && incident.status === 'OPEN' && ['incident.opened', 'incident.escalated', 'incident.reopened', 'incident.page'].includes(input.kind);
   return {
     severity: input.severity,
-    emoji: resolved ? ':white_check_mark:' : undefined,
+    emoji: resolved ? ':white_check_mark:' : input.kind === 'incident.acknowledged' ? ':eyes:' : undefined,
     severityLabel: resolved ? t('notif.slack.resolved') : t(`severity.${input.severity}`, undefined, input.severity),
     kindLabel: t(`notif.kind.${input.kind}`, undefined, input.kind),
     project: project.name,
-    title: t(input.titleKey, input.params, input.titleKey),
-    body: input.bodyKey ? t(input.bodyKey, input.params) : undefined,
+    title: t(input.titleKey, params, input.titleKey),
+    body: input.bodyKey ? t(input.bodyKey, params) : undefined,
     facts,
     sections,
     link: input.link ? publicUrl(input.link) : undefined,
-    linkLabel: t('notif.slack.open', undefined, 'Open in wizmoni'),
-    extraLink:
-      finding && input.kind !== 'finding.resolved' && input.link
+    linkLabel: t(incident ? 'notif.slack.openIncident' : 'notif.slack.open', undefined, 'Open in wizmoni'),
+    extraLink: ackable
+      ? { url: incident?.ackUrl ?? '', label: t('notif.slack.acknowledge') }
+      : finding && !resolved && input.link && !incident
         ? { url: publicUrl(`${input.link}${input.link.includes('?') ? '&' : '?'}analyse=1`) ?? '', label: t('notif.slack.analyse') }
         : undefined,
     footer: t('notif.slack.footer', { kind: input.kind }),

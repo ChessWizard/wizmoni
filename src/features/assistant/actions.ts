@@ -20,7 +20,7 @@ const scopeSchema = z.object({
 });
 
 export async function openChatAction(projectId: string, input: z.input<typeof scopeSchema>): Promise<{ id: string } | { error: string }> {
-  const user = await requirePermission('operate');
+  const user = await requirePermission('operate', projectId);
   const scope = scopeSchema.parse(input);
   try {
     const chat = await createChat({
@@ -40,7 +40,7 @@ export async function openChatAction(projectId: string, input: z.input<typeof sc
 }
 
 export async function deleteChatAction(id: string): Promise<void> {
-  await requirePermission('operate');
+  await requirePermission('operate', { chat: id });
   await deleteChat(id);
   revalidatePath('/p', 'layout');
 }
@@ -55,7 +55,7 @@ const analysisInput = z.object({
 
 /** Ask Claude about a finding or a resource, with the model, effort and language picked for this one call. */
 export async function startAnalysisAction(projectId: string, input: z.input<typeof analysisInput>): Promise<{ id: string }> {
-  const user = await requirePermission('operate');
+  const user = await requirePermission('operate', projectId);
   const parsed = analysisInput.parse(input);
   const id = await startAnalysis({ projectId, findingId: parsed.findingId, resourceId: parsed.resourceId, userId: user.id, model: parsed.model, effort: parsed.effort, language: parsed.language });
   revalidatePath('/p', 'layout');
@@ -64,7 +64,7 @@ export async function startAnalysisAction(projectId: string, input: z.input<type
 
 /** Answer a finding from one of its stored playbooks, the one shown (each language has its own), without a call to Claude. */
 export async function reusePlaybookAction(findingId: string, playbookId: string): Promise<{ id: string } | { error: string }> {
-  const user = await requirePermission('operate');
+  const user = await requirePermission('operate', { finding: findingId }, playbookId ? { playbook: playbookId } : null);
   const finding = await prisma.finding.findUniqueOrThrow({ where: { id: findingId } });
   const playbook = await prisma.playbook.findFirst({
     where: { id: playbookId, projectId: finding.projectId, signature: signatureOf(finding.resourceId, finding.ruleKey), status: { in: ['active', 'approved'] } },
@@ -78,7 +78,7 @@ export async function reusePlaybookAction(findingId: string, playbookId: string)
 
 /** Approve a playbook, retire it so the next occurrence goes to Claude again, or bring it back. */
 export async function setPlaybookStatusAction(id: string, status: 'active' | 'approved' | 'retired'): Promise<void> {
-  const user = await requirePermission('operate');
+  const user = await requirePermission('operate', { playbook: id });
   const playbook = await prisma.playbook.findUniqueOrThrow({ where: { id } });
   await setPlaybookStatus(id, z.enum(['active', 'approved', 'retired']).parse(status));
   await audit(`playbook.${status}`, { rule: playbook.ruleKey }, { projectId: playbook.projectId, userId: user.id });

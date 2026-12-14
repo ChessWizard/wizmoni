@@ -12,6 +12,23 @@ import { pruneNotifications } from '@/services/notifications/notify';
 import { retentionSettings } from '@/services/settings/settings';
 import { sweepAgentJobs } from '@/services/agent/jobs';
 import { reviewTick } from '@/services/claude/analysis';
+import { incidentTick } from '@/services/incidents/manager';
+import { checkTick } from '@/services/checks/runner';
+import { logMetricTick } from '@/services/logmetrics/runner';
+import { sloTick } from '@/services/slo/evaluate';
+import { flushTraceStats } from '@/services/traces/ingest';
+import { traceRetentionTargets } from '@/services/traces/read';
+import { enforceSpanRetention } from '@/services/traces/store';
+import '@/services/deploys/record';
+import { chaosTick } from '@/services/planning/chaos';
+import { forecastTick } from '@/services/planning/forecast';
+import { costAlertTick } from '@/services/costs/budgets';
+import { savingsTick } from '@/services/costs/savings';
+import { costTick } from '@/services/costs/sync';
+import { exportTick } from '@/services/audit/export';
+import { securityTick } from '@/services/security/scan';
+import { deliveryTick } from '@/services/delivery/pipelines';
+import { regressionTick } from '@/services/delivery/regression';
 
 /**
  * The background work: collectors on each resource's interval, interval flows, backup
@@ -96,6 +113,7 @@ async function retentionTick(): Promise<void> {
   await pruneNotifications(settings.notificationDays);
   await prisma.session.deleteMany({ where: { expiresAt: { lt: new Date() } } });
   await sweepAgentJobs().catch((error) => log('agent job sweep failed', error));
+  await enforceSpanRetention(await traceRetentionTargets(), 7).catch((error) => log('trace retention failed', error));
 }
 
 function every(ms: number, work: () => Promise<void>, firstDelayMs = ms): void {
@@ -128,6 +146,22 @@ export function startScheduler(): void {
   every(30_000, backupTick, 60_000);
   every(60_000, rollupTick, 20_000);
   every(60_000, () => reviewTick(), 90_000);
+  every(15_000, () => incidentTick(), 25_000);
+  every(5_000, () => checkTick(), 12_000);
+  every(15_000, () => logMetricTick(), 40_000);
+  every(60_000, () => sloTick(), 75_000);
+  every(30_000, async () => {
+    await flushTraceStats();
+  }, 45_000);
   every(3_600_000, retentionTick, 120_000);
+  every(10_000, () => chaosTick(), 20_000);
+  every(3_600_000, () => forecastTick(), 300_000);
+  every(600_000, () => costTick(), 180_000);
+  every(3_600_000, () => costAlertTick(), 420_000);
+  every(3_600_000, () => savingsTick(), 600_000);
+  every(3_600_000, () => securityTick(), 540_000);
+  every(60_000, () => exportTick(), 75_000);
+  every(10_000, () => deliveryTick(), 30_000);
+  every(60_000, async () => void (await regressionTick()), 90_000);
   console.log('[wizmoni] background jobs started');
 }

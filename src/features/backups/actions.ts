@@ -34,7 +34,7 @@ const targetSchema = z.discriminatedUnion('kind', [
 ]);
 
 export async function saveTargetAction(projectId: string, input: z.input<typeof targetSchema>): Promise<{ error: string } | undefined> {
-  const user = await requirePermission('configure');
+  const user = await requirePermission('configure', projectId);
   const parsed = targetSchema.safeParse(input);
   if (!parsed.success) return { error: 'form.error.invalid' };
   const data = parsed.data;
@@ -58,7 +58,7 @@ export async function saveTargetAction(projectId: string, input: z.input<typeof 
 }
 
 export async function deleteTargetAction(id: string): Promise<void> {
-  const user = await requirePermission('configure');
+  const user = await requirePermission('configure', { backupTarget: id });
   const target = await prisma.backupTarget.delete({ where: { id } });
   await audit('backup.target_deleted', { name: target.name }, { projectId: target.projectId, userId: user.id });
   revalidatePath('/p', 'layout');
@@ -106,7 +106,7 @@ async function validatePolicy(projectId: string, input: unknown): Promise<{ erro
 }
 
 export async function savePolicyAction(projectId: string, policyId: string | null, input: z.input<typeof policySchema>): Promise<{ error: string } | undefined> {
-  const user = await requirePermission('configure');
+  const user = await requirePermission('configure', projectId, policyId ? { backupPolicy: policyId } : null);
   const checked = await validatePolicy(projectId, input);
   if ('error' in checked) return checked;
   const { data, options } = checked;
@@ -129,7 +129,7 @@ export async function savePolicyAction(projectId: string, policyId: string | nul
 
 /** The dry run of a policy that is not saved yet: what it would back up, with nothing written. */
 export async function checkDraftAction(projectId: string, input: z.input<typeof policySchema>): Promise<{ plan: BackupPlan } | { error: string }> {
-  await requirePermission('configure');
+  await requirePermission('configure', projectId);
   const checked = await validatePolicy(projectId, input);
   if ('error' in checked) return checked;
   try {
@@ -141,7 +141,7 @@ export async function checkDraftAction(projectId: string, input: z.input<typeof 
 
 /** The dry run of a saved policy. */
 export async function checkPolicyAction(policyId: string): Promise<{ plan: BackupPlan } | { error: string }> {
-  await requirePermission('operate');
+  await requirePermission('operate', { backupPolicy: policyId });
   try {
     return { plan: await planPolicy(policyId) };
   } catch (error) {
@@ -150,14 +150,14 @@ export async function checkPolicyAction(policyId: string): Promise<{ plan: Backu
 }
 
 export async function setPolicyEnabledAction(id: string, enabled: boolean): Promise<void> {
-  const user = await requirePermission('configure');
+  const user = await requirePermission('configure', { backupPolicy: id });
   const policy = await prisma.backupPolicy.update({ where: { id }, data: { enabled } });
   await audit(enabled ? 'backup.policy_enabled' : 'backup.policy_disabled', { name: policy.name, strategy: policy.strategy }, { projectId: policy.projectId, userId: user.id });
   revalidatePath('/p', 'layout');
 }
 
 export async function deletePolicyAction(id: string): Promise<void> {
-  const user = await requirePermission('configure');
+  const user = await requirePermission('configure', { backupPolicy: id });
   const policy = await prisma.backupPolicy.delete({ where: { id } });
   await audit('backup.policy_deleted', { name: policy.name }, { projectId: policy.projectId, userId: user.id });
   revalidatePath('/p', 'layout');
@@ -177,7 +177,7 @@ export async function scanHostKeysAction(host: string, port: number): Promise<{ 
 }
 
 export async function verifyRunAction(runId: string): Promise<{ ok: boolean; lines: string[] }> {
-  await requirePermission('operate');
+  await requirePermission('operate', { backupRun: runId });
   const result = await verifyRun(runId);
   revalidatePath('/p', 'layout');
   return result;
@@ -185,7 +185,7 @@ export async function verifyRunAction(runId: string): Promise<{ ok: boolean; lin
 
 /** Starts the run and returns; the screen follows it in the history. */
 export async function runPolicyNowAction(id: string): Promise<void> {
-  const user = await requirePermission('operate');
+  const user = await requirePermission('operate', { backupPolicy: id });
   void runPolicy(id, 'manual', user.id);
   await new Promise((resolve) => setTimeout(resolve, 400));
   revalidatePath('/p', 'layout');

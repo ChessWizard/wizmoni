@@ -18,12 +18,14 @@ export interface PlatformInfo {
   ready: boolean | null;
   restarts: number | null;
   revision: string | null;
+  image: string | null;
   cpuLimit: string | null;
   memoryLimit: string | null;
   /** Requests one instance serves at once, where the platform sets it (Cloud Run). */
   concurrencyLimit: number | null;
   /** The address the platform serves the service at, when it gives one. */
   url: string | null;
+  job?: { lastFinished: string | null; lastState: string | null };
 }
 
 export const EMPTY_PLATFORM: PlatformInfo = {
@@ -39,6 +41,7 @@ export const EMPTY_PLATFORM: PlatformInfo = {
   ready: null,
   restarts: null,
   revision: null,
+  image: null,
   cpuLimit: null,
   memoryLimit: null,
   concurrencyLimit: null,

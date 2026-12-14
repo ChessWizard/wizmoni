@@ -2,24 +2,54 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, useTransition } from 'react';
 import type { ReactNode } from 'react';
 import useSWR from 'swr';
 import type { Role } from '@/core/auth/roles';
-import type { MessageKey } from '@/shared/i18n/translate';
 import { translateDynamic } from '@/shared/i18n/translate';
 import { useLocale, useTranslator } from '@/shared/i18n/provider';
 import { cn } from '@/shared/lib/cn';
 import { fetchJson } from '@/shared/lib/fetcher';
 import { useFormat } from '@/shared/lib/format';
 import { useDismiss } from '@/shared/lib/use-dismiss';
-import type { IconName } from '@/shared/ui/icons';
 import type { BrandView } from '@/shared/ui/brand';
 import { BrandLockup } from '@/shared/ui/brand';
 import { Icon } from '@/shared/ui/icons';
+import { NavigationContext, pathOf, useNavigationPending } from '@/shared/ui/navigation-pending';
+import { routeSkeleton } from '@/shared/ui/route-skeleton';
+import { PageSkeleton } from '@/shared/ui/skeleton';
 import { setRail } from '../actions';
+import type { ViewLocation } from '@/core/views/model';
+import type { ViewItem } from '@/services/views/manage';
+import { PROJECT_SECTIONS } from '../nav';
+import { CommandPalette, usePaletteShortcut } from './command-palette';
 import { LanguageSwitch } from './language-switch';
 import { UserMenu } from './user-menu';
+import { PinnedViews, ViewDialog, ViewsMenu, currentLocation, useProjectViews } from './views-menu';
+
+function noSubscribe(): () => void {
+  return () => undefined;
+}
+
+function useIsMac(): boolean {
+  return useSyncExternalStore(
+    noSubscribe,
+    () => /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent),
+    () => false,
+  );
+}
+
+function SearchButton({ onOpen }: { onOpen: () => void }) {
+  const t = useTranslator();
+  const mac = useIsMac();
+  return (
+    <button type="button" className="search-btn" onClick={onOpen} aria-label={t('palette.title')} aria-keyshortcuts="Meta+K Control+K" title={t('palette.title')}>
+      <Icon name="search" size={16} />
+      <span className="search-label">{t('palette.button')}</span>
+      <kbd className="kbd">{mac ? '⌘K' : 'Ctrl K'}</kbd>
+    </button>
+  );
+}
 
 export interface ShellProject {
   id: string;
@@ -43,21 +73,31 @@ interface NotificationsPayload {
   }[];
 }
 
-const PROJECT_ITEMS: { segment: string; icon: IconName; label: MessageKey }[] = [
-  { segment: '', icon: 'overview', label: 'nav.overview' },
-  { segment: 'resources', icon: 'resources', label: 'nav.resources' },
-  { segment: 'topology', icon: 'topology', label: 'nav.topology' },
-  { segment: 'insights', icon: 'insights', label: 'nav.insights' },
-  { segment: 'flows', icon: 'flows', label: 'nav.flows' },
-  { segment: 'backups', icon: 'backups', label: 'nav.backups' },
-  { segment: 'notifications', icon: 'bell', label: 'nav.notifications' },
-  { segment: 'assistant', icon: 'assistant', label: 'nav.assistant' },
-  { segment: 'settings', icon: 'settings', label: 'nav.projectSettings' },
-];
-
 function activeSlug(pathname: string): string | null {
   const match = /^\/p\/([^/]+)/.exec(pathname);
   return match ? match[1] : null;
+}
+
+interface IncidentSummary {
+  open: number;
+  acknowledged: number;
+}
+
+function IncidentCount({ projectId }: { projectId: string }) {
+  const t = useTranslator();
+  const { data } = useSWR<IncidentSummary>(`/api/projects/${projectId}/incidents`, fetchJson, { refreshInterval: 15_000 });
+  const open = data?.open ?? 0;
+  const acknowledged = data?.acknowledged ?? 0;
+  if (!open && !acknowledged) return null;
+  const total = open + acknowledged;
+  return (
+    <>
+      <span className={cn('count', !open && 'is-quiet')} title={t('nav.incidentsCount', { open, acknowledged })}>
+        {total > 99 ? '99+' : total}
+      </span>
+      <span className={cn('nav-dot', !open && 'is-quiet')} aria-hidden="true" />
+    </>
+  );
 }
 
 function Bell({ project }: { project: ShellProject }) {
@@ -125,12 +165,32 @@ export function AppShell({
   children: ReactNode;
 }) {
   const t = useTranslator();
-  const pathname = usePathname();
+  const current = usePathname();
   const router = useRouter();
   const [, start] = useTransition();
+  const navigation = useNavigationPending();
+  const pagePending = navigation.pending?.scope === 'page' ? navigation.pending : null;
+  const pathname = pagePending ? pathOf(pagePending.href) : current;
   const [navOpen, setNavOpen] = useState(false);
+  const [palette, setPalette] = useState(false);
+  const [viewDialog, setViewDialog] = useState<{ editing: ViewItem | null; location: ViewLocation } | null>(null);
   const slug = activeSlug(pathname);
   const project = projects.find((item) => item.slug === slug) ?? null;
+  const views = useProjectViews(project?.id ?? null);
+  const openPalette = useCallback(() => setPalette(true), []);
+  usePaletteShortcut(openPalette);
+  const saveView = useCallback(() => {
+    if (!project) return;
+    const location = currentLocation(current, project.slug);
+    if (location) setViewDialog({ editing: null, location });
+  }, [project, current]);
+  const editView = useCallback(
+    (view: ViewItem) => {
+      if (!project) return;
+      setViewDialog({ editing: view, location: currentLocation(current, project.slug) ?? { path: view.path, search: view.search } });
+    },
+    [project, current],
+  );
 
   const isOn = (segment: string) => {
     if (!project) return false;
@@ -148,12 +208,15 @@ export function AppShell({
   }, [navOpen]);
 
   return (
-    <div className={cn('app', railClosed && 'rail-closed', navOpen && 'nav-open')}>
+    <NavigationContext value={navigation.pending}>
+    <div className={cn('app', railClosed && 'rail-closed', navOpen && 'nav-open')} onClickCapture={navigation.onClickCapture}>
+      {navigation.pending ? <div className="nav-progress" aria-hidden="true" /> : null}
       <div className="rail-backdrop" aria-hidden="true" onClick={() => setNavOpen(false)} />
       <nav
         id="main-nav"
         className="rail"
         aria-label={t('nav.main')}
+        data-nav-scope="page"
         onClick={(event) => {
           if ((event.target as Element).closest('a')) setNavOpen(false);
         }}
@@ -164,18 +227,25 @@ export function AppShell({
         {project ? (
           <>
             <div className="rail-section eyebrow">{project.name}</div>
-            {PROJECT_ITEMS.map((item) => (
-              <Link
-                key={item.segment}
-                href={`/p/${project.slug}${item.segment ? `/${item.segment}` : ''}`}
-                className={cn('nav-item', isOn(item.segment) && 'is-on')}
-                aria-current={isOn(item.segment) ? 'page' : undefined}
-                title={t(item.label)}
-              >
-                <Icon name={item.icon} />
-                <span className="label">{t(item.label)}</span>
-              </Link>
+            {PROJECT_SECTIONS.map((section) => (
+              <div key={section.label} className="rail-group" role="group" aria-label={t(section.label)}>
+                <div className="rail-group-label">{t(section.label)}</div>
+                {section.items.map((item) => (
+                  <Link
+                    key={item.segment}
+                    href={`/p/${project.slug}${item.segment ? `/${item.segment}` : ''}`}
+                    className={cn('nav-item', isOn(item.segment) && 'is-on')}
+                    aria-current={isOn(item.segment) ? 'page' : undefined}
+                    title={t(item.label)}
+                  >
+                    <Icon name={item.icon} />
+                    <span className="label">{t(item.label)}</span>
+                    {item.segment === 'incidents' ? <IncidentCount projectId={project.id} /> : null}
+                  </Link>
+                ))}
+              </div>
             ))}
+            <PinnedViews project={project} />
           </>
         ) : null}
         <div className="rail-section eyebrow">{t('nav.console')}</div>
@@ -226,12 +296,27 @@ export function AppShell({
               <span className="live-label">{t('nav.live')}</span>
             </span>
           </div>
+          <SearchButton onOpen={openPalette} />
+          {project ? <ViewsMenu project={project} onSave={saveView} onEdit={editView} /> : null}
           {project ? <Bell project={project} /> : null}
           <LanguageSwitch />
           <UserMenu user={user} theme={theme} />
         </header>
-        {children}
+        {pagePending ? <PageSkeleton {...routeSkeleton(pagePending.href)} /> : null}
+        <div className={cn('main-view', pagePending && 'is-hidden')}>{children}</div>
       </div>
+      {palette ? <CommandPalette projects={projects} project={project} railClosed={railClosed} onClose={() => setPalette(false)} onSaveView={project ? saveView : null} /> : null}
+      {viewDialog && project ? (
+        <ViewDialog
+          project={project}
+          editing={viewDialog.editing}
+          location={viewDialog.location}
+          payload={views.data}
+          onClose={() => setViewDialog(null)}
+          onSaved={() => void views.mutate()}
+        />
+      ) : null}
     </div>
+    </NavigationContext>
   );
 }

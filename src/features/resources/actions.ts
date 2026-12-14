@@ -48,7 +48,7 @@ export async function saveResourceAction(
   resourceId: string | null,
   input: ResourceFormInput,
 ): Promise<{ id: string } | { error: string }> {
-  const user = await requirePermission('configure');
+  const user = await requirePermission('configure', projectId, resourceId ? { resource: resourceId } : null);
   const parsed = inputSchema.safeParse(input);
   if (!parsed.success) return { error: 'form.error.invalid' };
   const data = parsed.data;
@@ -85,7 +85,7 @@ export async function saveResourceAction(
 }
 
 export async function deleteResourceAction(resourceId: string): Promise<void> {
-  const user = await requirePermission('configure');
+  const user = await requirePermission('configure', { resource: resourceId });
   const resource = await getResource(resourceId);
   if (!resource) return;
   await deleteResource(resourceId);
@@ -94,7 +94,7 @@ export async function deleteResourceAction(resourceId: string): Promise<void> {
 }
 
 export async function collectNowAction(resourceId: string): Promise<void> {
-  await requirePermission('operate');
+  await requirePermission('operate', { resource: resourceId });
   await collectResource(resourceId);
   revalidatePath('/p', 'layout');
 }
@@ -116,7 +116,7 @@ async function storedSecret(resourceId: string | null, kind: ResourceKind): Prom
  * ids, so their history stays; open stream and consumer findings move with them.
  */
 export async function moveRelationsToClusterAction(clusterId: string): Promise<{ moved: number; kept: number; findings: number } | { error: string }> {
-  const user = await requirePermission('configure');
+  const user = await requirePermission('configure', { resource: clusterId });
   const cluster = await getResource(clusterId);
   if (!cluster || cluster.kind !== 'cluster') return { error: 'cluster.error.missing' };
   const result = await moveRelationsToCluster(clusterId);
@@ -132,8 +132,8 @@ function uptimeText(seconds: number): string {
 }
 
 /** Try the connection the form describes, with its new secrets laid over the stored ones, before it is saved. */
-export async function testResourceAction(input: ResourceFormInput, resourceId: string | null): Promise<TestResult> {
-  await requirePermission('configure');
+export async function testResourceAction(projectId: string, input: ResourceFormInput, resourceId: string | null): Promise<TestResult> {
+  await requirePermission('configure', projectId, resourceId ? { resource: resourceId } : null);
   const parsed = inputSchema.safeParse(input);
   if (!parsed.success) return { ok: false, lines: [{ ok: false, key: 'test.invalidConfig' }] };
   const kind = parsed.data.kind;

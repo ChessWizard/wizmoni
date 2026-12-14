@@ -19,14 +19,23 @@ Most of the console's data is relational: projects, resources, relations, findin
 | Latest state per resource, the fallback for a freshly started console | `ResourceState` |
 | Metric history | `wizmoni_metrics`: `frames_raw`, `frames_1m`, `frames_1h`, `metric_keys`, `meta` |
 | Rule overrides and findings | `RuleOverride`, `Finding`, `Analysis` |
-| Notifications, Slack channels (encrypted), deliveries | `Notification`, `NotificationChannel`, `NotificationDelivery` |
+| Notifications, channels (encrypted), deliveries | `Notification`, `NotificationChannel`, `NotificationDelivery` |
+| Incidents and their timelines, runbooks, silences, maintenance windows, on-call schedules, escalation policies; each project's incident settings | `Incident`, `IncidentEvent`, `Runbook`, `Silence`, `MaintenanceWindow`, `OnCallSchedule`, `EscalationPolicy`; `Project` (`incidentSettings`) |
+| SLOs and their per-minute samples, synthetic checks (secrets encrypted) with their last result and notable runs, log counters, deploy markers, ingest tokens (as HMACs); each project's trace settings | `Slo`, `SloSample`, `SyntheticCheck`, `CheckRun`, `LogMetric`, `DeployMarker`, `IngestToken`; `Project` (`traceSettings`) |
+| Spans of the traces that are kept | `wizmoni_metrics.spans`, one partition per day (see [Traces](28-traces.md)) |
+| Load tests with their k6 summary and analysis, chaos experiments and their runs (plan, rollback state, result); each project's planning settings and each relation's declared failure behaviour | `LoadTest`, `ChaosExperiment`, `ChaosRun`; `Project` (`planningSettings`), `Relation` (`resilience`) (see [Planning](29-planning.md)) |
+| Billing exports and their daily lines, entered prices, billed items given to resources, budgets, savings suggestions with their decisions; each project's cost settings (unit cost metric, unusual-day alert, idle days, last scan) | `CostSource`, `CostLine`, `CostRate`, `CostAssignment`, `CostBudget`, `CostSaving`; `Project` (`costSettings`) (see [Costs](30-costs.md)) |
+| Security items with who accepted them and until when, each project's security settings and last scan, project members and whether a project is restricted, when each stored secret last changed, the single sign-on settings and each person's linked identity, and audit export destinations with their positions | `SecurityItem`; `Project` (`securitySettings`, `restricted`); `ProjectMember`; `Resource` and `Credential` (`secretChangedAt`); `Setting` (`sso`); `User` (`externalId`); `AuditExport` (see [Security](31-security.md)) |
+| Dashboards with their widgets and default range, saved views with their owner, path, filters and flags, and each project's public status page with its components, look, custom domain and automatic-incident setting (incidents keep their page title, impact, chosen components and whether they are hidden from the page) | `Dashboard`, `SavedView`, `StatusPage` (see [Dashboards, saved views and search](32-dashboards-views-search.md) and [Status page and mobile on-call](33-status-page-oncall.md)) |
 | Flows and their runs | `Flow`, `FlowRun` |
 | Backup targets, policies and runs | `BackupTarget`, `BackupPolicy`, `BackupRun` |
 | Assistant conversations | `ChatSession`, `ChatMessage` |
 
+Synthetic checks, log counters and traced services keep their series in the same metric store as resources, under the ids `check:<id>`, `logm:<id>` and `trace:<project>:<service>`, so they have the same tiers and retention; deleting the check, the counter or the project deletes them. A check's results keep what its assertions saw, up to 200 characters each.
+
 ## What is not stored
 
-Message bodies, stream contents, subject lists, Redis keys and values, ClickHouse and PostgreSQL query results, log lines, cloud resource state, revisions, certificates and container lists are read when a screen, the Explorer, the Logs Explorer or the assistant needs them and never copied. Reading contents leaves an audit entry with what was asked, not what came back.
+Message bodies, stream contents, subject lists, Redis keys and values, ClickHouse and PostgreSQL query results, log lines, cloud resource state, revisions, certificates and container lists are read when a screen, the Explorer, the Logs Explorer or the assistant needs them and never copied. Reading contents leaves an audit entry with what was asked, not what came back. Log counters keep counts, never the lines they counted.
 
 ## Metric history in three tiers
 
@@ -36,7 +45,7 @@ Every collection flattens what was measured into a frame of metric keys and numb
 |---|---|---|---|---|
 | Every collection | `frames_raw` | one collection | forever | the 15-minute, 1-hour and 6-hour charts, and what the rules look back over after a restart |
 | Minute rollups | `frames_1m` | one minute: the average, minimum and maximum of each metric, and how many collections it holds | forever | the 24-hour chart |
-| Hourly rollups | `frames_1h` | one hour, built from the minute rollups the same way | forever | the 7-day, 30-day, 90-day and 1-year charts, and long-term trends |
+| Hourly rollups | `frames_1h` | one hour, built from the minute rollups the same way | forever | the 7-day, 30-day, 90-day and 1-year charts, long-term trends and the Planning forecasts |
 
 - **Rollups.** A job rolls a minute up once it is two minutes old, and an hour once its minutes are complete. A watermark per tier records how far it got, so a console that was stopped catches up when it starts again, the oldest first, in bounded steps. Running a rollup again changes nothing.
 - **Exact averages.** A chart asks for the tier that fits its range. The part that is not rolled up yet comes from the finer tiers. Each row is weighted by the collections behind it, so averages stay exact where the tiers meet. The resolution under a chart says what each point is.

@@ -6,6 +6,6 @@ import { ResourcesScreen } from '@/features/resources/components/resources-scree
 
 export default async function ResourcesPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const [user, project] = await Promise.all([requireUser(), loadProject(slug)]);
-  return <ResourcesScreen project={{ id: project.id, slug: project.slug }} initial={await projectLive(project.id)} canConfigure={can(user.role, 'configure')} />;
+  const [, project] = await Promise.all([requireUser(), loadProject(slug)]);
+  return <ResourcesScreen project={{ id: project.id, slug: project.slug }} initial={await projectLive(project.id)} canConfigure={can(project.role, 'configure')} />;
 }

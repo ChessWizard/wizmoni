@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation';
 import { can } from '@/core/auth/roles';
+import { chatSubjectOf } from '@/core/claude/subject';
 import { claudeOf, readyAgentFor } from '@/services/agent/registry';
 import { requireUser } from '@/services/auth/guard';
 import { chatWithMessages, latestChatFor, listChats, pruneEmptyChats } from '@/services/claude/chat';
@@ -48,7 +49,7 @@ export default async function AssistantPage({ params, searchParams }: { params: 
     engine: chat.engine,
     updatedAt: chat.updatedAt.getTime(),
     messages: chat._count.messages,
-    scope: chat.resourceId ? nameOf.get(chat.resourceId) ?? null : chat.findingId ? 'finding' : null,
+    scope: chat.resourceId ? nameOf.get(chat.resourceId) ?? null : chat.findingId ? 'finding' : chatSubjectOf(chat.subject)?.label ?? null,
   }));
   const selectedId = draft ? null : s ?? summaries[0]?.id ?? null;
   const active = selectedId ? await chatWithMessages(selectedId) : null;
@@ -77,7 +78,7 @@ export default async function AssistantPage({ params, searchParams }: { params: 
         agent: agent ? { name: agent.name, email: claudeOf(agent).email ?? null } : null,
         model: settings.chat.model,
       }}
-      canOperate={can(user.role, 'operate')}
+      canOperate={can(project.role, 'operate')}
       background={background.map((row) => ({
         id: row.id,
         trigger: row.trigger === 'review' ? 'review' : 'auto',

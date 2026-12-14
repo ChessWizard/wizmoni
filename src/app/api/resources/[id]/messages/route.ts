@@ -7,8 +7,8 @@ import { describeError } from '@/core/format/errors';
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  if (!(await apiUser('operate'))) return new Response('unauthorized', { status: 401 });
   const { id } = await params;
+  if (!(await apiUser('operate', { resource: id }))) return new Response('unauthorized', { status: 401 });
   const url = new URL(request.url);
   const stream = url.searchParams.get('stream');
   const count = Math.min(25, Math.max(1, Number(url.searchParams.get('count') ?? 10)));

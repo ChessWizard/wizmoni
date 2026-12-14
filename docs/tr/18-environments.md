@@ -47,6 +47,8 @@ wizmoni nerede çalışırsa çalışsın, her adrese oradan ulaşabilmelidir. E
 
 Platform *Cloud Run servisi* ya da *Cloud Run worker pool*; proje, bölge ve adla birlikte, projede bir Google Cloud kimlik bilgisi. Okumak için `run.services.get` ve `monitoring.timeSeries.list` (Cloud Run Viewer ve Monitoring Viewer) gerekir; ölçeklemek ve boyutlandırmak için ayrıca `run.services.update` (Cloud Run Developer). Google Cloud'da kimlik bilgisi, anahtar dosyası olmadan metadata sunucusu olabilir.
 
+Platform *Cloud Run job*; job'u, çalıştırmalarını ve görevlerini Cloud Run Viewer ile (`run.jobs.get`, `run.executions.list`, `run.tasks.list`), görevlerin loglarını Logs Viewer ile, Cloud Scheduler tetikleyicilerini Cloud Scheduler Viewer ile okur. Override'larla çalıştırmak, çalıştırmaları durdurmak ve silmek Cloud Run Developer ister (`run.jobs.runWithOverrides`, `run.executions.cancel`, `run.executions.delete`); Cloud Run `iam.serviceAccounts.actAs` isterse job'un servis hesabında Service Account User da gerekir. Bir tetikleyiciyi duraklatmak Cloud Scheduler Admin ister.
+
 ### Kubernetes (GKE ya da on-prem)
 
 wizmoni'ye tek bir namespace'in iş yüklerini okuyup ölçekleyebilen ve başka hiçbir şey yapamayan bir servis hesabı ver:
@@ -75,6 +77,17 @@ kind: RoleBinding
 metadata: { name: wizmoni, namespace: workers }
 subjects: [{ kind: ServiceAccount, name: wizmoni, namespace: workers }]
 roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: wizmoni }
+```
+
+Bir CronJob worker'ı için role şu kuralları, job'ların loglarını okumak için de `pods/log` üzerinde `get` ekle:
+
+```yaml
+  - apiGroups: [batch]
+    resources: [cronjobs]
+    verbs: [get, patch]
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [get, list, create, patch, delete]
 ```
 
 - **wizmoni küme içinde** — pod'unu `serviceAccountName: wizmoni` ile çalıştır ve worker'ın API URL'ini boş bırak: pod'un token'ı ve CA'sı kullanılır.
@@ -117,11 +130,26 @@ wizmoni'nin bir sunucunun kendi protokolünün yanında neleri okuyabileceği **
 
 Sertifikalar wizmoni sunucusundan bir TLS el sıkışmasıyla okunur; bu yüzden bir TLS adresi, diğer her adres gibi ondan erişilebilir olmalıdır. Bkz. [Server Query Explorer](22-explorer.md), [Logs Explorer](23-logs.md) ve [Revizyonlar, trafik ve sertifikalar](24-revisions-certificates.md).
 
+## Maliyetler
+
+- **Google Cloud** — BigQuery'ye Cloud Billing dışa aktarımı (detaylı kullanım maliyeti); sorguları çalıştıran projede `roles/bigquery.jobUser` ve dışa aktarım dataset'inde `roles/bigquery.dataViewer` ile okunur; tasarruf taraması okuduğu her projede `roles/compute.viewer` ister. Google harcamayı başka hiçbir yerde vermez: ne Budget, ne Cloud Billing ne de Catalog API'leri döndürür.
+- **Şirket içi, Docker ve Kubernetes** — okunacak fatura yoktur: sunucu, bağlantı ya da kaynak başına aylık fiyat gir; wizmoni bunu üzerindeki kaynaklara dağıtır. Bkz. [Maliyetler](30-costs.md).
+
+## Güvenlik
+
+- **Google Cloud** — açık port taraması güvenlik duvarı kurallarını ve VM'leri her projede `roles/compute.viewer` ile okur. Servis hesabı anahtarlarının gerçek oluşturulma tarihleri, hesabın bağlı olduğu projede `roles/iam.serviceAccountViewer` ile IAM'den gelir. Denetim dışa aktarımı Cloud Storage'a bucket üzerinde `roles/storage.objectCreator` ile, BigQuery'ye dataset üzerinde `roles/bigquery.dataEditor` ile yazar. Google Workspace ile tek oturum açma, Web application türünde bir OAuth istemcisi kullanır.
+- **Şirket içi, Docker ve Kubernetes** — okunacak bir güvenlik duvarı API'si yoktur, bu yüzden portlar taranmaz; sertifikalar, token'lar ve saklanan gizli bilgiler aynı şekilde denetlenir. Denetim olayları TLS üzerinden (gerekirse kendi CA'nla) bir webhook'a, Splunk'a ya da bir syslog sunucusuna gidebilir; tek oturum açma da hem wizmoni'nin hem de tarayıcıların HTTPS üzerinden ulaşabildiği Keycloak ya da Authentik gibi herhangi bir OpenID Connect sağlayıcısıyla çalışır. Bkz. [Güvenlik](31-security.md).
+
 ## Yedekler, flow'lar ve asistan
 
 - **Yedekler** — Google Cloud'da sürümlemesi açık bir bucket; on-prem'de bir SFTP sunucusu ya da bağlanmış bir NAS klasörü; ikisinde de 3-2-1 için diğer konumdaki bir hedefe **ayrıca şuraya kopyala**. Bkz. [Yedekler](09-backups.md).
 - **Flow'lar** — zamanlamalar ve aralıklar her yerde wizmoni'nin içinde çalışır. wizmoni'nin adresi ona açıksa Google Cloud'da Cloud Scheduler bir seçenektir; on-prem'de bir crontab ya da bir Kubernetes CronJob'u aynı işi yapar. Bkz. [Flow'lar ve otomatik ölçekleme](08-flows.md).
 - **Asistan** — API motoru `api.anthropic.com`'a giden HTTPS ister (trafik bir vekilden geçiyorsa `HTTPS_PROXY` ayarla). Eşleştirilmiş makineler wizmoni'ye kendileri bağlanır; bu yüzden wizmoni'nin onlara bir yola ihtiyacı yoktur. Bkz. [Claude asistanı](11-assistant.md).
+
+## Durum sayfası ve nöbet uygulaması
+
+- **Durum sayfası** — müşterilerin tarayıcıları `/status/<adres>`, `/api/status/<adres>` ve `/feed` akışını ve sayfanın `/_next/` altındaki betiklerini ve stillerini yükler; varsa hepsi base path altındadır. Konsolun kendisi özelse (bir VPN ya da iç yük dengeleyici arkasında), reverse proxy'nden yalnızca bu yolları yayınla, gerisini içeride tut. Ayarların müşterilerin kullandığı bağlantıyı göstermesi ve akış bağlantılarının çalışması için `WIZMONI_URL`'yi herkese açık adrese ayarla. Kendi alan adı olan bir sayfa için konsolun adresinde bunların hiçbiri gerekmez: alan adının reverse proxy'sini `Host` başlığını koruyarak wizmoni'ye yönlendir; orada yalnızca durum sayfası yanıt verir. Bkz. [Durum sayfası ve mobil nöbet](33-status-page-oncall.md#kendi-alan-adın).
+- **Nöbet uygulaması** — yüklemek için HTTPS gerekir (bkz. [Sunucuda çalıştırmak](15-docker.md)); telefonlar konsola, insanların tarayıcılarının ulaştığı yoldan ulaşır: yalnızca VPN ile erişilen bir konsolda telefonun da VPN'e ihtiyacı vardır. Telefonlara hiçbir şey push edilmez; görünüm açıkken konsolu 20 saniyede bir yoklar, çağrılar ise insanlara e-posta, PagerDuty ve Opsgenie üzerinden ulaşmaya devam eder.
 
 ## Canlı bir sistemi güvenle izlemek
 
