@@ -15,6 +15,7 @@ export function Modal({
   children,
   footer,
   size = 'md',
+  className,
 }: {
   open: boolean;
   onClose: () => void;
@@ -22,6 +23,7 @@ export function Modal({
   children: ReactNode;
   footer?: ReactNode;
   size?: 'md' | 'lg' | 'xl';
+  className?: string;
 }) {
   useEffect(() => {
     if (!open) return;
@@ -34,7 +36,7 @@ export function Modal({
   if (!open || typeof document === 'undefined') return null;
   return createPortal(
     <div className="modal-backdrop" onClick={onClose}>
-      <div className={cn('modal', size === 'lg' && 'modal-lg', size === 'xl' && 'modal-xl')} role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
+      <div className={cn('modal', size === 'lg' && 'modal-lg', size === 'xl' && 'modal-xl', className)} role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
         <div className="modal-head">
           <h3>{title}</h3>
           <button type="button" className="icon-btn modal-close" onClick={onClose} aria-label="×">

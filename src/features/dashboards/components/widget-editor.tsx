@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { DashboardRange, Widget, WidgetHeight, WidgetKind, WidgetWidth } from '@/core/dashboards/model';
+import type { DashboardRange, QueryDefinition, Widget, WidgetHeight, WidgetKind, WidgetWidth } from '@/core/dashboards/model';
 import { DEFAULT_SIZE, MAX_METRIC_KEYS, STAT_AGGREGATES, WIDGET_HEIGHTS, WIDGET_KINDS, WIDGET_WIDTHS, metricUnit, widgetSchema } from '@/core/dashboards/model';
 import { groupMetrics } from '@/core/metrics/catalog';
 import type { MessageKey } from '@/shared/i18n/translate';
@@ -19,6 +19,8 @@ import type { DashboardSources, MetricNames } from './labels';
 import { metricText, sourceNames, useWidgetTitle } from './labels';
 import type { WidgetProject } from './widget-content';
 import { WidgetContent } from './widget-content';
+import { DEFAULT_QUERY, QueryFields, preferredResource } from './query-editor';
+import { definitionOf } from './query-widget';
 import { InlineSkeleton } from '@/shared/ui/skeleton';
 
 export const KIND_ICON: Record<WidgetKind, IconName> = {
@@ -31,6 +33,7 @@ export const KIND_ICON: Record<WidgetKind, IconName> = {
   resources: 'resources',
   budget: 'coins',
   text: 'edit',
+  query: 'database',
 };
 
 const BOARD_PX = 1180;
@@ -59,11 +62,34 @@ function blank(kind: WidgetKind, id: string, sources: DashboardSources): Widget 
       return { ...base, kind, budgetId: sources.budgets[0]?.id ?? '' };
     case 'text':
       return { ...base, kind, markdown: '' };
+    case 'query': {
+      const preferred = preferredResource(sources);
+      return {
+        ...base,
+        kind,
+        resourceId: preferred?.id ?? '',
+        query: DEFAULT_QUERY[preferred?.kind ?? ''] ?? '',
+        params: {},
+        member: null,
+        refresh: '5m',
+        view: 'table',
+        columns: [],
+        wrap: false,
+        x: null,
+        y: [],
+        split: null,
+        aggregate: 'first',
+        unit: 'auto',
+        warn: null,
+        crit: null,
+        direction: 'above',
+      };
+    }
   }
 }
 
 function unavailable(kind: WidgetKind, sources: DashboardSources): MessageKey | null {
-  if ((kind === 'metric' || kind === 'stat') && !sources.resources.length) return 'dashboards.editor.noResources';
+  if ((kind === 'metric' || kind === 'stat' || kind === 'query') && !sources.resources.length) return 'dashboards.editor.noResources';
   if (kind === 'slo' && !sources.slos.length) return 'dashboards.editor.noSlos';
   if (kind === 'check' && !sources.checks.length) return 'dashboards.editor.noChecks';
   if (kind === 'budget' && !sources.budgets.length) return 'dashboards.editor.noBudgets';
@@ -186,6 +212,21 @@ function KindSketch({ kind }: { kind: WidgetKind }) {
         <rect className="ks-text" x="12" y="38" width="152" height="5" rx="2.5" />
         <rect className="ks-accent" x="12" y="49" width="62" height="5" rx="2.5" />
         <rect className="ks-text" x="12" y="60" width="122" height="5" rx="2.5" />
+      </>
+    ),
+    query: (
+      <>
+        <rect className="ks-accent" x="12" y="9" width="30" height="7" rx="3" />
+        <rect className="ks-text" x="47" y="10" width="74" height="5" rx="2.5" />
+        <rect className="ks-text" x="126" y="10" width="38" height="5" rx="2.5" />
+        <line className="ks-grid" x1="10" x2="190" y1="24" y2="24" />
+        {[0, 1, 2].map((row) => (
+          <g key={row}>
+            <rect className="ks-text" x="12" y={31 + row * 13} width={[58, 46, 64][row]} height="5" rx="2.5" />
+            <rect className="ks-text" x="86" y={31 + row * 13} width={[34, 42, 28][row]} height="5" rx="2.5" />
+            <rect className="ks-strong" x={188 - [30, 44, 20][row]} y={30 + row * 13} width={[30, 44, 20][row]} height="7" rx="2" />
+          </g>
+        ))}
       </>
     ),
   };
@@ -402,6 +443,7 @@ export function WidgetEditor({
   const t = useTranslator();
   const names = useMemo(() => sourceNames(sources), [sources]);
   const [draft, setDraft] = useState<Widget | null>(initial);
+  const [applied, setApplied] = useState<QueryDefinition | null>(initial?.kind === 'query' && initial.query ? definitionOf(initial) : null);
   const [error, setError] = useState<string | null>(null);
   const update = (patch: Partial<Widget>) => setDraft((current) => (current ? ({ ...current, ...patch } as Widget) : current));
   const parsed = useMemo(() => (draft ? widgetSchema.safeParse(draft) : null), [draft]);
@@ -439,7 +481,16 @@ export function WidgetEditor({
           {WIDGET_KINDS.map((kind) => {
             const blocked = unavailable(kind, sources);
             return (
-              <button key={kind} type="button" className="kind-card" disabled={Boolean(blocked)} onClick={() => setDraft(blank(kind, nextId, sources))}>
+              <button
+                key={kind}
+                type="button"
+                className="kind-card"
+                disabled={Boolean(blocked)}
+                onClick={() => {
+                  setDraft(blank(kind, nextId, sources));
+                  setApplied(null);
+                }}
+              >
                 <KindSketch kind={kind} />
                 <span className="row" style={{ gap: 8 }}>
                   <Icon name={KIND_ICON[kind]} size={16} />
@@ -637,6 +688,10 @@ export function WidgetEditor({
               </div>
             ) : null}
 
+            {draft.kind === 'query' ? (
+              <QueryFields project={project} range={range} draft={draft} sources={sources} applied={applied} help={help} helpLabel={helpLabel} update={update} onRun={setApplied} />
+            ) : null}
+
             {draft.kind === 'text' ? (
               <div className="field">
                 <FieldLabel htmlFor="widget-text" help={help('markdown')} helpLabel={helpLabel}>
@@ -662,9 +717,9 @@ export function WidgetEditor({
             </div>
           </div>
           <WidgetPreview
-            widget={parsed?.success ? parsed.data : null}
+            widget={parsed?.success ? (parsed.data.kind === 'query' ? (applied ? { ...parsed.data, ...applied } : null) : parsed.data) : null}
             size={{ w: draft.w, h: draft.h }}
-            message={hasKey(issue) ? t(issue as MessageKey) : t('dashboards.preview.incomplete')}
+            message={hasKey(issue) ? t(issue as MessageKey) : draft.kind === 'query' && parsed?.success ? t('dashboards.query.runToPreview') : t('dashboards.preview.incomplete')}
             project={project}
             range={range}
             sources={sources}

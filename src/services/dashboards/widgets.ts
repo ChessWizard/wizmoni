@@ -1,24 +1,28 @@
 import type { WidgetQuery } from '@/core/dashboards/model';
 import type { BudgetLevel } from '@/core/costs/budgets';
 import type { Severity } from '@prisma/client';
+import { checkSeries } from '@/core/observe/rules';
 import { checkRows } from '@/services/checks/manage';
 import { budgetRows } from '@/services/costs/budgets';
 import { prisma } from '@/services/db/client';
-import { incidentsPage } from '@/services/incidents/read';
+import { incidentsBetween, incidentsPage } from '@/services/incidents/read';
 import { projectLive } from '@/services/live/views';
-import { sloRows } from '@/services/slo/manage';
+import type { PeriodRead } from '@/services/dashboards/data';
+import { readWindow } from '@/services/metrics/store';
+import { sloAt, sloRows } from '@/services/slo/manage';
 
 export interface FindingsData {
   kind: 'findings';
-  items: { id: string; ruleKey: string; params: Record<string, string | number>; severity: Severity; status: string; resourceName: string | null; since: number }[];
+  items: { id: string; ruleKey: string; params: Record<string, string | number>; severity: Severity; status: string; resourceName: string | null; since: number; resolvedAt: number | null }[];
   total: number;
 }
 
 export interface IncidentsData {
   kind: 'incidents';
-  items: { id: string; number: number; title: string | null; leadRuleKey: string | null; leadParams: Record<string, string | number>; severity: Severity; status: string; startedAt: number; owner: string | null }[];
+  items: { id: string; number: number; title: string | null; leadRuleKey: string | null; leadParams: Record<string, string | number>; severity: Severity; status: string; startedAt: number; resolvedAt: number | null; owner: string | null }[];
   open: number;
   acknowledged: number;
+  period?: { started: number; resolved: number };
 }
 
 export interface SloData {
@@ -33,6 +37,7 @@ export interface SloData {
   remaining: number | null;
   hoursLeft: number | null;
   firing: string[];
+  periodSli?: number | null;
 }
 
 export interface CheckData {
@@ -50,6 +55,7 @@ export interface CheckData {
   lastRunAt: number | null;
   lastError: string | null;
   uptime24h: number | null;
+  period?: { uptime: number | null; latencyAvg: number | null; latencyMax: number | null };
 }
 
 export interface ResourcesData {
@@ -76,15 +82,17 @@ export type WidgetData = FindingsData | IncidentsData | SloData | CheckData | Re
 
 const SEVERITY_ORDER: Record<Severity, number> = { CRIT: 0, WARN: 1, INFO: 2 };
 
-async function findings(projectId: string, query: Extract<WidgetQuery, { kind: 'findings' }>): Promise<FindingsData> {
+async function findings(projectId: string, query: Extract<WidgetQuery, { kind: 'findings' }>, period: PeriodRead | null): Promise<FindingsData> {
   const where = {
     projectId,
-    status: { in: ['OPEN' as const, 'ACKNOWLEDGED' as const] },
+    ...(period
+      ? { firstSeenAt: { lt: new Date(period.to) }, OR: [{ resolvedAt: null }, { resolvedAt: { gte: new Date(period.from) } }] }
+      : { status: { in: ['OPEN' as const, 'ACKNOWLEDGED' as const] } }),
     ...(query.resourceId ? { resourceId: query.resourceId } : {}),
     ...(query.severity === 'all' ? {} : { severity: query.severity }),
   };
   const [rows, total] = await Promise.all([
-    prisma.finding.findMany({ where, include: { resource: { select: { name: true } } }, orderBy: [{ lastSeenAt: 'desc' }], take: 200 }),
+    prisma.finding.findMany({ where, include: { resource: { select: { name: true } } }, orderBy: period ? [{ firstSeenAt: 'desc' }] : [{ lastSeenAt: 'desc' }], take: 200 }),
     prisma.finding.count({ where }),
   ]);
   const items = rows
@@ -98,39 +106,63 @@ async function findings(projectId: string, query: Extract<WidgetQuery, { kind: '
       status: row.status,
       resourceName: row.resource?.name ?? null,
       since: row.firstSeenAt.getTime(),
+      resolvedAt: row.resolvedAt?.getTime() ?? null,
     }));
   return { kind: 'findings', items, total };
 }
 
-async function incidents(projectId: string, query: Extract<WidgetQuery, { kind: 'incidents' }>): Promise<IncidentsData> {
+type IncidentItemData = IncidentsData['items'][number];
+
+function incidentData(item: IncidentItemData): IncidentItemData {
+  return {
+    id: item.id,
+    number: item.number,
+    title: item.title,
+    leadRuleKey: item.leadRuleKey,
+    leadParams: item.leadParams,
+    severity: item.severity,
+    status: item.status,
+    startedAt: item.startedAt,
+    resolvedAt: item.resolvedAt,
+    owner: item.owner,
+  };
+}
+
+async function incidents(projectId: string, query: Extract<WidgetQuery, { kind: 'incidents' }>, period: PeriodRead | null): Promise<IncidentsData> {
+  if (period) {
+    const between = await incidentsBetween(projectId, period, query.limit);
+    return { kind: 'incidents', items: between.items.map(incidentData), open: 0, acknowledged: 0, period: { started: between.started, resolved: between.resolved } };
+  }
   const page = await incidentsPage(projectId, query.scope === 'active' ? 'active' : 'all', null, query.limit);
   const grouped = await prisma.incident.groupBy({ by: ['status'], where: { projectId, status: { in: ['OPEN', 'ACKNOWLEDGED'] } }, _count: { _all: true } });
   const count = (status: string) => grouped.find((row) => row.status === status)?._count._all ?? 0;
   return {
     kind: 'incidents',
-    items: page.items.map((item) => ({
-      id: item.id,
-      number: item.number,
-      title: item.title,
-      leadRuleKey: item.leadRuleKey,
-      leadParams: item.leadParams,
-      severity: item.severity,
-      status: item.status,
-      startedAt: item.startedAt,
-      owner: item.owner,
-    })),
+    items: page.items.map(incidentData),
     open: count('OPEN'),
     acknowledged: count('ACKNOWLEDGED'),
   };
 }
 
-async function slo(projectId: string, id: string, now: number): Promise<SloData> {
-  const row = (await sloRows(projectId, now)).find((item) => item.id === id);
+async function slo(projectId: string, id: string, now: number, period: PeriodRead | null): Promise<SloData> {
+  const at = period ? await sloAt(projectId, id, period) : null;
+  const row = period ? at : (await sloRows(projectId, now)).find((item) => item.id === id);
   if (!row) return { kind: 'slo', found: false, id, name: '', enabled: false, objective: 0, windowDays: 0, sli: null, remaining: null, hoursLeft: null, firing: [] };
-  return { kind: 'slo', found: true, id, name: row.name, enabled: row.enabled, objective: row.objective, windowDays: row.windowDays, sli: row.sli, remaining: row.remaining, hoursLeft: row.hoursLeft, firing: row.firing };
+  return { kind: 'slo', found: true, id, name: row.name, enabled: row.enabled, objective: row.objective, windowDays: row.windowDays, sli: row.sli, remaining: row.remaining, hoursLeft: row.hoursLeft, firing: row.firing, ...(at ? { periodSli: at.periodSli } : {}) };
 }
 
-async function check(projectId: string, id: string, now: number): Promise<CheckData> {
+async function checkPeriod(id: string, period: PeriodRead): Promise<NonNullable<CheckData['period']>> {
+  const read = await readWindow(checkSeries(id), ['up', 'ms'], period);
+  const up = read.series.up ?? [];
+  const ms = read.series.ms ?? [];
+  return {
+    uptime: up.length ? up.reduce((sum, point) => sum + point.avg, 0) / up.length : null,
+    latencyAvg: ms.length ? ms.reduce((sum, point) => sum + point.avg, 0) / ms.length : null,
+    latencyMax: ms.length ? Math.max(...ms.map((point) => point.max)) : null,
+  };
+}
+
+async function check(projectId: string, id: string, now: number, period: PeriodRead | null): Promise<CheckData> {
   const row = (await checkRows(projectId, now)).find((item) => item.id === id);
   if (!row) return { kind: 'check', found: false, id, name: '', checkKind: '', target: '', enabled: false, lastOk: null, failures: 0, failAfter: 0, latencyMs: null, lastRunAt: null, lastError: null, uptime24h: null };
   return {
@@ -148,6 +180,7 @@ async function check(projectId: string, id: string, now: number): Promise<CheckD
     lastRunAt: row.lastRunAt,
     lastError: row.lastError,
     uptime24h: row.uptime24h,
+    ...(period ? { period: await checkPeriod(id, period) } : {}),
   };
 }
 
@@ -179,19 +212,19 @@ async function budget(projectId: string, id: string, now: number): Promise<Budge
   };
 }
 
-export async function widgetData(projectId: string, query: WidgetQuery, now = Date.now()): Promise<WidgetData> {
+export async function widgetData(projectId: string, query: WidgetQuery, now = Date.now(), period: PeriodRead | null = null): Promise<WidgetData> {
   switch (query.kind) {
     case 'findings':
-      return findings(projectId, query);
+      return findings(projectId, query, period);
     case 'incidents':
-      return incidents(projectId, query);
+      return incidents(projectId, query, period);
     case 'slo':
-      return slo(projectId, query.id, now);
+      return slo(projectId, query.id, now, period);
     case 'check':
-      return check(projectId, query.id, now);
+      return check(projectId, query.id, now, period);
     case 'resources':
       return resources(projectId, query.ids);
     case 'budget':
-      return budget(projectId, query.id, now);
+      return budget(projectId, query.id, period ? period.to - 1 : now);
   }
 }

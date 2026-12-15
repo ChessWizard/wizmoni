@@ -1,6 +1,7 @@
 import { notFound } from 'next/navigation';
 import { can } from '@/core/auth/roles';
 import { isDashboardRange } from '@/core/dashboards/model';
+import { isShareAccess } from '@/core/dashboards/share';
 import { relationName } from '@/core/metrics/catalog';
 import { requireUser } from '@/services/auth/guard';
 import { dashboardOf } from '@/services/dashboards/manage';
@@ -24,6 +25,8 @@ export default async function DashboardPage({ params, searchParams }: { params: 
   const relations = links.map((link) => ({ id: link.id, label: relationName(link, names) }));
   const canCreate = can(project.role, 'operate');
   const canEdit = canCreate && (dashboard.createdById === user.id || can(project.role, 'configure'));
+  const canShare = can(project.role, 'configure');
+  const share = canShare ? await prisma.dashboardShare.findUnique({ where: { dashboardId: dashboard.id }, select: { access: true } }) : null;
   return (
     <DashboardBoard
       key={dashboard.id}
@@ -32,6 +35,8 @@ export default async function DashboardPage({ params, searchParams }: { params: 
       sources={{ resources, relations, slos, checks, budgets }}
       canEdit={canEdit}
       canCreate={canCreate}
+      canShare={canShare}
+      shared={share && isShareAccess(share.access) ? share.access : null}
       initialRange={isDashboardRange(query.range) ? query.range : dashboard.range}
       startEditing={query.edit === '1'}
     />

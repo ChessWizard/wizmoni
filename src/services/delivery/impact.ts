@@ -1,11 +1,13 @@
 import { Prisma } from '@prisma/client';
+import type { Attempt, TriedAttempt } from '@/core/claude/attempts';
+import { StructuredFailure, failureReason, nextAttempt } from '@/core/claude/attempts';
 import type { OutputLanguage } from '@/core/claude/prompts';
 import { resolveChoice } from '@/core/claude/processes';
 import { analysisEngine, languageOf } from '@/core/claude/scopes';
 import type { ImpactEndpoint, ImpactResult, ImpactTarget } from '@/core/delivery/impact';
 import { PULL_IMPACT_JSON_SCHEMA, PULL_IMPACT_JSON_SHAPE, diffBlock, endpointsBlock, filesBlock, impactInstruction, impactOf, impactReport, loadBlock, pullBlock, pullImpactSchema, targetsBlock } from '@/core/delivery/impact';
 import { linkBranch } from '@/core/delivery/model';
-import { affectedLinks, diffBudget, pathMatches } from '@/core/delivery/pulls';
+import { DIFF_PER_FILE, DIFF_TOTAL, affectedLinks, diffBudget, pathMatches } from '@/core/delivery/pulls';
 import { watchedKeys } from '@/core/delivery/regression';
 import { describeError } from '@/core/format/errors';
 import { readyAgentFor } from '@/services/agent/registry';
@@ -110,6 +112,7 @@ export async function analyzePull(request: { projectId: string; userId: string; 
   } catch (error) {
     return { error: error instanceof DeliveryError ? error.key : gitHubFailure(error) };
   }
+  const input = { effort: scope.effort, language, label: `${fullName}#${pull.number} ${pull.title}`.slice(0, 200), repositoryId: repository.id, repository: fullName, number: pull.number, headSha: pull.head.sha };
   const row = await prisma.analysis.create({
     data: {
       projectId: request.projectId,
@@ -117,10 +120,11 @@ export async function analyzePull(request: { projectId: string; userId: string; 
       model: scope.model,
       trigger: 'manual',
       kind: 'pull',
-      input: { effort: scope.effort, language, label: `${fullName}#${pull.number} ${pull.title}`.slice(0, 200), repositoryId: repository.id, repository: fullName, number: pull.number, headSha: pull.head.sha },
+      input,
       createdById: request.userId,
     },
   });
+  const tried: TriedAttempt[] = [];
   try {
     const names = files.map((file) => file.filename);
     const matched = new Map(affectedLinks(repository.links, names).map(({ link, files: hits }) => [link.id, hits.length]));
@@ -142,53 +146,67 @@ export async function analyzePull(request: { projectId: string; userId: string; 
     }));
     const reached = repository.links.filter((link) => (matched.get(link.id) ?? 0) > 0).map((link) => link.resource);
     const priority = new Set(reach.keys());
-    const budget = diffBudget(files, priority);
     const [live, endpoints, load] = await Promise.all([buildContext({ projectId: request.projectId, history: false }), topEndpoints(request.projectId), currentLoad(reached)]);
-    const context = [
-      live,
-      pullBlock({
-        repository: fullName,
-        number: pull.number,
-        title: pull.title,
-        author: pull.user?.login ?? null,
-        base: pull.base.ref,
-        head: pull.head.ref,
-        body: pull.body ?? null,
-        additions: pull.additions ?? 0,
-        deletions: pull.deletions ?? 0,
-        files: pull.changed_files ?? files.length,
-        commits: pull.commits ?? 0,
-        labels: (pull.labels ?? []).map((label) => label.name),
-      }),
-      filesBlock(files, reach),
-      diffBlock(budget.included, budget.omitted),
-      targetsBlock(targets),
-      endpointsBlock(endpoints),
-      loadBlock(load),
-    ].join('\n\n');
-    const outcome = await structuredCall({
-      target,
-      schema: pullImpactSchema,
-      jsonSchema: PULL_IMPACT_JSON_SCHEMA,
-      jsonShape: PULL_IMPACT_JSON_SHAPE,
-      context,
-      instruction: impactInstruction(language),
-      model: scope.model,
-      effort: scope.effort,
+    const pullFacts = pullBlock({
+      repository: fullName,
+      number: pull.number,
+      title: pull.title,
+      author: pull.user?.login ?? null,
+      base: pull.base.ref,
+      head: pull.head.ref,
+      body: pull.body ?? null,
+      additions: pull.additions ?? 0,
+      deletions: pull.deletions ?? 0,
+      files: pull.changed_files ?? files.length,
+      commits: pull.commits ?? 0,
+      labels: (pull.labels ?? []).map((label) => label.name),
     });
-    if (!outcome.result) throw new Error(outcome.text.trim().slice(0, 400) || 'Claude returned no analysis.');
+    const contextFor = (share: number) => {
+      const budget = diffBudget(files, priority, Math.round(DIFF_TOTAL * share), Math.round(DIFF_PER_FILE * share));
+      return [live, pullFacts, filesBlock(files, reach), diffBlock(budget.included, budget.omitted), targetsBlock(targets), endpointsBlock(endpoints), loadBlock(load)].join('\n\n');
+    };
     const known = new Set(repository.links.map((link) => link.resource.id));
-    const impact = impactOf(outcome.result, known, files);
-    const model = outcome.model ?? scope.model;
     const resourceNames = new Map(repository.links.map((link) => [link.resource.id, link.resource.name]));
-    await prisma.analysis.update({
-      where: { id: row.id },
-      data: { status: 'SUCCEEDED', finishedAt: new Date(), model, summary: impact.summary.slice(0, 1000) || null, text: impactReport(impact, resourceNames), actions: impact as unknown as Prisma.InputJsonValue },
-    });
-    return { impact, analysisId: row.id, model };
+    let attempt: Attempt = { effort: scope.effort, share: 1 };
+    for (;;) {
+      try {
+        const outcome = await structuredCall({
+          target,
+          schema: pullImpactSchema,
+          jsonSchema: PULL_IMPACT_JSON_SCHEMA,
+          jsonShape: PULL_IMPACT_JSON_SHAPE,
+          context: contextFor(attempt.share),
+          instruction: impactInstruction(language),
+          model: scope.model,
+          effort: attempt.effort,
+        });
+        if (!outcome.result) throw new StructuredFailure(outcome.text.trim().slice(0, 400) || 'Claude returned no analysis.', 'shape');
+        const impact = impactOf(outcome.result, known, files);
+        const model = outcome.model ?? scope.model;
+        await prisma.analysis.update({
+          where: { id: row.id },
+          data: {
+            status: 'SUCCEEDED',
+            finishedAt: new Date(),
+            model,
+            input: { ...input, effort: attempt.effort, share: attempt.share, attempts: tried as unknown as Prisma.InputJsonValue },
+            summary: impact.summary.slice(0, 1000) || null,
+            text: impactReport(impact, resourceNames),
+            actions: impact as unknown as Prisma.InputJsonValue,
+          },
+        });
+        return { impact, analysisId: row.id, model };
+      } catch (error) {
+        const reason = failureReason(error);
+        tried.push({ ...attempt, reason, error: describeError(error).slice(0, 400) });
+        const next = nextAttempt(attempt, reason, tried.length);
+        if (!next) throw error;
+        attempt = next;
+      }
+    }
   } catch (error) {
     const message = describeError(error);
-    await prisma.analysis.update({ where: { id: row.id }, data: { status: 'FAILED', finishedAt: new Date(), error: message } });
+    await prisma.analysis.update({ where: { id: row.id }, data: { status: 'FAILED', finishedAt: new Date(), error: message, input: { ...input, attempts: tried as unknown as Prisma.InputJsonValue } } });
     return { error: message };
   }
 }

@@ -252,7 +252,10 @@ export interface DiffBudget {
   omitted: string[];
 }
 
-export function diffBudget(files: readonly { filename: string; patch?: string | null; changes: number }[], priority: ReadonlySet<string>, total = 120_000, perFile = 12_000): DiffBudget {
+export const DIFF_TOTAL = 120_000;
+export const DIFF_PER_FILE = 12_000;
+
+export function diffBudget(files: readonly { filename: string; patch?: string | null; changes: number }[], priority: ReadonlySet<string>, total = DIFF_TOTAL, perFile = DIFF_PER_FILE): DiffBudget {
   const ordered = [...files].sort((a, b) => Number(priority.has(b.filename)) - Number(priority.has(a.filename)) || b.changes - a.changes);
   const included: DiffBudget['included'] = [];
   const omitted: string[] = [];

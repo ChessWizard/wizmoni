@@ -56,6 +56,10 @@ function inline(text: string, keyBase: string): ReactNode[] {
   return out;
 }
 
+export function InlineMarkdown({ text }: { text: string }) {
+  return <>{inline(text, 'inline')}</>;
+}
+
 export function Markdown({ text }: { text: string }) {
   const lines = text.replace(/\r\n/g, '\n').split('\n');
   const blocks: ReactNode[] = [];

@@ -134,7 +134,7 @@ export function loadBlock(rows: readonly { resource: string; values: { key: stri
   return `<current_load>\nLast hour averages:\n${lines.join('\n')}\n</current_load>`;
 }
 
-const cut = (value: string, max: number) => value.trim().slice(0, max);
+const MAX_INLINE_COMMENTS = 10;
 
 export interface ImpactResult extends PullImpact {
   droppedComments: number;
@@ -143,21 +143,21 @@ export interface ImpactResult extends PullImpact {
 export function impactOf(raw: PullImpact, known: ReadonlySet<string>, files: readonly { filename: string; patch?: string | null }[]): ImpactResult {
   const draft: InlineComment[] = raw.review.comments
     .filter((comment) => comment.body.trim() && Number.isInteger(comment.line) && comment.line > 0)
-    .map((comment) => ({ path: comment.path.trim(), line: comment.line, body: cut(comment.body, 5000) }));
+    .map((comment) => ({ path: comment.path.trim(), line: comment.line, body: comment.body.trim() }));
   const { kept, dropped } = commentable(draft, files);
   return {
-    summary: cut(raw.summary, 2000),
+    summary: raw.summary.trim(),
     risk: raw.risk,
-    riskReason: cut(raw.riskReason, 500),
-    servers: raw.servers.filter((item) => known.has(item.resourceId)).slice(0, 20).map((item) => ({ ...item, effect: cut(item.effect, 600) })),
-    endpoints: raw.endpoints.slice(0, 30).map((item) => ({ ...item, name: cut(item.name, 200), change: cut(item.change, 600), files: item.files.slice(0, 10) })),
-    performance: raw.performance.slice(0, 15).map((item) => ({ ...item, concern: cut(item.concern, 600), where: cut(item.where, 300), evidence: cut(item.evidence, 600) })),
-    breaking: raw.breaking.slice(0, 15).map((item) => ({ ...item, what: cut(item.what, 600), who: cut(item.who, 300) })),
-    operations: raw.operations.map((item) => cut(item, 400)).filter(Boolean).slice(0, 12),
-    checks: raw.checks.map((item) => cut(item, 400)).filter(Boolean).slice(0, 12),
-    watch: raw.watch.slice(0, 12).map((item) => ({ resourceId: item.resourceId && known.has(item.resourceId) ? item.resourceId : null, signal: cut(item.signal, 300), expectation: cut(item.expectation, 400) })),
-    review: { verdict: raw.review.verdict, body: cut(raw.review.body, 20_000), comments: kept.slice(0, 10) },
-    droppedComments: dropped + Math.max(0, kept.length - 10),
+    riskReason: raw.riskReason.trim(),
+    servers: raw.servers.filter((item) => known.has(item.resourceId)).map((item) => ({ ...item, effect: item.effect.trim() })),
+    endpoints: raw.endpoints.map((item) => ({ ...item, name: item.name.trim(), change: item.change.trim() })),
+    performance: raw.performance.map((item) => ({ ...item, concern: item.concern.trim(), where: item.where.trim(), evidence: item.evidence.trim() })),
+    breaking: raw.breaking.map((item) => ({ ...item, what: item.what.trim(), who: item.who.trim() })),
+    operations: raw.operations.map((item) => item.trim()).filter(Boolean),
+    checks: raw.checks.map((item) => item.trim()).filter(Boolean),
+    watch: raw.watch.map((item) => ({ resourceId: item.resourceId && known.has(item.resourceId) ? item.resourceId : null, signal: item.signal.trim(), expectation: item.expectation.trim() })),
+    review: { verdict: raw.review.verdict, body: raw.review.body.trim(), comments: kept.slice(0, MAX_INLINE_COMMENTS) },
+    droppedComments: dropped + Math.max(0, kept.length - MAX_INLINE_COMMENTS),
   };
 }
 

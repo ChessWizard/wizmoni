@@ -4,7 +4,7 @@
 
 # Dashboards, saved views and search
 
-Three ways to reach what you need faster. **Observe → Dashboards** builds boards of your own from metrics, findings, incidents, SLOs, checks and budgets. A **saved view** remembers a page with its filters and tabs. **Search** (⌘K, or Ctrl K) finds anything in the projects you can open and runs common commands.
+Three ways to reach what you need faster. **Observe → Dashboards** builds boards of your own from metrics, findings, incidents, SLOs, checks, budgets and your own queries, which you can share and send as reports. A **saved view** remembers a page with its filters and tabs. **Search** (⌘K, or Ctrl K) finds anything in the projects you can open and runs common commands.
 
 ## Dashboards
 
@@ -32,6 +32,7 @@ Names are unique within a project. **Duplicate** copies a board, layout included
 | Synthetic check | The check's state, last run, uptime over 24 hours, latency and last error | Check |
 | Resource health | How many resources are up, degraded and down, and each one's state | Resources; leave all unticked for every resource except clusters |
 | Budget | This month's spend against the budget, and the month-end forecast | Budget |
+| Query | The answer of a [Server Query Explorer](22-explorer.md) question on one resource, such as read-only SQL on PostgreSQL or ClickHouse, as a table, a number or a chart | Resource, question and its parameters, view, columns, refresh |
 | Note | Your own text in Markdown, such as where to look first or a runbook link | Text |
 
 Every widget can have a title; left empty, it is named after its source. Thresholds use the metric's own unit, as its chart shows it. A board holds up to 40 widgets.
@@ -41,6 +42,18 @@ Every widget can have a title; left empty, it is named after its source. Thresho
 The metric list is grouped by what each metric belongs to: the server, a stream, a consumer, a relation, a disk. Each metric shows its plain name and a line on what it measures, and the filter searches names, explanations and keys. Choosing metrics with different units for one chart shows a warning, because they share one axis.
 
 Charts fill the whole widget. The value axis is rounded to readable steps, the area under each line is shaded, and pointing at a chart shows every series' value at that moment.
+
+### Query widgets
+
+A **Query** widget puts the answer of any [Server Query Explorer](22-explorer.md) question on the board, so a board can show your own data next to wizmoni's metrics: orders per hour from PostgreSQL, failed jobs from ClickHouse, the largest Redis keys.
+
+- **Source.** Pick a resource and a question, then fill its parameters. For **Read-only SQL** on PostgreSQL and ClickHouse the editor suggests databases, tables and columns as you type, and **Run query** shows the answer before you add the widget. The explorer's limits apply here too: statements that read only, a time limit and a row limit. A question needs the same role as in the explorer; SQL needs **operate**.
+- **Time range.** `{{from}}` and `{{to}}` in a parameter become the start and the end of the board's time range, in Unix seconds. For example `WHERE created_at >= to_timestamp({{from}}) AND created_at < to_timestamp({{to}})` on PostgreSQL, or `WHERE timestamp >= toDateTime({{from}}) AND timestamp < toDateTime({{to}})` on ClickHouse. A report for a chosen period fills them with that period.
+- **View.** **Table**; **Number**, one column reduced to its first, last, sum, average, minimum, maximum or count, with a unit and thresholds; **Line**, **Bar** or **Pie**, from a label column, value columns and, if you like, a column that splits the values into series. A pie shows up to 8 slices and adds up the rest as *Other*.
+- **Columns.** Drag a column or use the arrows to change the order, give it a clearer name, or untick it to hide it. **Show long values in full** wraps long values instead of cutting them. Clicking a row opens all of its values in full, as in the explorer.
+- **Refresh.** **Only by hand**, every minute, every 5 or 15 minutes, or every hour. The answer is kept until the next refresh, so many people opening the board do not run the query again; **Run again now** skips the kept answer. Reading data that the explorer writes to the audit log is written here too, without a new entry on every refresh.
+
+Designing a board with Claude can add query widgets as well.
 
 ### Arranging a board
 
@@ -85,6 +98,63 @@ A board opens at its own default range: 15 minutes, 1, 6 or 24 hours, 7 or 30 da
 Anyone who can open the project sees its boards. Operators create boards and change or delete the boards they made. Admins change and delete any board.
 
 A widget can only point at this project's resources, SLOs, checks and budgets. wizmoni checks this when a board is saved, and the widget data API reads only the project the board belongs to. When a widget's source is deleted, the widget says so instead of showing stale numbers.
+
+### Sharing a board
+
+**Share** gives the board a link of its own (`/d/<token>`) that shows the board read-only, without the console's menus.
+
+| Access | Who opens the link |
+|---|---|
+| **Off** | Nobody; the link does not open |
+| **Inside the company** | Anyone signed in to this console, even outside the project |
+| **Company network** | Anyone, without signing in, from the addresses you list (up to 32 addresses or ranges such as `10.0.0.0/8`). Good for wall screens. Behind a reverse proxy, the proxy must send the visitor's address in `X-Real-IP` or `X-Forwarded-For` |
+| **Public** | Anyone with the link. Search engines are asked not to index it |
+
+- **Link expires** never, or in 1, 7, 30, 90 or 365 days.
+- **Viewers can change the time range** is on and **Viewers can download reports (PDF, Excel, CSV)** is off until you change them.
+- Query widgets on a shared board run with the rights of the person who created the share; if that account is disabled or leaves the project, they stop. Viewers see a plain message instead of a query's raw error.
+- **New link** stops the old link at once.
+- **Custom domain**, for **Company network** and **Public**, serves the board at the root of a domain of its own. Set it up like a status page's domain (DNS, reverse proxy keeping the `Host` header, then **Check**); see [Your own domain](33-status-page-oncall.md#your-own-domain). On that domain only the board answers.
+
+### Reports
+
+**Reports** on the board opens a window with four tabs.
+
+- **Export** downloads the board now as **PDF** (charts, tables and key values, ready to print), **Excel** (a summary sheet and one sheet per widget, with filters) or **CSV (ZIP)** (the raw data, one CSV file per widget). Excel and CSV carry up to 5,000 rows per table; the PDF shows the first 40 rows and 8 columns of each table.
+- **Send to Slack** posts a summary to one of the project's Slack channels (see [Notifications](10-notifications.md)) with download links for the formats you pick and an optional note. The links work for 14 days.
+- **Scheduled** sends the board on its own: every day, on weekdays, every week or every month, at a time and in a time zone you choose, to a Slack channel. A board holds up to 10 schedules. A schedule always covers a range up to the moment it runs, such as the last 24 hours or 7 days, and runs with the rights of the person who saved it last.
+- **History** lists the last 30 reports with their period and whether they were sent. Their files can be downloaded for 14 days; the records are deleted after 90 days.
+
+#### Report period
+
+A report covers one of the board's ranges up to now, or the dates you choose with **Pick dates…**:
+
+- **Today**, **Yesterday**, **This week**, **Last week**, **This month** and **Last month** fill the dates in one click. Weeks start on Monday.
+- **End (included)** is part of the period: the end minute is included, and an end date without a time covers that whole day.
+- The dates are read in the time zone shown under them, and daylight saving changes are taken into account.
+- A period that ends in the future stops at now. A period can be up to 366 days long.
+
+Each widget reads the period in its own way:
+
+| Widget | In a report for a period |
+|---|---|
+| Metric chart, Single value | The values inside the period |
+| Findings, Incidents | Those open at any time during the period, with when they were resolved; incidents also say how many started and how many were resolved in it |
+| SLO | The attainment inside the period and the error budget left at its end |
+| Synthetic check | Uptime, average and highest latency over the period |
+| Budget | The month the period ends in |
+| Resource health | The state now, marked as such |
+| Query | `{{from}}` and `{{to}}` filled with the period; a query without them shows its answer at report time, marked as such |
+
+Charts are drawn from at most about 240 points per series, read from the finest metric data still kept for the start of the period (raw values, one-minute or one-hour rollups), so a report for a whole year reads rollups instead of every raw value. A period older than the kept data shows no values.
+
+The same period can be asked for in an address, for scripts:
+
+```
+/api/projects/<project>/dashboards/<dashboard>/export?format=pdf&startDate=2026-11-01&endDate=2026-11-30&tz=Europe/Istanbul
+```
+
+`format` is `pdf`, `xlsx` or `csv`. `startDate` and `endDate` take `YYYY-MM-DD` or `YYYY-MM-DDTHH:mm`, and `tz` is the time zone they are read in. Without the dates, `range` (such as `24h` or `7d`) picks one of the board's ranges. A wrong period answers `400` with the reason. The file name carries the period, such as `orders-2026-11-01_2026-11-30.pdf`. A shared board's export takes the dates only when its viewers may change the time range.
 
 ## Saved views
 
@@ -152,11 +222,11 @@ The palette reads `GET /api/search?q=<text>&project=<project id>`, which answers
 
 | Permission | Here |
 |---|---|
-| view | Open boards, change a board's time range for yourself, save private views and pin them to your sidebar, search |
-| operate | Create and duplicate boards, design boards with Claude, change and delete your own boards, share views with the project |
-| configure | Change and delete anyone's board, pin a shared view to everyone's sidebar, change or delete anyone's shared view |
+| view | Open boards, change a board's time range for yourself, export reports, save private views and pin them to your sidebar, search |
+| operate | Create and duplicate boards, design boards with Claude, change and delete your own boards, send reports to Slack and schedule them, share views with the project |
+| configure | Change and delete anyone's board, share boards, pin a shared view to everyone's sidebar, change or delete anyone's shared view |
 
-These actions are written to the audit log: `dashboard.created`, `dashboard.updated`, `dashboard.deleted`, `view.created`, `view.updated` and `view.deleted`.
+These actions are written to the audit log: `dashboard.created`, `dashboard.updated`, `dashboard.deleted`, `dashboard.exported`, `dashboard.reportSent`, `dashboard.reportScheduled`, `dashboard.reportScheduleUpdated`, `dashboard.reportUnscheduled`, `dashboard.shared`, `dashboard.shareRotated`, `dashboard.unshared`, `view.created`, `view.updated` and `view.deleted`.
 
 ## Example
 

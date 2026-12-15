@@ -22,6 +22,8 @@ import type { SeriesResult } from '@/services/metrics/store';
 import type { MetricNames } from './labels';
 import { metricLabel } from './labels';
 import { ChartSkeleton, InlineSkeleton } from '@/shared/ui/skeleton';
+import { QueryWidget } from './query-widget';
+import { sharedWidgetUrl, useWidgetSource } from './widget-source';
 
 export const REFRESH_MS = 30_000;
 
@@ -45,16 +47,37 @@ function seriesUrl(resourceId: string, keys: string[], range: DashboardRange): s
   return `/api/resources/${encodeURIComponent(resourceId)}/series?${params.toString()}`;
 }
 
-function useWidgetData<T extends WidgetData>(project: WidgetProject, query: WidgetQuery | null) {
-  const url = query ? `/api/projects/${project.id}/widgets?${widgetQueryParams(query).toString()}` : null;
-  return useSWR<T>(url, fetchJson, { refreshInterval: REFRESH_MS, keepPreviousData: true });
+function WidgetLink({ href, className, title, optional, children }: { href: string; className?: string; title?: string; optional?: boolean; children: ReactNode }) {
+  const { share } = useWidgetSource();
+  if (share) return optional ? null : <div className={className} title={title}>{children}</div>;
+  return (
+    <Link href={href} className={className} title={title}>
+      {children}
+    </Link>
+  );
+}
+
+function useWidgetData<T extends WidgetData>(project: WidgetProject, widgetId: string, query: WidgetQuery | null, range: DashboardRange = '6h') {
+  const { share } = useWidgetSource();
+  const url = !query ? null : share ? sharedWidgetUrl(share, widgetId, range) : `/api/projects/${project.id}/widgets?${widgetQueryParams(query).toString()}`;
+  const result = useSWR<T | { kind: 'data'; data: T }>(url, fetchJson, { refreshInterval: REFRESH_MS, keepPreviousData: true });
+  const data = result.data && 'data' in result.data && result.data.kind === 'data' ? result.data.data : (result.data as T | undefined);
+  return { data, error: result.error as unknown };
+}
+
+function useSeries(widgetId: string, resourceId: string, keys: string[], range: DashboardRange) {
+  const { share } = useWidgetSource();
+  const url = share ? sharedWidgetUrl(share, widgetId, range) : seriesUrl(resourceId, keys, range);
+  const result = useSWR<SeriesResult | { kind: 'series'; series: SeriesResult }>(url, fetchJson, { refreshInterval: REFRESH_MS, keepPreviousData: true });
+  const data = result.data && 'kind' in result.data && result.data.kind === 'series' ? result.data.series : (result.data as SeriesResult | undefined);
+  return { data, error: result.error as unknown };
 }
 
 function MetricWidget({ widget, range, names }: { widget: WidgetOf<'metric'>; range: DashboardRange; names?: MetricNames }) {
   const t = useTranslator();
   const locale = useLocale();
   const numbers = useNumberLocale();
-  const { data, error } = useSWR<SeriesResult>(seriesUrl(widget.resourceId, widget.keys, range), fetchJson, { refreshInterval: REFRESH_MS, keepPreviousData: true });
+  const { data, error } = useSeries(widget.id, widget.resourceId, widget.keys, range);
   if (error) return <Quiet icon="alert">{t('dashboards.widget.failed')}</Quiet>;
   if (!data) return <ChartSkeleton fit />;
   const unit = metricUnit(widget.keys[0]);
@@ -79,7 +102,7 @@ function StatWidget({ widget, range, names }: { widget: WidgetOf<'stat'>; range:
   const t = useTranslator();
   const locale = useLocale();
   const numbers = useNumberLocale();
-  const { data, error } = useSWR<SeriesResult>(seriesUrl(widget.resourceId, [widget.key], range), fetchJson, { refreshInterval: REFRESH_MS, keepPreviousData: true });
+  const { data, error } = useSeries(widget.id, widget.resourceId, [widget.key], range);
   if (error) return <Quiet icon="alert">{t('dashboards.widget.failed')}</Quiet>;
   if (!data) return <InlineSkeleton lines={2} />;
   const points = (data.series[widget.key] ?? []).filter((point) => Number.isFinite(point.avg));
@@ -105,26 +128,26 @@ function FindingsWidget({ widget, project }: { widget: WidgetOf<'findings'>; pro
   const t = useTranslator();
   const locale = useLocale();
   const format = useFormat();
-  const { data, error } = useWidgetData<FindingsData>(project, widgetQueryOf(widget));
+  const { data, error } = useWidgetData<FindingsData>(project, widget.id, widgetQueryOf(widget));
   if (error) return <Quiet icon="alert">{t('dashboards.widget.failed')}</Quiet>;
   if (!data) return <InlineSkeleton lines={4} />;
   if (!data.items.length) return <Quiet>{t('dashboards.widget.findings.none')}</Quiet>;
   return (
     <div className="widget-list">
       {data.items.map((item) => (
-        <Link key={item.id} href={`/p/${project.slug}/insights?f=${item.id}`} className="widget-row">
+        <WidgetLink key={item.id} href={`/p/${project.slug}/insights?f=${item.id}`} className="widget-row">
           <span className={`sev-bar ${item.severity}`} />
           <span className="grow trunc">
             <b className="small">{translateDynamic(locale, `rule.${item.ruleKey}.title`, item.params, item.ruleKey)}</b>
             <span className="xs faint"> · {item.resourceName ?? t('dashboards.widget.findings.project')}</span>
           </span>
           <span className="xs faint">{format.ago(item.since)}</span>
-        </Link>
+        </WidgetLink>
       ))}
       {data.total > data.items.length ? (
-        <Link href={`/p/${project.slug}/insights`} className="xs widget-more">
+        <WidgetLink href={`/p/${project.slug}/insights`} className="xs widget-more" optional>
           {t('dashboards.widget.more', { count: data.total - data.items.length })}
-        </Link>
+        </WidgetLink>
       ) : null}
     </div>
   );
@@ -134,7 +157,7 @@ function IncidentsWidget({ widget, project }: { widget: WidgetOf<'incidents'>; p
   const t = useTranslator();
   const locale = useLocale();
   const format = useFormat();
-  const { data, error } = useWidgetData<IncidentsData>(project, widgetQueryOf(widget));
+  const { data, error } = useWidgetData<IncidentsData>(project, widget.id, widgetQueryOf(widget));
   if (error) return <Quiet icon="alert">{t('dashboards.widget.failed')}</Quiet>;
   if (!data) return <InlineSkeleton lines={4} />;
   return (
@@ -144,14 +167,14 @@ function IncidentsWidget({ widget, project }: { widget: WidgetOf<'incidents'>; p
       </div>
       {data.items.length ? (
         data.items.map((item) => (
-          <Link key={item.id} href={`/p/${project.slug}/incidents/${item.number}`} className="widget-row">
+          <WidgetLink key={item.id} href={`/p/${project.slug}/incidents/${item.number}`} className="widget-row">
             <span className={`sev-bar ${item.severity}`} />
             <span className="grow trunc small">
               <b>#{item.number}</b> {incidentTitle(locale, item).replace(/^#\d+\s*/, '')}
             </span>
             <IncidentStatusChip status={item.status} />
             <span className="xs faint">{format.ago(item.startedAt)}</span>
-          </Link>
+          </WidgetLink>
         ))
       ) : (
         <Quiet>{widget.scope === 'active' ? t('dashboards.widget.incidents.none') : t('dashboards.widget.incidents.noneRecent')}</Quiet>
@@ -168,14 +191,14 @@ function Missing() {
 function SloWidget({ widget, project }: { widget: WidgetOf<'slo'>; project: WidgetProject }) {
   const t = useTranslator();
   const format = useFormat();
-  const { data, error } = useWidgetData<SloData>(project, widgetQueryOf(widget));
+  const { data, error } = useWidgetData<SloData>(project, widget.id, widgetQueryOf(widget));
   if (error) return <Quiet icon="alert">{t('dashboards.widget.failed')}</Quiet>;
   if (!data) return <InlineSkeleton lines={4} />;
   if (!data.found) return <Missing />;
   const met = data.sli !== null && data.sli * 100 >= data.objective;
   const tone = data.remaining === null ? 'accent' : data.remaining <= 0 ? 'crit' : data.remaining < 0.25 ? 'warn' : 'ok';
   return (
-    <Link href={`/p/${project.slug}/reliability/slo/${data.id}`} className="widget-stack">
+    <WidgetLink href={`/p/${project.slug}/reliability/slo/${data.id}`} className="widget-stack">
       <div className="row spread">
         <b className="trunc small">{data.name}</b>
         {data.firing.length ? <SeverityChip severity="WARN" /> : null}
@@ -184,20 +207,20 @@ function SloWidget({ widget, project }: { widget: WidgetOf<'slo'>; project: Widg
       <div className="xs faint">{t('dashboards.widget.slo.objective', { objective: format.percent(data.objective / 100, 3), days: data.windowDays })}</div>
       <Meter ratio={data.remaining === null ? null : Math.max(0, data.remaining)} tone={tone} />
       <div className="xs faint">{data.remaining === null ? t('dashboards.widget.noData') : t('dashboards.widget.slo.budget', { share: format.percent(Math.max(0, data.remaining), 0) })}</div>
-    </Link>
+    </WidgetLink>
   );
 }
 
 function CheckWidget({ widget, project }: { widget: WidgetOf<'check'>; project: WidgetProject }) {
   const t = useTranslator();
   const format = useFormat();
-  const { data, error } = useWidgetData<CheckData>(project, widgetQueryOf(widget));
+  const { data, error } = useWidgetData<CheckData>(project, widget.id, widgetQueryOf(widget));
   if (error) return <Quiet icon="alert">{t('dashboards.widget.failed')}</Quiet>;
   if (!data) return <InlineSkeleton lines={4} />;
   if (!data.found) return <Missing />;
   const status: StatusName = !data.enabled || data.lastOk === null ? 'UNKNOWN' : data.lastOk ? 'UP' : data.failures >= data.failAfter ? 'DOWN' : 'DEGRADED';
   return (
-    <Link href={`/p/${project.slug}/reliability/check/${data.id}`} className="widget-stack">
+    <WidgetLink href={`/p/${project.slug}/reliability/check/${data.id}`} className="widget-stack">
       <div className="row">
         <StatusDot status={status} />
         <b className="trunc small grow">{data.name}</b>
@@ -211,13 +234,13 @@ function CheckWidget({ widget, project }: { widget: WidgetOf<'check'>; project: 
         <span className="small num">{data.latencyMs === null ? '—' : `${format.number(data.latencyMs)} ms`}</span>
       </div>
       {data.lastError && status !== 'UP' ? <div className="xs error-text trunc">{data.lastError}</div> : <div className="xs faint trunc">{data.target}</div>}
-    </Link>
+    </WidgetLink>
   );
 }
 
 function ResourcesWidget({ widget, project }: { widget: WidgetOf<'resources'>; project: WidgetProject }) {
   const t = useTranslator();
-  const { data, error } = useWidgetData<ResourcesData>(project, widgetQueryOf(widget));
+  const { data, error } = useWidgetData<ResourcesData>(project, widget.id, widgetQueryOf(widget));
   if (error) return <Quiet icon="alert">{t('dashboards.widget.failed')}</Quiet>;
   if (!data) return <InlineSkeleton lines={4} />;
   if (!data.items.length) return <Quiet>{t('dashboards.widget.resources.none')}</Quiet>;
@@ -230,10 +253,10 @@ function ResourcesWidget({ widget, project }: { widget: WidgetOf<'resources'>; p
       </div>
       <div className="resource-pills">
         {data.items.map((item) => (
-          <Link key={item.id} href={`/p/${project.slug}/resources/${item.id}`} className={cn('resource-pill', !item.enabled && 'is-off')} title={item.error ?? undefined}>
+          <WidgetLink key={item.id} href={`/p/${project.slug}/resources/${item.id}`} className={cn('resource-pill', !item.enabled && 'is-off')} title={item.error ?? undefined}>
             <StatusDot status={(item.enabled ? item.status : 'UNKNOWN') as StatusName} />
             <span className="trunc">{item.name}</span>
-          </Link>
+          </WidgetLink>
         ))}
       </div>
     </div>
@@ -253,13 +276,13 @@ function BudgetWidget({ widget, project }: { widget: WidgetOf<'budget'>; project
   const t = useTranslator();
   const numbers = useNumberLocale();
   const format = useFormat();
-  const { data, error } = useWidgetData<BudgetData>(project, widgetQueryOf(widget));
+  const { data, error } = useWidgetData<BudgetData>(project, widget.id, widgetQueryOf(widget));
   if (error) return <Quiet icon="alert">{t('dashboards.widget.failed')}</Quiet>;
   if (!data) return <InlineSkeleton lines={4} />;
   if (!data.found) return <Missing />;
   const tone = data.share >= 1 ? 'crit' : data.share >= 0.8 || (data.forecastShare ?? 0) >= 1 ? 'warn' : 'ok';
   return (
-    <Link href={`/p/${project.slug}/costs?tab=budgets`} className="widget-stack">
+    <WidgetLink href={`/p/${project.slug}/costs?tab=budgets`} className="widget-stack">
       <div className="row spread">
         <b className="trunc small">{data.name}</b>
         <span className="xs faint">{data.month}</span>
@@ -272,7 +295,7 @@ function BudgetWidget({ widget, project }: { widget: WidgetOf<'budget'>; project
       <div className="xs faint">
         {data.forecast === null ? t('dashboards.widget.budget.noForecast') : t('dashboards.widget.budget.forecast', { amount: money(data.forecast, data.currency, numbers), share: format.percent(data.forecastShare, 0) })}
       </div>
-    </Link>
+    </WidgetLink>
   );
 }
 
@@ -306,5 +329,7 @@ export function WidgetContent({ widget, project, range, names }: { widget: Widge
       return <BudgetWidget widget={widget} project={project} />;
     case 'text':
       return <TextWidget widget={widget} />;
+    case 'query':
+      return <QueryWidget widget={widget} project={project} range={range} />;
   }
 }

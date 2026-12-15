@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { BrowsedMessage, ColumnUnit, DecodedBody, ExplorerColumn, ExplorerResult, QueryGroup } from '@/core/explorer/catalog';
+import type { BrowsedMessage, DecodedBody, ExplorerColumn, ExplorerResult, QueryGroup } from '@/core/explorer/catalog';
 import { explorerHref, linkParams, QUERY_GROUPS } from '@/core/explorer/catalog';
 import { logsHref } from '@/core/logs/query';
 import type { ExplorerRun, QueryOffer } from '@/services/explorer/run';
@@ -14,6 +14,7 @@ import { Icon } from '@/shared/ui/icons';
 import { CopyButton } from '@/shared/ui/interactive';
 import { ButtonLink, Chip, Empty, Notice, PageHead, Panel } from '@/shared/ui/primitives';
 import { rawText } from '@/core/explorer/detail';
+import { useCell } from './cell';
 import { RowDetail } from './row-detail';
 
 /**
@@ -34,42 +35,6 @@ const WORD_OPTIONS = new Set(['all', 'any', 'slow', 'failed']);
 
 function errorText(t: ReturnType<typeof useTranslator>, error: string): string {
   return /^(explorer|logs)\.[A-Za-z.]+$/.test(error) ? t(error as MessageKey) : error;
-}
-
-function useCell() {
-  const format = useFormat();
-  return useCallback(
-    (value: unknown, unit: ColumnUnit | undefined): { text: string; mono: boolean } => {
-      if (value === null || value === undefined || value === '') return { text: '—', mono: false };
-      if (typeof value === 'object') return { text: JSON.stringify(value), mono: true };
-      const number = typeof value === 'number' ? value : Number(value);
-      switch (unit) {
-        case 'bytes':
-          return { text: Number.isFinite(number) ? format.bytes(number) : String(value), mono: true };
-        case 'number':
-          return { text: Number.isFinite(number) ? format.number(number, Number.isInteger(number) ? 0 : 2) : String(value), mono: true };
-        case 'ms':
-          return { text: Number.isFinite(number) ? `${format.number(number, number < 10 ? 2 : 0)} ms` : String(value), mono: true };
-        case 'us':
-          return { text: Number.isFinite(number) ? (number >= 1000 ? `${format.number(number / 1000, 1)} ms` : `${format.number(number, 0)} µs`) : String(value), mono: true };
-        case 'seconds':
-          return { text: Number.isFinite(number) ? format.duration(number) : String(value), mono: true };
-        case 'percent':
-          return { text: Number.isFinite(number) ? `${format.number(number, 1)} %` : String(value), mono: true };
-        case 'time': {
-          const at = typeof value === 'number' ? value : Date.parse(String(value).includes('T') || String(value).endsWith('Z') ? String(value) : `${String(value).replace(' ', 'T')}Z`);
-          return { text: Number.isFinite(at) && at > 0 ? format.dateTime(at) : String(value), mono: false };
-        }
-        case 'bool':
-          return { text: value === true || value === 1 || value === '1' || value === 'true' ? '✓' : '✗', mono: false };
-        case 'code':
-          return { text: String(value), mono: true };
-        default:
-          return { text: String(value), mono: false };
-      }
-    },
-    [format],
-  );
 }
 
 function csvOf(columns: ExplorerColumn[], rows: Record<string, unknown>[]): string {

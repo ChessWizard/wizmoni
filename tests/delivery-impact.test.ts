@@ -52,6 +52,16 @@ describe('pull request impact', () => {
     expect(result.droppedComments).toBe(1);
   });
 
+  it('keeps every item and the whole text of each one', () => {
+    const long = `Check the consumer config: [LOGS](/p/shop/resources/r1/explorer?q=nats.consumer&p.stream=LOGS) ${'and more detail '.repeat(60)}`;
+    const many = Array.from({ length: 20 }, (_, index) => `step ${index + 1}`);
+    const result = impactOf(impact({ summary: long, operations: [long, ...many], checks: many }), new Set(['res-api']), [{ filename: 'api/pay.go', patch: PATCH }]);
+    expect(result.summary).toBe(long.trim());
+    expect(result.operations).toHaveLength(21);
+    expect(result.operations[0]).toBe(long.trim());
+    expect(result.checks).toHaveLength(20);
+  });
+
   it('writes a readable report with server names', () => {
     const result = impactOf(impact(), new Set(['res-api']), [{ filename: 'api/pay.go', patch: PATCH }]);
     const report = impactReport(result, new Map([['res-api', 'api-prod']]));

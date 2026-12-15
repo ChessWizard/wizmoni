@@ -29,6 +29,7 @@ import { exportTick } from '@/services/audit/export';
 import { securityTick } from '@/services/security/scan';
 import { deliveryTick } from '@/services/delivery/pipelines';
 import { regressionTick } from '@/services/delivery/regression';
+import { reportTick } from '@/services/reports/schedules';
 
 /**
  * The background work: collectors on each resource's interval, interval flows, backup
@@ -163,5 +164,6 @@ export function startScheduler(): void {
   every(60_000, () => exportTick(), 75_000);
   every(10_000, () => deliveryTick(), 30_000);
   every(60_000, async () => void (await regressionTick()), 90_000);
+  every(60_000, () => reportTick(), 50_000);
   console.log('[wizmoni] background jobs started');
 }

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { Widget } from '@/core/dashboards/model';
 import { MAX_WIDGETS } from '@/core/dashboards/model';
 import type { DashboardPlan, PlannedWidget, PlanSources } from '@/core/dashboards/plan';
-import { DASHBOARD_PLAN_JSON_SCHEMA, DASHBOARD_PLAN_JSON_SHAPE, dashboardPlanSchema, mergePlan, planCatalog, planInstruction, planSourcesBlock, planWidgets } from '@/core/dashboards/plan';
+import { DASHBOARD_PLAN_JSON_SCHEMA, DASHBOARD_PLAN_JSON_SHAPE, dashboardPlanSchema, mergePlan, planCatalog, planInstruction, planQueryBlock, planSourcesBlock, planWidgets } from '@/core/dashboards/plan';
+import type { PlanQuerySource } from '@/core/dashboards/plan';
 import { describeMetric, metricPattern, metricStem } from '@/core/metrics/catalog';
 
 const sources: PlanSources = {
@@ -36,6 +37,15 @@ function planned(patch: Partial<PlannedWidget>): PlannedWidget {
     targetId: null,
     resourceIds: [],
     markdown: null,
+    sql: null,
+    database: null,
+    view: null,
+    x: null,
+    y: [],
+    split: null,
+    columns: [],
+    unit: null,
+    refresh: null,
     ...patch,
   };
 }
@@ -139,5 +149,40 @@ describe('metric key stems', () => {
     expect(metricPattern(describeMetric('redis.cmd.get.usec'))).toBe('redis.cmd.<name>.usec');
     expect(metricPattern(describeMetric('api.rate.2xx'))).toBe('api.rate.<class>');
     expect(metricPattern(describeMetric('server.cpu'))).toBe('server.cpu');
+  });
+
+  it('turns planned SQL into query widgets only on databases whose tables it read', () => {
+    const queries: PlanQuerySource[] = [
+      { id: 'db1', name: 'orders-db', dialect: 'postgres', schema: { dialect: 'postgres', databases: ['shop', 'analytics'], database: 'shop', home: 'public', truncated: false, at: 0, tables: [{ schema: 'public', name: 'orders', kind: 'table', rows: 900, columns: [{ name: 'id', type: 'bigint' }, { name: 'total', type: 'numeric' }] }] }, error: null },
+      { id: 'db2', name: 'events', dialect: 'clickhouse', schema: null, error: 'connection refused' },
+    ];
+    const board = planWidgets(
+      plan([
+        planned({ kind: 'query', title: 'Orders', resourceId: 'db1', sql: ' SELECT count(*) AS orders FROM orders; ', database: ' analytics ', view: 'number', y: ['orders', 'orders'], columns: [{ key: 'orders', label: ' Orders ' }, { key: 'orders', label: 'Again' }, { key: 'x', label: ' ' }], unit: 'number', refresh: '15m', aggregate: 'sum' }),
+        planned({ kind: 'query', title: 'Table', resourceId: 'db1', sql: 'SELECT * FROM orders', y: ['id'] }),
+        planned({ kind: 'query', title: 'Unread', resourceId: 'db2', sql: 'SELECT 1' }),
+        planned({ kind: 'query', title: 'No SQL', resourceId: 'db1', sql: '  ' }),
+        planned({ kind: 'stat', title: 'Wide aggregate', resourceId: 'r1', keys: ['js.storage_pct'], aggregate: 'sum' }),
+      ]),
+      planCatalog(sources, queries),
+      [],
+      40,
+    );
+    expect(board.widgets.map((widget) => widget.kind)).toEqual(['query', 'query', 'stat']);
+    expect(board.widgets[0]).toMatchObject({ query: 'pg.sql', params: { sql: 'SELECT count(*) AS orders FROM orders', database: 'analytics' }, view: 'number', y: ['orders'], columns: [{ key: 'orders', label: 'Orders', hidden: false }], unit: 'number', refresh: '15m', aggregate: 'sum', wrap: false });
+    expect(board.widgets[1]).toMatchObject({ view: 'table', y: [], aggregate: 'first', unit: 'auto', refresh: '5m', params: { sql: 'SELECT * FROM orders' } });
+    expect(board.widgets[2]).toMatchObject({ kind: 'stat', aggregate: 'last' });
+    expect(board.dropped).toEqual([
+      { title: 'Unread', reason: 'resource' },
+      { title: 'No SQL', reason: 'empty' },
+    ]);
+    const block = planQueryBlock(queries);
+    expect(block).toContain('- orders-db (id: db1, PostgreSQL)');
+    expect(block).toContain('database: shop; other databases: analytics; names without a schema resolve in public');
+    expect(block).toContain('orders ~900 rows: id bigint, total numeric');
+    expect(block).toContain('its tables could not be read (connection refused); plan no query widget on it');
+    expect(planQueryBlock([])).toBe('');
+    expect(planInstruction('new', 8, 'en', true)).toContain('- query: the result of one read-only SQL SELECT');
+    expect(planInstruction('new', 8, 'en')).toContain('- query: not available here');
   });
 });

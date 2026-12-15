@@ -204,6 +204,16 @@ fi
 [ "$(docker info --format '{{.OSType}}' 2>/dev/null)" = linux ] || die "Docker runs Windows containers here; wizmoni needs Linux containers"
 docker compose version >/dev/null 2>&1 || die "Docker Compose v2 is missing: install the docker-compose-plugin package from Docker's repository (or run with --install-docker on Debian and Ubuntu)"
 
+case "$URL" in
+  "") ;;
+  http://http://* | http://https://* | https://http://* | https://https://*) die "--url names the scheme twice ($URL): write it once, e.g. https://example.com/wizmoni" ;;
+  http://?* | https://?*) ;;
+  *) die "--url must start with http:// or https://, e.g. https://example.com/wizmoni" ;;
+esac
+case "$DOMAIN" in
+  *://* | */*) die "--domain takes a host name only, e.g. status.example.com" ;;
+esac
+
 if [ -z "$DIR" ]; then
   if is_root; then DIR=/opt/wizmoni; else DIR="${HOME:-.}/wizmoni"; fi
 fi

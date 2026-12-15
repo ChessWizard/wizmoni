@@ -41,6 +41,9 @@ export interface PullAnalysisView {
   stale: boolean;
   impact: ImpactResult | null;
   error: string | null;
+  effort: string | null;
+  tries: number;
+  shortened: boolean;
 }
 
 async function pullAnalyses(projectId: string, repositoryId: string, numbers: number[] | null, headSha: string | null, take: number, succeededOnly = false): Promise<Map<number, PullAnalysisView[]>> {
@@ -54,14 +57,28 @@ async function pullAnalyses(projectId: string, repositoryId: string, numbers: nu
   const names = new Map((users.length ? await prisma.user.findMany({ where: { id: { in: users } }, select: { id: true, name: true } }) : []).map((user) => [user.id, user.name]));
   const out = new Map<number, PullAnalysisView[]>();
   for (const row of rows) {
-    const input = (row.input ?? {}) as { number?: unknown; headSha?: unknown };
+    const input = (row.input ?? {}) as { number?: unknown; headSha?: unknown; effort?: unknown; share?: unknown; attempts?: unknown };
     const number = typeof input.number === 'number' ? input.number : null;
     if (number === null || (numbers && !numbers.includes(number))) continue;
     const list = out.get(number) ?? [];
     if (list.length >= take) continue;
     const impact = row.status === 'SUCCEEDED' && row.actions && typeof row.actions === 'object' ? (row.actions as unknown as ImpactResult) : null;
     const sha = typeof input.headSha === 'string' ? input.headSha : null;
-    list.push({ id: row.id, at: row.createdAt.getTime(), by: row.createdById ? names.get(row.createdById) ?? null : null, model: row.model, status: row.status, risk: impact?.risk ?? null, headSha: sha, stale: Boolean(headSha && sha && sha !== headSha), impact, error: row.error });
+    list.push({
+      id: row.id,
+      at: row.createdAt.getTime(),
+      by: row.createdById ? names.get(row.createdById) ?? null : null,
+      model: row.model,
+      status: row.status,
+      risk: impact?.risk ?? null,
+      headSha: sha,
+      stale: Boolean(headSha && sha && sha !== headSha),
+      impact,
+      error: row.error,
+      effort: typeof input.effort === 'string' ? input.effort : null,
+      tries: (Array.isArray(input.attempts) ? input.attempts.length : 0) + 1,
+      shortened: typeof input.share === 'number' && input.share < 1,
+    });
     out.set(number, list);
   }
   return out;

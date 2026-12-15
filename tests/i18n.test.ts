@@ -15,6 +15,7 @@ import { SAVING_KINDS } from '@/core/costs/savings';
 import { VOLUME_KEYS } from '@/core/costs/settings';
 import { UNIT_RANGES } from '@/core/costs/unit';
 import { STAT_AGGREGATES, WIDGET_HEIGHTS, WIDGET_KINDS, WIDGET_WIDTHS } from '@/core/dashboards/model';
+import { QUERY_AGGREGATES, QUERY_REFRESH, QUERY_UNITS, QUERY_VIEWS } from '@/core/dashboards/query';
 import { DEPLOY_SOURCES } from '@/core/deploys/model';
 import { INGEST_SCOPES } from '@/core/ingest/tokens';
 import { NOTIFICATION_KINDS } from '@/core/notifications/types';
@@ -157,6 +158,10 @@ describe('keys chosen at runtime', () => {
       ['dashboards.kind.', WIDGET_KINDS],
       ['dashboards.kindHint.', WIDGET_KINDS],
       ['dashboards.aggregate.', STAT_AGGREGATES],
+      ['dashboards.query.view.', QUERY_VIEWS],
+      ['dashboards.query.aggregate.', QUERY_AGGREGATES],
+      ['dashboards.query.unit.', QUERY_UNITS],
+      ['dashboards.query.refresh.', QUERY_REFRESH],
       ['dashboards.width.', WIDGET_WIDTHS.map(String)],
       ['dashboards.height.', WIDGET_HEIGHTS.map(String)],
       ['palette.kind.', ['page', 'action', ...SEARCH_KINDS]],

@@ -9,6 +9,7 @@ import { DASHBOARD_RANGES, MAX_WIDGETS, duplicateWidget, moveBy, nearestHeight, 
 import { mergePlan } from '@/core/dashboards/plan';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { hasKey } from '@/shared/i18n/translate';
+import type { ShareAccess } from '@/core/dashboards/share';
 import { useTranslator } from '@/shared/i18n/provider';
 import { cn } from '@/shared/lib/cn';
 import { useFormat } from '@/shared/lib/format';
@@ -22,6 +23,8 @@ import { sourceNames, useWidgetTitle } from './labels';
 import type { WidgetProject } from './widget-content';
 import { WidgetContent } from './widget-content';
 import { KIND_ICON, WidgetEditor } from './widget-editor';
+import { ReportModal } from './report-modal';
+import { ShareModal } from './share-modal';
 
 export interface BoardDashboard {
   id: string;
@@ -103,6 +106,8 @@ export function DashboardBoard({
   sources,
   canEdit,
   canCreate,
+  canShare = false,
+  shared = null,
   initialRange,
   startEditing,
 }: {
@@ -111,6 +116,8 @@ export function DashboardBoard({
   sources: DashboardSources;
   canEdit: boolean;
   canCreate: boolean;
+  canShare?: boolean;
+  shared?: ShareAccess | null;
   initialRange: DashboardRange;
   startEditing: boolean;
 }) {
@@ -121,6 +128,8 @@ export function DashboardBoard({
   const names = useMemo(() => sourceNames(sources), [sources]);
   const [pending, start] = useTransition();
   const [range, setRange] = useState<DashboardRange>(initialRange);
+  const [sharing, setSharing] = useState(false);
+  const [reporting, setReporting] = useState(false);
   const initial: Draft = { name: dashboard.name, description: dashboard.description, range: dashboard.range, widgets: dashboard.widgets };
   const [saved, setSaved] = useState<Draft>(initial);
   const [draft, setDraft] = useState<Draft>(initial);
@@ -351,6 +360,16 @@ export function DashboardBoard({
               </>
             ) : (
               <>
+                <button type="button" className="btn" onClick={() => setReporting(true)}>
+                  <Icon name="download" size={16} />
+                  {t('dashboards.report.button')}
+                </button>
+                {canShare ? (
+                  <button type="button" className={cn('btn', shared && shared !== 'off' && 'is-shared')} onClick={() => setSharing(true)} title={shared && shared !== 'off' ? t(`dashboards.share.badge.${shared}`) : undefined}>
+                    <Icon name={shared === 'public' ? 'globe' : shared === 'network' ? 'shield' : shared === 'organization' ? 'users' : 'link'} size={16} />
+                    {t('dashboards.share.button')}
+                  </button>
+                ) : null}
                 {canCreate ? (
                   <button
                     type="button"
@@ -380,6 +399,18 @@ export function DashboardBoard({
         }
       />
 
+      {reporting ? <ReportModal projectId={project.id} projectSlug={project.slug} dashboardId={dashboard.id} range={range} canOperate={canCreate} onClose={() => setReporting(false)} /> : null}
+      {sharing ? (
+        <ShareModal
+          projectId={project.id}
+          dashboardId={dashboard.id}
+          hasQueries={saved.widgets.some((widget) => widget.kind === 'query')}
+          onClose={() => {
+            setSharing(false);
+            router.refresh();
+          }}
+        />
+      ) : null}
       {error ? <div className="notice crit">{hasKey(error) ? t(error as MessageKey) : error}</div> : null}
       {editing ? (
         <div className="notice">

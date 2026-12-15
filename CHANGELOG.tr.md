@@ -4,6 +4,28 @@ Her sürümün getirdikleri, en yenisi önce. Her sürümün imajı Docker Hub'd
 
 [English](CHANGELOG.md)
 
+## 0.1.0-beta.5
+
+### Yeni
+
+- **Sorgu widget'ları** — Query Explorer'daki herhangi bir sorunun cevabını, PostgreSQL ve ClickHouse'ta salt okunur SQL dahil, panoya tablo, sayı ya da çizgi, çubuk veya pasta grafik olarak koy. SQL düzenleyici veritabanlarını, tabloları ve sütunları önerir; sütunlar sıralanabilir, yeniden adlandırılabilir ve gizlenebilir; uzun değerler tam açılır; `{{from}}` ve `{{to}}` panonun zaman aralığını izler; Claude da panoları bunlarla tasarlayabilir ([Panolar](docs/tr/32-dashboards-views-search.md#sorgu-widgetları)).
+- **Pano paylaşımı** — şirket içine, listelenen ofis ya da VPN adreslerine veya herkese açık, yalnızca okunur bir bağlantı; süre sınırı, yeni bağlantı düğmesi ve isteğe bağlı özel alan adıyla ([Panoyu paylaşmak](docs/tr/32-dashboards-views-search.md#panoyu-paylaşmak)).
+- **Raporlar** — panoyu PDF, Excel ya da CSV olarak indir, indirme bağlantılarıyla bir Slack kanalına gönder, her gün, hafta içi, her hafta ya da her ay zamanla ve gönderilen raporların geçmişini gör ([Raporlar](docs/tr/32-dashboards-views-search.md#raporlar)).
+- **Rapor dönemleri** — bir rapor 366 güne kadar istenen tarihleri kapsayabilir; Bugün, Dün, Bu hafta, Geçen hafta, Bu ay ve Geçen ay tek tıkla seçilir; dışa aktarma adresi `startDate` ve `endDate` alır ([Rapor dönemi](docs/tr/32-dashboards-views-search.md#rapor-dönemi)).
+
+### İyileşen
+
+- **Pull request etki analizi** — okunması daha kolay, sekmeli bir pencere; Claude'un cevabı sığmadığında ya da bozuk geldiğinde analiz artık başarısız olmaz: daha düşük efor ya da daha kısa girdiyle üç kereye kadar yeniden dener.
+- **Kurulum betiği** — şeması iki kez yazılmış (`https://https://…`) ya da şemasız bir `--url` örnekle reddedilir, `--domain` yalnızca alan adı alır; şeması iki kez yazılmış bir `WIZMONI_URL` bağlantılarda da düzeltilir.
+
+### Düzeltilen
+
+- Uygulama içi bildirimlerde olay bildirimleri olayın numarası ve başlığı yerine `{number}` ve `{title}` gösteriyordu; eski bildirimler de artık doğru görünür.
+
+### Yükseltme notları
+
+- İki veritabanı migration'ı açılışta kendiliğinden çalışır; önce yedek al.
+
 ## 0.1.0-beta.4
 
 ### Yeni

@@ -4,6 +4,28 @@ What each release brings, newest first. The image for every version is on Docker
 
 [Türkçe](CHANGELOG.tr.md)
 
+## 0.1.0-beta.5
+
+### New
+
+- **Query widgets** — put the answer of any Query Explorer question on a dashboard, read-only SQL on PostgreSQL and ClickHouse included, as a table, a number, or a line, bar or pie chart. The SQL editor suggests databases, tables and columns; columns can be reordered, renamed and hidden; long values open in full; `{{from}}` and `{{to}}` follow the board's time range; Claude can design boards with them ([Dashboards](docs/en/32-dashboards-views-search.md#query-widgets)).
+- **Sharing a dashboard** — a read-only link inside the company, for listed office or VPN addresses, or public, with an expiry, a new-link button and an optional custom domain ([Sharing a board](docs/en/32-dashboards-views-search.md#sharing-a-board)).
+- **Reports** — download a dashboard as PDF, Excel or CSV, send it to a Slack channel with download links, schedule it daily, on weekdays, weekly or monthly, and see the history of sent reports ([Reports](docs/en/32-dashboards-views-search.md#reports)).
+- **Report periods** — a report can cover any dates up to 366 days, with Today, Yesterday, This week, Last week, This month and Last month in one click; the export address takes `startDate` and `endDate` ([Report period](docs/en/32-dashboards-views-search.md#report-period)).
+
+### Improved
+
+- **Pull request impact analysis** — a tabbed window that is easier to read, and the analysis no longer fails when Claude's answer runs out of room or comes back malformed: it tries again, up to three times, with a lower effort or a shorter input.
+- **Installer** — `--url` written with the scheme twice (`https://https://…`) or without one is refused with an example, and `--domain` takes a host name only; a `WIZMONI_URL` with a doubled scheme is also corrected in links.
+
+### Fixed
+
+- Incident notifications in the in-app inbox showed `{number}` and `{title}` instead of the incident's number and title; older notifications show them too now.
+
+### Upgrade notes
+
+- Two database migrations run by themselves on start; take a backup first.
+
 ## 0.1.0-beta.4
 
 ### New

@@ -98,6 +98,7 @@ export async function runExplorer(input: {
   params: Record<string, unknown>;
   member: string | null;
   user: { id: string; role: Role };
+  audit?: boolean;
 }): Promise<ExplorerRun | { error: string; status: number }> {
   const resource = await getResource(input.resourceId);
   if (!resource) return { error: 'explorer.error.missing', status: 404 };
@@ -109,7 +110,7 @@ export async function runExplorer(input: {
   const checked = checkParams(query, input.params);
   if (!checked.ok) return { error: checked.error, status: 400 };
   const started = Date.now();
-  if (query.audit) {
+  if (query.audit && input.audit !== false) {
     await audit('explorer.read', { resource: resource.name, query: query.id, params: checked.params, member: input.member }, { projectId: resource.projectId, userId: input.user.id });
   }
   try {

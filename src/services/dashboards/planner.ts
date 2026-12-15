@@ -1,17 +1,22 @@
+import type { Role } from '@/core/auth/roles';
+import { can } from '@/core/auth/roles';
 import type { OutputLanguage } from '@/core/claude/prompts';
 import { resolveChoice } from '@/core/claude/processes';
 import { analysisEngine, languageOf } from '@/core/claude/scopes';
 import type { Widget } from '@/core/dashboards/model';
-import { MAX_WIDGETS } from '@/core/dashboards/model';
-import type { PlanMode, PlanSources, PlannedBoard } from '@/core/dashboards/plan';
-import { DASHBOARD_PLAN_JSON_SCHEMA, DASHBOARD_PLAN_JSON_SHAPE, MAX_PLANNED, currentBoardBlock, dashboardPlanSchema, planCatalog, planInstruction, planSourcesBlock, planWidgets } from '@/core/dashboards/plan';
+import { MAX_WIDGETS, queryDefinitionSchema } from '@/core/dashboards/model';
+import type { PlanMode, PlanQuerySource, PlanSources, PlannedBoard } from '@/core/dashboards/plan';
+import { DASHBOARD_PLAN_JSON_SCHEMA, DASHBOARD_PLAN_JSON_SHAPE, MAX_PLANNED, currentBoardBlock, dashboardPlanSchema, planCatalog, planInstruction, planQueryBlock, planSourcesBlock, planWidgets } from '@/core/dashboards/plan';
+import { fitMapping } from '@/core/dashboards/query';
 import { describeError } from '@/core/format/errors';
 import { relationName } from '@/core/metrics/catalog';
 import { readyAgentFor } from '@/services/agent/registry';
 import { buildContext } from '@/services/claude/context';
 import type { StructuredTarget } from '@/services/claude/engines';
 import { structuredCall } from '@/services/claude/engines';
+import { runWidgetQuery } from '@/services/dashboards/query';
 import { prisma } from '@/services/db/client';
+import { dialectOf, querySchema } from '@/services/explorer/schema';
 import { latestKeys } from '@/services/metrics/store';
 import { projectClaude } from '@/services/settings/project-claude';
 import { anthropicKey, assistantSettings } from '@/services/settings/settings';
@@ -20,6 +25,7 @@ import { translateDynamic } from '@/shared/i18n/translate';
 export interface PlanRequest {
   projectId: string;
   userId: string;
+  role: Role;
   prompt: string;
   mode: PlanMode;
   current: Widget[];
@@ -45,6 +51,45 @@ export async function planSources(projectId: string): Promise<PlanSources> {
     checks,
     budgets,
   };
+}
+
+const MAX_QUERY_SOURCES = 6;
+
+export async function planQuerySources(projectId: string): Promise<PlanQuerySource[]> {
+  const rows = await prisma.resource.findMany({ where: { projectId, kind: { in: ['postgres', 'clickhouse', 'cluster'] } }, select: { id: true, name: true, kind: true, config: true }, orderBy: { name: 'asc' } });
+  const candidates = rows
+    .map((row) => ({ id: row.id, name: row.name, dialect: dialectOf(row.kind, (row.config as { memberKind?: string } | null)?.memberKind) }))
+    .filter((row): row is { id: string; name: string; dialect: NonNullable<typeof row.dialect> } => row.dialect !== null)
+    .slice(0, MAX_QUERY_SOURCES);
+  return Promise.all(
+    candidates.map(async (candidate) => {
+      const schema = await querySchema(candidate.id).catch((error: unknown) => ({ error: describeError(error) }));
+      return 'error' in schema ? { ...candidate, schema: null, error: translateDynamic('en', schema.error, undefined, schema.error) } : { ...candidate, schema, error: null };
+    }),
+  );
+}
+
+async function checkQueries(board: PlannedBoard, request: PlanRequest): Promise<PlannedBoard> {
+  const checked = await Promise.all(
+    board.widgets.map(async (widget) => {
+      if (widget.kind !== 'query') return { widget, error: null };
+      const run = await runWidgetQuery({ projectId: request.projectId, definition: queryDefinitionSchema.parse(widget), range: '6h', fresh: true, user: { id: request.userId, role: request.role } }).catch((error: unknown) => ({ error: describeError(error), status: 500 }));
+      if ('error' in run) return { widget, error: translateDynamic(request.language, run.error, undefined, run.error) };
+      return { widget: fitMapping(widget, run.table), error: null };
+    }),
+  );
+  const widgets: Widget[] = [];
+  const notes: Record<string, string> = {};
+  const dropped = [...board.dropped];
+  for (const { widget, error } of checked) {
+    if (error) {
+      dropped.push({ title: widget.title, reason: 'query', detail: error.slice(0, 300) });
+      continue;
+    }
+    widgets.push(widget);
+    if (board.notes[widget.id]) notes[widget.id] = board.notes[widget.id];
+  }
+  return { ...board, widgets, notes, dropped };
 }
 
 function explain(id: string): string {
@@ -96,8 +141,11 @@ export async function planDashboard(request: PlanRequest): Promise<PlanResult> {
     },
   });
   try {
-    const sources = await planSources(request.projectId);
+    const sqlAllowed = can(request.role, 'operate');
+    const [sources, queries] = await Promise.all([planSources(request.projectId), sqlAllowed ? planQuerySources(request.projectId) : Promise.resolve([] as PlanQuerySource[])]);
+    const readable = queries.filter((source) => source.schema);
     const blocks = [await buildContext({ projectId: request.projectId, history: false }), planSourcesBlock(sources, explain)];
+    if (queries.length) blocks.push(planQueryBlock(queries));
     if (request.mode === 'append' && request.current.length) blocks.push(currentBoardBlock(request.current));
     blocks.push(`<dashboard_request>\n${request.prompt}\n</dashboard_request>`);
     const outcome = await structuredCall({
@@ -106,12 +154,12 @@ export async function planDashboard(request: PlanRequest): Promise<PlanResult> {
       jsonSchema: DASHBOARD_PLAN_JSON_SCHEMA,
       jsonShape: DASHBOARD_PLAN_JSON_SHAPE,
       context: blocks.join('\n\n'),
-      instruction: planInstruction(request.mode, Math.min(room, MAX_PLANNED), language),
+      instruction: planInstruction(request.mode, Math.min(room, MAX_PLANNED), language, readable.length > 0),
       model: scope.model,
       effort: scope.effort,
     });
     if (!outcome.result) throw new Error(outcome.text.trim().slice(0, 400) || 'Claude returned no dashboard.');
-    const board = planWidgets(outcome.result, planCatalog(sources), request.mode === 'append' ? request.current : [], room);
+    const board = await checkQueries(planWidgets(outcome.result, planCatalog(sources, queries), request.mode === 'append' ? request.current : [], room), request);
     const model = outcome.model ?? scope.model;
     if (!board.widgets.length) {
       await prisma.analysis.update({ where: { id: row.id }, data: { status: 'FAILED', finishedAt: new Date(), model, error: 'No proposed widget matched the project’s sources.' } });

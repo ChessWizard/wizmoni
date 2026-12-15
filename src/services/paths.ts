@@ -22,8 +22,17 @@ export function resolveTargetPath(path: string): string {
  * The address people open wizmoni at, for links in messages sent elsewhere. WIZMONI_URL may
  * name the base path or leave it out; it is added when missing.
  */
+export function cleanPublicUrl(value: string | undefined): string | undefined {
+  const trimmed = value?.trim().replace(/\/+$/, '');
+  if (!trimmed) return undefined;
+  const scheme = /^(?:https?:\/+)+/i.exec(trimmed);
+  if (!scheme) return `https://${trimmed.replace(/^\/+/, '')}`;
+  const last = /(https?):\/+$/i.exec(scheme[0]);
+  return `${last ? last[1].toLowerCase() : 'https'}://${trimmed.slice(scheme[0].length)}`;
+}
+
 export function publicUrl(path = ''): string | undefined {
-  const url = process.env.WIZMONI_URL?.replace(/\/+$/, '');
+  const url = cleanPublicUrl(process.env.WIZMONI_URL);
   if (!url) return undefined;
   return `${BASE_PATH && !namesBasePath(url) ? `${url}${BASE_PATH}` : url}${path}`;
 }

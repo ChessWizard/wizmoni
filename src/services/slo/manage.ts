@@ -157,6 +157,14 @@ export async function sloRows(projectId: string, now = Date.now()): Promise<SloR
   return Promise.all(rows.map(async (slo) => rowOf(slo, await sloWindows(slo.id, slo.evaluatedUntil?.getTime() ?? now, slo.windowDays), firing.get(slo.id) ?? [])));
 }
 
+export async function sloAt(projectId: string, id: string, window: { from: number; to: number }): Promise<(SloRow & { periodSli: number | null }) | null> {
+  const slo = await prisma.slo.findFirst({ where: { id, projectId }, include: { resource: { select: { name: true } } } });
+  if (!slo) return null;
+  const end = Math.min(window.to, slo.evaluatedUntil?.getTime() ?? window.to);
+  const [windows, period] = await Promise.all([sloWindows(slo.id, end, slo.windowDays), sloWindows(slo.id, end, Math.max(0, end - window.from) / DAY_MS)]);
+  return { ...rowOf(slo, windows, []), periodSli: end > window.from ? sliOf(period.window) : null };
+}
+
 export interface SloDetail extends SloRow {
   daily: { at: number; good: number; total: number; sli: number | null; remaining: number | null }[];
   hourly: { at: number; sli: number | null; total: number }[];

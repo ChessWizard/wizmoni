@@ -1,0 +1,2 @@
+ALTER TABLE "ReportRun" ADD COLUMN "periodFrom" TIMESTAMP(3),
+ADD COLUMN "periodTo" TIMESTAMP(3);

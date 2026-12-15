@@ -49,6 +49,9 @@ if ($Database -and @('embedded', 'postgres', 'timescaledb', 'external') -notcont
 }
 if ($Database -eq 'external' -and -not $DatabaseUrl) { Fail '-Database external needs -DatabaseUrl' }
 if ($DatabaseUrl -and $Database -ne 'external') { Fail '-DatabaseUrl goes with -Database external' }
+if ($Url -match '^https?://https?://') { Fail "-Url names the scheme twice ($Url): write it once, e.g. https://example.com/wizmoni" }
+if ($Url -and $Url -notmatch '^https?://.') { Fail '-Url must start with http:// or https://, e.g. https://example.com/wizmoni' }
+if ($Domain -match '://|/') { Fail '-Domain takes a host name only, e.g. status.example.com' }
 if ($Port -lt 0 -or $Port -gt 65535) { Fail '-Port must be between 1 and 65535' }
 $basePathGiven = $PSBoundParameters.ContainsKey('BasePath')
 if ($basePathGiven) {

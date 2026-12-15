@@ -64,5 +64,5 @@ export function formatDuration(seconds: number | null | undefined, locale = 'en-
 export function formatAgo(at: number | Date | null | undefined, now: number, locale = 'en-US'): string {
   if (at === null || at === undefined) return DASH;
   const time = at instanceof Date ? at.getTime() : at;
-  return formatDuration(Math.max(0, (now - time) / 1000), locale);
+  return formatDuration(Math.max(1, Math.round((now - time) / 1000)), locale);
 }

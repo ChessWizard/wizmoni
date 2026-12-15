@@ -2,6 +2,10 @@ import type { Notification, NotificationDelivery } from '@prisma/client';
 import { prisma } from '@/services/db/client';
 import type { Page } from '@/services/db/cursor';
 import { decodeCursor, pageOf, pageSize } from '@/services/db/cursor';
+import type { Locale } from '@/shared/i18n/config';
+import { DEFAULT_LOCALE } from '@/shared/i18n/config';
+import type { IncidentName } from './incident-names';
+import { incidentNames, withIncidentName } from './incident-names';
 import type { NotificationActions } from './notify';
 
 export interface NotificationItem {
@@ -22,14 +26,14 @@ export interface NotificationItem {
 
 type Row = Notification & { deliveries: (NotificationDelivery & { channel: { name: string } })[] };
 
-function itemOf(row: Row): NotificationItem {
+function itemOf(row: Row, names: Map<string, IncidentName>): NotificationItem {
   return {
     id: row.id,
     kind: row.kind,
     severity: row.severity,
     titleKey: row.titleKey,
     bodyKey: row.bodyKey,
-    params: row.params as Record<string, string | number>,
+    params: withIncidentName(row.params as Record<string, string | number>, row.incidentId, names),
     link: row.link,
     findingId: row.findingId,
     analysisId: row.analysisId,
@@ -41,7 +45,7 @@ function itemOf(row: Row): NotificationItem {
 }
 
 /** The inbox, newest first, one page at a time. */
-export async function notificationsPage(projectId: string, cursor: string | null, size?: number): Promise<Page<NotificationItem>> {
+export async function notificationsPage(projectId: string, cursor: string | null, size?: number, locale: Locale = DEFAULT_LOCALE): Promise<Page<NotificationItem>> {
   const take = pageSize(size);
   const after = decodeCursor(cursor, ['number', 'string']);
   const at = after ? new Date(after[0] as number) : null;
@@ -54,5 +58,9 @@ export async function notificationsPage(projectId: string, cursor: string | null
     take: take + 1,
     include: { deliveries: { include: { channel: { select: { name: true } } } } },
   });
-  return pageOf(rows, take, (row) => [row.createdAt.getTime(), row.id], itemOf);
+  const names = await incidentNames(
+    rows.map((row) => row.incidentId),
+    locale,
+  );
+  return pageOf(rows, take, (row) => [row.createdAt.getTime(), row.id], (row) => itemOf(row, names));
 }

@@ -16,6 +16,7 @@ import type { Page } from '@/services/db/cursor';
 import type { NotificationItem } from '@/services/notifications/list';
 import { notificationsPage } from '@/services/notifications/list';
 import { markRead, notify } from '@/services/notifications/notify';
+import { getLocale } from '@/services/panel/locale';
 
 export async function markReadAction(projectId: string, ids?: string[]): Promise<void> {
   await requirePermission('view', projectId);
@@ -26,7 +27,7 @@ export async function markReadAction(projectId: string, ids?: string[]): Promise
 /** The next page of the inbox, after the cursor the last page ended on. */
 export async function loadNotificationsAction(projectId: string, cursor: string): Promise<Page<NotificationItem>> {
   await requirePermission('view', projectId);
-  return notificationsPage(projectId, cursor);
+  return notificationsPage(projectId, cursor, undefined, await getLocale());
 }
 
 const channelSchema = z.object({

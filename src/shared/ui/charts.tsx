@@ -498,6 +498,7 @@ export function StackedBars({
   const y = (value: number) => top + innerH - (value / max) * innerH;
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((ratio) => max * ratio);
   const every = Math.max(1, Math.ceil(buckets.length / Math.max(2, Math.floor(innerW / 72))));
+  const fits = Math.max(3, Math.floor((slot * every - 6) / 6.2));
   const active = hover === null ? null : buckets[hover];
   return (
     <div className="chart" ref={ref}>
@@ -522,7 +523,8 @@ export function StackedBars({
           {buckets.map((bucket, index) =>
             index % every === 0 ? (
               <text key={bucket.key} x={left + slot * index + slot / 2} y={height - 4} textAnchor="middle">
-                {bucket.label}
+                {bucket.label.length > fits ? `${bucket.label.slice(0, Math.max(1, fits - 1))}…` : bucket.label}
+                {bucket.label.length > fits ? <title>{bucket.label}</title> : null}
               </text>
             ) : null,
           )}

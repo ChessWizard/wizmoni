@@ -6,6 +6,7 @@ import { readChannelConfig } from '@/core/notifications/channels';
 import { channelTakes, deliver } from './deliver';
 import { ruleByKey } from '@/core/rules/catalog';
 import { prisma } from '@/services/db/client';
+import { incidentTitle } from './incident-names';
 import { decryptSecret } from '@/services/auth/crypto';
 import { publicUrl } from '@/services/paths';
 import type { Locale } from '@/shared/i18n/config';
@@ -148,8 +149,7 @@ type FindingDetail = { ruleKey: string; subject: string; firstSeenAt: Date; occu
 export function messageFor(locale: Locale, input: NotifyInput, project: { name: string; environment: string }, at: Date, finding: FindingDetail, incident: IncidentMessageDetail | null = null) {
   const t = (key: string, params?: Record<string, string | number>, fallback = '') => translateDynamic(locale, key, params, fallback);
   const when = notificationTime(at, NUMBER_LOCALE[locale]);
-  const incidentTitle = incident ? (incident.title ?? (incident.leadRuleKey ? t(`rule.${incident.leadRuleKey}.title`, incident.leadParams, incident.leadRuleKey) : `#${incident.number}`)) : '';
-  const params = incident ? { ...input.params, number: incident.number, title: incidentTitle } : input.params;
+  const params = incident ? { ...input.params, number: incident.number, title: incidentTitle(locale, incident) } : input.params;
   const facts: SlackFact[] = [
     { label: t('notif.slack.field.severity'), value: input.kind === 'finding.resolved' || input.kind === 'incident.resolved' ? t('notif.slack.wasSeverity', { severity: t(`severity.${input.severity}`, undefined, input.severity) }) : t(`severity.${input.severity}`, undefined, input.severity) },
     { label: t('notif.slack.field.project'), value: `${project.name} · ${t(`project.env.${project.environment}`, undefined, project.environment)}` },

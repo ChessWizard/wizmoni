@@ -76,7 +76,7 @@ function ThemeSample({ theme, layout }: { theme: StatusTheme; layout: StatusLayo
   );
 }
 
-function DomainResult({ check }: { check: DomainCheck | { error: string } }) {
+export function DomainResult({ check }: { check: DomainCheck | { error: string } }) {
   const t = useTranslator();
   if ('error' in check) return <Notice tone="crit">{t(check.error as MessageKey)}</Notice>;
   if (check.https === 'ok') return <Notice tone="ok">{t('statusPage.domain.checkOk', { domain: check.domain, addresses: check.addresses.join(', ') })}</Notice>;

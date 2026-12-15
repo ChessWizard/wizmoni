@@ -100,6 +100,22 @@ export async function incidentsPage(projectId: string, filter: IncidentFilter, c
   return pageOf(rows, take, (row) => [row.number], (row) => byId.get(row.id) as IncidentItem);
 }
 
+export async function incidentsBetween(projectId: string, window: { from: number; to: number }, limit: number): Promise<{ items: IncidentItem[]; started: number; resolved: number }> {
+  const from = new Date(window.from);
+  const to = new Date(window.to);
+  const [rows, started, resolved] = await Promise.all([
+    prisma.incident.findMany({
+      where: { projectId, startedAt: { lt: to }, OR: [{ resolvedAt: null }, { resolvedAt: { gte: from } }] },
+      orderBy: [{ startedAt: 'desc' }, { number: 'desc' }],
+      take: limit,
+      include: LIST_INCLUDE,
+    }),
+    prisma.incident.count({ where: { projectId, startedAt: { gte: from, lt: to } } }),
+    prisma.incident.count({ where: { projectId, resolvedAt: { gte: from, lt: to } } }),
+  ]);
+  return { items: await itemsOf(rows), started, resolved };
+}
+
 export interface IncidentCounts {
   open: number;
   acknowledged: number;

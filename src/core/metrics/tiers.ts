@@ -191,6 +191,20 @@ export function windowPlan(spanMs: number, points: number): { tier: Tier; bucket
   return { tier, bucketSec: Math.max(floor, Math.ceil(wanted / floor) * floor) };
 }
 
+export function retainedPlan(window: { from: number; to: number }, points: number, retention: Retention, now: number): { tier: Tier; bucketSec: number } {
+  const plan = windowPlan(window.to - window.from, points);
+  let index = TIERS.indexOf(plan.tier);
+  while (index < TIERS.length - 1) {
+    const cutoff = retentionCutoff(retention, TIERS[index], now);
+    if (cutoff === null || cutoff <= window.from) break;
+    index += 1;
+  }
+  const tier = TIERS[index];
+  if (tier === plan.tier) return plan;
+  const floor = TIER_SPECS[tier].granularitySec as number;
+  return { tier, bucketSec: Math.max(floor, Math.ceil(plan.bucketSec / floor) * floor) };
+}
+
 /** Rollup windows: whole buckets between a watermark and the newest complete one, a bounded stretch at a time. */
 export function rollupWindow(input: { granularitySec: number; watermark: number | null; oldest: number | null; newest: number; maxBuckets: number }): { from: number; to: number } | null {
   const step = input.granularitySec * 1000;

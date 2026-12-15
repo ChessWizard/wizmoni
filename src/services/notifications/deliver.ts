@@ -197,13 +197,14 @@ async function toWebhook(config: Extract<ChannelConfig, { kind: 'webhook' }>, me
   await post(config.url, body, headers);
 }
 
+export async function deliverSlack(config: Extract<ChannelConfig, { kind: 'slack' }>, message: SlackMessageInput): Promise<void> {
+  await post(config.url, JSON.stringify(slackPayload(message)), {});
+}
+
 export async function deliver(config: ChannelConfig, message: SlackMessageInput, context: DeliveryContext): Promise<void> {
   switch (config.kind) {
-    case 'slack': {
-      const payload = slackPayload(message);
-      await post(config.url, JSON.stringify(payload), {});
-      return;
-    }
+    case 'slack':
+      return deliverSlack(config, message);
     case 'webhook':
       return toWebhook(config, message, context);
     case 'pagerduty':

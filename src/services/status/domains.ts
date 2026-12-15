@@ -83,11 +83,14 @@ async function probe(url: string, token: string): Promise<{ result: ProbeResult;
 }
 
 export async function checkStatusDomain(pageId: string, domain: string): Promise<DomainCheck> {
+  return checkDomain(domain, domainToken(pageId));
+}
+
+export async function checkDomain(domain: string, token: string): Promise<DomainCheck> {
   const addresses = await lookup(domain, { all: true })
     .then((rows) => rows.map((row) => row.address))
     .catch(() => [] as string[]);
   if (!addresses.length) return { domain, addresses, https: 'error', http: 'skipped', detail: 'dns' };
-  const token = domainToken(pageId);
   const secure = await probe(`https://${domain}${DOMAIN_TOKEN_PATH}`, token);
   if (secure.result === 'ok') return { domain, addresses, https: 'ok', http: 'skipped', detail: null };
   const plain = await probe(`http://${domain}${DOMAIN_TOKEN_PATH}`, token);

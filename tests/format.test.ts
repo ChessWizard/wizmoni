@@ -19,6 +19,8 @@ describe('durations', () => {
     const now = Date.UTC(2026, 11, 1, 12, 0, 0);
     expect(formatAgo(now - 65_000, now, 'tr-TR')).toBe('1 dk 5 sn');
     expect(formatAgo(null, now)).toBe('—');
+    expect(formatAgo(now - 519, now, 'tr-TR')).toBe('1 sn');
+    expect(formatAgo(now + 5_000, now, 'tr-TR')).toBe('1 sn');
   });
 
   it('formats bytes', () => {

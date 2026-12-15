@@ -1,10 +1,11 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
-import type { BetaMessageParam, BetaTool, BetaToolResultBlockParam, BetaToolUseBlock } from '@anthropic-ai/sdk/resources/beta/messages/messages';
+import type { BetaMessage, BetaMessageParam, BetaTool, BetaToolResultBlockParam, BetaToolUseBlock } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import { mkdir } from 'node:fs/promises';
 import type { z } from 'zod';
 import type { ClaudeJob } from '@/core/agent/protocol';
 import { claudeArgs, claudeFlagsFromHelp, claudeHasAuthCommand, claudeLoginFrom } from '@/core/agent/protocol';
+import { StructuredFailure } from '@/core/claude/attempts';
 import { effortFor, modelTraits } from '@/core/claude/models';
 import type { AnalysisResult, Effort } from '@/core/claude/prompts';
 import { ANALYSIS_JSON_SCHEMA, ANALYSIS_JSON_SHAPE, ASSISTANT_SYSTEM, analysisSchema, extractJsonObject } from '@/core/claude/prompts';
@@ -179,6 +180,64 @@ export async function* apiChat(input: {
   }
 }
 
+export const STRUCTURED_MAX_TOKENS = 64_000;
+const CONTEXT_LIMIT = /prompt is too long|too many (input )?tokens|context (window|length)|maximum context/i;
+
+export function apiFailure(error: unknown): Error {
+  if (error instanceof StructuredFailure) return error;
+  const message = apiError(error);
+  if (error instanceof Anthropic.ContentTooLargeError || (error instanceof Anthropic.BadRequestError && CONTEXT_LIMIT.test(error.message))) return new StructuredFailure(message, 'context');
+  if (error instanceof Anthropic.APIConnectionError) return new StructuredFailure(message, 'transient');
+  if (error instanceof Anthropic.APIError && (error.status === 408 || error.status === 429 || (error.status ?? 0) >= 500)) return new StructuredFailure(message, 'transient');
+  return new Error(message);
+}
+
+export function cliFailure(result: { code: number; stdout: string; stderr: string; timedOut?: boolean }): Error {
+  if (result.timedOut) return new StructuredFailure(`Claude Code did not finish within ${Math.round(CLI_TIMEOUT_MS / 60_000)} minutes.`, 'budget');
+  const message = result.stderr.trim().slice(-400) || result.stdout.trim().slice(-400) || `claude exited with ${result.code}`;
+  return new StructuredFailure(message, CONTEXT_LIMIT.test(message) ? 'context' : 'transient');
+}
+
+export function apiStructured<S extends z.ZodType>(message: Pick<BetaMessage, 'content' | 'model' | 'stop_reason' | 'stop_details'>, schema: S): StructuredOutcome<z.infer<S>> {
+  if (message.stop_reason === 'refusal') throw new Error(message.stop_details?.explanation ?? 'The model declined this request.');
+  const text = message.content
+    .map((block) => (block.type === 'text' ? block.text : ''))
+    .join('')
+    .trim();
+  if (message.stop_reason === 'max_tokens')
+    throw new StructuredFailure(text ? 'The answer was cut off before it was complete. Try again with a lower effort.' : 'Claude spent its whole output budget thinking and wrote no answer. Try again with a lower effort.', 'budget');
+  let parsed: unknown = null;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    parsed = extractJsonObject(text);
+  }
+  const checked = schema.safeParse(parsed);
+  return { result: checked.success ? checked.data : null, text, model: message.model };
+}
+
+async function structuredApi<S extends z.ZodType>(input: { apiKey: string; model: string; effort: Effort; fallbacks: boolean; context: string; instruction: string; schema: S }): Promise<StructuredOutcome<z.infer<S>>> {
+  const client = new Anthropic({ apiKey: input.apiKey });
+  const options = modelOptions(input.model, input.effort, input.fallbacks);
+  const format = betaZodOutputFormat(input.schema);
+  try {
+    const message = await client.beta.messages
+      .stream({
+        model: input.model,
+        max_tokens: Math.min(STRUCTURED_MAX_TOKENS, options.traits.maxOutput),
+        system: [{ type: 'text', text: ASSISTANT_SYSTEM, cache_control: { type: 'ephemeral' } }],
+        messages: [{ role: 'user', content: userTurn(input.context, input.instruction) }],
+        ...options.thinking,
+        output_config: { ...(options.effort ? { effort: options.effort } : {}), format: { type: format.type, schema: format.schema } },
+        ...options.fallbacks,
+      })
+      .finalMessage();
+    return apiStructured(message, input.schema);
+  } catch (error) {
+    throw apiFailure(error);
+  }
+}
+
 export async function apiAnalysis(input: {
   apiKey: string;
   model: string;
@@ -187,29 +246,7 @@ export async function apiAnalysis(input: {
   context: string;
   instruction: string;
 }): Promise<AnalysisOutcome> {
-  const client = new Anthropic({ apiKey: input.apiKey });
-  const options = modelOptions(input.model, input.effort, input.fallbacks);
-  try {
-    const response = await client.beta.messages.parse({
-      model: input.model,
-      max_tokens: Math.min(16_000, options.traits.maxOutput),
-      system: [{ type: 'text', text: ASSISTANT_SYSTEM, cache_control: { type: 'ephemeral' } }],
-      messages: [{ role: 'user', content: userTurn(input.context, input.instruction) }],
-      ...options.thinking,
-      output_config: { ...(options.effort ? { effort: options.effort } : {}), format: betaZodOutputFormat(analysisSchema) },
-      ...options.fallbacks,
-    });
-    if (response.stop_reason === 'refusal') {
-      throw new Error(response.stop_details?.explanation ?? 'The model declined this request.');
-    }
-    const text = response.content
-      .map((block) => (block.type === 'text' ? block.text : ''))
-      .join('')
-      .trim();
-    return { result: response.parsed_output ?? null, text, model: response.model };
-  } catch (error) {
-    throw new Error(apiError(error));
-  }
+  return structuredApi({ apiKey: input.apiKey, model: input.model, effort: input.effort, fallbacks: input.fallbacks, context: input.context, instruction: input.instruction, schema: analysisSchema });
 }
 
 export interface ClaudeCodeStatus {
@@ -293,8 +330,9 @@ export function analysisFromEnvelope(stdout: string): AnalysisOutcome {
   let text = stdout;
   let model: string | undefined;
   try {
-    const envelope = JSON.parse(stdout) as { result?: unknown; is_error?: boolean; structured_output?: unknown; modelUsage?: Record<string, unknown> };
-    if (envelope.is_error) throw new Error(typeof envelope.result === 'string' && envelope.result ? envelope.result : 'Claude Code reported an error.');
+    const envelope = JSON.parse(stdout) as { result?: unknown; is_error?: boolean; subtype?: string; structured_output?: unknown; modelUsage?: Record<string, unknown> };
+    if (envelope.is_error) throw new Error(typeof envelope.result === 'string' && envelope.result ? envelope.result : `Claude Code reported an error${envelope.subtype ? ` (${envelope.subtype})` : ''}.`);
+    if (envelope.subtype && envelope.subtype !== 'success' && envelope.structured_output === undefined && !envelope.result) throw new StructuredFailure(`Claude Code stopped without an answer (${envelope.subtype}).`, envelope.subtype === 'error_max_turns' ? 'budget' : 'shape');
     if (typeof envelope.result === 'string') text = envelope.result;
     model = envelope.modelUsage ? Object.keys(envelope.modelUsage)[0] : undefined;
     const structured = analysisSchema.safeParse(envelope.structured_output);
@@ -428,8 +466,9 @@ export function structuredFromEnvelope<S extends z.ZodType>(stdout: string, sche
   let text = stdout;
   let model: string | undefined;
   try {
-    const envelope = JSON.parse(stdout) as { result?: unknown; is_error?: boolean; structured_output?: unknown; modelUsage?: Record<string, unknown> };
-    if (envelope.is_error) throw new Error(typeof envelope.result === 'string' && envelope.result ? envelope.result : 'Claude Code reported an error.');
+    const envelope = JSON.parse(stdout) as { result?: unknown; is_error?: boolean; subtype?: string; structured_output?: unknown; modelUsage?: Record<string, unknown> };
+    if (envelope.is_error) throw new Error(typeof envelope.result === 'string' && envelope.result ? envelope.result : `Claude Code reported an error${envelope.subtype ? ` (${envelope.subtype})` : ''}.`);
+    if (envelope.subtype && envelope.subtype !== 'success' && envelope.structured_output === undefined && !envelope.result) throw new StructuredFailure(`Claude Code stopped without an answer (${envelope.subtype}).`, envelope.subtype === 'error_max_turns' ? 'budget' : 'shape');
     if (typeof envelope.result === 'string') text = envelope.result;
     model = envelope.modelUsage ? Object.keys(envelope.modelUsage)[0] : undefined;
     const structured = schema.safeParse(envelope.structured_output);
@@ -457,42 +496,20 @@ function structuredJob<S extends z.ZodType>(input: StructuredRequest<S>): Claude
 
 export async function structuredCall<S extends z.ZodType>(input: StructuredRequest<S>): Promise<StructuredOutcome<z.infer<S>>> {
   const target = input.target;
-  if (target.engine === 'api') {
-    const client = new Anthropic({ apiKey: target.apiKey });
-    const options = modelOptions(input.model, input.effort, target.fallbacks);
-    try {
-      const response = await client.beta.messages.parse({
-        model: input.model,
-        max_tokens: Math.min(16_000, options.traits.maxOutput),
-        system: [{ type: 'text', text: ASSISTANT_SYSTEM, cache_control: { type: 'ephemeral' } }],
-        messages: [{ role: 'user', content: userTurn(input.context, input.instruction) }],
-        ...options.thinking,
-        output_config: { ...(options.effort ? { effort: options.effort } : {}), format: betaZodOutputFormat(input.schema) },
-        ...options.fallbacks,
-      });
-      if (response.stop_reason === 'refusal') throw new Error(response.stop_details?.explanation ?? 'The model declined this request.');
-      const text = response.content
-        .map((block) => (block.type === 'text' ? block.text : ''))
-        .join('')
-        .trim();
-      return { result: (response.parsed_output ?? null) as z.infer<S> | null, text, model: response.model };
-    } catch (error) {
-      throw new Error(apiError(error));
-    }
-  }
+  if (target.engine === 'api') return structuredApi({ apiKey: target.apiKey, model: input.model, effort: input.effort, fallbacks: target.fallbacks, context: input.context, instruction: input.instruction, schema: input.schema });
   const job = structuredJob(input);
   if (target.engine === 'claude-code') {
     const status = await claudeCodeStatus();
     if (!status.available) throw new Error(`Claude Code is not available on the wizmoni server: ${status.error ?? 'unknown'}`);
     const result = await run('claude', claudeArgs(job, status.flags), { cwd: await assistantDir(), input: job.input, timeoutMs: CLI_TIMEOUT_MS });
-    if (result.code !== 0) throw new Error(result.stderr.trim().slice(-400) || result.stdout.trim().slice(-400) || `claude exited with ${result.code}`);
+    if (result.code !== 0) throw cliFailure(result);
     const outcome = structuredFromEnvelope(result.stdout, input.schema);
     return { ...outcome, model: outcome.model ?? input.model };
   }
   const jobId = await enqueueClaude(target.agentId, job, { label: 'analysis', timeoutMs: CLI_TIMEOUT_MS });
   const result = await waitForJob(jobId, CLI_TIMEOUT_MS);
   if (result.error) throw new Error(agentRefusal(result.error));
-  if (result.code !== 0) throw new Error(result.stderr.trim().slice(-400) || result.stdout.trim().slice(-400) || `claude exited with ${result.code}`);
+  if (result.code !== 0) throw cliFailure(result);
   const outcome = structuredFromEnvelope(result.stdout, input.schema);
   return { ...outcome, model: `${outcome.model ?? input.model} · ${target.machine}` };
 }

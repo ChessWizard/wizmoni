@@ -1,5 +1,7 @@
 import { apiUser } from '@/services/auth/guard';
 import { prisma } from '@/services/db/client';
+import { incidentNames, withIncidentName } from '@/services/notifications/incident-names';
+import { getLocale } from '@/services/panel/locale';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,6 +12,10 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     prisma.notification.count({ where: { projectId: id, readAt: null } }),
     prisma.notification.findMany({ where: { projectId: id }, orderBy: { createdAt: 'desc' }, take: 8 }),
   ]);
+  const names = await incidentNames(
+    latest.map((item) => item.incidentId),
+    await getLocale(),
+  );
   return Response.json({
     unread,
     latest: latest.map((item) => ({
@@ -18,7 +24,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       severity: item.severity,
       titleKey: item.titleKey,
       bodyKey: item.bodyKey,
-      params: item.params,
+      params: withIncidentName(item.params as Record<string, string | number>, item.incidentId, names),
       link: item.link,
       read: item.readAt !== null,
       at: item.createdAt.getTime(),

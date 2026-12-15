@@ -7,6 +7,7 @@ import { prisma } from '@/services/db/client';
 import { notificationsPage } from '@/services/notifications/list';
 import { unreadCount } from '@/services/notifications/notify';
 import { mailConfigured } from '@/services/mail/settings';
+import { getLocale } from '@/services/panel/locale';
 import { NotificationsScreen } from '@/features/notifications/components/notifications-screen';
 import { loadProject } from '@/features/projects/load';
 
@@ -16,7 +17,7 @@ export default async function NotificationsPage({ params }: { params: Promise<{ 
   const [, project] = await Promise.all([requireUser(), loadProject(slug)]);
   const canConfigure = can(project.role, 'configure');
   const [first, unread, channels, mailReady] = await Promise.all([
-    notificationsPage(project.id, null),
+    getLocale().then((locale) => notificationsPage(project.id, null, undefined, locale)),
     unreadCount(project.id),
     prisma.notificationChannel.findMany({
       where: { projectId: project.id },

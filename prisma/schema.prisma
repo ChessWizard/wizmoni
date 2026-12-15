@@ -426,19 +426,21 @@ model Notification {
 }
 
 model NotificationChannel {
-  id          String                 @id @default(cuid())
-  projectId   String
-  kind        String
-  name        String
-  secret      String
-  minSeverity Severity               @default(WARN)
-  kinds       Json?
+  id              String                 @id @default(cuid())
+  projectId       String
+  kind            String
+  name            String
+  secret          String
+  minSeverity     Severity               @default(WARN)
+  kinds           Json?
   /// The language messages to this channel are written in: `en` or `tr`.
-  locale      String                 @default("en")
-  enabled     Boolean                @default(true)
-  createdAt   DateTime               @default(now())
-  project     Project                @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  deliveries  NotificationDelivery[]
+  locale          String                 @default("en")
+  enabled         Boolean                @default(true)
+  createdAt       DateTime               @default(now())
+  project         Project                @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  deliveries      NotificationDelivery[]
+  reportSchedules ReportSchedule[]
+  reportRuns      ReportRun[]
 }
 
 model NotificationDelivery {
@@ -1188,19 +1190,90 @@ model AuditExport {
 }
 
 model Dashboard {
-  id          String   @id @default(cuid())
-  projectId   String
-  name        String
-  description String?
-  widgets     Json     @default("[]")
-  range       String   @default("6h")
-  createdById String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  createdBy   User?    @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  id              String           @id @default(cuid())
+  projectId       String
+  name            String
+  description     String?
+  widgets         Json             @default("[]")
+  range           String           @default("6h")
+  createdById     String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  project         Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy       User?            @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  share           DashboardShare?
+  reportSchedules ReportSchedule[]
+  reportRuns      ReportRun[]
 
   @@unique([projectId, name])
+}
+
+model DashboardShare {
+  id           String    @id @default(cuid())
+  dashboardId  String    @unique
+  access       String    @default("off")
+  tokenHash    String    @unique
+  tokenSealed  String
+  domain       String?   @unique
+  networks     Json      @default("[]")
+  expiresAt    DateTime?
+  allowRange   Boolean   @default(true)
+  allowExport  Boolean   @default(false)
+  createdById  String?
+  views        Int       @default(0)
+  lastViewedAt DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  dashboard    Dashboard @relation(fields: [dashboardId], references: [id], onDelete: Cascade)
+}
+
+model ReportSchedule {
+  id          String              @id @default(cuid())
+  dashboardId String
+  channelId   String
+  cadence     String
+  hour        Int
+  minute      Int                 @default(0)
+  weekday     Int?
+  monthday    Int?
+  timeZone    String
+  range       String
+  formats     Json                @default("[\"pdf\"]")
+  note        String              @default("")
+  enabled     Boolean             @default(true)
+  lastRunAt   DateTime?
+  nextRunAt   DateTime?
+  createdById String?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+  dashboard   Dashboard           @relation(fields: [dashboardId], references: [id], onDelete: Cascade)
+  channel     NotificationChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  runs        ReportRun[]
+
+  @@index([enabled, nextRunAt])
+}
+
+model ReportRun {
+  id          String               @id @default(cuid())
+  dashboardId String
+  scheduleId  String?
+  channelId   String?
+  trigger     String
+  range       String
+  periodFrom  DateTime?
+  periodTo    DateTime?
+  formats     Json                 @default("[]")
+  status      String               @default("running")
+  error       String?
+  snapshot    Bytes?
+  createdById String?
+  createdAt   DateTime             @default(now())
+  finishedAt  DateTime?
+  dashboard   Dashboard            @relation(fields: [dashboardId], references: [id], onDelete: Cascade)
+  schedule    ReportSchedule?      @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
+  channel     NotificationChannel? @relation(fields: [channelId], references: [id], onDelete: SetNull)
+
+  @@index([dashboardId, createdAt])
 }
 
 model SavedView {

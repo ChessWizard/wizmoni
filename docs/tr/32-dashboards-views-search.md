@@ -4,7 +4,7 @@
 
 # Panolar, kayıtlı görünümler ve arama
 
-İhtiyacın olana daha hızlı ulaşmanın üç yolu var. **Gözlem → Panolar**, metriklerden, bulgulardan, olaylardan, SLO'lardan, kontrollerden ve bütçelerden kendi panolarını kurar. **Kayıtlı görünüm**, bir sayfayı filtreleri ve sekmeleriyle hatırlar. **Arama** (⌘K ya da Ctrl K), açabildiğin projelerdeki her şeyi bulur ve sık kullanılan komutları çalıştırır.
+İhtiyacın olana daha hızlı ulaşmanın üç yolu var. **Gözlem → Panolar**, metriklerden, bulgulardan, olaylardan, SLO'lardan, kontrollerden, bütçelerden ve kendi sorgularından kendi panolarını kurar; bunları paylaşabilir ve rapor olarak gönderebilirsin. **Kayıtlı görünüm**, bir sayfayı filtreleri ve sekmeleriyle hatırlar. **Arama** (⌘K ya da Ctrl K), açabildiğin projelerdeki her şeyi bulur ve sık kullanılan komutları çalıştırır.
 
 ## Panolar
 
@@ -32,6 +32,7 @@ Adlar proje içinde tekildir. **Çoğalt**, panoyu yerleşimiyle birlikte senin 
 | Sentetik kontrol | Kontrolün durumu, son çalışması, 24 saatlik erişilebilirliği, gecikmesi ve son hatası | Kontrol |
 | Kaynak sağlığı | Kaç kaynağın çalıştığı, bozulduğu, kapalı olduğu ve her birinin durumu | Kaynaklar; cluster'lar dışındaki tüm kaynaklar için hiçbirini işaretleme |
 | Bütçe | Bu ayın harcaması bütçeye karşı ve ay sonu tahmini | Bütçe |
+| Sorgu | Bir kaynakta [Server Query Explorer](22-explorer.md) sorusunun cevabı; örneğin PostgreSQL ya da ClickHouse'ta salt okunur SQL. Tablo, sayı ya da grafik olarak | Kaynak, soru ve parametreleri, görünüm, sütunlar, yenileme |
 | Not | Markdown ile kendi metnin; örneğin ilk bakılacak yer ya da bir runbook bağlantısı | Metin |
 
 Her widget'a bir başlık verebilirsin; boş bırakırsan kaynağının adını alır. Eşikler, metriğin grafiğinde gösterilen kendi birimiyle yazılır. Bir pano en fazla 40 widget alır.
@@ -41,6 +42,18 @@ Her widget'a bir başlık verebilirsin; boş bırakırsan kaynağının adını 
 Metrik listesi, her metriğin neye ait olduğuna göre gruplanır: sunucu, bir akış, bir tüketici, bir ilişki, bir disk. Her metrik sade adını ve neyi ölçtüğünü anlatan bir satırı gösterir; filtre adlarda, açıklamalarda ve anahtarlarda arar. Bir grafik için birimi farklı metrikler seçersen, aynı ekseni paylaştıkları için bir uyarı görürsün.
 
 Grafikler widget'ın tamamını doldurur. Değer ekseni okunaklı adımlara yuvarlanır, her çizginin altı gölgelenir ve grafiğin üzerine gelince her serinin o andaki değeri görünür.
+
+### Sorgu widget'ları
+
+**Sorgu** widget'ı, [Server Query Explorer](22-explorer.md)'daki herhangi bir sorunun cevabını panoya koyar. Böylece pano, wizmoni'nin metriklerinin yanında kendi verini de gösterebilir: PostgreSQL'den saatlik sipariş sayısı, ClickHouse'tan başarısız işler, Redis'in en büyük anahtarları gibi.
+
+- **Kaynak.** Bir kaynak ve bir soru seç, sonra parametrelerini doldur. PostgreSQL ve ClickHouse'ta **Salt okunur SQL** yazarken düzenleyici veritabanlarını, tabloları ve sütunları önerir; **Sorguyu çalıştır** cevabı widget'ı eklemeden önce gösterir. Explorer'ın sınırları burada da geçerlidir: yalnızca okuyan ifadeler, süre sınırı ve satır sınırı. Bir soru, explorer'da gerektirdiği rolü burada da ister; SQL için **operate** gerekir.
+- **Zaman aralığı.** Bir parametredeki `{{from}}` ve `{{to}}`, panonun zaman aralığının başı ve sonu olur (Unix saniyesi). Örneğin PostgreSQL'de `WHERE created_at >= to_timestamp({{from}}) AND created_at < to_timestamp({{to}})`, ClickHouse'ta `WHERE timestamp >= toDateTime({{from}}) AND timestamp < toDateTime({{to}})`. Seçilen bir dönem için alınan rapor bunları o dönemle doldurur.
+- **Görünüm.** **Tablo**; **Sayı**, yani tek bir sütunun ilk, son, toplam, ortalama, en düşük, en yüksek değeri ya da satır sayısı, birim ve eşiklerle; **Çizgi**, **Çubuk** ya da **Pasta**, bir etiket sütunundan, değer sütunlarından ve istersen değerleri serilere bölen bir sütundan. Pasta en fazla 8 dilim gösterir, kalanını *Diğer* olarak toplar.
+- **Sütunlar.** Sırayı sütunu sürükleyerek ya da oklarla değiştir, sütuna daha açıklayıcı bir ad ver ya da işaretini kaldırıp gizle. **Uzun değerleri tam göster**, uzun değerleri kesmek yerine satırları kaydırır. Bir satıra tıklamak, explorer'daki gibi bütün değerlerini tam olarak açar.
+- **Yenileme.** **Yalnızca elle**, her dakika, 5 ya da 15 dakikada bir veya saatte bir. Cevap bir sonraki yenilemeye kadar saklanır; panoyu çok kişi açsa da sorgu yeniden çalışmaz. **Şimdi yeniden çalıştır** saklanan cevabı atlar. Explorer'ın denetim kaydına yazdığı veri okumaları burada da yazılır, ama her yenilemede yeni bir kayıt açılmaz.
+
+Panoyu Claude ile tasarlarken Claude sorgu widget'ları da ekleyebilir.
 
 ### Panoyu düzenlemek
 
@@ -85,6 +98,63 @@ Pano kendi varsayılan aralığıyla açılır: 15 dakika, 1, 6 ya da 24 saat, 7
 Projeyi açabilen herkes panolarını görür. Operatörler pano oluşturur ve kendi kurdukları panoları değiştirip silebilir. Yöneticiler her panoyu değiştirip silebilir.
 
 Bir widget yalnızca bu projenin kaynaklarını, SLO'larını, kontrollerini ve bütçelerini gösterebilir. wizmoni bunu pano kaydedilirken denetler; widget veri API'si de yalnızca panonun ait olduğu projeyi okur. Bir widget'ın kaynağı silinirse widget eski rakamlar göstermek yerine bunu söyler.
+
+### Panoyu paylaşmak
+
+**Paylaş**, panoya kendine ait bir bağlantı (`/d/<token>`) verir. Bu bağlantı panoyu konsolun menüleri olmadan, yalnızca okunur gösterir.
+
+| Erişim | Bağlantıyı kim açabilir |
+|---|---|
+| **Kapalı** | Kimse; bağlantı açılmaz |
+| **Şirket içi** | Bu konsola giriş yapmış herkes, proje dışında olsa da |
+| **Şirket ağı** | Giriş yapmadan, listelediğin adreslerden gelen herkes (en fazla 32 adres ya da `10.0.0.0/8` gibi aralık). Duvar ekranları için uygundur. Ters proxy arkasında proxy, ziyaretçinin adresini `X-Real-IP` ya da `X-Forwarded-For` ile iletmelidir |
+| **Herkese açık** | Bağlantıya sahip herkes. Arama motorlarından sayfayı dizine eklememeleri istenir |
+
+- **Bağlantının süresi** süresiz ya da 1, 7, 30, 90 veya 365 gün olabilir.
+- **Bakanlar zaman aralığını değiştirebilir** açık, **Bakanlar rapor indirebilir (PDF, Excel, CSV)** kapalı gelir; istersen değiştirirsin.
+- Paylaşılan panodaki sorgu widget'ları, paylaşımı oluşturan kişinin yetkileriyle çalışır; o hesap kapatılır ya da projeden çıkarsa durur. Bakanlar, sorgunun ham hatası yerine sade bir mesaj görür.
+- **Yeni bağlantı** eski bağlantıyı hemen geçersiz kılar.
+- **Özel alan adı**, **Şirket ağı** ve **Herkese açık** erişimde panoyu kendi alan adının kökünde sunar. Kurulumu durum sayfasının alan adıyla aynıdır (DNS, `Host` başlığını koruyan ters proxy, sonra **Kontrol et**); bkz. [Kendi alan adın](33-status-page-oncall.md#kendi-alan-adın). O alan adında yalnızca pano cevap verir.
+
+### Raporlar
+
+Panodaki **Raporlar** dört sekmeli bir pencere açar.
+
+- **Dışa aktar** panoyu hemen indirir: **PDF** (grafikler, tablolar ve öne çıkan değerler, yazdırmaya hazır), **Excel** (bir özet sayfası ve her widget için filtrelenebilir bir sayfa) ya da **CSV (ZIP)** (ham veri, her widget için bir CSV dosyası). Excel ve CSV'de her tablo en fazla 5.000 satır taşır; PDF her tablonun ilk 40 satırını ve 8 sütununu gösterir.
+- **Slack'e gönder**, projenin Slack kanallarından birine (bkz. [Bildirimler](10-notifications.md)) bir özet, seçtiğin biçimlerin indirme bağlantıları ve isteğe bağlı bir not gönderir. Bağlantılar 14 gün çalışır.
+- **Zamanlanmış**, panoyu kendiliğinden gönderir: her gün, hafta içi, her hafta ya da her ay, seçtiğin saatte ve saat diliminde, bir Slack kanalına. Bir panoda en fazla 10 zamanlama olur. Zamanlama her zaman çalıştığı ana kadar uzanan bir aralığı kapsar (son 24 saat, son 7 gün gibi) ve onu en son kaydeden kişinin yetkileriyle çalışır.
+- **Geçmiş**, son 30 raporu dönemleri ve gönderilip gönderilmedikleriyle listeler. Dosyaları 14 gün indirilebilir; kayıtlar 90 gün sonra silinir.
+
+#### Rapor dönemi
+
+Rapor, panonun aralıklarından birini şimdiye kadar kapsar ya da **Tarih aralığı seç…** ile seçtiğin tarihleri:
+
+- **Bugün**, **Dün**, **Bu hafta**, **Geçen hafta**, **Bu ay** ve **Geçen ay** tarihleri tek tıkla doldurur. Hafta pazartesi başlar.
+- **Bitiş (dahil)** döneme dahildir: bitiş dakikası rapora girer; saat yazılmayan bir bitiş tarihi o günün tamamını kapsar.
+- Tarihler, altlarında yazan saat diliminde okunur; yaz saati geçişleri hesaba katılır.
+- Geleceğe uzanan bir dönem şu an biter. Bir dönem en fazla 366 gün olabilir.
+
+Her widget dönemi kendi biçiminde okur:
+
+| Widget | Bir dönem için alınan raporda |
+|---|---|
+| Metrik grafiği, Tek değer | Dönemin içindeki değerler |
+| Bulgular, Olaylar | Dönemin herhangi bir anında açık olanlar ve ne zaman çözüldükleri; olaylarda dönemde kaçının başladığı ve kaçının çözüldüğü de yazar |
+| SLO | Dönem içindeki gerçekleşme ve dönem sonunda kalan hata bütçesi |
+| Sentetik kontrol | Dönemdeki erişilebilirlik, ortalama ve en yüksek gecikme |
+| Bütçe | Dönemin bittiği ay |
+| Kaynak sağlığı | Şu anki durum; raporda öyle belirtilir |
+| Sorgu | `{{from}}` ve `{{to}}` dönemle doldurulur; bunları kullanmayan bir sorgu rapor anındaki cevabını gösterir ve bu belirtilir |
+
+Grafikler seri başına en fazla 240 civarı noktayla çizilir ve dönemin başı için hâlâ saklanan en ince metrik verisinden okunur (ham değerler, dakikalık ya da saatlik özetler). Böylece bir yıllık rapor her ham değeri değil, özetleri okur. Saklanan veriden eski bir dönem değer göstermez.
+
+Aynı dönem betikler için bir adresle de istenebilir:
+
+```
+/api/projects/<proje>/dashboards/<pano>/export?format=pdf&startDate=2026-11-01&endDate=2026-11-30&tz=Europe/Istanbul
+```
+
+`format` değeri `pdf`, `xlsx` ya da `csv` olur. `startDate` ve `endDate`, `YYYY-MM-DD` ya da `YYYY-MM-DDTHH:mm` alır; `tz` bunların okunduğu saat dilimidir. Tarihler verilmezse `range` (`24h`, `7d` gibi) panonun aralıklarından birini seçer. Hatalı bir dönem `400` ve nedeniyle döner. Dosya adı dönemi taşır, örneğin `siparisler-2026-11-01_2026-11-30.pdf`. Paylaşılan bir panonun dışa aktarımı tarihleri yalnızca bakanlar zaman aralığını değiştirebiliyorsa dikkate alır.
 
 ## Kayıtlı görünümler
 
@@ -152,11 +222,11 @@ Palet `GET /api/search?q=<metin>&project=<proje id>` adresini okur; bu adres yal
 
 | İzin | Burada |
 |---|---|
-| view | Panoları açmak, panonun zaman aralığını kendin için değiştirmek, özel görünümler kaydedip kendi kenar çubuğuna sabitlemek, aramak |
-| operate | Pano oluşturmak ve çoğaltmak, panoyu Claude ile tasarlamak, kendi panolarını değiştirip silmek, görünümleri projeyle paylaşmak |
-| configure | Herkesin panosunu değiştirip silmek, paylaşılan bir görünümü herkesin kenar çubuğuna sabitlemek, herkesin paylaştığı görünümü değiştirip silmek |
+| view | Panoları açmak, panonun zaman aralığını kendin için değiştirmek, rapor indirmek, özel görünümler kaydedip kendi kenar çubuğuna sabitlemek, aramak |
+| operate | Pano oluşturmak ve çoğaltmak, panoyu Claude ile tasarlamak, kendi panolarını değiştirip silmek, Slack'e rapor göndermek ve zamanlamak, görünümleri projeyle paylaşmak |
+| configure | Herkesin panosunu değiştirip silmek, panoları paylaşmak, paylaşılan bir görünümü herkesin kenar çubuğuna sabitlemek, herkesin paylaştığı görünümü değiştirip silmek |
 
-Şu işlemler denetim kaydına yazılır: `dashboard.created`, `dashboard.updated`, `dashboard.deleted`, `view.created`, `view.updated` ve `view.deleted`.
+Şu işlemler denetim kaydına yazılır: `dashboard.created`, `dashboard.updated`, `dashboard.deleted`, `dashboard.exported`, `dashboard.reportSent`, `dashboard.reportScheduled`, `dashboard.reportScheduleUpdated`, `dashboard.reportUnscheduled`, `dashboard.shared`, `dashboard.shareRotated`, `dashboard.unshared`, `view.created`, `view.updated` ve `view.deleted`.
 
 ## Örnek
 

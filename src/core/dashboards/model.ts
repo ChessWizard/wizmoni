@@ -2,8 +2,10 @@ import { z } from 'zod';
 import { formatBytes, formatCompact, formatDuration, formatNumber, formatPercent, formatRate } from '@/core/format/units';
 import type { RangeKey } from '@/core/metrics/tiers';
 import type { ResourceKind } from '@/core/resources/kinds';
+import { MAX_QUERY_COLUMNS, QUERY_AGGREGATES, QUERY_REFRESH, QUERY_UNITS, QUERY_VIEWS } from './query';
 
-export const WIDGET_KINDS = ['metric', 'stat', 'findings', 'incidents', 'slo', 'check', 'resources', 'budget', 'text'] as const;
+export const PLANNED_KINDS = ['metric', 'stat', 'findings', 'incidents', 'slo', 'check', 'resources', 'budget', 'text'] as const;
+export const WIDGET_KINDS = [...PLANNED_KINDS, 'query'] as const;
 export type WidgetKind = (typeof WIDGET_KINDS)[number];
 
 export const WIDGET_WIDTHS = [3, 4, 6, 8, 12] as const;
@@ -29,6 +31,7 @@ export const DEFAULT_SIZE: Record<WidgetKind, { w: WidgetWidth; h: WidgetHeight 
   resources: { w: 12, h: 2 },
   budget: { w: 4, h: 1 },
   text: { w: 6, h: 1 },
+  query: { w: 6, h: 2 },
 };
 
 function oneOf<T extends number>(values: readonly T[]) {
@@ -64,8 +67,36 @@ const checkWidget = z.object({ ...base, kind: z.literal('check'), checkId: ref }
 const resourcesWidget = z.object({ ...base, kind: z.literal('resources'), resourceIds: z.array(ref).max(50).default([]) });
 const budgetWidget = z.object({ ...base, kind: z.literal('budget'), budgetId: ref });
 const textWidget = z.object({ ...base, kind: z.literal('text'), markdown: z.string().max(4000).default('') });
+const columnKey = z.string().max(200);
+const columnSetting = z.object({ key: columnKey, label: z.string().trim().max(80).default(''), hidden: z.boolean().default(false) });
+const queryDefinition = {
+  resourceId: ref,
+  query: z.string().trim().min(1, 'dashboards.error.query').max(64, 'dashboards.error.query'),
+  params: z.record(z.string().max(64), z.string().max(20_000, 'dashboards.error.sqlLength')).default({}),
+  member: z.string().trim().max(64).nullable().default(null),
+  refresh: z.enum(QUERY_REFRESH).default('5m'),
+};
+const queryWidget = z.object({
+  ...base,
+  kind: z.literal('query'),
+  ...queryDefinition,
+  view: z.enum(QUERY_VIEWS).default('table'),
+  x: columnKey.nullable().default(null),
+  y: z.array(columnKey).max(MAX_QUERY_COLUMNS).default([]),
+  split: columnKey.nullable().default(null),
+  columns: z.array(columnSetting).max(MAX_QUERY_COLUMNS).default([]),
+  wrap: z.boolean().default(false),
+  aggregate: z.enum(QUERY_AGGREGATES).default('first'),
+  unit: z.enum(QUERY_UNITS).default('auto'),
+  warn: z.number().finite().nullable().default(null),
+  crit: z.number().finite().nullable().default(null),
+  direction: z.enum(['above', 'below']).default('above'),
+});
+export type QueryColumnSetting = z.infer<typeof columnSetting>;
+export const queryDefinitionSchema = z.object(queryDefinition);
+export type QueryDefinition = z.infer<typeof queryDefinitionSchema>;
 
-export const widgetSchema = z.discriminatedUnion('kind', [metricWidget, statWidget, findingsWidget, incidentsWidget, sloWidget, checkWidget, resourcesWidget, budgetWidget, textWidget]);
+export const widgetSchema = z.discriminatedUnion('kind', [metricWidget, statWidget, findingsWidget, incidentsWidget, sloWidget, checkWidget, resourcesWidget, budgetWidget, textWidget, queryWidget]);
 export type Widget = z.infer<typeof widgetSchema>;
 export type WidgetOf<K extends WidgetKind> = Extract<Widget, { kind: K }>;
 
@@ -342,13 +373,21 @@ export function readWidgetQuery(params: URLSearchParams): WidgetQuery | null {
   return null;
 }
 
+export interface DashboardSources {
+  resources: { id: string; name: string; kind: string }[];
+  relations: { id: string; label: string }[];
+  slos: { id: string; name: string }[];
+  checks: { id: string; name: string }[];
+  budgets: { id: string; name: string }[];
+}
+
 export function widgetRefs(widgets: Widget[]): { resources: string[]; slos: string[]; checks: string[]; budgets: string[] } {
   const resources = new Set<string>();
   const slos = new Set<string>();
   const checks = new Set<string>();
   const budgets = new Set<string>();
   for (const widget of widgets) {
-    if (widget.kind === 'metric' || widget.kind === 'stat') resources.add(widget.resourceId);
+    if (widget.kind === 'metric' || widget.kind === 'stat' || widget.kind === 'query') resources.add(widget.resourceId);
     if (widget.kind === 'findings' && widget.resourceId) resources.add(widget.resourceId);
     if (widget.kind === 'resources') for (const id of widget.resourceIds) resources.add(id);
     if (widget.kind === 'slo') slos.add(widget.sloId);

@@ -151,7 +151,19 @@ export function BoardPlanner({
               </ul>
             </div>
           ) : null}
-          {result.plan.dropped.length ? <div className="notice">{t('dashboards.plan.dropped', { count: result.plan.dropped.length })}</div> : null}
+          {result.plan.dropped.length ? (
+            <details className="notice plan-dropped">
+              <summary>{t('dashboards.plan.droppedCount', { count: result.plan.dropped.length })}</summary>
+              <ul>
+                {result.plan.dropped.map((item, index) => (
+                  <li key={index}>
+                    <b>{item.title || t('dashboards.plan.untitled')}</b>: {t(`dashboards.plan.drop.${item.reason}` as MessageKey)}
+                    {item.detail ? <span className="mono plan-dropped-detail">{item.detail}</span> : null}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
           <div className="dash-grid plan-grid">
             {result.plan.widgets.map((widget) => (
               <div key={widget.id} className="plan-cell" style={{ gridColumn: `span ${widget.w}`, gridRow: `span ${widget.h}` }}>

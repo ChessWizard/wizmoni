@@ -81,6 +81,15 @@ function widget(patch: Partial<PlannedWidget>): PlannedWidget {
     targetId: null,
     resourceIds: [],
     markdown: null,
+    sql: null,
+    database: null,
+    view: null,
+    x: null,
+    y: [],
+    split: null,
+    columns: [],
+    unit: null,
+    refresh: null,
     ...patch,
   };
 }
@@ -185,5 +194,41 @@ describe.skipIf(!url)('Claude dashboard planner on PostgreSQL', () => {
     expect(await planDashboardAction(project.id, { prompt: 'anahtar yok', mode: 'new' })).toEqual({ error: 'dashboards.plan.error.noKey' });
     expect(fake.calls).toHaveLength(calls);
     fake.apiKey = 'sk-ant-test';
+  });
+  it('plans SQL query widgets from the database schema and drops the ones whose SQL fails', async () => {
+    const { planDashboardAction } = await import('@/features/dashboards/actions');
+    const { encryptJson } = await import('@/services/auth/crypto');
+    const { postgresConfigSchema } = await import('@/core/resources/kinds');
+    const target = new URL(url as string);
+    const project = await prisma.project.create({ data: { slug: `plan-sql-${suffix}`, name: `plan sql ${suffix}` } });
+    projects.push(project.id);
+    const config = postgresConfigSchema.parse({ address: target.hostname, port: Number(target.port || 5432), database: target.pathname.slice(1), username: decodeURIComponent(target.username), sslMode: 'disable' });
+    const pg = await prisma.resource.create({ data: { projectId: project.id, kind: 'postgres', name: `pg-plan-${suffix}`, config, secret: encryptJson({ password: decodeURIComponent(target.password) }) } });
+    const nats = await prisma.resource.create({ data: { projectId: project.id, kind: 'nats', name: `nats-plan-${suffix}`, config: {} } });
+    fake.user = await user('plan-sql', 'OPERATOR');
+    fake.calls.length = 0;
+    fake.reply = (): DashboardPlan => ({
+      name: 'Siparişler',
+      summary: 'Günlük siparişler.',
+      gaps: [],
+      widgets: [
+        widget({ kind: 'query', title: 'Günlük siparişler', reason: 'Satış hacmi.', w: 8, h: 2, resourceId: pg.id, sql: 'SELECT n AS day, n * 2 AS orders FROM generate_series(1, 3) AS n;', view: 'bar', x: 'day', y: ['orders', 'missing'], columns: [{ key: 'orders', label: 'Siparişler' }, { key: 'nope', label: 'Yok' }] }),
+        widget({ kind: 'query', title: 'Bozuk', resourceId: pg.id, sql: `SELECT * FROM no_such_table_${suffix}`, view: 'table' }),
+        widget({ kind: 'query', title: 'Yanlış kaynak', resourceId: nats.id, sql: 'SELECT 1' }),
+      ],
+    });
+    const result = await planDashboardAction(project.id, { prompt: 'Sipariş hacmi', mode: 'new' });
+    if ('error' in result) throw new Error(result.error);
+    expect(result.plan.widgets).toHaveLength(1);
+    expect(result.plan.widgets[0]).toMatchObject({ kind: 'query', query: 'pg.sql', params: { sql: 'SELECT n AS day, n * 2 AS orders FROM generate_series(1, 3) AS n' }, view: 'bar', x: 'day', y: ['orders'], split: null, columns: [{ key: 'orders', label: 'Siparişler', hidden: false }], refresh: '5m' });
+    expect(result.plan.dropped).toEqual([
+      { title: 'Yanlış kaynak', reason: 'resource' },
+      { title: 'Bozuk', reason: 'query', detail: expect.stringContaining(`no_such_table_${suffix}`) },
+    ]);
+    const call = fake.calls[0];
+    expect(call.context).toContain('<query_sources>');
+    expect(call.context).toContain(`- pg-plan-${suffix} (id: ${pg.id}, PostgreSQL)`);
+    expect(call.context).toContain('names without a schema resolve in public');
+    expect(call.instruction).toContain('- query: the result of one read-only SQL SELECT');
   });
 });
