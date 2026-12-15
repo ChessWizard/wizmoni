@@ -2,6 +2,9 @@
 
 **Her kaynağın içini gör, ne zaman harekete geçeceğini bil, aynı ekrandan harekete geç.**
 
+[![Docker pulls](https://img.shields.io/docker/pulls/chesswizard07/wizmoni?logo=docker&logoColor=white)](https://hub.docker.com/r/chesswizard07/wizmoni)
+[![Image version](https://img.shields.io/docker/v/chesswizard07/wizmoni?sort=semver&label=image&logo=docker&logoColor=white)](https://hub.docker.com/r/chesswizard07/wizmoni/tags)
+
 <!-- tour -->
 ![wizmoni'de kısa bir tur: genel bakış, harita, kaynaklar, bulgular, sistem analizi, kapasite, asistan ve koyu tema](docs/assets/wizmoni-tr.gif)
 <!-- /tour -->
