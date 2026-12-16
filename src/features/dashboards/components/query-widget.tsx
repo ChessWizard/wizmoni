@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import useSWR from 'swr';
-import type { DashboardRange, QueryDefinition, WidgetOf } from '@/core/dashboards/model';
+import type { BoardPeriod, QueryDefinition, WidgetOf } from '@/core/dashboards/model';
+import { isDashboardWindow } from '@/core/dashboards/model';
 import { statTone } from '@/core/dashboards/model';
 import type { ArrangedColumn, QueryMapping, QueryTable } from '@/core/dashboards/query';
 import { OTHER, REFRESH_SECONDS, aggregateOf, formatQueryValue, arrangeColumns, barData, columnLabel, columnSettingsFor, lineSeries, numericKeys, pieData, prettyValue, resolveMapping, timeKeys, timeOf, unitOf, visibleColumns } from '@/core/dashboards/query';
@@ -33,11 +34,19 @@ export function definitionOf(widget: QueryShape): QueryDefinition {
   return { resourceId: widget.resourceId, query: widget.query, params: widget.params, member: widget.member, refresh: widget.refresh };
 }
 
-async function postQuery(projectId: string, definition: QueryDefinition, range: DashboardRange, fresh: boolean): Promise<QueryRun> {
+function periodText(range: BoardPeriod): string {
+  return JSON.stringify(isDashboardWindow(range) ? { from: range.from, to: range.to } : { range });
+}
+
+export function presetOf(range: BoardPeriod): Exclude<BoardPeriod, { from: number }> {
+  return isDashboardWindow(range) ? '6h' : range;
+}
+
+async function postQuery(projectId: string, definition: QueryDefinition, period: string, fresh: boolean): Promise<QueryRun> {
   const response = await fetch(withBasePath(`/api/projects/${projectId}/query`), {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ definition, range, fresh }),
+    body: JSON.stringify({ definition, ...(JSON.parse(period) as object), fresh }),
     cache: 'no-store',
   });
   const body = (await response.json().catch(() => null)) as (QueryRun & { error?: unknown }) | null;
@@ -45,10 +54,11 @@ async function postQuery(projectId: string, definition: QueryDefinition, range: 
   return body;
 }
 
-export function useQueryRun(projectId: string, definition: QueryDefinition | null, range: DashboardRange) {
+export function useQueryRun(projectId: string, definition: QueryDefinition | null, range: BoardPeriod) {
   const body = definition?.query ? JSON.stringify(definition) : null;
-  const { data, error, isValidating, mutate } = useSWR<QueryRun, FetchError, [string, string, string, DashboardRange] | null>(
-    body ? ['dashboard-query', projectId, body, range] : null,
+  const period = periodText(range);
+  const { data, error, isValidating, mutate } = useSWR<QueryRun, FetchError, [string, string, string, string] | null>(
+    body ? ['dashboard-query', projectId, body, period] : null,
     ([, id, text, span]) => postQuery(id, JSON.parse(text) as QueryDefinition, span, false),
     { refreshInterval: definition ? REFRESH_SECONDS[definition.refresh] * 1000 : 0, keepPreviousData: true, revalidateOnFocus: false, shouldRetryOnError: false },
   );
@@ -59,13 +69,13 @@ export function useQueryRun(projectId: string, definition: QueryDefinition | nul
     setBusy(true);
     setFailed(null);
     try {
-      await mutate(postQuery(projectId, JSON.parse(body) as QueryDefinition, range, true), { revalidate: false });
+      await mutate(postQuery(projectId, JSON.parse(body) as QueryDefinition, period, true), { revalidate: false });
     } catch (problem) {
       setFailed(problem instanceof Error ? problem.message : String(problem));
     } finally {
       setBusy(false);
     }
-  }, [body, mutate, projectId, range]);
+  }, [body, mutate, projectId, period]);
   return { data, error: failed ?? error?.message ?? null, loading: isValidating || busy, refresh };
 }
 
@@ -428,7 +438,7 @@ function QueryFrame({ widget, run, error, loading, onRefresh }: { widget: Widget
   );
 }
 
-function LiveQueryWidget({ widget, project, range }: { widget: WidgetOf<'query'>; project: WidgetProject; range: DashboardRange }) {
+function LiveQueryWidget({ widget, project, range }: { widget: WidgetOf<'query'>; project: WidgetProject; range: BoardPeriod }) {
   const { data, error, loading, refresh } = useQueryRun(project.id, definitionOf(widget), range);
   return <QueryFrame widget={widget} run={data} error={error} loading={loading} onRefresh={() => void refresh()} />;
 }
@@ -444,8 +454,8 @@ function sharedError(error: FetchError | undefined): string | null {
   return 'dashboards.share.error.widget';
 }
 
-function SharedQueryWidget({ widget, share, range }: { widget: WidgetOf<'query'>; share: string; range: DashboardRange }) {
-  const { data, error, isValidating, mutate } = useSWR<{ kind: 'query'; run: QueryRun }, FetchError>(widget.query ? sharedWidgetUrl(share, widget.id, range) : null, fetchJson, {
+function SharedQueryWidget({ widget, share, range }: { widget: WidgetOf<'query'>; share: string; range: BoardPeriod }) {
+  const { data, error, isValidating, mutate } = useSWR<{ kind: 'query'; run: QueryRun }, FetchError>(widget.query ? sharedWidgetUrl(share, widget.id, presetOf(range)) : null, fetchJson, {
     refreshInterval: REFRESH_SECONDS[widget.refresh] * 1000,
     keepPreviousData: true,
     revalidateOnFocus: false,
@@ -454,7 +464,7 @@ function SharedQueryWidget({ widget, share, range }: { widget: WidgetOf<'query'>
   return <QueryFrame widget={widget} run={data?.run} error={sharedError(error)} loading={isValidating} onRefresh={() => void mutate()} />;
 }
 
-export function QueryWidget({ widget, project, range }: { widget: WidgetOf<'query'>; project: WidgetProject; range: DashboardRange }) {
+export function QueryWidget({ widget, project, range }: { widget: WidgetOf<'query'>; project: WidgetProject; range: BoardPeriod }) {
   const source = useWidgetSource();
   return source.share ? <SharedQueryWidget widget={widget} share={source.share} range={range} /> : <LiveQueryWidget widget={widget} project={project} range={range} />;
 }

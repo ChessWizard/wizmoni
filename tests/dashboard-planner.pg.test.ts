@@ -150,7 +150,7 @@ describe.skipIf(!url)('Claude dashboard planner on PostgreSQL', () => {
       ],
     });
     const result = await planDashboardAction(project.id, { prompt: 'NATS kuyrukları geride kalıyor mu?', mode: 'new' });
-    if ('error' in result) throw new Error(result.error);
+    if ('pending' in result || 'error' in result) throw new Error('pending' in result ? 'pending' : result.error);
     expect(result.model).toBe('claude-test');
     expect(result.plan.widgets.map((item) => [item.id, item.kind])).toEqual([
       ['w1', 'stat'],
@@ -176,7 +176,7 @@ describe.skipIf(!url)('Claude dashboard planner on PostgreSQL', () => {
 
     fake.reply = (): DashboardPlan => ({ name: 'Ek', summary: '', gaps: [], widgets: [widget({ kind: 'findings', resourceId: nats.id, severity: 'CRIT' })] });
     const added = await planDashboardAction(project.id, { prompt: 'kritik bulguları da ekle', mode: 'append', widgets: result.plan.widgets });
-    if ('error' in added) throw new Error(added.error);
+    if ('pending' in added || 'error' in added) throw new Error('pending' in added ? 'pending' : added.error);
     expect(added.plan.widgets.map((item) => item.id)).toEqual(['w3']);
     expect(fake.calls[1].context).toContain('<current_board>');
     expect(fake.calls[1].instruction).toContain('Add only the widgets the board is missing');
@@ -226,7 +226,7 @@ describe.skipIf(!url)('Claude dashboard planner on PostgreSQL', () => {
       ],
     });
     const result = await planDashboardAction(project.id, { prompt: 'Sipariş hacmi', mode: 'new' });
-    if ('error' in result) throw new Error(result.error);
+    if ('pending' in result || 'error' in result) throw new Error('pending' in result ? 'pending' : result.error);
     expect(result.plan.widgets).toHaveLength(1);
     expect(result.plan.widgets[0]).toMatchObject({ kind: 'query', query: 'pg.sql', params: { sql: 'SELECT n AS day, n * 2 AS orders FROM generate_series(1, 3) AS n' }, view: 'bar', x: 'day', y: ['orders'], split: null, columns: [{ key: 'orders', label: 'Siparişler', hidden: false }], refresh: '5m' });
     expect(result.plan.dropped).toEqual([

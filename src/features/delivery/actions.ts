@@ -26,6 +26,7 @@ import { jobLogView } from '@/services/delivery/logs';
 import type { PullDetail, PullListItem } from '@/services/delivery/pulls';
 import { commentOnPull, mergePull, openPulls, pullDetail, reviewPull } from '@/services/delivery/pulls';
 import { getLocale } from '@/services/panel/locale';
+import { type Deferred, settleOrDefer } from '@/services/claude/deferred';
 import { formSchema, startSchema } from '@/core/delivery/dispatch';
 import type { DispatchFormView, RollbackPlan } from '@/services/delivery/dispatch';
 import { dispatchForm, rollbackDeploy, rollbackPlan, startWorkflow } from '@/services/delivery/dispatch';
@@ -184,13 +185,16 @@ export async function runDiagnosesAction(projectId: string, runId: string): Prom
   return runDiagnoses(projectId, runId);
 }
 
-export async function diagnoseRunAction(projectId: string, runId: string, pick?: unknown): Promise<{ ok: true; analysisId: string } | Failed> {
+export async function diagnoseRunAction(projectId: string, runId: string, pick?: unknown): Promise<Deferred<{ ok: true; analysisId: string } | Failed>> {
   const user = await requirePermission('operate', projectId, { pipelineRun: runId });
   const chosen = claudePickSchema.safeParse(pick ?? {});
-  const result = await diagnoseRun({ projectId, userId: user.id, runId, language: (chosen.success ? chosen.data.language : null) ?? (await getLocale()), pick: chosen.success ? chosen.data : null });
-  if ('error' in result) return { error: result.error };
-  await audit('delivery.run.diagnosed', { runId, analysisId: result.analysisId, model: result.model }, { projectId, userId: user.id });
-  return { ok: true as const, analysisId: result.analysisId };
+  const language = (chosen.success ? chosen.data.language : null) ?? (await getLocale());
+  return settleOrDefer(user.id, async () => {
+    const result = await diagnoseRun({ projectId, userId: user.id, runId, language, pick: chosen.success ? chosen.data : null });
+    if ('error' in result) return { error: result.error };
+    await audit('delivery.run.diagnosed', { runId, analysisId: result.analysisId, model: result.model }, { projectId, userId: user.id });
+    return { ok: true as const, analysisId: result.analysisId };
+  });
 }
 
 export async function runChatAction(projectId: string, runId: string): Promise<{ id: string; href: string } | Failed> {
@@ -211,24 +215,27 @@ const draftInput = z.object({
   resourceId: z.string().trim().min(1).nullable().default(null),
 });
 
-export async function draftWorkflowAction(projectId: string, input: unknown, pick?: unknown): Promise<{ ok: true; draft: WorkflowDraft; model: string } | Failed> {
+export async function draftWorkflowAction(projectId: string, input: unknown, pick?: unknown): Promise<Deferred<{ ok: true; draft: WorkflowDraft; model: string } | Failed>> {
   const user = await requirePermission('operate', projectId, { repository: field(input, 'repositoryId') });
   const parsed = draftInput.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   const chosen = claudePickSchema.safeParse(pick ?? {});
-  const result = await draftWorkflow({
-    projectId,
-    userId: user.id,
-    repositoryId: parsed.data.repositoryId,
-    request: parsed.data.request,
-    path: parsed.data.path,
-    current: parsed.data.current,
-    resourceId: parsed.data.resourceId,
-    language: (chosen.success ? chosen.data.language : null) ?? (await getLocale()),
-    pick: chosen.success ? chosen.data : null,
+  const language = (chosen.success ? chosen.data.language : null) ?? (await getLocale());
+  return settleOrDefer(user.id, async () => {
+    const result = await draftWorkflow({
+      projectId,
+      userId: user.id,
+      repositoryId: parsed.data.repositoryId,
+      request: parsed.data.request,
+      path: parsed.data.path,
+      current: parsed.data.current,
+      resourceId: parsed.data.resourceId,
+      language,
+      pick: chosen.success ? chosen.data : null,
+    });
+    if ('error' in result) return { error: result.error };
+    return { ok: true as const, draft: result.draft, model: result.model };
   });
-  if ('error' in result) return { error: result.error };
-  return { ok: true as const, draft: result.draft, model: result.model };
 }
 
 export async function workflowSourceAction(projectId: string, repositoryId: string, path: string): Promise<{ path: string; text: string; sha: string } | Failed> {
@@ -279,14 +286,17 @@ export async function resolveConflictsAction(projectId: string, input: unknown):
   });
 }
 
-export async function suggestConflictsAction(projectId: string, repositoryId: string, number: number, pick?: unknown): Promise<{ ok: true; suggestion: ConflictSuggestion; model: string; headSha: string; baseSha: string; omitted: string[] } | Failed> {
+export async function suggestConflictsAction(projectId: string, repositoryId: string, number: number, pick?: unknown): Promise<Deferred<{ ok: true; suggestion: ConflictSuggestion; model: string; headSha: string; baseSha: string; omitted: string[] } | Failed>> {
   const user = await requirePermission('operate', projectId, { repository: repositoryId });
   const parsed = pullNumber(number);
   if (parsed === null) return { error: 'delivery.pull.error.number' };
   const chosen = claudePickSchema.safeParse(pick ?? {});
-  const result = await suggestConflicts({ projectId, userId: user.id, repositoryId, number: parsed, language: (chosen.success ? chosen.data.language : null) ?? (await getLocale()), pick: chosen.success ? chosen.data : null });
-  if ('error' in result) return { error: result.error };
-  return { ok: true as const, ...result };
+  const language = (chosen.success ? chosen.data.language : null) ?? (await getLocale());
+  return settleOrDefer(user.id, async () => {
+    const result = await suggestConflicts({ projectId, userId: user.id, repositoryId, number: parsed, language, pick: chosen.success ? chosen.data : null });
+    if ('error' in result) return { error: result.error };
+    return { ok: true as const, ...result };
+  });
 }
 
 export async function dispatchAction(projectId: string, input: unknown): Promise<{ ok: true; ref: string; runId: string | null; url: string | null } | { error: string; detail?: string }> {
@@ -425,13 +435,16 @@ export async function mergePullAction(projectId: string, input: unknown): Promis
   });
 }
 
-export async function analyzePullAction(projectId: string, repositoryId: string, number: number, pick?: unknown): Promise<{ ok: true; analysisId: string } | Failed> {
+export async function analyzePullAction(projectId: string, repositoryId: string, number: number, pick?: unknown): Promise<Deferred<{ ok: true; analysisId: string } | Failed>> {
   const user = await requirePermission('operate', projectId, { repository: repositoryId });
   const parsed = pullNumber(number);
   if (parsed === null) return { error: 'delivery.pull.error.number' };
   const chosen = claudePickSchema.safeParse(pick ?? {});
-  const result = await analyzePull({ projectId, userId: user.id, repositoryId, number: parsed, language: (chosen.success ? chosen.data.language : null) ?? (await getLocale()), pick: chosen.success ? chosen.data : null });
-  if ('error' in result) return { error: result.error };
-  return { ok: true as const, analysisId: result.analysisId };
+  const language = (chosen.success ? chosen.data.language : null) ?? (await getLocale());
+  return settleOrDefer(user.id, async () => {
+    const result = await analyzePull({ projectId, userId: user.id, repositoryId, number: parsed, language, pick: chosen.success ? chosen.data : null });
+    if ('error' in result) return { error: result.error };
+    return { ok: true as const, analysisId: result.analysisId };
+  });
 }
 

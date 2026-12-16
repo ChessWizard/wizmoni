@@ -91,7 +91,9 @@ Claude, **Ayarlar → Asistan**'ın senin başlattığın analizler için belirl
 
 ### Zaman aralığı ve yenileme
 
-Pano kendi varsayılan aralığıyla açılır: 15 dakika, 1, 6 ya da 24 saat, 7 ya da 30 gün. Düzenleme modunun dışında aralık seçici aralığı yalnızca senin için değiştirir ve adreste tutar (`?range=24h`); böylece bir bağlantı aynı aralıkla açılır. Düzenleme modunda seçtiğin aralık, kaydettiğinde panonun varsayılanı olur. **Ayrıntılar** panonun adını ve açıklamasını değiştirir. Her widget 30 saniyede bir yenilenir.
+Pano kendi varsayılan aralığıyla açılır: 15 dakika, 1, 6 ya da 24 saat, 7 ya da 30 gün. Düzenleme modunun dışında aralık seçici aralığı yalnızca senin için değiştirir ve adreste tutar (`?range=24h`); böylece bir bağlantı aynı aralıkla açılır. Düzenleme modunda seçtiğin aralık, kaydettiğinde panonun varsayılanı olur.
+
+**Özel**, en fazla 366 günlük herhangi bir başlangıç ve bitiş seçer: bugün, dün, bu ya da geçen hafta, bu ya da geçen ay, ya da tarihleri kendin yazarsın. Başlangıç ve bitiş tarayıcının saat dilimine göre okunur; geleceğe uzanan bir aralık şu anda biter. Metrik, istatistik ve sorgu widget'ları bu dönemi gösterir (sorgu onu `{{from}}` ve `{{to}}` ile okur); bulgular, olaylar, SLO'lar, kontroller, kaynaklar ve bütçeler her zaman şu anı gösterir. Aralık adreste kalır (`?startDate=2026-10-01T00:00&endDate=2026-11-30T23:59`), böylece bir bağlantı aynı dönemi açar. Özel aralık hiçbir zaman panonun varsayılanı olarak kaydedilmez; paylaşılan panolar hazır aralıklarla kalır. **Ayrıntılar** panonun adını ve açıklamasını değiştirir. Her widget 30 saniyede bir yenilenir.
 
 ### Panoyu kim değiştirebilir
 

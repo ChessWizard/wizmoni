@@ -258,7 +258,7 @@ describe.skipIf(!url)('Pull history, workflow authoring and conflict resolution 
       ],
     });
     const suggested = await actions.suggestConflictsAction(project.id, repositoryId, 9, { model: 'claude-opus-5-5', effort: 'high' });
-    if ('error' in suggested) throw new Error(suggested.error);
+    if ('pending' in suggested || 'error' in suggested) throw new Error('pending' in suggested ? 'pending' : suggested.error);
     expect(suggested.suggestion.files).toEqual([{ path: 'src/app.ts', conflicts: [{ index: 0, choice: 'custom', text: 'call(2, 3)\n', explanation: 'Keeps both arguments.', confidence: 'high' }] }]);
     expect([suggested.headSha, suggested.baseSha, suggested.model, suggested.omitted]).toEqual([HEAD, BASE, 'claude-test', []]);
     const asked = fake.calls.at(-1);

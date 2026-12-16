@@ -4,6 +4,20 @@ What each release brings, newest first. The image for every version is on Docker
 
 [Türkçe](CHANGELOG.tr.md)
 
+## 0.1.0-beta.8
+
+### New
+
+- **Custom dashboard range** — besides 15 minutes to 30 days, a board can show any start and end up to 366 days, with quick picks for today, yesterday, this or last week and this or last month. Metric, stat and query widgets follow it, and the range stays in the link ([Dashboards](docs/en/32-dashboards-views-search.md#time-range-and-refresh)).
+
+### Fixed
+
+- Planning a dashboard with Claude, and other long Claude work (pipeline diagnosis, pull request review and impact, workflow drafts, conflict suggestions), failed with `504 Gateway Timeout` behind nginx or Cloudflare when Claude took longer than the proxy's limit. The work now continues on the server and the browser collects the answer in short rounds; the assistant's stream sends a keep-alive line every 15 seconds.
+
+### Upgrade notes
+
+- No database migrations. Behind nginx or Cloudflare no timeout needs raising: no request stays open longer than about 20 seconds, apart from the assistant's stream ([Under a path, behind nginx](docs/en/15-docker.md#under-a-path-behind-nginx)).
+
 ## 0.1.0-beta.7
 
 ### New

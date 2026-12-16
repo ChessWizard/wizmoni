@@ -4,6 +4,20 @@ Her sürümün getirdikleri, en yenisi önce. Her sürümün imajı Docker Hub'd
 
 [English](CHANGELOG.md)
 
+## 0.1.0-beta.8
+
+### Yeni
+
+- **Panoda özel zaman aralığı** — 15 dakikadan 30 güne kadar olan aralıkların yanında pano, en fazla 366 günlük herhangi bir başlangıç ve bitişi gösterebilir; bugün, dün, bu ya da geçen hafta ve bu ya da geçen ay için hızlı seçimler vardır. Metrik, istatistik ve sorgu widget'ları bu aralığı izler ve aralık bağlantıda kalır ([Panolar](docs/tr/32-dashboards-views-search.md#zaman-aralığı-ve-yenileme)).
+
+### Düzeltmeler
+
+- Claude ile pano planlamak ve Claude'un diğer uzun işleri (pipeline teşhisi, pull request incelemesi ve etkisi, workflow taslakları, çakışma önerileri), Claude proxy'nin sınırından uzun sürdüğünde nginx ya da Cloudflare arkasında `504 Gateway Timeout` ile başarısız oluyordu. İş artık sunucuda sürer ve tarayıcı yanıtı kısa turlarla alır; asistanın akışı her 15 saniyede bir canlılık satırı gönderir.
+
+### Yükseltme notları
+
+- Veritabanı migration'ı yok. nginx ya da Cloudflare arkasında hiçbir zaman aşımını yükseltmek gerekmez: asistanın akışı dışında hiçbir istek yaklaşık 20 saniyeden uzun açık kalmaz.
+
 ## 0.1.0-beta.7
 
 ### Yeni

@@ -18,6 +18,7 @@ import type { Tone } from '@/shared/ui/primitives';
 import { ButtonLink, Chip, Notice, Panel } from '@/shared/ui/primitives';
 import { resolveConflictsAction, suggestConflictsAction } from '../actions';
 import { useErrorText } from './delivery-parts';
+import { settled } from '@/features/assistant/deferred';
 
 type Conflict = Extract<MergeChunk, { kind: 'conflict' }>;
 type Advice = ConflictSuggestion['files'][number]['conflicts'][number];
@@ -301,7 +302,7 @@ export function ConflictResolver({ project, view, canOperate }: { project: { id:
   const ask = () => {
     setError(null);
     startAsk(async () => {
-      const result = await suggestConflictsAction(project.id, view.repository.id, view.number, pick).catch(() => ({ error: 'delivery.conflict.error.claude' }));
+      const result = await suggestConflictsAction(project.id, view.repository.id, view.number, pick).then((first) => settled(first)).catch(() => ({ error: 'delivery.conflict.error.claude' }));
       if ('error' in result) {
         setError(result.error);
         return;

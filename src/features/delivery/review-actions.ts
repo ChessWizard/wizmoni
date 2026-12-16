@@ -11,6 +11,7 @@ import { commentOnLine, replyOnThread, resolveThread, submitPullReview } from '@
 import { DeliveryError } from '@/services/delivery/repos';
 import { reviewPullCode } from '@/services/delivery/review';
 import { getLocale } from '@/services/panel/locale';
+import { type Deferred, settleOrDefer } from '@/services/claude/deferred';
 
 type Failed = { error: string; detail?: string };
 
@@ -86,12 +87,15 @@ export async function submitReviewAction(projectId: string, input: unknown): Pro
   });
 }
 
-export async function reviewCodeAction(projectId: string, repositoryId: string, number: number, pick?: unknown): Promise<{ ok: true; analysisId: string } | Failed> {
+export async function reviewCodeAction(projectId: string, repositoryId: string, number: number, pick?: unknown): Promise<Deferred<{ ok: true; analysisId: string } | Failed>> {
   const user = await requirePermission('operate', projectId, { repository: repositoryId });
   if (!Number.isInteger(number) || number <= 0 || number >= 10_000_000) return { error: 'delivery.pull.error.number' };
   const chosen = claudePickSchema.safeParse(pick ?? {});
-  const result = await reviewPullCode({ projectId, userId: user.id, repositoryId, number, language: (chosen.success ? chosen.data.language : null) ?? (await getLocale()), pick: chosen.success ? chosen.data : null });
-  if ('error' in result) return { error: result.error };
-  await audit('delivery.pull.codeReviewed', { repositoryId, number, analysisId: result.analysisId, model: result.model, problems: result.review.problems.length, checks: result.review.checks.length }, { projectId, userId: user.id });
-  return { ok: true as const, analysisId: result.analysisId };
+  const language = (chosen.success ? chosen.data.language : null) ?? (await getLocale());
+  return settleOrDefer(user.id, async () => {
+    const result = await reviewPullCode({ projectId, userId: user.id, repositoryId, number, language, pick: chosen.success ? chosen.data : null });
+    if ('error' in result) return { error: result.error };
+    await audit('delivery.pull.codeReviewed', { repositoryId, number, analysisId: result.analysisId, model: result.model, problems: result.review.problems.length, checks: result.review.checks.length }, { projectId, userId: user.id });
+    return { ok: true as const, analysisId: result.analysisId };
+  });
 }

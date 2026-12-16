@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { DashboardRange, QueryDefinition, Widget, WidgetHeight, WidgetKind, WidgetWidth } from '@/core/dashboards/model';
+import type { BoardPeriod, QueryDefinition, Widget, WidgetHeight, WidgetKind, WidgetWidth } from '@/core/dashboards/model';
 import { DEFAULT_SIZE, MAX_METRIC_KEYS, STAT_AGGREGATES, WIDGET_HEIGHTS, WIDGET_KINDS, WIDGET_WIDTHS, metricUnit, widgetSchema } from '@/core/dashboards/model';
 import { groupMetrics } from '@/core/metrics/catalog';
 import type { MessageKey } from '@/shared/i18n/translate';
@@ -23,6 +23,7 @@ import { DEFAULT_QUERY, QueryFields, preferredResource } from './query-editor';
 import { definitionOf } from './query-widget';
 import { InlineSkeleton } from '@/shared/ui/skeleton';
 import { SelectBox } from '@/shared/ui/select-box';
+import { usePeriodLabel } from './board-period';
 
 export const KIND_ICON: Record<WidgetKind, IconName> = {
   metric: 'activity',
@@ -356,7 +357,7 @@ export function WidgetFrame({
 }: {
   widget: Widget;
   project: WidgetProject;
-  range: DashboardRange;
+  range: BoardPeriod;
   sources: DashboardSources;
   names: MetricNames;
   width?: number;
@@ -391,8 +392,9 @@ export function widgetPixels(widget: { w: number; h: number }): { width: number;
   return { width: Math.max(280, Math.round((widget.w / 12) * BOARD_PX - GAP_PX)), height: widget.h * ROW_PX + (widget.h - 1) * GAP_PX };
 }
 
-function WidgetPreview({ widget, size, message, project, range, sources, names }: { widget: Widget | null; size: { w: number; h: number }; message: string; project: WidgetProject; range: DashboardRange; sources: DashboardSources; names: MetricNames }) {
+function WidgetPreview({ widget, size, message, project, range, sources, names }: { widget: Widget | null; size: { w: number; h: number }; message: string; project: WidgetProject; range: BoardPeriod; sources: DashboardSources; names: MetricNames }) {
   const t = useTranslator();
+  const periodLabel = usePeriodLabel();
   const pixels = widgetPixels(size);
   return (
     <aside className="widget-editor-preview" aria-label={t('dashboards.preview.title')}>
@@ -419,7 +421,7 @@ function WidgetPreview({ widget, size, message, project, range, sources, names }
           </section>
         )}
       </div>
-      <span className="xs faint">{t('dashboards.preview.range', { range })}</span>
+      <span className="xs faint">{t('dashboards.preview.range', { range: periodLabel(range) })}</span>
     </aside>
   );
 }
@@ -434,7 +436,7 @@ export function WidgetEditor({
   onClose,
 }: {
   project: WidgetProject;
-  range: DashboardRange;
+  range: BoardPeriod;
   initial: Widget | null;
   nextId: string;
   sources: DashboardSources;

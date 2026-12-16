@@ -272,7 +272,7 @@ describe.skipIf(!url)('Pull requests, impact analysis and the regression watch o
       })),
     );
     const analyzed = await actions.analyzePullAction(project.id, repositoryId, 7);
-    if (!('ok' in analyzed)) throw new Error(analyzed.error);
+    if (!('ok' in analyzed)) throw new Error('error' in analyzed ? analyzed.error : 'pending');
     const call = fake.calls.at(-1)!;
     expect(call.instruction).toContain('Turkish');
     expect(call.context).toContain('LIVE CONTEXT');

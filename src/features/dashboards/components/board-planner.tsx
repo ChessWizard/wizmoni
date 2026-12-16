@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState, useTransition } from 'react';
-import type { DashboardRange, Widget } from '@/core/dashboards/model';
+import type { BoardPeriod, Widget } from '@/core/dashboards/model';
 import { MAX_WIDGETS } from '@/core/dashboards/model';
 import type { PlannedBoard } from '@/core/dashboards/plan';
 import { PLAN_PROMPT_MAX } from '@/core/dashboards/plan';
@@ -16,6 +16,7 @@ import type { DashboardSources } from './labels';
 import { sourceNames } from './labels';
 import type { WidgetProject } from './widget-content';
 import { WidgetFrame } from './widget-editor';
+import { settled } from '@/features/assistant/deferred';
 
 export interface PlanFailure {
   error: string;
@@ -125,7 +126,7 @@ export function BoardPlanner({
   onClose,
 }: {
   project: WidgetProject;
-  range: DashboardRange;
+  range: BoardPeriod;
   sources: DashboardSources;
   current: Widget[];
   onApply: (plan: PlannedBoard, mode: 'append' | 'replace') => void;
@@ -145,7 +146,7 @@ export function BoardPlanner({
     if (pending || !prompt.trim() || full) return;
     start(async () => {
       setFailure(null);
-      const outcome = await planDashboardAction(project.id, { prompt, mode, widgets: mode === 'append' ? current : undefined });
+      const outcome = await settled(await planDashboardAction(project.id, { prompt, mode, widgets: mode === 'append' ? current : undefined }));
       if ('error' in outcome) setFailure(outcome);
       else setResult(outcome);
     });

@@ -24,6 +24,9 @@ import type { WidgetProject } from './widget-content';
 import { WidgetContent } from './widget-content';
 import { KIND_ICON, WidgetEditor } from './widget-editor';
 import { ReportModal } from './report-modal';
+import type { CustomPeriod } from './board-period';
+import { PeriodModal, resolvePeriod, usePeriodText, useShortPeriod } from './board-period';
+import { ChartSkeleton } from '@/shared/ui/skeleton';
 import { ShareModal } from './share-modal';
 
 export interface BoardDashboard {
@@ -109,6 +112,7 @@ export function DashboardBoard({
   canShare = false,
   shared = null,
   initialRange,
+  initialPeriod = null,
   startEditing,
 }: {
   project: WidgetProject & { name: string };
@@ -119,6 +123,7 @@ export function DashboardBoard({
   canShare?: boolean;
   shared?: ShareAccess | null;
   initialRange: DashboardRange;
+  initialPeriod?: { startDate: string; endDate: string } | null;
   startEditing: boolean;
 }) {
   const t = useTranslator();
@@ -128,6 +133,14 @@ export function DashboardBoard({
   const names = useMemo(() => sourceNames(sources), [sources]);
   const [pending, start] = useTransition();
   const [range, setRange] = useState<DashboardRange>(initialRange);
+  const [custom, setCustom] = useState<CustomPeriod | null>(null);
+  const [resolving, setResolving] = useState(Boolean(initialPeriod));
+  const [picking, setPicking] = useState(false);
+  const periodText = usePeriodText();
+  const shortPeriod = useShortPeriod();
+  const period = custom ?? range;
+  const askedStart = initialPeriod?.startDate ?? null;
+  const askedEnd = initialPeriod?.endDate ?? null;
   const [sharing, setSharing] = useState(false);
   const [reporting, setReporting] = useState(false);
   const initial: Draft = { name: dashboard.name, description: dashboard.description, range: dashboard.range, widgets: dashboard.widgets };
@@ -149,12 +162,30 @@ export function DashboardBoard({
   const dirty = editing && !same(draft, saved);
 
   useEffect(() => {
+    if (!askedStart || !askedEnd) return;
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    const asked = resolvePeriod(askedStart, askedEnd, zone, Date.now());
+    queueMicrotask(() => {
+      if (!('error' in asked)) setCustom(asked);
+      setResolving(false);
+    });
+  }, [askedStart, askedEnd]);
+
+  useEffect(() => {
+    if (resolving) return;
     const url = new URL(window.location.href);
-    if (range === saved.range) url.searchParams.delete('range');
+    if (custom || range === saved.range) url.searchParams.delete('range');
     else url.searchParams.set('range', range);
+    if (custom) {
+      url.searchParams.set('startDate', custom.startDate);
+      url.searchParams.set('endDate', custom.endDate);
+    } else {
+      url.searchParams.delete('startDate');
+      url.searchParams.delete('endDate');
+    }
     url.searchParams.delete('edit');
     window.history.replaceState(window.history.state, '', url);
-  }, [range, saved.range]);
+  }, [range, saved.range, custom, resolving]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -328,10 +359,26 @@ export function DashboardBoard({
         lede={shown.description ?? (dashboard.createdBy ? t('dashboards.byline', { name: dashboard.createdBy, ago: format.ago(dashboard.updatedAt) }) : undefined)}
         actions={
           <>
-            <Segmented<DashboardRange>
-              value={range}
-              options={DASHBOARD_RANGES.map((value) => ({ value, label: value }))}
+            <Segmented<DashboardRange | 'custom'>
+              value={custom ? 'custom' : range}
+              options={[
+                ...DASHBOARD_RANGES.map((value) => ({ value, label: value })),
+                {
+                  value: 'custom' as const,
+                  label: (
+                    <span className="row" style={{ gap: 4 }} title={custom ? t('dashboards.report.period.summary', periodText(custom)) : undefined}>
+                      <Icon name="calendar" size={12} />
+                      {custom ? shortPeriod(custom) : t('dashboards.period.custom')}
+                    </span>
+                  ),
+                },
+              ]}
               onChange={(value) => {
+                if (value === 'custom') {
+                  setPicking(true);
+                  return;
+                }
+                setCustom(null);
                 setRange(value);
                 if (editing) setDraft((current) => ({ ...current, range: value }));
               }}
@@ -479,7 +526,7 @@ export function DashboardBoard({
                 ) : null}
               </header>
               <div className="dash-widget-body">
-                <WidgetContent widget={widget} project={project} range={range} names={names} />
+                {resolving ? <ChartSkeleton fit /> : <WidgetContent widget={widget} project={project} range={period} names={names} />}
               </div>
               {editing ? (
                 <button
@@ -562,10 +609,21 @@ export function DashboardBoard({
         </div>
       ) : null}
 
+      {picking ? (
+        <PeriodModal
+          current={custom}
+          fallback={range}
+          onClose={() => setPicking(false)}
+          onApply={(next) => {
+            setCustom(next);
+            setPicking(false);
+          }}
+        />
+      ) : null}
       {editor ? (
         <WidgetEditor
           project={project}
-          range={range}
+          range={period}
           initial={editor.widget}
           nextId={nextWidgetId(draft.widgets)}
           sources={sources}
@@ -579,7 +637,7 @@ export function DashboardBoard({
       {planner ? (
         <BoardPlanner
           project={project}
-          range={range}
+          range={period}
           sources={sources}
           current={draft.widgets}
           onClose={() => setPlanner(false)}

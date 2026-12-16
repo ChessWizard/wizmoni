@@ -91,7 +91,9 @@ Claude runs with the engine, model and effort that **Settings → Assistant** se
 
 ### Time range and refresh
 
-A board opens at its own default range: 15 minutes, 1, 6 or 24 hours, 7 or 30 days. Outside edit mode, the range picker changes the range for you only and keeps it in the address (`?range=24h`), so a link opens the same range. In edit mode, the range you pick becomes the board's default when you save. **Details** changes the board's name and description. Every widget refreshes every 30 seconds.
+A board opens at its own default range: 15 minutes, 1, 6 or 24 hours, 7 or 30 days. Outside edit mode, the range picker changes the range for you only and keeps it in the address (`?range=24h`), so a link opens the same range. In edit mode, the range you pick becomes the board's default when you save.
+
+**Custom** sets any start and end, up to 366 days: pick today, yesterday, this or last week, this or last month, or type the dates. Start and end are read in your browser's time zone, and a range that runs into the future stops at now. Metric, stat and query widgets show that window (a query reads it through `{{from}}` and `{{to}}`); findings, incidents, SLOs, checks, resources and budgets always show the present. The range stays in the address (`?startDate=2026-10-01T00:00&endDate=2026-11-30T23:59`), so a link opens the same period. A custom range is never saved as the board's default, and shared boards keep the preset ranges. **Details** changes the board's name and description. Every widget refreshes every 30 seconds.
 
 ### Who can change a board
 

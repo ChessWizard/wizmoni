@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import type { DashboardRange, QueryDefinition, Widget, WidgetOf } from '@/core/dashboards/model';
+import type { BoardPeriod, QueryDefinition, Widget, WidgetOf } from '@/core/dashboards/model';
 import { MAX_QUERY_SERIES, QUERY_AGGREGATES, QUERY_REFRESH, QUERY_UNITS, QUERY_VIEWS, columnLabel, numericKeys, resolveMapping, timeKeys } from '@/core/dashboards/query';
 import type { QueryView } from '@/core/dashboards/query';
 import { QUERY_GROUPS } from '@/core/explorer/catalog';
@@ -119,7 +119,7 @@ export function QueryFields({
   onRun,
 }: {
   project: WidgetProject;
-  range: DashboardRange;
+  range: BoardPeriod;
   draft: WidgetOf<'query'>;
   sources: DashboardSources;
   applied: QueryDefinition | null;

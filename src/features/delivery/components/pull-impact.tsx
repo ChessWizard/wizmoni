@@ -22,6 +22,7 @@ import { ModelPicker, useModelChoice, useModelPick } from '@/features/assistant/
 import { analyzePullAction } from '../actions';
 import { shortSha, useErrorText } from './delivery-parts';
 import { RISK_TONE } from './pulls-view';
+import { settled } from '@/features/assistant/deferred';
 
 type SectionKey = 'overview' | 'servers' | 'endpoints' | 'performance' | 'breaking' | 'operations' | 'checks' | 'watch' | 'review';
 type Level = 'low' | 'medium' | 'high';
@@ -585,7 +586,7 @@ export function PullImpactPanel({
     setError(null);
     setStartedAt(Date.now());
     start(async () => {
-      const result = await analyzePullAction(project.id, repositoryId, number, pick).catch(() => ({ error: 'delivery.pull.error.analysis' }));
+      const result = await analyzePullAction(project.id, repositoryId, number, pick).then((first) => settled(first)).catch(() => ({ error: 'delivery.pull.error.analysis' }));
       if ('error' in result) setError(result.error);
       else {
         setPicked(null);

@@ -357,7 +357,7 @@ describe.skipIf(!url)('Inline pull request review and the Claude code review on 
     fake.calls = [];
     fake.reply = codeReview;
     const done = await review.reviewCodeAction(project.id, repositoryId, 12);
-    if (!('ok' in done)) throw new Error(done.error);
+    if (!('ok' in done)) throw new Error('error' in done ? done.error : 'pending');
     expect(fake.calls).toHaveLength(1);
     const { context, instruction } = fake.calls[0];
     expect(instruction).toContain('Write every text in Turkish');

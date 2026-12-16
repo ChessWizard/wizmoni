@@ -14,6 +14,7 @@ import type { Tone } from '@/shared/ui/primitives';
 import { ButtonLink, Chip, Notice } from '@/shared/ui/primitives';
 import { diagnoseRunAction, runChatAction, runDiagnosesAction } from '../actions';
 import { useErrorText } from './delivery-parts';
+import { settled } from '@/features/assistant/deferred';
 
 const CONFIDENCE_TONE: Record<RunDiagnosisResult['confidence'], Tone> = { low: 'warn', medium: 'info', high: 'ok' };
 
@@ -123,7 +124,7 @@ export function RunDiagnosis({ project, runId, canOperate }: { project: { id: st
   const diagnose = () => {
     setError(null);
     start(async () => {
-      const result = await diagnoseRunAction(project.id, runId, pick).catch(() => ({ error: 'delivery.diagnosis.error' }));
+      const result = await diagnoseRunAction(project.id, runId, pick).then((first) => settled(first)).catch(() => ({ error: 'delivery.diagnosis.error' }));
       if ('error' in result) setError(result.error);
       else {
         setPicked(null);

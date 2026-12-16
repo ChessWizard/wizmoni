@@ -20,6 +20,7 @@ import type { PendingReview } from '../review-store';
 import { newCommentId } from '../review-store';
 import { shortSha, useErrorText } from './delivery-parts';
 import type { LineTarget, ProblemMarker } from './pull-files';
+import { settled } from '@/features/assistant/deferred';
 
 export function problemKey(reviewId: string, index: number): string {
   return `${reviewId}:p${index}`;
@@ -356,7 +357,7 @@ export function CodeReviewPanel({
     setError(null);
     setStartedAt(Date.now());
     start(async () => {
-      const result = await reviewCodeAction(project.id, repositoryId, number, pick).catch(() => ({ error: 'delivery.pull.error.analysis' }));
+      const result = await reviewCodeAction(project.id, repositoryId, number, pick).then((first) => settled(first)).catch(() => ({ error: 'delivery.pull.error.analysis' }));
       if ('error' in result) setError(result.error);
       else {
         setPicked(null);

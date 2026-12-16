@@ -3,8 +3,8 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import useSWR from 'swr';
-import type { DashboardRange, Widget, WidgetOf, WidgetQuery } from '@/core/dashboards/model';
-import { aggregatePoints, formatMetric, metricUnit, statTone, widgetQueryOf, widgetQueryParams } from '@/core/dashboards/model';
+import type { BoardPeriod, DashboardRange, Widget, WidgetOf, WidgetQuery } from '@/core/dashboards/model';
+import { isDashboardWindow, aggregatePoints, formatMetric, metricUnit, statTone, widgetQueryOf, widgetQueryParams } from '@/core/dashboards/model';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { translateDynamic } from '@/shared/i18n/translate';
 import { useLocale, useNumberLocale, useTranslator } from '@/shared/i18n/provider';
@@ -22,7 +22,7 @@ import type { SeriesResult } from '@/services/metrics/store';
 import type { MetricNames } from './labels';
 import { metricLabel } from './labels';
 import { ChartSkeleton, InlineSkeleton } from '@/shared/ui/skeleton';
-import { QueryWidget } from './query-widget';
+import { QueryWidget, presetOf } from './query-widget';
 import { sharedWidgetUrl, useWidgetSource } from './widget-source';
 
 export const REFRESH_MS = 30_000;
@@ -41,9 +41,12 @@ function Quiet({ children, icon = 'info' }: { children: ReactNode; icon?: 'info'
   );
 }
 
-function seriesUrl(resourceId: string, keys: string[], range: DashboardRange): string {
+function seriesUrl(resourceId: string, keys: string[], range: BoardPeriod): string {
   const params = new URLSearchParams(keys.map((key) => ['key', key]));
-  params.set('range', range);
+  if (isDashboardWindow(range)) {
+    params.set('from', String(range.from));
+    params.set('to', String(range.to));
+  } else params.set('range', range);
   return `/api/resources/${encodeURIComponent(resourceId)}/series?${params.toString()}`;
 }
 
@@ -65,15 +68,15 @@ function useWidgetData<T extends WidgetData>(project: WidgetProject, widgetId: s
   return { data, error: result.error as unknown };
 }
 
-function useSeries(widgetId: string, resourceId: string, keys: string[], range: DashboardRange) {
+function useSeries(widgetId: string, resourceId: string, keys: string[], range: BoardPeriod) {
   const { share } = useWidgetSource();
-  const url = share ? sharedWidgetUrl(share, widgetId, range) : seriesUrl(resourceId, keys, range);
+  const url = share ? sharedWidgetUrl(share, widgetId, presetOf(range)) : seriesUrl(resourceId, keys, range);
   const result = useSWR<SeriesResult | { kind: 'series'; series: SeriesResult }>(url, fetchJson, { refreshInterval: REFRESH_MS, keepPreviousData: true });
   const data = result.data && 'kind' in result.data && result.data.kind === 'series' ? result.data.series : (result.data as SeriesResult | undefined);
   return { data, error: result.error as unknown };
 }
 
-function MetricWidget({ widget, range, names }: { widget: WidgetOf<'metric'>; range: DashboardRange; names?: MetricNames }) {
+function MetricWidget({ widget, range, names }: { widget: WidgetOf<'metric'>; range: BoardPeriod; names?: MetricNames }) {
   const t = useTranslator();
   const locale = useLocale();
   const numbers = useNumberLocale();
@@ -98,7 +101,7 @@ function MetricWidget({ widget, range, names }: { widget: WidgetOf<'metric'>; ra
   );
 }
 
-function StatWidget({ widget, range, names }: { widget: WidgetOf<'stat'>; range: DashboardRange; names?: MetricNames }) {
+function StatWidget({ widget, range, names }: { widget: WidgetOf<'stat'>; range: BoardPeriod; names?: MetricNames }) {
   const t = useTranslator();
   const locale = useLocale();
   const numbers = useNumberLocale();
@@ -309,7 +312,7 @@ function TextWidget({ widget }: { widget: WidgetOf<'text'> }) {
   );
 }
 
-export function WidgetContent({ widget, project, range, names }: { widget: Widget; project: WidgetProject; range: DashboardRange; names?: MetricNames }) {
+export function WidgetContent({ widget, project, range, names }: { widget: Widget; project: WidgetProject; range: BoardPeriod; names?: MetricNames }) {
   switch (widget.kind) {
     case 'metric':
       return <MetricWidget widget={widget} range={range} names={names} />;

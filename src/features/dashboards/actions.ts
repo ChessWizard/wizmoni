@@ -24,6 +24,7 @@ import type { DomainCheck } from '@/services/status/domains';
 import type { QuerySchema } from '@/core/sql/complete';
 import { getResource } from '@/services/resources/repo';
 import { getLocale } from '@/services/panel/locale';
+import { type Deferred, settleOrDefer } from '@/services/claude/deferred';
 
 type Result = { ok: true; id: string } | { error: string };
 
@@ -101,15 +102,19 @@ export async function deleteDashboardAction(projectId: string, id: string): Prom
   return { ok: true, id };
 }
 
-export async function planDashboardAction(projectId: string, input: { prompt: string; mode: PlanMode; widgets?: unknown }): Promise<{ plan: PlannedBoard; model: string } | { error: string; dropped?: PlannedBoard['dropped']; gaps?: string[] }> {
+export async function planDashboardAction(projectId: string, input: { prompt: string; mode: PlanMode; widgets?: unknown }): Promise<Deferred<{ plan: PlannedBoard; model: string } | { error: string; dropped?: PlannedBoard['dropped']; gaps?: string[] }>> {
   const user = await requirePermission('operate', projectId);
   const prompt = typeof input.prompt === 'string' ? input.prompt.trim() : '';
   if (!prompt) return { error: 'dashboards.plan.error.prompt' };
   if (prompt.length > PLAN_PROMPT_MAX) return { error: 'dashboards.plan.error.long' };
   const mode: PlanMode = (PLAN_MODES as readonly string[]).includes(input.mode) ? input.mode : 'new';
-  const result = await planDashboard({ projectId, userId: user.id, role: user.role, prompt, mode, current: mode === 'append' ? readWidgets(input.widgets) : [], language: await getLocale() });
-  if ('error' in result) return { error: result.error, ...(result.dropped ? { dropped: result.dropped, gaps: result.gaps ?? [] } : {}) };
-  return { plan: result.board, model: result.model };
+  const current = mode === 'append' ? readWidgets(input.widgets) : [];
+  const language = await getLocale();
+  return settleOrDefer(user.id, async () => {
+    const result = await planDashboard({ projectId, userId: user.id, role: user.role, prompt, mode, current, language });
+    if ('error' in result) return { error: result.error, ...(result.dropped ? { dropped: result.dropped, gaps: result.gaps ?? [] } : {}) };
+    return { plan: result.board, model: result.model };
+  });
 }
 
 export async function queryOffersAction(projectId: string, resourceId: string): Promise<{ queries: QueryOffer[]; members: { id: string; name: string; host: string }[] } | { error: string }> {

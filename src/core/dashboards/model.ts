@@ -16,6 +16,31 @@ export type WidgetHeight = (typeof WIDGET_HEIGHTS)[number];
 export const DASHBOARD_RANGES = ['15m', '1h', '6h', '24h', '7d', '30d'] as const satisfies readonly RangeKey[];
 export type DashboardRange = (typeof DASHBOARD_RANGES)[number];
 
+export const MAX_WINDOW_DAYS = 366;
+export const WINDOW_POINTS = 240;
+
+export interface DashboardWindow {
+  from: number;
+  to: number;
+}
+
+export type BoardPeriod = DashboardRange | DashboardWindow;
+
+export function isDashboardWindow(period: BoardPeriod): period is DashboardWindow {
+  return typeof period === 'object';
+}
+
+export function readDashboardWindow(from: unknown, to: unknown, now: number): DashboardWindow | null {
+  if (from === null || from === undefined || from === '' || to === null || to === undefined || to === '') return null;
+  const start = Number(from);
+  const end = Number(to);
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
+  const until = Math.min(Math.floor(end), now);
+  const since = Math.floor(start);
+  if (since < 0 || until <= since || until - since > MAX_WINDOW_DAYS * 86_400_000) return null;
+  return { from: since, to: until };
+}
+
 export const STAT_AGGREGATES = ['last', 'avg', 'min', 'max'] as const;
 export type StatAggregate = (typeof STAT_AGGREGATES)[number];
 

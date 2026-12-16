@@ -9,7 +9,7 @@ import { prisma } from '@/services/db/client';
 import { loadProject } from '@/features/projects/load';
 import { DashboardBoard } from '@/features/dashboards/components/dashboard-board';
 
-export default async function DashboardPage({ params, searchParams }: { params: Promise<{ slug: string; id: string }>; searchParams: Promise<{ range?: string; edit?: string }> }) {
+export default async function DashboardPage({ params, searchParams }: { params: Promise<{ slug: string; id: string }>; searchParams: Promise<{ range?: string; edit?: string; startDate?: string; endDate?: string }> }) {
   const { slug, id } = await params;
   const [user, project, query] = await Promise.all([requireUser(), loadProject(slug), searchParams]);
   const dashboard = await dashboardOf(project.id, id);
@@ -38,6 +38,7 @@ export default async function DashboardPage({ params, searchParams }: { params: 
       canShare={canShare}
       shared={share && isShareAccess(share.access) ? share.access : null}
       initialRange={isDashboardRange(query.range) ? query.range : dashboard.range}
+      initialPeriod={typeof query.startDate === 'string' && typeof query.endDate === 'string' ? { startDate: query.startDate.slice(0, 32), endDate: query.endDate.slice(0, 32) } : null}
       startEditing={query.edit === '1'}
     />
   );

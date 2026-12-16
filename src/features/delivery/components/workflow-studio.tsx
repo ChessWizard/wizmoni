@@ -21,6 +21,7 @@ import { draftWorkflowAction, saveWorkflowAction } from '../actions';
 import { useErrorText } from './delivery-parts';
 import { LineDiff } from './line-diff';
 import { RunWorkflowDialog } from './run-workflow-dialog';
+import { settled } from '@/features/assistant/deferred';
 
 export interface StudioRepository {
   id: string;
@@ -160,7 +161,7 @@ export function WorkflowStudio({
     setError(null);
     const editing = Boolean(content.trim()) && (initial.source !== 'new' || existing !== null || previous !== null);
     startDraft(async () => {
-      const result = await draftWorkflowAction(project.id, { repositoryId: repository.id, request, path: editing && pathValid ? path : null, current: editing ? content : null, resourceId: resourceId || null }, pick).catch(() => ({
+      const result = await draftWorkflowAction(project.id, { repositoryId: repository.id, request, path: editing && pathValid ? path : null, current: editing ? content : null, resourceId: resourceId || null }, pick).then((first) => settled(first)).catch(() => ({
         error: 'delivery.workflow.error.draft',
       }));
       if ('error' in result) {

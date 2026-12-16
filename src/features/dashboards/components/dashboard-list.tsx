@@ -15,6 +15,7 @@ import { createDashboardAction, deleteDashboardAction, duplicateDashboardAction,
 import type { PlanFailure } from './board-planner';
 import { PlanFailureNotice, PlanPrompt, PlanThinking } from './board-planner';
 import { KIND_ICON } from './widget-editor';
+import { settled } from '@/features/assistant/deferred';
 
 export interface DashboardCard {
   id: string;
@@ -45,7 +46,7 @@ function CreateDialog({ projectId, slug, onClose }: { projectId: string; slug: s
       setError(null);
       setFailure(null);
       if (origin === 'claude') {
-        const planned = await planDashboardAction(projectId, { prompt, mode: 'new' });
+        const planned = await settled(await planDashboardAction(projectId, { prompt, mode: 'new' }));
         if ('error' in planned) {
           setError(planned.error);
           setFailure(planned);
