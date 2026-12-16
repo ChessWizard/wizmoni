@@ -13,6 +13,7 @@ import { Icon } from '@/shared/ui/icons';
 import { ConfirmButton, Modal, Segmented } from '@/shared/ui/interactive';
 import type { Tone } from '@/shared/ui/primitives';
 import { Chip, Empty, Notice, Panel } from '@/shared/ui/primitives';
+import { SelectBox } from '@/shared/ui/select-box';
 import type { BudgetRow } from '@/services/costs/budgets';
 import type { CostResult } from '../actions';
 import { deleteBudgetAction, saveBudgetAction, saveCostSettingsAction } from '../actions';
@@ -124,14 +125,14 @@ function BudgetEditor({ projectId, budget, currency, resources, services, onClos
         {draft.scope === 'resource' ? (
           <div className="field span-2">
             <label htmlFor="budget-resource">{t('costs.rate.resource')}</label>
-            <select id="budget-resource" className="select" value={draft.resourceId} onChange={(event) => set({ resourceId: event.target.value })}>
+            <SelectBox id="budget-resource" className="select" value={draft.resourceId} onChange={(event) => set({ resourceId: event.target.value })}>
               <option value="">{t('costs.budget.chooseResource')}</option>
               {resources.map((resource) => (
                 <option key={resource.id} value={resource.id}>
                   {resource.name}
                 </option>
               ))}
-            </select>
+            </SelectBox>
           </div>
         ) : null}
         {draft.scope === 'service' ? (

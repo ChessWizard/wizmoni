@@ -13,6 +13,7 @@ import { ConfirmButton, CopyButton, Modal, Segmented } from '@/shared/ui/interac
 import { Chip } from '@/shared/ui/primitives';
 import { deleteChannelAction, saveChannelAction, testChannelAction, updateChannelAction } from '../actions';
 import { PasswordInput } from '@/shared/ui/password-input';
+import { SelectBox } from '@/shared/ui/select-box';
 
 type Severity = 'INFO' | 'WARN' | 'CRIT';
 
@@ -188,10 +189,10 @@ export function ChannelDialog({ projectId, channel, open, onClose, mailReady }: 
           </div>
           <div className="field">
             <label htmlFor="ch-locale">{t('channel.field.locale')}</label>
-            <select id="ch-locale" className="select" value={draft.locale} onChange={(event) => set('locale', event.target.value as 'en' | 'tr')}>
+            <SelectBox id="ch-locale" className="select" value={draft.locale} onChange={(event) => set('locale', event.target.value as 'en' | 'tr')}>
               <option value="en">English</option>
               <option value="tr">Türkçe</option>
-            </select>
+            </SelectBox>
             <span className="hint">{t('channel.field.localeHint')}</span>
           </div>
           <div className="field full">
@@ -363,10 +364,10 @@ function TargetFields({ draft, set, saved, mailReady }: { draft: Draft; set: <K 
         {draft.channelKind === 'opsgenie' ? (
           <div className="field">
             <label htmlFor="ch-region">{t('channel.field.region')}</label>
-            <select id="ch-region" className="select" value={draft.region} onChange={(event) => set('region', event.target.value as 'us' | 'eu')}>
+            <SelectBox id="ch-region" className="select" value={draft.region} onChange={(event) => set('region', event.target.value as 'us' | 'eu')}>
               <option value="us">US · api.opsgenie.com</option>
               <option value="eu">EU · api.eu.opsgenie.com</option>
-            </select>
+            </SelectBox>
           </div>
         ) : null}
       </>

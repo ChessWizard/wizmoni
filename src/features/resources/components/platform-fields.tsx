@@ -5,6 +5,7 @@ import type { TlsConfig, WorkerConfig, WorkerPlatform } from '@/core/resources/k
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { Segmented } from '@/shared/ui/interactive';
+import { SelectBox } from '@/shared/ui/select-box';
 import { Advanced, SecretInput, TlsFields } from './access-fields';
 
 export type PlatformValue = Pick<WorkerConfig, 'cloudRun' | 'kubernetes' | 'docker'> & { platform: WorkerPlatform };
@@ -84,11 +85,11 @@ export function PlatformFields({
           </div>
           <div className="field">
             <label htmlFor="k-kind">{t('worker.field.kubeWorkload')}</label>
-            <select id="k-kind" className="select" value={kubernetes.workload} onChange={(event) => onChange({ kubernetes: { ...kubernetes, workload: event.target.value as WorkerConfig['kubernetes']['workload'] } })}>
+            <SelectBox id="k-kind" className="select" value={kubernetes.workload} onChange={(event) => onChange({ kubernetes: { ...kubernetes, workload: event.target.value as WorkerConfig['kubernetes']['workload'] } })}>
               <option value="deployment">Deployment</option>
               <option value="statefulset">StatefulSet</option>
               {platforms.includes('cloud_run_job') ? <option value="cronjob">CronJob</option> : null}
-            </select>
+            </SelectBox>
             {kubernetes.workload === 'cronjob' ? <span className="hint">{t('worker.field.kubeCronHint')}</span> : null}
           </div>
           <div className="field">

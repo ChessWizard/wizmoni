@@ -22,3 +22,27 @@ export async function emitRegression(event: RegressionEvent): Promise<void> {
     }
   }
 }
+
+export interface DeployEvent {
+  projectId: string;
+  deployId: string;
+  resourceId: string | null;
+}
+
+type DeployListener = (event: DeployEvent) => Promise<void> | void;
+
+const deployListeners: DeployListener[] = [];
+
+export function onDeploy(listener: DeployListener): void {
+  if (!deployListeners.includes(listener)) deployListeners.push(listener);
+}
+
+export async function emitDeploy(event: DeployEvent): Promise<void> {
+  for (const listener of deployListeners) {
+    try {
+      await listener(event);
+    } catch {
+      continue;
+    }
+  }
+}

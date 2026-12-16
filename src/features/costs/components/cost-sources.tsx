@@ -10,6 +10,7 @@ import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
 import { ActionButton, CommandBlock, ConfirmButton, Modal, Segmented } from '@/shared/ui/interactive';
 import { Chip, Empty, Panel } from '@/shared/ui/primitives';
+import { SelectBox } from '@/shared/ui/select-box';
 import type { CostSourceStatus } from '@/services/costs/read';
 import type { PickableResource } from '@/features/costs/components/resource-picker';
 import type { CostRateInput, CostResult } from '../actions';
@@ -80,14 +81,14 @@ function SourceForm({ projectId, initial, id, credentials, onDone }: { projectId
         </div>
         <div className="field">
           <label htmlFor="cs-credential">{t('costs.source.credential')}</label>
-          <select id="cs-credential" className="select" value={draft.credentialId} onChange={(event) => set({ credentialId: event.target.value })} required>
+          <SelectBox id="cs-credential" className="select" value={draft.credentialId} onChange={(event) => set({ credentialId: event.target.value })} required>
             <option value="">{t('costs.source.chooseCredential')}</option>
             {gcp.map((credential) => (
               <option key={credential.id} value={credential.id}>
                 {credential.name}
               </option>
             ))}
-          </select>
+          </SelectBox>
           {!gcp.length ? <span className="hint">{t('costs.source.noCredential')}</span> : null}
         </div>
         <div className="field span-2">
@@ -196,38 +197,38 @@ function RateForm({ projectId, initial, id, resources, credentials, onDone }: { 
         {draft.target === 'resource' ? (
           <div className="field span-2">
             <label htmlFor="cr-resource">{t('costs.rate.resource')}</label>
-            <select id="cr-resource" className="select" value={draft.resourceId} onChange={(event) => set({ resourceId: event.target.value })} required>
+            <SelectBox id="cr-resource" className="select" value={draft.resourceId} onChange={(event) => set({ resourceId: event.target.value })} required>
               <option value="">—</option>
               {resources.map((resource) => (
                 <option key={resource.id} value={resource.id}>
                   {resource.name}
                 </option>
               ))}
-            </select>
+            </SelectBox>
           </div>
         ) : null}
         {draft.target === 'connection' ? (
           <>
             <div className="field">
               <label htmlFor="cr-connection">{t('costs.rate.connection')}</label>
-              <select id="cr-connection" className="select" value={draft.credentialId} onChange={(event) => set({ credentialId: event.target.value })} required>
+              <SelectBox id="cr-connection" className="select" value={draft.credentialId} onChange={(event) => set({ credentialId: event.target.value })} required>
                 <option value="">—</option>
                 {credentials.map((credential) => (
                   <option key={credential.id} value={credential.id}>
                     {credential.name} · {credential.kind}
                   </option>
                 ))}
-              </select>
+              </SelectBox>
             </div>
             <div className="field">
               <label htmlFor="cr-split">{t('costs.rate.split')}</label>
-              <select id="cr-split" className="select" value={draft.split} onChange={(event) => set({ split: event.target.value as CostSplit })}>
+              <SelectBox id="cr-split" className="select" value={draft.split} onChange={(event) => set({ split: event.target.value as CostSplit })}>
                 {COST_SPLITS.map((split) => (
                   <option key={split} value={split}>
                     {t(`costs.rate.split.${split}` as MessageKey)}
                   </option>
                 ))}
-              </select>
+              </SelectBox>
             </div>
           </>
         ) : null}

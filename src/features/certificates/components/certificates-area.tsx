@@ -12,6 +12,7 @@ import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
 import { ConfirmButton, Modal, Segmented } from '@/shared/ui/interactive';
 import { Chip, Empty, Notice, Panel } from '@/shared/ui/primitives';
+import { SelectBox } from '@/shared/ui/select-box';
 import { certificatePemAction, deleteCertificateAction, setCertificateAlertAction, setCertificateUsageAction, uploadCertificateAction, validateCertificateKeyAction } from '../actions';
 import { AlertEditor } from './alert-editor';
 import { ProblemList } from './certificates-screen';
@@ -417,13 +418,13 @@ function UploadDialog({ projectId, resources, replacing, onClose }: { projectId:
         </div>
         <div className="field">
           <label htmlFor="cert-kind">{t('certs.upload.kind')}</label>
-          <select id="cert-kind" className="input" value={kind} disabled={Boolean(replacing)} onChange={(event) => setKind(event.target.value as UploadKind)}>
+          <SelectBox id="cert-kind" className="input" value={kind} disabled={Boolean(replacing)} onChange={(event) => setKind(event.target.value as UploadKind)}>
             {KINDS.map((item) => (
               <option key={item} value={item}>
                 {t(`certs.kind.${item}` as MessageKey)}
               </option>
             ))}
-          </select>
+          </SelectBox>
           <p className="xs faint">{t(`certs.kindHint.${kind}` as MessageKey)}</p>
         </div>
         <div className="field">

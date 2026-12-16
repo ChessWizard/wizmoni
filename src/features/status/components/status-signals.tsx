@@ -8,6 +8,7 @@ import { MAX_WAIT_MIN, SHOW_LEVELS, SIGNAL_KINDS, SLO_MEANINGS, defaultSignals }
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { Icon } from '@/shared/ui/icons';
+import { SelectBox } from '@/shared/ui/select-box';
 
 export interface StatusSourcesView {
   checks: { id: string; name: string }[];
@@ -39,7 +40,7 @@ function SourcePicker({ value, sources, readOnly, label, onChange }: { value: So
   const options = optionsFor(value.type, sources);
   return (
     <>
-      <select
+      <SelectBox
         className="select status-source-type"
         aria-label={label}
         value={value.type}
@@ -54,15 +55,15 @@ function SourcePicker({ value, sources, readOnly, label, onChange }: { value: So
             {t(`statusPage.source.${type}` as MessageKey)}
           </option>
         ))}
-      </select>
-      <select className="select status-source-id" aria-label={t(`statusPage.source.${value.type}` as MessageKey)} value={value.id} disabled={readOnly} onChange={(event) => onChange({ ...value, id: event.target.value })}>
+      </SelectBox>
+      <SelectBox className="select status-source-id" aria-label={t(`statusPage.source.${value.type}` as MessageKey)} value={value.id} disabled={readOnly} onChange={(event) => onChange({ ...value, id: event.target.value })}>
         {!options.some((option) => option.id === value.id) ? <option value={value.id}>{t('statusPage.sourceMissing')}</option> : null}
         {options.map((option) => (
           <option key={option.id} value={option.id}>
             {option.name}
           </option>
         ))}
-      </select>
+      </SelectBox>
     </>
   );
 }
@@ -158,7 +159,7 @@ export function SignalSettingsEditor({ component, readOnly, onChange }: { compon
                   <b className="small">{t(`statusPage.signals.kind.${kind}` as MessageKey)}</b>
                   <div className="xs faint">{t(`statusPage.signals.kindHint.${kind}` as MessageKey)}</div>
                 </div>
-                <select
+                <SelectBox
                   className="select"
                   aria-label={t(`statusPage.signals.kind.${kind}` as MessageKey)}
                   value={signals.show[kind]}
@@ -170,7 +171,7 @@ export function SignalSettingsEditor({ component, readOnly, onChange }: { compon
                       {level === 'hidden' ? t('statusPage.signals.hidden') : t(`statusPage.level.${level}` as MessageKey)}
                     </option>
                   ))}
-                </select>
+                </SelectBox>
               </div>
             ))}
           </div>
@@ -179,13 +180,13 @@ export function SignalSettingsEditor({ component, readOnly, onChange }: { compon
           <div className="form-grid">
             <div className="field">
               <label htmlFor={`${id}-meaning`}>{t('statusPage.signals.meaningLabel')}</label>
-              <select id={`${id}-meaning`} className="select" value={signals.meaning} disabled={readOnly} onChange={(event) => set({ meaning: event.target.value as SloMeaningSetting })}>
+              <SelectBox id={`${id}-meaning`} className="select" value={signals.meaning} disabled={readOnly} onChange={(event) => set({ meaning: event.target.value as SloMeaningSetting })}>
                 {SLO_MEANINGS.map((meaning) => (
                   <option key={meaning} value={meaning}>
                     {t(`statusPage.signals.meaning.${meaning}` as MessageKey)}
                   </option>
                 ))}
-              </select>
+              </SelectBox>
               <span className="hint">{t('statusPage.signals.meaningHint')}</span>
             </div>
             <div className="field">

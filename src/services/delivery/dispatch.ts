@@ -174,10 +174,16 @@ export async function markRerun(runId: string, userId: string | null, reopen = f
   await prisma.pipelineRun.update({ where: { id: runId }, data: { status: 'queued', conclusion: null, finishedAt: null, triggeredById: userId, ...(reopen ? { attempt: { increment: 1 }, deployedAt: null } : {}) } });
 }
 
-export async function rollbackDeploy(projectId: string, linkId: string, userId: string | null, now = Date.now()): Promise<{ runId: string; revision: string | null; resource: { id: string; name: string }; repository: string }> {
+export interface RollbackExpectation {
+  currentRunId: string;
+  targetRunId: string;
+}
+
+export async function rollbackDeploy(projectId: string, linkId: string, userId: string | null, expected: RollbackExpectation | null = null, now = Date.now()): Promise<{ runId: string; revision: string | null; resource: { id: string; name: string }; repository: string }> {
   const plan = await rollbackPlan(projectId, linkId, now);
   if (plan.choice.state === 'none') throw new DeliveryError('delivery.rollback.error.none');
   if (plan.choice.state === 'expired') throw new DeliveryError('delivery.rollback.error.expired');
+  if (expected && (plan.choice.current.runId !== expected.currentRunId || plan.choice.target.runId !== expected.targetRunId)) throw new DeliveryError('delivery.rollback.error.changed');
   const target = plan.choice.target;
   const row = await prisma.pipelineRun.findFirst({ where: { id: target.runId, projectId }, include: { repository: { include: { credential: true } } } });
   if (!row) throw new DeliveryError('delivery.error.run');

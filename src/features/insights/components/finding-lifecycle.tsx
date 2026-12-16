@@ -7,6 +7,7 @@ import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { Icon } from '@/shared/ui/icons';
 import { Modal } from '@/shared/ui/interactive';
+import { SelectBox } from '@/shared/ui/select-box';
 
 type Outcome = { done: number } | { error: string } | { ok: true } | void;
 
@@ -138,7 +139,7 @@ export function BulkBar({ count, choices, archive, onClear, onDone }: { count: n
         </button>
       ))}
       {archive ? (
-        <select
+        <SelectBox
           className="select trust-bulk-select"
           aria-label={t('archive.action')}
           value=""
@@ -154,7 +155,7 @@ export function BulkBar({ count, choices, archive, onClear, onDone }: { count: n
               {t(`archive.option.${mode}` as MessageKey)}
             </option>
           ))}
-        </select>
+        </SelectBox>
       ) : null}
       <button type="button" className="btn btn-sm btn-ghost" onClick={onClear}>
         {t('bulk.clear')}

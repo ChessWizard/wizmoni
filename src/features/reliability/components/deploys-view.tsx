@@ -11,6 +11,7 @@ import { useConsoleOrigin } from '@/shared/lib/origin';
 import { Icon } from '@/shared/ui/icons';
 import { ConfirmButton, CopyButton, Modal } from '@/shared/ui/interactive';
 import { Chip, Empty, Panel } from '@/shared/ui/primitives';
+import { SelectBox } from '@/shared/ui/select-box';
 import { addDeployAction, deleteDeployAction, loadDeploysAction } from '../actions';
 
 export function DeployChange({ deploy }: { deploy: DeployView }) {
@@ -92,14 +93,14 @@ function AddDeploy({ project, resources, onClose }: { project: { id: string }; r
           <label className="label" htmlFor="deploy-resource">
             {t('deploy.field.resource')}
           </label>
-          <select id="deploy-resource" className="select" value={resourceId} onChange={(event) => setResourceId(event.target.value)}>
+          <SelectBox id="deploy-resource" className="select" value={resourceId} onChange={(event) => setResourceId(event.target.value)}>
             <option value="">{t('deploy.field.wholeProject')}</option>
             {resources.map((resource) => (
               <option key={resource.id} value={resource.id}>
                 {resource.name}
               </option>
             ))}
-          </select>
+          </SelectBox>
         </div>
         <div className="field">
           <label className="label" htmlFor="deploy-version">
@@ -174,14 +175,14 @@ export function DeploysView({
         icon="rocket"
         actions={
           <div className="row" style={{ gap: 6 }}>
-            <select className="select" style={{ width: 200 }} value={filter} onChange={(event) => pick(event.target.value)} aria-label={t('deploy.field.resource')}>
+            <SelectBox className="select" style={{ width: 200 }} value={filter} onChange={(event) => pick(event.target.value)} aria-label={t('deploy.field.resource')}>
               <option value="">{t('deploy.allResources')}</option>
               {resources.map((resource) => (
                 <option key={resource.id} value={resource.id}>
                   {resource.name}
                 </option>
               ))}
-            </select>
+            </SelectBox>
             {canOperate ? (
               <button type="button" className="btn btn-primary btn-sm" onClick={() => setAdding(true)}>
                 <Icon name="plus" size={14} />

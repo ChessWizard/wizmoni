@@ -12,6 +12,7 @@ import { useFormat } from '@/shared/lib/format';
 import { withBasePath } from '@/shared/lib/base-path';
 import { Icon } from '@/shared/ui/icons';
 import { Chip, Notice, Panel } from '@/shared/ui/primitives';
+import { SelectBox } from '@/shared/ui/select-box';
 import { postStatusUpdateAction, reportStatusIncidentAction, resolveStatusIncidentAction, setStatusDisplayAction } from '../actions';
 
 type Outcome = { ok: true } | { error: string } | null;
@@ -44,28 +45,28 @@ function ComponentPicker({ components, value, onChange, disabled }: { components
 function ImpactSelect({ id, value, onChange, disabled, allowAuto }: { id: string; value: StatusImpact | null; onChange: (next: StatusImpact | null) => void; disabled: boolean; allowAuto: boolean }) {
   const t = useTranslator();
   return (
-    <select id={id} className="select" value={value ?? ''} disabled={disabled} onChange={(event) => onChange((event.target.value || null) as StatusImpact | null)}>
+    <SelectBox id={id} className="select" value={value ?? ''} disabled={disabled} onChange={(event) => onChange((event.target.value || null) as StatusImpact | null)}>
       {allowAuto ? <option value="">{t('statusPage.impact.auto')}</option> : null}
       {STATUS_IMPACTS.map((impact) => (
         <option key={impact} value={impact}>
           {t(`statusPage.impact.${impact}` as MessageKey)}
         </option>
       ))}
-    </select>
+    </SelectBox>
   );
 }
 
 function StatusSelect({ id, value, onChange, disabled, allowNone }: { id: string; value: UpdateStatus | null; onChange: (next: UpdateStatus | null) => void; disabled: boolean; allowNone: boolean }) {
   const t = useTranslator();
   return (
-    <select id={id} className="select" value={value ?? ''} disabled={disabled} onChange={(event) => onChange((event.target.value || null) as UpdateStatus | null)}>
+    <SelectBox id={id} className="select" value={value ?? ''} disabled={disabled} onChange={(event) => onChange((event.target.value || null) as UpdateStatus | null)}>
       {allowNone ? <option value="">{t('statusPage.board.keepStatus')}</option> : null}
       {UPDATE_STATUSES.map((status) => (
         <option key={status} value={status}>
           {t(`incident.updateStatus.${status}` as MessageKey)}
         </option>
       ))}
-    </select>
+    </SelectBox>
   );
 }
 

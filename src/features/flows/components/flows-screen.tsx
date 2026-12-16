@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import type { FlowAction, FlowCondition, FlowTrigger } from '@/core/flows/types';
-import { ROLLBACK_FROM_TRIGGER } from '@/core/flows/types';
+import { ROLLBACK_FROM_TRIGGER, isSloCondition } from '@/core/flows/types';
 import type { FlowRunView } from '@/services/flows/history';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { translateDynamic } from '@/shared/i18n/translate';
@@ -15,6 +15,7 @@ import { usePaged } from '@/shared/lib/use-paged';
 import { Icon } from '@/shared/ui/icons';
 import { CommandBlock, ConfirmButton, LoadMore } from '@/shared/ui/interactive';
 import { ButtonLink, Chip, Empty, PageHead, Panel } from '@/shared/ui/primitives';
+import { SelectBox } from '@/shared/ui/select-box';
 import { deleteFlowAction, flowRunsAction, rotateFlowTokenAction, runFlowNowAction, setFlowFlagAction } from '../actions';
 
 export interface FlowRow {
@@ -95,6 +96,7 @@ export function FlowsScreen({
     if (trigger.type === 'finding') return t('flow.summary.finding', { count: trigger.ruleKeys.length || t('flow.summary.any'), severity: t(`severity.${trigger.minSeverity}`) });
     if (trigger.type === 'schedule') return t('flow.summary.schedule', { cron: trigger.cron, zone: trigger.timeZone });
     if (trigger.type === 'regression') return trigger.resourceIds.length ? t('flow.summary.regression', { targets: trigger.resourceIds.map((id) => names[id] ?? '?').join(', ') }) : t('flow.summary.regressionAny');
+    if (trigger.type === 'deploy') return trigger.resourceIds.length ? t('flow.summary.deploy', { targets: trigger.resourceIds.map((id) => names[id] ?? '?').join(', ') }) : t('flow.summary.deployAny');
     return t('flow.summary.external');
   };
   const describeAction = (action: FlowAction | null) => {
@@ -114,6 +116,8 @@ export function FlowsScreen({
         return t('flow.summary.resize', { worker: names[action.workerId] ?? '?', cpu: action.cpu, memory: action.memory });
       case 'pipeline':
         return t('flow.summary.pipeline', { workflow: action.workflow.split('/').pop() ?? action.workflow, repository: names[action.repositoryId] ?? '?', ref: action.ref ?? t('flow.summary.defaultRef') });
+      case 'slo_limit':
+        return t('flow.summary.sloLimit', { slo: names[action.sloId] ?? '?', factor: action.factor, min: action.min, max: action.max, window: Math.round(action.windowSec / 60) });
       case 'rollback':
         return action.linkId === ROLLBACK_FROM_TRIGGER ? t('flow.summary.rollbackTrigger') : t('flow.summary.rollback', { target: names[action.linkId] ?? '?' });
     }
@@ -148,10 +152,14 @@ export function FlowsScreen({
                 {flow.condition ? (
                   <div className="row small">
                     <Icon name="filter" size={14} />
-                    <span className="mono xs">
-                      {names[flow.condition.resourceId] ?? '?'} · {flow.condition.metric} {flow.condition.op} {flow.condition.value}
-                      {flow.condition.forSec ? ` (${format.duration(flow.condition.forSec)})` : ''}
-                    </span>
+                    {isSloCondition(flow.condition) ? (
+                      <span className="small">{t('flow.summary.sloGate', { slo: names[flow.condition.sloId] ?? '?', min: flow.condition.minRemainingPct })}</span>
+                    ) : (
+                      <span className="mono xs">
+                        {names[flow.condition.resourceId] ?? '?'} · {flow.condition.metric} {flow.condition.op} {flow.condition.value}
+                        {flow.condition.forSec ? ` (${format.duration(flow.condition.forSec)})` : ''}
+                      </span>
+                    )}
                   </div>
                 ) : null}
                 <div className="row small">
@@ -226,14 +234,14 @@ export function FlowsScreen({
         icon="activity"
         actions={
           flows.length > 1 ? (
-            <select className="select select-sm" aria-label={t('flows.runs.filter')} value={runFilter ?? ''} onChange={(event) => filterRuns(event.target.value)}>
+            <SelectBox className="select select-sm" aria-label={t('flows.runs.filter')} value={runFilter ?? ''} onChange={(event) => filterRuns(event.target.value)}>
               <option value="">{t('flows.runs.all')}</option>
               {flows.map((flow) => (
                 <option key={flow.id} value={flow.id}>
                   {flow.name}
                 </option>
               ))}
-            </select>
+            </SelectBox>
           ) : null
         }
       >

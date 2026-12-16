@@ -17,6 +17,7 @@ import type { SsoView } from '@/services/auth/sso';
 import type { SecurityActionResult } from '../security-actions';
 import { deleteAuditExportAction, runAuditExportAction, saveAuditExportAction, saveSsoAction, testAuditExportAction, testSsoAction, toggleAuditExportAction } from '../security-actions';
 import { PasswordInput } from '@/shared/ui/password-input';
+import { SelectBox } from '@/shared/ui/select-box';
 
 const PENDING_CAP = 10_000;
 
@@ -137,13 +138,13 @@ function SsoPanel({ view, redirectUri, stable }: { view: SsoView; redirectUri: s
         <Check checked={form.autoCreate} onChange={(value) => set('autoCreate', value)} label={t('sso.autoCreate')} hint={t('sso.autoCreateHint')} />
         <div className="field">
           <label htmlFor="sso-role">{t('sso.defaultRole')}</label>
-          <select id="sso-role" className="select" value={form.defaultRole} onChange={(event) => set('defaultRole', event.target.value as SsoRole)}>
+          <SelectBox id="sso-role" className="select" value={form.defaultRole} onChange={(event) => set('defaultRole', event.target.value as SsoRole)}>
             {SSO_ROLES.map((role) => (
               <option key={role} value={role}>
                 {t(`role.${role}`)}
               </option>
             ))}
-          </select>
+          </SelectBox>
         </div>
       </div>
       <details>
@@ -165,13 +166,13 @@ function SsoPanel({ view, redirectUri, stable }: { view: SsoView; redirectUri: s
       <div className="cols-2">
         <div className="field">
           <label htmlFor="sso-password">{t('sso.passwordLogin')}</label>
-          <select id="sso-password" className="select" value={form.passwordLogin} onChange={(event) => set('passwordLogin', event.target.value as PasswordMode)}>
+          <SelectBox id="sso-password" className="select" value={form.passwordLogin} onChange={(event) => set('passwordLogin', event.target.value as PasswordMode)}>
             {PASSWORD_MODES.map((mode) => (
               <option key={mode} value={mode}>
                 {t(`sso.passwordLogin.${mode}`)}
               </option>
             ))}
-          </select>
+          </SelectBox>
           <span className="hint">{t('sso.passwordLoginHint')}</span>
         </div>
         <div className="field">
@@ -350,26 +351,26 @@ function ExportDialog({ row, credentials, onClose }: { row: AuditExportRow | nul
         <div className="cols-2">
           {text('name', 'export-name', t('auditExport.name'), { placeholder: 'siem-prod' })}
           <Field id="export-kind" label={t('auditExport.kind')}>
-            <select id="export-kind" className="select" value={draft.kind} onChange={(event) => set('kind', event.target.value as AuditExportKind)}>
+            <SelectBox id="export-kind" className="select" value={draft.kind} onChange={(event) => set('kind', event.target.value as AuditExportKind)}>
               {AUDIT_EXPORT_KINDS.map((kind) => (
                 <option key={kind} value={kind}>
                   {t(`auditExport.kind.${kind}`)}
                 </option>
               ))}
-            </select>
+            </SelectBox>
           </Field>
         </div>
         <p className="xs faint">{t(`auditExport.kindHint.${draft.kind}`)}</p>
         {usesCredential(draft.kind) ? (
           <Field id="export-credential" label={t('auditExport.credential')} hint={t(`auditExport.roleHint.${draft.kind as 'gcs' | 'bigquery'}`)}>
             {credentials.length ? (
-              <select id="export-credential" className="select" value={draft.credentialId} onChange={(event) => set('credentialId', event.target.value)}>
+              <SelectBox id="export-credential" className="select" value={draft.credentialId} onChange={(event) => set('credentialId', event.target.value)}>
                 {credentials.map((credential) => (
                   <option key={credential.id} value={credential.id}>
                     {credential.name} · {credential.project}
                   </option>
                 ))}
-              </select>
+              </SelectBox>
             ) : (
               <Notice tone="warn">{t('auditExport.noCredentials')}</Notice>
             )}
@@ -419,13 +420,13 @@ function ExportDialog({ row, credentials, onClose }: { row: AuditExportRow | nul
               {text('host', 'export-host', t('auditExport.host'), { placeholder: 'syslog.example.com', mono: true })}
               {text('port', 'export-port', t('auditExport.port'), { hint: t('auditExport.portHint'), mono: true })}
               <Field id="export-facility" label={t('auditExport.facility')}>
-                <select id="export-facility" className="select" value={draft.facility} onChange={(event) => set('facility', event.target.value as SyslogFacility)}>
+                <SelectBox id="export-facility" className="select" value={draft.facility} onChange={(event) => set('facility', event.target.value as SyslogFacility)}>
                   {(Object.keys(SYSLOG_FACILITIES) as SyslogFacility[]).map((facility) => (
                     <option key={facility} value={facility}>
                       {facility} ({SYSLOG_FACILITIES[facility]})
                     </option>
                   ))}
-                </select>
+                </SelectBox>
               </Field>
             </div>
             <div className="cols-2">

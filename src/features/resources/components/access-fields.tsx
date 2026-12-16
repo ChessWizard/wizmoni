@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import type { HttpAuthConfig, TlsConfig } from '@/core/resources/kinds';
 import { useTranslator } from '@/shared/i18n/provider';
 import { PasswordInput } from '@/shared/ui/password-input';
+import { SelectBox } from '@/shared/ui/select-box';
 
 /** A secret input that never shows what is stored: empty keeps it, typing replaces it. */
 export function SecretInput({
@@ -103,12 +104,12 @@ export function HttpAuthFields({
     <>
       <div className="field">
         <label htmlFor={`${prefix}-auth`}>{t('access.auth')}</label>
-        <select id={`${prefix}-auth`} className="select" value={value.mode} onChange={(event) => onChange({ ...value, mode: event.target.value as HttpAuthConfig['mode'] })}>
+        <SelectBox id={`${prefix}-auth`} className="select" value={value.mode} onChange={(event) => onChange({ ...value, mode: event.target.value as HttpAuthConfig['mode'] })}>
           <option value="none">{t('access.auth.none')}</option>
           <option value="basic">{t('access.auth.basic')}</option>
           <option value="bearer">{t('access.auth.bearer')}</option>
           <option value="header">{t('access.auth.header')}</option>
-        </select>
+        </SelectBox>
       </div>
       {value.mode === 'basic' ? (
         <>

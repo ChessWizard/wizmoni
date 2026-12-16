@@ -11,12 +11,13 @@ import { FlowsScreen } from '@/features/flows/components/flows-screen';
 export default async function FlowsPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ flow?: string }> }) {
   const [{ slug }, query] = await Promise.all([params, searchParams]);
   const [, project] = await Promise.all([requireUser(), loadProject(slug)]);
-  const [flows, resources, policies, repositories, links] = await Promise.all([
+  const [flows, resources, policies, repositories, links, slos] = await Promise.all([
     prisma.flow.findMany({ where: { projectId: project.id }, orderBy: { createdAt: 'asc' } }),
     listResources(project.id),
     prisma.backupPolicy.findMany({ where: { projectId: project.id }, select: { id: true, name: true } }),
     prisma.codeRepository.findMany({ where: { projectId: project.id }, select: { id: true, owner: true, name: true } }),
     prisma.repoLink.findMany({ where: { projectId: project.id }, select: { id: true, resource: { select: { name: true } } } }),
+    prisma.slo.findMany({ where: { projectId: project.id }, select: { id: true, name: true } }),
   ]);
   const runFilter = flows.find((flow) => flow.id === query.flow)?.id ?? null;
   const runs = await flowRunsPage(project.id, { flowId: runFilter });
@@ -25,6 +26,7 @@ export default async function FlowsPage({ params, searchParams }: { params: Prom
   for (const policy of policies) names[policy.id] = policy.name;
   for (const repository of repositories) names[repository.id] = `${repository.owner}/${repository.name}`;
   for (const link of links) names[link.id] = link.resource.name;
+  for (const slo of slos) names[slo.id] = slo.name;
   const canConfigure = can(project.role, 'configure');
   return (
     <FlowsScreen

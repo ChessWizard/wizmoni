@@ -41,7 +41,12 @@ export function RollbackDialog({ project, target, onClose, onDone }: { project: 
   const send = () =>
     start(async () => {
       setError(null);
-      const result = await rollbackAction(project.id, target.linkId);
+      const result = await rollbackAction(project.id, target.linkId, choice?.state === 'ready' ? { currentRunId: choice.current.runId, targetRunId: choice.target.runId } : undefined);
+      if ('error' in result && result.error === 'delivery.rollback.error.changed') {
+        setSure(false);
+        const fresh = await rollbackPlanAction(project.id, target.linkId);
+        if (!('error' in fresh)) setPlan(fresh);
+      }
       if ('error' in result) setError({ key: result.error, detail: result.detail ?? null });
       else onDone(result.runId);
     });

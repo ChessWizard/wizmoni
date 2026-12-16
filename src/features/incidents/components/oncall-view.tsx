@@ -10,6 +10,7 @@ import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
 import { ConfirmButton, Modal } from '@/shared/ui/interactive';
 import { Chip, Empty, Panel } from '@/shared/ui/primitives';
+import { SelectBox } from '@/shared/ui/select-box';
 import { addOverrideAction, deleteScheduleAction, removeOverrideAction, saveScheduleAction } from '../actions';
 import { fromLocalInput, toLocalInput } from './shared';
 
@@ -260,7 +261,7 @@ function ScheduleEditor({ project, row, directory, onClose }: { project: { id: s
                 </div>
               ))}
               <div className="row" style={{ gap: 6 }}>
-                <select className="select input-sm grow" value={pick} onChange={(event) => setPick(event.target.value)} aria-label={t('oncall.addParticipant')}>
+                <SelectBox className="select input-sm grow" value={pick} onChange={(event) => setPick(event.target.value)} aria-label={t('oncall.addParticipant')}>
                   <option value="">{t('oncall.addParticipant')}</option>
                   {directory.users
                     .filter((user) => !participants.includes(user.id))
@@ -269,7 +270,7 @@ function ScheduleEditor({ project, row, directory, onClose }: { project: { id: s
                         {user.name} · {user.email}
                       </option>
                     ))}
-                </select>
+                </SelectBox>
                 <button
                   type="button"
                   className="btn btn-sm"
@@ -337,14 +338,14 @@ function OverrideEditor({ row, directory, onClose }: { row: ScheduleRow; directo
         <div className="form-grid">
           <div className="field full">
             <label htmlFor="ov-user">{t('oncall.field.who')}</label>
-            <select id="ov-user" className="select" value={userId} onChange={(event) => setUserId(event.target.value)}>
+            <SelectBox id="ov-user" className="select" value={userId} onChange={(event) => setUserId(event.target.value)}>
               <option value="">—</option>
               {directory.users.map((user) => (
                 <option key={user.id} value={user.id}>
                   {user.name} · {user.email}
                 </option>
               ))}
-            </select>
+            </SelectBox>
           </div>
           <div className="field">
             <label htmlFor="ov-from">{t('maintenance.field.from')}</label>

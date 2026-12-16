@@ -22,6 +22,7 @@ import { Icon } from '@/shared/ui/icons';
 import { LoadMore, Modal } from '@/shared/ui/interactive';
 import { Chip, Notice } from '@/shared/ui/primitives';
 import { InlineSkeleton } from '@/shared/ui/skeleton';
+import { SelectBox } from '@/shared/ui/select-box';
 import { deleteReportScheduleAction, reportOverviewAction, reportRunsAction, saveReportScheduleAction, sendReportAction, toggleReportScheduleAction } from '../report-actions';
 
 type Tab = 'export' | 'send' | 'schedules' | 'history';
@@ -93,13 +94,13 @@ function FormatPicker({ value, onChange, multiple }: { value: ReportFormat[]; on
 function RangeSelect({ id, value, onChange }: { id: string; value: DashboardRange; onChange: (range: DashboardRange) => void }) {
   const t = useTranslator();
   return (
-    <select id={id} className="select" value={value} onChange={(event) => onChange(event.target.value as DashboardRange)}>
+    <SelectBox id={id} className="select" value={value} onChange={(event) => onChange(event.target.value as DashboardRange)}>
       {DASHBOARD_RANGES.map((range) => (
         <option key={range} value={range}>
           {t(`dashboards.report.range.${range}`)}
         </option>
       ))}
-    </select>
+    </SelectBox>
   );
 }
 
@@ -151,14 +152,14 @@ function PeriodPicker({ id, value, onChange }: { id: string; value: PeriodValue;
   return (
     <div className="field report-period">
       <label htmlFor={id}>{t('dashboards.report.rangeLabel')}</label>
-      <select id={id} className="select" value={value.range} onChange={(event) => choose(event.target.value)}>
+      <SelectBox id={id} className="select" value={value.range} onChange={(event) => choose(event.target.value)}>
         {DASHBOARD_RANGES.map((range) => (
           <option key={range} value={range}>
             {t(`dashboards.report.range.${range}`)}
           </option>
         ))}
         <option value="custom">{t('dashboards.report.period.pick')}</option>
-      </select>
+      </SelectBox>
       {value.range === 'custom' ? (
         <div className="report-period-custom">
           <div className="report-presets" role="group" aria-label={t('dashboards.report.period.presets')}>
@@ -313,13 +314,13 @@ function SendTab({ projectId, dashboardId, projectSlug, overview, initialRange, 
       <p className="small muted">{t('dashboards.report.send.lede', { days: REPORT_LINK_DAYS })}</p>
       <div className="field">
         <label htmlFor="report-send-channel">{t('dashboards.report.channel')}</label>
-        <select id="report-send-channel" className="select" value={channelId} onChange={(event) => setChannelId(event.target.value)}>
+        <SelectBox id="report-send-channel" className="select" value={channelId} onChange={(event) => setChannelId(event.target.value)}>
           {overview.channels.map((channel) => (
             <option key={channel.id} value={channel.id} disabled={!channel.enabled}>
               {channel.enabled ? channel.name : t('dashboards.report.channelOff', { name: channel.name })}
             </option>
           ))}
-        </select>
+        </SelectBox>
       </div>
       <PeriodPicker id="report-send-range" value={period} onChange={setPeriod} />
       <div className="field">
@@ -380,66 +381,66 @@ function ScheduleForm({ projectId, dashboardId, overview, draft, onDraft, onDone
       <div className="form-grid">
         <div className="field">
           <label htmlFor="report-schedule-channel">{t('dashboards.report.channel')}</label>
-          <select id="report-schedule-channel" className="select" value={draft.channelId} onChange={(event) => set({ channelId: event.target.value })}>
+          <SelectBox id="report-schedule-channel" className="select" value={draft.channelId} onChange={(event) => set({ channelId: event.target.value })}>
             {overview.channels.map((channel) => (
               <option key={channel.id} value={channel.id}>
                 {channel.enabled ? channel.name : t('dashboards.report.channelOff', { name: channel.name })}
               </option>
             ))}
-          </select>
+          </SelectBox>
         </div>
         <div className="field">
           <label htmlFor="report-schedule-cadence">{t('dashboards.report.cadence')}</label>
-          <select id="report-schedule-cadence" className="select" value={draft.cadence} onChange={(event) => set({ cadence: event.target.value as ReportCadence })}>
+          <SelectBox id="report-schedule-cadence" className="select" value={draft.cadence} onChange={(event) => set({ cadence: event.target.value as ReportCadence })}>
             {REPORT_CADENCES.map((cadence) => (
               <option key={cadence} value={cadence}>
                 {t(`dashboards.report.cadence.${cadence}`)}
               </option>
             ))}
-          </select>
+          </SelectBox>
         </div>
         {draft.cadence === 'weekly' ? (
           <div className="field">
             <label htmlFor="report-schedule-weekday">{t('dashboards.report.weekday')}</label>
-            <select id="report-schedule-weekday" className="select" value={draft.weekday} onChange={(event) => set({ weekday: Number(event.target.value) })}>
+            <SelectBox id="report-schedule-weekday" className="select" value={draft.weekday} onChange={(event) => set({ weekday: Number(event.target.value) })}>
               {[1, 2, 3, 4, 5, 6, 0].map((day) => (
                 <option key={day} value={day}>
                   {weekdayName(locale, day)}
                 </option>
               ))}
-            </select>
+            </SelectBox>
           </div>
         ) : null}
         {draft.cadence === 'monthly' ? (
           <div className="field">
             <label htmlFor="report-schedule-monthday">{t('dashboards.report.monthday')}</label>
-            <select id="report-schedule-monthday" className="select" value={draft.monthday} onChange={(event) => set({ monthday: Number(event.target.value) })}>
+            <SelectBox id="report-schedule-monthday" className="select" value={draft.monthday} onChange={(event) => set({ monthday: Number(event.target.value) })}>
               {Array.from({ length: 28 }, (_, index) => index + 1).map((day) => (
                 <option key={day} value={day}>
                   {day}
                 </option>
               ))}
-            </select>
+            </SelectBox>
           </div>
         ) : null}
         <div className="field">
           <span className="label">{t('dashboards.report.time')}</span>
           <div className="row report-time">
-            <select className="select" aria-label={t('dashboards.report.hour')} value={draft.hour} onChange={(event) => set({ hour: Number(event.target.value) })}>
+            <SelectBox className="select" aria-label={t('dashboards.report.hour')} value={draft.hour} onChange={(event) => set({ hour: Number(event.target.value) })}>
               {Array.from({ length: 24 }, (_, hour) => (
                 <option key={hour} value={hour}>
                   {pad(hour)}
                 </option>
               ))}
-            </select>
+            </SelectBox>
             <span>:</span>
-            <select className="select" aria-label={t('dashboards.report.minute')} value={draft.minute} onChange={(event) => set({ minute: Number(event.target.value) })}>
+            <SelectBox className="select" aria-label={t('dashboards.report.minute')} value={draft.minute} onChange={(event) => set({ minute: Number(event.target.value) })}>
               {(MINUTES.includes(draft.minute) ? MINUTES : [...MINUTES, draft.minute].sort((a, b) => a - b)).map((minute) => (
                 <option key={minute} value={minute}>
                   {pad(minute)}
                 </option>
               ))}
-            </select>
+            </SelectBox>
           </div>
         </div>
         <div className="field">

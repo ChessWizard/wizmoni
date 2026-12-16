@@ -30,6 +30,7 @@ import {
   verifyRunAction,
 } from '../actions';
 import { PasswordInput } from '@/shared/ui/password-input';
+import { SelectBox } from '@/shared/ui/select-box';
 
 export interface BackupTargetRow {
   id: string;
@@ -174,14 +175,14 @@ function TargetForm({ projectId, credentials }: { projectId: string; credentials
             </div>
             <div className="field">
               <label htmlFor="bt-cred">{t('resources.field.credential')}</label>
-              <select id="bt-cred" className="select" value={credentialId} onChange={(event) => setCredentialId(event.target.value)}>
+              <SelectBox id="bt-cred" className="select" value={credentialId} onChange={(event) => setCredentialId(event.target.value)}>
                 <option value="">{t('resources.field.noCredential')}</option>
                 {credentials.map((credential) => (
                   <option key={credential.id} value={credential.id}>
                     {credential.name}
                   </option>
                 ))}
-              </select>
+              </SelectBox>
             </div>
           </>
         ) : null}
@@ -446,7 +447,7 @@ function PolicyForm({ projectId, resources, targets }: { projectId: string; reso
         </div>
         <div className="field">
           <label htmlFor="bp-resource">{t('backup.field.resource')}</label>
-          <select
+          <SelectBox
             id="bp-resource"
             className="select"
             value={resourceId}
@@ -472,7 +473,7 @@ function PolicyForm({ projectId, resources, targets }: { projectId: string; reso
                   ))}
               </optgroup>
             ))}
-          </select>
+          </SelectBox>
           <span className="hint">{t('backup.field.resourceHint')}</span>
         </div>
       </div>
@@ -492,13 +493,13 @@ function PolicyForm({ projectId, resources, targets }: { projectId: string; reso
             {storage !== 'provider' ? (
               <div className="field">
                 <label htmlFor="bp-target">{t('backup.field.target')}</label>
-                <select id="bp-target" className="select" value={targetId} onChange={(event) => setTargetId(event.target.value)}>
+                <SelectBox id="bp-target" className="select" value={targetId} onChange={(event) => setTargetId(event.target.value)}>
                   {usable.map((target) => (
                     <option key={target.id} value={target.id}>
                       {target.name} · {target.summary}
                     </option>
                   ))}
-                </select>
+                </SelectBox>
                 {!usable.length ? <span className="hint">{t(storage === 'bucket' ? 'backup.needGcsTarget' : 'backup.needTarget')}</span> : null}
               </div>
             ) : null}
@@ -808,14 +809,14 @@ export function BackupsScreen({
         icon="activity"
         actions={
           policies.length > 1 ? (
-            <select className="select select-sm" aria-label={t('backups.runs.filter')} value={runFilter ?? ''} onChange={(event) => filterRuns(event.target.value)}>
+            <SelectBox className="select select-sm" aria-label={t('backups.runs.filter')} value={runFilter ?? ''} onChange={(event) => filterRuns(event.target.value)}>
               <option value="">{t('backups.runs.all')}</option>
               {policies.map((policy) => (
                 <option key={policy.id} value={policy.id}>
                   {policy.name}
                 </option>
               ))}
-            </select>
+            </SelectBox>
           ) : null
         }
       >

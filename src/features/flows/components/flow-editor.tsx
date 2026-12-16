@@ -5,7 +5,7 @@ import { useState, useTransition } from 'react';
 import type { CodeHost } from '@/core/delivery/model';
 import { nextRuns, parseCron } from '@/core/flows/cron';
 import type { FlowAction, FlowCondition, FlowTrigger, Operator } from '@/core/flows/types';
-import { OPERATORS, ROLLBACK_FROM_TRIGGER } from '@/core/flows/types';
+import { OPERATORS, ROLLBACK_FROM_TRIGGER, isSloCondition } from '@/core/flows/types';
 import { useNow } from '@/shared/lib/clock';
 import { useFormat } from '@/shared/lib/format';
 import type { MessageKey } from '@/shared/i18n/translate';
@@ -13,6 +13,7 @@ import { translateDynamic } from '@/shared/i18n/translate';
 import { useLocale, useTranslator } from '@/shared/i18n/provider';
 import { Icon } from '@/shared/ui/icons';
 import { Segmented } from '@/shared/ui/interactive';
+import { SelectBox } from '@/shared/ui/select-box';
 import { saveFlowAction } from '../actions';
 import { PipelineActionFields } from './pipeline-action';
 
@@ -23,6 +24,7 @@ export interface FlowEditorOptions {
   ruleKeys: string[];
   repositories: { id: string; fullName: string; provider: CodeHost }[];
   links: { id: string; label: string }[];
+  slos: { id: string; name: string; threshold: { sourceId: string; key: string; op: 'below' | 'above'; value: number } | null }[];
 }
 
 export interface FlowEditorValue {
@@ -58,6 +60,10 @@ function defaultAction(type: ActionType, options: FlowEditorOptions): FlowAction
       return { type, repositoryId: options.repositories[0]?.id ?? '', workflow: '', ref: null, inputs: {} };
     case 'rollback':
       return { type, linkId: options.links[0]?.id ?? '' };
+    case 'slo_limit': {
+      const slo = options.slos.find((item) => item.threshold);
+      return { type, sloId: slo?.id ?? '', sourceId: slo?.threshold?.sourceId ?? options.resources[0]?.id ?? '', key: '', windowSec: 900, factor: 60, min: 10, max: 120, minChangePct: 20, fallback: slo?.threshold?.value ?? null };
+    }
   }
 }
 
@@ -88,7 +94,19 @@ export function FlowEditor({ projectId, slug, options, initial }: { projectId: s
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
-  const conditionKeys = options.resources.find((resource) => resource.id === condition?.resourceId)?.keys ?? [];
+  const conditionKeys = options.resources.find((resource) => condition && !isSloCondition(condition) && resource.id === condition.resourceId)?.keys ?? [];
+  const limitSlos = options.slos.filter((slo) => slo.threshold);
+  const limitSlo = action.type === 'slo_limit' ? options.slos.find((slo) => slo.id === action.sloId) : undefined;
+  const limitKeys = action.type === 'slo_limit' ? (options.resources.find((resource) => resource.id === action.sourceId)?.keys ?? []) : [];
+  const resourcePicker = (id: string, selected: string[], onPick: (ids: string[]) => void) => (
+    <select id={id} className="select" multiple size={6} value={selected} onChange={(event) => onPick(Array.from(event.target.selectedOptions).map((option) => option.value))}>
+      {options.resources.map((resource) => (
+        <option key={resource.id} value={resource.id}>
+          {resource.name}
+        </option>
+      ))}
+    </select>
+  );
   const worker = 'workerId' in action ? options.workers.find((item) => item.id === action.workerId) : undefined;
 
   return (
@@ -121,7 +139,7 @@ export function FlowEditor({ projectId, slug, options, initial }: { projectId: s
                   ? { type, ruleKeys: [], minSeverity: 'WARN' }
                   : type === 'schedule'
                     ? { type, cron: '0 9 * * 1-5', timeZone: 'Europe/Istanbul' }
-                    : type === 'regression'
+                    : type === 'regression' || type === 'deploy'
                       ? { type, resourceIds: [] }
                       : { type: 'external' },
             )
@@ -131,6 +149,7 @@ export function FlowEditor({ projectId, slug, options, initial }: { projectId: s
             { value: 'schedule', label: t('flow.trigger.schedule') },
             { value: 'finding', label: t('flow.trigger.finding') },
             { value: 'regression', label: t('flow.trigger.regression') },
+            { value: 'deploy', label: t('flow.trigger.deploy') },
             { value: 'external', label: t('flow.trigger.external') },
           ]}
         />
@@ -162,11 +181,11 @@ export function FlowEditor({ projectId, slug, options, initial }: { projectId: s
             </div>
             <div className="field">
               <label htmlFor="flow-minsev">{t('flow.trigger.minSeverity')}</label>
-              <select id="flow-minsev" className="select" value={trigger.minSeverity} onChange={(event) => setTrigger({ ...trigger, minSeverity: event.target.value as 'INFO' | 'WARN' | 'CRIT' })}>
+              <SelectBox id="flow-minsev" className="select" value={trigger.minSeverity} onChange={(event) => setTrigger({ ...trigger, minSeverity: event.target.value as 'INFO' | 'WARN' | 'CRIT' })}>
                 <option value="INFO">{t('severity.INFO')}</option>
                 <option value="WARN">{t('severity.WARN')}</option>
                 <option value="CRIT">{t('severity.CRIT')}</option>
-              </select>
+              </SelectBox>
             </div>
           </div>
         ) : null}
@@ -194,21 +213,15 @@ export function FlowEditor({ projectId, slug, options, initial }: { projectId: s
         {trigger.type === 'regression' ? (
           <div className="field">
             <label htmlFor="flow-regression">{t('flow.trigger.regressionResources')}</label>
-            <select
-              id="flow-regression"
-              className="select"
-              multiple
-              size={6}
-              value={trigger.resourceIds}
-              onChange={(event) => setTrigger({ type: 'regression', resourceIds: Array.from(event.target.selectedOptions).map((option) => option.value) })}
-            >
-              {options.resources.map((resource) => (
-                <option key={resource.id} value={resource.id}>
-                  {resource.name}
-                </option>
-              ))}
-            </select>
+            {resourcePicker('flow-regression', trigger.resourceIds, (resourceIds) => setTrigger({ type: 'regression', resourceIds }))}
             <span className="hint">{t('flow.trigger.regressionHint')}</span>
+          </div>
+        ) : null}
+        {trigger.type === 'deploy' ? (
+          <div className="field">
+            <label htmlFor="flow-deploy">{t('flow.trigger.deployResources')}</label>
+            {resourcePicker('flow-deploy', trigger.resourceIds, (resourceIds) => setTrigger({ type: 'deploy', resourceIds }))}
+            <span className="hint">{t('flow.trigger.deployHint')}</span>
           </div>
         ) : null}
         {trigger.type === 'external' ? <span className="hint">{t('flow.trigger.externalHint')}</span> : null}
@@ -229,43 +242,75 @@ export function FlowEditor({ projectId, slug, options, initial }: { projectId: s
           </label>
         </div>
         {condition ? (
-          <div className="form-grid">
-            <div className="field">
-              <label htmlFor="cond-resource">{t('flow.condition.resource')}</label>
-              <select id="cond-resource" className="select" value={condition.resourceId} onChange={(event) => setCondition({ ...condition, resourceId: event.target.value, metric: '' })}>
-                {options.resources.map((resource) => (
-                  <option key={resource.id} value={resource.id}>
-                    {resource.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="cond-metric">{t('flow.condition.metric')}</label>
-              <input id="cond-metric" className="input mono" list="cond-keys" value={condition.metric} onChange={(event) => setCondition({ ...condition, metric: event.target.value })} required />
-              <datalist id="cond-keys">
-                {conditionKeys.map((key) => (
-                  <option key={key} value={key} />
-                ))}
-              </datalist>
-            </div>
-            <div className="field">
-              <label htmlFor="cond-op">{t('flow.condition.op')}</label>
-              <div className="row">
-                <select id="cond-op" className="select" style={{ maxWidth: 90 }} value={condition.op} onChange={(event) => setCondition({ ...condition, op: event.target.value as Operator })}>
-                  {OPERATORS.map((op) => (
-                    <option key={op} value={op}>
-                      {op}
-                    </option>
-                  ))}
-                </select>
-                <input className="input" type="number" step="any" value={condition.value} onChange={(event) => setCondition({ ...condition, value: Number(event.target.value) })} />
+          <div className="stack">
+            <Segmented
+              value={isSloCondition(condition) ? 'slo' : 'metric'}
+              onChange={(kind) =>
+                setCondition(kind === 'slo' ? { kind: 'slo', sloId: options.slos[0]?.id ?? '', minRemainingPct: 50 } : { resourceId: options.resources[0]?.id ?? '', metric: '', op: '>', value: 0, forSec: 60 })
+              }
+              options={[
+                { value: 'metric', label: t('flow.condition.kind.metric') },
+                { value: 'slo', label: t('flow.condition.kind.slo') },
+              ]}
+            />
+            {isSloCondition(condition) ? (
+              <div className="form-grid">
+                <div className="field">
+                  <label htmlFor="cond-slo">{t('flow.condition.slo')}</label>
+                  <SelectBox id="cond-slo" className="select" value={condition.sloId} onChange={(event) => setCondition({ ...condition, sloId: event.target.value })}>
+                    {options.slos.map((slo) => (
+                      <option key={slo.id} value={slo.id}>
+                        {slo.name}
+                      </option>
+                    ))}
+                  </SelectBox>
+                </div>
+                <div className="field">
+                  <label htmlFor="cond-budget">{t('flow.condition.minRemainingPct')}</label>
+                  <input id="cond-budget" className="input" type="number" min={-1000} max={100} value={condition.minRemainingPct} onChange={(event) => setCondition({ ...condition, minRemainingPct: Number(event.target.value) })} />
+                </div>
+                <span className="hint full">{options.slos.length ? t('flow.condition.sloHint') : t('flow.sloLimit.noSlos')}</span>
               </div>
-            </div>
-            <div className="field">
-              <label htmlFor="cond-for">{t('flow.condition.forSec')}</label>
-              <input id="cond-for" className="input" type="number" min={0} value={condition.forSec} onChange={(event) => setCondition({ ...condition, forSec: Number(event.target.value) })} />
-            </div>
+            ) : (
+              <div className="form-grid">
+                <div className="field">
+                  <label htmlFor="cond-resource">{t('flow.condition.resource')}</label>
+                  <SelectBox id="cond-resource" className="select" value={condition.resourceId} onChange={(event) => setCondition({ ...condition, resourceId: event.target.value, metric: '' })}>
+                    {options.resources.map((resource) => (
+                      <option key={resource.id} value={resource.id}>
+                        {resource.name}
+                      </option>
+                    ))}
+                  </SelectBox>
+                </div>
+                <div className="field">
+                  <label htmlFor="cond-metric">{t('flow.condition.metric')}</label>
+                  <input id="cond-metric" className="input mono" list="cond-keys" value={condition.metric} onChange={(event) => setCondition({ ...condition, metric: event.target.value })} required />
+                  <datalist id="cond-keys">
+                    {conditionKeys.map((key) => (
+                      <option key={key} value={key} />
+                    ))}
+                  </datalist>
+                </div>
+                <div className="field">
+                  <label htmlFor="cond-op">{t('flow.condition.op')}</label>
+                  <div className="row">
+                    <SelectBox id="cond-op" className="select" style={{ maxWidth: 90 }} value={condition.op} onChange={(event) => setCondition({ ...condition, op: event.target.value as Operator })}>
+                      {OPERATORS.map((op) => (
+                        <option key={op} value={op}>
+                          {op}
+                        </option>
+                      ))}
+                    </SelectBox>
+                    <input className="input" type="number" step="any" value={condition.value} onChange={(event) => setCondition({ ...condition, value: Number(event.target.value) })} />
+                  </div>
+                </div>
+                <div className="field">
+                  <label htmlFor="cond-for">{t('flow.condition.forSec')}</label>
+                  <input id="cond-for" className="input" type="number" min={0} value={condition.forSec} onChange={(event) => setCondition({ ...condition, forSec: Number(event.target.value) })} />
+                </div>
+              </div>
+            )}
           </div>
         ) : (
           <span className="hint">{t('flow.condition.none')}</span>
@@ -274,7 +319,7 @@ export function FlowEditor({ projectId, slug, options, initial }: { projectId: s
 
       <div className="panel pad stack">
         <span className="eyebrow">3 · {t('flow.action')}</span>
-        <select className="select" style={{ maxWidth: 360 }} value={action.type} onChange={(event) => setAction(defaultAction(event.target.value as ActionType, options))}>
+        <SelectBox className="select" style={{ maxWidth: 360 }} value={action.type} onChange={(event) => setAction(defaultAction(event.target.value as ActionType, options))}>
           <option value="scale_auto">{t('flow.action.scale_auto')}</option>
           <option value="scale_fixed">{t('flow.action.scale_fixed')}</option>
           <option value="notify">{t('flow.action.notify')}</option>
@@ -283,19 +328,20 @@ export function FlowEditor({ projectId, slug, options, initial }: { projectId: s
           <option value="resize">{t('flow.action.resize')}</option>
           <option value="pipeline">{t('flow.action.pipeline')}</option>
           <option value="rollback">{t('flow.action.rollback')}</option>
-        </select>
+          <option value="slo_limit">{t('flow.action.slo_limit')}</option>
+        </SelectBox>
         <span className="hint">{t(`flow.actionHint.${action.type}` as MessageKey)}</span>
         {action.type === 'resize' ? (
           <div className="form-grid">
             <div className="field">
               <label htmlFor="act-rworker">{t('flow.action.service')}</label>
-              <select id="act-rworker" className="select" value={action.workerId} onChange={(event) => setAction({ ...action, workerId: event.target.value })}>
+              <SelectBox id="act-rworker" className="select" value={action.workerId} onChange={(event) => setAction({ ...action, workerId: event.target.value })}>
                 {options.workers.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.name} · {t(`kind.${item.kind}`)}
                   </option>
                 ))}
-              </select>
+              </SelectBox>
             </div>
             <div className="field">
               <label htmlFor="act-cpu">{t('flow.action.cpu')}</label>
@@ -312,7 +358,7 @@ export function FlowEditor({ projectId, slug, options, initial }: { projectId: s
           <div className="form-grid">
             <div className="field">
               <label htmlFor="act-worker">{action.type === 'scale_auto' ? t('relation.worker') : t('flow.action.service')}</label>
-              <select
+              <SelectBox
                 id="act-worker"
                 className="select"
                 value={action.workerId}
@@ -328,7 +374,7 @@ export function FlowEditor({ projectId, slug, options, initial }: { projectId: s
                       {item.name} · {t(`kind.${item.kind}`)}
                     </option>
                   ))}
-              </select>
+              </SelectBox>
             </div>
             {action.type === 'scale_fixed' ? (
               <div className="field">
@@ -339,13 +385,13 @@ export function FlowEditor({ projectId, slug, options, initial }: { projectId: s
               <>
                 <div className="field">
                   <label htmlFor="act-relation">{t('flow.action.relation')}</label>
-                  <select id="act-relation" className="select" value={action.relationId} onChange={(event) => setAction({ ...action, relationId: event.target.value })}>
+                  <SelectBox id="act-relation" className="select" value={action.relationId} onChange={(event) => setAction({ ...action, relationId: event.target.value })}>
                     {(worker?.relations ?? []).map((relation) => (
                       <option key={relation.id} value={relation.id}>
                         {relation.label}
                       </option>
                     ))}
-                  </select>
+                  </SelectBox>
                 </div>
                 <div className="field">
                   <label htmlFor="act-util">{t('flow.action.targetUtilization')}</label>
@@ -378,11 +424,11 @@ export function FlowEditor({ projectId, slug, options, initial }: { projectId: s
           <div className="form-grid">
             <div className="field">
               <label htmlFor="act-sev">{t('flow.action.severity')}</label>
-              <select id="act-sev" className="select" value={action.severity} onChange={(event) => setAction({ ...action, severity: event.target.value as 'INFO' | 'WARN' | 'CRIT' })}>
+              <SelectBox id="act-sev" className="select" value={action.severity} onChange={(event) => setAction({ ...action, severity: event.target.value as 'INFO' | 'WARN' | 'CRIT' })}>
                 <option value="INFO">{t('severity.INFO')}</option>
                 <option value="WARN">{t('severity.WARN')}</option>
                 <option value="CRIT">{t('severity.CRIT')}</option>
-              </select>
+              </SelectBox>
             </div>
             <div className="field full">
               <label htmlFor="act-message">{t('flow.action.message')}</label>
@@ -397,18 +443,82 @@ export function FlowEditor({ projectId, slug, options, initial }: { projectId: s
           </div>
         ) : null}
         {action.type === 'pipeline' ? <PipelineActionFields projectId={projectId} action={action} onChange={setAction} repositories={options.repositories} /> : null}
+        {trigger.type === 'deploy' && (action.type === 'pipeline' || action.type === 'notify') ? <span className="hint">{t('flow.deploy.placeholders')}</span> : null}
+        {action.type === 'slo_limit' ? (
+          limitSlos.length ? (
+            <div className="form-grid">
+              <div className="field">
+                <label htmlFor="act-slo">{t('flow.sloLimit.slo')}</label>
+                <SelectBox id="act-slo" className="select" value={action.sloId} onChange={(event) => setAction({ ...action, sloId: event.target.value })}>
+                  {limitSlos.map((slo) => (
+                    <option key={slo.id} value={slo.id}>
+                      {slo.name}
+                    </option>
+                  ))}
+                </SelectBox>
+                {limitSlo?.threshold ? <span className="hint">{t('flow.sloLimit.current', { key: limitSlo.threshold.key, op: limitSlo.threshold.op === 'below' ? '<' : '>', value: limitSlo.threshold.value })}</span> : null}
+              </div>
+              <div className="field">
+                <label htmlFor="act-slo-source">{t('flow.sloLimit.source')}</label>
+                <SelectBox id="act-slo-source" className="select" value={action.sourceId} onChange={(event) => setAction({ ...action, sourceId: event.target.value, key: '' })}>
+                  {options.resources.map((resource) => (
+                    <option key={resource.id} value={resource.id}>
+                      {resource.name}
+                    </option>
+                  ))}
+                </SelectBox>
+              </div>
+              <div className="field">
+                <label htmlFor="act-slo-key">{t('flow.sloLimit.key')}</label>
+                <input id="act-slo-key" className="input mono" list="act-slo-keys" value={action.key} onChange={(event) => setAction({ ...action, key: event.target.value })} required placeholder="consumer.EVENTS/….ack_rate" />
+                <datalist id="act-slo-keys">
+                  {limitKeys.map((key) => (
+                    <option key={key} value={key} />
+                  ))}
+                </datalist>
+              </div>
+              <div className="field">
+                <label htmlFor="act-slo-window">{t('flow.sloLimit.windowSec')}</label>
+                <input id="act-slo-window" className="input" type="number" min={60} step={60} value={action.windowSec} onChange={(event) => setAction({ ...action, windowSec: Number(event.target.value) })} />
+              </div>
+              <div className="field">
+                <label htmlFor="act-slo-factor">{t('flow.sloLimit.factor')}</label>
+                <input id="act-slo-factor" className="input" type="number" step="any" min={0} value={action.factor} onChange={(event) => setAction({ ...action, factor: Number(event.target.value) })} />
+              </div>
+              <div className="field">
+                <label htmlFor="act-slo-min">{t('flow.sloLimit.minMax')}</label>
+                <div className="row">
+                  <input id="act-slo-min" className="input" type="number" step="any" value={action.min} onChange={(event) => setAction({ ...action, min: Number(event.target.value) })} />
+                  <input className="input" type="number" step="any" value={action.max} aria-label={t('flow.sloLimit.max')} onChange={(event) => setAction({ ...action, max: Number(event.target.value) })} />
+                </div>
+              </div>
+              <div className="field">
+                <label htmlFor="act-slo-change">{t('flow.sloLimit.minChangePct')}</label>
+                <input id="act-slo-change" className="input" type="number" min={0} value={action.minChangePct} onChange={(event) => setAction({ ...action, minChangePct: Number(event.target.value) })} />
+              </div>
+              <div className="field">
+                <label htmlFor="act-slo-fallback">{t('flow.sloLimit.fallback')}</label>
+                <input id="act-slo-fallback" className="input" type="number" step="any" value={action.fallback ?? ''} onChange={(event) => setAction({ ...action, fallback: event.target.value === '' ? null : Number(event.target.value) })} />
+                <span className="hint">{t('flow.sloLimit.fallbackHint')}</span>
+              </div>
+              <span className="hint full">{t('flow.sloLimit.formula', { max: action.max, min: action.min, factor: action.factor, window: Math.round(action.windowSec / 60), change: action.minChangePct })}</span>
+            </div>
+          ) : (
+            <span className="hint">{t('flow.sloLimit.noSlos')}</span>
+          )
+        ) : null}
         {action.type === 'rollback' ? (
           options.links.length || trigger.type === 'regression' ? (
             <div className="field">
               <label htmlFor="act-link">{t('flow.action.link')}</label>
-              <select id="act-link" className="select" value={action.linkId} onChange={(event) => setAction({ ...action, linkId: event.target.value })}>
+              <SelectBox id="act-link" className="select" value={action.linkId} onChange={(event) => setAction({ ...action, linkId: event.target.value })}>
                 {trigger.type === 'regression' ? <option value={ROLLBACK_FROM_TRIGGER}>{t('flow.rollback.fromTrigger')}</option> : null}
                 {options.links.map((link) => (
                   <option key={link.id} value={link.id}>
                     {link.label}
                   </option>
                 ))}
-              </select>
+              </SelectBox>
             </div>
           ) : (
             <span className="hint">{t('flow.rollback.noLinks')}</span>
@@ -417,13 +527,13 @@ export function FlowEditor({ projectId, slug, options, initial }: { projectId: s
         {action.type === 'backup' ? (
           <div className="field">
             <label htmlFor="act-policy">{t('flow.action.policy')}</label>
-            <select id="act-policy" className="select" value={action.policyId} onChange={(event) => setAction({ ...action, policyId: event.target.value })}>
+            <SelectBox id="act-policy" className="select" value={action.policyId} onChange={(event) => setAction({ ...action, policyId: event.target.value })}>
               {options.policies.map((policy) => (
                 <option key={policy.id} value={policy.id}>
                   {policy.name}
                 </option>
               ))}
-            </select>
+            </SelectBox>
           </div>
         ) : null}
       </div>

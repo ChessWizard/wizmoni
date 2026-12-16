@@ -13,6 +13,7 @@ import { Sparkline } from '@/shared/ui/charts';
 import { Icon } from '@/shared/ui/icons';
 import { ActionButton, ConfirmButton, Modal, Segmented } from '@/shared/ui/interactive';
 import { Chip, Empty, Panel } from '@/shared/ui/primitives';
+import { SelectBox } from '@/shared/ui/select-box';
 import { deleteLogMetricAction, runLogMetricNowAction, saveLogMetricAction, setLogMetricEnabledAction, testLogMetricAction } from '../actions';
 
 function CountView({ count }: { count: LogCount }) {
@@ -108,13 +109,13 @@ function LogMetricEditor({ project, row, resources, onClose }: { project: { id: 
             <label className="label" htmlFor="lm-resource">
               {t('logMetric.field.resource')}
             </label>
-            <select id="lm-resource" className="select" value={resourceId} onChange={(event) => setResourceId(event.target.value)}>
+            <SelectBox id="lm-resource" className="select" value={resourceId} onChange={(event) => setResourceId(event.target.value)}>
               {resources.map((resource) => (
                 <option key={resource.id} value={resource.id}>
                   {resource.name}
                 </option>
               ))}
-            </select>
+            </SelectBox>
           </div>
           <div className="field">
             <label className="label" htmlFor="lm-text">
@@ -138,13 +139,13 @@ function LogMetricEditor({ project, row, resources, onClose }: { project: { id: 
             <label className="label" htmlFor="lm-interval">
               {t('logMetric.field.interval')}
             </label>
-            <select id="lm-interval" className="select" value={intervalSec} onChange={(event) => setIntervalSec(Number(event.target.value))}>
+            <SelectBox id="lm-interval" className="select" value={intervalSec} onChange={(event) => setIntervalSec(Number(event.target.value))}>
               {LOG_METRIC_INTERVALS.map((seconds) => (
                 <option key={seconds} value={seconds}>
                   {t('check.minutes', { n: seconds / 60 })}
                 </option>
               ))}
-            </select>
+            </SelectBox>
             <span className="hint">{t('logMetric.field.intervalHint')}</span>
           </div>
         </div>

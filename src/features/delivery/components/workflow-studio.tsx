@@ -16,6 +16,7 @@ import { HelpTip } from '@/shared/ui/help-tip';
 import { Icon } from '@/shared/ui/icons';
 import { ConfirmButton, Segmented } from '@/shared/ui/interactive';
 import { ButtonLink, Chip, Notice, Panel } from '@/shared/ui/primitives';
+import { SelectBox } from '@/shared/ui/select-box';
 import { draftWorkflowAction, saveWorkflowAction } from '../actions';
 import { useErrorText } from './delivery-parts';
 import { LineDiff } from './line-diff';
@@ -337,13 +338,13 @@ export function WorkflowStudio({
               {repositories.length > 1 ? (
                 <label className="stack" style={{ gap: 4 }}>
                   <span className="xs muted">{t('delivery.workflow.repository')}</span>
-                  <select className="select" value={repository.id} onChange={(event) => router.push(studioHref({ repo: event.target.value }))}>
+                  <SelectBox className="select" value={repository.id} onChange={(event) => router.push(studioHref({ repo: event.target.value }))}>
                     {repositories.map((item) => (
                       <option key={item.id} value={item.id}>
                         {item.fullName}
                       </option>
                     ))}
-                  </select>
+                  </SelectBox>
                 </label>
               ) : (
                 <div className="small mono">{repository.fullName}</div>
@@ -371,7 +372,7 @@ export function WorkflowStudio({
               ) : null}
               <div className="workflow-divider" />
               <span className="xs muted">{t('delivery.workflow.fromTemplate')}</span>
-              <select className="select" value={resourceId} onChange={(event) => setResourceId(event.target.value)} aria-label={t('delivery.workflow.server')}>
+              <SelectBox className="select" value={resourceId} onChange={(event) => setResourceId(event.target.value)} aria-label={t('delivery.workflow.server')}>
                 <option value="">{t('delivery.workflow.noServer')}</option>
                 {resources.map((item) => (
                   <option key={item.id} value={item.id}>
@@ -379,7 +380,7 @@ export function WorkflowStudio({
                     {item.linkedHere ? ` · ${t('delivery.workflow.linked')}` : ''}
                   </option>
                 ))}
-              </select>
+              </SelectBox>
               <div className="delivery-picker" role="radiogroup" aria-label={t('delivery.workflow.template')}>
                 {templateKeys.map((key) => (
                   <button key={key} type="button" role="radio" aria-checked={activeTemplate === key} className={`delivery-pick${activeTemplate === key ? ' is-on' : ''}`} onClick={() => setTemplateKey(key)}>
@@ -457,13 +458,13 @@ export function WorkflowStudio({
                 </p>
                 <label className="stack" style={{ gap: 4 }}>
                   <span className="xs muted">{mode === 'pull' ? t('delivery.workflow.baseBranch') : t('delivery.workflow.branch')}</span>
-                  <select className="select" value={branch} onChange={(event) => setBranch(event.target.value)}>
+                  <SelectBox className="select" value={branch} onChange={(event) => setBranch(event.target.value)}>
                     {(branches.length ? branches : [defaultBranch]).map((item) => (
                       <option key={item} value={item}>
                         {item}
                       </option>
                     ))}
-                  </select>
+                  </SelectBox>
                 </label>
                 <label className="stack" style={{ gap: 4 }}>
                   <span className="xs muted">{t('delivery.workflow.commitMessage')}</span>
@@ -483,14 +484,14 @@ export function WorkflowStudio({
                 ) : null}
                 <label className="stack" style={{ gap: 4 }}>
                   <span className="xs muted">{t('delivery.workflow.linkTo')}</span>
-                  <select className="select" value={link} onChange={(event) => setLink(event.target.value)}>
+                  <SelectBox className="select" value={link} onChange={(event) => setLink(event.target.value)}>
                     <option value="">{t('delivery.workflow.noLink')}</option>
                     {resources.map((item) => (
                       <option key={item.id} value={item.id}>
                         {item.name}
                       </option>
                     ))}
-                  </select>
+                  </SelectBox>
                   <span className="xs faint">{t('delivery.workflow.linkHint')}</span>
                 </label>
                 {unchanged ? <div className="xs muted">{t('delivery.workflow.unchanged')}</div> : null}

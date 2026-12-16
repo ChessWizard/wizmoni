@@ -4,7 +4,7 @@ import { stamp } from '@/core/delivery/github';
 import type { LogStep } from '@/core/delivery/logs';
 import { failureExcerpt, tailText } from '@/core/delivery/logs';
 import type { PipelineState } from '@/core/delivery/model';
-import { isActive, pipelineState, signature } from '@/core/delivery/model';
+import { BRANCH_PAGES, BRANCH_PAGE_SIZE, isActive, orderBranches, pipelineState, signature } from '@/core/delivery/model';
 import type { CiSpec, GitLabFieldKind, GitLabMeta, GlDeployment, GlJob, GlPipeline, GlProject, GlToken, GlUser } from '@/core/delivery/providers/gitlab';
 import { ciConfigPath, gitlabBase, gitlabCiSpec, gitlabJobs, gitlabPending, gitlabRunRecord, gitlabStartBody, gitlabStartSpec, gitlabState, gitlabTrace } from '@/core/delivery/providers/gitlab';
 import { decryptSecret } from '@/services/auth/crypto';
@@ -97,6 +97,16 @@ function repoMeta(repository: ProviderRepository): GitLabMeta {
 }
 
 const CI_CACHE = new Map<string, CiSpec | null>();
+
+async function gitlabNames(transport: RemoteTransport, repository: ProviderRepository, kind: 'branches' | 'tags'): Promise<string[]> {
+  const out: string[] = [];
+  for (let page = 1; page <= BRANCH_PAGES; page += 1) {
+    const batch = (await remoteJson<{ name: string }[]>(transport, `${projectPath(repository)}/repository/${kind}`, { query: { per_page: BRANCH_PAGE_SIZE, page, ...(kind === 'tags' ? { order_by: 'updated' } : {}) } })) ?? [];
+    out.push(...batch.map((branch) => branch.name));
+    if (batch.length < BRANCH_PAGE_SIZE) break;
+  }
+  return out;
+}
 
 async function ciSpecAt(transport: RemoteTransport, repository: ProviderRepository, path: string, sha: string | null): Promise<CiSpec | null> {
   if (!sha) return null;
@@ -260,16 +270,16 @@ export const gitLabProvider: DeliveryProvider = {
     const transport = transportOf(repository.credential);
     const [project, branches, tags] = await Promise.all([
       remoteJson<GlProject>(transport, projectPath(repository)).catch(() => null),
-      remoteJson<{ name: string }[]>(transport, `${projectPath(repository)}/repository/branches`, { query: { per_page: 100 } }),
-      remoteJson<{ name: string }[]>(transport, `${projectPath(repository)}/repository/tags`, { query: { per_page: 100, order_by: 'updated' } }),
+      gitlabNames(transport, repository, 'branches'),
+      gitlabNames(transport, repository, 'tags'),
     ]);
     const meta = { ...repoMeta(repository), ...(project ? { ciConfigPath: project.ci_config_path || null } : {}) };
     if (project) await prisma.codeRepository.update({ where: { id: repository.id }, data: { meta: { ...meta }, defaultBranch: project.default_branch ?? repository.defaultBranch } }).catch(() => undefined);
     const path = ciConfigPath(meta);
     return {
       workflows: [{ name: path, path, active: true }],
-      branches: (branches ?? []).map((branch) => branch.name),
-      tags: (tags ?? []).map((tag) => tag.name),
+      branches: orderBranches(branches, project?.default_branch ?? repository.defaultBranch),
+      tags,
       defaultBranch: project?.default_branch ?? repository.defaultBranch,
     };
   },

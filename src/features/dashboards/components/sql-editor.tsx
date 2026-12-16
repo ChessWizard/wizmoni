@@ -13,6 +13,7 @@ import type { IconName } from '@/shared/ui/icons';
 import { Icon } from '@/shared/ui/icons';
 import { InlineMarkdown } from '@/shared/ui/markdown';
 import { InlineSkeleton } from '@/shared/ui/skeleton';
+import { SelectBox } from '@/shared/ui/select-box';
 import { querySchemaAction } from '@/features/dashboards/actions';
 
 const KIND_ICON: Record<CompletionKind, IconName> = { table: 'grid', column: 'columns', schema: 'database', keyword: 'code', function: 'zap', variable: 'clock' };
@@ -164,26 +165,26 @@ function SchemaBrowser({
       <div className="schema-bar">
         {postgres && onDatabase ? (
           choices.length ? (
-            <select className="select select-sm" value={selected} onChange={(event) => onDatabase(event.target.value)} aria-label={t('dashboards.schema.database')}>
+            <SelectBox className="select select-sm" value={selected} onChange={(event) => onDatabase(event.target.value)} aria-label={t('dashboards.schema.database')}>
               {choices.includes(selected) || !selected ? null : <option value={selected}>{selected}</option>}
               {choices.map((name) => (
                 <option key={name} value={name}>
                   {name}
                 </option>
               ))}
-            </select>
+            </SelectBox>
           ) : (
             <input className="input input-sm mono" value={database ?? ''} placeholder={schema?.database ?? t('dashboards.schema.database')} onChange={(event) => onDatabase(event.target.value)} aria-label={t('dashboards.schema.database')} />
           )
         ) : schema && schema.databases.length > 1 ? (
-          <select className="select select-sm" value={filter} onChange={(event) => setFilter(event.target.value)} aria-label={t('dashboards.schema.database')}>
+          <SelectBox className="select select-sm" value={filter} onChange={(event) => setFilter(event.target.value)} aria-label={t('dashboards.schema.database')}>
             <option value="">{t('dashboards.schema.allDatabases')}</option>
             {schema.databases.map((name) => (
               <option key={name} value={name}>
                 {name}
               </option>
             ))}
-          </select>
+          </SelectBox>
         ) : null}
         <input className="input input-sm grow" type="search" value={search} placeholder={t('dashboards.schema.search')} onChange={(event) => setSearch(event.target.value)} aria-label={t('dashboards.schema.search')} />
         <button type="button" className={cn('icon-btn', loading && 'is-busy')} onClick={onRefresh} disabled={loading} aria-label={t('dashboards.schema.refresh')} title={t('dashboards.schema.refresh')}>

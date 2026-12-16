@@ -8,6 +8,7 @@ import type { Role } from '@/core/auth/roles';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { Chip, Notice, Panel } from '@/shared/ui/primitives';
+import { SelectBox } from '@/shared/ui/select-box';
 import type { MemberRow } from '@/services/auth/access';
 import type { SecurityResult } from '../actions';
 import { setMemberRoleAction, setRestrictedAction } from '../actions';
@@ -71,7 +72,7 @@ export function AccessView({ projectId, meId, myRole, restricted, members, canCo
                       {member.disabled ? <Chip tone="warn">{t('members.disabled')}</Chip> : null}
                     </td>
                     <td>
-                      <select
+                      <SelectBox
                         className="select"
                         value={value}
                         disabled={!editable || pending}
@@ -86,7 +87,7 @@ export function AccessView({ projectId, meId, myRole, restricted, members, canCo
                             {t(`members.role.${role}`)}
                           </option>
                         ))}
-                      </select>
+                      </SelectBox>
                     </td>
                     <td>{member.effective ? <Chip tone={member.effective === 'VIEWER' ? 'muted' : 'info'}>{t(`role.${member.effective}`)}</Chip> : <Chip tone="crit">{t('members.noAccess')}</Chip>}</td>
                   </tr>

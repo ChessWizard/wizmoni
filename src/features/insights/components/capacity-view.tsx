@@ -13,6 +13,7 @@ import { useFormat } from '@/shared/lib/format';
 import { Segmented } from '@/shared/ui/interactive';
 import { Chip, Empty, Notice, Panel } from '@/shared/ui/primitives';
 import { ResourceMark } from '@/shared/ui/tech-logos';
+import { SelectBox } from '@/shared/ui/select-box';
 import { ClaudeInterpret } from '@/features/system/components/system-view';
 import { useDay } from '@/features/planning/components/shared';
 import { ClaudeAssessment, ClaudeNote, useAssessmentItems } from './claude-assessment';
@@ -172,13 +173,13 @@ export function CapacityView({ project, model, canOperate, profiles, now = model
               ]}
             />
             {scope === 'entry' ? (
-              <select className="select" value={entryId} onChange={(event) => setEntryId(event.target.value)} aria-label={t('capacity.scope.entry')}>
+              <SelectBox className="select" value={entryId} onChange={(event) => setEntryId(event.target.value)} aria-label={t('capacity.scope.entry')}>
                 {entries.map((node) => (
                   <option key={node.id} value={node.id}>
                     {node.name} · {format.rate(node.throughput.rate)}
                   </option>
                 ))}
-              </select>
+              </SelectBox>
             ) : null}
             <span className="hint">{scope === 'all' ? t('capacity.scope.allHint') : t('capacity.scope.entryHint')}</span>
           </div>

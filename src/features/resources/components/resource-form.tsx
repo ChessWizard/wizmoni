@@ -23,6 +23,7 @@ import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { Icon } from '@/shared/ui/icons';
 import { Segmented } from '@/shared/ui/interactive';
+import { SelectBox } from '@/shared/ui/select-box';
 import type { TestResult } from '../actions';
 import { saveResourceAction, testResourceAction } from '../actions';
 import { Advanced, HttpAuthFields, SecretInput, TlsFields } from './access-fields';
@@ -268,14 +269,14 @@ export function ResourceForm({
     return (
       <div className="field">
         <label htmlFor={id}>{engine ? t('resources.field.connection') : t('resources.field.credential')}</label>
-        <select id={id} className="select" value={options.some((credential) => credential.id === credentialId) ? credentialId ?? '' : ''} onChange={(event) => setCredentialId(event.target.value || null)}>
+        <SelectBox id={id} className="select" value={options.some((credential) => credential.id === credentialId) ? credentialId ?? '' : ''} onChange={(event) => setCredentialId(event.target.value || null)}>
           <option value="">{engine ? t('resources.field.manualConnection') : t('resources.field.noCredential')}</option>
           {options.map((credential) => (
             <option key={credential.id} value={credential.id}>
               {credential.name} · {credential.label}
             </option>
           ))}
-        </select>
+        </SelectBox>
         {engine && !options.length ? <span className="hint">{t('resources.field.noConnections')}</span> : null}
       </div>
     );
@@ -355,13 +356,13 @@ export function ResourceForm({
             </div>
             <div className="field">
               <label htmlFor="n-auth">{t('nats.field.auth')}</label>
-              <select id="n-auth" className="select" value={nats.authMode} onChange={(event) => patchNats({ authMode: event.target.value as NatsConfig['authMode'] })}>
+              <SelectBox id="n-auth" className="select" value={nats.authMode} onChange={(event) => patchNats({ authMode: event.target.value as NatsConfig['authMode'] })}>
                 <option value="none">{t('nats.auth.none')}</option>
                 <option value="token">{t('nats.auth.token')}</option>
                 <option value="userpass">{t('nats.auth.userpass')}</option>
                 <option value="nkey">{t('nats.auth.nkey')}</option>
                 <option value="creds">{t('nats.auth.creds')}</option>
-              </select>
+              </SelectBox>
             </div>
             {nats.authMode === 'token' ? <SecretInput id="n-token" label={t('nats.field.token')} value={secret('token')} stored={stored.has('token')} onChange={(value) => setSecret('token', value)} /> : null}
             {nats.authMode === 'userpass' ? (
@@ -571,13 +572,13 @@ export function ResourceForm({
             </div>
             <div className="field">
               <label htmlFor="pg-ssl">{t('postgres.field.sslMode')}</label>
-              <select id="pg-ssl" className="select" value={postgres.sslMode} onChange={(event) => patchPostgres({ sslMode: event.target.value as PostgresConfig['sslMode'] })}>
+              <SelectBox id="pg-ssl" className="select" value={postgres.sslMode} onChange={(event) => patchPostgres({ sslMode: event.target.value as PostgresConfig['sslMode'] })}>
                 {POSTGRES_SSL_MODES.map((mode) => (
                   <option key={mode} value={mode}>
                     {t(`postgres.ssl.${mode}`)}
                   </option>
                 ))}
-              </select>
+              </SelectBox>
             </div>
             <div className="field">
               <label htmlFor="pg-timeout">{t('endpoint.field.timeout')}</label>
@@ -726,10 +727,10 @@ export function ResourceForm({
               <>
                 <div className="field">
                   <label htmlFor="a-hmethod">{t('endpoint.field.method')}</label>
-                  <select id="a-hmethod" className="select" value={api.health.method} onChange={(event) => patchHealth({ method: event.target.value as ApiConfig['health']['method'] })}>
+                  <SelectBox id="a-hmethod" className="select" value={api.health.method} onChange={(event) => patchHealth({ method: event.target.value as ApiConfig['health']['method'] })}>
                     <option value="GET">GET</option>
                     <option value="HEAD">HEAD</option>
-                  </select>
+                  </SelectBox>
                 </div>
                 <div className="field">
                   <label htmlFor="a-hexpect">{t('endpoint.field.expect')}</label>
@@ -780,10 +781,10 @@ export function ResourceForm({
               <>
                 <div className="field">
                   <label htmlFor="e-method">{t('endpoint.field.method')}</label>
-                  <select id="e-method" className="select" value={endpoint.method} onChange={(event) => patchEndpoint({ method: event.target.value as EndpointConfig['method'] })}>
+                  <SelectBox id="e-method" className="select" value={endpoint.method} onChange={(event) => patchEndpoint({ method: event.target.value as EndpointConfig['method'] })}>
                     <option value="GET">GET</option>
                     <option value="HEAD">HEAD</option>
-                  </select>
+                  </SelectBox>
                 </div>
                 <div className="field">
                   <label htmlFor="e-expect">{t('endpoint.field.expect')}</label>

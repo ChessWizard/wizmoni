@@ -13,6 +13,7 @@ import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
 import { CopyButton } from '@/shared/ui/interactive';
 import { ButtonLink, Chip, Empty, Notice, PageHead, Panel } from '@/shared/ui/primitives';
+import { SelectBox } from '@/shared/ui/select-box';
 import { rawText } from '@/core/explorer/detail';
 import { useCell } from './cell';
 import { RowDetail } from './row-detail';
@@ -424,14 +425,14 @@ export function ExplorerScreen({
                     {memberScoped ? (
                       <div className="field">
                         <label htmlFor="explorer-member">{t('explorer.member')}</label>
-                        <select id="explorer-member" className="select" value={member} onChange={(event) => setMember(event.target.value)}>
+                        <SelectBox id="explorer-member" className="select" value={member} onChange={(event) => setMember(event.target.value)}>
                           <option value="">{t('explorer.allMembers')}</option>
                           {members.map((item) => (
                             <option key={item.id} value={item.id}>
                               {item.name}
                             </option>
                           ))}
-                        </select>
+                        </SelectBox>
                       </div>
                     ) : null}
                     {query.params.map((param) => (
@@ -441,13 +442,13 @@ export function ExplorerScreen({
                           {param.required ? ' *' : ''}
                         </label>
                         {param.type === 'select' ? (
-                          <select id={`explorer-${param.name}`} className="select" value={values[param.name] ?? param.default ?? ''} onChange={(event) => setValues({ ...values, [param.name]: event.target.value })}>
+                          <SelectBox id={`explorer-${param.name}`} className="select" value={values[param.name] ?? param.default ?? ''} onChange={(event) => setValues({ ...values, [param.name]: event.target.value })}>
                             {(param.options ?? []).map((option) => (
                               <option key={option} value={option}>
                                 {WORD_OPTIONS.has(option) ? t(`explorer.option.${option}` as MessageKey) : option}
                               </option>
                             ))}
-                          </select>
+                          </SelectBox>
                         ) : param.type === 'sql' ? (
                           <textarea
                             id={`explorer-${param.name}`}

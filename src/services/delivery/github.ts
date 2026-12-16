@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { GitHubErrorKey } from '@/core/delivery/github';
 import { tailText } from '@/core/delivery/logs';
 import { contentPath, ghBranchSchema, ghCompareSchema, ghContentSchema, ghDispatchSchema, ghEnvironmentsSchema, ghGitCommitSchema, ghJobSchema, ghJobsSchema, ghPendingSchema, ghRepoSchema, ghRunSchema, ghRunsSchema, ghTagSchema, ghTreeSchema, ghUserSchema, ghWorkflowsSchema, githubErrorKey } from '@/core/delivery/github';
-import { HOST_TRAITS, workflowFile } from '@/core/delivery/model';
+import { BRANCH_PAGES, BRANCH_PAGE_SIZE, HOST_TRAITS, workflowFile } from '@/core/delivery/model';
 import type { InlineComment, MergeMethod, ReviewEvent } from '@/core/delivery/pulls';
 import { ghCheckRunsSchema, ghIssueCommentSchema, ghPullFileSchema, ghPullSchema, ghReviewCommentSchema, ghReviewSchema, ghStatusSchema } from '@/core/delivery/pulls';
 import type { GhThreadNode, LineComment, ReviewSide } from '@/core/delivery/review';
@@ -127,10 +127,22 @@ export function gitHub(token: string, apiUrl?: string | null) {
       return parse(ghWorkflowsSchema, (await call('GET', `${repo(owner, name)}/actions/workflows`, { query: { per_page: 100 } })).json).workflows;
     },
     async branches(owner: string, name: string) {
-      return parse(ghBranchSchema, (await call('GET', `${repo(owner, name)}/branches`, { query: { per_page: 100 } })).json);
+      const out: z.infer<typeof ghBranchSchema> = [];
+      for (let page = 1; page <= BRANCH_PAGES; page += 1) {
+        const batch = parse(ghBranchSchema, (await call('GET', `${repo(owner, name)}/branches`, { query: { per_page: BRANCH_PAGE_SIZE, page } })).json);
+        out.push(...batch);
+        if (batch.length < BRANCH_PAGE_SIZE) break;
+      }
+      return out;
     },
     async tags(owner: string, name: string) {
-      return parse(ghTagSchema, (await call('GET', `${repo(owner, name)}/tags`, { query: { per_page: 100 } })).json);
+      const out: z.infer<typeof ghTagSchema> = [];
+      for (let page = 1; page <= BRANCH_PAGES; page += 1) {
+        const batch = parse(ghTagSchema, (await call('GET', `${repo(owner, name)}/tags`, { query: { per_page: BRANCH_PAGE_SIZE, page } })).json);
+        out.push(...batch);
+        if (batch.length < BRANCH_PAGE_SIZE) break;
+      }
+      return out;
     },
     async runs(owner: string, name: string, etag?: string | null) {
       const reply = await call('GET', `${repo(owner, name)}/actions/runs`, { etag, query: { per_page: 30 } });

@@ -22,6 +22,7 @@ import type { PickableResource } from '@/features/costs/components/resource-pick
 import { ResourcePicker } from '@/features/costs/components/resource-picker';
 import { assignCostAction } from '../actions';
 import { BodySkeleton } from '@/shared/ui/skeleton';
+import { SelectBox } from '@/shared/ui/select-box';
 
 export type CostsScope = { type: 'project' } | { type: 'resource'; resourceId: string; name: string };
 
@@ -140,13 +141,13 @@ export function CostsScreen({
         <div className="costs-controls">
           <div className="field">
             <label htmlFor="costs-range">{t('costs.range')}</label>
-            <select id="costs-range" className="select" value={range} onChange={(event) => setRange(event.target.value as CostRange)}>
+            <SelectBox id="costs-range" className="select" value={range} onChange={(event) => setRange(event.target.value as CostRange)}>
               {COST_RANGES.map((value) => (
                 <option key={value} value={value}>
                   {t(`costs.range.${value}` as MessageKey)}
                 </option>
               ))}
-            </select>
+            </SelectBox>
           </div>
           {range === 'custom' ? (
             <>
@@ -170,20 +171,20 @@ export function CostsScreen({
           </div>
           <div className="field">
             <label htmlFor="costs-group">{t('costs.groupBy')}</label>
-            <select id="costs-group" className="select" value={group} onChange={(event) => setGroup(event.target.value as CostGroup)}>
+            <SelectBox id="costs-group" className="select" value={group} onChange={(event) => setGroup(event.target.value as CostGroup)}>
               {groups.map((value) => (
                 <option key={value} value={value}>
                   {t(`costs.group.${value}` as MessageKey)}
                 </option>
               ))}
-            </select>
+            </SelectBox>
           </div>
           <div className="field">
             <label htmlFor="costs-metric">{t('costs.metric')}</label>
-            <select id="costs-metric" className="select" value={metric} onChange={(event) => setMetric(event.target.value as CostMetric)}>
+            <SelectBox id="costs-metric" className="select" value={metric} onChange={(event) => setMetric(event.target.value as CostMetric)}>
               <option value="net">{t('costs.metric.net')}</option>
               <option value="gross">{t('costs.metric.gross')}</option>
-            </select>
+            </SelectBox>
           </div>
           {scope.type === 'project' ? (
             <div className="field costs-resources">
@@ -388,7 +389,7 @@ export function CostsScreen({
                         <td className="num">{money.full(item.total)}</td>
                         {canConfigure ? (
                           <td>
-                            <select
+                            <SelectBox
                               className="select input-sm"
                               defaultValue=""
                               aria-label={t('costs.col.assign')}
@@ -407,7 +408,7 @@ export function CostsScreen({
                                   {resource.name}
                                 </option>
                               ))}
-                            </select>
+                            </SelectBox>
                           </td>
                         ) : null}
                       </tr>

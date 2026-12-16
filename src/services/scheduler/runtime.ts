@@ -1,6 +1,7 @@
 import { isPolicyDue } from '@/core/backups/types';
 import { cronDue, parseCron } from '@/core/flows/cron';
 import { intervalDue } from '@/core/flows/evaluate';
+import { clustersAwaitingMembers } from '@/core/clusters/derive';
 import { prisma } from '@/services/db/client';
 import { notifyOverdue, runPolicy } from '@/services/backups/runner';
 import { collectResource } from '@/services/collectors/collect';
@@ -42,16 +43,18 @@ import { periodicTick } from '@/services/claude/periodic';
 interface SchedulerState {
   started: boolean;
   timers: NodeJS.Timeout[];
-  resources: { id: string; intervalSec: number }[];
+  resources: { id: string; intervalSec: number; kind: string; clusterId: string | null }[];
   resourcesAt: number;
   inFlight: number;
+  bootedAt: number;
 }
 
 const store = globalThis as typeof globalThis & { __wizmoniScheduler?: SchedulerState };
 const MAX_PARALLEL = 8;
+const CLUSTER_WAIT_MS = 120_000;
 
 function state(): SchedulerState {
-  store.__wizmoniScheduler ??= { started: false, timers: [], resources: [], resourcesAt: 0, inFlight: 0 };
+  store.__wizmoniScheduler ??= { started: false, timers: [], resources: [], resourcesAt: 0, inFlight: 0, bootedAt: Date.now() };
   return store.__wizmoniScheduler;
 }
 
@@ -63,11 +66,13 @@ function log(message: string, error?: unknown): void {
 async function collectorTick(): Promise<void> {
   const current = state();
   if (Date.now() - current.resourcesAt > 10_000) {
-    current.resources = await prisma.resource.findMany({ where: { enabled: true }, select: { id: true, intervalSec: true } });
+    current.resources = await prisma.resource.findMany({ where: { enabled: true }, select: { id: true, intervalSec: true, kind: true, clusterId: true } });
     current.resourcesAt = Date.now();
   }
+  const waiting = Date.now() - current.bootedAt < CLUSTER_WAIT_MS ? clustersAwaitingMembers(current.resources, (id) => Boolean(peekLive(id)?.collectedAt)) : null;
   for (const resource of current.resources) {
     if (current.inFlight >= MAX_PARALLEL) return;
+    if (waiting?.has(resource.id)) continue;
     const live = peekLive(resource.id);
     if (live?.running) continue;
     if (live?.collectedAt && Date.now() - live.collectedAt < resource.intervalSec * 1000) continue;

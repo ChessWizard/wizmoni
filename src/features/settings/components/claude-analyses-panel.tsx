@@ -14,6 +14,7 @@ import { useTranslator } from '@/shared/i18n/provider';
 import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
 import { Chip, Notice, Panel } from '@/shared/ui/primitives';
+import { SelectBox } from '@/shared/ui/select-box';
 import type { FormResult } from '../actions';
 import type { ClaudeAnalysesData } from '../claude-analyses-actions';
 import { loadClaudeAnalysesAction, saveClaudeAnalysesAction } from '../claude-analyses-actions';
@@ -127,34 +128,34 @@ function AnalysisCard({ analysis, item, usage, projects, hidden, onChange }: { a
         </div>
         <div className="field">
           <label htmlFor={`${id}-effort`}>{t('scope.effort')}</label>
-          <select id={`${id}-effort`} className="select" value={item.effort} onChange={(event) => onChange({ effort: event.target.value as Effort })}>
+          <SelectBox id={`${id}-effort`} className="select" value={item.effort} onChange={(event) => onChange({ effort: event.target.value as Effort })}>
             {EFFORTS.map((value) => (
               <option key={value} value={value}>
                 {t(`settings.effort.${value}` as MessageKey)}
               </option>
             ))}
-          </select>
+          </SelectBox>
           <span className="hint">{effortHint}</span>
         </div>
         <div className="field">
           <label htmlFor={`${id}-language`}>{t('analysis.language')}</label>
-          <select id={`${id}-language`} className="select" value={item.language} onChange={(event) => onChange({ language: event.target.value as OutputLanguage })}>
+          <SelectBox id={`${id}-language`} className="select" value={item.language} onChange={(event) => onChange({ language: event.target.value as OutputLanguage })}>
             {OUTPUT_LANGUAGES.map((language) => (
               <option key={language} value={language}>
                 {t(`analysis.languageName.${language}` as MessageKey)}
               </option>
             ))}
-          </select>
+          </SelectBox>
         </div>
         <div className="field">
           <label htmlFor={`${id}-notify`}>{t('claudeAnalyses.notifyRisk')}</label>
-          <select id={`${id}-notify`} className="select" value={item.notifyRisk} onChange={(event) => onChange({ notifyRisk: event.target.value as NotifyLevel })}>
+          <SelectBox id={`${id}-notify`} className="select" value={item.notifyRisk} onChange={(event) => onChange({ notifyRisk: event.target.value as NotifyLevel })}>
             {NOTIFY_LEVELS.map((level) => (
               <option key={level} value={level}>
                 {level === 'never' ? t('claudeAnalyses.notifyNever') : t(`analysis.risk.${level}` as MessageKey)}
               </option>
             ))}
-          </select>
+          </SelectBox>
           <span className="hint">{t('claudeAnalyses.notifyHint')}</span>
         </div>
         <div className="field full">

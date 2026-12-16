@@ -15,6 +15,7 @@ Bir flow; bir tetikleyici, isteğe bağlı bir koşul ve bir aksiyondur. Yeni fl
 | Bulgu | Seçilen kurallar (ya da tüm kurallar) için belirli bir önem derecesi ve üstünde bir bulgu açıldığında ya da ağırlaştığında |
 | Dış çağrı | Bir şey flow'un gizli URL'ini çağırdığında |
 | Deploy regresyonu | [Regresyon izleme](34-delivery.md#regresyon-izleme), seçilen sunuculardan birine, hiçbiri seçilmediyse herhangi bir sunucuya yapılan bir deploy'dan sonra regresyonu doğruladığında |
+| Deploy | Seçilen sunuculardan birine, hiçbiri seçilmediyse herhangi bir sunucuya yeni bir deploy geldiğinde: pipeline deploy'u, API ile gönderilen bir deploy ya da platformun bildirdiği bir sürüm değişikliği. Bildirim mesajında ve *Pipeline başlat* girdilerinde `{{deploy.version}}`, `{{deploy.revision}}`, `{{deploy.image}}` ve `{{deploy.resource}}` kullanılabilir. |
 
 Zamanlama wizmoni dışında hiçbir şeye ihtiyaç duymaz; bu yüzden bulutta da on-prem'de de aynı çalışır. wizmoni planlanan dakikada kapalıysa çalışma, üç saat içinde geri gelirse o an yapılır; daha eski kaçırılmış çalışmalar topluca ateşlenmez, atlanır.
 
@@ -22,7 +23,10 @@ Dış çağrı, `x-wizmoni-token: <token>` başlığıyla `/api/flows/<id>/trigg
 
 ## Koşul
 
-İsteğe bağlı: bir kaynağın bir metriği, bir operatör (`>`, `>=`, `<`, `<=`, `==`, `!=`), bir değer ve bir süre. Koşul yalnızca süre içindeki her toplama onu sağlıyorsa geçerlidir; veri yoksa asla geçerli değildir.
+İsteğe bağlı ve iki türden biri:
+
+- **Metrik:** bir kaynağın bir metriği, bir operatör (`>`, `>=`, `<`, `<=`, `==`, `!=`), bir değer ve bir süre. Koşul yalnızca süre içindeki her toplama onu sağlıyorsa geçerlidir; veri yoksa asla geçerli değildir.
+- **SLO hata bütçesi:** bir SLO ve hata bütçesinden yüzde olarak en az ne kadar kalması gerektiği. 100 hiç harcanmamış, 0 tükenmiş bütçedir; negatif bir değer aşılmış bütçeye de izin verir. Ölçüm yoksa asla geçerli değildir. Deploy'lar ve diğer riskli değişiklikler için kapı budur: SLO yanarken flow hiçbir şey yapmaz.
 
 ## Aksiyonlar
 
@@ -36,6 +40,7 @@ Dış çağrı, `x-wizmoni-token: <token>` başlığıyla `/api/flows/<id>/trigg
 | Yedek al | Bir yedekleme politikasını çalıştırır |
 | Pipeline başlat | Bağlı bir reponun bir workflow'unu bir branch ya da tag üzerinde, girdileri Teslimat altındaki **Pipeline başlat** ile aynı formda doldurularak başlatır. *Zamanlanmış* tetikleyiciyle bu, zamanlanmış bir deploy'dur. |
 | Deploy'u geri al | Bir sunucunun bağının önceki başarılı deploy'unu, Teslimat altındaki **Geri al** gibi yeniden çalıştırır. *Deploy regresyonunda* tetikleyicisiyle, regresyon görülen sunucu hangisiyse onu geri almak için *Regresyona yol açan deploy*'u seç. |
+| SLO sınırını ayarla | Bir eşik SLO'sunun sınırını bir metriğin yakın ortalamasından belirler; aşağıda anlatıldığı gibi |
 
 CPU çekirdek (`1`, `2`) ya da milicore (`500m`), bellek bir birimle (`512Mi`, `2Gi`) verilir. Cloud Run yalnızca belirli çiftleri kabul eder (2 CPU en az 1 GiB ister); platformun reddi çalışmaya kaydedilir.
 
@@ -51,6 +56,18 @@ Tetikleyicisi *Deploy regresyonunda*, eylemi *Regresyona yol açan deploy* seçi
 4. Aksi halde farklı bir commit'e ait önceki başarılı deploy'u, GitHub'ın 30 günü içinde yeniden çalıştırır ve çalıştırmayı kaydeder.
 
 *Regresyona yol açan deploy* yalnızca *Deploy regresyonunda* tetikleyicisiyle seçilebilir. Tetikleyiciyi seçili sunucularla sınırla ya da tümü için listeyi boş bırak. Her flow gibi dry run'da başlar; çalışmaları *#41 deploy çalıştırmasını yeniden çalıştırarak api-prod servisini a1b2c3d sürümüne geri al.* der ve hiçbir şey olmaz. Bekleme süresi de geçerlidir; bir kez geri alan flow bu süre içinde yeniden geri almaz.
+
+## SLO sınırını yüke göre ayarlamak
+
+Eşik SLO'su her dakikayı *backlog 60'ın altında* gibi sabit bir sınıra göre değerlendirir. Doğru sınır sistemin ne kadar hızlı çalıştığına bağlıysa, *SLO sınırını ayarla* onu yükle birlikte hareket ettirir:
+
+`sınır = min(en çok, max(en az, ortalama × çarpan))`, tam sayıya yuvarlanır.
+
+Ortalama, bir consumer'ın `ack_rate`'i gibi bir metriğin bir penceredeki (varsayılan 900 sn) ortalamasıdır. Sınır yalnızca yeni değer mevcut değerden en az asgari değişim kadar (varsayılan %20) farklıysa değişir; böylece her küçük dalgalanmada oynamaz. Metriğin pencerede verisi yoksa flow **güvenli sınırı** bir kez uygular ve uyarı gönderir; güvenli sınır yoksa sınır olduğu gibi kalır.
+
+Sınırı bu yolla değiştirmek SLO'nun geçmişini korur. Ölçülmüş dakikalar aldıkları kararı korur, yalnızca o andan sonraki dakikalar yeni sınırı kullanır. SLO sayfasında göstergeyi düzenlemek ise ölçümü baştan başlatır. Her çalışma eski sınırı, yenisini, ortalamayı ve saati flow'un çalışmalarına kaydeder; böylece bir dakikanın hangi sınıra göre değerlendirildiği görülebilir.
+
+Flow durursa ya da kapatılırsa sınır en son yazdığı değerde kalır; sabit bir sınıra dönmek için flow'u kapatıp sınırı elle ayarlayın.
 
 ## Otomatik ölçekleme nasıl karar verir
 
@@ -91,6 +108,20 @@ Bir NATS consumer'ının worker'larını ölçülen backlog'a ve günün saatine
 1. **Zamanlanmış deploy.** Tetikleyici *Zamanlanmış*, `Europe/Istanbul`'da `0 22 * * 1-4`. Aksiyon *Pipeline başlat*: repo `acme/shop`, workflow `deploy.yml`, branch `release`, formda `environment` girdisi `production`.
 2. **Güvenlik ağı.** *api-prod* için *Deploy regresyonunda* tetikleyicili, *Regresyona yol açan deploy* seçili *Deploy'u geri al* aksiyonlu ikinci bir flow. 3.600 sn'lik bekleme süresi onu saatte bir geri almayla sınırlar.
 3. **Canlıya almak.** İkisini de bir hafta dry run'da bırak. Her gece ilki *acme/shop reposundaki deploy.yml workflow'unu release üzerinde başlat.* kaydeder; ikincisi bir şey regresyona girdiyse neyi geri alacağını kaydeder. Sonra ikisinde de **Canlıya al**.
+
+## Örnek: worker'ın hızına uyan bir backlog sınırı
+
+*Webhook teslim gecikmesi* SLO'su, `EVENTS/sender-group` backlog'u 60'ın üstündeyse o dakikayı kötü sayar. Gece bu consumer saniyede 0,006–0,03 mesaj ack'ler; orada 60 bekleyen mesaj dakikalarca gecikme demektir. Gündüz saniyede 0,3–0,6 hızda ise bir iki dakika demektir.
+
+1. **Flow.** Tetikleyici *Zamanlanmış*, `*/15 * * * *`. Aksiyon *SLO sınırını ayarla*: *Webhook teslim gecikmesi* SLO'su, hız NATS kaynağından, metrik `consumer.EVENTS/sender-group.ack_rate` (worker'ın toplamı değil, o consumer'ın kendi hızı), pencere 900 sn, çarpan 60, en az 10, en çok 120, asgari değişim %20, güvenli sınır 60.
+2. **Ne yapar.** Gece sınır 10 tabanında durur. Gündüz yaklaşık 18 ile 38 arasında gezer. Ani yükte 120'de durur; 222'lik bir backlog yine kötü bir dakikadır. Consumer tıkanırsa hızı düşer, sınır daralır ve SLO sorunu daha erken fark eder.
+3. **Canlıya almak.** Birkaç gün dry run'da bırakıp çalışmalarını okuyun (*15 dk ortalaması 0,3, sınır 18 olur; 60 değerinden %70 fark*), sonra **Canlıya al**.
+
+## Örnek: bir sürümü yalnızca SLO tutarken yükseltmek
+
+1. **Tetikleyici.** Staging sunucusu için *Deploy*.
+2. **Kapı.** *SLO hata bütçesi* koşulu: staging erişilebilirlik SLO'sunun bütçesinin en az %50'si kalmış olsun.
+3. **Aksiyon.** *Pipeline başlat*: `main` üzerinde `deploy-prod.yml`, `version` girdisi `{{deploy.version}}`. Böylece her staging deploy'u aynı sürümün production deploy'unu başlatır, ama staging bütçesini yakarken başlatmaz.
 
 <!-- foot -->
 ← Önceki: [Kapasite ve sistem analizi](07-capacity.md) · [Dokümantasyon](README.md) · Sonraki: [Yedekler](09-backups.md) →

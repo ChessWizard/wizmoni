@@ -13,6 +13,7 @@ import { usePaged } from '@/shared/lib/use-paged';
 import { Icon } from '@/shared/ui/icons';
 import { ActionButton, LoadMore, Segmented } from '@/shared/ui/interactive';
 import { Chip, Empty, Panel } from '@/shared/ui/primitives';
+import { SelectBox } from '@/shared/ui/select-box';
 import { useModelChoice, useModelPick } from '@/features/assistant/components/ask-claude';
 import { setPlaybookStatusAction } from '@/features/assistant/actions';
 import { loadAnalysesAction, loadPlaybooksAction } from '../actions';
@@ -250,13 +251,13 @@ export function AnalysesView({
           ]}
         />
         {view === 'analyses' ? (
-          <select className="select select-sm" value={filter} onChange={(event) => router.push(event.target.value === 'all' ? base : `${base}&kind=${event.target.value}`)} aria-label={t('analyses.filter')}>
+          <SelectBox className="select select-sm" value={filter} onChange={(event) => router.push(event.target.value === 'all' ? base : `${base}&kind=${event.target.value}`)} aria-label={t('analyses.filter')}>
             {FILTERS.map((item) => (
               <option key={item} value={item}>
                 {t(`analyses.filter.${item}` as MessageKey)}
               </option>
             ))}
-          </select>
+          </SelectBox>
         ) : null}
       </div>
       {view === 'analyses' ? <AnalysisList key={filter} project={project} filter={filter} first={analyses} selectedId={selectedId} /> : <PlaybookList project={project} first={playbooks} canOperate={canOperate} />}

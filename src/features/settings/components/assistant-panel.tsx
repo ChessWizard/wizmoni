@@ -18,6 +18,7 @@ import { saveAssistantAction, setApiKeyAction, testApiKeyAction } from '../actio
 import { ClaudeAnalysesPanel } from './claude-analyses-panel';
 import { FormResultLine } from './form-result';
 import { PasswordInput } from '@/shared/ui/password-input';
+import { SelectBox } from '@/shared/ui/select-box';
 
 export interface AssistantReadiness {
   key: { masked: string | null; source: 'settings' | 'env' | 'none' };
@@ -71,13 +72,13 @@ function ModelEffortFields({
       </div>
       <div className="field">
         <label htmlFor={`scope-${scope}-effort`}>{t('scope.effort')}</label>
-        <select id={`scope-${scope}-effort`} className="select" value={effort} onChange={(event) => onEffort(event.target.value as Effort)}>
+        <SelectBox id={`scope-${scope}-effort`} className="select" value={effort} onChange={(event) => onEffort(event.target.value as Effort)}>
           {EFFORTS.map((value) => (
             <option key={value} value={value}>
               {t(`settings.effort.${value}` as MessageKey)}
             </option>
           ))}
-        </select>
+        </SelectBox>
       </div>
     </>
   );
@@ -216,10 +217,10 @@ export function AssistantPanel({ initial, ready, canConfigure }: { initial: Scop
                 <ModelEffortFields scope="auto" model={value.auto.model} effort={value.auto.effort} onModel={(model) => patch('auto', { model })} onEffort={(effort) => patch('auto', { effort })} />
                 <div className="field">
                   <label htmlFor="scope-auto-severity">{t('scope.auto.severity')}</label>
-                  <select id="scope-auto-severity" className="select" value={value.auto.severity} onChange={(event) => patch('auto', { severity: event.target.value as 'WARN' | 'CRIT' })}>
+                  <SelectBox id="scope-auto-severity" className="select" value={value.auto.severity} onChange={(event) => patch('auto', { severity: event.target.value as 'WARN' | 'CRIT' })}>
                     <option value="CRIT">{t('severity.CRIT')}</option>
                     <option value="WARN">{t('scope.auto.warnAndUp')}</option>
-                  </select>
+                  </SelectBox>
                 </div>
                 <div className="field">
                   <label htmlFor="scope-auto-limit">{t('scope.auto.dailyLimit')}</label>
@@ -250,13 +251,13 @@ export function AssistantPanel({ initial, ready, canConfigure }: { initial: Scop
                 </div>
                 <div className="field">
                   <label htmlFor="scope-review-notify">{t('scope.review.notifyRisk')}</label>
-                  <select id="scope-review-notify" className="select" value={value.review.notifyRisk} onChange={(event) => patch('review', { notifyRisk: event.target.value as ScopesInput['review']['notifyRisk'] })}>
+                  <SelectBox id="scope-review-notify" className="select" value={value.review.notifyRisk} onChange={(event) => patch('review', { notifyRisk: event.target.value as ScopesInput['review']['notifyRisk'] })}>
                     {RISKS.map((risk) => (
                       <option key={risk} value={risk}>
                         {t(`analysis.risk.${risk}` as MessageKey)}
                       </option>
                     ))}
-                  </select>
+                  </SelectBox>
                   <span className="hint">{t('scope.review.notifyHint')}</span>
                 </div>
                 <LanguageField scope="review" value={value.review.language} onChange={(language) => patch('review', { language })} />
@@ -334,13 +335,13 @@ function LanguageField({ scope, value, onChange }: { scope: 'auto' | 'review'; v
   return (
     <div className="field">
       <label htmlFor={`scope-${scope}-language`}>{t('analysis.language')}</label>
-      <select id={`scope-${scope}-language`} className="select" value={value} onChange={(event) => onChange(event.target.value as OutputLanguage)}>
+      <SelectBox id={`scope-${scope}-language`} className="select" value={value} onChange={(event) => onChange(event.target.value as OutputLanguage)}>
         {OUTPUT_LANGUAGES.map((language) => (
           <option key={language} value={language}>
             {t(`analysis.languageName.${language}` as MessageKey)}
           </option>
         ))}
-      </select>
+      </SelectBox>
       <span className="hint">{t(`scope.${scope}.languageHint` as MessageKey)}</span>
     </div>
   );

@@ -1,7 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import type { OutputLanguage } from '@/core/claude/prompts';
 import { languageOf } from '@/core/claude/scopes';
-import { linkSchema } from '@/core/delivery/model';
+import { linkSchema, orderBranches } from '@/core/delivery/model';
 import type { WorkflowDraft, WorkflowSaveInput } from '@/core/delivery/workflows';
 import { WORKFLOW_DIR, WORKFLOW_DRAFT_JSON_SCHEMA, WORKFLOW_DRAFT_JSON_SHAPE, blockingIssues, draftOf, hostSummary, lintWorkflow, proposalBranch, workflowDraftSchema, workflowInstruction, workflowPathFor } from '@/core/delivery/workflows';
 import { describeError } from '@/core/format/errors';
@@ -59,9 +59,7 @@ export async function repositoryBranches(projectId: string, repositoryId: string
   const repository = await repositoryOf(projectId, repositoryId);
   try {
     const branches = await clientOf(repository.credential).branches(repository.owner, repository.name);
-    const names = branches.map((branch) => branch.name);
-    const preferred = repository.defaultBranch;
-    return preferred && names.includes(preferred) ? [preferred, ...names.filter((name) => name !== preferred)] : names;
+    return orderBranches(branches.map((branch) => branch.name), repository.defaultBranch);
   } catch (error) {
     throw failure(error);
   }

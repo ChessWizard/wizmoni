@@ -314,7 +314,9 @@ describe.skipIf(!url)('Delivery providers on PostgreSQL with fake GitLab and Arg
     if ('error' in plan) throw new Error(plan.error);
     expect(plan.choice).toMatchObject({ state: 'ready', current: { runId: startedRow.id }, target: { runId: first.id, externalRef: 'gitlab:deployment:71:7001' } });
     gl.calls.length = 0;
-    expect(await actions.rollbackAction(project.id, linked.id)).toEqual({ ok: true, runId: first.id });
+    expect(await actions.rollbackAction(project.id, linked.id, { currentRunId: first.id, targetRunId: startedRow.id })).toEqual({ error: 'delivery.rollback.error.changed' });
+    expect(gl.calls.filter((call) => call.method === 'POST')).toEqual([]);
+    expect(await actions.rollbackAction(project.id, linked.id, { currentRunId: startedRow.id, targetRunId: first.id })).toEqual({ ok: true, runId: first.id });
     expect(gl.calls.filter((call) => call.method === 'POST').map((call) => call.path)).toEqual(['/api/v4/projects/42/jobs/7001/retry']);
     expect(await prisma.pipelineRun.findUniqueOrThrow({ where: { id: first.id } })).toMatchObject({ status: 'queued', attempt: 2, deployedAt: null, triggeredById: operator.id });
     const audits = await prisma.auditEvent.findMany({ where: { projectId: project.id }, select: { kind: true } });

@@ -98,6 +98,21 @@ describe('GitHub client', () => {
     expect((await client.tags('acme', 'api')).map((tag) => tag.name)).toEqual(['v1.2.0', 'v1.10.0']);
   });
 
+  it('reads every page of branches, not only the first hundred', async () => {
+    const pages: string[] = [];
+    stub((call) => {
+      const page = new URL(call.url).searchParams.get('page') ?? '1';
+      pages.push(page);
+      if (page === '1') return json(Array.from({ length: 100 }, (_, index) => ({ name: `CU-${index}` })));
+      if (page === '2') return json([{ name: 'develop' }, { name: 'main', protected: true }]);
+      return json([]);
+    });
+    const names = (await gitHub('ghp_secret-token-value-123456').branches('acme', 'api')).map((branch) => branch.name);
+    expect(names).toHaveLength(102);
+    expect(names).toContain('develop');
+    expect(pages).toEqual(['1', '2']);
+  });
+
   it('reads, reviews, comments on and merges pull requests', async () => {
     const PULL = { number: 9, title: 'Timeout', state: 'open', draft: false, head: { ref: 'fix', sha: 'b'.repeat(40) }, base: { ref: 'main' }, user: { login: 'ana' }, mergeable: true, mergeable_state: 'clean' };
     const calls = stub((call) => {

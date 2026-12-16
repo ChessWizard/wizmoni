@@ -16,6 +16,7 @@ import { HelpTip } from '@/shared/ui/help-tip';
 import type { IconName } from '@/shared/ui/icons';
 import { Icon } from '@/shared/ui/icons';
 import { ButtonLink, Chip, Notice, Panel } from '@/shared/ui/primitives';
+import { SelectBox } from '@/shared/ui/select-box';
 import { mergePullAction } from '../actions';
 import { StateChip, shortSha, useErrorText } from './delivery-parts';
 import { DeployDialog } from './deploy-dialog';
@@ -207,13 +208,13 @@ function Merge({ project, detail }: { project: { id: string; slug: string }; det
         <div className="row wrap" style={{ gap: 10 }}>
           <label className="row small" style={{ gap: 6 }}>
             {t('delivery.pull.merge.method')}
-            <select className="select select-sm" value={method} onChange={(event) => setMethod(event.target.value as MergeMethod)}>
+            <SelectBox className="select select-sm" value={method} onChange={(event) => setMethod(event.target.value as MergeMethod)}>
               {MERGE_METHODS.map((value) => (
                 <option key={value} value={value}>
                   {t(`delivery.pull.method.${value}` as MessageKey)}
                 </option>
               ))}
-            </select>
+            </SelectBox>
           </label>
           <span className="xs muted">{t(`delivery.pull.method.${method}.hint` as MessageKey)}</span>
         </div>

@@ -10,6 +10,7 @@ import { useFormat } from '@/shared/lib/format';
 import { ActionButton } from '@/shared/ui/interactive';
 import { Chip, Empty, Notice, Panel } from '@/shared/ui/primitives';
 import { ResourceMark } from '@/shared/ui/tech-logos';
+import { SelectBox } from '@/shared/ui/select-box';
 import { saveResilienceAction } from '../actions';
 import { VerdictChip } from './shared';
 
@@ -32,13 +33,13 @@ function BehaviourEditor({ project, item, canConfigure }: { project: { id: strin
   const relationId = item.relationId;
   return (
     <div className="row wrap" style={{ gap: 6 }}>
-      <select className="select" style={{ width: 170 }} value={behaviour} onChange={(event) => setBehaviour(event.target.value as FailureBehaviour)} aria-label={t('deps.behaviour')}>
+      <SelectBox className="select" style={{ width: 170 }} value={behaviour} onChange={(event) => setBehaviour(event.target.value as FailureBehaviour)} aria-label={t('deps.behaviour')}>
         {FAILURE_BEHAVIOURS.map((value) => (
           <option key={value} value={value}>
             {t(`deps.behaviour.${value}` as MessageKey)}
           </option>
         ))}
-      </select>
+      </SelectBox>
       <input className="input input-sm" style={{ width: 220 }} value={note} maxLength={500} onChange={(event) => setNote(event.target.value)} placeholder={t('deps.notePlaceholder')} aria-label={t('deps.note')} />
       <ActionButton
         small

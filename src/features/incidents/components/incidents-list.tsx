@@ -14,6 +14,7 @@ import { Icon } from '@/shared/ui/icons';
 import { LoadMore, Modal, Segmented } from '@/shared/ui/interactive';
 import { Chip, Empty, Panel } from '@/shared/ui/primitives';
 import { SeverityChip } from '@/shared/ui/status';
+import { SelectBox } from '@/shared/ui/select-box';
 import type { IncidentBulkAction } from '@/core/insights/lifecycle';
 import type { BulkChoice } from '@/features/insights/components/finding-lifecycle';
 import { BulkBar, PickBox } from '@/features/insights/components/finding-lifecycle';
@@ -244,7 +245,7 @@ function DeclareDialog({ project, resources, policies, onClose }: { project: { i
           </div>
           <div className="field">
             <label htmlFor="inc-policy">{t('incident.field.policy')}</label>
-            <select id="inc-policy" className="select" value={policyId} onChange={(event) => setPolicyId(event.target.value)}>
+            <SelectBox id="inc-policy" className="select" value={policyId} onChange={(event) => setPolicyId(event.target.value)}>
               <option value="">{t('incident.noPolicy')}</option>
               {policies.map((policy) => (
                 <option key={policy.id} value={policy.id}>
@@ -252,7 +253,7 @@ function DeclareDialog({ project, resources, policies, onClose }: { project: { i
                   {policy.isDefault ? ` · ${t('escalation.default')}` : ''}
                 </option>
               ))}
-            </select>
+            </SelectBox>
           </div>
           <div className="field full">
             <label htmlFor="inc-summary">{t('incident.field.summary')}</label>

@@ -156,7 +156,7 @@ describe.skipIf(!url)('Claude dashboard planner on PostgreSQL', () => {
       ['w1', 'stat'],
       ['w2', 'metric'],
     ]);
-    expect(result.plan.dropped).toEqual([{ title: 'Yabancı', reason: 'resource' }]);
+    expect(result.plan.dropped).toEqual([{ title: 'Yabancı', reason: 'resource', detail: foreign.id }]);
     expect(result.plan.notes).toEqual({ w1: 'Birikim ilk sinyal.' });
     const call = fake.calls[0];
     expect(call.context).toContain('LIVE CONTEXT');
@@ -181,8 +181,16 @@ describe.skipIf(!url)('Claude dashboard planner on PostgreSQL', () => {
     expect(fake.calls[1].context).toContain('<current_board>');
     expect(fake.calls[1].instruction).toContain('Add only the widgets the board is missing');
 
-    fake.reply = (): DashboardPlan => ({ name: 'Boş', summary: '', gaps: [], widgets: [widget({ kind: 'metric', resourceId: nats.id, keys: ['made.up'] })] });
-    expect(await planDashboardAction(project.id, { prompt: 'uydurma', mode: 'new' })).toEqual({ error: 'dashboards.plan.error.empty' });
+    fake.reply = (): DashboardPlan => ({ name: 'Boş', summary: '', gaps: ['İşleme süresi ölçülmüyor.'], widgets: [widget({ kind: 'metric', title: 'Uydurma', resourceId: nats.id, keys: ['made.up'] })] });
+    expect(await planDashboardAction(project.id, { prompt: 'uydurma', mode: 'new' })).toEqual({
+      error: 'dashboards.plan.error.empty',
+      dropped: [{ title: 'Uydurma', reason: 'keys', detail: 'made.up' }],
+      gaps: ['İşleme süresi ölçülmüyor.'],
+    });
+    const empty = await prisma.analysis.findFirst({ where: { projectId: project.id, kind: 'dashboard', status: 'FAILED' }, orderBy: { createdAt: 'desc' } });
+    expect(empty?.error).toBe('Claude proposed 1 widget and none could be used: 1 used metric keys the resource does not record.');
+    expect(empty?.text).toContain('- Uydurma: used metric keys the resource does not record (made.up)');
+    expect(empty?.text).toContain('İşleme süresi ölçülmüyor.');
 
     fake.reply = null;
     expect(await planDashboardAction(project.id, { prompt: 'hata', mode: 'new' })).toEqual({ error: 'no reply prepared' });
@@ -222,7 +230,7 @@ describe.skipIf(!url)('Claude dashboard planner on PostgreSQL', () => {
     expect(result.plan.widgets).toHaveLength(1);
     expect(result.plan.widgets[0]).toMatchObject({ kind: 'query', query: 'pg.sql', params: { sql: 'SELECT n AS day, n * 2 AS orders FROM generate_series(1, 3) AS n' }, view: 'bar', x: 'day', y: ['orders'], split: null, columns: [{ key: 'orders', label: 'Siparişler', hidden: false }], refresh: '5m' });
     expect(result.plan.dropped).toEqual([
-      { title: 'Yanlış kaynak', reason: 'resource' },
+      { title: 'Yanlış kaynak', reason: 'resource', detail: nats.id },
       { title: 'Bozuk', reason: 'query', detail: expect.stringContaining(`no_such_table_${suffix}`) },
     ]);
     const call = fake.calls[0];

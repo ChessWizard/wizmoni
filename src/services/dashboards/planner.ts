@@ -6,7 +6,7 @@ import { analysisEngine, languageOf } from '@/core/claude/scopes';
 import type { Widget } from '@/core/dashboards/model';
 import { MAX_WIDGETS, queryDefinitionSchema } from '@/core/dashboards/model';
 import type { PlanMode, PlanQuerySource, PlanSources, PlannedBoard } from '@/core/dashboards/plan';
-import { DASHBOARD_PLAN_JSON_SCHEMA, DASHBOARD_PLAN_JSON_SHAPE, MAX_PLANNED, currentBoardBlock, dashboardPlanSchema, planCatalog, planInstruction, planQueryBlock, planSourcesBlock, planWidgets } from '@/core/dashboards/plan';
+import { DASHBOARD_PLAN_JSON_SCHEMA, DASHBOARD_PLAN_JSON_SHAPE, MAX_PLANNED, currentBoardBlock, dashboardPlanSchema, dropReport, dropSummary, planCatalog, planInstruction, planQueryBlock, planSourcesBlock, planWidgets } from '@/core/dashboards/plan';
 import { fitMapping } from '@/core/dashboards/query';
 import { describeError } from '@/core/format/errors';
 import { relationName } from '@/core/metrics/catalog';
@@ -32,7 +32,9 @@ export interface PlanRequest {
   language: OutputLanguage;
 }
 
-export type PlanResult = { board: PlannedBoard; model: string; analysisId: string } | { error: string };
+export type PlanFailure = { error: string; dropped?: PlannedBoard['dropped']; gaps?: string[]; analysisId?: string };
+
+export type PlanResult = { board: PlannedBoard; model: string; analysisId: string } | PlanFailure;
 
 export async function planSources(projectId: string): Promise<PlanSources> {
   const [resources, links, slos, checks, budgets] = await Promise.all([
@@ -162,8 +164,8 @@ export async function planDashboard(request: PlanRequest): Promise<PlanResult> {
     const board = await checkQueries(planWidgets(outcome.result, planCatalog(sources, queries), request.mode === 'append' ? request.current : [], room), request);
     const model = outcome.model ?? scope.model;
     if (!board.widgets.length) {
-      await prisma.analysis.update({ where: { id: row.id }, data: { status: 'FAILED', finishedAt: new Date(), model, error: 'No proposed widget matched the project’s sources.' } });
-      return { error: 'dashboards.plan.error.empty' };
+      await prisma.analysis.update({ where: { id: row.id }, data: { status: 'FAILED', finishedAt: new Date(), model, summary: board.summary || null, error: dropSummary(board.dropped), text: dropReport(board.dropped, board.gaps) } });
+      return { error: 'dashboards.plan.error.empty', dropped: board.dropped, gaps: board.gaps, analysisId: row.id };
     }
     await prisma.analysis.update({ where: { id: row.id }, data: { status: 'SUCCEEDED', finishedAt: new Date(), model, summary: board.summary || null, text: report(board, language) } });
     return { board, model, analysisId: row.id };

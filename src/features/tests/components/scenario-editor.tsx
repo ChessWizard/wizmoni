@@ -18,6 +18,7 @@ import { Icon } from '@/shared/ui/icons';
 import { ConfirmButton, Segmented } from '@/shared/ui/interactive';
 import { PasswordInput } from '@/shared/ui/password-input';
 import { Empty, Notice, Panel } from '@/shared/ui/primitives';
+import { SelectBox } from '@/shared/ui/select-box';
 import { clearBaselineAction, deleteScenarioAction, saveScenarioAction } from '../actions';
 import type { ResourceOption } from './scenarios-view';
 import { RunDialog } from './run-dialog';
@@ -51,13 +52,13 @@ function LoadFields({ type, load, onChange, steps }: { type: ScenarioType; load:
     <div className="form-grid">
       <div className="field full">
         <span className="label">{t('tests.load.step')}</span>
-        <select className="select" value={load.step} onChange={(event) => set({ step: Number(event.target.value) })}>
+        <SelectBox className="select" value={load.step} onChange={(event) => set({ step: Number(event.target.value) })}>
           {steps.map((step, index) => (
             <option key={index} value={index} disabled={step.kind !== 'http'}>
               {t('tests.step.n', { n: index + 1 })} {step.name ? `· ${step.name}` : step.kind === 'http' ? `· ${step.method} ${step.url}` : ''}
             </option>
           ))}
-        </select>
+        </SelectBox>
       </div>
       {type === 'spike' ? (
         <>
@@ -233,26 +234,26 @@ export function ScenarioEditor({
               <label className="label" htmlFor="tests-resource">
                 {t('tests.field.resource')}
               </label>
-              <select id="tests-resource" className="select" value={input.resourceId ?? ''} onChange={(event) => update((current) => ({ ...current, resourceId: event.target.value || null }))} disabled={!canOperate}>
+              <SelectBox id="tests-resource" className="select" value={input.resourceId ?? ''} onChange={(event) => update((current) => ({ ...current, resourceId: event.target.value || null }))} disabled={!canOperate}>
                 <option value="">{t('tests.field.noResource')}</option>
                 {resources.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.name}
                   </option>
                 ))}
-              </select>
+              </SelectBox>
             </div>
             <div className="field">
               <label className="label" htmlFor="tests-type">
                 {t('tests.field.type')}
               </label>
-              <select id="tests-type" className="select" value={input.type} onChange={(event) => changeType(event.target.value as ScenarioType)} disabled={!canOperate}>
+              <SelectBox id="tests-type" className="select" value={input.type} onChange={(event) => changeType(event.target.value as ScenarioType)} disabled={!canOperate}>
                 {SCENARIO_TYPES.map((type) => (
                   <option key={type} value={type}>
                     {typeLabel(t, type)}
                   </option>
                 ))}
-              </select>
+              </SelectBox>
               <span className="hint">{t(`tests.typeHint.${input.type}` as MessageKey)}</span>
             </div>
             <div className="field">

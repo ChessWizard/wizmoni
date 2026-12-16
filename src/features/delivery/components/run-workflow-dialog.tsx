@@ -8,6 +8,7 @@ import { FieldLabel } from '@/shared/ui/help-tip';
 import { Icon } from '@/shared/ui/icons';
 import { Modal } from '@/shared/ui/interactive';
 import { Notice } from '@/shared/ui/primitives';
+import { SelectBox } from '@/shared/ui/select-box';
 import { repositoryOptionsAction, startWorkflowAction } from '../actions';
 import { ProviderBadge, useErrorText } from './delivery-parts';
 import { DispatchFields, useDispatchForm } from './dispatch-fields';
@@ -46,7 +47,7 @@ export function RunWorkflowDialog({
   const [loadedOptions, setLoadedOptions] = useState<{ key: string; options: Options | null; error: string | null } | null>(null);
   const [workflow, setWorkflow] = useState(initial?.workflow ?? '');
   const [ref, setRef] = useState(initial?.ref ?? '');
-  const [sure, setSure] = useState(false);
+  const [sureFor, setSureFor] = useState<string | null>(null);
   const [error, setError] = useState<{ key: string; detail: string | null } | null>(null);
   const [pending, start] = useTransition();
   const fixedRepository = Boolean(initial?.locked && initial.repositoryId);
@@ -75,6 +76,8 @@ export function RunWorkflowDialog({
   const optionsError = loadedOptions?.key === repositoryId ? loadedOptions.error : null;
 
   const needsRef = provider !== 'argocd';
+  const confirmKey = `${repositoryId}\u0000${workflow}\u0000${ref}`;
+  const sure = sureFor === confirmKey;
   const form = useDispatchForm(project.id, repositoryId && workflow && (ref || !needsRef) ? { repositoryId, workflow, ref } : null);
   const runnable = (options?.workflows ?? []).filter((item) => provider !== 'github' || workflowPathOf(item.path));
   const chosen = runnable.find((item) => item.path === workflow) ?? null;
@@ -114,7 +117,7 @@ export function RunWorkflowDialog({
         <div className="form-grid">
           <div className="field">
             <label htmlFor="start-repo">{t('delivery.field.repository')}</label>
-            <select
+            <SelectBox
               id="start-repo"
               className="select mono"
               value={repositoryId}
@@ -131,12 +134,12 @@ export function RunWorkflowDialog({
                   {item.provider && item.provider !== 'github' ? ` · ${t(`delivery.provider.${item.provider}.name`)}` : ''}
                 </option>
               ))}
-            </select>
+            </SelectBox>
           </div>
           <div className="field">
             <label htmlFor="start-workflow">{provider === 'github' ? t('delivery.field.workflow') : t(`delivery.provider.${provider}.workflow`)}</label>
             {options ? (
-              <select id="start-workflow" className="select mono" value={workflow} disabled={fixedWorkflow} onChange={(event) => setWorkflow(event.target.value)}>
+              <SelectBox id="start-workflow" className="select mono" value={workflow} disabled={fixedWorkflow} onChange={(event) => setWorkflow(event.target.value)}>
                 {!workflow ? <option value="">{t('delivery.start.chooseWorkflow')}</option> : null}
                 {fixedWorkflow && !chosen && workflow ? <option value={workflow}>{fileName}</option> : null}
                 {runnable.map((item) => (
@@ -145,7 +148,7 @@ export function RunWorkflowDialog({
                     {item.active ? '' : ` · ${t('delivery.start.disabled')}`}
                   </option>
                 ))}
-              </select>
+              </SelectBox>
             ) : (
               <input id="start-workflow" className="input mono" value={fileName} readOnly placeholder={optionsError ? '' : t('delivery.start.loading')} />
             )}
@@ -174,7 +177,7 @@ export function RunWorkflowDialog({
               </datalist>
             </>
           ) : options ? (
-            <select id="start-ref" className="select mono" value={ref} onChange={(event) => setRef(event.target.value)}>
+            <SelectBox id="start-ref" className="select mono" value={ref} onChange={(event) => setRef(event.target.value)}>
               {!ref ? <option value="">{t('delivery.deploy.chooseRef')}</option> : null}
               <optgroup label={t('delivery.deploy.branches')}>
                 {options.branches.map((branch) => (
@@ -193,7 +196,7 @@ export function RunWorkflowDialog({
                   ))}
                 </optgroup>
               ) : null}
-            </select>
+            </SelectBox>
           ) : (
             <input id="start-ref" className="input mono" value={ref} maxLength={200} onChange={(event) => setRef(event.target.value)} />
           )}
@@ -205,7 +208,7 @@ export function RunWorkflowDialog({
             : t(`delivery.provider.${provider}.deployWarning`, { workflow: fileName || '—', ref: shownRef, repository: repository?.fullName ?? '—' })}
         </Notice>
         <label className="row small" style={{ gap: 8 }}>
-          <input type="checkbox" checked={sure} onChange={(event) => setSure(event.target.checked)} />
+          <input type="checkbox" checked={sure} onChange={(event) => setSureFor(event.target.checked ? confirmKey : null)} />
           {t('delivery.start.confirm', { workflow: fileName || '—', ref: provider === 'github' ? ref || '—' : shownRef })}
         </label>
         {error ? <div className="error-text small">{errorText(error.key, error.detail)}</div> : null}

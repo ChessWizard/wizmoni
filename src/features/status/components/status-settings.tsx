@@ -17,6 +17,7 @@ import { withBasePath } from '@/shared/lib/base-path';
 import { Icon } from '@/shared/ui/icons';
 import { CopyButton } from '@/shared/ui/interactive';
 import { Chip, Notice, Panel } from '@/shared/ui/primitives';
+import { SelectBox } from '@/shared/ui/select-box';
 import { checkStatusDomainAction, saveStatusPageAction } from '../actions';
 import { previewStatus } from '../preview';
 import { LiveLevel, StatusExplainPanel, useStatusExplain } from './status-explain';
@@ -379,7 +380,7 @@ export function StatusPagePanel({ projectId, initial, sources, canConfigure }: {
                   </div>
                   <div className="field">
                     <label>{t('statusPage.field.source')}</label>
-                    <select
+                    <SelectBox
                       className="select"
                       value={component.source.type}
                       disabled={readOnly}
@@ -393,18 +394,18 @@ export function StatusPagePanel({ projectId, initial, sources, canConfigure }: {
                           {t(`statusPage.source.${type}` as MessageKey)}
                         </option>
                       ))}
-                    </select>
+                    </SelectBox>
                   </div>
                   <div className="field">
                     <label>{t(`statusPage.source.${component.source.type}` as MessageKey)}</label>
-                    <select className="select" value={component.source.id} disabled={readOnly} onChange={(event) => patch(component.id, { source: { ...component.source, id: event.target.value } })}>
+                    <SelectBox className="select" value={component.source.id} disabled={readOnly} onChange={(event) => patch(component.id, { source: { ...component.source, id: event.target.value } })}>
                       {!options.some((option) => option.id === component.source.id) ? <option value={component.source.id}>{t('statusPage.sourceMissing')}</option> : null}
                       {options.map((option) => (
                         <option key={option.id} value={option.id}>
                           {option.name}
                         </option>
                       ))}
-                    </select>
+                    </SelectBox>
                   </div>
                   <ExtraSourcesEditor component={component} sources={sources} readOnly={readOnly} onChange={(extra) => patch(component.id, { extra })} />
                   <div className="field full">
@@ -430,23 +431,23 @@ export function StatusPagePanel({ projectId, initial, sources, canConfigure }: {
         <div className="form-grid">
           <div className="field">
             <label htmlFor="status-uptime">{t('statusPage.field.uptimeDays')}</label>
-            <select id="status-uptime" className="select" value={uptimeDays} disabled={readOnly} onChange={(event) => setUptimeDays(Number(event.target.value))}>
+            <SelectBox id="status-uptime" className="select" value={uptimeDays} disabled={readOnly} onChange={(event) => setUptimeDays(Number(event.target.value))}>
               {UPTIME_DAYS.map((days) => (
                 <option key={days} value={days}>
                   {t('statusPage.days', { days })}
                 </option>
               ))}
-            </select>
+            </SelectBox>
           </div>
           <div className="field">
             <label htmlFor="status-history">{t('statusPage.field.historyDays')}</label>
-            <select id="status-history" className="select" value={historyDays} disabled={readOnly} onChange={(event) => setHistoryDays(Number(event.target.value))}>
+            <SelectBox id="status-history" className="select" value={historyDays} disabled={readOnly} onChange={(event) => setHistoryDays(Number(event.target.value))}>
               {HISTORY_DAYS.map((days) => (
                 <option key={days} value={days}>
                   {t('statusPage.days', { days })}
                 </option>
               ))}
-            </select>
+            </SelectBox>
           </div>
         </div>
         <label className="check" style={{ marginTop: 12 }}>
@@ -455,13 +456,13 @@ export function StatusPagePanel({ projectId, initial, sources, canConfigure }: {
         </label>
         <div className="field" style={{ marginTop: 12 }}>
           <label htmlFor="status-auto">{t('statusPage.auto.field')}</label>
-          <select id="status-auto" className="select" value={autoIncidents} disabled={readOnly} onChange={(event) => setAutoIncidents(event.target.value as AutoIncidents)}>
+          <SelectBox id="status-auto" className="select" value={autoIncidents} disabled={readOnly} onChange={(event) => setAutoIncidents(event.target.value as AutoIncidents)}>
             {AUTO_INCIDENTS.map((item) => (
               <option key={item} value={item}>
                 {t(`statusPage.auto.${item}` as MessageKey)}
               </option>
             ))}
-          </select>
+          </SelectBox>
           <span className="hint">{t('statusPage.auto.hint')}</span>
         </div>
       </Panel>

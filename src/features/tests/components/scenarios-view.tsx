@@ -13,6 +13,7 @@ import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
 import { ActionButton } from '@/shared/ui/interactive';
 import { Chip, Empty, Notice, Panel } from '@/shared/ui/primitives';
+import { SelectBox } from '@/shared/ui/select-box';
 import { proposeTestsAction, saveScenarioAction, startTestRunAction } from '../actions';
 import { RiskChip, RunState, TargetChip, errorText, typeLabel } from './shared';
 
@@ -78,13 +79,13 @@ function Scanner({ project, resources, canOperate }: { project: { id: string; sl
         <p className="small muted">{t('tests.scan.lede')}</p>
         {resources.length ? (
           <div className="row wrap" style={{ gap: 8 }}>
-            <select className="select" style={{ minWidth: 220, flex: '1 1 220px', maxWidth: 420 }} value={resourceId} onChange={(event) => setResourceId(event.target.value)} aria-label={t('tests.scan.resource')}>
+            <SelectBox className="select" style={{ minWidth: 220, flex: '1 1 220px', maxWidth: 420 }} value={resourceId} onChange={(event) => setResourceId(event.target.value)} aria-label={t('tests.scan.resource')}>
               {resources.map((resource) => (
                 <option key={resource.id} value={resource.id}>
                   {resource.name} · {t(`kind.${resource.kind}` as MessageKey)}
                 </option>
               ))}
-            </select>
+            </SelectBox>
             <button type="button" className="btn btn-primary" disabled={pending || !resourceId || !canOperate} onClick={scan}>
               <Icon name={pending ? 'refresh' : 'search'} size={15} className={pending ? 'spin' : undefined} />
               {t('tests.scan.run')}
@@ -148,13 +149,13 @@ export function ScenariosView({ project, rows, resources, canOperate }: { projec
         actions={
           canOperate ? (
             <>
-              <select className="select input-sm" value={type} onChange={(event) => setType(event.target.value as ScenarioType)} aria-label={t('tests.field.type')}>
+              <SelectBox className="select input-sm" value={type} onChange={(event) => setType(event.target.value as ScenarioType)} aria-label={t('tests.field.type')}>
                 {SCENARIO_TYPES.map((value) => (
                   <option key={value} value={value}>
                     {typeLabel(t, value)}
                   </option>
                 ))}
-              </select>
+              </SelectBox>
               <button type="button" className="btn btn-sm" onClick={() => router.push(`/p/${project.slug}/tests/scenarios/new?type=${type}`)}>
                 <Icon name="plus" size={14} />
                 {t('tests.scenarios.new')}

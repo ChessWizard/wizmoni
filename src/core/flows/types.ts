@@ -17,6 +17,7 @@ export const triggerSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('external') }),
   z.object({ type: z.literal('regression'), resourceIds: z.array(z.string().min(1)).max(50).default([]) }),
+  z.object({ type: z.literal('deploy'), resourceIds: z.array(z.string().min(1)).max(50).default([]) }),
   z.object({
     type: z.literal('schedule'),
     cron: z.string().trim().refine((value) => parseCron(value) !== null, { message: 'Not a five-field cron expression' }),
@@ -30,14 +31,42 @@ export const ROLLBACK_FROM_TRIGGER = '@regressed';
 export const OPERATORS = ['>', '>=', '<', '<=', '==', '!='] as const;
 export type Operator = (typeof OPERATORS)[number];
 
-export const conditionSchema = z.object({
+export const metricConditionSchema = z.object({
+  kind: z.literal('metric').optional(),
   resourceId: z.string().min(1),
   metric: z.string().min(1),
   op: z.enum(OPERATORS),
   value: z.number(),
   forSec: z.number().min(0).max(86_400).default(0),
 });
+export type MetricCondition = z.infer<typeof metricConditionSchema>;
+
+export const sloConditionSchema = z.object({
+  kind: z.literal('slo'),
+  sloId: z.string().min(1),
+  minRemainingPct: z.number().min(-1_000).max(100).default(50),
+});
+export type SloCondition = z.infer<typeof sloConditionSchema>;
+
+export const conditionSchema = z.union([sloConditionSchema, metricConditionSchema]);
 export type FlowCondition = z.infer<typeof conditionSchema>;
+
+export function isSloCondition(condition: FlowCondition): condition is SloCondition {
+  return condition.kind === 'slo';
+}
+
+export const DEPLOY_FIELDS = ['version', 'revision', 'image', 'resource'] as const;
+export type DeployField = (typeof DEPLOY_FIELDS)[number];
+export type DeployValues = Record<DeployField, string>;
+const DEPLOY_PLACEHOLDER = /\{\{\s*deploy\.([a-z]+)\s*\}\}/g;
+
+export function usesDeployValues(text: string): boolean {
+  return [...text.matchAll(DEPLOY_PLACEHOLDER)].length > 0;
+}
+
+export function fillDeployValues(text: string, values: DeployValues): string {
+  return text.replace(DEPLOY_PLACEHOLDER, (whole, field: string) => ((DEPLOY_FIELDS as readonly string[]).includes(field) ? values[field as DeployField] : whole));
+}
 
 export const actionSchema = z.discriminatedUnion('type', [
   z.object({
@@ -78,6 +107,20 @@ export const actionSchema = z.discriminatedUnion('type', [
     inputs: inputsSchema,
   }),
   z.object({ type: z.literal('rollback'), linkId: z.string().min(1) }),
+  z
+    .object({
+      type: z.literal('slo_limit'),
+      sloId: z.string().min(1),
+      sourceId: z.string().min(1),
+      key: z.string().trim().min(1).max(200),
+      windowSec: z.number().int().min(60).max(86_400).default(900),
+      factor: z.number().positive().max(1_000_000).default(60),
+      min: z.number().finite().default(10),
+      max: z.number().finite().default(120),
+      minChangePct: z.number().min(0).max(1_000).default(20),
+      fallback: z.number().finite().nullable().default(null),
+    })
+    .refine((action) => action.min <= action.max, { message: 'flow.sloLimit.error.range' }),
   z
     .object({
       type: z.literal('resize'),

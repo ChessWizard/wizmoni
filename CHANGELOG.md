@@ -4,6 +4,32 @@ What each release brings, newest first. The image for every version is on Docker
 
 [Türkçe](CHANGELOG.tr.md)
 
+## 0.1.0-beta.7
+
+### New
+
+- **SLO limits that follow the load** — the flow action *Adjust an SLO limit* sets a threshold SLO's limit from a metric's recent average (for example a consumer's ack rate), between a floor and a ceiling, with a fallback when there is no data. Minutes already measured keep their verdict ([Flows](docs/en/08-flows.md#adjusting-an-slo-limit-to-the-load)).
+- **Deploy-triggered flows** — a flow can start when a deploy lands on chosen servers, and pass `{{deploy.version}}`, `{{deploy.revision}}`, `{{deploy.image}}` and `{{deploy.resource}}` on to a pipeline's inputs or a notification, for example to promote a staging release to production ([Flows](docs/en/08-flows.md#triggers)).
+- **SLO error budget as a gate** — a flow's condition can require an SLO to have a share of its error budget left, so deploys and other changes wait while the SLO burns.
+- **Searchable dropdowns** — every dropdown in the app shares one design: it opens beside its field instead of across the screen, lists with eight or more options get a search box, and it works from the keyboard.
+
+### Improved
+
+- **All branches and tags** — the branch and tag lists read every page from GitHub and GitLab, not only the first hundred, with the default branch first.
+- **Claude dashboard planner** — matches the metrics and resources Claude names more leniently, and when every suggestion is left out it shows why instead of failing ([Dashboards](docs/en/32-dashboards-views-search.md)).
+- **NATS TLS server name** — the server name in a NATS resource's client TLS is now used on every client connection too, not only in the certificate check, so an internal host name that the certificate does not list works.
+
+### Fixed
+
+- A NATS, Redis or ClickHouse cluster could show members missing (for example 1 of 3 up) and turn degraded when wizmoni read a member late, most often right after wizmoni restarted. A member the other members still see now counts as up, and after a restart a cluster is read only once its members have been read again.
+- The confirmation in **Deploy** and **Run a pipeline** stayed ticked after the branch, tag, workflow or repository was changed.
+- **Roll back** could go back to a different version than the dialog showed if another deploy landed while it was open; it now rolls back only the pair shown, or asks again.
+
+### Upgrade notes
+
+- No database migrations.
+- If a NATS resource's address is a name its certificate does not list, set **Client TLS → Server name** to a name the certificate does list; the `cert.invalid` finding then closes at the next certificate check.
+
 ## 0.1.0-beta.6
 
 ### New

@@ -205,6 +205,7 @@ export function currentBoardBlock(widgets: readonly Widget[]): string {
 
 export interface PlanCatalog {
   resources: ReadonlyMap<string, ReadonlySet<string>>;
+  names: ReadonlyMap<string, readonly string[]>;
   sql: ReadonlyMap<string, SqlDialect>;
   slos: ReadonlySet<string>;
   checks: ReadonlySet<string>;
@@ -230,45 +231,109 @@ function finite(value: number | null): number | null {
   return value !== null && Number.isFinite(value) ? value : null;
 }
 
-function candidate(item: PlannedWidget, catalog: PlanCatalog): Record<string, unknown> | DropReason {
-  const keysOf = item.resourceId ? catalog.resources.get(item.resourceId) : undefined;
-  const known = keysOf ? [...new Set(item.keys.map((key) => key.trim()))].filter((key) => keysOf.has(key)) : [];
+interface Drop {
+  reason: DropReason;
+  detail?: string;
+}
+
+function drop(reason: DropReason, detail?: string | null): Drop {
+  return detail ? { reason, detail: detail.slice(0, 300) } : { reason };
+}
+
+function bare(value: string): string {
+  return value.trim().replace(/^[`'"]+|[`'"]+$/g, '').trim();
+}
+
+export function expandKey(raw: string): string[] {
+  const key = bare(raw);
+  const match = /^(.*?)\{([^{}]*)\}(.*)$/.exec(key);
+  if (!match) return key ? [key] : [];
+  const [, head, body, tail] = match;
+  return body
+    .split(',')
+    .map((leaf) => leaf.trim())
+    .filter(Boolean)
+    .flatMap((leaf) => expandKey(`${head}${leaf}${tail}`));
+}
+
+export function matchKeys(raw: readonly string[], known: ReadonlySet<string>): { found: string[]; missing: string[] } {
+  const lower = new Map<string, string>();
+  for (const key of known) if (!lower.has(key.toLowerCase())) lower.set(key.toLowerCase(), key);
+  const found: string[] = [];
+  const missing: string[] = [];
+  for (const key of raw.flatMap(expandKey)) {
+    const hit = known.has(key) ? key : lower.get(key.toLowerCase());
+    if (hit) {
+      if (!found.includes(hit)) found.push(hit);
+    } else if (!missing.includes(key)) missing.push(key);
+  }
+  return { found, missing };
+}
+
+export function resolveId(raw: string | null, ids: { has(id: string): boolean }, names: ReadonlyMap<string, readonly string[]>): string | null {
+  const value = raw ? bare(raw) : '';
+  if (!value) return null;
+  if (ids.has(value)) return value;
+  return names.get(value.toLowerCase())?.find((id) => ids.has(id)) ?? null;
+}
+
+function nameIndex(items: readonly { id: string; name: string }[]): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const item of items) {
+    const name = item.name.trim().toLowerCase();
+    if (name) out.set(name, [...(out.get(name) ?? []), item.id]);
+  }
+  return out;
+}
+
+function candidate(item: PlannedWidget, catalog: PlanCatalog): Record<string, unknown> | Drop {
+  const resourceId = resolveId(item.resourceId, catalog.resources, catalog.names);
+  const keysOf = resourceId ? catalog.resources.get(resourceId) : undefined;
+  const keys = keysOf ? matchKeys(item.keys, keysOf) : { found: [], missing: item.keys.flatMap(expandKey) };
+  const missingKeys = () => drop('keys', keys.missing.length ? keys.missing.join(', ') : null);
   switch (item.kind) {
     case 'metric':
-      if (!keysOf) return 'resource';
-      if (!known.length) return 'keys';
-      return { resourceId: item.resourceId, keys: known.slice(0, MAX_METRIC_KEYS) };
+      if (!keysOf) return drop('resource', item.resourceId);
+      if (!keys.found.length) return missingKeys();
+      return { resourceId, keys: keys.found.slice(0, MAX_METRIC_KEYS) };
     case 'stat':
-      if (!keysOf) return 'resource';
-      if (!known.length) return 'keys';
-      return { resourceId: item.resourceId, key: known[0], aggregate: item.aggregate && (STAT_AGGREGATES as readonly string[]).includes(item.aggregate) ? item.aggregate : 'last', direction: item.direction ?? 'above', warn: finite(item.warn), crit: finite(item.crit) };
+      if (!keysOf) return drop('resource', item.resourceId);
+      if (!keys.found.length) return missingKeys();
+      return { resourceId, key: keys.found[0], aggregate: item.aggregate && (STAT_AGGREGATES as readonly string[]).includes(item.aggregate) ? item.aggregate : 'last', direction: item.direction ?? 'above', warn: finite(item.warn), crit: finite(item.crit) };
     case 'findings':
-      return { resourceId: keysOf ? item.resourceId : null, severity: item.severity ?? 'all', limit: clampLimit(item.limit) };
+      return { resourceId: keysOf ? resourceId : null, severity: item.severity ?? 'all', limit: clampLimit(item.limit) };
     case 'incidents':
       return { scope: item.scope ?? 'active', limit: clampLimit(item.limit) };
-    case 'slo':
-      return item.targetId && catalog.slos.has(item.targetId) ? { sloId: item.targetId } : 'target';
-    case 'check':
-      return item.targetId && catalog.checks.has(item.targetId) ? { checkId: item.targetId } : 'target';
-    case 'budget':
-      return item.targetId && catalog.budgets.has(item.targetId) ? { budgetId: item.targetId } : 'target';
+    case 'slo': {
+      const id = resolveId(item.targetId, catalog.slos, catalog.names);
+      return id ? { sloId: id } : drop('target', item.targetId);
+    }
+    case 'check': {
+      const id = resolveId(item.targetId, catalog.checks, catalog.names);
+      return id ? { checkId: id } : drop('target', item.targetId);
+    }
+    case 'budget': {
+      const id = resolveId(item.targetId, catalog.budgets, catalog.names);
+      return id ? { budgetId: id } : drop('target', item.targetId);
+    }
     case 'resources':
-      return { resourceIds: [...new Set(item.resourceIds)].filter((id) => catalog.resources.has(id)).slice(0, 50) };
+      return { resourceIds: [...new Set(item.resourceIds.map((id) => resolveId(id, catalog.resources, catalog.names)).filter((id): id is string => id !== null))].slice(0, 50) };
     case 'text': {
       const markdown = (item.markdown ?? '').trim().slice(0, 4000);
-      return markdown ? { markdown } : 'empty';
+      return markdown ? { markdown } : drop('empty');
     }
     case 'query':
       return queryCandidate(item, catalog);
   }
 }
 
-function queryCandidate(item: PlannedWidget, catalog: PlanCatalog): Record<string, unknown> | DropReason {
-  const dialect = item.resourceId ? catalog.sql.get(item.resourceId) : undefined;
-  if (!dialect) return 'resource';
+function queryCandidate(item: PlannedWidget, catalog: PlanCatalog): Record<string, unknown> | Drop {
+  const resourceId = resolveId(item.resourceId, catalog.sql, catalog.names);
+  const dialect = resourceId ? catalog.sql.get(resourceId) : undefined;
+  if (!resourceId || !dialect) return drop('resource', item.resourceId);
   const sql = (item.sql ?? '').trim().replace(/;\s*$/, '');
-  if (!sql) return 'empty';
-  if (sql.length > 20_000) return 'invalid';
+  if (!sql) return drop('empty');
+  if (sql.length > 20_000) return drop('invalid', 'SQL longer than 20,000 characters');
   const params: Record<string, string> = { sql };
   const database = item.database?.trim();
   if (dialect === 'postgres' && database) params.database = database;
@@ -280,7 +345,7 @@ function queryCandidate(item: PlannedWidget, catalog: PlanCatalog): Record<strin
     .filter((column) => column.key && column.label && column.key.length <= 200 && !seen.has(column.key) && seen.add(column.key))
     .slice(0, MAX_QUERY_COLUMNS);
   return {
-    resourceId: item.resourceId,
+    resourceId,
     query: dialect === 'postgres' ? 'pg.sql' : 'ch.sql',
     params,
     member: null,
@@ -299,6 +364,10 @@ function queryCandidate(item: PlannedWidget, catalog: PlanCatalog): Record<strin
   };
 }
 
+function isDrop(value: Record<string, unknown> | Drop): value is Drop {
+  return typeof value.reason === 'string' && Object.keys(value).every((key) => key === 'reason' || key === 'detail');
+}
+
 export function planWidgets(plan: DashboardPlan, catalog: PlanCatalog, existing: readonly { id: string }[], room: number): PlannedBoard {
   const widgets: Widget[] = [];
   const notes: Record<string, string> = {};
@@ -311,14 +380,14 @@ export function planWidgets(plan: DashboardPlan, catalog: PlanCatalog, existing:
       continue;
     }
     const fields = candidate(item, catalog);
-    if (typeof fields === 'string') {
-      dropped.push({ title, reason: fields });
+    if (isDrop(fields)) {
+      dropped.push({ title, ...fields });
       continue;
     }
     const id = nextWidgetId([...existing, ...widgets]);
     const parsed = widgetSchema.safeParse({ id, kind: item.kind, title, w: nearestWidth(item.w), h: nearestHeight(item.h), ...fields });
     if (!parsed.success) {
-      dropped.push({ title, reason: 'invalid' });
+      dropped.push({ title, ...drop('invalid', parsed.error.issues.map((issue) => `${issue.path.join('.') || 'widget'}: ${issue.message}`).join('; ')) });
       continue;
     }
     widgets.push(parsed.data);
@@ -351,9 +420,35 @@ export function mergePlan(current: readonly Widget[], planned: readonly Widget[]
 export function planCatalog(sources: PlanSources, queries: readonly PlanQuerySource[] = []): PlanCatalog {
   return {
     resources: new Map(sources.resources.map((resource) => [resource.id, new Set(resource.keys)])),
+    names: nameIndex([...sources.resources, ...queries, ...sources.slos, ...sources.checks, ...sources.budgets]),
     sql: new Map(queries.filter((source) => source.schema).map((source) => [source.id, source.dialect])),
     slos: new Set(sources.slos.map((item) => item.id)),
     checks: new Set(sources.checks.map((item) => item.id)),
     budgets: new Set(sources.budgets.map((item) => item.id)),
   };
+}
+
+const DROP_WORDS: Record<DropReason, string> = {
+  resource: 'pointed at a resource this project does not have',
+  keys: 'used metric keys the resource does not record',
+  target: 'pointed at a missing SLO, check or budget',
+  empty: 'came without content',
+  invalid: 'had settings that were not valid',
+  full: 'did not fit on the board',
+  query: 'had SQL that failed when it was tried',
+};
+
+export function dropSummary(dropped: PlannedBoard['dropped']): string {
+  if (!dropped.length) return 'Claude proposed no widget.';
+  const counts = new Map<DropReason, number>();
+  for (const item of dropped) counts.set(item.reason, (counts.get(item.reason) ?? 0) + 1);
+  const parts = [...counts].map(([reason, count]) => `${count} ${DROP_WORDS[reason]}`);
+  return `Claude proposed ${dropped.length} widget${dropped.length === 1 ? '' : 's'} and none could be used: ${parts.join('; ')}.`;
+}
+
+export function dropReport(dropped: PlannedBoard['dropped'], gaps: readonly string[]): string {
+  const lines = [dropSummary(dropped)];
+  for (const item of dropped) lines.push(`- ${item.title || 'Untitled widget'}: ${DROP_WORDS[item.reason]}${item.detail ? ` (${item.detail})` : ''}`);
+  if (gaps.length) lines.push('', 'Gaps:', ...gaps.map((gap) => `- ${gap}`));
+  return lines.join('\n');
 }

@@ -14,6 +14,7 @@ import { Icon } from '@/shared/ui/icons';
 import { ActionButton, Segmented } from '@/shared/ui/interactive';
 import { Markdown } from '@/shared/ui/markdown';
 import { Chip } from '@/shared/ui/primitives';
+import { SelectBox } from '@/shared/ui/select-box';
 import { FailureBox } from '@/features/insights/components/claude-parts';
 import { reusePlaybookAction, setPlaybookStatusAction, startAnalysisAction } from '../actions';
 import { draftHref } from '../draft';
@@ -103,7 +104,7 @@ export function ModelPicker({ choice, value, onChange }: { choice: ModelChoice; 
   const known = choice.options.some((option) => option.id === value.model);
   return (
     <div className="model-picker">
-      <select className="select select-sm" aria-label={t('analysis.model')} value={value.model} onChange={(event) => onChange({ ...value, model: event.target.value })}>
+      <SelectBox className="select select-sm" aria-label={t('analysis.model')} value={value.model} onChange={(event) => onChange({ ...value, model: event.target.value })}>
         {!known ? <option value={value.model}>{value.model}</option> : null}
         {choice.options.map((option) => (
           <option key={option.id} value={option.id}>
@@ -111,21 +112,21 @@ export function ModelPicker({ choice, value, onChange }: { choice: ModelChoice; 
             {option.id === choice.defaultModel ? ` · ${t('analysis.default')}` : ''}
           </option>
         ))}
-      </select>
-      <select className="select select-sm" aria-label={t('analysis.effort')} value={value.effort} onChange={(event) => onChange({ ...value, effort: event.target.value as Effort })}>
+      </SelectBox>
+      <SelectBox className="select select-sm" aria-label={t('analysis.effort')} value={value.effort} onChange={(event) => onChange({ ...value, effort: event.target.value as Effort })}>
         {EFFORTS.map((effort) => (
           <option key={effort} value={effort}>
             {t(`settings.effort.${effort}` as MessageKey)}
           </option>
         ))}
-      </select>
-      <select className="select select-sm" aria-label={t('analysis.language')} title={t('analysis.language')} value={value.language} onChange={(event) => onChange({ ...value, language: event.target.value as OutputLanguage })}>
+      </SelectBox>
+      <SelectBox className="select select-sm" aria-label={t('analysis.language')} title={t('analysis.language')} value={value.language} onChange={(event) => onChange({ ...value, language: event.target.value as OutputLanguage })}>
         {OUTPUT_LANGUAGES.map((language) => (
           <option key={language} value={language}>
             {t(`analysis.languageName.${language}` as MessageKey)}
           </option>
         ))}
-      </select>
+      </SelectBox>
     </div>
   );
 }

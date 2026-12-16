@@ -10,6 +10,7 @@ import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { Icon } from '@/shared/ui/icons';
 import { Chip, Notice, Panel } from '@/shared/ui/primitives';
+import { SelectBox } from '@/shared/ui/select-box';
 import { saveProjectClaudeAction } from '../actions';
 
 export interface ProcessDefaults {
@@ -105,7 +106,7 @@ export function ClaudeProcessesPanel({
                           </div>
                         </td>
                         <td>
-                          <select className="select select-sm" disabled={!canConfigure} value={value.model ?? ''} onChange={(event) => set(process, { model: event.target.value || null })} aria-label={t('analysis.model')}>
+                          <SelectBox className="select select-sm" disabled={!canConfigure} value={value.model ?? ''} onChange={(event) => set(process, { model: event.target.value || null })} aria-label={t('analysis.model')}>
                             <option value="">{t('claudeProcess.inherit', { value: nameOf(base.model) })}</option>
                             {!known && value.model ? <option value={value.model}>{value.model}</option> : null}
                             {models.map((item) => (
@@ -113,18 +114,18 @@ export function ClaudeProcessesPanel({
                                 {item.name}
                               </option>
                             ))}
-                          </select>
+                          </SelectBox>
                         </td>
                         <td>
                           <div className="stack" style={{ gap: 2 }}>
-                            <select className="select select-sm" disabled={!canConfigure} value={value.effort ?? ''} onChange={(event) => set(process, { effort: (event.target.value || null) as Effort | null })} aria-label={t('analysis.effort')}>
+                            <SelectBox className="select select-sm" disabled={!canConfigure} value={value.effort ?? ''} onChange={(event) => set(process, { effort: (event.target.value || null) as Effort | null })} aria-label={t('analysis.effort')}>
                               <option value="">{t('claudeProcess.inherit', { value: t(`settings.effort.${base.effort}` as MessageKey) })}</option>
                               {EFFORTS.map((item) => (
                                 <option key={item} value={item}>
                                   {t(`settings.effort.${item}` as MessageKey)}
                                 </option>
                               ))}
-                            </select>
+                            </SelectBox>
                             {unsupported ? <span className="xs faint">{t('claudeProcess.effortFallback')}</span> : null}
                           </div>
                         </td>

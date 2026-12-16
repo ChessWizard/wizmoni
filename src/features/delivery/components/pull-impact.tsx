@@ -17,6 +17,7 @@ import { InlineMarkdown, Markdown } from '@/shared/ui/markdown';
 import type { Tone } from '@/shared/ui/primitives';
 import { Chip, Notice, Panel } from '@/shared/ui/primitives';
 import { SkeletonLines } from '@/shared/ui/skeleton';
+import { SelectBox } from '@/shared/ui/select-box';
 import { ModelPicker, useModelChoice, useModelPick } from '@/features/assistant/components/ask-claude';
 import { analyzePullAction } from '../actions';
 import { shortSha, useErrorText } from './delivery-parts';
@@ -638,13 +639,13 @@ export function PullImpactPanel({
         {analyses.length > 1 ? (
           <label className="impact-history">
             <span className="xs muted">{t('delivery.pull.impact.historyLabel')}</span>
-            <select className="select select-sm" value={current?.id ?? ''} onChange={(event) => setPicked(event.target.value)}>
+            <SelectBox className="select select-sm" value={current?.id ?? ''} onChange={(event) => setPicked(event.target.value)}>
               {analyses.map((item, index) => (
                 <option key={item.id} value={item.id}>
                   {[index === 0 ? t('delivery.pull.impact.latest') : null, t('delivery.ago', { time: format.ago(item.at) }), status(item)].filter(Boolean).join(' · ')}
                 </option>
               ))}
-            </select>
+            </SelectBox>
           </label>
         ) : null}
         {!current ? (

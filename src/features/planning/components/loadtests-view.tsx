@@ -10,6 +10,7 @@ import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
 import { CommandBlock, Modal } from '@/shared/ui/interactive';
 import { Chip, Empty, Notice, Panel } from '@/shared/ui/primitives';
+import { SelectBox } from '@/shared/ui/select-box';
 import { importLoadTestAction } from '../actions';
 import { fromLocalInput } from './shared';
 
@@ -71,14 +72,14 @@ function ImportModal({ project, resources, open, onClose }: { project: { id: str
         </label>
         <label className="field">
           <span className="label">{t('loadtest.field.resource')}</span>
-          <select className="select" value={resourceId} onChange={(event) => setResourceId(event.target.value)}>
+          <SelectBox className="select" value={resourceId} onChange={(event) => setResourceId(event.target.value)}>
             <option value="">{t('loadtest.field.noResource')}</option>
             {resources.map((resource) => (
               <option key={resource.id} value={resource.id}>
                 {resource.name} · {t(`kind.${resource.kind}` as MessageKey)}
               </option>
             ))}
-          </select>
+          </SelectBox>
           <span className="hint">{t('loadtest.field.resourceHint')}</span>
         </label>
         <label className="field">

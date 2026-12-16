@@ -46,6 +46,7 @@ import type { MailView } from '@/services/mail/settings';
 import { MailPanel } from './mail-panel';
 import { TabNav } from '@/shared/ui/tab-nav';
 import { PasswordInput } from '@/shared/ui/password-input';
+import { SelectBox } from '@/shared/ui/select-box';
 
 export interface UserRow {
   id: string;
@@ -223,13 +224,13 @@ function UserLine({ user, me }: { user: UserRow; me: { id: string; role: Role } 
       </td>
       <td>
         {editable ? (
-          <select className="select" value={user.role} onChange={(event) => form.submit(() => setUserRoleAction(user.id, event.target.value as Role))} disabled={form.pending}>
+          <SelectBox className="select" value={user.role} onChange={(event) => form.submit(() => setUserRoleAction(user.id, event.target.value as Role))} disabled={form.pending}>
             {ROLES.filter((role) => canAssign(me.role, role)).map((role) => (
               <option key={role} value={role}>
                 {t(`role.${role}`)}
               </option>
             ))}
-          </select>
+          </SelectBox>
         ) : (
           <Chip tone={user.role === 'OWNER' ? 'accent' : 'muted'}>{t(`role.${user.role}`)}</Chip>
         )}
@@ -333,13 +334,13 @@ function UsersPanel({ users, me }: { users: UserRow[]; me: { id: string; role: R
             </div>
             <div className="field">
               <label htmlFor="user-role">{t('users.role')}</label>
-              <select id="user-role" className="select" value={role} onChange={(event) => setRole(event.target.value as Role)}>
+              <SelectBox id="user-role" className="select" value={role} onChange={(event) => setRole(event.target.value as Role)}>
                 {assignable.map((option) => (
                   <option key={option} value={option}>
                     {t(`role.${option}`)}
                   </option>
                 ))}
-              </select>
+              </SelectBox>
             </div>
             <div className="field">
               <label htmlFor="user-password">{t('users.password')}</label>
@@ -474,13 +475,13 @@ function InvitationsPanel({ invitations, me, origin }: { invitations: Invitation
             </div>
             <div className="field">
               <label htmlFor="inv-role">{t('users.role')}</label>
-              <select id="inv-role" className="select" value={role} onChange={(event) => setRole(event.target.value as Role)}>
+              <SelectBox id="inv-role" className="select" value={role} onChange={(event) => setRole(event.target.value as Role)}>
                 {assignable.map((option) => (
                   <option key={option} value={option}>
                     {t(`role.${option}`)}
                   </option>
                 ))}
-              </select>
+              </SelectBox>
             </div>
           </div>
           {error ? <div className="error-text">{t(error as MessageKey)}</div> : null}

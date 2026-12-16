@@ -227,7 +227,7 @@ Workflow başlatmak operatör rolü ister ve her başlatma girdileriyle birlikte
 
 ### Geri almak
 
-**Sunucular ve pipeline'ları** panelinde bir bağdaki **Geri al**, şu ankinden önce çalışan sürümü yeniden deploy eder. wizmoni bağın deploy'larına en yeniden başlayarak bakar, şu an çalışanı alır ve ondan önceki, farklı bir commit'e ait en son başarılı deploy'u bulur. Pencere ikisini çalıştırma numaraları, commit'leri, yazarları ve zamanlarıyla gösterir; **Geri al** o önceki deploy çalıştırmasını GitHub'da yeniden çalıştırır: o zamanki commit, girdiler ve workflow dosyasıyla. Onayları ve koruma kuralları yeniden uygulanır.
+**Sunucular ve pipeline'ları** panelinde bir bağdaki **Geri al**, şu ankinden önce çalışan sürümü yeniden deploy eder. wizmoni bağın deploy'larına en yeniden başlayarak bakar, şu an çalışanı alır ve ondan önceki, farklı bir commit'e ait en son başarılı deploy'u bulur. Pencere ikisini çalıştırma numaraları, commit'leri, yazarları ve zamanlarıyla gösterir; **Geri al** o önceki deploy çalıştırmasını GitHub'da yeniden çalıştırır: o zamanki commit, girdiler ve workflow dosyasıyla. Onayları ve koruma kuralları yeniden uygulanır. Yalnızca pencerenin gösterdiği ikiliyi geri alır: pencere açıkken başka bir deploy gelirse hiçbir şey çalışmaz ve pencere yeniden onaylaman için yeni ikiliyi gösterir.
 
 - GitHub bir çalıştırmayı yalnızca başladıktan sonraki 30 gün içinde yeniden çalıştırır. Daha eski bir deploy için pencere bunu söyler; o zaman o sürümün tag'i ya da branch'i üzerinde **Deploy** ile workflow'u başlat.
 - Önceki çalıştırma hâlâ sürüyorsa bitmesini bekle.

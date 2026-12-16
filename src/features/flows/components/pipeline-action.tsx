@@ -9,6 +9,7 @@ import { useErrorText } from '@/features/delivery/components/delivery-parts';
 import { DispatchFields, useDispatchForm } from '@/features/delivery/components/dispatch-fields';
 import { useTranslator } from '@/shared/i18n/provider';
 import { Notice } from '@/shared/ui/primitives';
+import { SelectBox } from '@/shared/ui/select-box';
 
 type PipelineAction = Extract<FlowAction, { type: 'pipeline' }>;
 
@@ -60,18 +61,18 @@ export function PipelineActionFields({ projectId, action, onChange, repositories
       <div className="form-grid">
         <div className="field">
           <label htmlFor="act-repo">{t('delivery.field.repository')}</label>
-          <select id="act-repo" className="select mono" value={action.repositoryId} onChange={(event) => onChange({ ...action, repositoryId: event.target.value, workflow: '', ref: null, inputs: {} })}>
+          <SelectBox id="act-repo" className="select mono" value={action.repositoryId} onChange={(event) => onChange({ ...action, repositoryId: event.target.value, workflow: '', ref: null, inputs: {} })}>
             {!action.repositoryId ? <option value="">{t('delivery.dispatch.choose')}</option> : null}
             {repositories.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.fullName}
               </option>
             ))}
-          </select>
+          </SelectBox>
         </div>
         <div className="field">
           <label htmlFor="act-workflow">{t('delivery.field.workflow')}</label>
-          <select id="act-workflow" className="select mono" value={action.workflow} onChange={(event) => onChange({ ...action, workflow: event.target.value, inputs: {} })} disabled={!options}>
+          <SelectBox id="act-workflow" className="select mono" value={action.workflow} onChange={(event) => onChange({ ...action, workflow: event.target.value, inputs: {} })} disabled={!options}>
             {!action.workflow ? <option value="">{options ? t('delivery.start.chooseWorkflow') : t('delivery.start.loading')}</option> : null}
             {action.workflow && !runnable.some((item) => item.path === action.workflow) ? <option value={action.workflow}>{action.workflow.split('/').pop()}</option> : null}
             {runnable.map((item) => (
@@ -79,11 +80,11 @@ export function PipelineActionFields({ projectId, action, onChange, repositories
                 {item.name} · {item.path.split('/').pop()}
               </option>
             ))}
-          </select>
+          </SelectBox>
         </div>
         <div className="field">
           <label htmlFor="act-ref">{t('delivery.field.ref')}</label>
-          <select id="act-ref" className="select mono" value={action.ref ?? ''} onChange={(event) => onChange({ ...action, ref: event.target.value || null })}>
+          <SelectBox id="act-ref" className="select mono" value={action.ref ?? ''} onChange={(event) => onChange({ ...action, ref: event.target.value || null })}>
             <option value="">{t('flow.pipeline.defaultRef', { branch: options?.defaultBranch ?? '—' })}</option>
             {action.ref && options && !options.branches.includes(action.ref) && !options.tags.includes(action.ref) ? <option value={action.ref}>{action.ref}</option> : null}
             {options ? (
@@ -104,7 +105,7 @@ export function PipelineActionFields({ projectId, action, onChange, repositories
                 ))}
               </optgroup>
             ) : null}
-          </select>
+          </SelectBox>
         </div>
       </div>
       {optionsError ? <Notice tone="crit">{errorText(optionsError)}</Notice> : null}

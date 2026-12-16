@@ -9,6 +9,7 @@ import { FieldLabel } from '@/shared/ui/help-tip';
 import { Icon } from '@/shared/ui/icons';
 import { Modal } from '@/shared/ui/interactive';
 import { Kv, Notice } from '@/shared/ui/primitives';
+import { SelectBox } from '@/shared/ui/select-box';
 import { dispatchAction, repositoryOptionsAction } from '../actions';
 import { ProviderBadge, useErrorText } from './delivery-parts';
 import { DispatchFields, useDispatchForm } from './dispatch-fields';
@@ -22,7 +23,7 @@ export function DeployDialog({ project, target, onClose, onSent }: { project: { 
   const [freeRef, setFreeRef] = useState(false);
   const [tags, setTags] = useState<string[]>([]);
   const [ref, setRef] = useState(fallback);
-  const [sure, setSure] = useState(false);
+  const [sureFor, setSureFor] = useState<string | null>(null);
   const [error, setError] = useState<{ key: string; detail: string | null } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -47,6 +48,7 @@ export function DeployDialog({ project, target, onClose, onSent }: { project: { 
   }, [project.id, target.repository.id, target.tagPattern]);
 
   const needsRef = provider !== 'argocd';
+  const sure = sureFor !== null && sureFor === ref;
   const form = useDispatchForm(project.id, target.workflow && (ref || !needsRef) ? { repositoryId: target.repository.id, workflow: target.workflow, ref, linkId: target.linkId } : null);
   const send = () =>
     start(async () => {
@@ -110,7 +112,7 @@ export function DeployDialog({ project, target, onClose, onSent }: { project: { 
               </datalist>
             </>
           ) : branches ? (
-            <select id="deploy-ref" className="select mono" value={ref} onChange={(event) => setRef(event.target.value)}>
+            <SelectBox id="deploy-ref" className="select mono" value={ref} onChange={(event) => setRef(event.target.value)}>
               {!ref ? <option value="">{t('delivery.deploy.chooseRef')}</option> : null}
               {tags.length ? (
                 <optgroup label={t('delivery.deploy.tags', { pattern: target.tagPattern ?? '' })}>
@@ -129,7 +131,7 @@ export function DeployDialog({ project, target, onClose, onSent }: { project: { 
                   </option>
                 ))}
               </optgroup>
-            </select>
+            </SelectBox>
           ) : (
             <input id="deploy-ref" className="input mono" value={ref} onChange={(event) => setRef(event.target.value)} maxLength={200} placeholder={loadError ? '' : t('delivery.deploy.loadingBranches')} />
           )}
@@ -141,7 +143,7 @@ export function DeployDialog({ project, target, onClose, onSent }: { project: { 
         {target.workflow && (ref || !needsRef) ? <DispatchFields state={form} idPrefix="deploy-input" /> : null}
         <Notice tone="warn">{warning}</Notice>
         <label className="row small" style={{ gap: 8 }}>
-          <input type="checkbox" checked={sure} onChange={(event) => setSure(event.target.checked)} />
+          <input type="checkbox" checked={sure} onChange={(event) => setSureFor(event.target.checked ? ref : null)} />
           {t('delivery.deploy.confirm', { resource: target.resource.name, ref: ref || '—' })}
         </label>
         {error ? <div className="error-text small">{errorText(error.key, error.detail)}</div> : null}

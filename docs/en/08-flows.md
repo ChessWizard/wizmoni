@@ -15,6 +15,7 @@ A flow is a trigger, an optional condition and an action. New flows start **disa
 | Finding | When a finding opens or escalates for chosen rules (or any rule) at or above a severity |
 | External call | When something calls the flow's secret URL |
 | Deploy regression | When the [regression watch](34-delivery.md#regression-watch) confirms a regression after a deploy to one of the chosen servers, or to any server when none is chosen |
+| Deploy | When a new deploy lands on one of the chosen servers, or on any server when none is chosen: a pipeline deploy, a deploy sent through the API, or a version change the platform reports. A notification message and the inputs of *Start a pipeline* can use `{{deploy.version}}`, `{{deploy.revision}}`, `{{deploy.image}}` and `{{deploy.resource}}`. |
 
 A schedule needs nothing outside wizmoni, so it works the same in a cloud and on premises. If wizmoni was down at a scheduled minute, the run happens when it is back, as long as that is within three hours; older missed runs are skipped rather than fired in a burst.
 
@@ -22,7 +23,10 @@ An external call is a `POST` to `/api/flows/<id>/trigger` with the header `x-wiz
 
 ## Condition
 
-Optional: a metric of a resource, an operator (`>`, `>=`, `<`, `<=`, `==`, `!=`), a value and a duration. The condition holds only when every collection inside the duration satisfies it; with no data it never holds.
+Optional, and one of two kinds:
+
+- **Metric:** a metric of a resource, an operator (`>`, `>=`, `<`, `<=`, `==`, `!=`), a value and a duration. The condition holds only when every collection inside the duration satisfies it; with no data it never holds.
+- **SLO error budget:** an SLO and the share of its error budget that must be left, in percent. 100 is an untouched budget, 0 an exhausted one, and a negative value allows an overspent budget. With no measurement it never holds. This is the gate for deploys and other risky changes: the flow does nothing while the SLO burns.
 
 ## Actions
 
@@ -36,6 +40,7 @@ Optional: a metric of a resource, an operator (`>`, `>=`, `<`, `<=`, `==`, `!=`)
 | Run a backup | Runs a backup policy |
 | Start a pipeline | Starts a workflow of a connected repository on a branch or tag, with the inputs filled in the same form as **Run a pipeline** under Delivery. With *On a schedule*, this is a scheduled deploy. |
 | Roll back a deploy | Re-runs the previous successful deploy of a server's link, as **Roll back** does under Delivery. With *On deploy regression*, choose *The deploy that caused the regression* to roll back whichever server regressed. |
+| Adjust an SLO limit | Sets the limit of a threshold SLO from a metric's recent average, as described below |
 
 CPU is given in cores (`1`, `2`) or millicores (`500m`), memory with a unit (`512Mi`, `2Gi`). Cloud Run accepts only certain pairs (2 CPU needs at least 1 GiB); the platform's refusal is recorded on the run.
 
@@ -51,6 +56,18 @@ A flow with the trigger *On deploy regression* and the action *Roll back a deplo
 4. Otherwise it re-runs the previous successful deploy of a different commit, within GitHub's 30 days, and records the run.
 
 *The deploy that caused the regression* can be chosen only with the *On deploy regression* trigger. Limit the trigger to chosen servers, or leave the list empty for all. Like every flow, it starts in dry run, where its runs read *Roll api-prod back to a1b2c3d by re-running deploy run #41.* and nothing happens. The cooldown applies as well, so a flow that rolled back once does not roll back again within it.
+
+## Adjusting an SLO limit to the load
+
+A threshold SLO judges each minute against a fixed limit, such as *backlog below 60*. When the right limit depends on how fast the system is working, *Adjust an SLO limit* moves it with the load:
+
+`limit = min(maximum, max(minimum, average × factor))`, rounded to a whole number.
+
+The average is that of a metric, such as a consumer's `ack_rate`, over a window (900 s by default). The limit is changed only when the new value differs from the current one by at least the minimum change (20% by default), so it does not move on every small swing. When the metric has no data in the window, the flow sets the **fallback limit** once and sends a warning; with no fallback, the limit stays as it is.
+
+Changing the limit this way keeps the SLO's history. Minutes already measured keep the verdict they got, and only minutes from then on use the new limit. Editing the indicator on the SLO page, by contrast, starts the measurement over. Each run records the old limit, the new one, the average and the time in the flow's runs, so it shows which limit a given minute was judged against.
+
+If the flow stops or is turned off, the limit stays at the last value it wrote; turn the flow off and set the limit by hand to go back to a fixed one.
 
 ## How autoscaling decides
 
@@ -91,6 +108,20 @@ The flows that keep a NATS consumer's workers right-sized, from the measured bac
 1. **The scheduled deploy.** Trigger *On a schedule*, `0 22 * * 1-4` in `Europe/Istanbul`. Action *Start a pipeline*: repository `acme/shop`, workflow `deploy.yml`, branch `release`, and the input `environment` set to `production` in the form.
 2. **The safety net.** A second flow with the trigger *On deploy regression* for *api-prod*, and the action *Roll back a deploy* with *The deploy that caused the regression*. A cooldown of 3,600 s keeps it to one rollback an hour.
 3. **Going live.** Leave both in dry run for a week. Each night the first records *Start deploy.yml of acme/shop on release.*, and the second records what it would have rolled back, if anything regressed. Then **Go live** on both.
+
+## Example: a backlog limit that follows the worker's speed
+
+The SLO *Webhook delivery delay* counts a minute as bad when the backlog of `EVENTS/sender-group` is above 60. At night that consumer acks 0.006–0.03 messages a second, so 60 waiting messages there mean minutes of delay; by day, at 0.3–0.6 a second, they mean a minute or two.
+
+1. **The flow.** Trigger *On a schedule*, `*/15 * * * *`. Action *Adjust an SLO limit*: the SLO *Webhook delivery delay*, rate from the NATS resource, metric `consumer.EVENTS/sender-group.ack_rate` (that consumer's own rate, not the worker's total), window 900 s, factor 60, minimum 10, maximum 120, minimum change 20%, fallback limit 60.
+2. **What it does.** At night the limit sits at the floor of 10. By day it moves between about 18 and 38. In a burst it stops at 120, so a backlog of 222 is still a bad minute. When the consumer stalls, its rate falls, the limit narrows, and the SLO notices sooner.
+3. **Going live.** Leave it in dry run for a few days and read its runs (*average 0.3 over 15 min gives a limit of 18, 70% from 60*), then **Go live**.
+
+## Example: promote a release only while the SLO holds
+
+1. **The trigger.** *Deploy* for the staging server.
+2. **The gate.** Condition *SLO error budget*: the staging availability SLO with at least 50% of its budget left.
+3. **The action.** *Start a pipeline*: `deploy-prod.yml` on `main`, with the input `version` set to `{{deploy.version}}`. Each staging deploy then starts the production deploy of the same version, but not while staging is burning its budget.
 
 <!-- foot -->
 ← Previous: [Capacity and system analysis](07-capacity.md) · [Documentation](README.md) · Next: [Backups](09-backups.md) →

@@ -10,6 +10,7 @@ import type { ChartMarker, ChartSeries } from '@/shared/ui/charts';
 import { AreaChart } from '@/shared/ui/charts';
 import { Segmented } from '@/shared/ui/interactive';
 import { ChartSkeleton } from '@/shared/ui/skeleton';
+import { SelectBox } from '@/shared/ui/select-box';
 
 export interface ChartPreset {
   id: string;
@@ -53,14 +54,14 @@ export function HistoryChart({ resourceId, presets }: { resourceId: string; pres
   return (
     <div className="stack">
       <div className="row spread wrap">
-        <select className="select" style={{ maxWidth: 320 }} value={presetId} onChange={(event) => setPresetId(event.target.value)}>
+        <SelectBox className="select" style={{ maxWidth: 320 }} value={presetId} onChange={(event) => setPresetId(event.target.value)}>
           {presets.map((item) => (
             <option key={item.id} value={item.id}>
               {t(item.label)}
               {item.keys.length === 1 && item.keys[0].label ? ` · ${item.keys[0].label}` : ''}
             </option>
           ))}
-        </select>
+        </SelectBox>
         <Segmented value={range} onChange={setRange} options={RANGES.map((value) => ({ value, label: value }))} />
       </div>
       {data ? (

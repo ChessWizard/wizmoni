@@ -4,8 +4,9 @@ import { randomBytes } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
-import type { FlowAction, FlowTrigger } from '@/core/flows/types';
-import { ROLLBACK_FROM_TRIGGER, actionSchema, conditionSchema, triggerSchema } from '@/core/flows/types';
+import type { FlowAction, FlowCondition, FlowTrigger } from '@/core/flows/types';
+import { ROLLBACK_FROM_TRIGGER, actionSchema, conditionSchema, isSloCondition, triggerSchema, usesDeployValues } from '@/core/flows/types';
+import { readIndicator } from '@/core/slo/model';
 import { prisma } from '@/services/db/client';
 import { audit } from '@/services/audit/log';
 import { requirePermission } from '@/services/auth/guard';
@@ -24,13 +25,25 @@ const flowSchema = z.object({
 });
 export type FlowInput = z.input<typeof flowSchema>;
 
-async function ownsTarget(projectId: string, action: FlowAction, trigger: FlowTrigger): Promise<string | null> {
-  if (trigger.type === 'regression' && trigger.resourceIds.length) {
+async function ownsTarget(projectId: string, action: FlowAction, trigger: FlowTrigger, condition: FlowCondition | null): Promise<string | null> {
+  if ((trigger.type === 'regression' || trigger.type === 'deploy') && trigger.resourceIds.length) {
     const owned = await prisma.resource.count({ where: { projectId, id: { in: trigger.resourceIds } } });
     if (owned !== new Set(trigger.resourceIds).size) return 'flow.error.resource';
   }
+  if (condition && isSloCondition(condition)) {
+    const slo = await prisma.slo.findFirst({ where: { id: condition.sloId, projectId }, select: { id: true } });
+    if (!slo) return 'slo.error.missing';
+  }
+  if (action.type === 'slo_limit') {
+    const slo = await prisma.slo.findFirst({ where: { id: action.sloId, projectId }, select: { indicator: true } });
+    if (!slo) return 'slo.error.missing';
+    if (readIndicator(slo.indicator)?.kind !== 'threshold') return 'slo.error.notThreshold';
+    const source = await prisma.resource.findFirst({ where: { id: action.sourceId, projectId }, select: { id: true } });
+    return source ? null : 'flow.error.resource';
+  }
   if (action.type === 'pipeline') {
     if (!action.workflow) return 'delivery.dispatch.error.workflow';
+    if (trigger.type !== 'deploy' && Object.values(action.inputs).some(usesDeployValues)) return 'flow.pipeline.needsDeploy';
     const repository = await prisma.codeRepository.findFirst({ where: { id: action.repositoryId, projectId }, select: { id: true } });
     return repository ? null : 'delivery.error.repository';
   }
@@ -46,7 +59,7 @@ export async function saveFlowAction(projectId: string, flowId: string | null, i
   const user = await requirePermission('configure', projectId, flowId ? { flow: flowId } : null);
   const parsed = flowSchema.safeParse(input);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? 'form.error.invalid' };
-  const owned = await ownsTarget(projectId, parsed.data.action, parsed.data.trigger);
+  const owned = await ownsTarget(projectId, parsed.data.action, parsed.data.trigger, parsed.data.condition);
   if (owned) return { error: owned };
   const data = {
     name: parsed.data.name,

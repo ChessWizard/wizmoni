@@ -5,6 +5,7 @@ import type { ServerHost, ServerHostConfig } from '@/core/resources/kinds';
 import { KUBERNETES_WORKLOADS, SERVER_HOSTS } from '@/core/resources/kinds';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
+import { SelectBox } from '@/shared/ui/select-box';
 
 function list(text: string): string[] {
   return text
@@ -35,13 +36,13 @@ export function ServerHostFields({
     <>
       <div className="field full">
         <label htmlFor={`${prefix}-host`}>{t('server.field.host')}</label>
-        <select id={`${prefix}-host`} className="select" value={value.host} onChange={(event) => onChange({ host: event.target.value as ServerHost })}>
+        <SelectBox id={`${prefix}-host`} className="select" value={value.host} onChange={(event) => onChange({ host: event.target.value as ServerHost })}>
           {SERVER_HOSTS.map((host) => (
             <option key={host} value={host}>
               {t(`server.host.${host}` as MessageKey)}
             </option>
           ))}
-        </select>
+        </SelectBox>
         <span className="hint">{t(`server.hostHint.${value.host}` as MessageKey)}</span>
       </div>
       {value.host === 'gce' ? (
@@ -93,13 +94,13 @@ export function ServerHostFields({
           </div>
           <div className="field">
             <label htmlFor={`${prefix}-k-kind`}>{t('worker.field.kubeWorkload')}</label>
-            <select id={`${prefix}-k-kind`} className="select" value={kubernetes.workload} onChange={(event) => onChange({ kubernetes: { ...kubernetes, workload: event.target.value as ServerHostConfig['kubernetes']['workload'] } })}>
+            <SelectBox id={`${prefix}-k-kind`} className="select" value={kubernetes.workload} onChange={(event) => onChange({ kubernetes: { ...kubernetes, workload: event.target.value as ServerHostConfig['kubernetes']['workload'] } })}>
               {KUBERNETES_WORKLOADS.map((workload) => (
                 <option key={workload} value={workload}>
                   {workload === 'deployment' ? 'Deployment' : 'StatefulSet'}
                 </option>
               ))}
-            </select>
+            </SelectBox>
           </div>
           <div className="field">
             <label htmlFor={`${prefix}-k-name`}>{t('worker.field.kubeName')}</label>

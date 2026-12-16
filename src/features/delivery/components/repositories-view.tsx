@@ -29,6 +29,7 @@ import { connectArgoAction, connectCloudBuildAction, connectGitLabAction, gcpCre
 import { ProviderBadge, StateChip, useErrorText } from './delivery-parts';
 import { TableSkeleton } from '@/shared/ui/skeleton';
 import { PasswordInput } from '@/shared/ui/password-input';
+import { SelectBox } from '@/shared/ui/select-box';
 
 type Resource = { id: string; name: string; kind: string };
 
@@ -182,14 +183,14 @@ function ConnectDialog({ project, onClose }: { project: { id: string }; onClose:
               {credentials === null ? (
                 <input id="cb-credential" className="input" readOnly value="" placeholder="…" />
               ) : credentials.length ? (
-                <select id="cb-credential" className="select" value={credentialId} onChange={(event) => setCredentialId(event.target.value)}>
+                <SelectBox id="cb-credential" className="select" value={credentialId} onChange={(event) => setCredentialId(event.target.value)}>
                   {credentials.map((item) => (
                     <option key={item.id} value={item.id}>
                       {item.name}
                       {item.project ? ` · ${item.project}` : ''}
                     </option>
                   ))}
-                </select>
+                </SelectBox>
               ) : (
                 <Notice tone="warn">{t('delivery.provider.cloudbuild.noCredentials')}</Notice>
               )}
@@ -366,7 +367,7 @@ function AddRepositoryDialog({ project, connections, onClose }: { project: { id:
             <label className="label" htmlFor="repo-connection">
               {t('delivery.field.connection')}
             </label>
-            <select
+            <SelectBox
               id="repo-connection"
               className="select"
               value={connectionId}
@@ -381,7 +382,7 @@ function AddRepositoryDialog({ project, connections, onClose }: { project: { id:
                   {t(`delivery.provider.${connection.provider}.name`)} · {connection.name} · {connection.login ?? connection.host}
                 </option>
               ))}
-            </select>
+            </SelectBox>
           </div>
         ) : null}
         <div className="field">
@@ -528,14 +529,14 @@ function LinkDialog({ project, repository, resources, link, onClose }: { project
           <FieldLabel htmlFor="link-resource" help={t('delivery.help.linkResource')} helpLabel={helpLabel}>
             {t('delivery.field.resource')}
           </FieldLabel>
-          <select id="link-resource" className="select" value={resourceId} onChange={(event) => setResourceId(event.target.value)}>
+          <SelectBox id="link-resource" className="select" value={resourceId} onChange={(event) => setResourceId(event.target.value)}>
             <option value="">{t('delivery.link.chooseResource')}</option>
             {resources.map((resource) => (
               <option key={resource.id} value={resource.id} disabled={taken.has(resource.id)}>
                 {resource.name} · {resource.kind}
               </option>
             ))}
-          </select>
+          </SelectBox>
         </div>
         {provider === 'argocd' ? <Notice>{t('delivery.provider.argocd.linkHelp')}</Notice> : null}
         {provider === 'argocd' ? null : (
@@ -544,7 +545,7 @@ function LinkDialog({ project, repository, resources, link, onClose }: { project
               {workflowLabel}
             </FieldLabel>
             {options && options.workflows.length ? (
-              <select id="link-workflow" className="select mono" value={workflowKnown ? workflow : '__custom'} onChange={(event) => setWorkflow(event.target.value === '__custom' ? workflow : event.target.value)}>
+              <SelectBox id="link-workflow" className="select mono" value={workflowKnown ? workflow : '__custom'} onChange={(event) => setWorkflow(event.target.value === '__custom' ? workflow : event.target.value)}>
                 <option value="">{t('delivery.link.noWorkflow')}</option>
                 {options.workflows.map((item) => (
                   <option key={item.path} value={item.path}>
@@ -553,7 +554,7 @@ function LinkDialog({ project, repository, resources, link, onClose }: { project
                   </option>
                 ))}
                 {!workflowKnown ? <option value="__custom">{workflow}</option> : null}
-              </select>
+              </SelectBox>
             ) : (
               <input id="link-workflow" className="input mono" value={workflow} onChange={(event) => setWorkflow(event.target.value)} maxLength={300} placeholder={provider === 'gitlab' ? '.gitlab-ci.yml' : provider === 'cloudbuild' ? 'deploy-orders-api' : '.github/workflows/deploy.yml'} />
             )}
@@ -567,14 +568,14 @@ function LinkDialog({ project, repository, resources, link, onClose }: { project
                 {t('delivery.field.ref')}
               </FieldLabel>
               {options && (options.branches.length || !options.freeRef) ? (
-                <select id="link-ref" className="select mono" value={ref} onChange={(event) => setRef(event.target.value)}>
+                <SelectBox id="link-ref" className="select mono" value={ref} onChange={(event) => setRef(event.target.value)}>
                   <option value="">{tagPattern.trim() ? t('delivery.link.tagsOnly') : t('delivery.link.defaultBranch', { branch: repository.defaultBranch ?? '—' })}</option>
                   {[...new Set([ref, ...options.branches].filter(Boolean))].map((branch) => (
                     <option key={branch} value={branch}>
                       {branch}
                     </option>
                   ))}
-                </select>
+                </SelectBox>
               ) : (
                 <input id="link-ref" className="input mono" value={ref} onChange={(event) => setRef(event.target.value)} maxLength={200} placeholder={repository.defaultBranch ?? 'main'} />
               )}

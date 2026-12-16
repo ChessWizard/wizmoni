@@ -16,6 +16,7 @@ import { Icon } from '@/shared/ui/icons';
 import { CopyButton, Modal } from '@/shared/ui/interactive';
 import { Notice } from '@/shared/ui/primitives';
 import { InlineSkeleton } from '@/shared/ui/skeleton';
+import { SelectBox } from '@/shared/ui/select-box';
 import { DomainResult } from '@/features/status/components/status-settings';
 import { checkDashboardShareDomainAction, dashboardShareAction, removeDashboardShareAction, rotateDashboardShareAction, saveDashboardShareAction } from '../actions';
 
@@ -244,14 +245,14 @@ export function ShareModal({ projectId, dashboardId, hasQueries, onClose }: { pr
             <div className="form-grid share-options">
               <div className="field">
                 <label htmlFor="share-expiry">{t('dashboards.share.expiry')}</label>
-                <select id="share-expiry" className="select" value={draft.expiry} onChange={(event) => set({ expiry: event.target.value as Draft['expiry'] })}>
+                <SelectBox id="share-expiry" className="select" value={draft.expiry} onChange={(event) => set({ expiry: event.target.value as Draft['expiry'] })}>
                   {share?.expiresAt ? <option value="keep">{t('dashboards.share.expiryKeep', { time: format.dateTime(share.expiresAt) })}</option> : null}
                   {SHARE_EXPIRY_DAYS.map((days) => (
                     <option key={days} value={String(days)}>
                       {days === 0 ? t('dashboards.share.expiryNever') : t('dashboards.share.expiryDays', { days })}
                     </option>
                   ))}
-                </select>
+                </SelectBox>
               </div>
               <div className="field share-checks">
                 <label className="check">

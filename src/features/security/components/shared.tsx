@@ -9,6 +9,7 @@ import type { IconName } from '@/shared/ui/icons';
 import { Icon } from '@/shared/ui/icons';
 import { Modal } from '@/shared/ui/interactive';
 import { Chip } from '@/shared/ui/primitives';
+import { SelectBox } from '@/shared/ui/select-box';
 import type { SecurityRow } from '@/services/security/scan';
 import type { SecurityResult } from '../actions';
 import { acceptSecurityItemAction, reopenSecurityItemAction } from '../actions';
@@ -100,13 +101,13 @@ export function AcceptDialog({ projectId, row, onClose }: { projectId: string; r
       </div>
       <div className="field">
         <label htmlFor="security-days">{t('security.accept.until')}</label>
-        <select id="security-days" className="select" value={days} onChange={(event) => setDays(event.target.value)}>
+        <SelectBox id="security-days" className="select" value={days} onChange={(event) => setDays(event.target.value)}>
           {ACCEPT_OPTIONS.map((option) => (
             <option key={option ?? 'never'} value={option === null ? 'never' : String(option)}>
               {option === null ? t('security.accept.never') : t('security.accept.days', { days: option })}
             </option>
           ))}
-        </select>
+        </SelectBox>
       </div>
       {result && 'error' in result ? <div className="error-text small">{t(result.error as MessageKey)}</div> : null}
     </Modal>

@@ -16,6 +16,7 @@ import type { IconName } from '@/shared/ui/icons';
 import { Icon } from '@/shared/ui/icons';
 import { InlineMarkdown } from '@/shared/ui/markdown';
 import { InlineSkeleton } from '@/shared/ui/skeleton';
+import { SelectBox } from '@/shared/ui/select-box';
 import { queryOffersAction } from '@/features/dashboards/actions';
 import { ColumnSettings } from './column-settings';
 import { SqlEditor } from './sql-editor';
@@ -94,14 +95,14 @@ function ColumnSelect({ id, label, help, helpLabel, value, options, none, name, 
       <FieldLabel htmlFor={id} help={help} helpLabel={helpLabel}>
         {label}
       </FieldLabel>
-      <select id={id} className="select" value={value ?? ''} onChange={(event) => onChange(event.target.value || null)}>
+      <SelectBox id={id} className="select" value={value ?? ''} onChange={(event) => onChange(event.target.value || null)}>
         {none !== undefined ? <option value="">{none}</option> : null}
         {options.map((key) => (
           <option key={key} value={key}>
             {name(key)}
           </option>
         ))}
-      </select>
+      </SelectBox>
     </div>
   );
 }
@@ -174,13 +175,13 @@ export function QueryFields({
         <FieldLabel htmlFor="widget-resource" help={help('queryResource')} helpLabel={helpLabel}>
           {t('dashboards.editor.resource')}
         </FieldLabel>
-        <select id="widget-resource" className="select" value={draft.resourceId} onChange={(event) => pickResource(event.target.value)}>
+        <SelectBox id="widget-resource" className="select" value={draft.resourceId} onChange={(event) => pickResource(event.target.value)}>
           {sources.resources.map((resource) => (
             <option key={resource.id} value={resource.id}>
               {resource.name} · {t(`kind.${resource.kind}` as MessageKey)}
             </option>
           ))}
-        </select>
+        </SelectBox>
       </div>
 
       <div className="field">
@@ -192,7 +193,7 @@ export function QueryFields({
         ) : offer.error ? (
           <span className="error-text small">{errorText(offer.error)}</span>
         ) : (
-          <select id="widget-query" className="select" value={current ? draft.query : ''} onChange={(event) => pickQuery(event.target.value)}>
+          <SelectBox id="widget-query" className="select" value={current ? draft.query : ''} onChange={(event) => pickQuery(event.target.value)}>
             {!current ? <option value="">{t('dashboards.query.pickQuery')}</option> : null}
             {QUERY_GROUPS.filter((group) => offer.queries.some((item) => item.group === group)).map((group) => (
               <optgroup key={group} label={t(`explorer.group.${group}` as MessageKey)}>
@@ -205,7 +206,7 @@ export function QueryFields({
                   ))}
               </optgroup>
             ))}
-          </select>
+          </SelectBox>
         )}
         {current && hasKey(`explorer.q.${current.id}.about`) ? <span className="hint">{t(`explorer.q.${current.id}.about` as MessageKey)}</span> : null}
       </div>
@@ -215,14 +216,14 @@ export function QueryFields({
           <FieldLabel htmlFor="widget-member" help={help('queryMember')} helpLabel={helpLabel}>
             {t('dashboards.query.member')}
           </FieldLabel>
-          <select id="widget-member" className="select" value={draft.member ?? ''} onChange={(event) => update({ member: event.target.value || null } as Partial<Widget>)}>
+          <SelectBox id="widget-member" className="select" value={draft.member ?? ''} onChange={(event) => update({ member: event.target.value || null } as Partial<Widget>)}>
             <option value="">{t('dashboards.query.allMembers')}</option>
             {offer.members.map((member) => (
               <option key={member.id} value={member.id}>
                 {member.name}
               </option>
             ))}
-          </select>
+          </SelectBox>
         </div>
       ) : null}
 
@@ -233,13 +234,13 @@ export function QueryFields({
             {param.required ? ' *' : ''}
           </label>
           {param.type === 'select' ? (
-            <select id={`widget-param-${param.name}`} className="select" value={draft.params[param.name] ?? param.default ?? ''} onChange={(event) => setParam(param.name, event.target.value)}>
+            <SelectBox id={`widget-param-${param.name}`} className="select" value={draft.params[param.name] ?? param.default ?? ''} onChange={(event) => setParam(param.name, event.target.value)}>
               {(param.options ?? []).map((option) => (
                 <option key={option} value={option}>
                   {WORD_OPTIONS.has(option) ? t(`explorer.option.${option}` as MessageKey) : option}
                 </option>
               ))}
-            </select>
+            </SelectBox>
           ) : param.type === 'sql' && dialect ? (
             <SqlEditor
               id={`widget-param-${param.name}`}
@@ -334,13 +335,13 @@ export function QueryFields({
                 <FieldLabel htmlFor="widget-query-aggregate" help={help('queryAggregate')} helpLabel={helpLabel}>
                   {t('dashboards.editor.aggregate')}
                 </FieldLabel>
-                <select id="widget-query-aggregate" className="select" value={draft.aggregate} onChange={(event) => update({ aggregate: event.target.value } as Partial<Widget>)}>
+                <SelectBox id="widget-query-aggregate" className="select" value={draft.aggregate} onChange={(event) => update({ aggregate: event.target.value } as Partial<Widget>)}>
                   {QUERY_AGGREGATES.map((item) => (
                     <option key={item} value={item}>
                       {t(`dashboards.query.aggregate.${item}` as MessageKey)}
                     </option>
                   ))}
-                </select>
+                </SelectBox>
               </div>
             </div>
           ) : null}
@@ -396,13 +397,13 @@ export function QueryFields({
               <FieldLabel htmlFor="widget-unit" help={help('queryUnit')} helpLabel={helpLabel}>
                 {t('dashboards.query.unit')}
               </FieldLabel>
-              <select id="widget-unit" className="select" value={draft.unit} onChange={(event) => update({ unit: event.target.value } as Partial<Widget>)}>
+              <SelectBox id="widget-unit" className="select" value={draft.unit} onChange={(event) => update({ unit: event.target.value } as Partial<Widget>)}>
                 {QUERY_UNITS.map((item) => (
                   <option key={item} value={item}>
                     {t(`dashboards.query.unit.${item}` as MessageKey)}
                   </option>
                 ))}
-              </select>
+              </SelectBox>
             </div>
           ) : null}
 
@@ -422,10 +423,10 @@ export function QueryFields({
               <FieldLabel htmlFor="widget-direction" help={help('direction')} helpLabel={helpLabel}>
                 {t('dashboards.editor.direction')}
               </FieldLabel>
-              <select id="widget-direction" className="select" value={draft.direction} onChange={(event) => update({ direction: event.target.value } as Partial<Widget>)}>
+              <SelectBox id="widget-direction" className="select" value={draft.direction} onChange={(event) => update({ direction: event.target.value } as Partial<Widget>)}>
                 <option value="above">{t('dashboards.editor.direction.above')}</option>
                 <option value="below">{t('dashboards.editor.direction.below')}</option>
-              </select>
+              </SelectBox>
             </div>
             <div className="field">
               <FieldLabel htmlFor="widget-warn" help={help('warn')} helpLabel={helpLabel}>
@@ -448,7 +449,7 @@ export function QueryFields({
         <FieldLabel htmlFor="widget-refresh" help={help('queryRefresh')} helpLabel={helpLabel}>
           {t('dashboards.query.refreshEvery')}
         </FieldLabel>
-        <select
+        <SelectBox
           id="widget-refresh"
           className="select"
           value={draft.refresh}
@@ -463,7 +464,7 @@ export function QueryFields({
               {t(`dashboards.query.refresh.${item}` as MessageKey)}
             </option>
           ))}
-        </select>
+        </SelectBox>
       </div>
     </>
   );

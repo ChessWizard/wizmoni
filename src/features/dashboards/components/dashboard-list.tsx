@@ -12,7 +12,8 @@ import { Icon } from '@/shared/ui/icons';
 import { ConfirmButton, Modal } from '@/shared/ui/interactive';
 import { Chip, Empty, PageHead } from '@/shared/ui/primitives';
 import { createDashboardAction, deleteDashboardAction, duplicateDashboardAction, planDashboardAction } from '../actions';
-import { PlanPrompt, PlanThinking } from './board-planner';
+import type { PlanFailure } from './board-planner';
+import { PlanFailureNotice, PlanPrompt, PlanThinking } from './board-planner';
 import { KIND_ICON } from './widget-editor';
 
 export interface DashboardCard {
@@ -35,16 +36,19 @@ function CreateDialog({ projectId, slug, onClose }: { projectId: string; slug: s
   const [origin, setOrigin] = useState<'starter' | 'blank' | 'claude'>('starter');
   const [prompt, setPrompt] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<PlanFailure | null>(null);
   const [pending, start] = useTransition();
   const ready = origin === 'claude' ? Boolean(prompt.trim()) : Boolean(name.trim());
   const create = () => {
     if (pending || !ready) return;
     start(async () => {
       setError(null);
+      setFailure(null);
       if (origin === 'claude') {
         const planned = await planDashboardAction(projectId, { prompt, mode: 'new' });
         if ('error' in planned) {
           setError(planned.error);
+          setFailure(planned);
           return;
         }
         const title = name.trim() || planned.plan.name || prompt.trim().slice(0, 80);
@@ -120,7 +124,7 @@ function CreateDialog({ projectId, slug, onClose }: { projectId: string; slug: s
           </label>
         </div>
         {origin === 'claude' ? <PlanPrompt id="new-dash-prompt" value={prompt} onChange={setPrompt} onSubmit={create} /> : null}
-        {pending && origin === 'claude' ? <PlanThinking /> : null}
+        {pending && origin === 'claude' ? <PlanThinking /> : failure && origin === 'claude' ? <PlanFailureNotice failure={failure} /> : null}
         <button type="submit" hidden />
       </form>
     </Modal>

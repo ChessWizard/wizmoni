@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ApiDerived, HttpTraffic } from '@/core/apis/derive';
 import { apiHealthFrom, deriveApi } from '@/core/apis/derive';
-import { mergeNats } from '@/core/clusters/derive';
+import { clusterStatus, clustersAwaitingMembers, mergeNats } from '@/core/clusters/derive';
 import type { EndpointProbe } from '@/core/endpoints/derive';
 import { deriveEndpoint } from '@/core/endpoints/derive';
 import type { Candidate, ConfirmSpec } from '@/core/insights/confirm';
@@ -356,7 +356,8 @@ describe('cluster members', () => {
 
   it('case (b): two members read late while their peers still see them keep the quorum', () => {
     const cluster = merged('late');
-    expect(cluster.health).toMatchObject({ size: 3, up: 1, quorum: 2, hasQuorum: true, down: 0, unread: 2 });
+    expect(cluster.health).toMatchObject({ size: 3, up: 3, quorum: 2, hasQuorum: true, down: 0, unread: 2 });
+    expect(clusterStatus(cluster)).toBe('UP');
     expect(cluster.members.filter((member) => !member.fresh).map((member) => [member.name, member.reach, member.seenByPeers, member.down])).toEqual(CASE_B_STALE.map((name) => [name, 'late', true, false]));
     const hits = run('late');
     expect(keysOf(hits)).toEqual(['cluster.member.unreadable:INFO', 'cluster.member.unreadable:INFO']);
@@ -365,7 +366,8 @@ describe('cluster members', () => {
 
   it('reads late members without a peer view as unread, not down', () => {
     const cluster = merged('plain');
-    expect(cluster.health).toMatchObject({ hasQuorum: true, down: 0, unread: 2 });
+    expect(cluster.health).toMatchObject({ up: 1, hasQuorum: true, down: 0, unread: 2 });
+    expect(clusterStatus(cluster)).toBe('DEGRADED');
     const hits = run('plain');
     expect(keysOf(hits)).toEqual(['cluster.member.unreadable:WARN', 'cluster.member.unreadable:WARN']);
     expect(hits[0].params.why).toBe('msg:rule.cluster.member.unreadable.why.late');
@@ -386,5 +388,21 @@ describe('cluster members', () => {
     expect(confirmsAt('cluster.quorum.lost', repeat(true, 7), 10 * SEC)).toBe(6);
     expect(confirmsAt('cluster.member.unreadable', repeat(true, 30), 10 * SEC)).toBeNull();
     expect(confirmsAt('cluster.member.unreadable', repeat(true, 31), 10 * SEC)).toBe(30);
+  });
+});
+
+describe('cluster collection after a restart', () => {
+  it('waits for every member of a cluster to be read once before reading the cluster', () => {
+    const resources = [
+      { id: 'c1', kind: 'cluster', clusterId: null },
+      { id: 'n1', kind: 'nats', clusterId: 'c1' },
+      { id: 'n2', kind: 'nats', clusterId: 'c1' },
+      { id: 'c2', kind: 'cluster', clusterId: null },
+      { id: 'r1', kind: 'redis', clusterId: 'c2' },
+      { id: 'solo', kind: 'nats', clusterId: null },
+    ];
+    expect([...clustersAwaitingMembers(resources, (id) => id === 'n1')].sort()).toEqual(['c1', 'c2']);
+    expect([...clustersAwaitingMembers(resources, (id) => id !== 'n2')]).toEqual(['c1']);
+    expect(clustersAwaitingMembers(resources, () => true).size).toBe(0);
   });
 });

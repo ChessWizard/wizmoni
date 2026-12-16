@@ -39,12 +39,14 @@ A member without a fresh reading is first **late**: its last reading is older th
 | What wizmoni sees | What the cluster says | Result |
 |---|---|---|
 | Fresh reading | — | up |
-| No fresh reading | The other members still see it | **wizmoni cannot read a cluster member** (informational); it still counts as up for the quorum |
+| No fresh reading | The other members still see it | **wizmoni cannot read a cluster member** (informational); it still counts as up, in *Members up* and for the quorum, so the cluster stays up |
 | No fresh reading, error on wizmoni's side (name, network, TLS, login) | Nothing either way | **wizmoni cannot read a cluster member** (warning), after the monitoring window |
 | No fresh reading | The other members no longer see it | **Cluster member down** |
 | The member refuses connections, does not answer or fails on its own side | Nothing either way | **Cluster member down** |
 
 **Quorum lost** subtracts only members confirmed down, so a member that only wizmoni lost sight of cannot make the cluster look like it lost its quorum. On NATS with JetStream the cluster also needs a meta leader; on Redis it needs a primary or replicas linked to one. Both findings are confirmed like any other (see [Confirmation](06-findings-rules.md#confirmation)): a single bad read of two members raises nothing.
+
+After wizmoni restarts, a cluster is read only once each of its members has been read again, or after two minutes at the latest. Otherwise the cluster could be read before its members and count the ones not yet read as missing.
 
 ## Relations belong to the cluster
 

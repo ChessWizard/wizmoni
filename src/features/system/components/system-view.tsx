@@ -13,6 +13,7 @@ import { Icon } from '@/shared/ui/icons';
 import type { IconName } from '@/shared/ui/icons';
 import { Chip, Empty, Notice, Panel } from '@/shared/ui/primitives';
 import { ResourceMark } from '@/shared/ui/tech-logos';
+import { SelectBox } from '@/shared/ui/select-box';
 import { ModelPicker, useModelChoice, useModelPick } from '@/features/assistant/components/ask-claude';
 import { analyseSystemAction } from '@/features/insights/actions';
 import { AnalysisDetailView } from '@/features/insights/components/analysis-detail';
@@ -182,13 +183,13 @@ function NodeSelect({ model, value, onChange, services }: { model: SystemModel; 
   const t = useTranslator();
   const options = services ? entryCandidates(model) : [...model.nodes].sort((a, b) => a.name.localeCompare(b.name));
   return (
-    <select className="select" value={value} onChange={(event) => onChange(event.target.value)} aria-label={t('system.pick')}>
+    <SelectBox className="select" value={value} onChange={(event) => onChange(event.target.value)} aria-label={t('system.pick')}>
       {options.map((node) => (
         <option key={node.id} value={node.id}>
           {node.name} · {t(`kind.${node.kind}` as MessageKey)}
         </option>
       ))}
-    </select>
+    </SelectBox>
   );
 }
 

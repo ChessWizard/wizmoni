@@ -13,6 +13,7 @@ import { Chip, Notice, Panel } from '@/shared/ui/primitives';
 import type { DeployResult } from '../actions';
 import { compareRevisionAction, deleteRevisionAction, deployRevisionAction, tagRevisionAction } from '../actions';
 import { PasswordInput } from '@/shared/ui/password-input';
+import { SelectBox } from '@/shared/ui/select-box';
 
 type Translator = ReturnType<typeof useTranslator>;
 
@@ -253,7 +254,7 @@ export function DeployPanel({ resourceId, view, source, onSource }: { resourceId
         <div className="form-grid">
           <div className="field full">
             <label htmlFor="deploy-source">{t('revisions.deploy.source')}</label>
-            <select
+            <SelectBox
               id="deploy-source"
               className="select mono"
               value={source}
@@ -269,7 +270,7 @@ export function DeployPanel({ resourceId, view, source, onSource }: { resourceId
                   {row.current ? ` · ${t('revisions.latest')}` : ''}
                 </option>
               ))}
-            </select>
+            </SelectBox>
           </div>
           <div className="field full">
             <label htmlFor="deploy-image">{t('revisions.deploy.image')}</label>

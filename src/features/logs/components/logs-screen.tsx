@@ -11,6 +11,7 @@ import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
 import { CopyButton } from '@/shared/ui/interactive';
 import { Chip, Empty, Notice, PageHead, Panel } from '@/shared/ui/primitives';
+import { SelectBox } from '@/shared/ui/select-box';
 
 /**
  * The Logs Explorer of one resource: lines from wherever it runs, narrowed by time, level,
@@ -169,14 +170,14 @@ export function LogsScreen({ resource, slug, initial }: { resource: { id: string
           <div className="logs-controls">
             <div className="field">
               <label htmlFor="logs-window">{t('logs.window')}</label>
-              <select id="logs-window" className="select" value={windowMinutes ?? 'custom'} onChange={(event) => setWindowMinutes(event.target.value === 'custom' ? null : Number(event.target.value))}>
+              <SelectBox id="logs-window" className="select" value={windowMinutes ?? 'custom'} onChange={(event) => setWindowMinutes(event.target.value === 'custom' ? null : Number(event.target.value))}>
                 {LOG_WINDOWS.map((minutes) => (
                   <option key={minutes} value={minutes}>
                     {t('logs.last', { duration: format.duration(minutes * 60) })}
                   </option>
                 ))}
                 <option value="custom">{t('logs.custom')}</option>
-              </select>
+              </SelectBox>
             </div>
             {windowMinutes === null ? (
               <>
@@ -192,34 +193,34 @@ export function LogsScreen({ resource, slug, initial }: { resource: { id: string
             ) : null}
             <div className="field">
               <label htmlFor="logs-level">{t('logs.levelLabel')}</label>
-              <select id="logs-level" className="select" value={level} onChange={(event) => setLevel(event.target.value as LogLevelFilter)}>
+              <SelectBox id="logs-level" className="select" value={level} onChange={(event) => setLevel(event.target.value as LogLevelFilter)}>
                 {LOG_LEVEL_FILTERS.map((value) => (
                   <option key={value} value={value}>
                     {t(`logs.filter.${value}` as MessageKey)}
                   </option>
                 ))}
-              </select>
+              </SelectBox>
             </div>
             <div className="field">
               <label htmlFor="logs-source">{t('logs.source')}</label>
-              <select id="logs-source" className="select" value={source} onChange={(event) => setSource(event.target.value)}>
+              <SelectBox id="logs-source" className="select" value={source} onChange={(event) => setSource(event.target.value)}>
                 <option value="">{t('logs.allSources')}</option>
                 {[...new Set([...(page?.sources ?? []), ...(source ? [source] : [])])].map((value) => (
                   <option key={value} value={value}>
                     {value}
                   </option>
                 ))}
-              </select>
+              </SelectBox>
             </div>
             <div className="field">
               <label htmlFor="logs-limit">{t('logs.limit')}</label>
-              <select id="logs-limit" className="select" value={limit} onChange={(event) => setLimit(Number(event.target.value))}>
+              <SelectBox id="logs-limit" className="select" value={limit} onChange={(event) => setLimit(Number(event.target.value))}>
                 {LIMITS.map((value) => (
                   <option key={value} value={value}>
                     {value}
                   </option>
                 ))}
-              </select>
+              </SelectBox>
             </div>
             <div className="field logs-text">
               <label htmlFor="logs-text">{t('logs.text')}</label>

@@ -16,6 +16,7 @@ import { AreaChart } from '@/shared/ui/charts';
 import { Icon } from '@/shared/ui/icons';
 import { Segmented } from '@/shared/ui/interactive';
 import { Chip, Empty, Notice, Panel } from '@/shared/ui/primitives';
+import { SelectBox } from '@/shared/ui/select-box';
 import type { UnitCostReport } from '@/services/costs/unit';
 import type { CostResult } from '../actions';
 import { saveCostSettingsAction } from '../actions';
@@ -111,14 +112,14 @@ export function UnitView({ projectId, slug, report, settings, canConfigure }: { 
           </div>
           <div className="field costs-resources">
             <label htmlFor="unit-source">{t('costs.unit.source')}</label>
-            <select id="unit-source" className="select" value={sourceValue} disabled={!canConfigure || pending} onChange={(event) => chooseSource(event.target.value)}>
+            <SelectBox id="unit-source" className="select" value={sourceValue} disabled={!canConfigure || pending} onChange={(event) => chooseSource(event.target.value)}>
               <option value="">{report.source?.auto ? t('costs.unit.auto', { name: report.source.name, metric: keyLabel(report.source.key) }) : t('costs.unit.autoNone')}</option>
               {report.options.map((option) => (
                 <option key={`${option.resourceId}|${option.key}`} value={`${option.resourceId}|${option.key}`}>
                   {`${option.name} · ${keyLabel(option.key)}`}
                 </option>
               ))}
-            </select>
+            </SelectBox>
             <span className="hint">{t('costs.unit.sourceHint')}</span>
           </div>
         </div>

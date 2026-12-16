@@ -13,6 +13,7 @@ import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
 import { ActionButton, ConfirmButton, Modal, Segmented } from '@/shared/ui/interactive';
 import { Chip, Empty, Notice, Panel } from '@/shared/ui/primitives';
+import { SelectBox } from '@/shared/ui/select-box';
 import { deleteExperimentAction, metricKeysAction, saveExperimentAction, setChaosEnabledAction, startRunAction, stopRunAction } from '../actions';
 import { VerdictChip } from './shared';
 
@@ -33,7 +34,7 @@ function ConditionsEditor({ project, resources, value, onChange, label, hint }: 
       <div className="stack" style={{ gap: 6 }}>
         {value.map((condition, index) => (
           <div key={index} className="row wrap" style={{ gap: 6 }}>
-            <select
+            <SelectBox
               className="select"
               style={{ width: 170 }}
               value={condition.resourceId}
@@ -47,17 +48,17 @@ function ConditionsEditor({ project, resources, value, onChange, label, hint }: 
                   {resource.name}
                 </option>
               ))}
-            </select>
+            </SelectBox>
             <input className="input mono" style={{ width: 190 }} list={`keys-${condition.resourceId}`} value={condition.key} onFocus={() => void load(condition.resourceId)} onChange={(event) => patch(index, { key: event.target.value.trim() })} placeholder="api.error_pct" />
             <datalist id={`keys-${condition.resourceId}`}>
               {(keys[condition.resourceId] ?? []).map((key) => (
                 <option key={key} value={key} />
               ))}
             </datalist>
-            <select className="select" style={{ width: 80 }} value={condition.op} onChange={(event) => patch(index, { op: event.target.value as ConditionOp })}>
+            <SelectBox className="select" style={{ width: 80 }} value={condition.op} onChange={(event) => patch(index, { op: event.target.value as ConditionOp })}>
               <option value="lte">≤</option>
               <option value="gte">≥</option>
-            </select>
+            </SelectBox>
             <input className="input" style={{ width: 100 }} type="number" step="any" value={Number.isFinite(condition.value) ? condition.value : ''} onChange={(event) => patch(index, { value: Number(event.target.value) })} />
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => onChange(value.filter((_, position) => position !== index))} aria-label={t('common.delete')}>
               <Icon name="x" size={13} />
@@ -126,13 +127,13 @@ function ExperimentEditor({ project, resources, initial, presetTarget, onClose }
           </label>
           <label className="field">
             <span className="label">{t('chaos.field.target')}</span>
-            <select className="select" value={targetId} onChange={(event) => setTargetId(event.target.value)}>
+            <SelectBox className="select" value={targetId} onChange={(event) => setTargetId(event.target.value)}>
               {resources.map((resource) => (
                 <option key={resource.id} value={resource.id}>
                   {resource.name} · {t(`kind.${resource.kind}` as MessageKey)}
                 </option>
               ))}
-            </select>
+            </SelectBox>
           </label>
         </div>
         <label className="field">

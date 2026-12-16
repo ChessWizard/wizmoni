@@ -13,6 +13,7 @@ import { Icon } from '@/shared/ui/icons';
 import { InlineMarkdown, Markdown } from '@/shared/ui/markdown';
 import { Chip, Notice, Panel } from '@/shared/ui/primitives';
 import { SkeletonLines } from '@/shared/ui/skeleton';
+import { SelectBox } from '@/shared/ui/select-box';
 import { ModelPicker, useModelChoice, useModelPick } from '@/features/assistant/components/ask-claude';
 import { reviewCodeAction } from '../review-actions';
 import type { PendingReview } from '../review-store';
@@ -403,13 +404,13 @@ export function CodeReviewPanel({
         {reviews.length > 1 ? (
           <label className="impact-history">
             <span className="xs muted">{t('delivery.pr.code.history')}</span>
-            <select className="select select-sm" value={current?.id ?? ''} onChange={(event) => setPicked(event.target.value)}>
+            <SelectBox className="select select-sm" value={current?.id ?? ''} onChange={(event) => setPicked(event.target.value)}>
               {reviews.map((item, index) => (
                 <option key={item.id} value={item.id}>
                   {[index === 0 ? t('delivery.pull.impact.latest') : null, t('delivery.ago', { time: format.ago(item.at) }), status(item)].filter(Boolean).join(' · ')}
                 </option>
               ))}
-            </select>
+            </SelectBox>
           </label>
         ) : null}
         {!current ? (

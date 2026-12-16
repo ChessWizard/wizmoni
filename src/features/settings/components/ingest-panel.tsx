@@ -12,6 +12,7 @@ import { useNow } from '@/shared/lib/clock';
 import { Icon } from '@/shared/ui/icons';
 import { ConfirmButton, CopyButton, Modal } from '@/shared/ui/interactive';
 import { Chip, Empty, Notice, Panel } from '@/shared/ui/primitives';
+import { SelectBox } from '@/shared/ui/select-box';
 import { OtlpSnippet } from '@/features/traces/components/traces-view';
 import { createIngestTokenAction, revokeIngestTokenAction, saveTraceSettingsAction } from '../ingest-actions';
 
@@ -91,14 +92,14 @@ function NewToken({ projectId, onClose }: { projectId: string; onClose: () => vo
             <label className="label" htmlFor="token-expiry">
               {t('ingest.field.expires')}
             </label>
-            <select id="token-expiry" className="select" value={expires} onChange={(event) => setExpires(event.target.value)}>
+            <SelectBox id="token-expiry" className="select" value={expires} onChange={(event) => setExpires(event.target.value)}>
               {TOKEN_EXPIRY_DAYS.map((days) => (
                 <option key={days} value={String(days)}>
                   {t('slo.days', { n: days })}
                 </option>
               ))}
               <option value="never">{t('ingest.never')}</option>
-            </select>
+            </SelectBox>
             <span className="hint">{t('ingest.field.expiresHint')}</span>
           </div>
           {error ? <div className="error-text small">{t(error as MessageKey)}</div> : null}
@@ -168,14 +169,14 @@ function TraceSettingsForm({ projectId, initial, resources, services, canConfigu
         {mapping.map((row, index) => (
           <div key={index} className="row" style={{ gap: 6 }}>
             <input className="input mono" style={{ width: 220 }} value={row.service} disabled={!canConfigure} onChange={(event) => setMapping(mapping.map((item, at) => (at === index ? { ...item, service: event.target.value } : item)))} placeholder="service.name" />
-            <select className="select" style={{ flex: 1 }} value={row.resourceId} disabled={!canConfigure} onChange={(event) => setMapping(mapping.map((item, at) => (at === index ? { ...item, resourceId: event.target.value } : item)))}>
+            <SelectBox className="select" style={{ flex: 1 }} value={row.resourceId} disabled={!canConfigure} onChange={(event) => setMapping(mapping.map((item, at) => (at === index ? { ...item, resourceId: event.target.value } : item)))}>
               <option value="">{t('traces.settings.unmapped')}</option>
               {resources.map((resource) => (
                 <option key={resource.id} value={resource.id}>
                   {resource.name}
                 </option>
               ))}
-            </select>
+            </SelectBox>
             {canConfigure ? (
               <button type="button" className="btn btn-sm btn-ghost" onClick={() => setMapping(mapping.filter((_, at) => at !== index))} aria-label={t('common.remove')}>
                 <Icon name="x" size={13} />

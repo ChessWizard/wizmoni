@@ -11,6 +11,7 @@ import { Modal, Segmented } from '@/shared/ui/interactive';
 import { saveCheckAction, testCheckAction } from '../actions';
 import { ResultView } from './shared';
 import { PasswordInput } from '@/shared/ui/password-input';
+import { SelectBox } from '@/shared/ui/select-box';
 
 const EMPTY_STEP: HttpStep = { name: '', method: 'GET', url: 'https://', headers: [], body: '', followRedirects: true, assertions: [{ target: 'status', path: '', op: 'equals', value: '200-299' }], extract: [] };
 const PATHED: AssertTarget[] = ['json', 'header'];
@@ -23,23 +24,23 @@ function AssertionRows({ kind, rows, onChange }: { kind: CheckKind; rows: Assert
     <div className="stack" style={{ gap: 6 }}>
       {rows.map((row, index) => (
         <div key={index} className="row wrap" style={{ gap: 6 }}>
-          <select className="select" style={{ width: 130 }} value={row.target} onChange={(event) => set(index, { target: event.target.value as AssertTarget })} aria-label={t('check.assert.target')}>
+          <SelectBox className="select" style={{ width: 130 }} value={row.target} onChange={(event) => set(index, { target: event.target.value as AssertTarget })} aria-label={t('check.assert.target')}>
             {TARGETS_BY_KIND[kind].map((target) => (
               <option key={target} value={target}>
                 {t(`check.target.${target}` as MessageKey)}
               </option>
             ))}
-          </select>
+          </SelectBox>
           {PATHED.includes(row.target) ? (
             <input className="input mono" style={{ width: 170 }} value={row.path} onChange={(event) => set(index, { path: event.target.value })} placeholder={row.target === 'json' ? 'data.items[0].id' : 'content-type'} aria-label={t('check.assert.path')} />
           ) : null}
-          <select className="select" style={{ width: 130 }} value={row.op} onChange={(event) => set(index, { op: event.target.value as AssertOp })} aria-label={t('check.assert.op')}>
+          <SelectBox className="select" style={{ width: 130 }} value={row.op} onChange={(event) => set(index, { op: event.target.value as AssertOp })} aria-label={t('check.assert.op')}>
             {ASSERT_OPS.map((op) => (
               <option key={op} value={op}>
                 {t(`check.op.${op}` as MessageKey)}
               </option>
             ))}
-          </select>
+          </SelectBox>
           {!NO_VALUE.includes(row.op) ? <input className="input mono" style={{ flex: 1, minWidth: 120 }} value={row.value} onChange={(event) => set(index, { value: event.target.value })} aria-label={t('check.assert.value')} /> : null}
           <button type="button" className="btn btn-sm btn-ghost" onClick={() => onChange(rows.filter((_, at) => at !== index))} aria-label={t('common.remove')}>
             <Icon name="x" size={13} />
@@ -71,13 +72,13 @@ function StepEditor({ step, index, onChange, onRemove, removable }: { step: Http
       </div>
       <div className="row wrap" style={{ gap: 6 }}>
         <input className="input" style={{ width: 160 }} value={step.name} onChange={(event) => set({ name: event.target.value })} placeholder={t('check.stepName')} aria-label={t('check.stepName')} />
-        <select className="select" style={{ width: 110 }} value={step.method} onChange={(event) => set({ method: event.target.value as HttpStep['method'] })} aria-label={t('check.method')}>
+        <SelectBox className="select" style={{ width: 110 }} value={step.method} onChange={(event) => set({ method: event.target.value as HttpStep['method'] })} aria-label={t('check.method')}>
           {CHECK_METHODS.map((method) => (
             <option key={method} value={method}>
               {method}
             </option>
           ))}
-        </select>
+        </SelectBox>
         <input className="input mono" style={{ flex: 1, minWidth: 220 }} value={step.url} onChange={(event) => set({ url: event.target.value })} placeholder="https://api.example.com/health" aria-label="URL" />
       </div>
       <div className="stack" style={{ gap: 4 }}>
@@ -116,11 +117,11 @@ function StepEditor({ step, index, onChange, onRemove, removable }: { step: Http
         {step.extract.map((row, at) => (
           <div key={at} className="row wrap" style={{ gap: 6 }}>
             <input className="input mono" style={{ width: 140 }} value={row.name} onChange={(event) => setExtract(at, { name: event.target.value })} placeholder="token" />
-            <select className="select" style={{ width: 110 }} value={row.from} onChange={(event) => setExtract(at, { from: event.target.value as Extract['from'] })}>
+            <SelectBox className="select" style={{ width: 110 }} value={row.from} onChange={(event) => setExtract(at, { from: event.target.value as Extract['from'] })}>
               <option value="json">JSON</option>
               <option value="header">{t('check.target.header')}</option>
               <option value="body">{t('check.target.body')}</option>
-            </select>
+            </SelectBox>
             <input className="input mono" style={{ flex: 1, minWidth: 140 }} value={row.path} onChange={(event) => setExtract(at, { path: event.target.value })} placeholder={row.from === 'json' ? 'data.token' : row.from === 'header' ? 'location' : 'id=(\\d+)'} />
             <button type="button" className="btn btn-sm btn-ghost" onClick={() => set({ extract: step.extract.filter((_, position) => position !== at) })} aria-label={t('common.remove')}>
               <Icon name="x" size={13} />
@@ -220,14 +221,14 @@ export function CheckEditor({ project, row, resources, onClose }: { project: { i
             <label className="label" htmlFor="check-resource">
               {t('check.field.resource')}
             </label>
-            <select id="check-resource" className="select" value={resourceId} onChange={(event) => setResourceId(event.target.value)}>
+            <SelectBox id="check-resource" className="select" value={resourceId} onChange={(event) => setResourceId(event.target.value)}>
               <option value="">{t('check.field.noResource')}</option>
               {resources.map((resource) => (
                 <option key={resource.id} value={resource.id}>
                   {resource.name}
                 </option>
               ))}
-            </select>
+            </SelectBox>
             <span className="hint">{t('check.field.resourceHint')}</span>
           </div>
         </div>
@@ -310,13 +311,13 @@ export function CheckEditor({ project, row, resources, onClose }: { project: { i
                 <label className="label" htmlFor="check-dns-type">
                   {t('check.dnsType')}
                 </label>
-                <select id="check-dns-type" className="select" value={dns.type} onChange={(event) => setDns({ ...dns, type: event.target.value as DnsCheck['type'] })}>
+                <SelectBox id="check-dns-type" className="select" value={dns.type} onChange={(event) => setDns({ ...dns, type: event.target.value as DnsCheck['type'] })}>
                   {DNS_TYPES.map((type) => (
                     <option key={type} value={type}>
                       {type}
                     </option>
                   ))}
-                </select>
+                </SelectBox>
               </div>
               <div className="field">
                 <label className="label" htmlFor="check-dns-server">
@@ -359,13 +360,13 @@ export function CheckEditor({ project, row, resources, onClose }: { project: { i
             <label className="label" htmlFor="check-interval">
               {t('check.field.interval')}
             </label>
-            <select id="check-interval" className="select" value={intervalSec} onChange={(event) => setIntervalSec(Number(event.target.value))}>
+            <SelectBox id="check-interval" className="select" value={intervalSec} onChange={(event) => setIntervalSec(Number(event.target.value))}>
               {CHECK_INTERVALS.map((seconds) => (
                 <option key={seconds} value={seconds}>
                   {seconds < 60 ? t('check.seconds', { n: seconds }) : t('check.minutes', { n: seconds / 60 })}
                 </option>
               ))}
-            </select>
+            </SelectBox>
           </div>
           <div className="field">
             <label className="label" htmlFor="check-timeout">

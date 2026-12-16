@@ -325,10 +325,11 @@ export async function rollbackPlanAction(projectId: string, linkId: string): Pro
   return guarded(() => rollbackPlan(projectId, linkId));
 }
 
-export async function rollbackAction(projectId: string, linkId: string): Promise<{ ok: true; runId: string } | { error: string; detail?: string }> {
+export async function rollbackAction(projectId: string, linkId: string, expected?: { currentRunId: string; targetRunId: string }): Promise<{ ok: true; runId: string } | { error: string; detail?: string }> {
   const user = await requirePermission('operate', projectId, { repoLink: linkId });
+  const shown = expected && typeof expected.currentRunId === 'string' && typeof expected.targetRunId === 'string' ? { currentRunId: expected.currentRunId, targetRunId: expected.targetRunId } : null;
   return guarded(async () => {
-    const done = await rollbackDeploy(projectId, linkId, user.id);
+    const done = await rollbackDeploy(projectId, linkId, user.id, shown);
     await audit('delivery.rolled_back', { linkId, repository: done.repository, resourceId: done.resource.id, runId: done.runId, revision: done.revision }, { projectId, userId: user.id });
     refresh();
     return { ok: true as const, runId: done.runId };

@@ -8,6 +8,7 @@ import { PROTOCOL_OPS } from '@/core/tests/model';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { Icon } from '@/shared/ui/icons';
+import { SelectBox } from '@/shared/ui/select-box';
 
 const HTTP_TARGETS: AssertTarget[] = ['status', 'latency', 'body', 'json', 'header'];
 const PROTOCOL_TARGETS: AssertTarget[] = ['latency', 'count', 'body'];
@@ -40,21 +41,21 @@ export function AssertionRows({ kind, rows, onChange }: { kind: 'http' | 'protoc
     <div className="stack" style={{ gap: 6 }}>
       {rows.map((row, index) => (
         <div key={index} className="row wrap" style={{ gap: 6 }}>
-          <select className="select" style={{ width: 150 }} value={row.target} onChange={(event) => set(index, { target: event.target.value as AssertTarget })} aria-label={t('check.assert.target')}>
+          <SelectBox className="select" style={{ width: 150 }} value={row.target} onChange={(event) => set(index, { target: event.target.value as AssertTarget })} aria-label={t('check.assert.target')}>
             {targets.map((target) => (
               <option key={target} value={target}>
                 {t(`check.target.${target}` as MessageKey)}
               </option>
             ))}
-          </select>
+          </SelectBox>
           {PATHED.includes(row.target) ? <input className="input mono" style={{ width: 170 }} value={row.path} onChange={(event) => set(index, { path: event.target.value })} placeholder={row.target === 'json' ? 'data.items[0].id' : 'content-type'} aria-label={t('check.assert.path')} /> : null}
-          <select className="select" style={{ width: 150 }} value={row.op} onChange={(event) => set(index, { op: event.target.value as AssertOp })} aria-label={t('check.assert.op')}>
+          <SelectBox className="select" style={{ width: 150 }} value={row.op} onChange={(event) => set(index, { op: event.target.value as AssertOp })} aria-label={t('check.assert.op')}>
             {ASSERT_OPS.map((op) => (
               <option key={op} value={op}>
                 {t(`check.op.${op}` as MessageKey)}
               </option>
             ))}
-          </select>
+          </SelectBox>
           {!NO_VALUE.includes(row.op) ? <input className="input mono" style={{ flex: 1, minWidth: 110 }} value={row.value} onChange={(event) => set(index, { value: event.target.value })} aria-label={t('check.assert.value')} /> : null}
           <button type="button" className="btn btn-sm btn-ghost" onClick={() => onChange(rows.filter((_, at) => at !== index))} aria-label={t('common.remove')}>
             <Icon name="x" size={13} />
@@ -77,13 +78,13 @@ function HttpStepFields({ step, onChange }: { step: HttpStep; onChange: (step: H
   return (
     <>
       <div className="row wrap" style={{ gap: 6 }}>
-        <select className="select" style={{ width: 110 }} value={step.method} onChange={(event) => set({ method: event.target.value as HttpStep['method'] })} aria-label={t('check.method')}>
+        <SelectBox className="select" style={{ width: 110 }} value={step.method} onChange={(event) => set({ method: event.target.value as HttpStep['method'] })} aria-label={t('check.method')}>
           {CHECK_METHODS.map((method) => (
             <option key={method} value={method}>
               {method}
             </option>
           ))}
-        </select>
+        </SelectBox>
         <input className="input mono" style={{ flex: 1, minWidth: 220 }} value={step.url} onChange={(event) => set({ url: event.target.value })} placeholder="{{base}}/health" aria-label="URL" />
       </div>
       <label className="check small">
@@ -169,13 +170,13 @@ function ProtocolStepFields({ step, resourceKind, onChange }: { step: ProtocolSt
   return (
     <>
       <div className="row wrap" style={{ gap: 6 }}>
-        <select className="select" style={{ width: 200 }} value={step.op} onChange={(event) => set({ op: event.target.value as ProtocolOp })} aria-label={t('tests.step.op')}>
+        <SelectBox className="select" style={{ width: 200 }} value={step.op} onChange={(event) => set({ op: event.target.value as ProtocolOp })} aria-label={t('tests.step.op')}>
           {ops.map((op) => (
             <option key={op} value={op}>
               {t(`tests.op.${op}` as MessageKey)}
             </option>
           ))}
-        </select>
+        </SelectBox>
         {step.op === 'pubsub' || (step.op === 'write' && resourceKind === 'nats') ? <input className="input mono" style={{ flex: 1, minWidth: 200 }} value={step.subject} onChange={(event) => set({ subject: event.target.value })} placeholder="_wizmoni.test.{{run}}" aria-label={t('tests.step.subject')} /> : null}
         {step.op === 'write' && resourceKind !== 'nats' ? <input className="input mono" style={{ flex: 1, minWidth: 200 }} value={step.key} onChange={(event) => set({ key: event.target.value })} placeholder="wizmoni:test:{{run}}" aria-label={t('tests.step.key')} /> : null}
       </div>

@@ -80,7 +80,7 @@ Claude'a şunlar gider:
 - asistanın kullandığı canlı bağlam: açık bulgular, ilişkiler, kapasite tahminleri, son akışlar ve yedekler;
 - panoya ekliyorsan panoda zaten olan widget'lar.
 
-Yanıt bir panodur: widget'lar, ayarları, boyutları ve sıraları; en çok şey anlatan rakamlar en üstte. Öneri, hiçbir şey değişmeden önce canlı veriyle ve gerçek yerleşimiyle çizilir; her widget'taki ⓘ, Claude'un onu neden seçtiğini söyler. İsteğin gerektirdiği ama wizmoni'nin ölçmediği şeyler uydurulmaz, panonun üstünde listelenir. Bu projede olmayan bir kaynağa, metriğe, SLO'ya, kontrole ya da bütçeye işaret eden öneri dışarıda bırakılır ve sayısı gösterilir.
+Yanıt bir panodur: widget'lar, ayarları, boyutları ve sıraları; en çok şey anlatan rakamlar en üstte. Öneri, hiçbir şey değişmeden önce canlı veriyle ve gerçek yerleşimiyle çizilir; her widget'taki ⓘ, Claude'un onu neden seçtiğini söyler. İsteğin gerektirdiği ama wizmoni'nin ölçmediği şeyler uydurulmaz, panonun üstünde listelenir. Bu projede olmayan bir kaynağa, metriğe, SLO'ya, kontrole ya da bütçeye işaret eden öneri dışarıda bırakılır ve sayısı gösterilir. Süslü parantez biçiminde ya da farklı büyük-küçük harfle yazılmış anahtarlar ve kimliği yerine adıyla verilen kaynak, SLO, kontrol ve bütçeler, bir şey dışarıda bırakılmadan önce projede olanlarla eşleştirilir. Geriye hiçbir şey kalmazsa pencere her öneriyi nedeni ve ayrıntısıyla (bilinmeyen metrik anahtarları ya da başarısız bir sorgunun hatası gibi) listeler; aynı liste çağrıyla birlikte **İçgörüler → Analizler** altında da saklanır.
 
 - **Panoya ekle**, her widget'ı korur ve isteğin için yalnızca eksik olanları ekler.
 - **Panoyu değiştir**, tüm widget'ları tasarımla değiştirir.

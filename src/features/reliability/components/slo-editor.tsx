@@ -8,6 +8,7 @@ import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { Icon } from '@/shared/ui/icons';
 import { Modal, Segmented } from '@/shared/ui/interactive';
+import { SelectBox } from '@/shared/ui/select-box';
 import { saveSloAction, seriesKeysAction } from '../actions';
 
 type Kind = Indicator['kind'];
@@ -63,7 +64,7 @@ function KeyField({ projectId, sourceId, value, onChange, id }: { projectId: str
 function SourceSelect({ sources, value, onChange, id, includeLogs }: { sources: SloSources; value: string; onChange: (value: string) => void; id: string; includeLogs: boolean }) {
   const t = useTranslator();
   return (
-    <select id={id} className="select" value={value} onChange={(event) => onChange(event.target.value)}>
+    <SelectBox id={id} className="select" value={value} onChange={(event) => onChange(event.target.value)}>
       <option value="">{t('slo.field.pickSource')}</option>
       <optgroup label={t('slo.field.resources')}>
         {sources.resources.map((resource) => (
@@ -81,7 +82,7 @@ function SourceSelect({ sources, value, onChange, id, includeLogs }: { sources: 
           ))}
         </optgroup>
       ) : null}
-    </select>
+    </SelectBox>
   );
 }
 
@@ -202,14 +203,14 @@ export function SloEditor({ project, row, sources, services, onClose }: { projec
             <label className="label" htmlFor="slo-resource">
               {t('slo.field.resource')}
             </label>
-            <select id="slo-resource" className="select" value={resourceId} onChange={(event) => setResourceId(event.target.value)}>
+            <SelectBox id="slo-resource" className="select" value={resourceId} onChange={(event) => setResourceId(event.target.value)}>
               <option value="">{t('slo.field.noResource')}</option>
               {sources.resources.map((resource) => (
                 <option key={resource.id} value={resource.id}>
                   {resource.name}
                 </option>
               ))}
-            </select>
+            </SelectBox>
             <span className="hint">{t('slo.field.resourceHint')}</span>
           </div>
           <div className="field">
@@ -307,14 +308,14 @@ export function SloEditor({ project, row, sources, services, onClose }: { projec
             <label className="label" htmlFor="slo-check">
               {t('slo.field.check')}
             </label>
-            <select id="slo-check" className="select" value={checkId} onChange={(event) => setCheckId(event.target.value)}>
+            <SelectBox id="slo-check" className="select" value={checkId} onChange={(event) => setCheckId(event.target.value)}>
               <option value="">{t('slo.field.pickCheck')}</option>
               {sources.checks.map((check) => (
                 <option key={check.id} value={check.id}>
                   {check.name}
                 </option>
               ))}
-            </select>
+            </SelectBox>
             {!sources.checks.length ? <span className="hint">{t('slo.field.noChecks')}</span> : null}
           </div>
         ) : null}

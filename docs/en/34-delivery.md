@@ -227,7 +227,7 @@ Starting a workflow needs the operate role, and every start goes to the audit lo
 
 ### Rolling back
 
-**Roll back**, on a link in **Servers and their pipelines**, deploys the version that ran before the current one again. wizmoni looks at the link's deploys, newest first, takes the one running now and finds the latest successful deploy of a different commit before it. The dialog shows both, with their run numbers, commits, authors and times, and **Roll back** re-runs that earlier deploy run on GitHub: the same commit, the same inputs and the same workflow file as then. Its approvals and protection rules apply again.
+**Roll back**, on a link in **Servers and their pipelines**, deploys the version that ran before the current one again. wizmoni looks at the link's deploys, newest first, takes the one running now and finds the latest successful deploy of a different commit before it. The dialog shows both, with their run numbers, commits, authors and times, and **Roll back** re-runs that earlier deploy run on GitHub: the same commit, the same inputs and the same workflow file as then. Its approvals and protection rules apply again. It rolls back exactly the pair the dialog shows: if another deploy lands while the dialog is open, nothing runs, and the dialog shows the new pair to confirm again.
 
 - GitHub re-runs a run only within 30 days of its start. For an older deploy the dialog says so; start the workflow on that version's tag or branch with **Deploy** instead.
 - If the earlier run is still running, wait until it ends.

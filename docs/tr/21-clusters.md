@@ -39,12 +39,14 @@ Güncel okuması olmayan bir üye önce **gecikmiş** sayılır: son okuması ke
 | wizmoni ne görüyor | Cluster ne diyor | Sonuç |
 |---|---|---|
 | Güncel okuma | — | ayakta |
-| Güncel okuma yok | Diğer üyeler onu hâlâ görüyor | **wizmoni bir cluster üyesini okuyamıyor** (bilgi); çoğunlukta ayakta sayılmaya devam eder |
+| Güncel okuma yok | Diğer üyeler onu hâlâ görüyor | **wizmoni bir cluster üyesini okuyamıyor** (bilgi); *Ayaktaki üyeler*de ve çoğunlukta ayakta sayılmaya devam eder, cluster ayakta kalır |
 | Güncel okuma yok, hata wizmoni tarafında (ad, ağ, TLS, giriş) | İki yönde de bilgi yok | İzleme süresinden sonra **wizmoni bir cluster üyesini okuyamıyor** (uyarı) |
 | Güncel okuma yok | Diğer üyeler onu artık görmüyor | **Cluster üyesi çöktü** |
 | Üye bağlantıyı reddediyor, yanıt vermiyor ya da kendi tarafında hata veriyor | İki yönde de bilgi yok | **Cluster üyesi çöktü** |
 
 **Çoğunluk kaybı** yalnızca çöktüğü doğrulanan üyeleri düşer; böylece yalnızca wizmoni'nin gözden kaçırdığı bir üye cluster'ı çoğunluğunu kaybetmiş gibi gösteremez. JetStream'li NATS'te cluster'ın ayrıca bir meta lidere, Redis'te bir primary'ye ya da ona bağlı replikalara ihtiyacı vardır. İki bulgu da diğerleri gibi doğrulanır (bkz. [Doğrulama](06-findings-rules.md#doğrulama)): iki üyenin tek bir kötü okuması bulgu açmaz.
+
+wizmoni yeniden başladıktan sonra bir cluster, ancak her üyesi yeniden okunduğunda ya da en geç iki dakika sonra okunur. Aksi halde cluster üyelerinden önce okunup henüz okunmamış üyeleri eksik sayabilirdi.
 
 ## İlişkiler cluster'a aittir
 

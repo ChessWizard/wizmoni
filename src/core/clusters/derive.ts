@@ -173,6 +173,19 @@ function withReach<D>(row: ClusterMember, reading: MemberReading<D>, seen: boole
   return { ...row, reach, seenByPeers: reach === 'fresh' ? true : seen, down: confirmedDown(reach, seen, reading.error) };
 }
 
+export function membersUp(members: ClusterMember[]): number {
+  return members.filter((member) => member.fresh || (member.down === false && member.seenByPeers === true)).length;
+}
+
+export function clustersAwaitingMembers(resources: { id: string; kind: string; clusterId: string | null }[], collected: (id: string) => boolean): Set<string> {
+  const clusters = new Set(resources.filter((resource) => resource.kind === 'cluster').map((resource) => resource.id));
+  const waiting = new Set<string>();
+  for (const resource of resources) {
+    if (resource.clusterId && clusters.has(resource.clusterId) && !collected(resource.id)) waiting.add(resource.clusterId);
+  }
+  return waiting;
+}
+
 function countDown(members: ClusterMember[]): { down: number; unread: number } {
   return { down: members.filter((member) => member.down).length, unread: members.filter((member) => !member.fresh && !member.down).length };
 }
@@ -476,7 +489,7 @@ export function mergeNats(input: { name: string; members: MemberReading<NatsDeri
     members: memberRows,
     health: {
       size,
-      up: fresh.length,
+      up: membersUp(memberRows),
       quorum,
       hasQuorum: natsQuorum,
       down: counted.down + offlineUnmonitored,
@@ -535,7 +548,7 @@ export function mergeRedis(input: { members: MemberReading<RedisDerived>[]; now:
     members: redisRows,
     health: {
       size,
-      up: fresh.length,
+      up: membersUp(redisRows),
       quorum,
       hasQuorum: size - redisCounted.down >= quorum && (primaries.length > 0 || replicas.some((replica) => replica.linkUp)),
       down: redisCounted.down,
@@ -602,7 +615,7 @@ export function mergeClickHouse(input: { members: MemberReading<ClickHouseDerive
     members: clickhouseRows,
     health: {
       size,
-      up: fresh.length,
+      up: membersUp(clickhouseRows),
       quorum,
       hasQuorum: size - clickhouseCounted.down >= quorum,
       down: clickhouseCounted.down,

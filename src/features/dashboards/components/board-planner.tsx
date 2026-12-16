@@ -17,6 +17,55 @@ import { sourceNames } from './labels';
 import type { WidgetProject } from './widget-content';
 import { WidgetFrame } from './widget-editor';
 
+export interface PlanFailure {
+  error: string;
+  dropped?: PlannedBoard['dropped'];
+  gaps?: string[];
+}
+
+export function PlanDropped({ dropped, open = false }: { dropped: PlannedBoard['dropped']; open?: boolean }) {
+  const t = useTranslator();
+  if (!dropped.length) return null;
+  return (
+    <details className="notice plan-dropped" open={open}>
+      <summary>{t('dashboards.plan.droppedCount', { count: dropped.length })}</summary>
+      <ul>
+        {dropped.map((item, index) => (
+          <li key={index}>
+            <b>{item.title || t('dashboards.plan.untitled')}</b>: {t(`dashboards.plan.drop.${item.reason}` as MessageKey)}
+            {item.detail ? <span className="mono plan-dropped-detail">{item.detail}</span> : null}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+export function PlanFailureNotice({ failure }: { failure: PlanFailure }) {
+  const t = useTranslator();
+  const gaps = failure.gaps ?? [];
+  if (!failure.dropped) return null;
+  return (
+    <div className="stack">
+      <div className="notice warn">
+        <b>{t(failure.dropped.length ? 'dashboards.plan.failed.dropped' : 'dashboards.plan.failed.none')}</b>
+        <p className="small">{t('dashboards.plan.failed.hint')}</p>
+      </div>
+      <PlanDropped dropped={failure.dropped} open />
+      {gaps.length ? (
+        <div className="notice warn">
+          <b>{t('dashboards.plan.gaps')}</b>
+          <ul className="plan-gaps">
+            {gaps.map((gap, index) => (
+              <li key={index}>{gap}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export const PLAN_EXAMPLES: MessageKey[] = ['dashboards.plan.example.queues', 'dashboards.plan.example.api', 'dashboards.plan.example.databases', 'dashboards.plan.example.now'];
 
 export function PlanPrompt({ id, value, onChange, onSubmit }: { id: string; value: string; onChange: (value: string) => void; onSubmit?: () => void }) {
@@ -87,16 +136,17 @@ export function BoardPlanner({
   const [prompt, setPrompt] = useState('');
   const [mode, setMode] = useState<'append' | 'replace'>(current.length ? 'append' : 'replace');
   const [result, setResult] = useState<{ plan: PlannedBoard; model: string } | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<PlanFailure | null>(null);
   const [pending, start] = useTransition();
   const full = mode === 'append' && current.length >= MAX_WIDGETS;
+  const error = failure?.error ?? null;
 
   const ask = () => {
     if (pending || !prompt.trim() || full) return;
     start(async () => {
-      setError(null);
+      setFailure(null);
       const outcome = await planDashboardAction(project.id, { prompt, mode, widgets: mode === 'append' ? current : undefined });
-      if ('error' in outcome) setError(outcome.error);
+      if ('error' in outcome) setFailure(outcome);
       else setResult(outcome);
     });
   };
@@ -151,19 +201,7 @@ export function BoardPlanner({
               </ul>
             </div>
           ) : null}
-          {result.plan.dropped.length ? (
-            <details className="notice plan-dropped">
-              <summary>{t('dashboards.plan.droppedCount', { count: result.plan.dropped.length })}</summary>
-              <ul>
-                {result.plan.dropped.map((item, index) => (
-                  <li key={index}>
-                    <b>{item.title || t('dashboards.plan.untitled')}</b>: {t(`dashboards.plan.drop.${item.reason}` as MessageKey)}
-                    {item.detail ? <span className="mono plan-dropped-detail">{item.detail}</span> : null}
-                  </li>
-                ))}
-              </ul>
-            </details>
-          ) : null}
+          <PlanDropped dropped={result.plan.dropped} />
           <div className="dash-grid plan-grid">
             {result.plan.widgets.map((widget) => (
               <div key={widget.id} className="plan-cell" style={{ gridColumn: `span ${widget.w}`, gridRow: `span ${widget.h}` }}>
@@ -197,7 +235,7 @@ export function BoardPlanner({
               {full ? <span className="hint warn-text">{t('dashboards.plan.error.full')}</span> : null}
             </div>
           ) : null}
-          {pending ? <PlanThinking /> : null}
+          {pending ? <PlanThinking /> : failure ? <PlanFailureNotice failure={failure} /> : null}
         </form>
       )}
     </Modal>

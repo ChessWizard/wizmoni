@@ -4,6 +4,32 @@ Her sürümün getirdikleri, en yenisi önce. Her sürümün imajı Docker Hub'd
 
 [English](CHANGELOG.md)
 
+## 0.1.0-beta.7
+
+### Yeni
+
+- **Yüke uyan SLO sınırları** — *SLO sınırını ayarla* flow aksiyonu, bir eşik SLO'sunun sınırını bir metriğin yakın ortalamasından (örneğin bir consumer'ın ack hızı) bir taban ile tavan arasında belirler; veri yoksa güvenli bir değere düşer. Ölçülmüş dakikalar kararlarını korur ([Flow'lar](docs/tr/08-flows.md#slo-sınırını-yüke-göre-ayarlamak)).
+- **Deploy ile tetiklenen flow'lar** — bir flow, seçilen sunuculara bir deploy geldiğinde başlayabilir ve `{{deploy.version}}`, `{{deploy.revision}}`, `{{deploy.image}}` ve `{{deploy.resource}}` değerlerini bir pipeline'ın girdilerine ya da bir bildirime aktarabilir; örneğin bir staging sürümünü production'a yükseltmek için ([Flow'lar](docs/tr/08-flows.md#tetikleyiciler)).
+- **Kapı olarak SLO hata bütçesi** — bir flow'un koşulu, bir SLO'nun hata bütçesinden belirli bir payın kalmasını isteyebilir; böylece SLO yanarken deploy'lar ve diğer değişiklikler bekler.
+- **Aramalı açılır listeler** — uygulamadaki tüm açılır listeler tek bir tasarımı paylaşır: ekran boyunca değil alanının yanında açılır, sekiz ve üstü seçenekli listelerde arama kutusu vardır ve klavyeyle kullanılır.
+
+### İyileştirmeler
+
+- **Tüm branch'ler ve tag'ler** — branch ve tag listeleri GitHub ve GitLab'dan yalnızca ilk yüzü değil tüm sayfaları okur; varsayılan branch en üsttedir.
+- **Claude ile pano oluşturma** — Claude'un adını verdiği metrik ve kaynakları daha esnek eşleştirir; tüm öneriler elenirse hata vermek yerine nedenlerini gösterir ([Panolar](docs/tr/32-dashboards-views-search.md)).
+- **NATS TLS sunucu adı** — bir NATS kaynağının istemci TLS'indeki sunucu adı artık yalnızca sertifika kontrolünde değil her istemci bağlantısında da kullanılır; böylece sertifikada geçmeyen bir iç host adı da çalışır.
+
+### Düzeltmeler
+
+- Bir NATS, Redis ya da ClickHouse cluster'ı, wizmoni bir üyeyi geç okuduğunda (çoğunlukla wizmoni yeniden başladıktan hemen sonra) üyeleri eksik gösterebiliyor (örneğin 3'ten 1'i ayakta) ve degraded oluyordu. Diğer üyelerin hâlâ gördüğü bir üye artık ayakta sayılır; yeniden başlamadan sonra cluster, üyeleri yeniden okunduktan sonra okunur.
+- **Deploy** ve **Pipeline çalıştır** pencerelerindeki onay, branch, tag, workflow ya da repo değiştirildikten sonra da işaretli kalıyordu.
+- **Geri al**, pencere açıkken başka bir deploy gelirse pencerenin gösterdiğinden farklı bir sürüme dönebiliyordu; artık yalnızca gösterilen ikiliyi geri alır ya da yeniden onay ister.
+
+### Yükseltme notları
+
+- Veritabanı migration'ı yok.
+- Bir NATS kaynağının adresi sertifikasında geçmeyen bir adsa, **İstemci TLS → Sunucu adı** alanına sertifikada geçen bir ad yazın; `cert.invalid` bulgusu bir sonraki sertifika kontrolünde kapanır.
+
 ## 0.1.0-beta.6
 
 ### Yeni

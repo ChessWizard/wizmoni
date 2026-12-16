@@ -11,6 +11,7 @@ import { Sparkline } from '@/shared/ui/charts';
 import { Icon } from '@/shared/ui/icons';
 import { CopyButton } from '@/shared/ui/interactive';
 import { Chip, Empty, Panel } from '@/shared/ui/primitives';
+import { SelectBox } from '@/shared/ui/select-box';
 import { useSpanDuration } from './format';
 
 const WINDOWS = [15, 60, 360, 1440, 4320, 10080];
@@ -127,14 +128,14 @@ export function TracesView({
         <Form action={base} className="row wrap" style={{ gap: 8, alignItems: 'flex-end' }}>
           <label className="field" style={{ minWidth: 160 }}>
             <span className="label">{t('traces.field.service')}</span>
-            <select name="service" className="select" defaultValue={search.service}>
+            <SelectBox name="service" className="select" defaultValue={search.service}>
               <option value="">{t('traces.anyService')}</option>
               {services.map((service) => (
                 <option key={service.service} value={service.service}>
                   {service.service}
                 </option>
               ))}
-            </select>
+            </SelectBox>
           </label>
           <label className="field" style={{ minWidth: 180 }}>
             <span className="label">{t('traces.field.operation')}</span>
@@ -154,13 +155,13 @@ export function TracesView({
           </label>
           <label className="field" style={{ width: 130 }}>
             <span className="label">{t('traces.field.window')}</span>
-            <select name="window" className="select" defaultValue={String(search.windowMin)}>
+            <SelectBox name="window" className="select" defaultValue={String(search.windowMin)}>
               {WINDOWS.map((minutes) => (
                 <option key={minutes} value={minutes}>
                   {minutes < 60 ? t('check.minutes', { n: minutes }) : minutes < 1440 ? t('traces.hours', { n: minutes / 60 }) : t('slo.days', { n: minutes / 1440 })}
                 </option>
               ))}
-            </select>
+            </SelectBox>
           </label>
           <label className="check small" style={{ marginBottom: 8 }}>
             <input type="checkbox" name="errors" value="1" defaultChecked={search.errorsOnly} />

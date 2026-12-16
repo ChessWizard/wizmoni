@@ -413,3 +413,11 @@ export function signature(text: string, by: string): string {
   const body = text.trim();
   return `${body}${body ? '\n\n' : ''}<sub>Sent from wizmoni by ${by.replace(/[<>]/g, '')}</sub>`;
 }
+
+export const BRANCH_PAGE_SIZE = 100;
+export const BRANCH_PAGES = 50;
+
+export function orderBranches(names: string[], preferred: string | null): string[] {
+  const unique = [...new Set(names)].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base', numeric: true }));
+  return preferred && unique.includes(preferred) ? [preferred, ...unique.filter((name) => name !== preferred)] : unique;
+}

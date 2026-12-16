@@ -6,6 +6,7 @@ import type { ResourceDerived } from '@/core/resources/derived';
 import { prisma } from '@/services/db/client';
 import { incidentSettings } from '@/services/incidents/settings';
 import { addSuppressor } from '@/services/incidents/suppress';
+import { emitDeploy } from '@/services/delivery/events';
 
 const known = new Map<string, VersionInfo>();
 const latestCache = new Map<string, { at: number; marker: Pick<DeployMarker, 'id' | 'at'> | null }>();
@@ -45,6 +46,7 @@ export async function noteVersion(resource: { id: string; projectId: string }, d
     },
   });
   latestCache.delete(resource.id);
+  void emitDeploy({ projectId: marker.projectId, deployId: marker.id, resourceId: marker.resourceId });
   return marker;
 }
 
@@ -77,6 +79,7 @@ export async function recordDeploy(input: {
     },
   });
   if (input.resourceId) latestCache.delete(input.resourceId);
+  void emitDeploy({ projectId: marker.projectId, deployId: marker.id, resourceId: marker.resourceId });
   return marker;
 }
 

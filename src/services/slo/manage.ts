@@ -67,6 +67,22 @@ export async function saveSlo(projectId: string, id: string | null, input: SloIn
   return saved;
 }
 
+export async function setSloLimit(projectId: string, id: string, value: number): Promise<{ previous: number; next: number }> {
+  const slo = await prisma.slo.findFirst({ where: { id, projectId } });
+  if (!slo) throw new SloError('slo.error.missing');
+  const indicator = readIndicator(slo.indicator);
+  if (indicator?.kind !== 'threshold') throw new SloError('slo.error.notThreshold');
+  await prisma.slo.update({ where: { id: slo.id }, data: { indicator: { ...indicator, value } as Prisma.InputJsonValue } });
+  return { previous: indicator.value, next: value };
+}
+
+export async function sloBudget(projectId: string, id: string, now = Date.now()): Promise<{ name: string; remaining: number | null } | null> {
+  const slo = await prisma.slo.findFirst({ where: { id, projectId } });
+  if (!slo) return null;
+  const windows = await sloWindows(slo.id, slo.evaluatedUntil?.getTime() ?? now, slo.windowDays);
+  return { name: slo.name, remaining: budgetRemaining(windows.window, slo.objective) };
+}
+
 export async function setSloEnabled(projectId: string, id: string, enabled: boolean): Promise<Slo> {
   const slo = await prisma.slo.findFirst({ where: { id, projectId } });
   if (!slo) throw new SloError('slo.error.missing');

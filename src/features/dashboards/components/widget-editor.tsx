@@ -22,6 +22,7 @@ import { WidgetContent } from './widget-content';
 import { DEFAULT_QUERY, QueryFields, preferredResource } from './query-editor';
 import { definitionOf } from './query-widget';
 import { InlineSkeleton } from '@/shared/ui/skeleton';
+import { SelectBox } from '@/shared/ui/select-box';
 
 export const KIND_ICON: Record<WidgetKind, IconName> = {
   metric: 'activity',
@@ -330,14 +331,14 @@ function ResourceSelect({ id, value, sources, help, helpLabel, onChange, allLabe
       <FieldLabel htmlFor={id} help={help} helpLabel={helpLabel}>
         {t('dashboards.editor.resource')}
       </FieldLabel>
-      <select id={id} className="select" value={value ?? ''} onChange={(event) => onChange(event.target.value || null)}>
+      <SelectBox id={id} className="select" value={value ?? ''} onChange={(event) => onChange(event.target.value || null)}>
         {allLabel ? <option value="">{allLabel}</option> : null}
         {sources.resources.map((resource) => (
           <option key={resource.id} value={resource.id}>
             {resource.name} · {t(`kind.${resource.kind}` as MessageKey)}
           </option>
         ))}
-      </select>
+      </SelectBox>
     </div>
   );
 }
@@ -536,22 +537,22 @@ export function WidgetEditor({
                     <FieldLabel htmlFor="widget-aggregate" help={help('aggregate')} helpLabel={helpLabel}>
                       {t('dashboards.editor.aggregate')}
                     </FieldLabel>
-                    <select id="widget-aggregate" className="select" value={draft.aggregate} onChange={(event) => update({ aggregate: event.target.value } as Partial<Widget>)}>
+                    <SelectBox id="widget-aggregate" className="select" value={draft.aggregate} onChange={(event) => update({ aggregate: event.target.value } as Partial<Widget>)}>
                       {STAT_AGGREGATES.map((item) => (
                         <option key={item} value={item}>
                           {t(`dashboards.aggregate.${item}` as MessageKey)}
                         </option>
                       ))}
-                    </select>
+                    </SelectBox>
                   </div>
                   <div className="field">
                     <FieldLabel htmlFor="widget-direction" help={help('direction')} helpLabel={helpLabel}>
                       {t('dashboards.editor.direction')}
                     </FieldLabel>
-                    <select id="widget-direction" className="select" value={draft.direction} onChange={(event) => update({ direction: event.target.value } as Partial<Widget>)}>
+                    <SelectBox id="widget-direction" className="select" value={draft.direction} onChange={(event) => update({ direction: event.target.value } as Partial<Widget>)}>
                       <option value="above">{t('dashboards.editor.direction.above')}</option>
                       <option value="below">{t('dashboards.editor.direction.below')}</option>
-                    </select>
+                    </SelectBox>
                   </div>
                   <div className="field">
                     <FieldLabel htmlFor="widget-warn" help={help('warn')} helpLabel={helpLabel}>
@@ -586,11 +587,11 @@ export function WidgetEditor({
                     <FieldLabel htmlFor="widget-severity" help={help('severity')} helpLabel={helpLabel}>
                       {t('dashboards.editor.severity')}
                     </FieldLabel>
-                    <select id="widget-severity" className="select" value={draft.severity} onChange={(event) => update({ severity: event.target.value } as Partial<Widget>)}>
+                    <SelectBox id="widget-severity" className="select" value={draft.severity} onChange={(event) => update({ severity: event.target.value } as Partial<Widget>)}>
                       <option value="all">{t('dashboards.editor.severity.all')}</option>
                       <option value="CRIT">{t('severity.CRIT')}</option>
                       <option value="WARN">{t('severity.WARN')}</option>
-                    </select>
+                    </SelectBox>
                   </div>
                   <div className="field">
                     <FieldLabel htmlFor="widget-limit" help={help('limit')} helpLabel={helpLabel}>
@@ -608,10 +609,10 @@ export function WidgetEditor({
                   <FieldLabel htmlFor="widget-scope" help={help('scope')} helpLabel={helpLabel}>
                     {t('dashboards.editor.scope')}
                   </FieldLabel>
-                  <select id="widget-scope" className="select" value={draft.scope} onChange={(event) => update({ scope: event.target.value } as Partial<Widget>)}>
+                  <SelectBox id="widget-scope" className="select" value={draft.scope} onChange={(event) => update({ scope: event.target.value } as Partial<Widget>)}>
                     <option value="active">{t('dashboards.editor.scope.active')}</option>
                     <option value="recent">{t('dashboards.editor.scope.recent')}</option>
-                  </select>
+                  </SelectBox>
                 </div>
                 <div className="field">
                   <FieldLabel htmlFor="widget-limit" help={help('limit')} helpLabel={helpLabel}>
@@ -627,13 +628,13 @@ export function WidgetEditor({
                 <FieldLabel htmlFor="widget-slo" help={help('slo')} helpLabel={helpLabel}>
                   {t('dashboards.kind.slo')}
                 </FieldLabel>
-                <select id="widget-slo" className="select" value={draft.sloId} onChange={(event) => update({ sloId: event.target.value } as Partial<Widget>)}>
+                <SelectBox id="widget-slo" className="select" value={draft.sloId} onChange={(event) => update({ sloId: event.target.value } as Partial<Widget>)}>
                   {sources.slos.map((item) => (
                     <option key={item.id} value={item.id}>
                       {item.name}
                     </option>
                   ))}
-                </select>
+                </SelectBox>
               </div>
             ) : null}
 
@@ -642,13 +643,13 @@ export function WidgetEditor({
                 <FieldLabel htmlFor="widget-check" help={help('check')} helpLabel={helpLabel}>
                   {t('dashboards.kind.check')}
                 </FieldLabel>
-                <select id="widget-check" className="select" value={draft.checkId} onChange={(event) => update({ checkId: event.target.value } as Partial<Widget>)}>
+                <SelectBox id="widget-check" className="select" value={draft.checkId} onChange={(event) => update({ checkId: event.target.value } as Partial<Widget>)}>
                   {sources.checks.map((item) => (
                     <option key={item.id} value={item.id}>
                       {item.name}
                     </option>
                   ))}
-                </select>
+                </SelectBox>
               </div>
             ) : null}
 
@@ -657,13 +658,13 @@ export function WidgetEditor({
                 <FieldLabel htmlFor="widget-budget" help={help('budget')} helpLabel={helpLabel}>
                   {t('dashboards.kind.budget')}
                 </FieldLabel>
-                <select id="widget-budget" className="select" value={draft.budgetId} onChange={(event) => update({ budgetId: event.target.value } as Partial<Widget>)}>
+                <SelectBox id="widget-budget" className="select" value={draft.budgetId} onChange={(event) => update({ budgetId: event.target.value } as Partial<Widget>)}>
                   {sources.budgets.map((item) => (
                     <option key={item.id} value={item.id}>
                       {item.name}
                     </option>
                   ))}
-                </select>
+                </SelectBox>
               </div>
             ) : null}
 

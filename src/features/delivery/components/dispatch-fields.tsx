@@ -8,6 +8,7 @@ import type { DispatchFormView } from '@/services/delivery/dispatch';
 import { useTranslator } from '@/shared/i18n/provider';
 import { Notice } from '@/shared/ui/primitives';
 import { InlineSkeleton } from '@/shared/ui/skeleton';
+import { SelectBox } from '@/shared/ui/select-box';
 import { dispatchFormAction } from '../actions';
 import { useErrorText } from './delivery-parts';
 
@@ -101,26 +102,26 @@ function FieldControl({ field, id, value, environments, onChange }: { field: Dis
   }
   if (field.type === 'choice' && field.options.length) {
     return (
-      <select id={id} className="select" value={value} onChange={(event) => onChange(event.target.value)}>
+      <SelectBox id={id} className="select" value={value} onChange={(event) => onChange(event.target.value)}>
         {!field.required || !value ? <option value="">{field.default !== null ? t('delivery.dispatch.useDefault', { value: field.default }) : t('delivery.dispatch.choose')}</option> : null}
         {field.options.map((option) => (
           <option key={option} value={option}>
             {option}
           </option>
         ))}
-      </select>
+      </SelectBox>
     );
   }
   if (field.type === 'environment' && environments?.length) {
     return (
-      <select id={id} className="select" value={value} onChange={(event) => onChange(event.target.value)}>
+      <SelectBox id={id} className="select" value={value} onChange={(event) => onChange(event.target.value)}>
         <option value="">{field.default !== null ? t('delivery.dispatch.useDefault', { value: field.default }) : t('delivery.dispatch.choose')}</option>
         {environments.map((name) => (
           <option key={name} value={name}>
             {name}
           </option>
         ))}
-      </select>
+      </SelectBox>
     );
   }
   return <input id={id} className="input mono" type={field.type === 'number' ? 'number' : 'text'} value={value} maxLength={1000} placeholder={field.default ?? ''} onChange={(event) => onChange(event.target.value)} />;

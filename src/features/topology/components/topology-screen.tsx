@@ -14,6 +14,7 @@ import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
 import { ConfirmButton, Segmented } from '@/shared/ui/interactive';
 import { Chip, Notice, PageHead, Panel } from '@/shared/ui/primitives';
+import { SelectBox } from '@/shared/ui/select-box';
 import { createRelationAction, deleteRelationAction } from '../actions';
 import { TopologyMap } from './topology-map';
 
@@ -100,23 +101,23 @@ function RelationForm({ projectId, resources, nats }: { projectId: string; resou
       <div className="form-grid">
         <div className="field">
           <label htmlFor="rel-from">{t('relation.from')}</label>
-          <select id="rel-from" className="select" value={fromId} onChange={(event) => setFromId(event.target.value)}>
+          <SelectBox id="rel-from" className="select" value={fromId} onChange={(event) => setFromId(event.target.value)}>
             {sources.map((resource) => (
               <option key={resource.id} value={resource.id}>
                 {resource.name} · {t(`kind.${resource.kind}`)}
               </option>
             ))}
-          </select>
+          </SelectBox>
         </div>
         <div className="field">
           <label htmlFor="rel-to">{t('relation.to')}</label>
-          <select id="rel-to" className="select" value={to?.id ?? ''} onChange={(event) => setToId(event.target.value)}>
+          <SelectBox id="rel-to" className="select" value={to?.id ?? ''} onChange={(event) => setToId(event.target.value)}>
             {targets.map((resource) => (
               <option key={resource.id} value={resource.id}>
                 {resource.name} · {t(`kind.${resource.kind}`)}
               </option>
             ))}
-          </select>
+          </SelectBox>
         </div>
       </div>
       {toCluster && (kind === 'consumes' || kind === 'produces') ? (

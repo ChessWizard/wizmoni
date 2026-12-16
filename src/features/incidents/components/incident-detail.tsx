@@ -17,6 +17,7 @@ import { ActionButton, CommandBlock, ConfirmButton, Modal, Segmented } from '@/s
 import { Markdown } from '@/shared/ui/markdown';
 import { Chip, Empty, Notice, PageHead, Panel } from '@/shared/ui/primitives';
 import { SeverityChip } from '@/shared/ui/status';
+import { SelectBox } from '@/shared/ui/select-box';
 import {
   acknowledgeIncidentAction,
   addIncidentNoteAction,
@@ -363,14 +364,14 @@ function TimelinePanel({ detail, canOperate }: { detail: IncidentDetail; canOper
           <textarea className="input" rows={3} value={text} onChange={(event) => setText(event.target.value)} placeholder={t(mode === 'note' ? 'incident.notePlaceholder' : 'incident.updatePlaceholder')} maxLength={8000} />
           {mode === 'update' ? (
             <div className="row wrap" style={{ gap: 12 }}>
-              <select className="select input-sm" value={status} onChange={(event) => setStatus(event.target.value as typeof status)} aria-label={t('incident.updateStatusLabel')}>
+              <SelectBox className="select input-sm" value={status} onChange={(event) => setStatus(event.target.value as typeof status)} aria-label={t('incident.updateStatusLabel')}>
                 <option value="">{t('incident.updateStatusNone')}</option>
                 {(['investigating', 'identified', 'monitoring', 'resolved'] as const).map((value) => (
                   <option key={value} value={value}>
                     {t(`incident.updateStatus.${value}`)}
                   </option>
                 ))}
-              </select>
+              </SelectBox>
               <label className="check">
                 <input type="checkbox" checked={isPublic} onChange={(event) => setPublic(event.target.checked)} />
                 {t('incident.updatePublic')}
@@ -432,18 +433,18 @@ function PeoplePanel({ detail, directory, canOperate }: { detail: IncidentDetail
       <div className="stack">
         <div className="field">
           <label htmlFor="inc-owner">{t('incident.owner')}</label>
-          <select id="inc-owner" className="select" disabled={!canOperate || pending} value={detail.ownerId ?? ''} onChange={(event) => start(() => setIncidentOwnerAction(detail.id, event.target.value || null))}>
+          <SelectBox id="inc-owner" className="select" disabled={!canOperate || pending} value={detail.ownerId ?? ''} onChange={(event) => start(() => setIncidentOwnerAction(detail.id, event.target.value || null))}>
             <option value="">{t('incident.noOwner')}</option>
             {directory.users.map((user) => (
               <option key={user.id} value={user.id}>
                 {user.name}
               </option>
             ))}
-          </select>
+          </SelectBox>
         </div>
         <div className="field">
           <label htmlFor="inc-severity">{t('incident.field.severity')}</label>
-          <select
+          <SelectBox
             id="inc-severity"
             className="select"
             disabled={!canOperate || pending}
@@ -456,11 +457,11 @@ function PeoplePanel({ detail, directory, canOperate }: { detail: IncidentDetail
                 {t(`severity.${value}`)}
               </option>
             ))}
-          </select>
+          </SelectBox>
         </div>
         <div className="field">
           <label htmlFor="inc-policy-pick">{t('incident.field.policy')}</label>
-          <select id="inc-policy-pick" className="select" disabled={!canOperate || pending} value={detail.escalationChoice === 'policy' && detail.escalation ? detail.escalation.policyId : detail.escalationChoice === 'off' ? 'off' : 'default'} onChange={(event) => start(() => setIncidentPolicyAction(detail.id, event.target.value))}>
+          <SelectBox id="inc-policy-pick" className="select" disabled={!canOperate || pending} value={detail.escalationChoice === 'policy' && detail.escalation ? detail.escalation.policyId : detail.escalationChoice === 'off' ? 'off' : 'default'} onChange={(event) => start(() => setIncidentPolicyAction(detail.id, event.target.value))}>
             <option value="default">
               {t('incident.defaultPolicy')}
               {directory.policies.find((policy) => policy.isDefault) ? ` · ${directory.policies.find((policy) => policy.isDefault)?.name}` : ''}
@@ -471,7 +472,7 @@ function PeoplePanel({ detail, directory, canOperate }: { detail: IncidentDetail
                 {policy.name}
               </option>
             ))}
-          </select>
+          </SelectBox>
         </div>
         {detail.acknowledgedAt ? <div className="small muted">{t('incident.acknowledgedAfter', { duration: format.duration(Math.round((detail.acknowledgedAt - detail.startedAt) / 1000)) })}</div> : null}
         {detail.escalation ? (
@@ -714,10 +715,10 @@ function PostmortemPanel({ detail, canOperate, onEdit }: { detail: IncidentDetai
         )}
         {canOperate ? (
           <div className="row wrap" style={{ gap: 8 }}>
-            <select className="select input-sm" value={language} onChange={(event) => setLanguage(event.target.value as 'en' | 'tr')} aria-label={t('postmortem.language')}>
+            <SelectBox className="select input-sm" value={language} onChange={(event) => setLanguage(event.target.value as 'en' | 'tr')} aria-label={t('postmortem.language')}>
               <option value="en">English</option>
               <option value="tr">Türkçe</option>
-            </select>
+            </SelectBox>
             <button type="button" className="btn btn-sm" disabled={pending || state === 'drafting'} onClick={draft}>
               <Icon name="assistant" size={13} />
               {t(detail.postmortem.markdown ? 'postmortem.redraft' : 'postmortem.draft')}
@@ -1009,13 +1010,13 @@ function MergeDialog({ project, detail, targets, onClose }: { project: { slug: s
     >
       <div className="stack">
         <p className="small muted">{t('incident.mergeLede')}</p>
-        <select className="select" value={targetId} onChange={(event) => setTargetId(event.target.value)} aria-label={t('incident.mergeInto')}>
+        <SelectBox className="select" value={targetId} onChange={(event) => setTargetId(event.target.value)} aria-label={t('incident.mergeInto')}>
           {targets.map((item) => (
             <option key={item.id} value={item.id}>
               #{item.number} · {incidentTitle(locale, item)}
             </option>
           ))}
-        </select>
+        </SelectBox>
       </div>
     </Modal>
   );

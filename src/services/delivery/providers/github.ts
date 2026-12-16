@@ -8,7 +8,7 @@ import { matchJobs, workflowJobs } from '@/core/delivery/graph';
 import type { LogStep } from '@/core/delivery/logs';
 import { failureExcerpt, parseJobLog } from '@/core/delivery/logs';
 import type { PipelineState } from '@/core/delivery/model';
-import { HOST_TRAITS, isActive, pipelineState, signature } from '@/core/delivery/model';
+import { HOST_TRAITS, isActive, orderBranches, pipelineState, signature } from '@/core/delivery/model';
 import { decryptSecret } from '@/services/auth/crypto';
 import { DeliveryError } from '../errors';
 import type { GitHubClient } from '../github';
@@ -218,7 +218,7 @@ export const gitHubProvider: DeliveryProvider = {
     const [workflows, branches, tags] = await Promise.all([client.workflows(repository.owner, repository.name), client.branches(repository.owner, repository.name), client.tags(repository.owner, repository.name)]);
     return {
       workflows: workflows.map((workflow) => ({ name: workflow.name, path: workflow.path, active: workflow.state === 'active' })),
-      branches: branches.map((branch) => branch.name),
+      branches: orderBranches(branches.map((branch) => branch.name), repository.defaultBranch),
       tags: tags.map((tag) => tag.name),
       defaultBranch: repository.defaultBranch,
     };

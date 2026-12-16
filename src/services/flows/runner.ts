@@ -1,7 +1,8 @@
 import type { Finding, FlowOutcome } from '@prisma/client';
-import { autoscaleDecision, cooldownActive, evaluateCondition, quietFor } from '@/core/flows/evaluate';
-import type { FlowAction, FlowCondition, FlowTrigger } from '@/core/flows/types';
-import { ROLLBACK_FROM_TRIGGER, actionSchema, conditionSchema, triggerSchema } from '@/core/flows/types';
+import { adaptiveLimit, autoscaleDecision, cooldownActive, evaluateCondition, quietFor } from '@/core/flows/evaluate';
+import type { DeployValues, FlowAction, FlowTrigger } from '@/core/flows/types';
+import { ROLLBACK_FROM_TRIGGER, actionSchema, conditionSchema, fillDeployValues, isSloCondition, triggerSchema, usesDeployValues } from '@/core/flows/types';
+import { readIndicator } from '@/core/slo/model';
 import { atLeast } from '@/core/rules/types';
 import type { ApiDerived } from '@/core/apis/derive';
 import type { WorkerDerived } from '@/core/workers/derive';
@@ -10,15 +11,16 @@ import { audit } from '@/services/audit/log';
 import { runPolicy } from '@/services/backups/runner';
 import { onFinding } from '@/services/insights/findings';
 import { peekLive } from '@/services/live/cache';
-import { recentFrames } from '@/services/metrics/store';
+import { readWindow, recentFrames } from '@/services/metrics/store';
+import { SloError, setSloLimit, sloBudget } from '@/services/slo/manage';
 import { notify } from '@/services/notifications/notify';
 import { resizeWorker, scaleWorker } from '@/services/platforms/workers';
 import { describeError } from '@/core/format/errors';
 import { workflowFile } from '@/core/delivery/model';
 import { rollbackDeploy, rollbackPlan, startWorkflow } from '@/services/delivery/dispatch';
 import { DeliveryError } from '@/services/delivery/repos';
-import type { RegressionEvent } from '@/services/delivery/events';
-import { onRegression } from '@/services/delivery/events';
+import type { DeployEvent, RegressionEvent } from '@/services/delivery/events';
+import { onDeploy, onRegression } from '@/services/delivery/events';
 import { translateDynamic } from '@/shared/i18n/translate';
 
 export type FlowCause =
@@ -26,6 +28,7 @@ export type FlowCause =
   | { type: 'schedule' }
   | { type: 'finding'; findingId: string }
   | { type: 'regression'; deployId: string; resourceId: string }
+  | { type: 'deploy'; deployId: string; resourceId: string | null }
   | { type: 'external' }
   | { type: 'manual'; userId: string };
 
@@ -39,6 +42,7 @@ const running = new Set<string>();
 
 function readable(error: unknown): never {
   if (error instanceof DeliveryError) throw new Error(translateDynamic('en', error.key, { input: error.detail ?? '' }, error.detail ? `${error.key} (${error.detail})` : error.key));
+  if (error instanceof SloError) throw new Error(translateDynamic('en', error.message, undefined, error.message));
   throw error;
 }
 
@@ -47,6 +51,22 @@ async function framesOf(resourceId: string) {
   if (live?.history.length) return live.history;
   return recentFrames(resourceId, 120);
 }
+
+async function averageOf(resourceId: string, key: string, windowSec: number, now: number): Promise<number | null> {
+  const from = now - windowSec * 1000;
+  const read = await readWindow(resourceId, [key], { from, to: now, tier: 'raw', bucketSec: 60 });
+  const values = (read.series[key] ?? []).filter((point) => point.at >= from && Number.isFinite(point.avg)).map((point) => point.avg);
+  return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+}
+
+async function deployValues(projectId: string, cause: FlowCause): Promise<DeployValues | null> {
+  if (cause.type !== 'deploy') return null;
+  const marker = await prisma.deployMarker.findFirst({ where: { id: cause.deployId, projectId }, select: { version: true, revision: true, image: true, resource: { select: { name: true } } } });
+  if (!marker) return null;
+  return { version: marker.version ?? '', revision: marker.revision ?? '', image: marker.image ?? '', resource: marker.resource?.name ?? '' };
+}
+
+const round = (value: number, digits = 3) => Math.round(value * 10 ** digits) / 10 ** digits;
 
 interface Plan {
   reasonKey: string;
@@ -65,6 +85,7 @@ async function linkFromCause(projectId: string, cause: FlowCause): Promise<{ lin
 }
 
 async function planAction(action: FlowAction, flowName: string, projectId: string, projectSlug: string, cause: FlowCause): Promise<Plan> {
+  const deploy = await deployValues(projectId, cause);
   switch (action.type) {
     case 'scale_fixed': {
       const derived = peekLive(action.workerId)?.derived as WorkerDerived | ApiDerived | null | undefined;
@@ -103,10 +124,11 @@ async function planAction(action: FlowAction, flowName: string, projectId: strin
       }
       return { reasonKey: decision.reasonKey, params: decision.params, execute: () => scaleWorker(action.workerId, desired) };
     }
-    case 'notify':
+    case 'notify': {
+      const message = deploy ? fillDeployValues(action.message, deploy) : action.message;
       return {
         reasonKey: 'flow.reason.notify',
-        params: { message: action.message },
+        params: { message },
         execute: async () => {
           await notify({
             projectId,
@@ -114,12 +136,13 @@ async function planAction(action: FlowAction, flowName: string, projectId: strin
             severity: action.severity,
             titleKey: 'notif.flow.message.title',
             bodyKey: 'notif.flow.message.body',
-            params: { flow: flowName, message: action.message },
+            params: { flow: flowName, message },
             link: `/p/${projectSlug}/flows`,
           });
           return { notified: true };
         },
       };
+    }
     case 'webhook':
       return {
         reasonKey: 'flow.reason.webhook',
@@ -145,11 +168,14 @@ async function planAction(action: FlowAction, flowName: string, projectId: strin
       const repository = await prisma.codeRepository.findFirst({ where: { id: action.repositoryId, projectId }, select: { owner: true, name: true, defaultBranch: true } });
       if (!repository) return { reasonKey: 'flow.reason.pipelineMissing', params: {}, execute: null };
       const params = { workflow: workflowFile(action.workflow), repository: `${repository.owner}/${repository.name}`, ref: action.ref ?? repository.defaultBranch ?? 'main' };
+      const needsDeploy = Object.values(action.inputs).some(usesDeployValues);
+      if (needsDeploy && !deploy) return { reasonKey: 'flow.reason.pipelineNeedsDeploy', params, execute: null };
+      const inputs = deploy ? Object.fromEntries(Object.entries(action.inputs).map(([key, value]) => [key, fillDeployValues(value, deploy)])) : action.inputs;
       return {
         reasonKey: 'flow.reason.pipeline',
         params,
         execute: async () => {
-          const sent = await startWorkflow(projectId, { repositoryId: action.repositoryId, workflow: action.workflow, ref: action.ref, inputs: action.inputs }, null).catch(readable);
+          const sent = await startWorkflow(projectId, { repositoryId: action.repositoryId, workflow: action.workflow, ref: action.ref, inputs }, null).catch(readable);
           return { runId: sent.runId, ref: sent.ref, url: sent.url };
         },
       };
@@ -163,12 +189,40 @@ async function planAction(action: FlowAction, flowName: string, projectId: strin
       if (plan.choice.state !== 'ready') return { reasonKey: plan.choice.state === 'expired' ? 'flow.reason.rollbackExpired' : 'flow.reason.rollbackNone', params: { resource: plan.resource.name }, execute: null };
       if (fromTrigger?.runId && plan.choice.current.runId !== fromTrigger.runId) return { reasonKey: 'flow.reason.rollbackStale', params: { resource: plan.resource.name }, execute: null };
       const target = plan.choice.target;
+      const current = plan.choice.current;
       return {
         reasonKey: 'flow.reason.rollback',
         params: { resource: plan.resource.name, revision: (target.revision ?? '').slice(0, 7) || '—', number: target.number },
         execute: async () => {
-          const done = await rollbackDeploy(projectId, linkId, null).catch(readable);
+          const done = await rollbackDeploy(projectId, linkId, null, { currentRunId: current.runId, targetRunId: target.runId }).catch(readable);
           return { runId: done.runId, revision: done.revision };
+        },
+      };
+    }
+    case 'slo_limit': {
+      const slo = await prisma.slo.findFirst({ where: { id: action.sloId, projectId }, select: { name: true, indicator: true } });
+      const indicator = slo ? readIndicator(slo.indicator) : null;
+      if (!slo || indicator?.kind !== 'threshold') return { reasonKey: 'flow.reason.sloLimitMissing', params: {}, execute: null };
+      const average = await averageOf(action.sourceId, action.key, action.windowSec, Date.now()).catch(() => null);
+      const decision = adaptiveLimit({ average, current: indicator.value, factor: action.factor, min: action.min, max: action.max, minChangePct: action.minChangePct, fallback: action.fallback });
+      const params = {
+        slo: slo.name,
+        previous: indicator.value,
+        next: decision.next ?? '—',
+        average: average === null ? '—' : round(average),
+        windowMin: round(action.windowSec / 60, 1),
+        change: decision.changePct ?? '—',
+        threshold: action.minChangePct,
+      };
+      if (decision.next === null) return { reasonKey: 'flow.reason.sloLimitNoData', params, execute: null };
+      if (!decision.change) return { reasonKey: decision.source === 'fallback' ? 'flow.reason.sloLimitFallbackHeld' : 'flow.reason.sloLimitSteady', params, execute: null };
+      const next = decision.next;
+      return {
+        reasonKey: decision.source === 'fallback' ? 'flow.reason.sloLimitFallback' : 'flow.reason.sloLimit',
+        params,
+        execute: async () => {
+          const done = await setSloLimit(projectId, action.sloId, next).catch(readable);
+          return { previous: done.previous, next: done.next, average, source: decision.source, at: new Date().toISOString() };
         },
       };
     }
@@ -224,11 +278,21 @@ export async function runFlow(flowId: string, cause: FlowCause): Promise<FlowRes
     if (flow.condition) {
       const condition = conditionSchema.safeParse(flow.condition);
       if (!condition.success) return record('FAILED', 'flow.reason.invalid', { error: condition.error.message });
-      const result = evaluateCondition(condition.data as FlowCondition, await framesOf(condition.data.resourceId), now);
-      conditionValue = result.value;
-      if (!result.holds) {
+      const skip = async (reasonKey: string, detail: Record<string, unknown>): Promise<FlowResult> => {
         await prisma.flow.update({ where: { id: flowId }, data: { lastRunAt: new Date(now) } });
-        return { outcome: 'SKIPPED', reasonKey: 'flow.reason.conditionFalse', detail: { value: result.value } };
+        return { outcome: 'SKIPPED', reasonKey, detail };
+      };
+      if (isSloCondition(condition.data)) {
+        const budget = await sloBudget(flow.projectId, condition.data.sloId, now);
+        const remainingPct = budget && budget.remaining !== null ? round(budget.remaining * 100, 1) : null;
+        conditionValue = remainingPct;
+        if (remainingPct === null || remainingPct < condition.data.minRemainingPct) {
+          return skip(budget ? 'flow.reason.sloGateClosed' : 'flow.reason.sloGateMissing', { value: remainingPct, params: { slo: budget?.name ?? '—', remaining: remainingPct ?? '—', min: condition.data.minRemainingPct } });
+        }
+      } else {
+        const result = evaluateCondition(condition.data, await framesOf(condition.data.resourceId), now);
+        conditionValue = result.value;
+        if (!result.holds) return skip('flow.reason.conditionFalse', { value: result.value });
       }
     }
 
@@ -313,3 +377,15 @@ async function onRegressionConfirmed(event: RegressionEvent): Promise<void> {
 }
 
 onRegression((event) => onRegressionConfirmed(event));
+
+async function onDeployLanded(event: DeployEvent): Promise<void> {
+  const flows = await prisma.flow.findMany({ where: { projectId: event.projectId, enabled: true } });
+  for (const flow of flows) {
+    const trigger = parseTrigger(flow.trigger);
+    if (trigger?.type !== 'deploy') continue;
+    if (trigger.resourceIds.length && (!event.resourceId || !trigger.resourceIds.includes(event.resourceId))) continue;
+    void runFlow(flow.id, { type: 'deploy', deployId: event.deployId, resourceId: event.resourceId });
+  }
+}
+
+onDeploy((event) => onDeployLanded(event));

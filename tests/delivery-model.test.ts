@@ -3,6 +3,7 @@ import { githubErrorKey, runRecord, tokenExpiry } from '@/core/delivery/github';
 import type { RunFacts } from '@/core/delivery/model';
 import {
   BACKFILL_MS,
+  orderBranches,
   connectionSchema,
   deployLinks,
   deployTargets,
@@ -258,5 +259,13 @@ describe('GitHub details', () => {
     expect(running.finishedAt).toBeNull();
     expect(running.workflow).toBe('workflow');
     expect(running.startedAt?.toISOString()).toBe('2026-12-10T10:00:00.000Z');
+  });
+});
+
+describe('ordering branches', () => {
+  it('puts the default branch first and the rest in a readable order', () => {
+    expect(orderBranches(['CU-12', 'develop', 'CU-2', 'main', 'feature/a', 'develop'], 'main')).toEqual(['main', 'CU-2', 'CU-12', 'develop', 'feature/a']);
+    expect(orderBranches(['b', 'A'], 'missing')).toEqual(['A', 'b']);
+    expect(orderBranches([], null)).toEqual([]);
   });
 });

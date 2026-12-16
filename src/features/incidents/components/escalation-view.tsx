@@ -9,6 +9,7 @@ import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
 import { ConfirmButton, Modal, Segmented } from '@/shared/ui/interactive';
 import { Chip, Empty, Panel } from '@/shared/ui/primitives';
+import { SelectBox } from '@/shared/ui/select-box';
 import { deletePolicyAction, savePolicyAction } from '../actions';
 
 type Severity = 'INFO' | 'WARN' | 'CRIT';
@@ -178,7 +179,7 @@ function PolicyEditor({ project, row, directory, first, onClose }: { project: { 
                   </Chip>
                 ))}
                 {step.targets.length < 10 ? (
-                  <select
+                  <SelectBox
                     className="select input-sm"
                     value=""
                     onChange={(event) => {
@@ -195,7 +196,7 @@ function PolicyEditor({ project, row, directory, first, onClose }: { project: { 
                           {option.label}
                         </option>
                       ))}
-                  </select>
+                  </SelectBox>
                 ) : null}
               </div>
               {!step.targets.length ? <span className="error-text xs">{t('escalation.error.noTargets')}</span> : null}

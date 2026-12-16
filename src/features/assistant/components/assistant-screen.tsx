@@ -18,6 +18,7 @@ import { Icon } from '@/shared/ui/icons';
 import { ConfirmButton, LoadMore } from '@/shared/ui/interactive';
 import { Markdown } from '@/shared/ui/markdown';
 import { Chip, Empty, Notice, PageHead, Panel } from '@/shared/ui/primitives';
+import { SelectBox } from '@/shared/ui/select-box';
 import { deleteChatAction, listConversationsAction, openChatAction } from '../actions';
 import type { DraftChat } from '../draft';
 import { draftHref } from '../draft';
@@ -536,11 +537,11 @@ export function AssistantScreen({
             {canOperate ? (
               <div className="convo-new">
                 <div className="convo-new-row">
-                  <select className="select select-sm" value={engine} onChange={(event) => setEngine(event.target.value as Engine)} aria-label={t('settings.engine')}>
+                  <SelectBox className="select select-sm" value={engine} onChange={(event) => setEngine(event.target.value as Engine)} aria-label={t('settings.engine')}>
                     <option value="api">{t('assistant.engine.api')}</option>
                     <option value="claude-code">{t('assistant.engine.cli')}</option>
                     <option value="agent">{t('assistant.engine.agent')}</option>
-                  </select>
+                  </SelectBox>
                   <button
                     type="button"
                     className="btn btn-sm btn-primary"

@@ -15,6 +15,7 @@ import { HelpTip } from '@/shared/ui/help-tip';
 import { Icon } from '@/shared/ui/icons';
 import { LoadMore, Segmented } from '@/shared/ui/interactive';
 import { ButtonLink, Empty, Notice, Panel } from '@/shared/ui/primitives';
+import { SelectBox } from '@/shared/ui/select-box';
 import { loadRunsAction } from '../actions';
 import { CommitRef, ProviderBadge, StateChip } from './delivery-parts';
 import { DeployDialog } from './deploy-dialog';
@@ -282,24 +283,24 @@ export function PipelinesView({
           <div className="row wrap" style={{ gap: 8 }}>
             <Segmented value={filter} options={FILTERS.map((value) => ({ value, label: t(`delivery.filter.${value}`) }))} onChange={(value) => router.push(href({ filter: value }))} />
             {repositories.length > 1 ? (
-              <select className="select select-sm" value={repositoryId ?? ''} onChange={(event) => router.push(href({ repo: event.target.value || null }))} aria-label={t('delivery.field.repository')}>
+              <SelectBox className="select select-sm" value={repositoryId ?? ''} onChange={(event) => router.push(href({ repo: event.target.value || null }))} aria-label={t('delivery.field.repository')}>
                 <option value="">{t('delivery.runs.allRepositories')}</option>
                 {repositories.map((repository) => (
                   <option key={repository.id} value={repository.id}>
                     {repository.fullName}
                   </option>
                 ))}
-              </select>
+              </SelectBox>
             ) : null}
             {resources.length ? (
-              <select className="select select-sm" value={resourceId ?? ''} onChange={(event) => router.push(href({ resource: event.target.value || null }))} aria-label={t('delivery.field.resource')}>
+              <SelectBox className="select select-sm" value={resourceId ?? ''} onChange={(event) => router.push(href({ resource: event.target.value || null }))} aria-label={t('delivery.field.resource')}>
                 <option value="">{t('delivery.runs.allResources')}</option>
                 {resources.map(([id, name]) => (
                   <option key={id} value={id}>
                     {name}
                   </option>
                 ))}
-              </select>
+              </SelectBox>
             ) : null}
           </div>
         }

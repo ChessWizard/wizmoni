@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Widget } from '@/core/dashboards/model';
 import { MAX_WIDGETS } from '@/core/dashboards/model';
 import type { DashboardPlan, PlannedWidget, PlanSources } from '@/core/dashboards/plan';
-import { DASHBOARD_PLAN_JSON_SCHEMA, DASHBOARD_PLAN_JSON_SHAPE, dashboardPlanSchema, mergePlan, planCatalog, planInstruction, planQueryBlock, planSourcesBlock, planWidgets } from '@/core/dashboards/plan';
+import { DASHBOARD_PLAN_JSON_SCHEMA, DASHBOARD_PLAN_JSON_SHAPE, dashboardPlanSchema, dropReport, dropSummary, expandKey, matchKeys, mergePlan, planCatalog, planInstruction, planQueryBlock, planSourcesBlock, planWidgets } from '@/core/dashboards/plan';
 import type { PlanQuerySource } from '@/core/dashboards/plan';
 import { describeMetric, metricPattern, metricStem } from '@/core/metrics/catalog';
 
@@ -82,10 +82,54 @@ describe('dashboard plan', () => {
     expect(board.widgets[4]).toMatchObject({ kind: 'check', checkId: 'c1' });
     expect(board.notes).toEqual({ w4: 'Storage fills first.' });
     expect(board.dropped).toEqual([
-      { title: 'Ghost', reason: 'resource' },
-      { title: 'Wrong keys', reason: 'keys' },
-      { title: 'Missing SLO', reason: 'target' },
+      { title: 'Ghost', reason: 'resource', detail: 'r9' },
+      { title: 'Wrong keys', reason: 'keys', detail: 'api.nothing' },
+      { title: 'Missing SLO', reason: 'target', detail: 'zzz' },
       { title: 'Empty note', reason: 'empty' },
+    ]);
+  });
+
+  it('accepts keys written in brace form, with quotes or another case, and resources and targets named instead of id', () => {
+    expect(expandKey(' `consumer.ORDERS/fulfiller.{backlog, ack_rate}` ')).toEqual(['consumer.ORDERS/fulfiller.backlog', 'consumer.ORDERS/fulfiller.ack_rate']);
+    expect(expandKey('a.{b,c}.{d}')).toEqual(['a.b.d', 'a.c.d']);
+    expect(matchKeys(['API.ERROR_PCT', 'api.rate.{2xx, 4xx}'], new Set(sources.resources[1].keys))).toEqual({ found: ['api.error_pct', 'api.rate.2xx'], missing: ['api.rate.4xx'] });
+    const board = planWidgets(
+      plan([
+        planned({ kind: 'metric', title: 'Rates', resourceId: 'r2', keys: ['api.rate.{2xx, 5xx}'] }),
+        planned({ kind: 'stat', title: 'Errors', w: 3, h: 1, resourceId: 'Edge-API', keys: ['"api.error_pct"'] }),
+        planned({ kind: 'slo', title: 'Availability', w: 3, h: 1, targetId: 'api availability' }),
+        planned({ kind: 'resources', w: 12, h: 1, resourceIds: ['nats-prod', 'r2', 'nope'] }),
+        planned({ kind: 'metric', title: 'Unknown', resourceId: 'r2', keys: ['api.rate.{4xx}', 'api.queue'] }),
+      ]),
+      planCatalog(sources),
+      [],
+      40,
+    );
+    expect(board.widgets).toMatchObject([
+      { kind: 'metric', resourceId: 'r2', keys: ['api.rate.2xx', 'api.rate.5xx'] },
+      { kind: 'stat', resourceId: 'r2', key: 'api.error_pct' },
+      { kind: 'slo', sloId: 's1' },
+      { kind: 'resources', resourceIds: ['r1', 'r2'] },
+    ]);
+    expect(board.dropped).toEqual([{ title: 'Unknown', reason: 'keys', detail: 'api.rate.4xx, api.queue' }]);
+  });
+
+  it('describes why nothing could be used', () => {
+    const dropped = [
+      { title: 'Lag', reason: 'keys' as const, detail: 'worker.lag' },
+      { title: 'Orders', reason: 'query' as const, detail: 'relation "orders" does not exist' },
+      { title: '', reason: 'keys' as const },
+    ];
+    expect(dropSummary(dropped)).toBe('Claude proposed 3 widgets and none could be used: 2 used metric keys the resource does not record; 1 had SQL that failed when it was tried.');
+    expect(dropSummary([])).toBe('Claude proposed no widget.');
+    expect(dropReport(dropped, ['No processing time.']).split('\n')).toEqual([
+      'Claude proposed 3 widgets and none could be used: 2 used metric keys the resource does not record; 1 had SQL that failed when it was tried.',
+      '- Lag: used metric keys the resource does not record (worker.lag)',
+      '- Orders: had SQL that failed when it was tried (relation "orders" does not exist)',
+      '- Untitled widget: used metric keys the resource does not record',
+      '',
+      'Gaps:',
+      '- No processing time.',
     ]);
   });
 
@@ -173,7 +217,7 @@ describe('metric key stems', () => {
     expect(board.widgets[1]).toMatchObject({ view: 'table', y: [], aggregate: 'first', unit: 'auto', refresh: '5m', params: { sql: 'SELECT * FROM orders' } });
     expect(board.widgets[2]).toMatchObject({ kind: 'stat', aggregate: 'last' });
     expect(board.dropped).toEqual([
-      { title: 'Unread', reason: 'resource' },
+      { title: 'Unread', reason: 'resource', detail: 'db2' },
       { title: 'No SQL', reason: 'empty' },
     ]);
     const block = planQueryBlock(queries);

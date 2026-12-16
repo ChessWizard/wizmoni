@@ -80,7 +80,7 @@ Claude receives:
 - the live context the assistant uses: open findings, relations, capacity estimates, recent flows and backups;
 - when you add to a board, the widgets already on it.
 
-It answers with a board: the widgets, their settings, sizes and order, the most telling numbers first. The proposal is drawn with live data in its real layout before anything changes, and the ⓘ on each widget says why Claude chose it. What the request needs but wizmoni does not measure is listed above the board instead of being made up. A suggestion that points at a resource, metric, SLO, check or budget this project does not have is left out and counted.
+It answers with a board: the widgets, their settings, sizes and order, the most telling numbers first. The proposal is drawn with live data in its real layout before anything changes, and the ⓘ on each widget says why Claude chose it. What the request needs but wizmoni does not measure is listed above the board instead of being made up. A suggestion that points at a resource, metric, SLO, check or budget this project does not have is left out and counted. Keys written in brace form or in another case, and resources, SLOs, checks and budgets named instead of given by id, are matched to what the project has before anything is left out. When nothing is left, the window lists every suggestion with the reason and the detail, such as the unknown metric keys or the error of a failing query, and the same list is saved with the call under **Insights → Analyses**.
 
 - **Add to the board** keeps every widget and adds only what the request is missing.
 - **Replace the board** swaps all widgets for the design.

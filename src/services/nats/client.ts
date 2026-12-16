@@ -3,6 +3,15 @@ import type { NatsConnection, NodeConnectionOptions } from '@nats-io/transport-n
 import { jetstreamManager } from '@nats-io/jetstream';
 import type { NatsConfig, NatsSecret } from '@/core/resources/kinds';
 import { describeError } from '@/core/format/errors';
+import { checkServerIdentity } from 'node:tls';
+import type { PeerCertificate } from 'node:tls';
+import { isIP } from 'node:net';
+
+export function serverNameOptions(serverName: string): { servername?: string; checkServerIdentity?: (host: string, cert: PeerCertificate) => Error | undefined } {
+  const name = serverName.trim().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (!name) return {};
+  return { ...(isIP(name) ? {} : { servername: name }), checkServerIdentity: (_host, cert) => checkServerIdentity(name, cert) };
+}
 
 /** Connection options for every client mode a production NATS uses: token, user and password, an NKey seed, a creds file, TLS and mutual TLS. */
 export function natsConnectOptions(config: NatsConfig, secret: NatsSecret): NodeConnectionOptions {
@@ -24,7 +33,7 @@ export function natsConnectOptions(config: NatsConfig, secret: NatsSecret): Node
           ? credsAuthenticator(encoder.encode(secret.creds))
           : undefined,
     tls: useTls
-      ? ({ ca: tls.ca || undefined, cert: tls.cert || undefined, key: secret.clientKey || undefined, ...(tls.insecure ? { rejectUnauthorized: false } : {}) } as NodeConnectionOptions['tls'])
+      ? ({ ca: tls.ca || undefined, cert: tls.cert || undefined, key: secret.clientKey || undefined, ...(tls.insecure ? { rejectUnauthorized: false } : {}), ...serverNameOptions(tls.serverName) } as NodeConnectionOptions['tls'])
       : undefined,
   };
 }

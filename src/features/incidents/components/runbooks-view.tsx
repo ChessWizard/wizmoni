@@ -10,6 +10,7 @@ import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
 import { ConfirmButton, Modal, Segmented } from '@/shared/ui/interactive';
 import { Chip, Empty, Panel } from '@/shared/ui/primitives';
+import { SelectBox } from '@/shared/ui/select-box';
 import { deleteRunbookAction, runbookFromRuleAction, saveRunbookAction } from '../actions';
 import { MultiPick } from './shared';
 
@@ -116,14 +117,14 @@ export function RunbooksView({ project, rows, directory, ruleKeys, canConfigure 
         </p>
         {canConfigure ? (
           <div className="row wrap" style={{ gap: 8, marginBottom: 16 }}>
-            <select className="select input-sm" value={fromRule} onChange={(event) => setFromRule(event.target.value)} aria-label={t('runbooks.fromRule')} style={{ maxWidth: 360 }}>
+            <SelectBox className="select input-sm" value={fromRule} onChange={(event) => setFromRule(event.target.value)} aria-label={t('runbooks.fromRule')} style={{ maxWidth: 360 }}>
               <option value="">{t('runbooks.fromRulePick')}</option>
               {ruleKeys.map((key) => (
                 <option key={key} value={key}>
                   {ruleTitle(key)}
                 </option>
               ))}
-            </select>
+            </SelectBox>
             <button
               type="button"
               className="btn btn-sm"
@@ -348,22 +349,22 @@ function RunbookEditor({ project, row, directory, ruleKeys, onClose }: { project
               <input className="input" value={step.title} onChange={(event) => setStep(index, { title: event.target.value })} maxLength={200} placeholder={t('runbooks.stepTitle')} aria-label={t('runbooks.stepTitle')} />
               <textarea className="input" rows={2} value={step.body} onChange={(event) => setStep(index, { body: event.target.value })} maxLength={8000} placeholder={t('runbooks.stepBody')} aria-label={t('runbooks.stepBody')} />
               <div className="row wrap" style={{ gap: 8 }}>
-                <select className="select input-sm" value={step.type} onChange={(event) => setStep(index, { type: event.target.value as ActionType })} aria-label={t('runbooks.stepAction')}>
+                <SelectBox className="select input-sm" value={step.type} onChange={(event) => setStep(index, { type: event.target.value as ActionType })} aria-label={t('runbooks.stepAction')}>
                   {ACTION_TYPES.map((type) => (
                     <option key={type} value={type}>
                       {t(`runbook.action.${type}` as MessageKey)}
                     </option>
                   ))}
-                </select>
+                </SelectBox>
                 {step.type === 'flow' ? (
-                  <select className="select input-sm grow" value={step.flowId} onChange={(event) => setStep(index, { flowId: event.target.value })} aria-label={t('runbooks.pickFlow')}>
+                  <SelectBox className="select input-sm grow" value={step.flowId} onChange={(event) => setStep(index, { flowId: event.target.value })} aria-label={t('runbooks.pickFlow')}>
                     <option value="">{t('runbooks.pickFlow')}</option>
                     {directory.flows.map((flow) => (
                       <option key={flow.id} value={flow.id}>
                         {flow.name}
                       </option>
                     ))}
-                  </select>
+                  </SelectBox>
                 ) : null}
                 {step.type === 'link' ? <input className="input input-sm mono grow" type="url" value={step.url} onChange={(event) => setStep(index, { url: event.target.value })} placeholder="https://…" aria-label="URL" /> : null}
               </div>

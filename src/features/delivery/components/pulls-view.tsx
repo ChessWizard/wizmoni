@@ -13,6 +13,7 @@ import { Icon } from '@/shared/ui/icons';
 import { Segmented } from '@/shared/ui/interactive';
 import type { Tone } from '@/shared/ui/primitives';
 import { ButtonLink, Chip, Empty, Notice, Panel } from '@/shared/ui/primitives';
+import { SelectBox } from '@/shared/ui/select-box';
 import { useErrorText } from './delivery-parts';
 
 const PULL_TONE: Record<PullState, Tone> = { open: 'ok', draft: 'muted', merged: 'accent', closed: 'crit' };
@@ -113,7 +114,7 @@ export function PullsView({
               options={(['open', 'merged', 'closed', 'all'] as const).map((value) => ({ value, label: t(`delivery.pulls.filter.${value}` as MessageKey) }))}
             />
             {repositories.length > 1 ? (
-              <select
+              <SelectBox
                 className="select select-sm"
                 value={repositoryId ?? ''}
                 onChange={(event) => router.push(listHref({ repo: event.target.value || null, page: 1 }))}
@@ -125,7 +126,7 @@ export function PullsView({
                     {repository.fullName}
                   </option>
                 ))}
-              </select>
+              </SelectBox>
             ) : null}
             <button type="button" className="btn btn-sm" disabled={pending} onClick={() => start(() => router.refresh())}>
               <Icon name="refresh" size={14} className={pending ? 'spin' : undefined} />

@@ -12,6 +12,7 @@ import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { Icon } from '@/shared/ui/icons';
 import { Chip, Notice } from '@/shared/ui/primitives';
+import { SelectBox } from '@/shared/ui/select-box';
 import { draftSandboxAction, sandboxReadinessAction } from '../actions';
 import { errorText, noteText } from './shared';
 
@@ -81,13 +82,13 @@ function ServiceCard({ service, onChange, onRemove }: { service: SandboxService;
         </div>
         <div className="field">
           <span className="label">{t('tests.sandbox.kind')}</span>
-          <select className="select" value={service.kind} onChange={(event) => set({ kind: event.target.value as SandboxService['kind'] })}>
+          <SelectBox className="select" value={service.kind} onChange={(event) => set({ kind: event.target.value as SandboxService['kind'] })}>
             {SANDBOX_KINDS.map((kind) => (
               <option key={kind} value={kind}>
                 {t(`kind.${kind}` as MessageKey)}
               </option>
             ))}
-          </select>
+          </SelectBox>
         </div>
         <div className="field full">
           <span className="label">{t('tests.sandbox.image')}</span>
@@ -103,14 +104,14 @@ function ServiceCard({ service, onChange, onRemove }: { service: SandboxService;
         </div>
         <div className="field">
           <span className="label">{t('tests.sandbox.readyPort')}</span>
-          <select className="select" value={service.ready.port ?? ''} onChange={(event) => set({ ready: { ...service.ready, port: event.target.value ? Number(event.target.value) : null, path: event.target.value ? service.ready.path : '' } })}>
+          <SelectBox className="select" value={service.ready.port ?? ''} onChange={(event) => set({ ready: { ...service.ready, port: event.target.value ? Number(event.target.value) : null, path: event.target.value ? service.ready.path : '' } })}>
             <option value="">{t('tests.sandbox.readyNone')}</option>
             {service.ports.map((port) => (
               <option key={port} value={port}>
                 {port}
               </option>
             ))}
-          </select>
+          </SelectBox>
         </div>
         <div className="field">
           <span className="label">{t('tests.sandbox.readyPath')}</span>
@@ -253,13 +254,13 @@ export function SandboxEditor({ project, resourceId, spec, onChange, canOperate 
           ))}
           {spec.services.length < SANDBOX_LIMITS.services ? (
             <div className="row wrap" style={{ gap: 6 }}>
-              <select className="select input-sm" value={dependency} onChange={(event) => setDependency(event.target.value as ProtocolKind)} aria-label={t('tests.sandbox.kind')}>
+              <SelectBox className="select input-sm" value={dependency} onChange={(event) => setDependency(event.target.value as ProtocolKind)} aria-label={t('tests.sandbox.kind')}>
                 {PROTOCOL_KINDS.map((kind) => (
                   <option key={kind} value={kind}>
                     {t(`kind.${kind}` as MessageKey)}
                   </option>
                 ))}
-              </select>
+              </SelectBox>
               <button type="button" className="btn btn-sm btn-ghost" onClick={addDependency}>
                 <Icon name="plus" size={13} />
                 {t('tests.sandbox.addDependency')}

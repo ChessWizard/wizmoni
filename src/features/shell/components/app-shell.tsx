@@ -18,6 +18,7 @@ import { Icon } from '@/shared/ui/icons';
 import { NavigationContext, pathOf, useNavigationPending } from '@/shared/ui/navigation-pending';
 import { routeSkeleton } from '@/shared/ui/route-skeleton';
 import { PageSkeleton } from '@/shared/ui/skeleton';
+import { SelectBox } from '@/shared/ui/select-box';
 import { setRail } from '../actions';
 import type { ViewLocation } from '@/core/views/model';
 import type { ViewItem } from '@/services/views/manage';
@@ -277,7 +278,7 @@ export function AppShell({
           </button>
           <div className="crumbs grow">
             {projects.length ? (
-              <select
+              <SelectBox
                 className="project-switch"
                 value={project?.slug ?? ''}
                 onChange={(event) => router.push(event.target.value ? `/p/${event.target.value}` : '/projects')}
@@ -289,7 +290,7 @@ export function AppShell({
                     {item.name}
                   </option>
                 ))}
-              </select>
+              </SelectBox>
             ) : null}
             <span className="live-pill" title={t('nav.live')}>
               <span className="dot ok" />

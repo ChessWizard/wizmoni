@@ -1,5 +1,5 @@
 import type { HistoryFrame } from '../rules/types';
-import type { FlowCondition, Operator } from './types';
+import type { MetricCondition, Operator } from './types';
 
 export function compare(left: number, op: Operator, right: number): boolean {
   switch (op) {
@@ -30,7 +30,7 @@ export interface ConditionResult {
  * `forSec` 0 only the latest frame counts. No frame in the window means "not known",
  * which never acts.
  */
-export function evaluateCondition(condition: FlowCondition, frames: HistoryFrame[], now: number): ConditionResult {
+export function evaluateCondition(condition: MetricCondition, frames: HistoryFrame[], now: number): ConditionResult {
   const withValue = frames.filter((frame) => typeof frame.values[condition.metric] === 'number');
   if (!withValue.length) return { holds: false, value: null, frames: 0 };
   const latest = withValue[withValue.length - 1];
@@ -154,4 +154,37 @@ export function quietFor(frames: HistoryFrame[], key: string, now: number): numb
   const latest = frames[frames.length - 1];
   if (!latest || (typeof latest.values[key] === 'number' && latest.values[key] > 0)) return 0;
   return Math.max(0, (now - since) / 1000);
+}
+
+export interface LimitInput {
+  average: number | null;
+  current: number;
+  factor: number;
+  min: number;
+  max: number;
+  minChangePct: number;
+  fallback: number | null;
+}
+
+export interface LimitDecision {
+  next: number | null;
+  source: 'rate' | 'fallback' | 'none';
+  changePct: number | null;
+  change: boolean;
+}
+
+export function adaptiveLimit(input: LimitInput): LimitDecision {
+  if (input.average === null || !Number.isFinite(input.average)) {
+    if (input.fallback === null) return { next: null, source: 'none', changePct: null, change: false };
+    return { next: input.fallback, source: 'fallback', changePct: changeOf(input.current, input.fallback), change: input.fallback !== input.current };
+  }
+  const next = Math.round(Math.min(input.max, Math.max(input.min, input.average * input.factor)));
+  const changePct = changeOf(input.current, next);
+  const change = next !== input.current && (changePct === null || changePct >= input.minChangePct);
+  return { next, source: 'rate', changePct, change };
+}
+
+function changeOf(current: number, next: number): number | null {
+  if (current === 0) return next === 0 ? 0 : null;
+  return Math.round((Math.abs(next - current) / Math.abs(current)) * 1000) / 10;
 }
