@@ -6,6 +6,7 @@ import type { StatusLayout, StatusTheme } from '@/core/status/design';
 import { ACCENT_COLOR, STATUS_LAYOUTS, STATUS_THEMES } from '@/core/status/design';
 import type { AutoIncidents, ComponentSource, StatusComponent } from '@/core/status/model';
 import { AUTO_INCIDENTS, COMPONENT_SOURCES, HISTORY_DAYS, MAX_COMPONENTS, UPTIME_DAYS, nextComponentId, statusPageInputSchema } from '@/core/status/model';
+import { defaultSignals } from '@/core/status/signals';
 import type { DomainCheck } from '@/services/status/domains';
 import { useNow } from '@/shared/lib/clock';
 import { cn } from '@/shared/lib/cn';
@@ -18,7 +19,12 @@ import { CopyButton } from '@/shared/ui/interactive';
 import { Chip, Notice, Panel } from '@/shared/ui/primitives';
 import { checkStatusDomainAction, saveStatusPageAction } from '../actions';
 import { previewStatus } from '../preview';
+import { LiveLevel, StatusExplainPanel, useStatusExplain } from './status-explain';
+import type { StatusSourcesView } from './status-signals';
+import { ExtraSourcesEditor, SignalSettingsEditor, optionsFor } from './status-signals';
 import { StatusView } from './status-view';
+
+export type { StatusSourcesView } from './status-signals';
 
 export interface StatusSettingsView {
   exists: boolean;
@@ -38,18 +44,6 @@ export interface StatusSettingsView {
   url: string | null;
   consoleUrl: string | null;
   path: string;
-}
-
-export interface StatusSourcesView {
-  checks: { id: string; name: string }[];
-  slos: { id: string; name: string }[];
-  resources: { id: string; name: string; kind: string }[];
-}
-
-function optionsFor(type: ComponentSource, sources: StatusSourcesView): { id: string; name: string }[] {
-  if (type === 'check') return sources.checks;
-  if (type === 'slo') return sources.slos;
-  return sources.resources;
 }
 
 function ThemeSample({ theme, layout }: { theme: StatusTheme; layout: StatusLayout }) {
@@ -138,6 +132,8 @@ export function StatusPagePanel({ projectId, initial, sources, canConfigure }: {
       }),
     [title, description, components, uptimeDays, historyDays, theme, layout, previewAccent, minute, t],
   );
+  const live = useStatusExplain(projectId, { title, description: description || null, components, uptimeDays, historyDays, theme, layout, accent: previewAccent, autoIncidents });
+  const liveLevels = new Map((live.result?.explain ?? []).map((item) => [item.id, item.state.level]));
   const [result, setResult] = useState<{ error: string } | { ok: true } | null>(null);
   const [pending, start] = useTransition();
   const readOnly = !canConfigure;
@@ -158,7 +154,10 @@ export function StatusPagePanel({ projectId, initial, sources, canConfigure }: {
   const add = () => {
     const source = firstSource(sources);
     if (!source) return;
-    setComponents((list) => [...list, { id: nextComponentId(list), name: source.name, description: '', group: list[list.length - 1]?.group ?? '', source: { type: source.type, id: source.id }, automatic: true }]);
+    setComponents((list) => [
+      ...list,
+      { id: nextComponentId(list), name: source.name, description: '', group: list[list.length - 1]?.group ?? '', source: { type: source.type, id: source.id }, extra: [], automatic: true, signals: defaultSignals() },
+    ]);
   };
 
   const save = () =>
@@ -354,6 +353,7 @@ export function StatusPagePanel({ projectId, initial, sources, canConfigure }: {
               <div key={component.id} className="step-card status-component-editor">
                 <div className="row">
                   <b className="grow trunc">{component.name || t('statusPage.unnamed')}</b>
+                  {liveLevels.get(component.id) ? <LiveLevel level={liveLevels.get(component.id) ?? 'operational'} /> : null}
                   {!readOnly ? (
                     <>
                       <button type="button" className="icon-btn" disabled={index === 0} title={t('dashboards.moveEarlier')} aria-label={t('dashboards.moveEarlier')} onClick={() => move(index, -1)}>
@@ -406,6 +406,7 @@ export function StatusPagePanel({ projectId, initial, sources, canConfigure }: {
                       ))}
                     </select>
                   </div>
+                  <ExtraSourcesEditor component={component} sources={sources} readOnly={readOnly} onChange={(extra) => patch(component.id, { extra })} />
                   <div className="field full">
                     <label>{t('statusPage.field.componentDescription')}</label>
                     <input className="input" value={component.description} maxLength={200} disabled={readOnly} onChange={(event) => patch(component.id, { description: event.target.value })} />
@@ -416,11 +417,14 @@ export function StatusPagePanel({ projectId, initial, sources, canConfigure }: {
                   {t('statusPage.field.automatic')}
                 </label>
                 <span className="hint">{t(`statusPage.automaticHint.${component.source.type}` as MessageKey)}</span>
+                {component.automatic ? <SignalSettingsEditor component={component} readOnly={readOnly} onChange={(signals) => patch(component.id, { signals })} /> : null}
               </div>
             );
           })}
         </div>
       </Panel>
+
+      <StatusExplainPanel live={live} empty={!components.length} />
 
       <Panel title={t('statusPage.history')} icon="calendar">
         <div className="form-grid">

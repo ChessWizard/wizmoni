@@ -7,6 +7,8 @@ import type { ReportCadence, ReportFormat, ReportScheduleInput, ReportSnapshot, 
 import { MAX_SCHEDULES, REPORT_CADENCES, REPORT_FORMATS, REPORT_KEEP_DAYS, REPORT_LINK_DAYS, nextReportRun } from '@/core/reports/model';
 import { decryptSecret } from '@/services/auth/crypto';
 import { shareActor } from '@/services/dashboards/share';
+import type { Page } from '@/services/db/cursor';
+import { decodeCursor, pageOf, pageSize } from '@/services/db/cursor';
 import { prisma } from '@/services/db/client';
 import { deliverSlack } from '@/services/notifications/deliver';
 import { publicUrl } from '@/services/paths';
@@ -68,6 +70,7 @@ export interface ReportOverview {
   channels: ReportChannel[];
   schedules: ScheduleView[];
   runs: RunView[];
+  runsNext: string | null;
   linksReady: boolean;
 }
 
@@ -103,22 +106,50 @@ export async function reportChannels(projectId: string): Promise<ReportChannel[]
   return prisma.notificationChannel.findMany({ where: { projectId, kind: 'slack' }, select: { id: true, name: true, locale: true, enabled: true }, orderBy: { name: 'asc' } });
 }
 
+export async function reportRunsPage(dashboardId: string, cursor: string | null, now = Date.now()): Promise<Page<RunView>> {
+  const take = pageSize(undefined);
+  const after = decodeCursor(cursor, ['number', 'string']);
+  const createdAt = after ? new Date(after[0] as number) : null;
+  const rows = await prisma.reportRun.findMany({
+    where: { dashboardId, ...(after && createdAt ? { OR: [{ createdAt: { lt: createdAt } }, { createdAt, id: { lt: after[1] as string } }] } : {}) },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take: take + 1,
+    select: { id: true, trigger: true, range: true, periodFrom: true, periodTo: true, formats: true, status: true, error: true, createdAt: true, finishedAt: true, createdById: true, channel: { select: { name: true } } },
+  });
+  const userIds = [...new Set(rows.map((run) => run.createdById).filter((id): id is string => Boolean(id)))];
+  const users = new Map((userIds.length ? await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } }) : []).map((user) => [user.id, user.name]));
+  return pageOf(rows, take, (run) => [run.createdAt.getTime(), run.id], (run) => {
+    const status = statusOf(run.status);
+    const expires = run.createdAt.getTime() + REPORT_LINK_DAYS * DAY;
+    const formats = formatsOf(run.formats);
+    return {
+      id: run.id,
+      trigger: run.trigger === 'schedule' ? 'schedule' : 'manual',
+      channelName: run.channel?.name ?? null,
+      range: run.range,
+      period: run.periodFrom && run.periodTo ? { from: run.periodFrom.getTime(), to: run.periodTo.getTime() } : null,
+      formats,
+      status,
+      error: run.error,
+      createdAt: run.createdAt.getTime(),
+      finishedAt: run.finishedAt?.getTime() ?? null,
+      by: run.createdById ? (users.get(run.createdById) ?? null) : null,
+      links: status === 'sent' && expires > now ? REPORT_FORMATS.map((format) => ({ format, path: reportPath(run.id, format, expires) })) : [],
+    };
+  });
+}
+
 export async function reportOverview(projectId: string, dashboardId: string, now = Date.now()): Promise<ReportOverview> {
-  const [channels, schedules, runs] = await Promise.all([
+  const [runs, channels, schedules] = await Promise.all([
+    reportRunsPage(dashboardId, null, now),
     reportChannels(projectId),
     prisma.reportSchedule.findMany({
       where: { dashboardId },
       orderBy: { createdAt: 'asc' },
       include: { channel: { select: { name: true } }, runs: { orderBy: { createdAt: 'desc' }, take: 1, select: { status: true, error: true } } },
     }),
-    prisma.reportRun.findMany({
-      where: { dashboardId },
-      orderBy: { createdAt: 'desc' },
-      take: 30,
-      select: { id: true, trigger: true, range: true, periodFrom: true, periodTo: true, formats: true, status: true, error: true, createdAt: true, finishedAt: true, createdById: true, channel: { select: { name: true } } },
-    }),
   ]);
-  const userIds = [...new Set([...runs.map((run) => run.createdById), ...schedules.map((schedule) => schedule.createdById)].filter((id): id is string => Boolean(id)))];
+  const userIds = [...new Set(schedules.map((schedule) => schedule.createdById).filter((id): id is string => Boolean(id)))];
   const users = new Map((await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } })).map((user) => [user.id, user.name]));
   return {
     channels,
@@ -143,25 +174,8 @@ export async function reportOverview(projectId: string, dashboardId: string, now
       lastError: schedule.runs[0]?.error ?? null,
       owner: schedule.createdById ? (users.get(schedule.createdById) ?? null) : null,
     })),
-    runs: runs.map((run) => {
-      const status = statusOf(run.status);
-      const expires = run.createdAt.getTime() + REPORT_LINK_DAYS * DAY;
-      const formats = formatsOf(run.formats);
-      return {
-        id: run.id,
-        trigger: run.trigger === 'schedule' ? 'schedule' : 'manual',
-        channelName: run.channel?.name ?? null,
-        range: run.range,
-        period: run.periodFrom && run.periodTo ? { from: run.periodFrom.getTime(), to: run.periodTo.getTime() } : null,
-        formats,
-        status,
-        error: run.error,
-        createdAt: run.createdAt.getTime(),
-        finishedAt: run.finishedAt?.getTime() ?? null,
-        by: run.createdById ? (users.get(run.createdById) ?? null) : null,
-        links: status === 'sent' && expires > now ? REPORT_FORMATS.map((format) => ({ format, path: reportPath(run.id, format, expires) })) : [],
-      };
-    }),
+    runs: runs.items,
+    runsNext: runs.next,
   };
 }
 

@@ -1,6 +1,8 @@
+import { sshKeyFacts, tokenFacts, weakSshKey } from '@/core/certs/keys';
+import type { CertificateFacts } from '@/core/certs/types';
 import type { SecurityKind } from '@/core/security/inventory';
-import { bearerOf, credsJwt, jwtClaims } from '@/core/security/inventory';
 import { decryptJson, decryptSecret } from '@/services/auth/crypto';
+import { readFacts } from '@/services/certs/store';
 import { prisma } from '@/services/db/client';
 import { isPem, pemFacts } from './certs';
 
@@ -23,14 +25,16 @@ interface ServiceAccountKeyFile {
 
 const TOKEN_FIELDS = ['token', 'monitorToken', 'kubeToken', 'creds'] as const;
 
-function certItems(owner: { kind: 'resource' | 'credential'; id: string; name: string }, value: unknown, path: string): InventoryItem[] {
-  if (Array.isArray(value)) return value.flatMap((item, index) => certItems(owner, item, `${path}[${index}]`));
+const PROVIDER_TOKEN_KINDS = new Set(['github', 'gitlab', 'argocd']);
+
+function certItems(owner: { kind: 'resource' | 'credential'; id: string; name: string }, value: unknown, path: string, presented: CertificateFacts[][] = []): InventoryItem[] {
+  if (Array.isArray(value)) return value.flatMap((item, index) => certItems(owner, item, `${path}[${index}]`, presented));
   if (!value || typeof value !== 'object') return [];
   const out: InventoryItem[] = [];
   for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
     const field = path ? `${path}.${key}` : key;
     if ((key === 'cert' || key === 'ca') && isPem(item)) {
-      const facts = pemFacts(item);
+      const facts = pemFacts(item, key === 'cert' ? 'cert' : 'ca', presented);
       if (!facts) continue;
       const kind: SecurityKind = key === 'cert' ? 'client-cert' : 'ca-cert';
       out.push({
@@ -40,21 +44,19 @@ function certItems(owner: { kind: 'resource' | 'credential'; id: string; name: s
         account: owner.name,
         resourceId: owner.kind === 'resource' ? owner.id : null,
         credentialId: owner.kind === 'credential' ? owner.id : null,
-        detail: { field, subject: facts.subject, issuer: facts.issuer, validFrom: facts.validFrom, fingerprint: facts.fingerprint, certificates: facts.count },
+        detail: { field, subject: facts.subject, issuer: facts.issuer, validFrom: facts.validFrom, fingerprint: facts.fingerprint, fingerprints: facts.fingerprints, certificates: facts.count, basis: facts.basis },
         expiresAt: facts.validTo,
       });
     } else if (item && typeof item === 'object') {
-      out.push(...certItems(owner, item, field));
+      out.push(...certItems(owner, item, field, presented));
     }
   }
   return out;
 }
 
 function tokenItem(owner: { kind: 'resource' | 'credential'; id: string; name: string }, field: string, raw: string): InventoryItem | null {
-  const jwt = field === 'creds' ? credsJwt(raw) : bearerOf(raw);
-  if (!jwt) return null;
-  const claims = jwtClaims(jwt);
-  if (!claims) return null;
+  const facts = tokenFacts(raw, field);
+  if (facts.format === 'opaque') return null;
   return {
     key: `token:${owner.kind}:${owner.id}:${field}`,
     kind: 'token',
@@ -62,17 +64,48 @@ function tokenItem(owner: { kind: 'resource' | 'credential'; id: string; name: s
     account: owner.name,
     resourceId: owner.kind === 'resource' ? owner.id : null,
     credentialId: owner.kind === 'credential' ? owner.id : null,
-    detail: { field, subject: claims.sub ?? claims.name ?? '', issuer: claims.iss ?? '', issuedAt: claims.iat ? claims.iat * 1000 : null, changedAt: claims.iat ? claims.iat * 1000 : null },
-    expiresAt: claims.exp ? claims.exp * 1000 : null,
+    detail: {
+      field,
+      format: facts.format,
+      subject: facts.subject ?? '',
+      issuer: facts.issuer ?? '',
+      audience: facts.audience,
+      permissions: facts.permissions,
+      notBefore: facts.notBefore,
+      issuedAt: facts.issuedAt,
+      changedAt: facts.issuedAt,
+      note: facts.note,
+    },
+    expiresAt: facts.expiresAt,
   };
 }
 
+function sshDetail(secret: string | null): Record<string, unknown> {
+  const value = decryptJson<{ privateKey?: unknown }>(secret);
+  if (!value || typeof value.privateKey !== 'string' || !value.privateKey.trim()) return {};
+  const facts = sshKeyFacts(value.privateKey);
+  return { ssh: { format: facts.format, keyType: facts.keyType, bits: facts.bits, encrypted: facts.encrypted, weak: weakSshKey(facts.keyType, facts.bits), note: facts.note } };
+}
+
+async function presentedByResource(projectId: string): Promise<Map<string, CertificateFacts[][]>> {
+  const rows = await prisma.certificate.findMany({ where: { projectId, source: 'discovered' }, select: { resourceId: true, facts: true } });
+  const out = new Map<string, CertificateFacts[][]>();
+  for (const row of rows) {
+    if (!row.resourceId) continue;
+    const facts = readFacts(row.facts);
+    if (!facts.leaf) continue;
+    out.set(row.resourceId, [...(out.get(row.resourceId) ?? []), [facts.leaf, ...facts.chain]]);
+  }
+  return out;
+}
+
 export async function localInventory(projectId: string): Promise<InventoryItem[]> {
-  const [credentials, resources, targets, tokens] = await Promise.all([
+  const [credentials, resources, targets, tokens, presented] = await Promise.all([
     prisma.credential.findMany({ where: { projectId }, orderBy: { name: 'asc' } }),
     prisma.resource.findMany({ where: { projectId }, orderBy: { name: 'asc' }, select: { id: true, name: true, kind: true, config: true, secret: true, createdAt: true, secretChangedAt: true } }),
     prisma.backupTarget.findMany({ where: { projectId }, select: { id: true, name: true, kind: true, secret: true, createdAt: true } }),
     prisma.ingestToken.findMany({ where: { projectId, revokedAt: null }, orderBy: { createdAt: 'asc' } }),
+    presentedByResource(projectId),
   ]);
   const items: InventoryItem[] = [];
   for (const credential of credentials) {
@@ -101,11 +134,23 @@ export async function localInventory(projectId: string): Promise<InventoryItem[]
         if (token) items.push(token);
         items.push({ key: `secret-age:credential:${credential.id}`, kind: 'secret-age', name: credential.name, account: credential.kind, resourceId: null, credentialId: credential.id, detail: { fields: [credential.kind === 'docker-engine' ? 'key' : 'token'], changedAt }, expiresAt: null });
       }
+    } else if (PROVIDER_TOKEN_KINDS.has(credential.kind)) {
+      const expires = typeof meta.expiresAt === 'string' ? Date.parse(meta.expiresAt) : Number.NaN;
+      items.push({
+        key: `token:credential:${credential.id}:token`,
+        kind: 'token',
+        name: `${credential.name} › token`,
+        account: String(meta.login ?? meta.username ?? meta.label ?? credential.kind),
+        resourceId: null,
+        credentialId: credential.id,
+        detail: { field: 'token', format: 'provider', provider: credential.kind, changedAt },
+        expiresAt: Number.isFinite(expires) ? expires : null,
+      });
     }
   }
   for (const resource of resources) {
     const owner = { kind: 'resource' as const, id: resource.id, name: resource.name };
-    items.push(...certItems(owner, resource.config, ''));
+    items.push(...certItems(owner, resource.config, '', presented.get(resource.id) ?? []));
     const secret = decryptJson<Record<string, string>>(resource.secret) ?? {};
     for (const field of TOKEN_FIELDS) {
       const value = secret[field];
@@ -120,7 +165,7 @@ export async function localInventory(projectId: string): Promise<InventoryItem[]
   }
   for (const target of targets) {
     if (!target.secret) continue;
-    items.push({ key: `secret-age:backup:${target.id}`, kind: 'secret-age', name: target.name, account: target.kind, resourceId: null, credentialId: null, detail: { fields: ['backupTarget'], changedAt: target.createdAt.getTime() }, expiresAt: null });
+    items.push({ key: `secret-age:backup:${target.id}`, kind: 'secret-age', name: target.name, account: target.kind, resourceId: null, credentialId: null, detail: { fields: ['backupTarget'], changedAt: target.createdAt.getTime(), ...(target.kind === 'sftp' ? sshDetail(target.secret) : {}) }, expiresAt: null });
   }
   for (const token of tokens) {
     items.push({

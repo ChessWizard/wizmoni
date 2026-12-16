@@ -5,7 +5,8 @@ import { audit } from '@/services/audit/log';
 import { requirePermission } from '@/services/auth/guard';
 import { dashboardOf } from '@/services/dashboards/manage';
 import type { ReportOverview } from '@/services/reports/schedules';
-import { ReportError, deleteSchedule, reportOverview, saveSchedule, sendReport, setScheduleEnabled } from '@/services/reports/schedules';
+import type { RunView } from '@/services/reports/schedules';
+import { ReportError, deleteSchedule, reportOverview, reportRunsPage, saveSchedule, sendReport, setScheduleEnabled } from '@/services/reports/schedules';
 
 type Outcome = { overview: ReportOverview } | { error: string };
 
@@ -23,6 +24,13 @@ export async function reportOverviewAction(projectId: string, dashboardId: strin
   await requirePermission('operate', projectId);
   if (!(await dashboardOf(projectId, dashboardId))) return { error: 'dashboards.error.missing' };
   return { overview: await reportOverview(projectId, dashboardId) };
+}
+
+export async function reportRunsAction(projectId: string, dashboardId: string, cursor: string): Promise<{ items: RunView[]; next: string | null }> {
+  await requirePermission('operate', projectId);
+  if (typeof cursor !== 'string' || !cursor || cursor.length > 512) return { items: [], next: null };
+  if (!(await dashboardOf(projectId, dashboardId))) return { items: [], next: null };
+  return reportRunsPage(dashboardId, cursor);
 }
 
 export async function sendReportAction(projectId: string, dashboardId: string, input: unknown): Promise<(Outcome & { sent?: boolean; failure?: string | null }) | { error: string }> {

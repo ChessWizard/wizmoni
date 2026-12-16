@@ -115,6 +115,8 @@ Practise a restore into a test server now and then: a backup nobody has restored
 
 A policy runs every N minutes (daily by default); the scheduler checks every 30 seconds. After a successful run, retention removes what the rule no longer keeps from every place it was delivered to. **Run now** starts a run immediately; a flow can run a policy too. Success and failure are notified: a failure is critical, an overdue policy a warning. Insights adds two findings: **Data without a backup** for a data store that no enabled policy covers, and **Backups keep failing** while the latest runs of a policy all failed. Disk snapshots and ClickHouse native backups are not pruned by wizmoni; their own tools keep or delete them.
 
+The run list shows the newest runs first, 30 at a time; **Show more** brings older ones, and the policy picker above it narrows the list to one policy.
+
 <!-- foot -->
 ← Previous: [Flows and autoscaling](08-flows.md) · [Documentation](README.md) · Next: [Notifications and channels](10-notifications.md) →
 <!-- /foot -->

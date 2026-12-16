@@ -14,6 +14,7 @@ import { Icon } from '@/shared/ui/icons';
 import { ActionButton, Segmented } from '@/shared/ui/interactive';
 import { Markdown } from '@/shared/ui/markdown';
 import { Chip } from '@/shared/ui/primitives';
+import { FailureBox } from '@/features/insights/components/claude-parts';
 import { reusePlaybookAction, setPlaybookStatusAction, startAnalysisAction } from '../actions';
 import { draftHref } from '../draft';
 
@@ -218,8 +219,8 @@ export function AnalysisView({ id, onFinished }: { id: string; onFinished?: () =
       </div>
     );
   }
-  if (data.status === 'FAILED') return <div className="notice crit small">{data.error}</div>;
-  const result = data.actions;
+  if (data.status === 'FAILED') return <FailureBox error={data.error} retry={null} />;
+  const result = data.actions && Array.isArray(data.actions.causes) && Array.isArray(data.actions.actions) && Array.isArray(data.actions.watch) && data.actions.risk in RISK_TONE ? data.actions : null;
   const meta = (
     <div className="row wrap" style={{ gap: 6 }}>
       {result ? <Chip tone={RISK_TONE[result.risk]}>{t(`analysis.risk.${result.risk}` as MessageKey)}</Chip> : null}

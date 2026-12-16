@@ -123,7 +123,7 @@ Panodaki **Raporlar** dört sekmeli bir pencere açar.
 - **Dışa aktar** panoyu hemen indirir: **PDF** (grafikler, tablolar ve öne çıkan değerler, yazdırmaya hazır), **Excel** (bir özet sayfası ve her widget için filtrelenebilir bir sayfa) ya da **CSV (ZIP)** (ham veri, her widget için bir CSV dosyası). Excel ve CSV'de her tablo en fazla 5.000 satır taşır; PDF her tablonun ilk 40 satırını ve 8 sütununu gösterir.
 - **Slack'e gönder**, projenin Slack kanallarından birine (bkz. [Bildirimler](10-notifications.md)) bir özet, seçtiğin biçimlerin indirme bağlantıları ve isteğe bağlı bir not gönderir. Bağlantılar 14 gün çalışır.
 - **Zamanlanmış**, panoyu kendiliğinden gönderir: her gün, hafta içi, her hafta ya da her ay, seçtiğin saatte ve saat diliminde, bir Slack kanalına. Bir panoda en fazla 10 zamanlama olur. Zamanlama her zaman çalıştığı ana kadar uzanan bir aralığı kapsar (son 24 saat, son 7 gün gibi) ve onu en son kaydeden kişinin yetkileriyle çalışır.
-- **Geçmiş**, son 30 raporu dönemleri ve gönderilip gönderilmedikleriyle listeler. Dosyaları 14 gün indirilebilir; kayıtlar 90 gün sonra silinir.
+- **Geçmiş**, raporları en yenisi önce, 30'ar 30'ar (**Daha fazla göster** eskilerini getirir) dönemleri ve gönderilip gönderilmedikleriyle listeler. Dosyaları 14 gün indirilebilir; kayıtlar 90 gün sonra silinir.
 
 #### Rapor dönemi
 

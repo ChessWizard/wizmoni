@@ -213,7 +213,7 @@ function StartModal({ project, experiment, onClose }: { project: { id: string; s
             action={async () => {
               const result = await startRunAction(project.id, experiment.id, confirm);
               if ('error' in result) setError(result.error);
-              else router.push(`/p/${project.slug}/planning/chaos/${result.runId}`);
+              else router.push(`/p/${project.slug}/tests/chaos/${result.runId}`);
             }}
           >
             {t('chaos.start')}
@@ -277,7 +277,7 @@ export function ActiveRunBanner({ project, run, canOperate }: { project: { id: s
           <b>{t(`chaos.status.${run.status}` as MessageKey)}</b> · {run.experimentName} → {run.targetName} · {run.status === 'running' ? t('chaos.endsIn', { time: format.duration(left) }) : t('chaos.recovering')}
         </span>
         <span className="row" style={{ gap: 6 }}>
-          <Link className="btn btn-sm" href={`/p/${project.slug}/planning/chaos/${run.id}`}>
+          <Link className="btn btn-sm" href={`/p/${project.slug}/tests/chaos/${run.id}`}>
             {t('chaos.open')}
           </Link>
           {run.status === 'running' && canOperate ? (
@@ -378,7 +378,7 @@ export function ChaosView({
                     <td className="num">{t('chaos.minutes', { value: experiment.durationMin })}</td>
                     <td>
                       {experiment.lastRun ? (
-                        <Link href={`/p/${project.slug}/planning/chaos/${experiment.lastRun.id}`}>
+                        <Link href={`/p/${project.slug}/tests/chaos/${experiment.lastRun.id}`}>
                           <VerdictChip verdict={experiment.lastRun.verdict} />
                         </Link>
                       ) : (
@@ -430,7 +430,7 @@ export function ChaosView({
                 {runs.map((run) => (
                   <tr key={run.id}>
                     <td className="small">
-                      <Link href={`/p/${project.slug}/planning/chaos/${run.id}`}>{format.dateTime(run.startedAt)}</Link>
+                      <Link href={`/p/${project.slug}/tests/chaos/${run.id}`}>{format.dateTime(run.startedAt)}</Link>
                     </td>
                     <td className="small">
                       {run.experimentName} → {run.targetName}

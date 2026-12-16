@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import type { ProjectRole } from '@/core/auth/access';
 import { canChangeMember, canGrant, effectiveRole, isProjectRole } from '@/core/auth/access';
+import { parseAlert } from '@/core/certs/types';
 import { describeError } from '@/core/format/errors';
 import { securitySettingsInputSchema } from '@/core/security/settings';
 import { audit } from '@/services/audit/log';
@@ -10,7 +11,7 @@ import { setProjectRestricted, setProjectRole } from '@/services/auth/access';
 import { requirePermission } from '@/services/auth/guard';
 import { prisma } from '@/services/db/client';
 import { replaceServiceAccountKey, rotateIngestToken } from '@/services/security/rotate';
-import { acceptSecurityItem, evaluateSecurity, isScanning, refreshInventory, reopenSecurityItem, saveSecuritySettings, scanSecurity } from '@/services/security/scan';
+import { acceptSecurityItem, evaluateSecurity, isScanning, refreshInventory, reopenSecurityItem, saveSecuritySettings, scanSecurity, setSecurityItemAlert } from '@/services/security/scan';
 
 export type SecurityResult = { ok: string; detail?: string } | { error: string; detail?: string };
 
@@ -124,4 +125,15 @@ export async function setRestrictedAction(projectId: string, restricted: boolean
   await audit('project.restricted', { restricted, selfAdded: added }, { projectId, userId: actor.id });
   refresh();
   return { ok: restricted ? (added ? 'members.restrictedSelf' : 'members.restricted') : 'members.open' };
+}
+
+export async function setSecurityItemAlertAction(projectId: string, id: string, input: unknown): Promise<SecurityResult> {
+  const user = await requirePermission('configure', projectId, id ? { securityItem: id } : null);
+  const alert = parseAlert(input);
+  if (alert && 'error' in alert) return { error: alert.error };
+  const saved = await setSecurityItemAlert(projectId, id, alert);
+  if (!saved) return { error: 'security.error.missing' };
+  await audit('security.alerts', { name: saved.name, mode: alert?.mode ?? 'default' }, { projectId, userId: user.id });
+  refresh();
+  return { ok: 'certs.alert.saved' };
 }

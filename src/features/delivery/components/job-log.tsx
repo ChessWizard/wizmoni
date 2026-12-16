@@ -97,14 +97,14 @@ export function JobLog({ project, runId, jobId, jobState }: { project: { id: str
         </button>
         {view?.url ? (
           <a className="xs" href={view.url} target="_blank" rel="noreferrer">
-            {t('delivery.log.onGitHub')}
+            {view.provider === 'github' ? t('delivery.log.onGitHub') : t(`delivery.provider.${view.provider}.open`)}
           </a>
         ) : null}
       </div>
       {error ? <Notice tone="warn">{errorText(error)}</Notice> : null}
       {!view && !error ? <LogSkeleton lines={14} /> : null}
-      {view && view.available === 'pending' ? <Notice>{t(running ? 'delivery.log.pendingRunning' : 'delivery.log.pending')}</Notice> : null}
-      {view && view.available === 'gone' ? <Notice tone="warn">{t('delivery.log.gone')}</Notice> : null}
+      {view && view.available === 'pending' ? <Notice>{view.provider === 'github' ? t(running ? 'delivery.log.pendingRunning' : 'delivery.log.pending') : t(running ? 'delivery.provider.log.pendingRunning' : 'delivery.provider.log.pending')}</Notice> : null}
+      {view && view.available === 'gone' ? <Notice tone="warn">{view.provider === 'github' ? t('delivery.log.gone') : t('delivery.provider.log.gone')}</Notice> : null}
       {view?.truncated ? <div className="xs faint">{t('delivery.log.truncated')}</div> : null}
       {matches !== null ? <div className="xs muted">{t('delivery.log.matches', { count: matches })}</div> : null}
       {view?.log ? (

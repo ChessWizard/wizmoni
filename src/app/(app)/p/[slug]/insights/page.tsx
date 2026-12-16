@@ -4,7 +4,7 @@ import { signatureOf } from '@/core/claude/playbook';
 import { OUTPUT_LANGUAGES } from '@/core/claude/prompts';
 import { effectiveParams, RULES } from '@/core/rules/catalog';
 import { requireUser } from '@/services/auth/guard';
-import { analysesPage, analysisCounts, playbooksPage } from '@/services/claude/history';
+import { analysesPage, analysisCounts, isAnalysisFilter, playbooksPage } from '@/services/claude/history';
 import { prisma } from '@/services/db/client';
 import { findingCounts, findingInProject, findingsPage } from '@/services/insights/list';
 import { runbooksForFinding } from '@/services/incidents/read';
@@ -41,7 +41,7 @@ export default async function InsightsPage({
 
   let body: React.ReactNode = null;
   if (tab === 'findings') {
-    const statusFilter = query.status === 'resolved' ? 'resolved' : 'active';
+    const statusFilter = query.status === 'resolved' || query.status === 'archived' ? query.status : 'active';
     const [first, counts, named] = await Promise.all([
       findingsPage(project.id, statusFilter, null),
       findingCounts(project.id),
@@ -81,7 +81,7 @@ export default async function InsightsPage({
     body = <SystemView project={{ id: project.id, slug: project.slug }} model={model} canOperate={canOperate} />;
   } else if (tab === 'analyses') {
     const view = query.view === 'playbooks' ? 'playbooks' : 'analyses';
-    const filter: AnalysisFilter = ['finding', 'resource', 'project', 'capacity', 'system', 'postmortem', 'auto', 'review', 'reused'].includes(query.kind ?? '') ? (query.kind as AnalysisFilter) : 'all';
+    const filter: AnalysisFilter = isAnalysisFilter(query.kind) ? query.kind : 'all';
     const [analyses, playbooks, counts] = await Promise.all([
       view === 'analyses' ? analysesPage(project.id, filter, null) : Promise.resolve({ items: [], next: null }),
       view === 'playbooks' ? playbooksPage(project.id, null) : Promise.resolve({ items: [], next: null }),

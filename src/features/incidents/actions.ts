@@ -24,6 +24,7 @@ import { addEvent } from '@/services/incidents/events';
 import {
   acknowledgeIncident,
   addIncidentNote,
+  archiveIncident,
   declareIncident,
   detachFinding,
   mergeIncidents,
@@ -37,7 +38,10 @@ import {
   setIncidentSeverity,
   setIncidentTitle,
   unacknowledgeIncident,
+  unarchiveIncident,
+  withProjectLock,
 } from '@/services/incidents/manager';
+import { ARCHIVE_MODES, BULK_MAX, INCIDENT_BULK_ACTIONS } from '@/core/insights/lifecycle';
 import { draftPostmortem, savePostmortem, startTemplate } from '@/services/incidents/postmortem';
 import type { IncidentFilter, IncidentItem } from '@/services/incidents/read';
 import { incidentsPage } from '@/services/incidents/read';
@@ -63,9 +67,66 @@ async function incidentOf(incidentId: string) {
   return prisma.incident.findUnique({ where: { id: incidentId }, select: { id: true, projectId: true, number: true, status: true } });
 }
 
-export async function loadIncidentsAction(projectId: string, filter: IncidentFilter, cursor: string): Promise<Page<IncidentItem>> {
+const FILTERS: IncidentFilter[] = ['active', 'resolved', 'archived', 'all'];
+
+export async function loadIncidentsAction(projectId: string, filter: IncidentFilter, cursor: string | null): Promise<Page<IncidentItem>> {
   await requirePermission('view', projectId);
-  return incidentsPage(projectId, filter, cursor);
+  return incidentsPage(projectId, FILTERS.includes(filter) ? filter : 'active', cursor);
+}
+
+const archiveModeSchema = z.enum(ARCHIVE_MODES);
+
+export async function archiveIncidentAction(incidentId: string, mode: string): Promise<Result> {
+  const user = await requirePermission('operate', { incident: incidentId });
+  const parsed = archiveModeSchema.safeParse(mode);
+  if (!parsed.success) return { error: 'form.error.invalid' };
+  const incident = await incidentOf(incidentId);
+  if (!incident) return { error: 'form.error.invalid' };
+  const done = await withProjectLock(incident.projectId, () => archiveIncident(incidentId, user.id, parsed.data));
+  if (done) await audit('incident.archived', { number: incident.number, mode: parsed.data }, { projectId: incident.projectId, userId: user.id });
+  refresh();
+  return { ok: true };
+}
+
+export async function unarchiveIncidentAction(incidentId: string): Promise<void> {
+  const user = await requirePermission('operate', { incident: incidentId });
+  const incident = await incidentOf(incidentId);
+  if (!incident) return;
+  await withProjectLock(incident.projectId, () => unarchiveIncident(incidentId, user.id, 'manual'));
+  await audit('incident.unarchived', { number: incident.number }, { projectId: incident.projectId, userId: user.id });
+  refresh();
+}
+
+const bulkIncidentSchema = z.object({
+  ids: z.array(z.string().min(1)).min(1).max(BULK_MAX),
+  action: z.enum(INCIDENT_BULK_ACTIONS),
+  mode: z.enum(ARCHIVE_MODES).optional(),
+  note: z.string().max(4000).optional(),
+});
+
+export async function bulkIncidentsAction(projectId: string, input: z.input<typeof bulkIncidentSchema>): Promise<{ done: number } | { error: string }> {
+  const user = await requirePermission('operate', projectId);
+  const parsed = bulkIncidentSchema.safeParse(input);
+  if (!parsed.success) return { error: firstIssue(parsed.error) };
+  const rows = await prisma.incident.findMany({ where: { projectId, id: { in: parsed.data.ids } }, select: { id: true, number: true, status: true } });
+  let done = 0;
+  for (const row of rows) {
+    if (parsed.data.action === 'acknowledge') {
+      if (row.status !== 'OPEN') continue;
+      await acknowledgeIncident(row.id, user.id, 'console');
+    } else if (parsed.data.action === 'resolve') {
+      if (row.status === 'RESOLVED') continue;
+      await resolveIncidentManually(row.id, user.id, parsed.data.note?.trim() || null);
+    } else if (parsed.data.action === 'archive') {
+      if (!(await withProjectLock(projectId, () => archiveIncident(row.id, user.id, parsed.data.mode ?? 'escalates')))) continue;
+    } else {
+      await withProjectLock(projectId, () => unarchiveIncident(row.id, user.id, 'manual'));
+    }
+    done += 1;
+  }
+  if (done) await audit(`incident.bulk.${parsed.data.action}`, { numbers: rows.map((row) => row.number), count: done }, { projectId, userId: user.id });
+  refresh();
+  return { done };
 }
 
 const declareSchema = z.object({

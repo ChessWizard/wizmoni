@@ -3,6 +3,8 @@ import type { RedisDerived } from '../redis/derive';
 import { evictsWhenFull } from '../redis/derive';
 import type { ForecastParams } from './forecast';
 import { FORECAST_DEFAULTS, forecastTo, trendEvidence } from './forecast';
+import { CONFIRM_REPEAT, CONFIRM_STATE } from '../insights/confirm';
+import { downRule, unreadableRule } from './failure';
 import type { RuleDefinition, RuleHit } from './types';
 import { lastValues, sustainedMin } from './types';
 
@@ -28,17 +30,9 @@ function versionAtLeast(version: string, minimum: string): boolean {
 }
 
 /** The server does not answer: refused, unreachable, timed out or the login was refused. */
-export const redisDown: RuleDefinition<{ _: boolean }> = {
-  key: 'redis.down',
-  appliesTo: 'redis',
-  category: 'availability',
-  defaults: { _: true },
-  fixes: 3,
-  evaluate({ error }) {
-    if (!error) return [];
-    return [{ subject: 'server', severity: 'CRIT', params: { error }, evidence: { error } }];
-  },
-};
+export const redisDown: RuleDefinition<{ _: boolean }> = downRule('redis', 3);
+
+export const redisUnreadable = unreadableRule('redis', 3);
 
 /** Memory close to `maxmemory`: past it, Redis evicts keys or, with `noeviction`, refuses writes. */
 export const redisMemoryHigh: RuleDefinition<{ warnPct: number; critPct: number; windowFrames: number }> = {
@@ -137,6 +131,7 @@ export const redisOom: RuleDefinition<{ _: boolean }> = {
   category: 'availability',
   defaults: { _: true },
   fixes: 3,
+  confirm: CONFIRM_REPEAT,
   evaluate({ derived }) {
     const current = redis(derived);
     if (!current || current.rates.oom === null || current.rates.oom <= 0) return [];
@@ -229,6 +224,7 @@ export const redisRejected: RuleDefinition<{ _: boolean }> = {
   category: 'availability',
   defaults: { _: true },
   fixes: 2,
+  confirm: CONFIRM_REPEAT,
   evaluate({ derived }) {
     const current = redis(derived);
     if (!current || current.rates.rejected === null || current.rates.rejected <= 0) return [];
@@ -356,6 +352,7 @@ export const redisRestarted: RuleDefinition<{ _: boolean }> = {
   category: 'availability',
   defaults: { _: true },
   fixes: 2,
+  confirm: CONFIRM_REPEAT,
   evaluate({ derived }) {
     const current = redis(derived);
     if (!current || !current.restarted) return [];
@@ -439,6 +436,7 @@ export const redisInstanceState: RuleDefinition<{ _: boolean }> = {
   category: 'availability',
   defaults: { _: true },
   fixes: 2,
+  confirm: CONFIRM_STATE,
   evaluate({ derived }) {
     const state = redis(derived)?.managed?.state;
     if (!state || state === 'READY') return [];
@@ -530,7 +528,7 @@ export const redisTransitPlain: RuleDefinition<{ _: boolean }> = {
 export const redisDirectUnreachable: RuleDefinition<{ _: boolean }> = {
   key: 'redis.direct.unreachable',
   appliesTo: 'redis',
-  category: 'configuration',
+  category: 'monitoring',
   defaults: { _: true },
   fixes: 2,
   evaluate({ derived }) {
@@ -542,6 +540,7 @@ export const redisDirectUnreachable: RuleDefinition<{ _: boolean }> = {
 
 export const REDIS_RULES = [
   redisDown,
+  redisUnreadable,
   redisMemoryHigh,
   redisMemoryForecast,
   redisMaxmemoryUnset,

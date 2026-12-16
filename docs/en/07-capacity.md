@@ -4,7 +4,7 @@
 
 # Capacity and system analysis
 
-wizmoni reads the project as one graph: every resource with what it carries and the most it can carry, every relation with the flow along it. Two screens work on that graph: **Insights → System analysis** says how the parts behave together today, **Planning → What-if** projects them under more load. [Planning](29-planning.md) also forecasts when limits are reached, measures capacity with load tests and proves resilience with chaos experiments. Neither invents a number: every figure is measured, and every projection is a measured figure times a factor.
+wizmoni reads the project as one graph: every resource with what it carries and the most it can carry, every relation with the flow along it. Two screens work on that graph: **Insights → System analysis** says how the parts behave together today, **Planning → What-if** projects them under more load. [Planning](29-planning.md) also forecasts when limits are reached, and [Tests](37-tests.md) measure capacity with load tests and prove resilience with chaos experiments. Neither invents a number: every figure is measured, and every projection is a measured figure times a factor.
 
 ## The model behind both
 
@@ -29,7 +29,9 @@ Pick a question at the top of **Insights → System analysis**:
 - **Blast radius** — what stops if one resource goes down. Producers to a failed hub cannot publish, its consumers starve, and the starvation travels on to whatever those consumers fed. Callers of a failed service or store are named but not followed: they may retry or degrade.
 - **Single points of failure** — resources without redundancy (one NATS replica, a Redis without a replica, a service capped at one instance), ranked by how many resources depend on them.
 
-**Findings and advice** lists what the computation found, in plain sentences. **Interpret with Claude** sends the computed result, in names and rounded numbers, with the project context; Claude writes the assessment and the prioritised actions. Pick the model and effort for that call next to the button; the analysis is kept under **Insights → Analyses**.
+**Findings and advice** lists what the computation found, in plain sentences. **Interpret with Claude** sends the computed result, in names and rounded numbers, with the project context; Claude writes the assessment and the prioritised actions. Pick the model and effort for that call next to the button; the analysis is kept under **Insights → Analyses**. If the call fails, the panel says why in plain words and **Try again** repeats it in place.
+
+**Claude's system assessment**, at the end of the page, is Claude's own reading of the whole analysis, made on a schedule once you turn it on (every 24 hours by default, see [Scheduled Claude analyses](11-assistant.md#scheduled-claude-analyses)) rather than when someone presses a button. Claude reviews the flows, the paths from each entry point and the single points of failure against the collected history and the incidents and deploys of the last 30 days, and says for each what it expects: a risk, a date when it sees a limit coming, how sure it is and the assumptions behind it. Its note on a flow appears in that flow's row. The panel shows when the assessment was produced, by which model, from which window of data, when the next one is due and how many of the day's scheduled calls are used; **Run now** (operators and above) runs one at once. Every figure on the page is marked *Measured*, *Computed estimate* or *Claude assessment*, with its time, so a number from the formula is never mistaken for Claude's reading or the other way round.
 
 ## Load scenarios
 
@@ -53,7 +55,7 @@ For every dimension the table shows the figure now, under the scenario, the limi
 ## Reading it correctly
 
 - Rates come from the latest collections. Run a scenario on a busy hour, not a quiet one.
-- A per-instance rate marked *lower bound* comes from a worker that was never saturated. Measure it with a load test and apply the result ([Planning → Load tests](29-planning.md#load-tests)), or let a queue back up once, before buying capacity on its account.
+- A per-instance rate marked *lower bound* comes from a worker that was never saturated. Measure it with a load test and apply the result ([Tests → Load tests](37-tests.md#load-tests)), or let a queue back up once, before buying capacity on its account.
 - A stream with an age limit stores byte rate × age; one without stores what it holds now. Redis memory is assumed to grow with traffic; a cache with a fixed key space grows less.
 
 ## Example

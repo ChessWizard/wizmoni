@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const CODE_HOSTS = ['github'] as const;
+export const CODE_HOSTS = ['github', 'gitlab', 'cloudbuild', 'argocd'] as const;
 export type CodeHost = (typeof CODE_HOSTS)[number];
 
 export interface CodeHostTraits {
@@ -10,11 +10,84 @@ export interface CodeHostTraits {
   approvals: boolean;
   dispatch: boolean;
   pullRequests: boolean;
+  rerunFailed: boolean;
+  rerunWindowMs: number | null;
+  matchRef: boolean;
+  listsRefs: boolean;
+  deployEvents: readonly string[];
+  reviewEvents: readonly string[];
 }
 
+const GITHUB_DEPLOY_EVENTS = ['push', 'workflow_dispatch', 'release', 'schedule', 'deployment', 'repository_dispatch', 'workflow_run', 'merge_group'] as const;
+
 export const HOST_TRAITS: Record<CodeHost, CodeHostTraits> = {
-  github: { credentialKind: 'github', defaultApi: 'https://api.github.com', pipelines: true, approvals: true, dispatch: true, pullRequests: true },
+  github: {
+    credentialKind: 'github',
+    defaultApi: 'https://api.github.com',
+    pipelines: true,
+    approvals: true,
+    dispatch: true,
+    pullRequests: true,
+    rerunFailed: true,
+    rerunWindowMs: 30 * 86_400_000,
+    matchRef: true,
+    listsRefs: true,
+    deployEvents: GITHUB_DEPLOY_EVENTS,
+    reviewEvents: ['pull_request', 'pull_request_target'],
+  },
+  gitlab: {
+    credentialKind: 'gitlab',
+    defaultApi: 'https://gitlab.com',
+    pipelines: true,
+    approvals: true,
+    dispatch: true,
+    pullRequests: false,
+    rerunFailed: true,
+    rerunWindowMs: null,
+    matchRef: true,
+    listsRefs: true,
+    deployEvents: ['push', 'web', 'trigger', 'api', 'schedule', 'pipeline', 'chat'],
+    reviewEvents: ['merge_request_event', 'external_pull_request_event'],
+  },
+  cloudbuild: {
+    credentialKind: 'cloudbuild',
+    defaultApi: 'https://cloudbuild.googleapis.com/v1',
+    pipelines: true,
+    approvals: true,
+    dispatch: true,
+    pullRequests: false,
+    rerunFailed: false,
+    rerunWindowMs: null,
+    matchRef: true,
+    listsRefs: false,
+    deployEvents: ['trigger', 'api'],
+    reviewEvents: ['pull_request'],
+  },
+  argocd: {
+    credentialKind: 'argocd',
+    defaultApi: '',
+    pipelines: true,
+    approvals: false,
+    dispatch: true,
+    pullRequests: false,
+    rerunFailed: false,
+    rerunWindowMs: null,
+    matchRef: false,
+    listsRefs: false,
+    deployEvents: ['automated', 'manual', 'sync', 'rollback'],
+    reviewEvents: ['dry_run'],
+  },
 };
+
+export function isCodeHost(value: unknown): value is CodeHost {
+  return typeof value === 'string' && (CODE_HOSTS as readonly string[]).includes(value);
+}
+
+export function codeHostOf(value: string | null | undefined): CodeHost {
+  return isCodeHost(value) ? value : 'github';
+}
+
+export const CREDENTIAL_HOSTS: Record<string, CodeHost> = Object.fromEntries(CODE_HOSTS.map((host) => [HOST_TRAITS[host].credentialKind, host]));
 
 export const PIPELINE_STATES = ['queued', 'running', 'waiting', 'success', 'failure', 'cancelled', 'skipped', 'neutral'] as const;
 export type PipelineState = (typeof PIPELINE_STATES)[number];
@@ -45,6 +118,13 @@ export function pipelineState(status: string, conclusion: string | null | undefi
 
 export function isActive(state: PipelineState): boolean {
   return state === 'queued' || state === 'running' || state === 'waiting';
+}
+
+export function stateFacts(state: PipelineState): { status: string; conclusion: string | null } {
+  if (state === 'queued') return { status: 'queued', conclusion: null };
+  if (state === 'running') return { status: 'in_progress', conclusion: null };
+  if (state === 'waiting') return { status: 'waiting', conclusion: null };
+  return { status: 'completed', conclusion: state };
 }
 
 export const PIPELINE_TONE: Record<PipelineState, 'ok' | 'warn' | 'crit' | 'info' | 'muted'> = {
@@ -89,7 +169,7 @@ export function splitFullName(value: string): { owner: string; name: string } | 
   return { owner, name };
 }
 
-const GIT_REF = /^(?!.*\.\.)(?!\/)(?!.*\/$)[^\s~^:?*[\\]{1,200}$/;
+export const GIT_REF = /^(?!.*\.\.)(?!\/)(?!.*\/$)[^\s~^:?*[\\]{1,200}$/;
 const TAG_PATTERN = /^(?!.*\.\.)(?!\/)(?!.*\/$)[^\s~^:[\\]{1,100}$/;
 
 export function tagMatches(pattern: string | null | undefined, name: string | null | undefined): boolean {
@@ -119,7 +199,7 @@ export function runMatchesLink(run: Pick<RunFacts, 'branch'>, link: { ref: strin
 
 export const INPUT_KEY = /^[A-Za-z_][A-Za-z0-9_-]{0,99}$/;
 
-const inputsSchema = z
+export const inputsSchema = z
   .record(z.string(), z.string().max(1000))
   .refine((value) => Object.keys(value).length <= 25 && Object.keys(value).every((key) => INPUT_KEY.test(key)), 'delivery.error.inputs')
   .default({});
@@ -229,8 +309,11 @@ export interface LinkFacts {
   createdAt: Date;
 }
 
-const DEPLOY_EVENTS = new Set(['push', 'workflow_dispatch', 'release', 'schedule', 'deployment', 'repository_dispatch', 'workflow_run', 'merge_group']);
 export const BACKFILL_MS = 7 * 86_400_000;
+
+function refMatches(run: Pick<RunFacts, 'branch'>, link: { ref: string | null; tagPattern?: string | null }, defaultBranch: string | null, host: CodeHost): boolean {
+  return !HOST_TRAITS[host].matchRef || runMatchesLink(run, link, defaultBranch);
+}
 
 export function workflowMatches(run: Pick<RunFacts, 'workflow' | 'workflowPath'>, workflow: string | null): boolean {
   if (!workflow) return false;
@@ -240,18 +323,18 @@ export function workflowMatches(run: Pick<RunFacts, 'workflow' | 'workflowPath'>
   return run.workflow.trim().toLowerCase() === wanted;
 }
 
-export function deployTargets(run: RunFacts, links: readonly LinkFacts[], defaultBranch: string | null): string[] {
-  if (pipelineState(run.status, run.conclusion) !== 'success' || !DEPLOY_EVENTS.has(run.event) || !run.finishedAt) return [];
+export function deployTargets(run: RunFacts, links: readonly LinkFacts[], defaultBranch: string | null, host: CodeHost = 'github'): string[] {
+  if (pipelineState(run.status, run.conclusion) !== 'success' || !HOST_TRAITS[host].deployEvents.includes(run.event) || !run.finishedAt) return [];
   return links
     .filter((link) => workflowMatches(run, link.workflow))
-    .filter((link) => runMatchesLink(run, link, defaultBranch))
+    .filter((link) => refMatches(run, link, defaultBranch, host))
     .filter((link) => run.finishedAt!.getTime() >= link.createdAt.getTime() - BACKFILL_MS)
     .map((link) => link.resourceId);
 }
 
-export function deployLinks<T extends LinkFacts>(run: Pick<RunFacts, 'workflow' | 'workflowPath' | 'branch' | 'event'>, links: readonly T[], defaultBranch: string | null): T[] {
-  if (run.event === 'pull_request' || run.event === 'pull_request_target') return [];
-  return links.filter((link) => workflowMatches(run, link.workflow) && runMatchesLink(run, link, defaultBranch));
+export function deployLinks<T extends LinkFacts>(run: Pick<RunFacts, 'workflow' | 'workflowPath' | 'branch' | 'event'>, links: readonly T[], defaultBranch: string | null, host: CodeHost = 'github'): T[] {
+  if (HOST_TRAITS[host].reviewEvents.includes(run.event)) return [];
+  return links.filter((link) => workflowMatches(run, link.workflow) && refMatches(run, link, defaultBranch, host));
 }
 
 export function syncEveryMs(active: boolean, failing: boolean): number {

@@ -1,4 +1,7 @@
 import type { EndpointDerived } from '../endpoints/derive';
+import { CONFIRM_GAP, CONFIRM_INTERMITTENT, CONFIRM_STATE } from '../insights/confirm';
+import type { FailureClass } from '../insights/reach';
+import { classifyFailure, failureParams, targetSide } from '../insights/reach';
 import type { RuleDefinition } from './types';
 import { lastValues } from './types';
 
@@ -6,46 +9,98 @@ function endpoint(derived: unknown): EndpointDerived | null {
   return derived && (derived as { kind?: string }).kind === 'endpoint' ? (derived as EndpointDerived) : null;
 }
 
-export const endpointDown: RuleDefinition<{ failures: number }> = {
+function usesAuth(config: unknown): boolean {
+  return ((config as { auth?: { mode?: string } } | null)?.auth?.mode ?? 'none') !== 'none';
+}
+
+function probeFailure(current: EndpointDerived, config: unknown): FailureClass | null {
+  if (current.up) return null;
+  const failure = classifyFailure(current.error, current.statusCode) ?? 'other';
+  return failure === 'auth' && current.statusCode !== null && !usesAuth(config) ? 'http' : failure;
+}
+
+function answersWrong(failure: FailureClass | null): boolean {
+  return failure !== null && (targetSide(failure) || failure === 'http' || failure === 'tls');
+}
+
+export const endpointDown: RuleDefinition<{ failures: number; windowFrames: number }> = {
   key: 'endpoint.down',
   appliesTo: 'endpoint',
   category: 'availability',
-  defaults: { failures: 2 },
+  defaults: { failures: 2, windowFrames: 6 },
   fixes: 3,
-  evaluate({ derived, history, params }) {
+  confirm: CONFIRM_STATE,
+  confirmGroup: 'probe',
+  evaluate({ derived, history, params, resource, reach }) {
     const current = endpoint(derived);
-    if (!current || current.up) return [];
+    const failure = current ? probeFailure(current, resource.config) : null;
+    if (!current || failure === null || reach?.outage || !answersWrong(failure)) return [];
     const recent = lastValues(history, 'endpoint.up', params.failures);
     if (recent.length < params.failures || recent.some((value) => value !== 0)) return [];
+    if (failure === 'timeout' && lastValues(history, 'endpoint.up', params.windowFrames).some((value) => value > 0)) return [];
     return [
       {
         subject: 'endpoint',
         severity: 'CRIT',
-        params: { target: current.target, error: current.error ?? '—', failures: params.failures },
-        evidence: { statusCode: current.statusCode, error: current.error },
+        params: { target: current.target, ...failureParams(current.error ?? '—', failure, reach), failures: params.failures },
+        evidence: { statusCode: current.statusCode, error: current.error, failure },
       },
     ];
   },
 };
 
-export const endpointSlow: RuleDefinition<{ checks: number }> = {
+export const endpointSlow: RuleDefinition<{ windowFrames: number }> = {
   key: 'endpoint.slow',
   appliesTo: 'endpoint',
   category: 'performance',
-  defaults: { checks: 3 },
+  defaults: { windowFrames: 6 },
   fixes: 3,
-  evaluate({ derived, history, params, resource }) {
+  confirm: CONFIRM_INTERMITTENT,
+  confirmGroup: 'probe',
+  evaluate({ derived, history, params, resource, reach }) {
     const current = endpoint(derived);
-    if (!current || !current.up || current.latencyMs === null) return [];
-    const slowMs = (resource.config as { slowMs?: number }).slowMs ?? 1_000;
-    const recent = lastValues(history, 'endpoint.latency_ms', params.checks);
-    if (recent.length < params.checks || recent.some((value) => value <= slowMs)) return [];
+    if (!current || reach?.outage) return [];
+    const config = resource.config as { slowMs?: number; timeoutMs?: number };
+    const slowMs = config.slowMs ?? 1_000;
+    const timedOut = probeFailure(current, config) === 'timeout';
+    const slow = current.up && current.latencyMs !== null && current.latencyMs > slowMs;
+    if (!slow && !timedOut) return [];
+    if (timedOut && !lastValues(history, 'endpoint.up', params.windowFrames).some((value) => value > 0)) return [];
     return [
       {
         subject: 'endpoint',
         severity: 'WARN',
-        params: { target: current.target, latency: Math.round(current.latencyMs), threshold: slowMs, checks: params.checks },
-        evidence: { recent },
+        params: {
+          target: current.target,
+          latency: timedOut ? config.timeoutMs ?? '—' : Math.round(current.latencyMs ?? 0),
+          threshold: slowMs,
+          state: `msg:rule.endpoint.slow.state.${timedOut ? 'timeout' : 'slow'}`,
+        },
+        evidence: { latencyMs: current.latencyMs, timedOut, rolling: current.rolling },
+      },
+    ];
+  },
+};
+
+export const endpointUnreadable: RuleDefinition<{ _: boolean }> = {
+  key: 'endpoint.unreadable',
+  appliesTo: 'endpoint',
+  category: 'monitoring',
+  defaults: { _: true },
+  fixes: 2,
+  confirm: CONFIRM_GAP,
+  confirmGroup: 'probe',
+  evaluate({ derived, resource, reach }) {
+    const current = endpoint(derived);
+    const failure = current ? probeFailure(current, resource.config) : null;
+    if (!current || failure === null) return [];
+    if (!reach?.outage && answersWrong(failure)) return [];
+    return [
+      {
+        subject: 'endpoint',
+        severity: reach?.outage ? 'INFO' : 'WARN',
+        params: { target: current.target, ...failureParams(current.error ?? '—', failure, reach), why: `msg:reach.why.${reach?.outage ? 'outage' : 'direct'}` },
+        evidence: { error: current.error, failure, outage: reach?.outage ?? null },
       },
     ];
   },
@@ -72,4 +127,4 @@ export const endpointCertificate: RuleDefinition<{ warnDays: number; critDays: n
   },
 };
 
-export const ENDPOINT_RULES = [endpointDown, endpointSlow, endpointCertificate];
+export const ENDPOINT_RULES = [endpointDown, endpointSlow, endpointUnreadable, endpointCertificate];

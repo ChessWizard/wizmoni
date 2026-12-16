@@ -56,7 +56,7 @@ function ImportModal({ project, resources, open, onClose }: { project: { id: str
               );
               setPending(false);
               if ('error' in result) setError(result.error);
-              else router.push(`/p/${project.slug}/planning/loadtests/${result.id}`);
+              else router.push(`/p/${project.slug}/tests/loadtests/${result.id}`);
             }}
           >
             {t('loadtest.importButton')}
@@ -180,7 +180,7 @@ export function LoadTestsView({
                   return (
                     <tr key={row.id}>
                       <td>
-                        <Link href={`/p/${project.slug}/planning/loadtests/${row.id}`}>{row.name}</Link>
+                        <Link href={`/p/${project.slug}/tests/loadtests/${row.id}`}>{row.name}</Link>
                         <div className="xs faint">
                           {format.dateTime(row.startedAt)} · {format.duration((row.endedAt - row.startedAt) / 1000)}
                         </div>

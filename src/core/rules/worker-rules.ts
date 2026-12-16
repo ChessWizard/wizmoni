@@ -1,5 +1,7 @@
 import { mean } from '../metrics/flatten';
 import type { WorkerDerived } from '../workers/derive';
+import { CONFIRM_GAP, CONFIRM_STATE } from '../insights/confirm';
+import { platformGap } from './failure';
 import type { RuleDefinition, RuleHit } from './types';
 import { lastValues, sustainedMin as sustained } from './types';
 
@@ -53,9 +55,11 @@ export const noInstances: RuleDefinition<{ _: boolean }> = {
   category: 'availability',
   defaults: { _: true },
   fixes: 2,
+  confirm: CONFIRM_STATE,
   evaluate({ derived }) {
     const current = service(derived);
     if (!current || current.instances !== 0 || current.throughput.backlog === 0) return [];
+    if (current.platform !== 'none' && !current.platformInfo.reachable) return [];
     return [
       {
         subject: 'instances',
@@ -120,15 +124,13 @@ export const outputSilent: RuleDefinition<{ windowFrames: number; minMessages: n
 export const platformUnreachable: RuleDefinition<{ _: boolean }> = {
   key: 'worker.platform.unreachable',
   appliesTo: 'worker',
-  category: 'availability',
+  category: 'monitoring',
   defaults: { _: true },
-  fixes: 1,
-  evaluate({ derived, error }) {
-    const current = worker(derived);
-    if (error) return [{ subject: 'platform', severity: 'WARN', params: { error }, evidence: { error } }];
-    if (!current || current.platform === 'none' || current.platformInfo.reachable) return [];
-    const reason = current.platformInfo.error ?? '';
-    return [{ subject: 'platform', severity: 'WARN', params: { error: reason }, evidence: { error: reason } }];
+  fixes: 2,
+  confirm: CONFIRM_GAP,
+  whenFailed: true,
+  evaluate({ derived, error, reach }) {
+    return platformGap(worker(derived), error, reach);
   },
 };
 
@@ -183,7 +185,7 @@ export const restarting: RuleDefinition<{ windowFrames: number; minRestarts: num
   key: 'worker.restarts',
   appliesTo: 'worker',
   category: 'availability',
-  defaults: { windowFrames: 30, minRestarts: 1, critRestarts: 5 },
+  defaults: { windowFrames: 30, minRestarts: 2, critRestarts: 5 },
   fixes: 2,
   evaluate({ derived, history, params }) {
     const current = service(derived);
@@ -234,11 +236,12 @@ export const notReady: RuleDefinition<{ forFrames: number }> = {
   category: 'availability',
   defaults: { forFrames: 2 },
   fixes: 2,
+  confirm: CONFIRM_STATE,
   evaluate({ derived, history, params }) {
     const current = service(derived);
     if (!current || current.platformInfo.ready !== false) return [];
     const recent = lastValues(history, 'platform.ready', params.forFrames);
-    if (recent.length >= params.forFrames && recent.some((value) => value > 0)) return [];
+    if (recent.length < params.forFrames || recent.some((value) => value > 0)) return [];
     return [
       {
         subject: 'platform',

@@ -16,11 +16,13 @@ import { incidentTick } from '@/services/incidents/manager';
 import { checkTick } from '@/services/checks/runner';
 import { logMetricTick } from '@/services/logmetrics/runner';
 import { sloTick } from '@/services/slo/evaluate';
+import { statusTick } from '@/services/status/history';
 import { flushTraceStats } from '@/services/traces/ingest';
 import { traceRetentionTargets } from '@/services/traces/read';
 import { enforceSpanRetention } from '@/services/traces/store';
 import '@/services/deploys/record';
 import { chaosTick } from '@/services/planning/chaos';
+import { testTick } from '@/services/tests/runner';
 import { forecastTick } from '@/services/planning/forecast';
 import { costAlertTick } from '@/services/costs/budgets';
 import { savingsTick } from '@/services/costs/savings';
@@ -30,6 +32,7 @@ import { securityTick } from '@/services/security/scan';
 import { deliveryTick } from '@/services/delivery/pipelines';
 import { regressionTick } from '@/services/delivery/regression';
 import { reportTick } from '@/services/reports/schedules';
+import { periodicTick } from '@/services/claude/periodic';
 
 /**
  * The background work: collectors on each resource's interval, interval flows, backup
@@ -156,6 +159,7 @@ export function startScheduler(): void {
   }, 45_000);
   every(3_600_000, retentionTick, 120_000);
   every(10_000, () => chaosTick(), 20_000);
+  every(15_000, () => testTick(), 35_000);
   every(3_600_000, () => forecastTick(), 300_000);
   every(600_000, () => costTick(), 180_000);
   every(3_600_000, () => costAlertTick(), 420_000);
@@ -165,5 +169,7 @@ export function startScheduler(): void {
   every(10_000, () => deliveryTick(), 30_000);
   every(60_000, async () => void (await regressionTick()), 90_000);
   every(60_000, () => reportTick(), 50_000);
+  every(300_000, () => periodicTick(), 240_000);
+  every(3_600_000, () => statusTick(), 660_000);
   console.log('[wizmoni] background jobs started');
 }

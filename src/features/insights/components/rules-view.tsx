@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useTransition } from 'react';
+import { CONFIRM_KEYS } from '@/core/insights/confirm';
 import { useLocale, useTranslator } from '@/shared/i18n/provider';
 import { translateDynamic } from '@/shared/i18n/translate';
 import { Icon } from '@/shared/ui/icons';
@@ -24,7 +25,9 @@ function RuleEditor({ projectId, rule, canConfigure }: { projectId: string; rule
   const [params, setParams] = useState<Record<string, number | string | boolean>>(rule.params);
   const [pending, start] = useTransition();
   const [saved, setSaved] = useState(false);
-  const editable = Object.entries(rule.defaults).filter(([key]) => key !== '_');
+  const confirmKeys = CONFIRM_KEYS as readonly string[];
+  const editable = Object.entries(rule.defaults).filter(([key]) => key !== '_' && !confirmKeys.includes(key));
+  const confirming = Object.entries(rule.defaults).filter(([key]) => confirmKeys.includes(key));
 
   return (
     <div className="action-card">
@@ -64,6 +67,28 @@ function RuleEditor({ projectId, rule, canConfigure }: { projectId: string; rule
           </label>
         ))}
       </div>
+      {confirming.length ? (
+        <div className="row wrap small" style={{ gap: 14 }}>
+          <span className="muted" title={t('rules.confirm.hint')}>
+            <Icon name="shield" size={12} /> {t('rules.confirm.title')}
+          </span>
+          {confirming.map(([key, fallback]) => (
+            <label key={key} className="row small" style={{ gap: 6 }}>
+              <span className="xs">{t(key === 'confirmFrames' ? 'rules.confirm.frames' : 'rules.confirm.minutes')}</span>
+              <input
+                className="input"
+                style={{ width: 80, padding: '4px 8px' }}
+                type="number"
+                min={key === 'confirmFrames' ? 1 : 0}
+                step={1}
+                value={String(params[key] ?? fallback)}
+                disabled={!canConfigure}
+                onChange={(event) => setParams({ ...params, [key]: Number(event.target.value) })}
+              />
+            </label>
+          ))}
+        </div>
+      ) : null}
       {canConfigure ? (
         <div className="row">
           <button

@@ -1,5 +1,7 @@
-import type { ApiConfig, ClickHouseConfig, EndpointConfig, NatsConfig, RedisConfig, ResourceConfig, ResourceKind, TlsConfig } from '../resources/kinds';
+import type { ApiConfig, ClickHouseConfig, EndpointConfig, NatsConfig, PostgresConfig, RedisConfig, ResourceConfig, ResourceKind, TlsConfig } from '../resources/kinds';
 import type { CertificateCheck } from './types';
+
+export type CertificateProtocol = 'tls' | 'nats' | 'postgres';
 
 /**
  * The TLS addresses of a resource whose certificates wizmoni checks: the NATS monitoring
@@ -11,10 +13,12 @@ export interface CertificateTarget {
   host: string;
   port: number;
   role: CertificateCheck['role'];
-  protocol: 'tls' | 'nats';
+  protocol: CertificateProtocol;
   tls: TlsConfig;
   /** Which secret field holds the private key of the client certificate, when one is configured. */
   keyField: 'monitorKey' | 'clientKey' | 'key' | 'healthKey';
+  verify: boolean;
+  required: boolean;
 }
 
 function parse(value: string, defaultPort: number): { host: string; port: number } | null {
@@ -37,14 +41,17 @@ function natsServers(value: string): string[] {
 
 export function certificateTargets(kind: ResourceKind, config: ResourceConfig): CertificateTarget[] {
   const targets: CertificateTarget[] = [];
-  const add = (address: { host: string; port: number } | null, target: Omit<CertificateTarget, 'host' | 'port'>) => {
-    if (address && !targets.some((item) => item.host === address.host && item.port === address.port)) targets.push({ ...address, ...target });
+  const add = (address: { host: string; port: number } | null, target: Omit<CertificateTarget, 'host' | 'port' | 'verify' | 'required'> & { verify?: boolean; required?: boolean }) => {
+    if (!address || targets.some((item) => item.host === address.host && item.port === address.port)) return;
+    targets.push({ ...address, ...target, verify: target.verify ?? !target.tls.insecure, required: target.required ?? true });
   };
   switch (kind) {
     case 'nats': {
       const nats = config as NatsConfig;
       if (/^https:/i.test(nats.monitorUrl)) add(parse(nats.monitorUrl, 443), { role: 'monitor', protocol: 'tls', tls: nats.monitorTls, keyField: 'monitorKey' });
-      for (const server of natsServers(nats.serverUrl)) add(parse(server, 4222), { role: 'client', protocol: 'nats', tls: nats.clientTls, keyField: 'clientKey' });
+      for (const server of natsServers(nats.serverUrl)) {
+        add(parse(server, 4222), { role: 'client', protocol: 'nats', tls: nats.clientTls, keyField: 'clientKey', required: /^tls:/i.test(server) });
+      }
       break;
     }
     case 'redis': {
@@ -55,6 +62,16 @@ export function certificateTargets(kind: ResourceKind, config: ResourceConfig): 
     case 'clickhouse': {
       const clickhouse = config as ClickHouseConfig;
       if (/^https:/i.test(clickhouse.url)) add(parse(clickhouse.url, 8443), { role: 'http', protocol: 'tls', tls: clickhouse.tls, keyField: 'key' });
+      break;
+    }
+    case 'postgres': {
+      const postgres = config as PostgresConfig;
+      if (postgres.sslMode !== 'disable' && postgres.address) {
+        add(
+          { host: postgres.address.replace(/^\[|\]$/g, ''), port: postgres.port },
+          { role: 'client', protocol: 'postgres', tls: postgres.tls, keyField: 'key', verify: postgres.sslMode === 'verify-full' && !postgres.tls.insecure, required: postgres.sslMode !== 'prefer' },
+        );
+      }
       break;
     }
     case 'api': {
@@ -71,4 +88,20 @@ export function certificateTargets(kind: ResourceKind, config: ResourceConfig): 
       break;
   }
   return targets;
+}
+
+export function isIpAddress(host: string): boolean {
+  const value = host.replace(/^\[|\]$/g, '');
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(value)) return value.split('.').every((part) => Number(part) <= 255);
+  return value.includes(':') && /^[0-9a-f:.]+$/i.test(value);
+}
+
+export function identityOf(target: Pick<CertificateTarget, 'host' | 'tls'>): { name: string; ip: boolean; sni: string | null } {
+  const name = (target.tls.serverName || target.host).trim().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  const ip = isIpAddress(name);
+  return { name, ip, sni: ip ? null : name };
+}
+
+export function addressOf(target: Pick<CertificateTarget, 'host' | 'port'>): string {
+  return target.host.includes(':') ? `[${target.host}]:${target.port}` : `${target.host}:${target.port}`;
 }

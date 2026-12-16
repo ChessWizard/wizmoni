@@ -1,7 +1,10 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import type { CertificateCheck } from '@/core/certs/types';
+import type { RenewalState } from '@/core/certs/renewal';
+import type { CertificateCheck, ExpirySteps } from '@/core/certs/types';
+import { effectiveSteps, expiryLevel } from '@/core/certs/types';
 import type { ManagedCertificate } from '@/services/certs/cert-manager';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -22,17 +25,69 @@ export interface CertificateGroup {
   checks: CertificateCheck[];
 }
 
-function tone(check: CertificateCheck): 'ok' | 'warn' | 'crit' {
-  if (!check.ok || check.daysLeft === null) return 'crit';
-  if (check.daysLeft < 7) return 'crit';
-  if (check.daysLeft < 21) return 'warn';
-  return 'ok';
+export interface RenewalView {
+  state: RenewalState;
+  message: string | null;
+  requestedAt: number;
+  by: string;
 }
 
-function CertificateCard({ check }: { check: CertificateCheck }) {
+function tone(check: CertificateCheck, steps: ExpirySteps): 'ok' | 'warn' | 'crit' | 'info' {
+  if (check.status === 'unreachable' || !check.ok) return 'info';
+  if (check.status === 'problem') return 'crit';
+  if (check.daysLeft === null) return 'ok';
+  const level = expiryLevel(check.daysLeft, effectiveSteps(steps, check.alert) ?? steps);
+  return level === 'CRIT' ? 'crit' : level === 'WARN' ? 'warn' : 'ok';
+}
+
+const RENEWAL_TONE: Record<RenewalState, 'ok' | 'warn' | 'crit' | 'info'> = { requested: 'info', issuing: 'info', renewed: 'ok', failed: 'crit', stalled: 'warn' };
+
+function CheckFacts({ check }: { check: CertificateCheck }) {
+  const t = useTranslator();
+  return (
+    <>
+      <dt>{t('certs.identity')}</dt>
+      <dd className="mono xs">
+        {check.identity ?? '—'} · {check.sni ? t('certs.sni', { name: check.sni }) : t('certs.noSni')}
+      </dd>
+      <dt>{t('certs.trustLabel')}</dt>
+      <dd className="xs">
+        {check.verify ? t(`certs.trust.${check.trust ?? 'system'}` as MessageKey) : t('certs.trust.off')}
+        {check.attempts > 1 ? ` · ${t('certs.attempts', { count: check.attempts })}` : ''}
+      </dd>
+    </>
+  );
+}
+
+export function ProblemList({ check }: { check: CertificateCheck }) {
+  const t = useTranslator();
+  if (check.status === 'unreachable') {
+    return (
+      <Notice tone="info">
+        <strong>{t(`certs.failure.${check.failure?.stage ?? 'tls'}` as MessageKey)}</strong> {check.error ?? ''}
+        {check.failure?.code ? <span className="mono xs"> ({check.failure.code})</span> : null}
+        <div className="xs faint">{t('certs.failure.note')}</div>
+      </Notice>
+    );
+  }
+  return (
+    <>
+      {(check.problems ?? []).map((problem) => (
+        <Notice key={problem.code} tone={problem.code === 'weak-key' || problem.code === 'weak-signature' || problem.code === 'old-protocol' ? 'warn' : 'crit'}>
+          <strong>{t(`certs.problem.${problem.code}` as MessageKey)}</strong> <span className="mono xs">{problem.detail}</span>
+          {problem.code !== 'expired' && check.status === 'problem' && !check.confirmed ? <div className="xs faint">{t('certs.unconfirmed')}</div> : null}
+        </Notice>
+      ))}
+      {check.recovered ? <div className="xs faint">{t('certs.recovered', { reason: check.recovered })}</div> : null}
+      {check.status === 'valid' && check.error ? <Notice tone="warn">{check.error}</Notice> : null}
+    </>
+  );
+}
+
+function CertificateCard({ check, steps, slug }: { check: CertificateCheck; steps: ExpirySteps; slug: string }) {
   const t = useTranslator();
   const format = useFormat();
-  const level = tone(check);
+  const level = tone(check, steps);
   return (
     <section className={`panel cert-card ${level}`}>
       <header className="panel-head">
@@ -44,13 +99,17 @@ function CertificateCard({ check }: { check: CertificateCheck }) {
         {check.ok && check.daysLeft !== null ? (
           <Chip tone={level}>{check.daysLeft < 0 ? t('certs.expired') : t('certs.daysLeft', { days: Math.floor(check.daysLeft) })}</Chip>
         ) : (
-          <Chip tone="crit">{t('certs.failed')}</Chip>
+          <Chip tone="info">{t('certs.failed')}</Chip>
         )}
       </header>
       <div className="panel-body stack">
-        {check.error ? <Notice tone="crit">{check.error}</Notice> : null}
-        {check.authorized === false ? <Notice tone="warn">{t('certs.notTrusted', { reason: check.authorizationError ?? '—' })}</Notice> : null}
+        <ProblemList check={check} />
         {check.managedBy === 'google' ? <Notice tone="ok">{t('certs.googleManaged')}</Notice> : null}
+        {check.alert && check.alert.mode !== 'default' ? (
+          <div className="xs faint">
+            {t(check.alert.mode === 'off' ? 'certs.alert.offNote' : 'certs.alert.customNote')} <Link href={`/p/${slug}/security?tab=certificates`}>{t('certs.alert.edit')}</Link>
+          </div>
+        ) : null}
         {check.subject ? (
           <dl className="kv">
             <dt>{t('certs.subject')}</dt>
@@ -67,7 +126,17 @@ function CertificateCard({ check }: { check: CertificateCheck }) {
             <dt>{t('certs.protocol')}</dt>
             <dd className="mono xs">{[check.protocol, check.cipher].filter(Boolean).join(' · ') || '—'}</dd>
             <dt>{t('certs.key')}</dt>
-            <dd className="mono xs">{check.keyType ? `${check.keyType}${check.keyBits ? ` ${check.keyBits}` : ''}` : '—'}</dd>
+            <dd className="mono xs">
+              {check.keyType ? `${check.keyType}${check.keyBits ? ` ${check.keyBits}` : ''}` : '—'}
+              {check.signatureAlgorithm ? ` · ${check.signatureAlgorithm}` : ''}
+            </dd>
+            <CheckFacts check={check} />
+            {check.ocsp ? (
+              <>
+                <dt>OCSP</dt>
+                <dd className="xs">{t(`certs.ocsp.${check.ocsp}` as MessageKey)}</dd>
+              </>
+            ) : null}
             <dt>{t('certs.serial')}</dt>
             <dd className="mono xs">{check.serial ?? '—'}</dd>
             <dt>SHA-256</dt>
@@ -99,16 +168,22 @@ function CertificateCard({ check }: { check: CertificateCheck }) {
 
 export function CertificatesScreen({
   resource,
+  slug,
   groups,
   managed,
   managedOwner,
+  renewals,
+  steps,
   hostType,
   canOperate,
 }: {
   resource: { id: string; name: string };
+  slug: string;
   groups: CertificateGroup[];
   managed: { certificates: ManagedCertificate[]; error: string | null } | null;
   managedOwner: string;
+  renewals: Record<string, RenewalView>;
+  steps: ExpirySteps;
   hostType: string;
   canOperate: boolean;
 }) {
@@ -117,7 +192,8 @@ export function CertificatesScreen({
   const router = useRouter();
   const all = groups.flatMap((group) => group.checks);
   const soonest = all.filter((check) => check.ok && check.daysLeft !== null).sort((a, b) => (a.daysLeft ?? 0) - (b.daysLeft ?? 0))[0];
-  const failing = all.filter((check) => !check.ok).length;
+  const failing = all.filter((check) => check.status === 'problem' && check.confirmed).length;
+  const unreachable = all.filter((check) => check.status === 'unreachable').length;
   const google = all.length > 0 && all.every((check) => check.managedBy === 'google');
   const renew = async (name: string) => {
     for (const dryRun of [true, false]) {
@@ -147,7 +223,7 @@ export function CertificatesScreen({
         }
       />
       <div className="grid cols-3">
-        <div className={`panel tile ${soonest ? tone(soonest) : ''}`}>
+        <div className={`panel tile ${soonest ? tone(soonest, steps) : ''}`}>
           <span className="tile-label">
             <Icon name="clock" size={14} />
             {t('certs.kpi.soonest')}
@@ -161,7 +237,10 @@ export function CertificatesScreen({
             {t('certs.kpi.addresses')}
           </span>
           <span className="tile-value">{all.length}</span>
-          <span className="tile-sub">{t('certs.kpi.checkedAt', { at: groups[0]?.checkedAt ? format.ago(groups[0].checkedAt) : '—' })}</span>
+          <span className="tile-sub">
+            {t('certs.kpi.checkedAt', { at: groups[0]?.checkedAt ? format.ago(groups[0].checkedAt) : '—' })}
+            {unreachable ? ` · ${t('certs.kpi.unreachable', { count: unreachable })}` : ''}
+          </span>
         </div>
         <div className={`panel tile ${failing ? 'crit' : ''}`}>
           <span className="tile-label">
@@ -178,7 +257,7 @@ export function CertificatesScreen({
           {group.checks.length ? (
             <div className="grid cols-2 align-start">
               {group.checks.map((check) => (
-                <CertificateCard key={`${check.address}-${check.role}`} check={check} />
+                <CertificateCard key={`${check.address}-${check.role}`} check={check} steps={steps} slug={slug} />
               ))}
             </div>
           ) : (
@@ -205,6 +284,7 @@ export function CertificatesScreen({
                       <th>{t('certs.manager.ready')}</th>
                       <th>{t('certs.manager.notAfter')}</th>
                       <th>{t('certs.manager.renewal')}</th>
+                      <th>{t('certs.renewal.status')}</th>
                       {canOperate ? <th /> : null}
                     </tr>
                   </thead>
@@ -217,6 +297,17 @@ export function CertificatesScreen({
                         <td>{certificate.issuing ? <Chip tone="info">{t('certs.manager.issuing')}</Chip> : certificate.ready === null ? '—' : certificate.ready ? <Chip tone="ok">{t('certs.manager.isReady')}</Chip> : <Chip tone="crit">{t('certs.manager.notReady')}</Chip>}</td>
                         <td className="xs">{certificate.notAfter ? format.dateTime(certificate.notAfter) : '—'}</td>
                         <td className="xs">{certificate.renewalTime ? format.dateTime(certificate.renewalTime) : '—'}</td>
+                        <td className="xs">
+                          {renewals[certificate.name] ? (
+                            <>
+                              <Chip tone={RENEWAL_TONE[renewals[certificate.name].state]}>{t(`certs.renewal.${renewals[certificate.name].state}` as MessageKey)}</Chip>
+                              <div className="faint">{t('certs.renewal.requestedBy', { by: renewals[certificate.name].by || '—', at: format.ago(renewals[certificate.name].requestedAt) })}</div>
+                              {renewals[certificate.name].message ? <div className="faint">{renewals[certificate.name].message}</div> : null}
+                            </>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
                         {canOperate ? (
                           <td>
                             <ConfirmButton small icon="refresh" disabled={certificate.issuing} label={t('certs.manager.renew')} title={t('certs.manager.renew')} body={t('certs.manager.renewBody', { name: certificate.name })} confirmLabel={t('certs.manager.renew')} onConfirm={() => renew(certificate.name)} />

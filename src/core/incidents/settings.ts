@@ -26,6 +26,7 @@ export const INCIDENT_EVENT_KINDS = [
   'created',
   'finding.joined',
   'finding.resolved',
+  'finding.archived',
   'finding.removed',
   'severity',
   'status',
@@ -44,5 +45,7 @@ export const INCIDENT_EVENT_KINDS = [
   'merged',
   'silenced',
   'deploy',
+  'archived',
+  'unarchived',
 ] as const;
 export type IncidentEventKind = (typeof INCIDENT_EVENT_KINDS)[number];

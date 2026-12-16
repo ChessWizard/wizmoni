@@ -49,6 +49,7 @@ wizmoni her isteği modelin aldığı biçime göre kurar: adaptif düşünme ya
 |---|---|
 | Asistan | Sohbetler, İstek üzerine analiz |
 | İşletim | Otomatik analiz, Periyodik inceleme, Postmortem'ler, Gösterge paneli planlama |
+| Planlama | Zamanlanmış sistem değerlendirmesi, Zamanlanmış tahmin değerlendirmesi, Zamanlanmış ya olursa değerlendirmesi |
 | Teslimat (CI/CD) | Pull request etki analizi, Pipeline hataları, Workflow yazma, Birleştirme çakışmaları |
 
 Seçim yapılmamış bir süreç modeli ve eforu Ayarlar'dan alır. Tek bir çağrı için sıra şöyledir:
@@ -85,13 +86,23 @@ O makinede Claude Code'a bir kez giriş yap (`claude auth login`); oturumun sür
 
 Ajan tek bir program çalıştırır, `claude`'u; komut satırını da yapılandırılmış bir istekten kendisi kurar: bir soru, bağlam, bir model ve bir efor. wizmoni asla komut satırı göndermez. Claude Code `~/.wizmoni-agent/work` içinde, salt okunur plan modunda, kurulu sürüm bu seçenekleri tanıdığı sürece araçsız (`--tools ""`), MCP sunucusuz (`--strict-mcp-config`) ve senin özelleştirmelerin olmadan (`--safe-mode`) başlar; daha eski bir sürümde her araç adıyla tek tek reddedilir. Ajanın içinden başlatıldığı bir Claude Code oturumunun değişkenleri aktarılmaz. Her istek çalışmadan önce ajanın terminaline yazılır.
 
+Sandbox test çalıştırmaları ajanın yaptığı tek başka iştir ve yalnızca izin verdiğin bir makinede çalışır: `node ~/.wizmoni-agent/wizmoni-agent.mjs sandbox on` (ya da tek bir oturum için `run --sandbox`; `sandbox off` izni geri alır, `sandbox status` ayarı ve Docker'ın yanıt verip vermediğini gösterir, `sandbox clean` çöken bir çalıştırmadan kalanları kaldırır). Böyle bir çalıştırmada ajan `docker`'ı önce denetlediği bir tanımdan kendi kurduğu argümanlarla çağırır: yalnızca tanımın adını verdiği imajları çeker, onları kendilerine ait bir ağda, portları yalnızca `127.0.0.1` üzerinde yayınlanmış, bellek sınırlı ve yeni ayrıcalık almadan başlatır, test isteklerini yalnızca o konteynerlere gönderir, sonuçları geri akıtır ve çalıştırma bittiğinde ya da durdurulduğunda konteynerleri birimleriyle ve ağı kaldırır. Tanımdaki yer tutucuların değerleri `~/.wizmoni-agent/sandbox.env` dosyasından gelir ve makinenden hiç çıkmaz. Aynı anda bir sandbox çalışır; Claude isteklerinin yanında. Bkz. [Testler](37-tests.md#makinendeki-bir-sandboxta).
+
 Bu motordaki bir konuşma başladığı makinede ve yalnızca sahibi için devam eder; çünkü bir Claude Code oturumu yalnızca oluşturulduğu yerde sürdürülebilir. Analizler makinende oturum olarak kaydedilmez.
 
 ## Konuşmalar
 
-**Asistan → Yeni konuşma** seçilen motorla tüm proje için bir konuşma başlatır; bir kaynakta ya da bulguda **Claude'a sor**, sohbet kapsamının motoruyla ona odaklı bir konuşma başlatır. İlk ekran başlangıç için sorular önerir: projenin sağlığı, daha ne kadar trafik kaldırabileceği, worker'ların doğru boyutta olup olmadığı, en büyük riskler.
+**Asistan → Yeni konuşma** seçilen motorla tüm proje için bir konuşma başlatır; bir kaynakta **Claude'a sor**, sohbet kapsamının motoruyla ona odaklı bir konuşma başlatır. Bir bulgudaki **Claude'a sor** ise soruyu orada sorar (bkz. [Bir bulgu hakkında Claude'a sormak](#bir-bulgu-hakkında-claudea-sormak)). İlk ekran başlangıç için sorular önerir: projenin sağlığı, daha ne kadar trafik kaldırabileceği, worker'ların doğru boyutta olup olmadığı, en büyük riskler.
 
-Bir konuşma açıldığında değil, ilk sorusuyla kaydedilir: açıp soru sormadan çıkmak geride hiçbir şey bırakmaz. Bir bulgu ya da kaynakta **Claude'a sor**, onunla ilgili yaptığın son konuşmaya döner; önceki yanıtlar görünür kalır. **Yeni konuşma** her zaman yeni bir tane başlatır. Her soru ve yanıt, konuşma silinene kadar saklanır; soldaki liste her birini içindeki mesaj sayısıyla gösterir. Bir yanıt yazılırken konuşma onu takip eder, ama okumak için yukarı kaydırırsan durur; sayfanın kendisi bıraktığın yerde kalır.
+Bir konuşma açıldığında değil, ilk sorusuyla kaydedilir: açıp soru sormadan çıkmak geride hiçbir şey bırakmaz. Bir kaynakta **Claude'a sor**, onunla ilgili yaptığın son konuşmaya döner; önceki yanıtlar görünür kalır. **Yeni konuşma** her zaman yeni bir tane başlatır. Her soru ve yanıt, konuşma silinene kadar saklanır.
+
+### Bir konuşmayı bulmak
+
+Konuşmanın yanındaki liste en yeniyi en üstte gösterir; her birinde neyle ilgili olduğu, kaç mesaj içerdiği ve en son ne zaman değiştiği yazar. Liste kendi sütununda kayar ve sonuna geldiğinde sonraki 25 konuşmayı yükler; böylece liste ne kadar uzarsa uzasın sağdaki konuşma yerinde kalır. Listenin sonundaki **Daha fazla göster** aynı işi elle yapar.
+
+Listenin üstündeki arama kutusu, projedeki konuşmaların başlıklarında ve her soru ile yanıtın metninde arar. Arama sunucuda, yazmayı bıraktıktan kısa bir süre sonra çalışır ve sonuçlar da aynı şekilde sayfa sayfa gelir. Yazdığın her kelime, büyük ya da küçük harfle, konuşmanın bir yerinde geçmelidir. Eşleşmeler işaretlenir ve liste, başlığın altında mesajın eşleşen kısmını gösterir. **Esc** aramayı temizler.
+
+Bir konuşmayı açmak ya da yenisini başlatmak sayfayı olduğu yerde bırakır. Konuşma en son mesajında açılır. Bir yanıt yazılırken konuşma onu takip eder, ama okumak için yukarı kaydırırsan durur. Telefonda liste ve konuşma sırayla görünür: **Konuşmalar** listeyi açar, bir konuşma seçmek de konuşmaya geri döndürür.
 
 ## Claude ne görür
 
@@ -123,7 +134,51 @@ Claude nereye bakılacağını anlatmak yerine kanıtı gösterir. Projenin bir 
 
 Bir bulguda ya da kaynakta **Claude ile analiz et** yapılandırılmış bir yanıt ister: bir özet, bir risk düzeyi, olası nedenler, öncelik sıralı aksiyonlar (her birinin aciliyeti, türü ve wizmoni'nin bir akışla ya da yedekle otomatikleştirip otomatikleştiremeyeceği) ve sonrasında izlenecekler. Arka planda çalışır; bittiğinde ekran dolar. Sistem analizleri ve yük senaryoları da aynı biçimde, wizmoni'nin hesapladığı değerlerden yorumlanır (bkz. [Kapasite ve sistem analizi](07-capacity.md)).
 
-**İçgörüler → Analizler** her analizi en yeniden başlayarak otuzar otuzar saklar: onu kimin ya da neyin başlattığı (bir kişi, bir bulgu, periyodik inceleme), model ve efor, risk ve sonuç. Türe göre süz, birini açıp tamamını oku ya da bulgusuna git. Kutucuklar bugün yapılan Claude çağrılarını ve kayıtlı çözümlerin tasarruf ettirdiklerini sayar.
+**İçgörüler → Analizler** her analizi en yeniden başlayarak otuzar otuzar saklar: onu kimin ya da neyin başlattığı (bir kişi, bir bulgu, periyodik inceleme, bir zamanlama), model ve efor, risk ve sonuç. Türe göre süz, birini açıp tamamını oku ya da bulgusuna veya başlatıldığı sayfaya git. Kutucuklar bugün yapılan Claude çağrılarını ve kayıtlı çözümlerin tasarruf ettirdiklerini sayar.
+
+Başarısız olan bir analiz neyin ters gittiğini sade bir dille söyler — API anahtarı reddedildi, model kullanılamıyor, istek sınırına ulaşıldı, yanıt biçimi reddedildi — ve ne yapılacağını belirtir. API'nin döndürdüğü haliyle hata, istek kimliğiyle birlikte altta **Teknik ayrıntılar** içinde katlı durur; **Yeniden dene** aynı analizi aynı model, efor ve dille tekrarlar. Başka bir sayfada başlatılan bir analiz (bir gösterge paneli tasarımı, bir pull request, bir pipeline çalışması) orada tekrarlandığı için o sayfayı açar. Bir bulgu, kaynak, proje, sistem ya da yük senaryosu için tamamlanmış bir analiz **ek soruları** kabul eder: her biri önceki yanıtlar bağlamdayken yanıtlanır ve onlarla birlikte, ilk analizin altında listelenen tek bir konuşma olarak saklanır.
+
+wizmoni'nin istediği her yanıt biçimi, API'nin yapılandırılmış yanıtlar için kabul ettiği sınırların içinde kalır (birden fazla tür alabilen en fazla 16 alan); kalmayacak bir biçim herhangi bir çağrı yapılmadan reddedilir, böylece API'nin reddedeceği bir yanıt için çağrı harcanmaz.
+
+## Bir bulgu hakkında Claude'a sormak
+
+Bir bulguda **Claude'a sor** (operatör ve üstü) Claude'a o bulguyu, gösterildiği yerde sorar; bağlam olarak bulgunun kanıtı, kaynağı ve projenin güncel durumu gider ve yanıt bulgunun düğmelerinin altında açılır:
+
+1. Bulguyu seçilen dilde yanıtlayan bir [kayıtlı çözüm](#kayıtlı-çözümler-aynı-sorunu-bir-kez-yanıtlamak) varsa hemen, Claude çağrısı yapmadan yanıtlar.
+2. Yoksa analizler için seçilen model, efor ve dille (projenin seçimi ya da Ayarlar) bir bulgu analizi başlar. Çalışırken panel ilerlemesini gösterir; sayfadan ayrılabilirsin, analiz **İçgörüler → Analizler**'de kalır.
+3. Başka biri zaten sormuşsa ve yanıt hâlâ yazılıyorsa düğme yenisini başlatmak yerine o çalışmaya katılır.
+
+Yanıtın altındaki **Ek soru sor** aynı konuşmayı sürdürür: *"buna büyük olasılıkla hangi değişiklik yol açtı?"*, *"bunu loglardan nasıl doğrularım?"*. Claude önceki yanıtları görerek yanıtlar ve konuşma bulguyla birlikte kalır: bulguyu bir dahaki açışında düğme ek soru sayısıyla birlikte **Claude'un yanıtını göster** olur. **Yeniden sor** kayıtlı çözüm yerine son verilerle yeni bir analiz başlatır; **Analizler'de aç** aynı konuşmayı Analizler sekmesinde açar. Bu yolla sorulan her soru denetim kaydına yazılır.
+
+## Zamanlanmış Claude analizleri
+
+**Ayarlar → Asistan → Zamanlanmış Claude analizleri**, Claude'un hesaplanan üç analizi belirli aralıklarla gözden geçirmesini sağlar; böylece değerleri yalnızca bir formülle değil, ölçülen geçmiş, son olaylar ve deploy'larla birlikte okunur:
+
+| Analiz | Gösterildiği yer | Claude'un gözden geçirdiği | Varsayılan olarak açık | Sıklık | Günde en fazla |
+|---|---|---|---|---|---|
+| Sistem analizi | İçgörüler → Sistem analizi | akışlar, giriş noktalarından yollar, tekil hata noktaları | hayır | 24 saat | 10 |
+| Tahmin | Planlama → Tahmin | her metriğin eğilimi ve hedefini ve sınırını geçtiği tarihler | hayır | 12 saat | 20 |
+| Ya olursa | Planlama → Ya olursa | ×1,5'ten ×5'e yük senaryoları ve her giriş noktasının büyümesi | hayır | 24 saat | 10 |
+
+Her çalışma API anahtarına faturalanan bir çağrı olduğu için hepsi kapalı başlar; istediklerini aç. Her biri için analizi açıp kapatabilir, ne sıklıkla çalışacağını (1 ila 168 saat) ve günlük sınırı (UTC gece yarısından itibaren tüm projeler genelinde sayılan 1 ila 200 çağrı) değiştirebilir, model, efor ve yanıt dilini seçebilir, sonucun hangi riskten itibaren projenin bildirim kanallarına gönderileceğini (ya da hiç gönderilmeyeceğini) belirleyebilir ve analizi bazı proje ve kaynaklarla sınırlayabilirsin. Bir projenin **Proje ayarları → Claude** altındaki kendi seçimi (*Planlama* grubu) buradaki model ve eforun önüne geçer. **Varsayılanlara dön** yukarıdaki tabloyu geri getirir. Bu analizler, başlatacak kimse olmadığı için her zaman API anahtarıyla çalışır; ayarları değiştirmek yapılandırma rolü ister ve denetim kaydına yazılır. Proje listesi yalnızca açabildiğin projeleri gösterir: üyesi olmadığın kısıtlı bir proje listede yer almaz; seçiliyse bir not bunu söyler ve kaydettiğinde seçim korunur.
+
+wizmoni her beş dakikada bir hangi projelerin sırasının geldiğine bakar; her kontrolde her türden en fazla bir analiz başlatır ve aynı proje için hiçbir zaman iki tanesini birden çalıştırmaz. Her çalışma Claude'a şunları gönderir:
+
+- her analizde olduğu gibi proje bağlamını ve geçmiş özetini;
+- hesaplanan sonucu, adlar ve yuvarlanmış sayılarla, hesaplandığı veri penceresiyle birlikte;
+- son 30 günün olaylarını ve hâlâ açık olanları, son 30 günün deploy'larını.
+
+**Değişiklik yoksa atla** açıkken (varsayılan), hesaplanan değerleri, olayları, deploy'ları ve açık bulguları son çalışmadakiyle aynı olan bir çalışma Claude'u çağırmaz ve sınırdan düşmez. Claude bir **değerlendirmeyle** yanıt verir: bir özet, genel risk ve güven düzeyi, adını verdiği her kalem için beklentisi (beklenen bir tarih, hesaplanan tahminle uyuşup uyuşmadığı, daha önce mi daha sonra mı geleceği ya da olası olmadığı ve bir güven düzeyi), yaptığı varsayımlar, aksiyonlar ve izlenecekler.
+
+Değerlendirme her sayfada hesaplanan sayıların yanında; oluşturulma zamanı, model ve veri penceresiyle görünür. **Şimdi çalıştır** (operatör ve üstü) onu hemen çalıştırır; elle başlatılan bir çalışma günlük sınırdan düşmez ve hiçbir zaman bildirim göndermez. Zamanlanmış ya da elle başlatılmış her çalışma **İçgörüler → Analizler**'de *Zamanlanmış* işaretiyle saklanır.
+
+Bu sayfalardaki her değer nereden geldiğini söyler:
+
+| Etiket | Anlamı |
+|---|---|
+| Ölçülen | kaynaklarından toplanan bir değer; ne zaman toplandığıyla |
+| Hesaplanan tahmin | wizmoni'nin ölçümlerden hesapladığı belirlenimci bir değer: bir eğilim uyumu, bir kesişme tarihi, bir yük simülasyonu |
+| Claude değerlendirmesi | Claude'un ölçümleri ve hesaplanan değerleri okuması; ne zaman oluşturulduğuyla |
 
 ## Kayıtlı çözümler: aynı sorunu bir kez yanıtlamak
 

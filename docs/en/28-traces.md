@@ -105,7 +105,7 @@ A service whose `service.name` equals the name of a resource in the project is l
 
 ## Ingest tokens
 
-An ingest token lets a service or a pipeline send data to one project and nothing else: it cannot read anything or sign in. Each token has scopes (**Traces (OTLP)**, **Deploy reports**, **Load tests (k6)**, see [Planning](29-planning.md#from-ci)), an optional expiry of 30, 90, 180 or 365 days and a name. wizmoni stores only an HMAC of the token, keyed with `AUTH_SECRET`, and its first characters to recognise it in the list; the list shows when each token was last used and warns two weeks before one expires. **Revoke** refuses the token from then on. Create one token per sender, so each can be revoked on its own. Creating and revoking tokens needs the admin role and is written to the audit log, without the token.
+An ingest token lets a service or a pipeline send data to one project and nothing else: it cannot read anything or sign in. Each token has scopes (**Traces (OTLP)**, **Deploy reports**, **Load tests (k6)**, see [Tests](37-tests.md#from-ci)), an optional expiry of 30, 90, 180 or 365 days and a name. wizmoni stores only an HMAC of the token, keyed with `AUTH_SECRET`, and its first characters to recognise it in the list; the list shows when each token was last used and warns two weeks before one expires. **Revoke** refuses the token from then on. Create one token per sender, so each can be revoked on its own. Creating and revoking tokens needs the admin role and is written to the audit log, without the token.
 
 <!-- foot -->
 ← Previous: [Reliability](27-reliability.md) · [Documentation](README.md) · Next: [Planning](29-planning.md) →

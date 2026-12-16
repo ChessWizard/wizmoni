@@ -9,11 +9,14 @@ Kurallar her toplamadan sonra çalışır. Buldukları, kanıtı ve düzeltmesiy
 ## Bir bulgunun yaşamı
 
 1. Bir kural bir konu için bir eşleşme bildirir — sunucu, bir stream, bir consumer, bir ilişki.
-2. Eşleşmenin parmak izi (kaynak, kural, konu) bir bulgu açar ya da açık olanı günceller: önem derecesini, parametrelerini, kanıtını, tekrar sayısını ve son görülme zamanını. Öncekinden yüksek bir önem derecesi onu **ağırlaştırır**.
-3. Art arda üç temiz toplama onu **çözer**. Aynı sorun 30 dakika içinde geri gelirse eski bulgu, yeni bir duyuru yapılmadan ve yeniden açılma sayılarak sessizce yeniden açılır.
-4. Operatör rolündeki herkes bir bulguyu **onaylayabilir** ya da **yeniden açabilir**.
+2. Eşleşme doğrulanana kadar bir **aday**dır (bkz. [Doğrulama](#doğrulama)). Aday saklanmaz, duyurulmaz ve olay açamaz; bir kez görülüp geri gelmeyen bir eşleşme iz bırakmaz.
+3. Doğrulanınca eşleşmenin parmak izi (kaynak, kural, konu) bir bulgu açar ya da açık olanı günceller: önem derecesini, parametrelerini, kanıtını, tekrar sayısını ve son görülme zamanını. Daha yüksek bir önem derecesi, kendisi de doğrulanınca onu **ağırlaştırır**.
+4. Art arda üç temiz toplama ve kuralın doğrulama süresi boyunca eşleşme olmaması onu **çözer**. Çözülmüş bir bulgu geri gelirse aynı bulgu yeniden açılır ve dönüş sayılır (**N kez geri geldi**); kendiliğinden düzeldikten sonraki 30 dakika içinde geri gelmesi, öncekinden kötü değilse sessizdir, diğer her dönüş yeniden duyurulur.
+5. Operatör rolündeki herkes bir bulguyu **onaylayabilir**, **çözebilir**, **arşivleyebilir** ya da **yeniden açabilir** (bkz. [Çözmek, arşivlemek, yeniden açmak](#çözmek-arşivlemek-yeniden-açmak)). Hiçbir şey silinmez.
 
-Açılma ve ağırlaşma, her önem düzeyi için bir kez gelen kutusuna ve eşleşen kanallara bildirilir; duyurulmuş bir bulgu çözüldüğünde yeniden bildirilir; bilgi seviyesindeki bulgular sessiz kalır. Projenin olay eşiğindeki ya da üstündeki bir bulgu, katıldığı [olay](26-incidents.md) üzerinden duyurulur; bulgunun sayfası o olayı, bekletiliyorsa neden sessiz olduğunu (susturuldu, bakım penceresi ya da deploy toleransı), ona uyan runbook'ları ve **Sustur** düğmesini gösterir. Her bulgu kategorisini, ilk ve son görülmesini, tekrar sayısını, kanıtı ve numaralı düzeltmeleri gösterir ve analiz için Claude'a gönderilebilir; analiz o kaynaktaki o kuralın kayıtlı çözümü olarak saklanır (bkz. [Claude asistanı](11-assistant.md)). Etkin bulgular önem derecesine, sonra açıldıkları zamana göre; çözülenler çözüldükleri zamana göre otuzar otuzar listelenir. Bir bulgu açık ve değişmeden kaldıkça sayıları ve son görülmesi en fazla 30 saniyede bir yazılır; önem derecesindeki bir değişiklik hemen yazılır.
+Açılma ve ağırlaşma, her önem düzeyi için bir kez gelen kutusuna ve eşleşen kanallara bildirilir; duyurulmuş bir bulgu çözüldüğünde yeniden bildirilir; bilgi seviyesindeki bulgular sessiz kalır. Projenin olay eşiğindeki ya da üstündeki bir bulgu, katıldığı [olay](26-incidents.md) üzerinden duyurulur; bulgunun sayfası o olayı, bekletiliyorsa neden sessiz olduğunu (susturuldu, bakım penceresi ya da deploy toleransı), ona uyan runbook'ları ve **Sustur** düğmesini gösterir. Her bulgu kategorisini, ilk ve son görülmesini, tekrar sayısını, kanıtı ve numaralı düzeltmeleri gösterir ve analiz için Claude'a gönderilebilir; analiz o kaynaktaki o kuralın kayıtlı çözümü olarak saklanır. Etkin bulgular önem derecesine, sonra açıldıkları zamana göre; çözülenler çözüldükleri zamana göre otuzar otuzar listelenir. Bir bulgu açık ve değişmeden kaldıkça sayıları ve son görülmesi en fazla 30 saniyede bir yazılır; önem derecesindeki bir değişiklik hemen yazılır.
+
+Bir bulguda **Claude'a sor** (operatör ve üstü) Claude'a o bulguyu, gösterildiği yerde; kanıtı, kaynağı ve projenin güncel durumuyla sorar. Yanıt bulgunun düğmelerinin altında açılır ve Claude yazdıkça dolar; bulguyu seçilen dilde yanıtlayan kayıtlı bir çözüm varsa Claude çağrısı yapmadan hemen yanıtlar, başka birinin zaten başlattığı bir soru ise ikinci kez sorulmaz, ona katılınır. Yanıt bulguyla birlikte bir konuşma olarak kalır: **Ek soru sor** onu sürdürür, **Yeniden sor** son verilerle yeni bir analiz başlatır, **Analizler'de aç** aynı konuşmayı **İçgörüler → Analizler**'de gösterir (bkz. [Bir bulgu hakkında Claude'a sormak](11-assistant.md#bir-bulgu-hakkında-claudea-sormak)).
 
 **İncele** altında her bulgu kendisini açıklayanı açar:
 
@@ -23,6 +26,35 @@ Açılma ve ağırlaşma, her önem düzeyi için bir kez gelen kutusuna ve eşl
 
 Liste, etkin bulguların önem derecesine ve kategoriye göre sayılarıyla açılır.
 
+### Doğrulama
+
+Her kuralın okuma (**Okuma**) ve dakika (**Dakika**) cinsinden bir doğrulama süresi vardır; Kurallar sekmesinde **Açmadan önce doğrula** altında görünür ve değiştirilebilir. Süregelen bir durum o kadar okuma boyunca üst üste ve o kadar süre görülmelidir; tekrarlayan bir durum (yeniden başlamalar, reddedilen insert'ler, bellek yetersizliği hataları) o dakikalar içinde o kadar kez görülmelidir. Varsayılanlar kuralın ailesine göre belirlenir:
+
+| Aile | Kurallar | Varsayılan |
+|---|---|---|
+| Süregelen durum | çökme, hazır olmama, lidersizlik, salt okunur replika, bozuk replikasyon | 1 dakika boyunca 3 okuma |
+| İzleme boşluğu | "wizmoni … okuyamıyor", platform okumaları, okunamayan üyeler ve uç noktalar | 5 dakika boyunca 3 okuma |
+| Tekrarlayan olaylar | yeniden başlamalar, bellek yetersizliği, reddedilen komutlar ya da insert'ler | 30 dakika içinde 2 kez |
+| Aralıklı gecikme | yavaş sağlık kontrolü, yavaş uç nokta | 10 dakika içinde 3 kez |
+| Diğerleri | zaten bir pencereye ya da eğilime bakan eşikler | ilk okuma |
+
+İlişkili kurallar tek bir adayı paylaşır; önce zaman aşımına uğrayıp sonra bağlantıyı reddeden bir sunucu yine üç kötü okumadan sonra doğrulanır. Tek bir yavaş örnek, süre içinde ısınan bir deploy ya da süre bitmeden toparlanan bir yeniden başlama bulgu açmaz. İkinci bir sinyalin olduğu yerde kural onu da ister:
+
+- **API çöktü**, sağlık kontrolünün art arda kontrollerinde API tarafında (bağlantı reddi, yanıt yok, sunucu hatası) başarısız olmasını *ve* aynı okumalarda hiç başarılı trafik olmamasını ister. API arada yanıt vermeye devam ederken zaman aşımına uğrayan bir sağlık kontrolü **Sağlık kontrolü yavaş** (bir gecikme uyarısı); wizmoni tarafındaki bir hata ya da API hizmet verirken başarısız olan bir sağlık kontrolü **Sağlık kontrolü başarısız** (bir izleme bulgusu) olur.
+- **Sunucu çöktü** (`nats.down`, `redis.down`, `clickhouse.down`, `postgres.down`), sunucu tarafında bir hata ister: bağlantı reddi, yanıt yok, sunucu hatası ya da başarısız bir `/healthz`. wizmoni tarafındaki bir hata — ad çözümlenmiyor, ağ ya da TLS hata veriyor, giriş reddediliyor — bunun yerine wizmoni'nin aldığı hatayla **wizmoni … okuyamıyor** bulgusunu açar.
+- **Cluster üyesi çöktü**, üyenin süresi boyunca okunamamasını *ve* diğer üyelerin onu artık peer olarak görmemesini ya da üyenin kendisinin bağlantıları reddetmesini ister. Aksi halde **wizmoni bir cluster üyesini okuyamıyor** olur. **Çoğunluk kaybı** yalnızca çöktüğü doğrulanan üyeleri sayar.
+- En az üç kaynak aynı anda ağ hatasıyla başarısız olduğunda ve bunlar wizmoni'nin son iki dakikada okuduklarının en az yarısı olduğunda sorun büyük olasılıkla wizmoni'nin kendi ağı ya da DNS'idir: bu hataların her biri, kaç kaynağın başarısız olduğunu söyleyen bilgi seviyesinde bir "okuyamıyor" bulgusuna dönüşür ve hiçbiri kesinti gibi okunmaz.
+
+İzleme bulguları (**İzleme** kategorisi) wizmoni'nin bir şeyi gözden kaçırdığını söyler, bozulduğunu değil. Uyarı seviyesindeyken diğer bulgular gibi duyurulurlar ama asla olay açmazlar.
+
+### Çözmek, arşivlemek, yeniden açmak
+
+- **Çöz**, bir bulguyu isteğe bağlı bir notla hemen kapatır. Kendiliğinden düzelen bir bulguyla aynı çözüldü bildirimini gönderir, kimin çözdüğünü söyler ve onu **Çözülenler**'e taşır. Durum geri gelirse bulgu yeniden açılır, dönüş sayılır ve yeniden duyurulur.
+- **Arşivle**, durum sürerken bir bulguyu açık listeden gizler: ya şu ankinden **kötüleşene kadar** ya da **1 saat**, **24 saat** veya **7 gün**. Arşivdeki bulgu tekrarlarını sessizce saymaya devam eder. Her ağırlaşma gibi doğrulanan daha kötü bir önem derecesi onu geri getirir ve duyurur; süre dolunca son 10 dakikada görüldüyse geri gelir, görülmediyse sessizce çözülür.
+- **Yeniden aç**, çözülmüş ya da arşivlenmiş bir bulguyu açık listeye geri koyar; **Arşivden çıkar** arşivdeki bir bulgu için aynısını yapar.
+
+Listede **Açık**, **Çözülenler** ve **Arşiv** sekmeleri vardır. Bulguları birlikte onaylamak, çözmek, arşivlemek ya da yeniden açmak için işaretle ya da **Bu sayfadakilerin tümünü seç**.
+
 **Tahminler.** `*.forecast` kuralları bir ölçümün yakın geçmişine düz bir çizgi oturtur ve mevcut hızla sınırına ne zaman ulaşacağını söyler. Okumalar en az 30 dakikayı kapsamadıkça, çizgi okumaları iyi açıklamadıkça (0,6 ya da daha iyi uyum) ve sınır uyarı ufkunun içinde olmadıkça sessiz kalırlar; böylece tek bir ani artış bulgu açmaz. Bulgu hızı, kalan saati ve okunduğu pencereyi söyler.
 
 **Cluster'lar.** Stream ve consumer kuralları bir [cluster](21-clusters.md)'da, her liderden okuduğu veri üzerinde bir kez çalışır; üyeleri sunucunun kendisiyle ilgili kuralları tutar (düşme, CPU, depolama, yeniden başlama, sürüm, TLS). Cluster geneli kurallar — düşen üyeler, quorum, liderler, replikalar, sürümler, yük — cluster'da çalışır.
@@ -31,7 +63,8 @@ Liste, etkin bulguların önem derecesine ve kategoriye göre sayılarıyla aç�
 
 | Kural | Kontrol eder | Varsayılanlar |
 |---|---|---|
-| `nats.down` | İzleme uç noktasının ya da `/healthz`'in başarısız olması | — |
+| `nats.down` | Sunucunun bağlantıyı reddetmesi, yanıt vermemesi ya da `/healthz`'in başarısız olması, doğrulanmış | 3 okuma, 1 dk |
+| `nats.unreadable` | wizmoni'nin sunucuyu kendi tarafındaki bir nedenle (ad, ağ, TLS, kimlik bilgileri) okuyamaması | izleme; 3 okuma, 5 dk |
 | `nats.jetstream.off` | JetStream'in açık olmaması | — |
 | `nats.storage.usage` | Kullanılan JetStream depolamasının `max_storage`'a oranı | uyarı %70, kritik %85 |
 | `nats.storage.projection` | Öngörülen stream boyutlarının `max_storage`'a oranı | uyarı 0,8, kritik 1,0 |
@@ -63,7 +96,7 @@ Liste, etkin bulguların önem derecesine ve kategoriye göre sayılarıyla aç�
 | `worker.no_instances` | Backlog varken sıfır instance | — |
 | `worker.cpu_throttled` | Arka plan consumer'ında Cloud Run CPU kısıtlaması | — |
 | `worker.output.silent` | Girdi olup üretilen stream'e çıktı olmaması; dead-letter stream'leri hariç | 6 toplama, en az 20 mesaj girdi |
-| `worker.platform.unreachable` | Platform API'sinin başarısız olması | — |
+| `worker.platform.unreachable` | wizmoni'nin worker'ın platformunu okuyamaması; worker'ın kendisi hakkında bir şey söylemez | izleme; 3 okuma, 5 dk |
 | `worker.memory.high` | Belleğin penceredeki her toplamada sınırına yakın olması | uyarı %85, kritik %95, 3 toplama |
 | `worker.cpu.high` | CPU'nun penceredeki her toplamada sınırına yakın olması | uyarı %85, kritik %95, 6 toplama |
 | `worker.restarts` | Instance'ların yeniden başlaması | 30 toplamada 1, 5'te kritik |
@@ -72,24 +105,28 @@ Liste, etkin bulguların önem derecesine ve kategoriye göre sayılarıyla aç�
 | `worker.job_failed` | Bir job'un son biten çalıştırmasının başarısız olması; sonraki başarılı olunca kapanır | — |
 | `worker.relation.missing` | NATS'ta artık olmayan bir consumer ya da stream'e ilişki | — |
 | `worker.overprovisioned` | Ölçülen trafiğin gerektirdiğinden çok daha fazla instance (bilgi amaçlı) | 30 toplamadaki tepenin 3 katı |
-| `api.down` | API'nin sağlık kontrolünün art arda başarısız olması | 2 kontrol |
+| `api.down` | API'nin sağlık kontrolünün, başarılı trafik yokken art arda API tarafında başarısız olması | 2 kontrol, doğrulanmış |
+| `api.health.slow` | Sağlık kontrolünün zaman aşımına yakın yanıt vermesi ya da API arada yanıt verirken ara ara zaman aşımına uğraması | zaman aşımının %80'i; 10 dk içinde 3 kez |
+| `api.health.failing` | Sağlık kontrolünün API trafiğe hizmet verirken, wizmoni tarafında ya da beklenmeyen bir yanıtla başarısız olması | izleme |
 | `api.errors.high` | Penceredeki 5xx payının API'nin hata hedefine oranı | 10 toplama, en az 20 istek; hedefin 5 katında kritik |
 | `api.client_errors.high` | 4xx yanıtlarının payının yüksek olması | %25, 10 toplama, en az 20 istek |
 | `api.latency.high` | 95. yüzdeliğin pencere boyunca API'nin gecikme hedefinin üstünde olması | 10 toplama; hedefin 2 katında kritik |
 | `api.traffic.stopped` | Trafikli bir dönemden sonra hiç istek gelmemesi | saniyede en az 0,05 istekli 40 toplamanın ardından 20 sessiz toplama |
 | `api.concurrency.high` | Instance başına aynı anda işlenen isteğin eşzamanlılık sınırına yakın olması; instance üst sınırında kritik | %80, 6 toplama |
 | `api.cpu_throttled` | NATS ile de çalışan bir API'ye Cloud Run'da CPU'nun yalnızca istek sırasında verilmesi | — |
-| `api.platform.unreachable` | Platform API'sinin başarısız olması | — |
+| `api.platform.unreachable` | wizmoni'nin API'nin platformunu okuyamaması; API'nin hizmet verip vermediği hakkında bir şey söylemez | izleme; 3 okuma, 5 dk |
 | `api.not_ready` | Platformun revision'ı ya da replica'ları hazır değil bildirmesi | 2 toplama |
 | `api.memory.high` | Belleğin penceredeki her toplamada sınırına yakın olması | uyarı %85, kritik %95, 3 toplama |
 | `api.cpu.high` | CPU'nun penceredeki her toplamada sınırına yakın olması | uyarı %85, kritik %95, 6 toplama |
 | `api.restarts` | Instance'ların yeniden başlaması | 30 toplamada 1, 5'te kritik |
 | `api.relation.missing` | NATS'ta artık olmayan bir consumer ya da stream'e ilişki | — |
 | `api.cert_expiring` | Sağlık kontrolü adresinin TLS sertifikasının süresinin dolmak üzere olması | uyarı 21 gün, kritik 5 |
-| `endpoint.down` | Endpoint'in yanıt vermemesi ya da beklenmedik yanıt vermesi | 2 kontrol |
-| `endpoint.slow` | Endpoint'in yavaş eşiğinden uzun süren kontroller | 3 kontrol |
+| `endpoint.down` | Endpoint'in reddetmesi, sunucu hatası vermesi, beklenmedik yanıt vermesi ya da TLS'de başarısız olması; zaman aşımları yalnızca penceredeki hiçbir kontrol başarılı olmadıysa | 2 kontrol, doğrulanmış |
+| `endpoint.slow` | Endpoint'in yavaş eşiğinden uzun süren ya da penceredeki diğerleri başarılıyken zaman aşımına uğrayan kontroller | 10 dk içinde 3 kez |
+| `endpoint.unreadable` | Kontrolün adrese ulaşmadan (ad, ağ) başarısız olması | izleme |
 | `endpoint.cert_expiring` | Süresi dolmak üzere olan TLS sertifikası | uyarı 21 gün, kritik 5 |
-| `redis.down` | Redis'in doğrudan ya da sağlayıcı üzerinden yanıt vermemesi | 2 toplama |
+| `redis.down` | Redis'in bağlantıyı reddetmesi, yanıt vermemesi ya da hazır olmaması, doğrulanmış | 3 okuma, 1 dk |
+| `redis.unreadable` | wizmoni'nin Redis'i, reddedilen giriş dahil, kendi tarafındaki bir nedenle okuyamaması | izleme |
 | `redis.direct.unreachable` | Doğrudan bağlantı başarısız olduğu için yönetilen bir Redis'in yalnızca sağlayıcıdan okunması | bilgi |
 | `redis.memory.high` | Penceredeki her toplamada belleğin `maxmemory`'ye yakın olması; politika tasarım gereği tahliye ediyorsa (`allkeys-*`) atlanır | uyarı %80, kritik %95, 3 toplama |
 | `redis.memory.forecast` | Mevcut hızla kullanılan belleğin `maxmemory`'ye ne zaman ulaşacağı; yalnızca politika her anahtarı silmiyorsa | uyarı 24 sa önce, kritik 6 sa, yukarıdaki gibi |
@@ -117,7 +154,8 @@ Liste, etkin bulguların önem derecesine ve kategoriye göre sayılarıyla aç�
 | `redis.ha.none` | Yüksek erişilebilirliği olmayan yönetilen örnek (BASIC katman) | bilgi |
 | `redis.auth.off` | AUTH istenmemesi | — |
 | `redis.transit.plaintext` | Trafiğin aktarımda şifrelenmemesi | — |
-| `clickhouse.down` | HTTP arayüzünün yanıt vermemesi, girişi reddetmesi ya da okuma sorgusunun başarısız olması | — |
+| `clickhouse.down` | HTTP arayüzünün bağlantıyı reddetmesi, yanıt vermemesi ya da sunucu hatası vermesi, doğrulanmış | 3 okuma, 1 dk |
+| `clickhouse.unreadable` | wizmoni'nin ClickHouse'u, reddedilen giriş dahil, kendi tarafındaki bir nedenle okuyamaması | izleme |
 | `clickhouse.restarted` | Çalışma süresinin iki okuma arasında azalması | — |
 | `clickhouse.disk.usage` | Bir diskin kullanılan alanı | uyarı %80, kritik %90 |
 | `clickhouse.disk.forecast` | Mevcut hızla bir diskin boş alanının ne zaman biteceği | uyarı 24 sa önce, kritik 6 sa, yukarıdaki gibi |
@@ -135,7 +173,8 @@ Liste, etkin bulguların önem derecesine ve kategoriye göre sayılarıyla aç�
 | `clickhouse.connections.high` | Bağlantıların `max_connections`'a oranı | %80, 3 toplama |
 | `clickhouse.merges.saturated` | Arka plan merge havuzunun sürekli dolu olması | %90, 20 toplama |
 | `clickhouse.distributed.pending` | Distributed tabloların henüz göndermediği dosyalar; bozuk dosya varsa kritik | 1.000 dosya, 10 toplama |
-| `postgres.down` | Bağlantının ya da okuma sorgusunun başarısız olması | — |
+| `postgres.down` | Sunucunun bağlantıyı reddetmesi, yanıt vermemesi, açılıyor olması ya da bağlantılarının dolması, doğrulanmış | 3 okuma, 1 dk |
+| `postgres.unreadable` | wizmoni'nin PostgreSQL'i, reddedilen giriş dahil, kendi tarafındaki bir nedenle okuyamaması | izleme |
 | `postgres.restarted` | İki okuma arasında uptime'ın düşmesi | — |
 | `postgres.connections.high` | Kullanılabilir bağlantılara göre oturumlar | uyarı %80, kritik %95, 3 toplama |
 | `postgres.queries.long` | En uzun süren sorgu | 5 dk, 2 toplama |
@@ -150,8 +189,10 @@ Liste, etkin bulguların önem derecesine ve kategoriye göre sayılarıyla aç�
 | `postgres.rollbacks.high` | Geri alınan transaction payı | 1 tx/sn ve üzerinde %10 |
 | `postgres.temp.high` | Saniyede yazılan geçici dosya | 20 MB/sn |
 | `postgres.tables.bloat` | Büyük bir tablodaki ölü satırlar | %20 ve 100.000 satır |
-| `cluster.member.down` | Üç aralığı boyunca okunamayan bir üye | — |
-| `cluster.quorum.lost` | Ayaktaki üyelerin quorum'dan az olması | — |
+| `cluster.member.down` | Süresi boyunca okunamayan ve diğer üyelerin artık görmediği ya da bağlantıyı reddeden bir üye | 3 okuma, 1 dk |
+| `cluster.member.unreadable` | wizmoni'nin okuyamadığı ama durduğunu gösteren bir şey olmayan bir üye | izleme; 3 okuma, 5 dk |
+| `cluster.quorum.lost` | Ayaktaki üyelerin quorum'dan az olması; yalnızca çöktüğü doğrulanan üyeler sayılır | 3 okuma, 1 dk |
+| `cluster.unreadable` | Cluster'ın hiçbir üyesinin okunamaması | izleme |
 | `cluster.leaderless` | NATS meta lideri ya da Redis primary'si olmaması | 2 toplama |
 | `cluster.split_brain` | Aynı anda iki Redis primary'si | kritik |
 | `cluster.stream.leaderless` | Lideri olmayan replike bir stream | — |

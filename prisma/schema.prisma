@@ -46,6 +46,7 @@ enum FindingStatus {
   OPEN
   ACKNOWLEDGED
   RESOLVED
+  ARCHIVED
 }
 
 enum RunStatus {
@@ -128,6 +129,7 @@ model Project {
   costSettings     Json                  @default("{}")
   securitySettings Json                  @default("{}")
   claudeSettings   Json                  @default("{}")
+  deliverySettings Json                  @default("{}")
   restricted       Boolean               @default(false)
   createdAt        DateTime              @default(now())
   updatedAt        DateTime              @updatedAt
@@ -168,6 +170,7 @@ model Project {
   costBudgets      CostBudget[]
   costSavings      CostSaving[]
   securityItems    SecurityItem[]
+  certificates     Certificate[]
   members          ProjectMember[]
   dashboards       Dashboard[]
   savedViews       SavedView[]
@@ -176,6 +179,8 @@ model Project {
   repoLinks        RepoLink[]
   pipelineRuns     PipelineRun[]
   deployChecks     DeployCheck[]
+  testScenarios    TestScenario[]
+  testRuns         TestRun[]
 }
 
 /// A reusable secret for a cloud API: a service account key, local ADC, or the metadata server.
@@ -235,6 +240,8 @@ model Resource {
   costSavings     CostSaving[]
   repoLinks       RepoLink[]
   deployChecks    DeployCheck[]
+  testScenarios   TestScenario[]
+  certificates    Certificate[]
 
   @@unique([projectId, name])
   @@index([clusterId])
@@ -309,6 +316,14 @@ model Finding {
   incidentId       String?
   suppressedBy     String?
   announcePending  Boolean       @default(false)
+  resolvedBy       String?
+  resolveNote      String?
+  archivedAt       DateTime?
+  archivedBy       String?
+  archivedUntil    DateTime?
+  archivedSeverity Severity?
+  confirmedAt      DateTime?
+  confirmation     Json?
   project          Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
   resource         Resource?     @relation(fields: [resourceId], references: [id], onDelete: Cascade)
   incident         Incident?     @relation(fields: [incidentId], references: [id], onDelete: SetNull)
@@ -320,6 +335,7 @@ model Finding {
   @@index([announcePending, status])
   @@index([projectId, status, resolvedAt])
   @@index([fingerprint, status])
+  @@index([status, archivedUntil])
 }
 
 /// An assistant's reading of a finding or a resource: a summary and a list of actions.
@@ -509,6 +525,7 @@ model BackupRun {
   policy       BackupPolicy @relation(fields: [policyId], references: [id], onDelete: Cascade)
 
   @@index([policyId, startedAt])
+  @@index([projectId, startedAt])
 }
 
 /// An automation: when the trigger fires and the condition holds, run the action.
@@ -543,6 +560,7 @@ model FlowRun {
   project   Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@index([flowId, at])
+  @@index([projectId, at])
 }
 
 model ChatSession {
@@ -604,6 +622,7 @@ model Agent {
   protocol   Int        @default(1)
   /// What the machine reported last: whether Claude Code answers, its version, the account it is signed in to, the switches it knows.
   claude     Json?
+  sandbox    Json?
   lastSeenAt DateTime?
   revokedAt  DateTime?
   createdAt  DateTime   @default(now())
@@ -699,6 +718,10 @@ model Incident {
   monitoringAt         DateTime?
   resolvedAt           DateTime?
   resolvedById         String?
+  archivedAt           DateTime?
+  archivedById         String?
+  archivedUntil        DateTime?
+  archivedSeverity     Severity?
   lastActivityAt       DateTime        @default(now())
   createdById          String?
   createdAt            DateTime        @default(now())
@@ -711,6 +734,7 @@ model Incident {
   @@index([projectId, status])
   @@index([projectId, startedAt])
   @@index([status, nextEscalationAt])
+  @@index([projectId, archivedAt])
 }
 
 model IncidentEvent {
@@ -939,11 +963,13 @@ model DeployMarker {
   author           String?
   createdAt        DateTime     @default(now())
   pipelineRunId    String?
+  externalRef      String?
   project          Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
   resource         Resource?    @relation(fields: [resourceId], references: [id], onDelete: SetNull)
   pipelineRun      PipelineRun? @relation(fields: [pipelineRunId], references: [id], onDelete: SetNull)
   check            DeployCheck?
 
+  @@unique([resourceId, externalRef])
   @@index([projectId, at])
   @@index([resourceId, at])
   @@index([pipelineRunId])
@@ -1131,6 +1157,66 @@ model ChaosRun {
   @@index([experimentId])
 }
 
+model TestScenario {
+  id           String    @id @default(cuid())
+  projectId    String
+  resourceId   String?
+  name         String
+  type         String
+  target       String    @default("existing")
+  steps        Json      @default("[]")
+  settings     Json      @default("{}")
+  secret       String?
+  baseline     Json?
+  baselineAt   DateTime?
+  schedule     String?
+  timeZone     String    @default("UTC")
+  scheduleOn   Boolean   @default(false)
+  scheduleById String?
+  lastRunAt    DateTime?
+  createdById  String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  project      Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  resource     Resource? @relation(fields: [resourceId], references: [id], onDelete: SetNull)
+  runs         TestRun[]
+
+  @@index([projectId])
+  @@index([scheduleOn])
+}
+
+model TestRun {
+  id          String        @id @default(cuid())
+  projectId   String
+  scenarioId  String?
+  resourceId  String?
+  name        String
+  type        String
+  target      String
+  trigger     String        @default("manual")
+  status      String        @default("running")
+  verdict     String?
+  endReason   String?
+  plan        Json
+  steps       Json          @default("[]")
+  logs        Json          @default("[]")
+  points      Json          @default("[]")
+  summary     Json          @default("{}")
+  loadTestId  String?
+  agentJobId  String?
+  abortAt     DateTime?
+  startedById String?
+  startedAt   DateTime      @default(now())
+  heartbeatAt DateTime      @default(now())
+  endedAt     DateTime?
+  project     Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  scenario    TestScenario? @relation(fields: [scenarioId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, startedAt])
+  @@index([scenarioId, startedAt])
+  @@index([status])
+}
+
 model SecurityItem {
   id            String    @id @default(cuid())
   projectId     String
@@ -1149,10 +1235,43 @@ model SecurityItem {
   acceptedBy    String?
   acceptedUntil DateTime?
   note          String?
+  alerts        Json?
   project       Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@unique([projectId, key])
   @@index([projectId, kind])
+}
+
+model Certificate {
+  id          String    @id @default(cuid())
+  projectId   String
+  key         String
+  source      String
+  kind        String
+  name        String
+  resourceId  String?
+  address     String?
+  role        String?
+  fingerprint String?
+  facts       Json      @default("{}")
+  material    String?
+  hasKey      Boolean   @default(false)
+  usage       Json      @default("[]")
+  lastCheck   Json?
+  checkedAt   DateTime?
+  notAfter    DateTime?
+  alerts      Json?
+  renewal     Json?
+  history     Json      @default("[]")
+  createdBy   String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  project     Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  resource    Resource? @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, key])
+  @@index([projectId, source])
+  @@index([resourceId])
 }
 
 model ProjectMember {
@@ -1315,6 +1434,16 @@ model StatusPage {
   project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
 }
 
+model StatusSloDay {
+  sloId     String
+  day       DateTime @db.Date
+  good      Float
+  total     Float
+  updatedAt DateTime @updatedAt
+
+  @@id([sloId, day])
+}
+
 model CodeRepository {
   id            String        @id @default(cuid())
   projectId     String
@@ -1328,6 +1457,7 @@ model CodeRepository {
   private       Boolean       @default(false)
   description   String?
   etag          String?
+  meta          Json?
   syncedAt      DateTime?
   syncError     String?
   createdAt     DateTime      @default(now())
@@ -1396,18 +1526,23 @@ model PipelineRun {
 }
 
 model DeployCheck {
-  id         String       @id @default(cuid())
-  projectId  String
-  deployId   String       @unique
-  resourceId String
-  status     String
-  windowMin  Int
-  results    Json
-  checkedAt  DateTime     @default(now())
-  project    Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  deploy     DeployMarker @relation(fields: [deployId], references: [id], onDelete: Cascade)
-  resource   Resource     @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  id            String       @id @default(cuid())
+  projectId     String
+  deployId      String       @unique
+  resourceId    String
+  status        String
+  windowMin     Int
+  settleMin     Int          @default(2)
+  results       Json
+  initial       Json?
+  loadChangePct Float?
+  confirmAt     DateTime?
+  checkedAt     DateTime     @default(now())
+  project       Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  deploy        DeployMarker @relation(fields: [deployId], references: [id], onDelete: Cascade)
+  resource      Resource     @relation(fields: [resourceId], references: [id], onDelete: Cascade)
 
   @@index([projectId, checkedAt])
   @@index([resourceId, checkedAt])
+  @@index([status, confirmAt])
 }

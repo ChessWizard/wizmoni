@@ -424,6 +424,11 @@ describe('the incident timeline', () => {
       ['silenced', { silenceId: 's1', minutes: 60, reason: 'known' }],
       ['silenced', { by: 'maintenance:w1' }],
       ['deploy', { name: 'api-00042', resource: 'api' }],
+      ['finding.archived', { subject: 'orders-api' }],
+      ['archived', { mode: '24h' }],
+      ['archived', { mode: 'escalates' }],
+      ['unarchived', { reason: 'expired' }],
+      ['unarchived', { reason: 'escalated' }],
     ];
     const kinds = new Set(samples.map(([kind]) => kind));
     expect(INCIDENT_EVENT_KINDS.filter((kind) => !kinds.has(kind))).toEqual([]);

@@ -14,8 +14,13 @@ import { Icon } from '@/shared/ui/icons';
 import { LoadMore, Modal, Segmented } from '@/shared/ui/interactive';
 import { Chip, Empty, Panel } from '@/shared/ui/primitives';
 import { SeverityChip } from '@/shared/ui/status';
-import { declareIncidentAction, loadIncidentsAction } from '../actions';
+import type { IncidentBulkAction } from '@/core/insights/lifecycle';
+import type { BulkChoice } from '@/features/insights/components/finding-lifecycle';
+import { BulkBar, PickBox } from '@/features/insights/components/finding-lifecycle';
+import { bulkIncidentsAction, declareIncidentAction, loadIncidentsAction } from '../actions';
 import { IncidentStatusChip, MultiPick, incidentTitle } from './shared';
+
+const NO_INCIDENTS: PageOf<IncidentItem> = { items: [], next: null };
 
 type Severity = 'INFO' | 'WARN' | 'CRIT';
 
@@ -42,6 +47,47 @@ export function IncidentsList({
   const format = useFormat();
   const router = useRouter();
   const list = usePaged(first, (cursor) => loadIncidentsAction(project.id, filter, cursor));
+  const [archivedFirst, setArchivedFirst] = useState<PageOf<IncidentItem> | null>(null);
+  const archivedList = usePaged(archivedFirst ?? NO_INCIDENTS, (cursor) => loadIncidentsAction(project.id, 'archived', cursor));
+  const [loadingArchived, startArchived] = useTransition();
+  const [picked, setPicked] = useState<string[]>([]);
+  const archivedView = archivedFirst !== null;
+  const shown = archivedView ? archivedList : list;
+  const view: IncidentFilter = archivedView ? 'archived' : filter;
+  const visible = new Set(shown.items.map((item) => item.id));
+  const chosen = picked.filter((id) => visible.has(id));
+  const loadArchived = () =>
+    startArchived(async () => {
+      const page = await loadIncidentsAction(project.id, 'archived', null);
+      archivedList.reset();
+      setArchivedFirst(page);
+    });
+  const pick = (value: IncidentFilter) => {
+    setPicked([]);
+    if (value === 'archived') {
+      loadArchived();
+      router.replace(`${base}?filter=archived`, { scroll: false });
+      return;
+    }
+    setArchivedFirst(null);
+    router.replace(value === 'active' ? base : `${base}?filter=${value}`, { scroll: false });
+  };
+  const bulk = async (action: IncidentBulkAction, mode?: 'escalates' | '1h' | '24h' | '7d') => {
+    const outcome = await bulkIncidentsAction(project.id, { ids: chosen, action, ...(mode ? { mode } : {}) });
+    if (!('error' in outcome)) {
+      setPicked([]);
+      list.reset();
+      if (archivedView) loadArchived();
+    }
+    return outcome;
+  };
+  const choices: BulkChoice[] =
+    view === 'archived'
+      ? [{ key: 'unarchive', label: t('archive.unarchive'), icon: 'eye', run: () => bulk('unarchive') }]
+      : [
+          { key: 'acknowledge', label: t('incident.acknowledge'), icon: 'check', run: () => bulk('acknowledge') },
+          { key: 'resolve', label: t('incident.resolve'), icon: 'check', run: () => bulk('resolve') },
+        ];
   const [declaring, setDeclaring] = useState(false);
   const base = `/p/${project.slug}/incidents`;
   const tiles: { key: string; value: string; tone?: 'crit' | 'warn' | 'ok'; sub: string }[] = [
@@ -69,9 +115,12 @@ export function IncidentsList({
         actions={
           <>
             <Segmented<IncidentFilter>
-              value={filter}
-              onChange={(value) => router.replace(value === 'active' ? base : `${base}?filter=${value}`, { scroll: false })}
-              options={(['active', 'resolved', 'all'] as const).map((value) => ({ value, label: t(`incidents.filter.${value}`) }))}
+              value={view}
+              onChange={pick}
+              options={(['active', 'resolved', 'archived', 'all'] as const).map((value) => ({
+                value,
+                label: value === 'archived' ? `${t('incidents.filter.archived')}${counts.archived ? ` · ${counts.archived}` : ''}${loadingArchived ? '…' : ''}` : t(`incidents.filter.${value}`),
+              }))}
             />
             {canOperate ? (
               <button type="button" className="btn btn-sm btn-primary" onClick={() => setDeclaring(true)}>
@@ -82,14 +131,22 @@ export function IncidentsList({
           </>
         }
       >
-        {!list.items.length ? (
-          <Empty title={t(filter === 'active' ? 'incidents.none.active' : 'incidents.none.any')} body={t('incidents.none.body')} />
+        {!shown.items.length ? (
+          <Empty title={t(view === 'active' ? 'incidents.none.active' : view === 'archived' ? 'incidents.none.archived' : 'incidents.none.any')} body={t(view === 'archived' ? 'incidents.archivedHint' : 'incidents.none.body')} />
         ) : (
           <div className="stack">
-            {list.items.map((item) => {
+            {canOperate && shown.items.length > 1 ? (
+              <label className="check small">
+                <input type="checkbox" checked={chosen.length === shown.items.length} onChange={(event) => setPicked(event.target.checked ? shown.items.map((item) => item.id) : [])} />
+                {t('bulk.selectAll')}
+              </label>
+            ) : null}
+            {shown.items.map((item) => {
               const end = item.resolvedAt ?? now;
               return (
-                <Link key={item.id} href={`${base}/${item.number}`} className="finding">
+                <div key={item.id} className="trust-pick">
+                  {canOperate ? <PickBox checked={chosen.includes(item.id)} label={t('bulk.pick')} onChange={(on) => setPicked((current) => (on ? [...current.filter((id) => id !== item.id), item.id] : current.filter((id) => id !== item.id)))} /> : null}
+                  <Link href={`${base}/${item.number}`} className="finding">
                   <span className={`sev-bar ${item.status === 'RESOLVED' ? 'OK' : item.severity}`} />
                   <div className="grow" style={{ minWidth: 0 }}>
                     <div className="row spread wrap">
@@ -100,6 +157,7 @@ export function IncidentsList({
                         {item.origin === 'manual' ? <Chip tone="accent">{t('incident.origin.manual')}</Chip> : null}
                         {item.public ? <Chip tone="info">{t('incident.public')}</Chip> : null}
                         {item.postmortemStatus === 'final' ? <Chip tone="ok">{t('incident.postmortemFinal')}</Chip> : item.postmortemStatus ? <Chip tone="muted">{t('incident.postmortemDraft')}</Chip> : null}
+                        {item.archivedAt ? <Chip tone="muted">{item.archivedUntil ? t('archive.untilDate', { date: format.dateTime(item.archivedUntil) }) : t('archive.untilWorse')}</Chip> : null}
                         <SeverityChip severity={item.severity} />
                         <IncidentStatusChip status={item.status} />
                       </span>
@@ -118,10 +176,12 @@ export function IncidentsList({
                       {item.owner ? <span>· {item.owner}</span> : null}
                     </div>
                   </div>
-                </Link>
+                  </Link>
+                </div>
               );
             })}
-            <LoadMore shown={list.items.length} next={list.next} pending={list.pending} error={list.error} onMore={list.loadMore} />
+            <LoadMore shown={shown.items.length} next={shown.next} pending={shown.pending} error={shown.error} onMore={shown.loadMore} />
+            {canOperate ? <BulkBar count={chosen.length} choices={choices} archive={view === 'archived' ? null : (mode) => bulk('archive', mode)} onClear={() => setPicked([])} onDone={() => undefined} /> : null}
           </div>
         )}
       </Panel>

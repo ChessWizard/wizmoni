@@ -12,7 +12,7 @@ When Redis runs out of memory, the API behind it starts failing, its latency ris
 
 ## How findings become incidents
 
-A finding at or above **Open incidents from** (Warning by default) is routed into an incident; a finding below it is announced on its own, as before, and never pages anyone. The finding joins an incident that is still active when both of these hold:
+Only confirmed findings reach incidents: a rule's hit must last its confirmation window before it becomes a finding at all (see [Confirmation](06-findings-rules.md#confirmation)), so a single bad reading never opens or pages an incident. Monitoring findings — "wizmoni cannot read …", platform reads, unreadable members and endpoints — say wizmoni lost sight of something rather than that it broke; they are announced on their own and never open an incident. A finding at or above **Open incidents from** (Warning by default) is routed into an incident; a finding below it is announced on its own, as before, and never pages anyone. The finding joins an incident that is still active when both of these hold:
 
 - the incident had activity within **Group within** (30 minutes by default), and
 - one of its resources is the finding's resource or is related to it within **Related within** hops (2 by default). Relations count in both directions and a cluster counts together with its members, so a finding on a NATS node and one on a worker that consumes from that cluster are related.
@@ -31,6 +31,8 @@ Every incident names a **probable root**: the member the others depend on, the e
 | Resolved | Over | By itself, by a person (findings still active are taken out of it and the timeline says so) or by being merged into another incident |
 
 A finding that comes back within **Reopen within** (30 minutes by default) after the incident resolved reopens it; later, it opens a new incident. Acknowledging works in the console or through the link in a page, which works for 24 hours, once, without signing in: the link opens a page with an **Acknowledge** button, so a mail scanner that opens links does not acknowledge anything. Links need the console's public address in `WIZMONI_URL`.
+
+**Archive** (under **More** on the incident) takes an active incident off the Active list and stops its paging, either until it gets worse than it is now or for 1 hour, 24 hours or 7 days; nothing is deleted. New findings do not join an archived incident. A finding already in it that pushes its severity above the archived one brings it back and pages again; when the time runs out it becomes active again and its escalation starts over. **Unarchive** brings it back by hand, and resolving it ends the archive. The timeline records each step. The incident list has an **Archived** tab, and incidents can be ticked to acknowledge, resolve, archive or unarchive them together. Archiving a finding counts as clearing it for its incident: when every finding of an incident is resolved or archived, the incident moves to Monitoring.
 
 **Declare incident** opens one by hand for what the rules do not see yet: a customer report, a provider outage, a risky change. You give it a title, a severity, a summary, optionally the affected resources (findings on them join it while it is open) and the escalation policy. A declared incident keeps the severity you gave it and does not resolve on its own; when all its findings clear, the timeline says so and a person closes it.
 

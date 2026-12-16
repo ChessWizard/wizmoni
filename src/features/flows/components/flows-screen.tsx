@@ -1,16 +1,21 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import type { FlowAction, FlowCondition, FlowTrigger } from '@/core/flows/types';
+import { ROLLBACK_FROM_TRIGGER } from '@/core/flows/types';
+import type { FlowRunView } from '@/services/flows/history';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { translateDynamic } from '@/shared/i18n/translate';
 import { useLocale, useTranslator } from '@/shared/i18n/provider';
 import { useFormat } from '@/shared/lib/format';
+import type { PageOf } from '@/shared/lib/use-paged';
+import { usePaged } from '@/shared/lib/use-paged';
 import { Icon } from '@/shared/ui/icons';
-import { CommandBlock, ConfirmButton } from '@/shared/ui/interactive';
+import { CommandBlock, ConfirmButton, LoadMore } from '@/shared/ui/interactive';
 import { ButtonLink, Chip, Empty, PageHead, Panel } from '@/shared/ui/primitives';
-import { deleteFlowAction, rotateFlowTokenAction, runFlowNowAction, setFlowFlagAction } from '../actions';
+import { deleteFlowAction, flowRunsAction, rotateFlowTokenAction, runFlowNowAction, setFlowFlagAction } from '../actions';
 
 export interface FlowRow {
   id: string;
@@ -26,16 +31,7 @@ export interface FlowRow {
   lastActedAt: number | null;
 }
 
-export interface FlowRunRow {
-  id: string;
-  flowName: string;
-  outcome: 'SKIPPED' | 'DRY_RUN' | 'ACTED' | 'FAILED';
-  reasonKey: string;
-  params: Record<string, string | number>;
-  error: string | null;
-  cause: string;
-  at: number;
-}
+export type FlowRunRow = FlowRunView;
 
 const OUTCOME_TONE = { SKIPPED: 'muted', DRY_RUN: 'info', ACTED: 'ok', FAILED: 'crit' } as const;
 
@@ -68,7 +64,8 @@ function RunNow({ flowId }: { flowId: string }) {
 export function FlowsScreen({
   project,
   flows,
-  runs,
+  runs: firstRuns,
+  runFilter,
   names,
   canOperate,
   canConfigure,
@@ -76,7 +73,8 @@ export function FlowsScreen({
 }: {
   project: { id: string; slug: string };
   flows: FlowRow[];
-  runs: FlowRunRow[];
+  runs: PageOf<FlowRunRow>;
+  runFilter: string | null;
   names: Record<string, string>;
   canOperate: boolean;
   canConfigure: boolean;
@@ -85,6 +83,10 @@ export function FlowsScreen({
   const t = useTranslator();
   const locale = useLocale();
   const format = useFormat();
+  const router = useRouter();
+  const paged = usePaged(firstRuns, (cursor) => flowRunsAction(project.id, { flowId: runFilter, cursor }));
+  const runs = paged.items;
+  const filterRuns = (flowId: string) => router.push(`/p/${project.slug}/flows${flowId ? `?flow=${encodeURIComponent(flowId)}` : ''}`, { scroll: false });
   const add = canConfigure ? <ButtonLink href={`/p/${project.slug}/flows/new`} variant="primary" icon="plus">{t('flow.create')}</ButtonLink> : null;
 
   const describeTrigger = (trigger: FlowTrigger | null) => {
@@ -92,6 +94,7 @@ export function FlowsScreen({
     if (trigger.type === 'interval') return t('flow.summary.interval', { every: format.duration(trigger.everySec) });
     if (trigger.type === 'finding') return t('flow.summary.finding', { count: trigger.ruleKeys.length || t('flow.summary.any'), severity: t(`severity.${trigger.minSeverity}`) });
     if (trigger.type === 'schedule') return t('flow.summary.schedule', { cron: trigger.cron, zone: trigger.timeZone });
+    if (trigger.type === 'regression') return trigger.resourceIds.length ? t('flow.summary.regression', { targets: trigger.resourceIds.map((id) => names[id] ?? '?').join(', ') }) : t('flow.summary.regressionAny');
     return t('flow.summary.external');
   };
   const describeAction = (action: FlowAction | null) => {
@@ -109,6 +112,10 @@ export function FlowsScreen({
         return t('flow.summary.backup', { policy: names[action.policyId] ?? '?' });
       case 'resize':
         return t('flow.summary.resize', { worker: names[action.workerId] ?? '?', cpu: action.cpu, memory: action.memory });
+      case 'pipeline':
+        return t('flow.summary.pipeline', { workflow: action.workflow.split('/').pop() ?? action.workflow, repository: names[action.repositoryId] ?? '?', ref: action.ref ?? t('flow.summary.defaultRef') });
+      case 'rollback':
+        return action.linkId === ROLLBACK_FROM_TRIGGER ? t('flow.summary.rollbackTrigger') : t('flow.summary.rollback', { target: names[action.linkId] ?? '?' });
     }
   };
 
@@ -214,7 +221,22 @@ export function FlowsScreen({
         </div>
       )}
 
-      <Panel title={t('flows.runs')} icon="activity">
+      <Panel
+        title={t('flows.runs')}
+        icon="activity"
+        actions={
+          flows.length > 1 ? (
+            <select className="select select-sm" aria-label={t('flows.runs.filter')} value={runFilter ?? ''} onChange={(event) => filterRuns(event.target.value)}>
+              <option value="">{t('flows.runs.all')}</option>
+              {flows.map((flow) => (
+                <option key={flow.id} value={flow.id}>
+                  {flow.name}
+                </option>
+              ))}
+            </select>
+          ) : null
+        }
+      >
         {runs.length === 0 ? (
           <div className="muted small">{t('flows.noRuns')}</div>
         ) : (
@@ -243,13 +265,14 @@ export function FlowsScreen({
                       {translateDynamic(locale, run.reasonKey, run.params, run.reasonKey)}
                       {run.error ? <div className="error-text xs">{run.error}</div> : null}
                     </td>
-                    <td className="xs faint">{run.cause}</td>
+                    <td className="xs faint">{run.cause ? translateDynamic(locale, `flow.cause.${run.cause}`, undefined, run.cause) : '—'}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
         )}
+        <LoadMore shown={runs.length} next={paged.next} pending={paged.pending} error={paged.error} onMore={paged.loadMore} />
       </Panel>
     </div>
   );

@@ -15,9 +15,14 @@ import { ActionButton, LoadMore } from '@/shared/ui/interactive';
 import { Chip, Empty, Kv, Panel } from '@/shared/ui/primitives';
 import { SeverityChip } from '@/shared/ui/status';
 import type { PlaybookView } from '@/features/assistant/components/ask-claude';
-import { AnalyseButton, AskClaudeButton } from '@/features/assistant/components/ask-claude';
-import { acknowledgeAction, loadFindingsAction, reopenAction } from '../actions';
-import { useState } from 'react';
+import { AnalyseButton } from '@/features/assistant/components/ask-claude';
+import { FindingClaude } from './finding-claude';
+import { acknowledgeAction, findingLifecycleAction, loadFindingsAction, reopenAction } from '../actions';
+import { useState, useTransition } from 'react';
+import type { Confirmation } from '@/core/insights/confirm';
+import type { ArchiveMode, FindingBulkAction } from '@/core/insights/lifecycle';
+import type { BulkChoice } from './finding-lifecycle';
+import { ArchiveDialog, BulkBar, PickBox, ResolveDialog } from './finding-lifecycle';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { CommandBlock } from '@/shared/ui/interactive';
 import { silenceFindingAction } from '@/features/incidents/actions';
@@ -29,7 +34,7 @@ export interface FindingRow {
   ruleKey: string;
   subject: string;
   severity: 'INFO' | 'WARN' | 'CRIT';
-  status: 'OPEN' | 'ACKNOWLEDGED' | 'RESOLVED';
+  status: 'OPEN' | 'ACKNOWLEDGED' | 'RESOLVED' | 'ARCHIVED';
   params: Record<string, string | number>;
   evidence: unknown;
   resourceId: string | null;
@@ -46,6 +51,23 @@ export interface FindingRow {
   source?: string;
   suppressedBy?: string | null;
   incident?: { id: string; number: number; status: string } | null;
+  resolvedByName?: string | null;
+  resolveNote?: string | null;
+  archivedAt?: number | null;
+  archivedByName?: string | null;
+  archivedUntil?: number | null;
+  confirmedAt?: number | null;
+  confirmation?: Confirmation | null;
+}
+
+const NO_ROWS: PageOf<FindingRow> = { items: [], next: null };
+
+function confirmedText(t: ReturnType<typeof useTranslator>, format: ReturnType<typeof useFormat>, row: FindingRow): string | null {
+  const confirmation = row.confirmation;
+  if (!confirmation || !row.confirmedAt) return null;
+  if (confirmation.frames <= 1 && confirmation.minutes <= 0) return t('finding.confirmed.now');
+  const duration = format.duration(Math.max(0, Math.round((row.confirmedAt - Date.parse(confirmation.since)) / 1000)));
+  return confirmation.mode === 'repeated' ? t('finding.confirmed.repeated', { seen: confirmation.seen, duration }) : t('finding.confirmed.sustained', { seen: confirmation.seen, duration });
 }
 
 export interface FindingRunbook {
@@ -78,9 +100,9 @@ export function FindingsView({
   first: PageOf<FindingRow>;
   /** The finding named in the address, read on its own when it is not on the first page. */
   focused: FindingRow | null;
-  counts: { active: number; resolved: number; bySeverity: Record<'INFO' | 'WARN' | 'CRIT', number>; byCategory: Record<string, number> };
+  counts: { active: number; resolved: number; archived?: number; bySeverity: Record<'INFO' | 'WARN' | 'CRIT', number>; byCategory: Record<string, number> };
   canOperate: boolean;
-  statusFilter: 'active' | 'resolved';
+  statusFilter: 'active' | 'resolved' | 'archived';
   /** Opened from a notification's "Analyse with Claude": bring the analysis panel into view. */
   analyse: boolean;
   /** The stored playbooks for the finding shown, one per language that has one. */
@@ -92,10 +114,63 @@ export function FindingsView({
   const format = useFormat();
   const router = useRouter();
   const list = usePaged(first, (cursor) => loadFindingsAction(project.id, statusFilter, cursor) as Promise<PageOf<FindingRow>>);
-  const findings = list.items;
-  const selected = focused ?? findings[0] ?? null;
+  const [archivedFirst, setArchivedFirst] = useState<PageOf<FindingRow> | null>(null);
+  const archivedList = usePaged(archivedFirst ?? NO_ROWS, (cursor) => loadFindingsAction(project.id, 'archived', cursor) as Promise<PageOf<FindingRow>>);
+  const [loadingArchived, startArchived] = useTransition();
+  const archivedView = archivedFirst !== null;
+  const shown = archivedView ? archivedList : list;
+  const findings = shown.items;
+  const selected = archivedView ? (focused?.status === 'ARCHIVED' ? focused : (findings[0] ?? null)) : (focused ?? findings[0] ?? null);
   const base = `/p/${project.slug}/insights`;
   const [silencing, setSilencing] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<{ kind: 'resolve' | 'archive'; id: string } | null>(null);
+  const [picked, setPicked] = useState<string[]>([]);
+  const visible = new Set(findings.map((finding) => finding.id));
+  const chosen = picked.filter((id) => visible.has(id));
+  const view = archivedView ? 'archived' : statusFilter;
+  const loadArchived = () =>
+    startArchived(async () => {
+      const page = (await loadFindingsAction(project.id, 'archived', null)) as PageOf<FindingRow>;
+      archivedList.reset();
+      setArchivedFirst(page);
+    });
+  const showServer = (status: 'active' | 'resolved' | 'archived') => {
+    setPicked([]);
+    setArchivedFirst(null);
+    router.push(`${base}?status=${status}`);
+  };
+  const showArchived = () => {
+    if (statusFilter === 'archived') {
+      showServer('archived');
+      return;
+    }
+    loadArchived();
+    router.replace(`${base}?status=archived`, { scroll: false });
+  };
+  const settle = () => {
+    setPicked([]);
+    list.reset();
+    if (archivedView) loadArchived();
+  };
+  const lifecycle = async (ids: string[], action: FindingBulkAction, extra: { mode?: ArchiveMode; note?: string } = {}) => {
+    const outcome = await findingLifecycleAction(project.id, { ids, action, ...extra });
+    if (!('error' in outcome)) settle();
+    return outcome;
+  };
+  const toggle = (id: string, on: boolean) => setPicked((current) => (on ? [...current.filter((item) => item !== id), id] : current.filter((item) => item !== id)));
+  const bulkChoices: BulkChoice[] =
+    view === 'archived'
+      ? [
+          { key: 'unarchive', label: t('archive.unarchive'), icon: 'eye', run: () => lifecycle(chosen, 'reopen') },
+          { key: 'resolve', label: t('lifecycle.resolve'), icon: 'check', run: () => lifecycle(chosen, 'resolve') },
+        ]
+      : view === 'resolved'
+        ? [{ key: 'reopen', label: t('lifecycle.reopen'), icon: 'refresh', run: () => lifecycle(chosen, 'reopen') }]
+        : [
+            { key: 'acknowledge', label: t('finding.acknowledge'), icon: 'check', run: () => lifecycle(chosen, 'acknowledge') },
+            { key: 'resolve', label: t('lifecycle.resolve'), icon: 'check', run: () => lifecycle(chosen, 'resolve') },
+          ];
+  const confirmed = selected ? confirmedText(t, format, selected) : null;
 
   return (
     <div className="split">
@@ -104,16 +179,19 @@ export function FindingsView({
         icon="alert"
         actions={
           <div className="segmented">
-            <button type="button" className={statusFilter === 'active' ? 'is-on' : ''} onClick={() => router.push(`${base}?status=active`)}>
+            <button type="button" className={view === 'active' ? 'is-on' : ''} onClick={() => showServer('active')}>
               {t('insights.active')} · {format.number(counts.active)}
             </button>
-            <button type="button" className={statusFilter === 'resolved' ? 'is-on' : ''} onClick={() => router.push(`${base}?status=resolved`)}>
+            <button type="button" className={view === 'resolved' ? 'is-on' : ''} onClick={() => showServer('resolved')}>
               {t('insights.resolved')} · {format.number(counts.resolved)}
+            </button>
+            <button type="button" className={view === 'archived' ? 'is-on' : ''} disabled={loadingArchived} onClick={showArchived}>
+              {t('insights.archived')} · {format.number(counts.archived ?? 0)}
             </button>
           </div>
         }
       >
-        {statusFilter === 'active' && counts.active > 0 ? (
+        {view === 'active' && counts.active > 0 ? (
           <div className="row wrap finding-summary">
             {(['CRIT', 'WARN', 'INFO'] as const)
               .filter((severity) => counts.bySeverity[severity] > 0)
@@ -134,11 +212,22 @@ export function FindingsView({
           </div>
         ) : null}
         {findings.length === 0 ? (
-          <Empty title={statusFilter === 'active' ? t('insights.none.title') : t('insights.noneResolved')} body={statusFilter === 'active' ? t('insights.none.body') : undefined} />
+          <Empty
+            title={view === 'active' ? t('insights.none.title') : view === 'archived' ? t('insights.noneArchived') : t('insights.noneResolved')}
+            body={view === 'active' ? t('insights.none.body') : view === 'archived' ? t('insights.archivedHint') : undefined}
+          />
         ) : (
           <div className="stack">
+            {canOperate && findings.length > 1 ? (
+              <label className="check small">
+                <input type="checkbox" checked={chosen.length === findings.length} onChange={(event) => setPicked(event.target.checked ? findings.map((finding) => finding.id) : [])} />
+                {t('bulk.selectAll')}
+              </label>
+            ) : null}
             {findings.map((finding) => (
-              <Link key={finding.id} href={`${base}?status=${statusFilter}&f=${finding.id}`} className={`finding${selected?.id === finding.id ? ' is-on' : ''}`} scroll={false}>
+              <div key={finding.id} className="trust-pick">
+              {canOperate ? <PickBox checked={chosen.includes(finding.id)} label={t('bulk.pick')} onChange={(on) => toggle(finding.id, on)} /> : null}
+              <Link href={`${base}?status=${statusFilter}&f=${finding.id}`} className={`finding${selected?.id === finding.id ? ' is-on' : ''}`} scroll={false}>
                 <span className={`sev-bar ${finding.severity}`} />
                 <div className="grow">
                   <div className="row spread wrap">
@@ -158,11 +247,15 @@ export function FindingsView({
                       ? t('finding.resolvedAgo', { ago: format.ago(finding.resolvedAt) })
                       : t('finding.seen', { ago: format.ago(finding.lastSeenAt), count: finding.occurrences })}
                     {finding.reopens ? <Chip tone="warn">{t('finding.reopens', { count: finding.reopens })}</Chip> : null}
+                    {finding.status === 'RESOLVED' && finding.resolvedByName ? <Chip tone="muted">{t('finding.resolvedByHand')}</Chip> : null}
+                    {finding.status === 'ARCHIVED' ? <Chip tone="muted">{finding.archivedUntil ? t('archive.untilDate', { date: format.dateTime(finding.archivedUntil) }) : t('archive.span.escalates')}</Chip> : null}
                   </div>
                 </div>
               </Link>
+              </div>
             ))}
-            <LoadMore shown={findings.length} next={list.next} pending={list.pending} error={list.error} onMore={list.loadMore} />
+            <LoadMore shown={findings.length} next={shown.next} pending={shown.pending} error={shown.error} onMore={shown.loadMore} />
+            {canOperate ? <BulkBar count={chosen.length} choices={bulkChoices} archive={view === 'active' ? (mode) => lifecycle(chosen, 'archive', { mode }) : null} onClear={() => setPicked([])} onDone={() => undefined} /> : null}
           </div>
         )}
       </Panel>
@@ -197,6 +290,15 @@ export function FindingsView({
                   [t('finding.lastSeen'), format.dateTime(selected.lastSeenAt)],
                   [t('finding.occurrences'), format.number(selected.occurrences)],
                   ...(selected.resolvedAt ? ([[t('finding.resolvedAt'), format.dateTime(selected.resolvedAt)]] as [string, string][]) : []),
+                  ...(selected.resolvedAt && selected.resolvedByName ? ([[t('finding.resolvedBy'), selected.resolvedByName]] as [string, string][]) : []),
+                  ...(selected.resolveNote ? ([[t('lifecycle.note'), selected.resolveNote]] as [string, string][]) : []),
+                  ...(selected.status === 'ARCHIVED' && selected.archivedAt
+                    ? ([
+                        [t('finding.archivedAt'), `${format.dateTime(selected.archivedAt)}${selected.archivedByName ? ` · ${selected.archivedByName}` : ''}`],
+                        [t('archive.until'), selected.archivedUntil ? format.dateTime(selected.archivedUntil) : t('archive.option.escalates')],
+                      ] as [string, string][])
+                    : []),
+                  ...(confirmed ? ([[t('finding.confirmed'), confirmed]] as [string, string][]) : []),
                 ]}
               />
               {selected.links.length ? (
@@ -274,13 +376,30 @@ export function FindingsView({
                       {t('finding.reopen')}
                     </ActionButton>
                   ) : null}
-                  {selected.status !== 'RESOLVED' && !selected.suppressedBy ? (
+                  {selected.status !== 'RESOLVED' ? (
+                    <button type="button" className="btn" onClick={() => setDialog({ kind: 'resolve', id: selected.id })}>
+                      <Icon name="check" size={14} />
+                      {t('lifecycle.resolve')}
+                    </button>
+                  ) : null}
+                  {selected.status === 'OPEN' || selected.status === 'ACKNOWLEDGED' ? (
+                    <button type="button" className="btn" onClick={() => setDialog({ kind: 'archive', id: selected.id })}>
+                      <Icon name="eyeOff" size={14} />
+                      {t('archive.action')}
+                    </button>
+                  ) : null}
+                  {selected.status === 'RESOLVED' || selected.status === 'ARCHIVED' ? (
+                    <ActionButton action={() => lifecycle([selected.id], 'reopen')} icon={selected.status === 'ARCHIVED' ? 'eye' : 'refresh'}>
+                      {selected.status === 'ARCHIVED' ? t('archive.unarchive') : t('lifecycle.reopen')}
+                    </ActionButton>
+                  ) : null}
+                  {selected.status !== 'RESOLVED' && selected.status !== 'ARCHIVED' && !selected.suppressedBy ? (
                     <button type="button" className="btn" onClick={() => setSilencing(selected.id)}>
                       <Icon name="mute" size={14} />
                       {t('finding.silence')}
                     </button>
                   ) : null}
-                  <AskClaudeButton
+                  <FindingClaude
                     projectId={project.id}
                     slug={project.slug}
                     findingId={selected.id}
@@ -309,6 +428,8 @@ export function FindingsView({
         </div>
       ) : null}
       {silencing ? <SilenceDialog findingId={silencing} onClose={() => setSilencing(null)} onSilence={(minutes, reason) => silenceFindingAction(silencing, minutes, reason)} /> : null}
+      {dialog?.kind === 'resolve' ? <ResolveDialog title={t('lifecycle.resolveTitle')} body={t('lifecycle.resolveBody')} onResolve={(note) => lifecycle([dialog.id], 'resolve', { note })} onClose={() => setDialog(null)} /> : null}
+      {dialog?.kind === 'archive' ? <ArchiveDialog title={t('archive.findingTitle')} body={t('archive.findingBody')} onArchive={(mode) => lifecycle([dialog.id], 'archive', { mode })} onClose={() => setDialog(null)} /> : null}
     </div>
   );
 }

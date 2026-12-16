@@ -2,14 +2,15 @@
 
 import { revalidatePath } from 'next/cache';
 import type { z } from 'zod';
-import { reportIncidentSchema, statusDisplaySchema, statusPageInputSchema, statusResolveSchema, statusUpdateSchema } from '@/core/status/model';
+import { reportIncidentSchema, statusDisplaySchema, statusPageInputSchema, statusPreviewSchema, statusResolveSchema, statusUpdateSchema } from '@/core/status/model';
 import { audit } from '@/services/audit/log';
 import { requirePermission } from '@/services/auth/guard';
 import { prisma } from '@/services/db/client';
 import type { DomainCheck } from '@/services/status/domains';
 import { checkStatusDomain } from '@/services/status/domains';
 import { StatusIncidentError, postStatusUpdate, reportStatusIncident, resolveStatusIncident, setStatusDisplay } from '@/services/status/incidents';
-import { StatusError, saveStatusPage } from '@/services/status/page';
+import type { StatusPreview } from '@/services/status/page';
+import { StatusError, saveStatusPage, statusPreview } from '@/services/status/page';
 
 type Result = { ok: true } | { error: string };
 
@@ -54,6 +55,15 @@ export async function saveStatusPageAction(projectId: string, input: unknown): P
       { projectId, userId: user.id },
     );
   });
+}
+
+export async function explainStatusAction(projectId: string, input: unknown): Promise<StatusPreview | { error: string }> {
+  await requirePermission('view', projectId);
+  const parsed = statusPreviewSchema.safeParse(input);
+  if (!parsed.success) return { error: firstIssue(parsed.error) };
+  const project = await prisma.project.findUnique({ where: { id: projectId }, select: { id: true, name: true, slug: true } });
+  if (!project) return { error: 'statusPage.error.noProject' };
+  return statusPreview(project, parsed.data);
 }
 
 export async function checkStatusDomainAction(projectId: string): Promise<DomainCheck | { error: string }> {

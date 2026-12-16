@@ -15,6 +15,7 @@ import { Segmented } from '@/shared/ui/interactive';
 import { Chip, Kv, Notice, Panel } from '@/shared/ui/primitives';
 import type { FormResult } from '../actions';
 import { saveAssistantAction, setApiKeyAction, testApiKeyAction } from '../actions';
+import { ClaudeAnalysesPanel } from './claude-analyses-panel';
 import { FormResultLine } from './form-result';
 import { PasswordInput } from '@/shared/ui/password-input';
 
@@ -127,200 +128,203 @@ export function AssistantPanel({ initial, ready, canConfigure }: { initial: Scop
   const patch = <S extends Scope>(scope: S, next: Partial<ScopesInput[S]>) => setValue((current) => ({ ...current, [scope]: { ...current[scope], ...next } }));
   const hardened = ready.cli.flags.includes('--tools');
   return (
-    <Panel title={t('settings.assistant')} icon="assistant">
-      <div className="stack-lg">
-        <Kv
-          items={[
-            [
-              t('settings.key.status'),
-              ready.key.masked ? (
-                <span className="row" style={{ gap: 6 }}>
-                  <span className="mono">{ready.key.masked}</span>
-                  <Chip tone="ok">{t(`settings.key.source.${ready.key.source}`)}</Chip>
-                </span>
-              ) : (
-                <Chip tone="warn">{t('settings.key.source.none')}</Chip>
-              ),
-            ],
-            [
-              t('settings.cli.status'),
-              ready.cli.available ? (
-                <span className="row wrap" style={{ gap: 6 }}>
-                  <Chip tone="ok">{t('settings.cli.ready')}</Chip>
-                  <span className="mono xs">{ready.cli.version}</span>
-                  {hardened ? <Chip tone="info">{t('machines.limit.tools')}</Chip> : null}
-                </span>
-              ) : (
-                <span className="row wrap" style={{ gap: 6 }}>
-                  <Chip tone="warn">{t('settings.cli.missing')}</Chip>
-                  <span className="xs faint">{ready.cli.error}</span>
-                </span>
-              ),
-            ],
-            [
-              t('machines.title'),
-              <Chip key="machines" tone={ready.machines.online ? 'ok' : 'muted'}>
-                {t('machines.summary', { online: ready.machines.online, total: ready.machines.total })}
-              </Chip>,
-            ],
-          ]}
-        />
-        {canConfigure ? (
-          <form
-            className="form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              form.submit(() => saveAssistantAction(value));
-            }}
-          >
-            <datalist id="claude-models">
-              {ready.models.models.map((model) => (
-                <option key={model.id} value={model.id}>
-                  {model.name}
-                </option>
-              ))}
-              {CLI_MODEL_ALIASES.map((alias) => (
-                <option key={alias} value={alias}>
-                  {t('scope.alias')}
-                </option>
-              ))}
-            </datalist>
-            <span className="hint">{ready.models.source === 'api' ? t('scope.models.api', { count: ready.models.models.length }) : t('scope.models.known')}</span>
+    <div className="stack-lg">
+      <Panel title={t('settings.assistant')} icon="assistant">
+        <div className="stack-lg">
+          <Kv
+            items={[
+              [
+                t('settings.key.status'),
+                ready.key.masked ? (
+                  <span className="row" style={{ gap: 6 }}>
+                    <span className="mono">{ready.key.masked}</span>
+                    <Chip tone="ok">{t(`settings.key.source.${ready.key.source}`)}</Chip>
+                  </span>
+                ) : (
+                  <Chip tone="warn">{t('settings.key.source.none')}</Chip>
+                ),
+              ],
+              [
+                t('settings.cli.status'),
+                ready.cli.available ? (
+                  <span className="row wrap" style={{ gap: 6 }}>
+                    <Chip tone="ok">{t('settings.cli.ready')}</Chip>
+                    <span className="mono xs">{ready.cli.version}</span>
+                    {hardened ? <Chip tone="info">{t('machines.limit.tools')}</Chip> : null}
+                  </span>
+                ) : (
+                  <span className="row wrap" style={{ gap: 6 }}>
+                    <Chip tone="warn">{t('settings.cli.missing')}</Chip>
+                    <span className="xs faint">{ready.cli.error}</span>
+                  </span>
+                ),
+              ],
+              [
+                t('machines.title'),
+                <Chip key="machines" tone={ready.machines.online ? 'ok' : 'muted'}>
+                  {t('machines.summary', { online: ready.machines.online, total: ready.machines.total })}
+                </Chip>,
+              ],
+            ]}
+          />
+          {canConfigure ? (
+            <form
+              className="form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                form.submit(() => saveAssistantAction(value));
+              }}
+            >
+              <datalist id="claude-models">
+                {ready.models.models.map((model) => (
+                  <option key={model.id} value={model.id}>
+                    {model.name}
+                  </option>
+                ))}
+                {CLI_MODEL_ALIASES.map((alias) => (
+                  <option key={alias} value={alias}>
+                    {t('scope.alias')}
+                  </option>
+                ))}
+              </datalist>
+              <span className="hint">{ready.models.source === 'api' ? t('scope.models.api', { count: ready.models.models.length }) : t('scope.models.known')}</span>
 
-            <ScopeCard scope="chat" ready={ready} engine={value.chat.engine} active>
-              <EngineField scope="chat" value={value.chat.engine} onChange={(engine) => patch('chat', { engine })} />
-              <ModelEffortFields scope="chat" model={value.chat.model} effort={value.chat.effort} onModel={(model) => patch('chat', { model })} onEffort={(effort) => patch('chat', { effort })} />
-            </ScopeCard>
+              <ScopeCard scope="chat" ready={ready} engine={value.chat.engine} active>
+                <EngineField scope="chat" value={value.chat.engine} onChange={(engine) => patch('chat', { engine })} />
+                <ModelEffortFields scope="chat" model={value.chat.model} effort={value.chat.effort} onModel={(model) => patch('chat', { model })} onEffort={(effort) => patch('chat', { effort })} />
+              </ScopeCard>
 
-            <ScopeCard scope="analysis" ready={ready} engine={value.analysis.engine} active>
-              <EngineField scope="analysis" value={value.analysis.engine} onChange={(engine) => patch('analysis', { engine })} />
-              <ModelEffortFields
-                scope="analysis"
-                model={value.analysis.model}
-                effort={value.analysis.effort}
-                onModel={(model) => patch('analysis', { model })}
-                onEffort={(effort) => patch('analysis', { effort })}
-              />
-            </ScopeCard>
+              <ScopeCard scope="analysis" ready={ready} engine={value.analysis.engine} active>
+                <EngineField scope="analysis" value={value.analysis.engine} onChange={(engine) => patch('analysis', { engine })} />
+                <ModelEffortFields
+                  scope="analysis"
+                  model={value.analysis.model}
+                  effort={value.analysis.effort}
+                  onModel={(model) => patch('analysis', { model })}
+                  onEffort={(effort) => patch('analysis', { effort })}
+                />
+              </ScopeCard>
 
-            <ScopeCard scope="auto" ready={ready} engine="api" active={value.auto.enabled}>
+              <ScopeCard scope="auto" ready={ready} engine="api" active={value.auto.enabled}>
+                <div className="field full">
+                  <label className="check">
+                    <input type="checkbox" checked={value.auto.enabled} onChange={(event) => patch('auto', { enabled: event.target.checked })} />
+                    {t('scope.auto.enabled')}
+                  </label>
+                </div>
+                <EngineField scope="auto" value="api" onChange={() => undefined} />
+                <ModelEffortFields scope="auto" model={value.auto.model} effort={value.auto.effort} onModel={(model) => patch('auto', { model })} onEffort={(effort) => patch('auto', { effort })} />
+                <div className="field">
+                  <label htmlFor="scope-auto-severity">{t('scope.auto.severity')}</label>
+                  <select id="scope-auto-severity" className="select" value={value.auto.severity} onChange={(event) => patch('auto', { severity: event.target.value as 'WARN' | 'CRIT' })}>
+                    <option value="CRIT">{t('severity.CRIT')}</option>
+                    <option value="WARN">{t('scope.auto.warnAndUp')}</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="scope-auto-limit">{t('scope.auto.dailyLimit')}</label>
+                  <input id="scope-auto-limit" className="input" type="number" min={1} max={500} value={value.auto.dailyLimit} onChange={(event) => patch('auto', { dailyLimit: Number(event.target.value) })} />
+                  <span className="hint">{t('scope.auto.dailyLimitHint')}</span>
+                </div>
+                <LanguageField scope="auto" value={value.auto.language} onChange={(language) => patch('auto', { language })} />
+              </ScopeCard>
+
+              <ScopeCard scope="review" ready={ready} engine="api" active={value.review.enabled}>
+                <div className="field full">
+                  <label className="check">
+                    <input type="checkbox" checked={value.review.enabled} onChange={(event) => patch('review', { enabled: event.target.checked })} />
+                    {t('scope.review.enabled')}
+                  </label>
+                </div>
+                <EngineField scope="review" value="api" onChange={() => undefined} />
+                <ModelEffortFields
+                  scope="review"
+                  model={value.review.model}
+                  effort={value.review.effort}
+                  onModel={(model) => patch('review', { model })}
+                  onEffort={(effort) => patch('review', { effort })}
+                />
+                <div className="field">
+                  <label htmlFor="scope-review-every">{t('scope.review.everyHours')}</label>
+                  <input id="scope-review-every" className="input" type="number" min={1} max={168} value={value.review.everyHours} onChange={(event) => patch('review', { everyHours: Number(event.target.value) })} />
+                </div>
+                <div className="field">
+                  <label htmlFor="scope-review-notify">{t('scope.review.notifyRisk')}</label>
+                  <select id="scope-review-notify" className="select" value={value.review.notifyRisk} onChange={(event) => patch('review', { notifyRisk: event.target.value as ScopesInput['review']['notifyRisk'] })}>
+                    {RISKS.map((risk) => (
+                      <option key={risk} value={risk}>
+                        {t(`analysis.risk.${risk}` as MessageKey)}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="hint">{t('scope.review.notifyHint')}</span>
+                </div>
+                <LanguageField scope="review" value={value.review.language} onChange={(language) => patch('review', { language })} />
+              </ScopeCard>
+
               <div className="field full">
                 <label className="check">
-                  <input type="checkbox" checked={value.auto.enabled} onChange={(event) => patch('auto', { enabled: event.target.checked })} />
-                  {t('scope.auto.enabled')}
+                  <input type="checkbox" checked={value.fallbacks} onChange={(event) => setValue((current) => ({ ...current, fallbacks: event.target.checked }))} />
+                  {t('settings.fallbacks')}
                 </label>
+                <span className="hint">{t('settings.fallbacksHint')}</span>
               </div>
-              <EngineField scope="auto" value="api" onChange={() => undefined} />
-              <ModelEffortFields scope="auto" model={value.auto.model} effort={value.auto.effort} onModel={(model) => patch('auto', { model })} onEffort={(effort) => patch('auto', { effort })} />
-              <div className="field">
-                <label htmlFor="scope-auto-severity">{t('scope.auto.severity')}</label>
-                <select id="scope-auto-severity" className="select" value={value.auto.severity} onChange={(event) => patch('auto', { severity: event.target.value as 'WARN' | 'CRIT' })}>
-                  <option value="CRIT">{t('severity.CRIT')}</option>
-                  <option value="WARN">{t('scope.auto.warnAndUp')}</option>
-                </select>
-              </div>
-              <div className="field">
-                <label htmlFor="scope-auto-limit">{t('scope.auto.dailyLimit')}</label>
-                <input id="scope-auto-limit" className="input" type="number" min={1} max={500} value={value.auto.dailyLimit} onChange={(event) => patch('auto', { dailyLimit: Number(event.target.value) })} />
-                <span className="hint">{t('scope.auto.dailyLimitHint')}</span>
-              </div>
-              <LanguageField scope="auto" value={value.auto.language} onChange={(language) => patch('auto', { language })} />
-            </ScopeCard>
-
-            <ScopeCard scope="review" ready={ready} engine="api" active={value.review.enabled}>
               <div className="field full">
                 <label className="check">
-                  <input type="checkbox" checked={value.review.enabled} onChange={(event) => patch('review', { enabled: event.target.checked })} />
-                  {t('scope.review.enabled')}
+                  <input type="checkbox" checked={value.history} onChange={(event) => setValue((current) => ({ ...current, history: event.target.checked }))} />
+                  {t('settings.history')}
                 </label>
+                <span className="hint">{t('settings.historyHint')}</span>
               </div>
-              <EngineField scope="review" value="api" onChange={() => undefined} />
-              <ModelEffortFields
-                scope="review"
-                model={value.review.model}
-                effort={value.review.effort}
-                onModel={(model) => patch('review', { model })}
-                onEffort={(effort) => patch('review', { effort })}
-              />
-              <div className="field">
-                <label htmlFor="scope-review-every">{t('scope.review.everyHours')}</label>
-                <input id="scope-review-every" className="input" type="number" min={1} max={168} value={value.review.everyHours} onChange={(event) => patch('review', { everyHours: Number(event.target.value) })} />
-              </div>
-              <div className="field">
-                <label htmlFor="scope-review-notify">{t('scope.review.notifyRisk')}</label>
-                <select id="scope-review-notify" className="select" value={value.review.notifyRisk} onChange={(event) => patch('review', { notifyRisk: event.target.value as ScopesInput['review']['notifyRisk'] })}>
-                  {RISKS.map((risk) => (
-                    <option key={risk} value={risk}>
-                      {t(`analysis.risk.${risk}` as MessageKey)}
-                    </option>
-                  ))}
-                </select>
-                <span className="hint">{t('scope.review.notifyHint')}</span>
-              </div>
-              <LanguageField scope="review" value={value.review.language} onChange={(language) => patch('review', { language })} />
-            </ScopeCard>
-
-            <div className="field full">
-              <label className="check">
-                <input type="checkbox" checked={value.fallbacks} onChange={(event) => setValue((current) => ({ ...current, fallbacks: event.target.checked }))} />
-                {t('settings.fallbacks')}
-              </label>
-              <span className="hint">{t('settings.fallbacksHint')}</span>
-            </div>
-            <div className="field full">
-              <label className="check">
-                <input type="checkbox" checked={value.history} onChange={(event) => setValue((current) => ({ ...current, history: event.target.checked }))} />
-                {t('settings.history')}
-              </label>
-              <span className="hint">{t('settings.historyHint')}</span>
-            </div>
-            <FormResultLine result={form.result} />
-            <div className="row">
-              <button type="submit" className="btn btn-primary" disabled={form.pending}>
-                <Icon name="check" size={16} />
-                {t('common.save')}
-              </button>
-            </div>
-          </form>
-        ) : null}
-        {canConfigure ? (
-          <form
-            className="form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              keyForm.submit(async () => {
-                const outcome = await setApiKeyAction(newKey);
-                if (outcome && 'ok' in outcome) setNewKey('');
-                return outcome;
-              });
-            }}
-          >
-            <div className="field">
-              <label htmlFor="set-key">{t('settings.key.new')}</label>
-              <PasswordInput id="set-key" className="input mono" value={newKey} onChange={(event) => setNewKey(event.target.value)} placeholder="sk-ant-…" autoComplete="off" />
-              <span className="hint">{t('settings.key.hint')}</span>
-            </div>
-            <FormResultLine result={keyForm.result} />
-            <div className="row wrap">
-              <button type="submit" className="btn btn-primary" disabled={keyForm.pending || !newKey.trim()}>
-                <Icon name="key" size={16} />
-                {t('settings.key.save')}
-              </button>
-              <button type="button" className="btn" disabled={keyForm.pending} onClick={() => keyForm.submit(() => testApiKeyAction())}>
-                <Icon name="zap" size={16} />
-                {t('settings.key.test')}
-              </button>
-              {ready.key.source === 'settings' ? (
-                <button type="button" className="btn btn-ghost" disabled={keyForm.pending} onClick={() => keyForm.submit(() => setApiKeyAction(null))}>
-                  <Icon name="trash" size={16} />
-                  {t('settings.key.clear')}
+              <FormResultLine result={form.result} />
+              <div className="row">
+                <button type="submit" className="btn btn-primary" disabled={form.pending}>
+                  <Icon name="check" size={16} />
+                  {t('common.save')}
                 </button>
-              ) : null}
-            </div>
-          </form>
-        ) : null}
-      </div>
-    </Panel>
+              </div>
+            </form>
+          ) : null}
+          {canConfigure ? (
+            <form
+              className="form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                keyForm.submit(async () => {
+                  const outcome = await setApiKeyAction(newKey);
+                  if (outcome && 'ok' in outcome) setNewKey('');
+                  return outcome;
+                });
+              }}
+            >
+              <div className="field">
+                <label htmlFor="set-key">{t('settings.key.new')}</label>
+                <PasswordInput id="set-key" className="input mono" value={newKey} onChange={(event) => setNewKey(event.target.value)} placeholder="sk-ant-…" autoComplete="off" />
+                <span className="hint">{t('settings.key.hint')}</span>
+              </div>
+              <FormResultLine result={keyForm.result} />
+              <div className="row wrap">
+                <button type="submit" className="btn btn-primary" disabled={keyForm.pending || !newKey.trim()}>
+                  <Icon name="key" size={16} />
+                  {t('settings.key.save')}
+                </button>
+                <button type="button" className="btn" disabled={keyForm.pending} onClick={() => keyForm.submit(() => testApiKeyAction())}>
+                  <Icon name="zap" size={16} />
+                  {t('settings.key.test')}
+                </button>
+                {ready.key.source === 'settings' ? (
+                  <button type="button" className="btn btn-ghost" disabled={keyForm.pending} onClick={() => keyForm.submit(() => setApiKeyAction(null))}>
+                    <Icon name="trash" size={16} />
+                    {t('settings.key.clear')}
+                  </button>
+                ) : null}
+              </div>
+            </form>
+          ) : null}
+        </div>
+      </Panel>
+      <ClaudeAnalysesPanel canConfigure={canConfigure} models={ready.models.models} />
+    </div>
   );
 }
 

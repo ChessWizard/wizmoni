@@ -35,6 +35,10 @@ export const PROJECT_SECTIONS: { label: MessageKey; items: NavItem[] }[] = [
     ],
   },
   {
+    label: 'nav.section.tests',
+    items: [{ segment: 'tests', icon: 'flask', label: 'nav.tests' }],
+  },
+  {
     label: 'nav.section.govern',
     items: [
       { segment: 'security', icon: 'shield', label: 'nav.security' },

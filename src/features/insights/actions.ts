@@ -7,9 +7,10 @@ import { prisma } from '@/services/db/client';
 import { audit } from '@/services/audit/log';
 import { requirePermission } from '@/services/auth/guard';
 import type { Page } from '@/services/db/cursor';
-import { acknowledgeFinding, invalidateOverrides, reopenFinding } from '@/services/insights/findings';
-import type { FindingItem } from '@/services/insights/list';
-import { findingsPage } from '@/services/insights/list';
+import { ARCHIVE_MODES, BULK_MAX, FINDING_BULK_ACTIONS, RESOLVE_NOTE_MAX } from '@/core/insights/lifecycle';
+import { acknowledgeFinding, archiveFindings, invalidateOverrides, reopenFinding, reopenFindings, resolveFindings } from '@/services/insights/findings';
+import type { FindingItem, FindingStatusFilter } from '@/services/insights/list';
+import { FINDING_FILTERS, findingsPage } from '@/services/insights/list';
 import { z } from 'zod';
 import { MODEL_PATTERN } from '@/core/claude/models';
 import { EFFORTS, OUTPUT_LANGUAGES } from '@/core/claude/prompts';
@@ -66,9 +67,41 @@ export async function analyseSystemAction(projectId: string, input: z.input<type
 }
 
 /** The next page of findings after the cursor the last page ended on. */
-export async function loadFindingsAction(projectId: string, status: 'active' | 'resolved', cursor: string): Promise<Page<FindingItem>> {
+export async function loadFindingsAction(projectId: string, status: FindingStatusFilter, cursor: string | null): Promise<Page<FindingItem>> {
   await requirePermission('view', projectId);
-  return findingsPage(projectId, status === 'resolved' ? 'resolved' : 'active', cursor);
+  return findingsPage(projectId, FINDING_FILTERS.includes(status) ? status : 'active', cursor);
+}
+
+const lifecycleSchema = z.object({
+  ids: z.array(z.string().min(1)).min(1).max(BULK_MAX),
+  action: z.enum(FINDING_BULK_ACTIONS),
+  mode: z.enum(ARCHIVE_MODES).optional(),
+  note: z.string().max(RESOLVE_NOTE_MAX).optional(),
+});
+
+export async function findingLifecycleAction(projectId: string, input: z.input<typeof lifecycleSchema>): Promise<{ done: number } | { error: string }> {
+  const user = await requirePermission('operate', projectId);
+  const parsed = lifecycleSchema.safeParse(input);
+  if (!parsed.success) return { error: 'form.error.invalid' };
+  const rows = await prisma.finding.findMany({ where: { projectId, id: { in: parsed.data.ids } }, select: { id: true, ruleKey: true, subject: true, status: true } });
+  const ids = rows.map((row) => row.id);
+  if (!ids.length) return { done: 0 };
+  let done = 0;
+  if (parsed.data.action === 'resolve') done = await resolveFindings(ids, user.id, parsed.data.note?.trim() || null);
+  else if (parsed.data.action === 'archive') done = await archiveFindings(ids, user.id, parsed.data.mode ?? 'escalates');
+  else if (parsed.data.action === 'reopen') done = await reopenFindings(ids);
+  else {
+    for (const row of rows) {
+      if (row.status !== 'OPEN') continue;
+      await acknowledgeFinding(row.id, user.id);
+      done += 1;
+    }
+  }
+  if (done) {
+    await audit(`finding.${parsed.data.action}`, { count: done, findings: rows.slice(0, 20).map((row) => `${row.ruleKey} · ${row.subject}`), ...(parsed.data.mode && parsed.data.action === 'archive' ? { mode: parsed.data.mode } : {}) }, { projectId, userId: user.id });
+  }
+  revalidatePath('/p', 'layout');
+  return { done };
 }
 
 export async function acknowledgeAction(findingId: string): Promise<void> {

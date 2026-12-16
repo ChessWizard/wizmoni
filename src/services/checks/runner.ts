@@ -6,6 +6,8 @@ import { checkSeries } from '@/core/observe/rules';
 import { decryptJson } from '@/services/auth/crypto';
 import { prisma } from '@/services/db/client';
 import { reconcileScope } from '@/services/insights/findings';
+import { classifyFailure, networkish } from '@/core/insights/reach';
+import { currentOutage } from '@/services/collectors/reach';
 import { writeFrame } from '@/services/metrics/store';
 import { executeCheck } from './execute';
 
@@ -61,15 +63,17 @@ export async function recordResult(row: SyntheticCheck, result: CheckResult): Pr
     row.resourceId ? prisma.resource.findUnique({ where: { id: row.resourceId }, select: { name: true } }) : Promise.resolve(null),
   ]);
   if (project) {
+    const failure = result.ok ? null : classifyFailure(result.error);
+    const outage = failure !== null && networkish(failure) ? currentOutage(result.at) : null;
     const hits =
       failures >= row.failAfter
         ? [
             {
               ruleKey: 'check.failing',
               subject: row.id,
-              severity: row.severity,
-              params: { check: row.name, failures, error: result.error ?? '' },
-              evidence: { target: checkTarget(row.kind as CheckKind, row.config), steps: result.steps.map((step) => ({ name: step.name, ok: step.ok, status: step.status, latencyMs: step.latencyMs, error: step.error })) },
+              severity: outage ? ('INFO' as const) : row.severity,
+              params: { check: row.name, failures, error: result.error ?? '', cause: `msg:reach.cause.${failure ?? 'other'}` },
+              evidence: { outage, target: checkTarget(row.kind as CheckKind, row.config), steps: result.steps.map((step) => ({ name: step.name, ok: step.ok, status: step.status, latencyMs: step.latencyMs, error: step.error })) },
             },
           ]
         : [];

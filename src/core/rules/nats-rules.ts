@@ -3,6 +3,9 @@ import type { NatsDerived } from '../nats/derive';
 import { mean } from '../metrics/flatten';
 import type { ForecastParams } from './forecast';
 import { FORECAST_DEFAULTS, forecastTo, trendEvidence } from './forecast';
+import { CONFIRM_REPEAT, CONFIRM_STATE } from '../insights/confirm';
+import { failureParams } from '../insights/reach';
+import { downRule, unreadableRule } from './failure';
 import type { RuleDefinition, RuleHit } from './types';
 import { lastValues } from './types';
 
@@ -13,22 +16,14 @@ function nats(derived: unknown): NatsDerived | null {
 const GB = 1024 ** 3;
 const round = (value: number, digits = 1) => Math.round(value * 10 ** digits) / 10 ** digits;
 
-export const natsDown: RuleDefinition<{ _: boolean }> = {
-  key: 'nats.down',
-  appliesTo: 'nats',
-  category: 'availability',
-  defaults: { _: true },
-  fixes: 2,
-  evaluate({ error, derived }) {
-    const server = nats(derived);
-    if (error) return [{ subject: 'server', severity: 'CRIT', params: { error }, evidence: { error } }];
-    if (server && !server.server.healthy) {
-      const reason = server.server.healthError ?? 'healthz';
-      return [{ subject: 'server', severity: 'CRIT', params: { error: reason }, evidence: { healthz: reason } }];
-    }
-    return [];
-  },
-};
+export const natsDown: RuleDefinition<{ _: boolean }> = downRule('nats', 2, ({ derived, reach }) => {
+  const server = nats(derived);
+  if (!server || server.server.healthy) return [];
+  const reason = server.server.healthError ?? 'healthz';
+  return [{ subject: 'server', severity: 'CRIT', params: failureParams(reason, 'server', reach), evidence: { healthz: reason } }];
+});
+
+export const natsUnreadable = unreadableRule('nats', 3);
 
 export const jetstreamOff: RuleDefinition<{ _: boolean }> = {
   key: 'nats.jetstream.off',
@@ -36,6 +31,7 @@ export const jetstreamOff: RuleDefinition<{ _: boolean }> = {
   category: 'configuration',
   defaults: { _: true },
   fixes: 1,
+  confirm: CONFIRM_STATE,
   evaluate({ derived }) {
     const server = nats(derived);
     if (!server || server.jetstream.enabled) return [];
@@ -366,6 +362,7 @@ export const consumerUnbound: RuleDefinition<{ _: boolean }> = {
   category: 'availability',
   defaults: { _: true },
   fixes: 2,
+  confirm: CONFIRM_STATE,
   evaluate({ derived }) {
     const server = nats(derived);
     if (!server) return [];
@@ -571,7 +568,8 @@ export const jetstreamApiErrors: RuleDefinition<{ minPerMinute: number; windowFr
     const recent = lastValues(history, 'js.api_errors_rate', params.windowFrames);
     if (recent.length < params.windowFrames) return [];
     const perMinute = (mean(recent) ?? 0) * 60;
-    if (perMinute < params.minPerMinute) return [];
+    const held = recent.filter((rate) => rate * 60 >= params.minPerMinute).length;
+    if (perMinute < params.minPerMinute || held * 2 < recent.length) return [];
     return [
       {
         subject: 'jetstream',
@@ -590,6 +588,7 @@ export const serverRestarted: RuleDefinition<{ _: boolean }> = {
   category: 'availability',
   defaults: { _: true },
   fixes: 2,
+  confirm: CONFIRM_REPEAT,
   evaluate({ derived }) {
     const server = nats(derived);
     if (!server || !server.server.restarted) return [];
@@ -713,6 +712,7 @@ export const consumerExpiryRisk: RuleDefinition<{ warnShare: number }> = {
   category: 'durability',
   defaults: { warnShare: 0.5 },
   fixes: 3,
+  confirm: CONFIRM_STATE,
   evaluate({ derived, params }) {
     const server = nats(derived);
     if (!server) return [];
@@ -743,6 +743,7 @@ export const consumerDrainSlow: RuleDefinition<{ warnMin: number; critMin: numbe
   category: 'performance',
   defaults: { warnMin: 15, critMin: 60, minBacklog: 100 },
   fixes: 3,
+  confirm: CONFIRM_STATE,
   evaluate({ derived, params }) {
     const server = nats(derived);
     if (!server) return [];
@@ -790,6 +791,7 @@ export const natsClusterUngrouped: RuleDefinition<{ _: boolean }> = {
 
 export const NATS_RULES = [
   natsDown,
+  natsUnreadable,
   jetstreamOff,
   storageUsage,
   storageProjection,

@@ -52,6 +52,8 @@ export const SECTIONS = [
   { slug: '33-status-page-oncall', en: 'Status page and mobile on-call', tr: 'Durum sayfası ve mobil nöbet' },
   { slug: '34-delivery', en: 'Delivery: GitHub, pipelines, pull requests and deploys', tr: "Teslimat: GitHub, pipeline'lar, pull request'ler ve deploy'lar" },
   { slug: '35-executions', en: 'Job executions: Cloud Run jobs and Kubernetes CronJobs', tr: "Job çalıştırmaları: Cloud Run job'ları ve Kubernetes CronJob'ları" },
+  { slug: '36-ci-cd-providers', en: 'CI/CD providers: GitLab CI, Cloud Build and Argo CD', tr: 'CI/CD sağlayıcıları: GitLab CI, Cloud Build ve Argo CD' },
+  { slug: '37-tests', en: 'Tests', tr: 'Testler' },
 ];
 
 const WORDS = {

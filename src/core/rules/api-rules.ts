@@ -1,6 +1,10 @@
 import type { ApiDerived } from '../apis/derive';
 import { mean } from '../metrics/flatten';
-import type { HistoryFrame, RuleDefinition, RuleHit } from './types';
+import { CONFIRM_GAP, CONFIRM_INTERMITTENT, CONFIRM_STATE } from '../insights/confirm';
+import type { FailureClass } from '../insights/reach';
+import { classifyFailure, failureParams, targetSide } from '../insights/reach';
+import { platformGap } from './failure';
+import type { HistoryFrame, RuleContext, RuleDefinition, RuleHit } from './types';
 import { lastValues, sustainedMin } from './types';
 
 function api(derived: unknown): ApiDerived | null {
@@ -23,6 +27,20 @@ function requestsIn(window: HistoryFrame[]): number {
   return total;
 }
 
+function robustSharePct(window: HistoryFrame[], key: string, drop: number): number | null {
+  const ranked = window
+    .map((frame, index) => ({ index, part: frame.values[key] ?? 0 }))
+    .filter((entry) => entry.part > 0)
+    .sort((a, b) => b.part - a.part)
+    .slice(0, Math.max(0, drop))
+    .map((entry) => entry.index);
+  const kept = window.filter((_, index) => !ranked.includes(index));
+  const full = sharePct(window, key);
+  const robust = sharePct(kept, key);
+  if (full === null || robust === null) return null;
+  return Math.min(full, robust);
+}
+
 /** One status class's share of all requests across a window, in percent. */
 function sharePct(window: HistoryFrame[], key: string): number | null {
   let part = 0;
@@ -36,6 +54,25 @@ function sharePct(window: HistoryFrame[], key: string): number | null {
   return all > 0 ? (part / all) * 100 : null;
 }
 
+export function servingRate(current: ApiDerived): number | null {
+  if (!current.traffic) return null;
+  return current.traffic.byClass['2xx'] + current.traffic.byClass['3xx'];
+}
+
+function healthFailure(current: ApiDerived): FailureClass | null {
+  if (!current.health || current.health.up) return null;
+  return classifyFailure(current.health.error, current.health.statusCode) ?? 'other';
+}
+
+function healthParams(current: ApiDerived, reach: RuleContext['reach'], failure: FailureClass | null): Record<string, string | number> {
+  const serving = servingRate(current);
+  return {
+    target: current.health?.target ?? '—',
+    ...failureParams(current.health?.error ?? '—', failure, reach),
+    serving: serving === null ? '—' : round(serving * 60),
+  };
+}
+
 /** The API's own health check failed several times in a row: whoever calls it from outside sees the same. */
 export const apiDown: RuleDefinition<{ failures: number }> = {
   key: 'api.down',
@@ -43,28 +80,97 @@ export const apiDown: RuleDefinition<{ failures: number }> = {
   category: 'availability',
   defaults: { failures: 2 },
   fixes: 3,
-  evaluate({ derived, history, params }) {
+  confirm: CONFIRM_STATE,
+  confirmGroup: 'health',
+  evaluate({ derived, history, params, reach }) {
     const current = api(derived);
-    if (!current?.health || current.health.up) return [];
+    const failure = current ? healthFailure(current) : null;
+    if (!current?.health || failure === null || reach?.outage || !targetSide(failure)) return [];
+    const serving = servingRate(current);
+    if (serving !== null && serving > 0) return [];
     const recent = lastValues(history, 'health.up', params.failures);
     if (recent.length < params.failures || recent.some((value) => value !== 0)) return [];
     return [
       {
         subject: 'health',
         severity: 'CRIT',
-        params: { target: current.health.target, error: current.health.error ?? '—', failures: params.failures },
-        evidence: { statusCode: current.health.statusCode, error: current.health.error },
+        params: { ...healthParams(current, reach, failure), failures: params.failures, crossCheck: `msg:rule.api.down.crossCheck.${serving === null ? 'none' : 'idle'}` },
+        evidence: { statusCode: current.health.statusCode, error: current.health.error, failure, serving },
+      },
+    ];
+  },
+};
+
+export const apiHealthSlow: RuleDefinition<{ slowPct: number; windowFrames: number }> = {
+  key: 'api.health.slow',
+  appliesTo: 'api',
+  category: 'performance',
+  defaults: { slowPct: 80, windowFrames: 20 },
+  fixes: 3,
+  confirm: CONFIRM_INTERMITTENT,
+  confirmGroup: 'health',
+  evaluate({ derived, history, params, resource, reach }) {
+    const current = api(derived);
+    if (!current?.health || reach?.outage) return [];
+    const timeoutMs = (resource.config as { health?: { timeoutMs?: number } }).health?.timeoutMs ?? 5_000;
+    const limit = (timeoutMs * params.slowPct) / 100;
+    const failure = healthFailure(current);
+    const timedOut = failure === 'timeout';
+    const slow = current.health.up && current.health.latencyMs !== null && current.health.latencyMs >= limit;
+    if (!timedOut && !slow) return [];
+    const serving = servingRate(current);
+    const answered = lastValues(history, 'health.up', params.windowFrames).some((value) => value > 0);
+    if (timedOut && !(serving !== null && serving > 0) && !answered) return [];
+    return [
+      {
+        subject: 'health',
+        severity: 'WARN',
+        params: {
+          ...healthParams(current, reach, failure),
+          timeoutMs,
+          latency: timedOut || current.health.latencyMs === null ? timeoutMs : Math.round(current.health.latencyMs),
+          limit: Math.round(limit),
+          state: `msg:rule.api.health.slow.state.${timedOut ? 'timeout' : 'slow'}`,
+        },
+        evidence: { latencyMs: current.health.latencyMs, timedOut, serving, rolling: current.health.rolling },
+      },
+    ];
+  },
+};
+
+export const apiHealthFailing: RuleDefinition<{ _: boolean }> = {
+  key: 'api.health.failing',
+  appliesTo: 'api',
+  category: 'monitoring',
+  defaults: { _: true },
+  fixes: 3,
+  confirm: CONFIRM_STATE,
+  confirmGroup: 'health',
+  evaluate({ derived, reach }) {
+    const current = api(derived);
+    const failure = current ? healthFailure(current) : null;
+    if (!current?.health || failure === null || failure === 'timeout') return [];
+    const serving = servingRate(current);
+    const isServing = serving !== null && serving > 0;
+    if (!reach?.outage && targetSide(failure) && !isServing) return [];
+    const why = reach?.outage ? 'outage' : isServing ? 'serving' : failure === 'http' ? 'answered' : 'direct';
+    return [
+      {
+        subject: 'health',
+        severity: reach?.outage ? 'INFO' : 'WARN',
+        params: { ...healthParams(current, reach, failure), why: `msg:reach.why.${why}` },
+        evidence: { statusCode: current.health.statusCode, error: current.health.error, failure, serving },
       },
     ];
   },
 };
 
 /** More 5xx answers than the API's error target allows, over enough requests to mean something. */
-export const apiErrorsHigh: RuleDefinition<{ windowFrames: number; minRequests: number; critFactor: number }> = {
+export const apiErrorsHigh: RuleDefinition<{ windowFrames: number; minRequests: number; critFactor: number; ignoreFrames: number }> = {
   key: 'api.errors.high',
   appliesTo: 'api',
   category: 'availability',
-  defaults: { windowFrames: 10, minRequests: 20, critFactor: 5 },
+  defaults: { windowFrames: 10, minRequests: 20, critFactor: 5, ignoreFrames: 2 },
   fixes: 3,
   evaluate({ derived, history, params }) {
     const current = api(derived);
@@ -72,7 +178,7 @@ export const apiErrorsHigh: RuleDefinition<{ windowFrames: number; minRequests: 
     const window = history.slice(-params.windowFrames);
     if (window.length < params.windowFrames) return [];
     const requests = requestsIn(window);
-    const pct = sharePct(window, 'api.rate.5xx');
+    const pct = robustSharePct(window, 'api.rate.5xx', params.ignoreFrames);
     if (requests < params.minRequests || pct === null || pct < current.slo.errorPct) return [];
     return [
       {
@@ -86,11 +192,11 @@ export const apiErrorsHigh: RuleDefinition<{ windowFrames: number; minRequests: 
 };
 
 /** A large share of 4xx answers: callers with a wrong key, a changed contract, or rejected signatures. */
-export const apiClientErrorsHigh: RuleDefinition<{ windowFrames: number; minRequests: number; warnPct: number }> = {
+export const apiClientErrorsHigh: RuleDefinition<{ windowFrames: number; minRequests: number; warnPct: number; ignoreFrames: number }> = {
   key: 'api.client_errors.high',
   appliesTo: 'api',
   category: 'availability',
-  defaults: { windowFrames: 10, minRequests: 20, warnPct: 25 },
+  defaults: { windowFrames: 10, minRequests: 20, warnPct: 25, ignoreFrames: 2 },
   fixes: 3,
   evaluate({ derived, history, params }) {
     const current = api(derived);
@@ -98,7 +204,7 @@ export const apiClientErrorsHigh: RuleDefinition<{ windowFrames: number; minRequ
     const window = history.slice(-params.windowFrames);
     if (window.length < params.windowFrames) return [];
     const requests = requestsIn(window);
-    const pct = sharePct(window, 'api.rate.4xx');
+    const pct = robustSharePct(window, 'api.rate.4xx', params.ignoreFrames);
     if (requests < params.minRequests || pct === null || pct < params.warnPct) return [];
     return [
       {
@@ -204,15 +310,13 @@ export const apiCpuThrottled: RuleDefinition<{ _: boolean }> = {
 export const apiPlatformUnreachable: RuleDefinition<{ _: boolean }> = {
   key: 'api.platform.unreachable',
   appliesTo: 'api',
-  category: 'availability',
+  category: 'monitoring',
   defaults: { _: true },
-  fixes: 1,
-  evaluate({ derived, error }) {
-    const current = api(derived);
-    if (error) return [{ subject: 'platform', severity: 'WARN', params: { error }, evidence: { error } }];
-    if (!current || current.platform === 'none' || current.platformInfo.reachable) return [];
-    const reason = current.platformInfo.error ?? '';
-    return [{ subject: 'platform', severity: 'WARN', params: { error: reason }, evidence: { error: reason } }];
+  fixes: 2,
+  confirm: CONFIRM_GAP,
+  whenFailed: true,
+  evaluate({ derived, error, reach }) {
+    return platformGap(api(derived), error, reach);
   },
 };
 
@@ -222,11 +326,12 @@ export const apiNotReady: RuleDefinition<{ forFrames: number }> = {
   category: 'availability',
   defaults: { forFrames: 2 },
   fixes: 2,
+  confirm: CONFIRM_STATE,
   evaluate({ derived, history, params }) {
     const current = api(derived);
     if (!current || current.platformInfo.ready !== false) return [];
     const recent = lastValues(history, 'platform.ready', params.forFrames);
-    if (recent.length >= params.forFrames && recent.some((value) => value > 0)) return [];
+    if (recent.length < params.forFrames || recent.some((value) => value > 0)) return [];
     return [{ subject: 'platform', severity: 'CRIT', params: { revision: current.platformInfo.revision ?? '—' }, evidence: { revision: current.platformInfo.revision } }];
   },
 };
@@ -279,7 +384,7 @@ export const apiRestarting: RuleDefinition<{ windowFrames: number; minRestarts: 
   key: 'api.restarts',
   appliesTo: 'api',
   category: 'availability',
-  defaults: { windowFrames: 30, minRestarts: 1, critRestarts: 5 },
+  defaults: { windowFrames: 30, minRestarts: 2, critRestarts: 5 },
   fixes: 2,
   evaluate({ derived, history, params }) {
     const current = api(derived);
@@ -342,6 +447,8 @@ export const apiCertificate: RuleDefinition<{ warnDays: number; critDays: number
 
 export const API_RULES = [
   apiDown,
+  apiHealthSlow,
+  apiHealthFailing,
   apiErrorsHigh,
   apiClientErrorsHigh,
   apiLatencyHigh,

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { MODEL_PATTERN } from './models';
+import { periodicSettingsSchema } from './periodic';
 import type { Engine, OutputLanguage } from './prompts';
 import { DEFAULT_MODEL, EFFORTS, ENGINES, OUTPUT_LANGUAGES, RISKS } from './prompts';
 
@@ -60,7 +61,7 @@ const reviewScopeSchema = z.object({
 export function upgradeAssistant(value: unknown): unknown {
   if (!value || typeof value !== 'object') return value;
   const stored = value as Record<string, unknown>;
-  if ('chat' in stored || 'analysis' in stored || 'auto' in stored || 'review' in stored) return stored;
+  if ('chat' in stored || 'analysis' in stored || 'auto' in stored || 'review' in stored || 'periodic' in stored) return stored;
   const engine = stored.engine === 'claude-code' ? 'claude-code' : 'api';
   const model = typeof stored.model === 'string' && MODEL_PATTERN.test(stored.model) ? stored.model : undefined;
   const effort = (key: string) => (EFFORTS as readonly string[]).includes(stored[key] as string) ? stored[key] : undefined;
@@ -85,6 +86,7 @@ export const assistantSettingsSchema = z.preprocess(
     analysis: analysisScopeSchema.prefault({}),
     auto: autoScopeSchema.prefault({}),
     review: reviewScopeSchema.prefault({}),
+    periodic: periodicSettingsSchema.catch(periodicSettingsSchema.parse({})).prefault({}),
   }),
 );
 export type AssistantSettings = z.infer<typeof assistantSettingsSchema>;

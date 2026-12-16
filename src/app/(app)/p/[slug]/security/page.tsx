@@ -1,22 +1,25 @@
 import { can } from '@/core/auth/roles';
+import { DEFAULT_EXPIRY_STEPS } from '@/core/certs/types';
 import { projectMembers } from '@/services/auth/access';
 import { requireUser } from '@/services/auth/guard';
+import { listCertificates } from '@/services/certs/store';
 import { scanTargets } from '@/services/costs/savings';
 import { prisma } from '@/services/db/client';
 import { serverTranslator } from '@/services/panel/translator';
-import { securityRows, securitySettings } from '@/services/security/scan';
+import { certExpirySteps, securityRows, securitySettings } from '@/services/security/scan';
 import type { IconName } from '@/shared/ui/icons';
 import { PageHead } from '@/shared/ui/primitives';
 import { loadProject } from '@/features/projects/load';
+import { CertificatesArea } from '@/features/certificates/components/certificates-area';
 import { AccessView } from '@/features/security/components/access-view';
 import { ExposureView } from '@/features/security/components/exposure-view';
 import { KeysView } from '@/features/security/components/keys-view';
 import { SecurityOverview } from '@/features/security/components/security-overview';
 import { TabNav } from '@/shared/ui/tab-nav';
 
-const TABS = ['overview', 'exposure', 'keys', 'access'] as const;
+const TABS = ['overview', 'exposure', 'keys', 'certificates', 'access'] as const;
 type Tab = (typeof TABS)[number];
-const TAB_ICON: Record<Tab, IconName> = { overview: 'shield', exposure: 'globe', keys: 'key', access: 'users' };
+const TAB_ICON: Record<Tab, IconName> = { overview: 'shield', exposure: 'globe', keys: 'key', certificates: 'lock', access: 'users' };
 
 export default async function SecurityPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const [{ slug }, search] = await Promise.all([params, searchParams]);
@@ -35,8 +38,11 @@ export default async function SecurityPage({ params, searchParams }: { params: P
     const [rows, settings, resources] = await Promise.all([securityRows(project.id), securitySettings(project.id), prisma.resource.findMany({ where: { projectId: project.id }, select: { id: true, name: true } })]);
     body = <ExposureView projectId={project.id} slug={project.slug} rows={rows.filter((row) => row.kind === 'open-port')} settings={settings} resources={Object.fromEntries(resources.map((resource) => [resource.id, resource.name]))} canOperate={canOperate} />;
   } else if (tab === 'keys') {
-    const [rows, settings] = await Promise.all([securityRows(project.id), securitySettings(project.id)]);
-    body = <KeysView projectId={project.id} slug={project.slug} rows={rows.filter((row) => row.kind !== 'open-port')} settings={settings} canOperate={canOperate} canConfigure={canConfigure} />;
+    const [rows, settings, steps] = await Promise.all([securityRows(project.id), securitySettings(project.id), certExpirySteps(project.id)]);
+    body = <KeysView projectId={project.id} slug={project.slug} rows={rows.filter((row) => row.kind !== 'open-port')} settings={settings} certSteps={steps ?? DEFAULT_EXPIRY_STEPS} canOperate={canOperate} canConfigure={canConfigure} />;
+  } else if (tab === 'certificates') {
+    const [rows, resources, steps] = await Promise.all([listCertificates(project.id), prisma.resource.findMany({ where: { projectId: project.id }, orderBy: { name: 'asc' }, select: { id: true, name: true, kind: true } }), certExpirySteps(project.id)]);
+    body = <CertificatesArea projectId={project.id} slug={project.slug} rows={rows} resources={resources} steps={steps ?? DEFAULT_EXPIRY_STEPS} canOperate={canOperate} canConfigure={canConfigure} />;
   } else {
     const access = await projectMembers(project.id);
     body = <AccessView projectId={project.id} meId={user.id} myRole={project.role} restricted={access.restricted} members={access.members} canConfigure={canConfigure} />;

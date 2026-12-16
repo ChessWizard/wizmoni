@@ -2,9 +2,10 @@
 
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
+import type { CodeHost } from '@/core/delivery/model';
 import { nextRuns, parseCron } from '@/core/flows/cron';
 import type { FlowAction, FlowCondition, FlowTrigger, Operator } from '@/core/flows/types';
-import { OPERATORS } from '@/core/flows/types';
+import { OPERATORS, ROLLBACK_FROM_TRIGGER } from '@/core/flows/types';
 import { useNow } from '@/shared/lib/clock';
 import { useFormat } from '@/shared/lib/format';
 import type { MessageKey } from '@/shared/i18n/translate';
@@ -13,12 +14,15 @@ import { useLocale, useTranslator } from '@/shared/i18n/provider';
 import { Icon } from '@/shared/ui/icons';
 import { Segmented } from '@/shared/ui/interactive';
 import { saveFlowAction } from '../actions';
+import { PipelineActionFields } from './pipeline-action';
 
 export interface FlowEditorOptions {
   resources: { id: string; name: string; kind: string; keys: string[] }[];
   workers: { id: string; name: string; kind: 'worker' | 'api'; relations: { id: string; label: string }[] }[];
   policies: { id: string; name: string }[];
   ruleKeys: string[];
+  repositories: { id: string; fullName: string; provider: CodeHost }[];
+  links: { id: string; label: string }[];
 }
 
 export interface FlowEditorValue {
@@ -50,6 +54,10 @@ function defaultAction(type: ActionType, options: FlowEditorOptions): FlowAction
       return { type, policyId: options.policies[0]?.id ?? '' };
     case 'resize':
       return { type, workerId: worker?.id ?? '', cpu: '1', memory: '1Gi' };
+    case 'pipeline':
+      return { type, repositoryId: options.repositories[0]?.id ?? '', workflow: '', ref: null, inputs: {} };
+    case 'rollback':
+      return { type, linkId: options.links[0]?.id ?? '' };
   }
 }
 
@@ -113,13 +121,16 @@ export function FlowEditor({ projectId, slug, options, initial }: { projectId: s
                   ? { type, ruleKeys: [], minSeverity: 'WARN' }
                   : type === 'schedule'
                     ? { type, cron: '0 9 * * 1-5', timeZone: 'Europe/Istanbul' }
-                    : { type: 'external' },
+                    : type === 'regression'
+                      ? { type, resourceIds: [] }
+                      : { type: 'external' },
             )
           }
           options={[
             { value: 'interval', label: t('flow.trigger.interval') },
             { value: 'schedule', label: t('flow.trigger.schedule') },
             { value: 'finding', label: t('flow.trigger.finding') },
+            { value: 'regression', label: t('flow.trigger.regression') },
             { value: 'external', label: t('flow.trigger.external') },
           ]}
         />
@@ -178,6 +189,26 @@ export function FlowEditor({ projectId, slug, options, initial }: { projectId: s
             <div className="field full">
               <SchedulePreview cron={trigger.cron} timeZone={trigger.timeZone} />
             </div>
+          </div>
+        ) : null}
+        {trigger.type === 'regression' ? (
+          <div className="field">
+            <label htmlFor="flow-regression">{t('flow.trigger.regressionResources')}</label>
+            <select
+              id="flow-regression"
+              className="select"
+              multiple
+              size={6}
+              value={trigger.resourceIds}
+              onChange={(event) => setTrigger({ type: 'regression', resourceIds: Array.from(event.target.selectedOptions).map((option) => option.value) })}
+            >
+              {options.resources.map((resource) => (
+                <option key={resource.id} value={resource.id}>
+                  {resource.name}
+                </option>
+              ))}
+            </select>
+            <span className="hint">{t('flow.trigger.regressionHint')}</span>
           </div>
         ) : null}
         {trigger.type === 'external' ? <span className="hint">{t('flow.trigger.externalHint')}</span> : null}
@@ -250,6 +281,8 @@ export function FlowEditor({ projectId, slug, options, initial }: { projectId: s
           <option value="webhook">{t('flow.action.webhook')}</option>
           <option value="backup">{t('flow.action.backup')}</option>
           <option value="resize">{t('flow.action.resize')}</option>
+          <option value="pipeline">{t('flow.action.pipeline')}</option>
+          <option value="rollback">{t('flow.action.rollback')}</option>
         </select>
         <span className="hint">{t(`flow.actionHint.${action.type}` as MessageKey)}</span>
         {action.type === 'resize' ? (
@@ -362,6 +395,24 @@ export function FlowEditor({ projectId, slug, options, initial }: { projectId: s
             <label htmlFor="act-url">{t('flow.action.url')}</label>
             <input id="act-url" className="input mono" value={action.url} onChange={(event) => setAction({ ...action, url: event.target.value })} required />
           </div>
+        ) : null}
+        {action.type === 'pipeline' ? <PipelineActionFields projectId={projectId} action={action} onChange={setAction} repositories={options.repositories} /> : null}
+        {action.type === 'rollback' ? (
+          options.links.length || trigger.type === 'regression' ? (
+            <div className="field">
+              <label htmlFor="act-link">{t('flow.action.link')}</label>
+              <select id="act-link" className="select" value={action.linkId} onChange={(event) => setAction({ ...action, linkId: event.target.value })}>
+                {trigger.type === 'regression' ? <option value={ROLLBACK_FROM_TRIGGER}>{t('flow.rollback.fromTrigger')}</option> : null}
+                {options.links.map((link) => (
+                  <option key={link.id} value={link.id}>
+                    {link.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <span className="hint">{t('flow.rollback.noLinks')}</span>
+          )
         ) : null}
         {action.type === 'backup' ? (
           <div className="field">

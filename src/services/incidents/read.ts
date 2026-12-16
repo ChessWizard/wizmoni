@@ -20,7 +20,7 @@ import { decodeCursor, pageOf, pageSize } from '@/services/db/cursor';
 import { projectGraph } from './graph';
 import { incidentSilence } from './suppress';
 
-export type IncidentFilter = 'active' | 'resolved' | 'all';
+export type IncidentFilter = 'active' | 'resolved' | 'archived' | 'all';
 
 export interface IncidentItem {
   id: string;
@@ -40,6 +40,8 @@ export interface IncidentItem {
   resolvedAt: number | null;
   postmortemStatus: string | null;
   public: boolean;
+  archivedAt: number | null;
+  archivedUntil: number | null;
 }
 
 const LIST_INCLUDE = { findings: { select: { id: true, status: true, ruleKey: true, params: true } } } satisfies Prisma.IncidentInclude;
@@ -70,19 +72,22 @@ function itemOf(row: ListRow, resourceName: Map<string, string>, ownerName: Map<
     origin: row.origin,
     rootName: row.rootResourceId ? (resourceName.get(row.rootResourceId) ?? null) : null,
     findings: row.findings.length,
-    activeFindings: row.findings.filter((finding) => finding.status !== 'RESOLVED').length,
+    activeFindings: row.findings.filter((finding) => finding.status === 'OPEN' || finding.status === 'ACKNOWLEDGED').length,
     owner: row.ownerId ? (ownerName.get(row.ownerId) ?? null) : null,
     startedAt: row.startedAt.getTime(),
     acknowledgedAt: row.acknowledgedAt?.getTime() ?? null,
     resolvedAt: row.resolvedAt?.getTime() ?? null,
     postmortemStatus: row.postmortemStatus,
     public: row.public,
+    archivedAt: row.archivedAt?.getTime() ?? null,
+    archivedUntil: row.archivedUntil?.getTime() ?? null,
   };
 }
 
 function statusWhere(filter: IncidentFilter): Prisma.IncidentWhereInput {
-  if (filter === 'active') return { status: { in: ['OPEN', 'ACKNOWLEDGED', 'MONITORING'] } };
+  if (filter === 'active') return { status: { in: ['OPEN', 'ACKNOWLEDGED', 'MONITORING'] }, archivedAt: null };
   if (filter === 'resolved') return { status: 'RESOLVED' };
+  if (filter === 'archived') return { archivedAt: { not: null } };
   return {};
 }
 
@@ -120,6 +125,7 @@ export interface IncidentCounts {
   open: number;
   acknowledged: number;
   monitoring: number;
+  archived: number;
   resolved30d: number;
   mttaMin: number | null;
   mttrMin: number | null;
@@ -127,19 +133,20 @@ export interface IncidentCounts {
 
 export async function incidentCounts(projectId: string): Promise<IncidentCounts> {
   const since = new Date(Date.now() - 30 * DAY_MS);
-  const [grouped, recent] = await Promise.all([
-    prisma.incident.groupBy({ by: ['status'], where: { projectId, status: { in: ['OPEN', 'ACKNOWLEDGED', 'MONITORING'] } }, _count: { _all: true } }),
+  const [grouped, recent, archived] = await Promise.all([
+    prisma.incident.groupBy({ by: ['status'], where: { projectId, status: { in: ['OPEN', 'ACKNOWLEDGED', 'MONITORING'] }, archivedAt: null }, _count: { _all: true } }),
     prisma.incident.findMany({ where: { projectId, startedAt: { gte: since } }, select: { startedAt: true, acknowledgedAt: true, resolvedAt: true, status: true } }),
+    prisma.incident.count({ where: { projectId, archivedAt: { not: null } } }),
   ]);
   const count = (status: IncidentStatus) => grouped.find((row) => row.status === status)?._count._all ?? 0;
   const acked = recent.filter((row) => row.acknowledgedAt).map((row) => ((row.acknowledgedAt as Date).getTime() - row.startedAt.getTime()) / 60_000);
   const resolved = recent.filter((row) => row.resolvedAt).map((row) => ((row.resolvedAt as Date).getTime() - row.startedAt.getTime()) / 60_000);
   const mean = (values: number[]) => (values.length ? Math.round((values.reduce((sum, value) => sum + value, 0) / values.length) * 10) / 10 : null);
-  return { open: count('OPEN'), acknowledged: count('ACKNOWLEDGED'), monitoring: count('MONITORING'), resolved30d: resolved.length, mttaMin: mean(acked), mttrMin: mean(resolved) };
+  return { open: count('OPEN'), acknowledged: count('ACKNOWLEDGED'), monitoring: count('MONITORING'), archived, resolved30d: resolved.length, mttaMin: mean(acked), mttrMin: mean(resolved) };
 }
 
 export async function activeIncidentSummary(projectId: string): Promise<{ open: number; acknowledged: number }> {
-  const grouped = await prisma.incident.groupBy({ by: ['status'], where: { projectId, status: { in: ['OPEN', 'ACKNOWLEDGED'] } }, _count: { _all: true } });
+  const grouped = await prisma.incident.groupBy({ by: ['status'], where: { projectId, status: { in: ['OPEN', 'ACKNOWLEDGED'] }, archivedAt: null }, _count: { _all: true } });
   const count = (status: IncidentStatus) => grouped.find((row) => row.status === status)?._count._all ?? 0;
   return { open: count('OPEN'), acknowledged: count('ACKNOWLEDGED') };
 }

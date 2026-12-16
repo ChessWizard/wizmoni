@@ -13,6 +13,13 @@ import { REDIS_RULES } from './redis-rules';
 import type { RuleCategory, RuleContext, RuleDefinition, RuleHit, RuleParams } from './types';
 import { OBSERVE_RULE_KEYS, observeRule } from '../observe/rules';
 import { WORKER_RULES } from './worker-rules';
+import type { ConfirmSpec } from '../insights/confirm';
+import { CONFIRM_NOW, confirmDefaults, confirmSpec } from '../insights/confirm';
+
+function withConfirm(rule: RuleDefinition): RuleDefinition {
+  const spec = rule.confirm ?? CONFIRM_NOW;
+  return { ...rule, confirm: spec, defaults: { ...rule.defaults, ...confirmDefaults(spec) } };
+}
 
 export const RULES: RuleDefinition[] = [
   ...NATS_RULES,
@@ -25,7 +32,7 @@ export const RULES: RuleDefinition[] = [
   ...CLUSTER_RULES,
   ...CERT_RULES,
   ...BACKUP_RULES,
-] as unknown as RuleDefinition[];
+].map((rule) => withConfirm(rule as unknown as RuleDefinition));
 
 export interface RuleTarget {
   /** For a cluster, the kind of its members. */
@@ -74,6 +81,24 @@ export function effectiveParams(rule: RuleDefinition, override?: Override): Rule
     if (key in rule.defaults && typeof value === typeof rule.defaults[key]) params[key] = value;
   }
   return params;
+}
+
+export function ruleConfirm(key: string, override?: Override): ConfirmSpec {
+  const rule = ruleByKey(key);
+  if (!rule) return CONFIRM_NOW;
+  return confirmSpec(rule.confirm ?? CONFIRM_NOW, effectiveParams(rule, override));
+}
+
+export function ruleCategory(key: string): RuleCategory | undefined {
+  return ruleMeta(key)?.category;
+}
+
+export function confirmGroupOf(key: string): string {
+  return ruleByKey(key)?.confirmGroup ?? key;
+}
+
+export function evaluatesWhenFailed(key: string): boolean {
+  return ruleByKey(key)?.whenFailed === true;
 }
 
 export interface EvaluatedHit extends RuleHit {

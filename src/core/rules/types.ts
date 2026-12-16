@@ -1,4 +1,6 @@
 import type { CertificateCheck } from '../certs/types';
+import type { ConfirmSpec } from '../insights/confirm';
+import type { ReachContext } from '../insights/reach';
 import type { Frame } from '../metrics/flatten';
 import type { ResourceDerived } from '../resources/derived';
 import type { ResourceConfig, ResourceKind } from '../resources/kinds';
@@ -14,7 +16,7 @@ export function atLeast(severity: Severity, floor: Severity): boolean {
   return severityRank(severity) >= severityRank(floor);
 }
 
-export type RuleCategory = 'availability' | 'capacity' | 'performance' | 'durability' | 'security' | 'configuration' | 'cost';
+export type RuleCategory = 'availability' | 'capacity' | 'performance' | 'durability' | 'security' | 'configuration' | 'cost' | 'monitoring';
 
 export type RuleParams = Record<string, number | string | boolean>;
 
@@ -75,6 +77,7 @@ export interface RuleContext<P extends RuleParams = RuleParams> {
   backups?: BackupView;
   /** Relations that end at the resource or at one of its members. */
   relations?: RelationView[];
+  reach?: ReachContext;
   params: P;
 }
 
@@ -95,6 +98,9 @@ export interface RuleDefinition<P extends RuleParams = RuleParams> {
   defaults: P;
   /** How many fix keys `rule.<key>.fix.<n>` the catalogue carries, starting at 1. */
   fixes: number;
+  confirm?: ConfirmSpec;
+  confirmGroup?: string;
+  whenFailed?: boolean;
   evaluate(context: RuleContext<P>): RuleHit[];
 }
 

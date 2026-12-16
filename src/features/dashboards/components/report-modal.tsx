@@ -16,12 +16,13 @@ import { withBasePath } from '@/shared/lib/base-path';
 import { useNow, useTimeZone } from '@/shared/lib/clock';
 import { cn } from '@/shared/lib/cn';
 import { useFormat } from '@/shared/lib/format';
+import { usePaged } from '@/shared/lib/use-paged';
 import type { IconName } from '@/shared/ui/icons';
 import { Icon } from '@/shared/ui/icons';
-import { Modal } from '@/shared/ui/interactive';
+import { LoadMore, Modal } from '@/shared/ui/interactive';
 import { Chip, Notice } from '@/shared/ui/primitives';
 import { InlineSkeleton } from '@/shared/ui/skeleton';
-import { deleteReportScheduleAction, reportOverviewAction, saveReportScheduleAction, sendReportAction, toggleReportScheduleAction } from '../report-actions';
+import { deleteReportScheduleAction, reportOverviewAction, reportRunsAction, saveReportScheduleAction, sendReportAction, toggleReportScheduleAction } from '../report-actions';
 
 type Tab = 'export' | 'send' | 'schedules' | 'history';
 
@@ -608,20 +609,22 @@ function RunRow({ run }: { run: RunView }) {
   );
 }
 
-function HistoryTab({ overview }: { overview: ReportOverview }) {
+function HistoryTab({ projectId, dashboardId, overview }: { projectId: string; dashboardId: string; overview: ReportOverview }) {
   const t = useTranslator();
+  const paged = usePaged({ items: overview.runs, next: overview.runsNext }, (cursor) => reportRunsAction(projectId, dashboardId, cursor));
   return (
     <div className="stack">
       <p className="small muted">{t('dashboards.report.history.lede', { days: REPORT_LINK_DAYS })}</p>
-      {overview.runs.length ? (
+      {paged.items.length ? (
         <ul className="report-list">
-          {overview.runs.map((run) => (
+          {paged.items.map((run) => (
             <RunRow key={run.id} run={run} />
           ))}
         </ul>
       ) : (
         <div className="report-empty small muted">{t('dashboards.report.history.empty')}</div>
       )}
+      <LoadMore shown={paged.items.length} next={paged.next} pending={paged.pending} error={paged.error} onMore={paged.loadMore} />
     </div>
   );
 }
@@ -653,7 +656,7 @@ export function ReportModal({ projectId, projectSlug, dashboardId, range, canOpe
     if (!overview) return <InlineSkeleton lines={4} />;
     if (tab === 'send') return <SendTab projectId={projectId} dashboardId={dashboardId} projectSlug={projectSlug} overview={overview} initialRange={range} onOverview={setOverview} />;
     if (tab === 'schedules') return <SchedulesTab projectId={projectId} dashboardId={dashboardId} projectSlug={projectSlug} overview={overview} initialRange={range} onOverview={setOverview} />;
-    return <HistoryTab overview={overview} />;
+    return <HistoryTab projectId={projectId} dashboardId={dashboardId} overview={overview} />;
   };
 
   return (

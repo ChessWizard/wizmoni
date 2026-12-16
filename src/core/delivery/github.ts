@@ -24,6 +24,9 @@ export const ghWorkflowSchema = z.object({ id: z.number(), name: z.string(), pat
 export const ghWorkflowsSchema = z.object({ workflows: z.array(ghWorkflowSchema).default([]) });
 export type GhWorkflow = z.infer<typeof ghWorkflowSchema>;
 
+export const ghDispatchSchema = z.object({ workflow_run_id: z.number(), run_url: text, html_url: text });
+export const ghEnvironmentsSchema = z.object({ environments: z.array(z.object({ id: z.number(), name: z.string() })).default([]) });
+
 export const ghRunSchema = z.object({
   id: z.number(),
   name: text,

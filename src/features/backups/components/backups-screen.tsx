@@ -1,18 +1,23 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import type { BackupStrategy } from '@/core/backups/types';
 import { STRATEGY_KEEPS_EVERYTHING, STRATEGY_STORAGE } from '@/core/backups/types';
 import type { ResourceKind } from '@/core/resources/kinds';
+import type { BackupRunView } from '@/services/backups/history';
 import type { BackupPlan } from '@/services/backups/runner';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { useFormat } from '@/shared/lib/format';
+import type { PageOf } from '@/shared/lib/use-paged';
+import { usePaged } from '@/shared/lib/use-paged';
 import { AutoRefresh } from '@/shared/ui/auto-refresh';
 import { Icon } from '@/shared/ui/icons';
-import { ActionButton, CommandBlock, ConfirmButton, Segmented } from '@/shared/ui/interactive';
+import { ActionButton, CommandBlock, ConfirmButton, LoadMore, Segmented } from '@/shared/ui/interactive';
 import { Chip, Empty, Notice, PageHead, Panel } from '@/shared/ui/primitives';
 import {
+  backupRunsAction,
   checkDraftAction,
   checkPolicyAction,
   deletePolicyAction,
@@ -50,19 +55,7 @@ export interface BackupPolicyRow {
   lastStatus: string | null;
 }
 
-export interface BackupRunRow {
-  id: string;
-  policyName: string;
-  trigger: string;
-  status: 'RUNNING' | 'SUCCEEDED' | 'FAILED';
-  startedAt: number;
-  finishedAt: number | null;
-  bytes: number | null;
-  location: string | null;
-  error: string | null;
-  items: { name: string; bytes: number; location: string; command?: string; restoreCommand?: string }[];
-  destinations: { name: string; kind: string; location: string; verified: boolean; encrypted: boolean }[];
-}
+export type BackupRunRow = BackupRunView;
 
 function VerifyRun({ runId }: { runId: string }) {
   const t = useTranslator();
@@ -309,24 +302,26 @@ function PlanView({ plan }: { plan: BackupPlan }) {
         <span className="xs muted">{t('backup.plan.summary', { count: plan.items.length, size: sized.length ? format.bytes(total) : '—' })}</span>
       </div>
       {plan.items.length ? (
-        <table className="table compact">
-          <thead>
-            <tr>
-              <th>{t('backup.plan.item')}</th>
-              <th className="num">{t('backup.plan.rows')}</th>
-              <th className="num">{t('backup.plan.size')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {plan.items.map((item) => (
-              <tr key={item.name}>
-                <td className="mono xs break">{item.name}</td>
-                <td className="num">{item.rows === null ? '—' : format.number(item.rows)}</td>
-                <td className="num">{item.bytes === null ? '—' : format.bytes(item.bytes)}</td>
+        <div className="table-wrap">
+          <table className="table compact">
+            <thead>
+              <tr>
+                <th>{t('backup.plan.item')}</th>
+                <th className="num">{t('backup.plan.rows')}</th>
+                <th className="num">{t('backup.plan.size')}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {plan.items.map((item) => (
+                <tr key={item.name}>
+                  <td className="mono xs break">{item.name}</td>
+                  <td className="num">{item.rows === null ? '—' : format.number(item.rows)}</td>
+                  <td className="num">{item.bytes === null ? '—' : format.bytes(item.bytes)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       ) : null}
       {plan.notes.map((note) => (
         <div key={note.key} className={note.tone === 'warn' ? 'notice small warn' : 'notice small'}>
@@ -672,7 +667,8 @@ export function BackupsScreen({
   project,
   targets,
   policies,
-  runs,
+  runs: firstRuns,
+  runFilter,
   resources,
   credentials,
   canOperate,
@@ -681,7 +677,8 @@ export function BackupsScreen({
   project: { id: string; slug: string };
   targets: BackupTargetRow[];
   policies: BackupPolicyRow[];
-  runs: BackupRunRow[];
+  runs: PageOf<BackupRunRow>;
+  runFilter: string | null;
   resources: BackupResourceOption[];
   credentials: { id: string; name: string }[];
   canOperate: boolean;
@@ -689,7 +686,11 @@ export function BackupsScreen({
 }) {
   const t = useTranslator();
   const format = useFormat();
-  const running = runs.some((run) => run.status === 'RUNNING');
+  const router = useRouter();
+  const paged = usePaged(firstRuns, (cursor) => backupRunsAction(project.id, { policyId: runFilter, cursor }));
+  const runs = paged.items;
+  const running = firstRuns.items.some((run) => run.status === 'RUNNING');
+  const filterRuns = (policyId: string) => router.push(`/p/${project.slug}/backups${policyId ? `?policy=${encodeURIComponent(policyId)}` : ''}`, { scroll: false });
   return (
     <div className="page">
       <AutoRefresh when={running} />
@@ -802,7 +803,22 @@ export function BackupsScreen({
         </div>
       ) : null}
 
-      <Panel title={t('backups.runs')} icon="activity">
+      <Panel
+        title={t('backups.runs')}
+        icon="activity"
+        actions={
+          policies.length > 1 ? (
+            <select className="select select-sm" aria-label={t('backups.runs.filter')} value={runFilter ?? ''} onChange={(event) => filterRuns(event.target.value)}>
+              <option value="">{t('backups.runs.all')}</option>
+              {policies.map((policy) => (
+                <option key={policy.id} value={policy.id}>
+                  {policy.name}
+                </option>
+              ))}
+            </select>
+          ) : null
+        }
+      >
         {runs.length === 0 ? (
           <div className="muted small">{t('backups.noRuns')}</div>
         ) : (
@@ -864,6 +880,7 @@ export function BackupsScreen({
             ))}
           </div>
         )}
+        <LoadMore shown={runs.length} next={paged.next} pending={paged.pending} error={paged.error} onMore={paged.loadMore} />
       </Panel>
     </div>
   );

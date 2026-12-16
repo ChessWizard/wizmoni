@@ -26,7 +26,7 @@ export default async function WorkflowPage({ params, searchParams }: { params: P
   const [, project, t] = await Promise.all([requireUser(), loadProject(slug), serverTranslator()]);
   const base = `/p/${project.slug}/delivery`;
   const [repositories, resources] = await Promise.all([
-    prisma.codeRepository.findMany({ where: { projectId: project.id }, select: { id: true, owner: true, name: true, defaultBranch: true, url: true, links: { select: { resourceId: true } } }, orderBy: [{ owner: 'asc' }, { name: 'asc' }] }),
+    prisma.codeRepository.findMany({ where: { projectId: project.id, provider: 'github' }, select: { id: true, owner: true, name: true, defaultBranch: true, url: true, links: { select: { resourceId: true } } }, orderBy: [{ owner: 'asc' }, { name: 'asc' }] }),
     prisma.resource.findMany({ where: { projectId: project.id }, select: { id: true, name: true, kind: true, config: true }, orderBy: { name: 'asc' } }),
   ]);
 

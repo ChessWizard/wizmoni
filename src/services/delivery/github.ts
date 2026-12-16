@@ -1,10 +1,12 @@
 import { z } from 'zod';
 import type { GitHubErrorKey } from '@/core/delivery/github';
 import { tailText } from '@/core/delivery/logs';
-import { contentPath, ghBranchSchema, ghCompareSchema, ghContentSchema, ghGitCommitSchema, ghJobSchema, ghJobsSchema, ghPendingSchema, ghRepoSchema, ghRunSchema, ghRunsSchema, ghTagSchema, ghTreeSchema, ghUserSchema, ghWorkflowsSchema, githubErrorKey } from '@/core/delivery/github';
+import { contentPath, ghBranchSchema, ghCompareSchema, ghContentSchema, ghDispatchSchema, ghEnvironmentsSchema, ghGitCommitSchema, ghJobSchema, ghJobsSchema, ghPendingSchema, ghRepoSchema, ghRunSchema, ghRunsSchema, ghTagSchema, ghTreeSchema, ghUserSchema, ghWorkflowsSchema, githubErrorKey } from '@/core/delivery/github';
 import { HOST_TRAITS, workflowFile } from '@/core/delivery/model';
 import type { InlineComment, MergeMethod, ReviewEvent } from '@/core/delivery/pulls';
 import { ghCheckRunsSchema, ghIssueCommentSchema, ghPullFileSchema, ghPullSchema, ghReviewCommentSchema, ghReviewSchema, ghStatusSchema } from '@/core/delivery/pulls';
+import type { GhThreadNode, LineComment, ReviewSide } from '@/core/delivery/review';
+import { RESOLVE_THREAD_MUTATION, REVIEW_THREADS_QUERY, UNRESOLVE_THREAD_MUTATION, ghCodeSearchSchema, ghThreadPageSchema } from '@/core/delivery/review';
 import { describeError } from '@/core/format/errors';
 
 export class GitHubError extends Error {
@@ -75,6 +77,40 @@ export function gitHub(token: string, apiUrl?: string | null) {
 
   const repo = (owner: string, name: string) => `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
 
+  async function graphql(query: string, variables: Record<string, unknown>): Promise<unknown> {
+    const url = /\/api\/v3$/.test(base) ? base.replace(/\/api\/v3$/, '/api/graphql') : `${base}/graphql`;
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method: 'POST',
+        headers: { Accept: 'application/json', Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'User-Agent': 'wizmoni' },
+        body: JSON.stringify({ query, variables }),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+        cache: 'no-store',
+      });
+    } catch (error) {
+      throw new GitHubError('delivery.error.unreachable', 0, describeError(error));
+    }
+    const raw = await response.text();
+    let json: unknown = null;
+    try {
+      json = raw ? JSON.parse(raw) : null;
+    } catch {
+      json = null;
+    }
+    if (!response.ok) {
+      const message = json && typeof json === 'object' && typeof (json as { message?: unknown }).message === 'string' ? (json as { message: string }).message : raw.slice(0, 200);
+      throw new GitHubError(githubErrorKey(response.status, response.headers.get('x-ratelimit-remaining')), response.status, message);
+    }
+    const errors = json && typeof json === 'object' && Array.isArray((json as { errors?: unknown }).errors) ? ((json as { errors: { type?: unknown; message?: unknown }[] }).errors ?? []) : [];
+    if (errors.length) {
+      const type = typeof errors[0]?.type === 'string' ? errors[0].type : '';
+      const key: GitHubErrorKey = type === 'FORBIDDEN' ? 'delivery.error.forbidden' : type === 'NOT_FOUND' ? 'delivery.error.notFound' : 'delivery.error.invalid';
+      throw new GitHubError(key, response.status, typeof errors[0]?.message === 'string' ? errors[0].message.slice(0, 200) : '');
+    }
+    return json;
+  }
+
   return {
     async viewer() {
       const reply = await call('GET', '/user');
@@ -144,8 +180,17 @@ export function gitHub(token: string, apiUrl?: string | null) {
     async reviewPending(owner: string, name: string, id: string, environmentIds: number[], state: 'approved' | 'rejected', comment: string) {
       await call('POST', `${repo(owner, name)}/actions/runs/${encodeURIComponent(id)}/pending_deployments`, { body: { environment_ids: environmentIds, state, comment } });
     },
-    async dispatch(owner: string, name: string, workflow: string, ref: string, inputs: Record<string, string>) {
-      await call('POST', `${repo(owner, name)}/actions/workflows/${encodeURIComponent(workflowFile(workflow))}/dispatches`, { body: { ref, inputs } });
+    async dispatch(owner: string, name: string, workflow: string, ref: string, inputs: Record<string, string>): Promise<{ runId: string; url: string | null } | null> {
+      const reply = await call('POST', `${repo(owner, name)}/actions/workflows/${encodeURIComponent(workflowFile(workflow))}/dispatches`, { body: { ref, inputs } });
+      const details = ghDispatchSchema.safeParse(reply.json);
+      return details.success ? { runId: String(details.data.workflow_run_id), url: details.data.html_url ?? null } : null;
+    },
+    async workflowRuns(owner: string, name: string, workflow: string, options: { event?: string; branch?: string; created?: string }) {
+      const reply = await call('GET', `${repo(owner, name)}/actions/workflows/${encodeURIComponent(workflowFile(workflow))}/runs`, { query: { per_page: 10, event: options.event, branch: options.branch, created: options.created } });
+      return parse(ghRunsSchema, reply.json).workflow_runs;
+    },
+    async environments(owner: string, name: string) {
+      return parse(ghEnvironmentsSchema, (await call('GET', `${repo(owner, name)}/environments`, { query: { per_page: 100 } })).json).environments;
     },
     async rerun(owner: string, name: string, id: string, failedOnly: boolean) {
       await call('POST', `${repo(owner, name)}/actions/runs/${encodeURIComponent(id)}/${failedOnly ? 'rerun-failed-jobs' : 'rerun'}`);
@@ -190,6 +235,60 @@ export function gitHub(token: string, apiUrl?: string | null) {
     },
     async comment(owner: string, name: string, number: number, body: string) {
       await call('POST', `${repo(owner, name)}/issues/${number}/comments`, { body: { body } });
+    },
+    async reviewCommentsAll(owner: string, name: string, number: number) {
+      const out: z.infer<typeof ghReviewCommentSchema>[] = [];
+      for (let page = 1; page <= 5; page += 1) {
+        const batch = parse(z.array(ghReviewCommentSchema), (await call('GET', `${repo(owner, name)}/pulls/${number}/comments`, { query: { per_page: 100, page } })).json);
+        out.push(...batch);
+        if (batch.length < 100) break;
+      }
+      return out;
+    },
+    async createReviewComment(owner: string, name: string, number: number, input: { sha: string; path: string; line: number; side: ReviewSide; startLine: number | null; startSide: ReviewSide | null; body: string }) {
+      const range = input.startLine && input.startLine !== input.line ? { start_line: input.startLine, start_side: input.startSide ?? input.side } : {};
+      const reply = await call('POST', `${repo(owner, name)}/pulls/${number}/comments`, { body: { commit_id: input.sha, path: input.path, line: input.line, side: input.side, ...range, body: input.body } });
+      return parse(ghReviewCommentSchema, reply.json);
+    },
+    async replyToReviewComment(owner: string, name: string, number: number, commentId: number, body: string) {
+      const reply = await call('POST', `${repo(owner, name)}/pulls/${number}/comments/${encodeURIComponent(String(commentId))}/replies`, { body: { body } });
+      return parse(ghReviewCommentSchema, reply.json);
+    },
+    async submitReview(owner: string, name: string, number: number, input: { sha: string; event: ReviewEvent; body: string; comments: LineComment[] }): Promise<{ id: number | null; url: string | null }> {
+      const comments = input.comments.map((comment) => ({
+        path: comment.path,
+        line: comment.line,
+        side: comment.side,
+        ...(comment.startLine && comment.startLine !== comment.line ? { start_line: comment.startLine, start_side: comment.startSide ?? comment.side } : {}),
+        body: comment.body,
+      }));
+      const reply = await call('POST', `${repo(owner, name)}/pulls/${number}/reviews`, { body: { commit_id: input.sha, event: input.event, body: input.body, ...(comments.length ? { comments } : {}) } });
+      const review = z.object({ id: z.number(), html_url: z.string().nullable().optional() }).safeParse(reply.json);
+      return review.success ? { id: review.data.id, url: review.data.html_url ?? null } : { id: null, url: null };
+    },
+    async reviewThreadStates(owner: string, name: string, number: number): Promise<GhThreadNode[]> {
+      const nodes: GhThreadNode[] = [];
+      let after: string | null = null;
+      for (let page = 0; page < 5; page += 1) {
+        const reply: unknown = await graphql(REVIEW_THREADS_QUERY, { owner, name, number, after });
+        const threads = parse(ghThreadPageSchema, reply).data?.repository?.pullRequest?.reviewThreads;
+        if (!threads) break;
+        for (const node of threads.nodes) if (node) nodes.push(node);
+        if (!threads.pageInfo.hasNextPage || !threads.pageInfo.endCursor) break;
+        after = threads.pageInfo.endCursor;
+      }
+      return nodes;
+    },
+    async setThreadResolved(threadId: string, resolved: boolean): Promise<boolean> {
+      const json = await graphql(resolved ? RESOLVE_THREAD_MUTATION : UNRESOLVE_THREAD_MUTATION, { threadId });
+      const field = resolved ? 'resolveReviewThread' : 'unresolveReviewThread';
+      const parsed = z.object({ data: z.record(z.string(), z.object({ thread: z.object({ isResolved: z.boolean() }) }).nullable()) }).safeParse(json);
+      const state = parsed.success ? parsed.data.data[field]?.thread.isResolved : undefined;
+      return typeof state === 'boolean' ? state : resolved;
+    },
+    async searchCode(owner: string, name: string, text: string, perPage = 5): Promise<string[]> {
+      const reply = await call('GET', '/search/code', { query: { q: `${text} repo:${owner}/${name}`, per_page: perPage } });
+      return parse(ghCodeSearchSchema, reply.json).items.map((item) => item.path);
     },
     async review(owner: string, name: string, number: number, input: { sha: string; event: ReviewEvent; body: string; comments: InlineComment[] }) {
       await call('POST', `${repo(owner, name)}/pulls/${number}/reviews`, {
@@ -267,6 +366,7 @@ export function gitHub(token: string, apiUrl?: string | null) {
     },
     call,
     parse,
+    graphql,
   };
 }
 

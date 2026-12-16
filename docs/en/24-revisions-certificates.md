@@ -28,11 +28,45 @@ Every change is an outward action, so it goes through a confirmation that names 
 
 ## Certificates
 
-About once an hour wizmoni opens a TLS handshake to each TLS address of a resource — a NATS client or monitoring port, `rediss://`, an `https` ClickHouse or health-check address, an endpoint — reads the certificate the server presents and closes. Nothing is sent after the handshake. The **Certificates** tab shows each certificate's subject, names, issuer, expiry, whether it verifies against the trust configured for the resource, the protocol and the cipher.
+About once an hour wizmoni opens a TLS handshake to each TLS address of a resource — a NATS client or monitoring port, `rediss://`, PostgreSQL (unless `sslmode` is `disable`), an `https` ClickHouse or health-check address, an endpoint — reads the certificate the server presents and closes. Nothing is sent after the handshake. The **Certificates** tab of a resource shows each certificate's subject, alternative names, issuer chain, key and signature, expiry, the protocol and the cipher, and the exact reason of the last check.
 
-On Kubernetes it also lists the namespace's cert-manager certificates: what they cover, whether they are ready, when they expire and when cert-manager will renew them. **Renew now** does what `cmctl renew` does — the certificate gets an `Issuing` condition and cert-manager issues a new one — after a dry run, with a confirmation, an audit entry and a change notification.
+### How a check is made
 
-Findings watch all of it: a certificate that expires within 21 days (critical within 7), one that does not verify, a handshake that fails, and a weak protocol or key. Elsewhere renewal stays with whoever issues the certificate; wizmoni shows when it is due.
+| Step | What wizmoni does |
+|---|---|
+| Speak the protocol | NATS: read the `INFO` line and start TLS on the same connection; when the server waits for the client hello first (`handshake_first`), start TLS without reconnecting. PostgreSQL: send the `SSLRequest` and start TLS after `S`. Redis, ClickHouse and HTTPS: TLS at once |
+| Name to check | The server name set in the resource's TLS settings, else the host of the address. An IP address is matched against the certificate's IP alternative names and no SNI is sent; a host name is matched against its DNS names, wildcards included |
+| Trust | The system's CAs, plus the CA on the resource's TLS settings and any CA bundle or chain uploaded on **Security › Certificates** and assigned to the resource (or to its cluster). A client certificate set on the resource, or an uploaded one, is presented when the server asks |
+| Revocation | When the server staples an OCSP answer, a revoked certificate is reported |
+| Close | The handshake is completed and the connection closed cleanly, so servers log no `EOF` |
+
+### What counts as a problem
+
+Connection problems and certificate problems are kept apart:
+
+| Reading | Meaning | Finding |
+|---|---|---|
+| Could not be read | No connection, no answer in time, an unexpected answer, TLS not offered, or the handshake failed | `cert.handshake` (info) only after the number of consecutive hourly checks set in the rule (`checks`, 2 by default) |
+| Expired, expiring | The end date has passed or is near | `cert.expiry`, by the expiry steps below |
+| Not valid yet, name does not match, not trusted, revoked | The certificate does not verify against the trust given to the resource | `cert.invalid`, only when a second reading a few seconds later agrees |
+| Weak key, weak signature, old TLS version | RSA under 2048 bits, EC under 256 bits, DSA, MD5 or SHA-1 signatures, TLS 1.0 or 1.1 | `cert.weak` |
+
+A single failed handshake never opens a finding: the check is repeated, and a reading that does not repeat is shown as recovered. When verification is turned off for a resource (`insecure`, or PostgreSQL `sslmode` other than `verify-full`), only the dates and the strength are judged. Adding the right CA, by hand or by uploading it, starts a new check at once and clears the finding.
+
+### Expiry alerts
+
+| Step | Default | Severity |
+|---|---|---|
+| `infoDays` | 30 | Info (shown, not announced) |
+| `warnDays` | 14 | Warning |
+| `critDays` | 7 | Critical, also once expired |
+| `finalDays` | 1 | A separate critical reminder |
+
+The steps are the parameters of the `cert.expiry` rule: change them for the project under **Insights › Rules**. A certificate can have its own steps, or none, on **Security › Certificates** (details › **Expiry alerts**). Findings are routed like any other: see [Notifications](10-notifications.md) for the routes. The same steps date uploaded certificates and the CA bundles and client certificates stored on resources.
+
+### Renewal
+
+On Kubernetes the tab also lists the namespace's cert-manager certificates: what they cover, whether they are ready, when they expire and when cert-manager will renew them. **Renew now** does what `cmctl renew` does — the certificate gets an `Issuing` condition and cert-manager issues a new one — after a dry run, with a confirmation, an audit entry and a change notification. The **Renewal** column then follows the request: requested, issuing, renewed (a new revision or a later end date), failed (cert-manager reported a failure, or the certificate stayed not ready) or no progress after 30 minutes. Elsewhere renewal stays with whoever issues the certificate; wizmoni shows when it is due, and **Check now** confirms the new one.
 
 <!-- foot -->
 ← Previous: [Logs Explorer](23-logs.md) · [Documentation](README.md) · Next: [Watching PostgreSQL](25-postgres.md) →

@@ -65,7 +65,7 @@ function Detail({ project, row, names, canConfigure, chaosEnabled }: { project: 
       icon="alert"
       actions={
         canConfigure ? (
-          <Link className="btn btn-sm" href={`/p/${project.slug}/planning?tab=chaos&target=${row.nodeId}`}>
+          <Link className="btn btn-sm" href={`/p/${project.slug}/tests?tab=chaos&target=${encodeURIComponent(row.nodeId)}`}>
             {t('deps.planExperiment')}
           </Link>
         ) : null
@@ -79,7 +79,7 @@ function Detail({ project, row, names, canConfigure, chaosEnabled }: { project: 
         {row.lastRun ? (
           <div className="row" style={{ gap: 8 }}>
             <span className="small">{t('deps.lastRun', { at: format.dateTime(row.lastRun.at) })}</span>
-            <Link href={`/p/${project.slug}/planning/chaos/${row.lastRun.id}`}>
+            <Link href={`/p/${project.slug}/tests/chaos/${row.lastRun.id}`}>
               <VerdictChip verdict={row.lastRun.verdict} />
             </Link>
           </div>

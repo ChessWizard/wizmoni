@@ -40,7 +40,10 @@ function github(call: Call): Response {
   if (path === '/repos/acme/api/actions/runs') return call.headers['If-None-Match'] === `"${gh.etag}"` ? new Response(null, { status: 304 }) : json({ total_count: gh.runs.length, workflow_runs: gh.runs }, 200, { etag: `"${gh.etag}"` });
   if (path.endsWith('/pending_deployments')) return method === 'GET' ? json(gh.pending) : json([]);
   if (path.endsWith('/jobs')) return json({ total_count: 1, jobs: [{ id: 1, name: 'deploy', status: 'completed', conclusion: 'success', started_at: '2026-12-10T10:01:00Z', completed_at: '2026-12-10T10:05:00Z', steps: [{ name: 'helm upgrade', number: 1, status: 'completed', conclusion: 'success' }] }] });
-  if (path.endsWith('/dispatches')) return new Response(null, { status: 204 });
+  if (path.startsWith('/repos/acme/api/contents/')) return json({ type: 'file', name: 'deploy.yml', path: '.github/workflows/deploy.yml', encoding: 'base64', sha: 'abc', size: 10, content: Buffer.from('on:\n  workflow_dispatch:\n    inputs:\n      image_tag:\n        type: string\n      dry_run:\n        type: boolean\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n').toString('base64') });
+  if (path.endsWith('/environments')) return json({ total_count: 0, environments: [] });
+  if (path.endsWith('/dispatches')) return json({ workflow_run_id: 900, run_url: 'https://api.github.com/repos/acme/api/actions/runs/900', html_url: 'https://github.com/acme/api/actions/runs/900' });
+  if (path === '/repos/acme/api/actions/runs/900') return json(workflowRun(900, { status: 'queued', conclusion: null, event: 'workflow_dispatch', created_at: new Date().toISOString() }));
   if (path.endsWith('/rerun') || path.endsWith('/rerun-failed-jobs')) return new Response(null, { status: 201 });
   if (path.endsWith('/cancel')) return new Response(null, { status: 202 });
   return json({ message: `unexpected ${method} ${path}` }, 500);
@@ -193,7 +196,7 @@ describe.skipIf(!url)('Delivery on PostgreSQL with a fake GitHub', () => {
     gh.pending = [{ environment: { id: 11, name: 'production' }, current_user_can_approve: false }];
     expect(await actions.reviewAction(project.id, { runId: waiting.id, decision: 'rejected' })).toEqual({ error: 'delivery.error.cannotApprove' });
 
-    expect(await actions.dispatchAction(project.id, { linkId: linked.id, ref: 'main', inputs: { image_tag: 'v2', dry_run: 'false' } })).toEqual({ ok: true, ref: 'main' });
+    expect(await actions.dispatchAction(project.id, { linkId: linked.id, ref: 'main', inputs: { image_tag: 'v2', dry_run: 'false' } })).toMatchObject({ ok: true, ref: 'main' });
     const dispatch = gh.calls.find((call) => call.path.endsWith('/dispatches'));
     expect(dispatch?.path).toBe('/repos/acme/api/actions/workflows/deploy.yml/dispatches');
     expect(dispatch?.body).toEqual({ ref: 'main', inputs: { image_tag: 'v2', dry_run: 'false' } });
@@ -201,7 +204,7 @@ describe.skipIf(!url)('Delivery on PostgreSQL with a fake GitHub', () => {
     await expect(actions.dispatchAction(other.id, { linkId: linked.id })).rejects.toThrow('forbidden');
     expect(await actions.dispatchAction(project.id, { linkId: linked.id, ref: 'bad..ref' })).toEqual({ error: 'delivery.error.ref' });
 
-    expect(await actions.rerunAction(project.id, failed.id, true)).toEqual({ ok: true });
+    expect(await actions.rerunAction(project.id, failed.id, true)).toEqual({ ok: true, runId: failed.id });
     expect(await actions.cancelAction(project.id, waiting.id)).toEqual({ ok: true });
     expect(gh.calls.filter((call) => call.method === 'POST').map((call) => call.path)).toEqual([
       `/repos/acme/api/actions/runs/104/pending_deployments`,
@@ -253,7 +256,7 @@ describe.skipIf(!url)('Delivery on PostgreSQL with a fake GitHub', () => {
 
     expect(await actions.dispatchAction(project.id, { linkId: linked.id, ref: '', inputs: {} })).toEqual({ error: 'delivery.error.tagRequired' });
     gh.calls.length = 0;
-    expect(await actions.dispatchAction(project.id, { linkId: linked.id, ref: 'v1.4.0', inputs: {} })).toEqual({ ok: true, ref: 'v1.4.0' });
+    expect(await actions.dispatchAction(project.id, { linkId: linked.id, ref: 'v1.4.0', inputs: {} })).toMatchObject({ ok: true, ref: 'v1.4.0' });
     expect(gh.calls.find((call) => call.path.endsWith('/dispatches'))?.body).toEqual({ ref: 'v1.4.0', inputs: {} });
   });
 });

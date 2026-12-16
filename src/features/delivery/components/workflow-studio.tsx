@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState, useTransition } from 'react';
 import type { LintIssue, TemplateKey } from '@/core/delivery/workflows';
@@ -18,6 +19,7 @@ import { ButtonLink, Chip, Notice, Panel } from '@/shared/ui/primitives';
 import { draftWorkflowAction, saveWorkflowAction } from '../actions';
 import { useErrorText } from './delivery-parts';
 import { LineDiff } from './line-diff';
+import { RunWorkflowDialog } from './run-workflow-dialog';
 
 export interface StudioRepository {
   id: string;
@@ -94,6 +96,7 @@ export function WorkflowStudio({
     return `${base}/workflow${text ? `?${text}` : ''}`;
   };
 
+  const [running, setRunning] = useState(false);
   const [path, setPath] = useState(initial.path);
   const [content, setContent] = useState(initial.content);
   const [previous, setPrevious] = useState<string | null>(null);
@@ -200,9 +203,9 @@ export function WorkflowStudio({
             <strong>{t('delivery.workflow.patchNotice')}</strong>
             {initial.note ? <span>{initial.note}</span> : null}
             {initial.runId ? (
-              <a href={`${base}?run=${initial.runId}`} className="xs">
+              <Link href={`${base}?run=${initial.runId}`} className="xs">
                 {t('delivery.workflow.backToRun')}
-              </a>
+              </Link>
             ) : null}
           </div>
         </Notice>
@@ -297,19 +300,21 @@ export function WorkflowStudio({
                 <p className="small muted" style={{ margin: 0 }}>
                   {t('delivery.workflow.needsLede')}
                 </p>
-                <table className="table">
-                  <tbody>
-                    {needs.map((need) => (
-                      <tr key={`${need.kind}:${need.name}`}>
-                        <td className="mono small">{need.name}</td>
-                        <td>
-                          <Chip tone={need.kind === 'secret' ? 'warn' : 'muted'}>{t(`delivery.workflow.kind.${need.kind}` as MessageKey)}</Chip>
-                        </td>
-                        <td className="small">{needText(need)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <div className="table-wrap">
+                  <table className="table">
+                    <tbody>
+                      {needs.map((need) => (
+                        <tr key={`${need.kind}:${need.name}`}>
+                          <td className="mono small">{need.name}</td>
+                          <td>
+                            <Chip tone={need.kind === 'secret' ? 'warn' : 'muted'}>{t(`delivery.workflow.kind.${need.kind}` as MessageKey)}</Chip>
+                          </td>
+                          <td className="small">{needText(need)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
                 <div className="row wrap" style={{ gap: 12 }}>
                   {secretsUrl ? (
                     <a className="xs" href={secretsUrl} target="_blank" rel="noreferrer">
@@ -347,17 +352,23 @@ export function WorkflowStudio({
                 <span className="xs muted">{t('delivery.workflow.files', { count: files.length })}</span>
                 <div className="workflow-files">
                   {files.map((file) => (
-                    <a key={file.path} href={studioHref({ repo: repository.id, path: file.path })} className={`workflow-file${file.path === path ? ' is-on' : ''}`}>
+                    <Link key={file.path} href={studioHref({ repo: repository.id, path: file.path })} className={`workflow-file${file.path === path ? ' is-on' : ''}`}>
                       <Icon name="code" size={13} />
                       <span className="mono xs">{file.name}</span>
-                    </a>
+                    </Link>
                   ))}
-                  <a href={studioHref({ repo: repository.id })} className={`workflow-file${initial.source === 'new' ? ' is-on' : ''}`}>
+                  <Link href={studioHref({ repo: repository.id })} className={`workflow-file${initial.source === 'new' ? ' is-on' : ''}`}>
                     <Icon name="plus" size={13} />
                     <span className="xs">{t('delivery.workflow.newWorkflow')}</span>
-                  </a>
+                  </Link>
                 </div>
               </div>
+              {canOperate && initial.source === 'file' && WORKFLOW_PATH.test(initial.path) ? (
+                <button type="button" className="btn btn-sm btn-primary" onClick={() => setRunning(true)}>
+                  <Icon name="play" size={14} />
+                  {t('delivery.workflow.run')}
+                </button>
+              ) : null}
               <div className="workflow-divider" />
               <span className="xs muted">{t('delivery.workflow.fromTemplate')}</span>
               <select className="select" value={resourceId} onChange={(event) => setResourceId(event.target.value)} aria-label={t('delivery.workflow.server')}>
@@ -521,6 +532,18 @@ export function WorkflowStudio({
           </Panel>
         </div>
       </div>
+      {running ? (
+        <RunWorkflowDialog
+          project={project}
+          repositories={repositories.map((item) => ({ id: item.id, fullName: item.fullName }))}
+          initial={{ repositoryId: repository.id, workflow: initial.path, locked: true }}
+          onClose={() => setRunning(false)}
+          onStarted={(result) => {
+            setRunning(false);
+            router.push(result.runId ? `${base}?run=${result.runId}` : `${base}?filter=active`);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

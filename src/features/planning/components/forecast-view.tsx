@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
+import type { AssessmentItem } from '@/core/claude/assessment';
 import type { ForecastStatus } from '@/core/planning/forecast';
 import { DAY_MS } from '@/core/planning/forecast';
 import type { ForecastReport, ForecastRow } from '@/services/planning/forecast';
@@ -12,6 +13,8 @@ import { AreaChart } from '@/shared/ui/charts';
 import { ActionButton } from '@/shared/ui/interactive';
 import { Chip, Empty, Kv, Notice, Panel } from '@/shared/ui/primitives';
 import { ResourceMark } from '@/shared/ui/tech-logos';
+import { ClaudeAssessment, ClaudeNote, useAssessmentItems } from '@/features/insights/components/claude-assessment';
+import { SourceTag } from '@/features/insights/components/claude-parts';
 import { savePlanningSettingsAction } from '../actions';
 import { metricLabel, useUnitValue, useWhen } from './shared';
 
@@ -39,7 +42,7 @@ function ForecastChart({ row, now }: { row: ForecastRow; now: number }) {
   );
 }
 
-function Detail({ row, now }: { row: ForecastRow; now: number }) {
+function Detail({ row, now, claude }: { row: ForecastRow; now: number; claude?: AssessmentItem }) {
   const t = useTranslator();
   const format = useFormat();
   const value = useUnitValue();
@@ -66,6 +69,12 @@ function Detail({ row, now }: { row: ForecastRow; now: number }) {
           ]}
         />
       </div>
+      {claude ? (
+        <div className="claude-detail">
+          <ClaudeNote item={claude} />
+          <div className="small muted analysis-text">{claude.detail}</div>
+        </div>
+      ) : null}
       <div className="xs faint" style={{ marginTop: 8 }}>
         {t('forecast.howRead')}
       </div>
@@ -126,6 +135,12 @@ export function ForecastView({ project, report, canConfigure }: { project: { id:
   const soon = report.rows.filter((item) => item.status === 'crit' || item.status === 'warn');
   const fastest = [...report.rows].filter((item) => item.growthPct !== null && item.growthPct > 0 && item.confidence !== 'low').sort((a, b) => (b.growthPct ?? 0) - (a.growthPct ?? 0))[0] ?? null;
   const seasonal = report.rows.filter((item) => item.seasonality !== 'none').length;
+  const claude = useAssessmentItems(project.id, 'forecast');
+  const measuredAt = report.rows.reduce((latest, item) => Math.max(latest, item.history[item.history.length - 1]?.at ?? 0), 0);
+  const refLabel = (ref: string) => {
+    const match = report.rows.find((item) => item.id === ref);
+    return match ? `${match.resourceName} · ${metricLabel(t, match.key)}` : null;
+  };
 
   if (!report.rows.length)
     return (
@@ -196,6 +211,7 @@ export function ForecastView({ project, report, canConfigure }: { project: { id:
                   <td className="small">
                     {item.toLimit ? when(item.toLimit.expectedAt, now, item.toLimit) : <span className="faint">{t('forecast.noLimit')}</span>}
                     {item.toLimit?.earliestAt && item.toLimit.earliestAt !== item.toLimit.expectedAt && !item.toLimit.already ? <div className="xs faint">{t('forecast.earliest', { days: format.number(Math.max(0, (item.toLimit.earliestAt - now) / DAY_MS), 1) })}</div> : null}
+                    <ClaudeNote item={claude.items.get(item.id)} />
                   </td>
                   <td className="small">
                     {t(`forecast.confidence.${item.confidence}` as MessageKey)}
@@ -211,9 +227,17 @@ export function ForecastView({ project, report, canConfigure }: { project: { id:
             {t('forecast.shortList', { list: report.short.map((item) => `${item.name} · ${metricLabel(t, item.key)} (${format.number(item.days, 1)} d)`).join(', ') })}
           </div>
         ) : null}
+        <div className="source-legend" style={{ marginTop: 8 }}>
+          <span className="eyebrow">{t('source.legend')}</span>
+          {measuredAt ? <SourceTag kind="measured" at={measuredAt} /> : null}
+          <SourceTag kind="computed" at={report.at} />
+          {claude.at ? <SourceTag kind="claude" at={claude.at} /> : null}
+        </div>
       </Panel>
 
-      {row ? <Detail row={row} now={now} /> : null}
+      {row ? <Detail row={row} now={now} claude={claude.items.get(row.id)} /> : null}
+
+      <ClaudeAssessment projectId={project.id} slug={project.slug} analysis="forecast" refLabel={refLabel} computedAt={report.at} />
 
       <div className="grid cols-2 align-start">
         <Panel title={t('forecast.how')} icon="info">

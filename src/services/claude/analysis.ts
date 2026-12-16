@@ -4,7 +4,7 @@ import type { AnalysisTrigger } from '@/core/claude/scopes';
 import { processOfTrigger, resolveChoice } from '@/core/claude/processes';
 import { analysisEngine, languageOf, scopeOf } from '@/core/claude/scopes';
 import type { AnalysisKind, Effort, OutputLanguage, Risk } from '@/core/claude/prompts';
-import { ANALYSIS_INSTRUCTION, CAPACITY_INSTRUCTION, HISTORY_INSTRUCTION, REVIEW_INSTRUCTION, SYSTEM_INSTRUCTION, isOutputLanguage, languageInstruction, riskRank } from '@/core/claude/prompts';
+import { ANALYSIS_INSTRUCTION, CAPACITY_INSTRUCTION, HISTORY_INSTRUCTION, REVIEW_INSTRUCTION, SYSTEM_INSTRUCTION, followUpInstruction, isOutputLanguage, languageInstruction, riskRank } from '@/core/claude/prompts';
 import { describeError } from '@/core/format/errors';
 import { severityRank } from '@/core/rules/types';
 import { readyAgentFor } from '@/services/agent/registry';
@@ -46,6 +46,13 @@ export interface StartAnalysis {
   report?: unknown;
   /** Words shown in the list for a capacity or system analysis: the scenario or the question. */
   label?: string | null;
+  followUp?: FollowUp | null;
+}
+
+export interface FollowUp {
+  parentId: string;
+  rootId: string;
+  question: string;
 }
 
 function kindOf(input: StartAnalysis): AnalysisKind {
@@ -77,9 +84,10 @@ export async function startAnalysis(input: StartAnalysis): Promise<string> {
       input: {
         effort,
         language,
-        ...(finding ? { params: findingParams(finding) } : {}),
+        ...(finding && !input.followUp ? { params: findingParams(finding) } : {}),
         ...(input.report !== undefined ? { report: input.report as object } : {}),
         ...(input.label ? { label: input.label.slice(0, 200) } : {}),
+        ...(input.followUp ? { followUp: { parentId: input.followUp.parentId, rootId: input.followUp.rootId, question: input.followUp.question } } : {}),
       },
       createdById: input.userId ?? null,
     },
@@ -108,6 +116,21 @@ interface StoredInput {
   language?: OutputLanguage;
   params?: Record<string, string | number>;
   report?: unknown;
+  followUp?: FollowUp;
+}
+
+async function threadBlock(followUp: FollowUp): Promise<string> {
+  const rows = await prisma.analysis.findMany({
+    where: { OR: [{ id: followUp.rootId }, { input: { path: ['followUp', 'rootId'], equals: followUp.rootId } }], status: 'SUCCEEDED' },
+    orderBy: { createdAt: 'asc' },
+    take: 12,
+    select: { id: true, input: true, summary: true, actions: true, text: true },
+  });
+  const turns = rows.map((row) => {
+    const stored = (row.input ?? {}) as StoredInput;
+    return { question: stored.followUp?.question ?? null, answer: row.actions ?? row.text ?? row.summary };
+  });
+  return `<earlier_analysis>\n${JSON.stringify(turns, null, 1)}\n</earlier_analysis>`;
 }
 
 async function execute(id: string, machine: { id: string; name: string } | null): Promise<void> {
@@ -123,7 +146,7 @@ async function execute(id: string, machine: { id: string; name: string } | null)
     const effort = stored.effort ?? scope.effort;
     const params = kind === 'finding' && stored.params ? stored.params : null;
     const language: OutputLanguage = isOutputLanguage(stored.language) ? stored.language : 'en';
-    const instruction = `${instructionFor(kind, params)}${settings.history ? HISTORY_INSTRUCTION : ''}${languageInstruction(language)}`;
+    const instruction = `${instructionFor(kind, params)}${stored.followUp ? followUpInstruction(stored.followUp.question) : ''}${settings.history ? HISTORY_INSTRUCTION : ''}${languageInstruction(language)}`;
     let context = await buildContext({
       projectId: row.projectId,
       resourceId: row.resourceId ?? row.finding?.resourceId ?? null,
@@ -131,6 +154,7 @@ async function execute(id: string, machine: { id: string; name: string } | null)
       history: settings.history,
     });
     if (stored.report !== undefined) context += `\n\n<computed_analysis>\n${JSON.stringify(stored.report, null, 1)}\n</computed_analysis>`;
+    if (stored.followUp) context += `\n\n${await threadBlock(stored.followUp)}`;
     let outcome: AnalysisOutcome;
     if (row.engine === 'claude-code') {
       outcome = await cliAnalysis({ context, instruction, model, effort });
@@ -237,7 +261,7 @@ export async function reviewTick(now = Date.now()): Promise<void> {
   const projects = await prisma.project.findMany({ where: { resources: { some: { enabled: true } } }, select: { id: true }, orderBy: { createdAt: 'asc' } });
   const intervalMs = settings.review.everyHours * 3_600_000;
   for (const project of projects) {
-    const last = await prisma.analysis.findFirst({ where: { projectId: project.id, trigger: 'review' }, orderBy: { createdAt: 'desc' }, select: { createdAt: true, status: true } });
+    const last = await prisma.analysis.findFirst({ where: { projectId: project.id, trigger: 'review', kind: 'project' }, orderBy: { createdAt: 'desc' }, select: { createdAt: true, status: true } });
     if (last?.status === 'RUNNING') continue;
     if (last && now - last.createdAt.getTime() < intervalMs) continue;
     await startAnalysis({ projectId: project.id, trigger: 'review', kind: 'project' });

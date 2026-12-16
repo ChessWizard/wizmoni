@@ -2,43 +2,37 @@ import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import type { StatusPage } from '@prisma/client';
 import { maintenanceSpan, nextMaintenance, readSchedule } from '@/core/incidents/silence';
-import { checkSeries } from '@/core/observe/rules';
-import type { ResourceKind } from '@/core/resources/kinds';
 import type { StatusLayout, StatusTheme } from '@/core/status/design';
 import { readAccent, readLayout, readTheme, sameHost } from '@/core/status/design';
-import type { AutoIncidents, DayBar, LiveSignal, PublicSeverity, StatusComponent, StatusLevel, StatusPageInput } from '@/core/status/model';
+import type { AutoIncidents, ComponentState, DayBar, PublicReason, PublicSeverity, SourceRef, StatusComponent, StatusLevel, StatusPageInput, StatusPreviewInput } from '@/core/status/model';
 import {
   DAY_MS,
   DEFAULT_TARGET,
-  UP_KEYS,
-  checkSignal,
-  componentLevel,
-  dayBars,
-  dayKeyOf,
-  dayStart,
   autoSeverities,
+  bannerReason,
+  componentSources,
+  componentState,
+  dayBars,
   escapeXml,
   impactLevel,
-  periodUptime,
   publicStatusOf,
   readAuto,
   readComponents,
   readImpact,
-  resourceSignal,
   shownOnPage,
-  sloSignal,
   slugFrom,
   worstLevel,
 } from '@/core/status/model';
+import type { Settled } from '@/core/status/signals';
+import { unitsUptime } from '@/core/status/signals';
 import type { Locale } from '@/shared/i18n/config';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { createTranslator } from '@/shared/i18n/translate';
 import { prisma } from '@/services/db/client';
-import { projectLive } from '@/services/live/views';
-import { readWindow } from '@/services/metrics/store';
 import { publicUrl } from '@/services/paths';
-import { sloRows } from '@/services/slo/manage';
 import { forgetStatusDomains } from './domains';
+import type { AvailabilityHint, SourceExplain } from './evaluate';
+import { evaluateComponents } from './evaluate';
 
 export class StatusError extends Error {}
 
@@ -73,7 +67,11 @@ export interface PublicComponent {
   name: string;
   description: string;
   level: StatusLevel;
+  reason: PublicReason | null;
+  since: number | null;
+  measured: boolean;
   uptime: number | null;
+  measuredDays: number;
   days: DayBar[];
 }
 
@@ -112,6 +110,33 @@ export interface PublicMaintenance {
   components: string[];
 }
 
+export interface ExplainIncident {
+  number: number;
+  title: string | null;
+  level: StatusLevel;
+  startedAt: number;
+}
+
+export interface ComponentExplain {
+  id: string;
+  name: string;
+  state: ComponentState;
+  settled: Settled;
+  automatic: boolean;
+  graceMin: number;
+  recoveryMin: number;
+  incidents: ExplainIncident[];
+  maintenance: { name: string; to: number } | null;
+  sources: SourceExplain[];
+  availability: { hint: AvailabilityHint; source: SourceRef | null; sourceName: string | null; uptime: number | null; measuredDays: number; days: number; hourly: boolean; requests: boolean; target: number };
+}
+
+export interface StatusPreview {
+  at: number;
+  status: PublicStatus;
+  explain: ComponentExplain[];
+}
+
 export interface PublicStatus {
   slug: string;
   title: string;
@@ -122,6 +147,7 @@ export interface PublicStatus {
   accent: string | null;
   url: string | null;
   level: StatusLevel;
+  reason: 'slow' | 'errors' | null;
   updatedAt: number;
   uptimeDays: number;
   historyDays: number;
@@ -187,7 +213,8 @@ export async function statusSources(projectId: string): Promise<StatusSources> {
 }
 
 async function checkSources(projectId: string, components: StatusComponent[]): Promise<void> {
-  const ids = (type: StatusComponent['source']['type']) => [...new Set(components.filter((component) => component.source.type === type).map((component) => component.source.id))];
+  const refs = components.flatMap((component) => componentSources(component));
+  const ids = (type: StatusComponent['source']['type']) => [...new Set(refs.filter((ref) => ref.type === type).map((ref) => ref.id))];
   const [checks, slos, resources] = [ids('check'), ids('slo'), ids('resource')];
   const [foundChecks, foundSlos, foundResources] = await Promise.all([
     checks.length ? prisma.syntheticCheck.count({ where: { projectId, id: { in: checks } } }) : 0,
@@ -243,48 +270,52 @@ function stringIds(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
 }
 
-async function seriesDays(seriesId: string, key: string, from: number, to: number): Promise<Map<string, number>> {
-  const read = await readWindow(seriesId, [key], { from, to, tier: '1h', bucketSec: 86_400 }).catch(() => null);
-  const out = new Map<string, number>();
-  for (const point of read?.series[key] ?? []) if (Number.isFinite(point.avg)) out.set(dayKeyOf(point.at), point.avg);
-  return out;
+interface PageConfig {
+  id: string;
+  projectId: string;
+  slug: string;
+  title: string;
+  description: string | null;
+  noindex: boolean;
+  theme: StatusTheme;
+  layout: StatusLayout;
+  accent: string | null;
+  url: string | null;
+  components: StatusComponent[];
+  uptimeDays: number;
+  historyDays: number;
+  autoIncidents: AutoIncidents;
 }
 
-async function sloDays(ids: string[], from: number, to: number): Promise<Map<string, Map<string, number>>> {
-  const out = new Map<string, Map<string, number>>();
-  if (!ids.length) return out;
-  const rows = await prisma.$queryRaw<{ sloId: string; day: Date; good: number; total: number }[]>(Prisma.sql`
-    SELECT "sloId", date_trunc('day', at) AS day, sum(good) AS good, sum(total) AS total
-    FROM "SloSample" WHERE "sloId" IN (${Prisma.join(ids)}) AND at >= ${new Date(from)} AND at < ${new Date(to)}
-    GROUP BY 1, 2
-  `);
-  for (const row of rows) {
-    const total = Number(row.total);
-    if (!(total > 0)) continue;
-    const days = out.get(row.sloId) ?? new Map<string, number>();
-    days.set(dayKeyOf(row.day.getTime()), Number(row.good) / total);
-    out.set(row.sloId, days);
-  }
-  return out;
+function configOf(page: StatusPage): PageConfig {
+  return {
+    id: page.id,
+    projectId: page.projectId,
+    slug: page.slug,
+    title: page.title,
+    description: page.description,
+    noindex: page.noindex,
+    theme: readTheme(page.theme),
+    layout: readLayout(page.layout),
+    accent: readAccent(page.accent),
+    url: pageUrlOf(page),
+    components: readComponents(page.components),
+    uptimeDays: page.uptimeDays,
+    historyDays: page.historyDays,
+    autoIncidents: readAuto(page.autoIncidents),
+  };
 }
 
-async function build(page: StatusPage, now: number): Promise<PublicStatus> {
+async function assemble(page: PageConfig, now: number): Promise<StatusPreview> {
   const projectId = page.projectId;
-  const components = readComponents(page.components);
-  const sourceIds = (type: StatusComponent['source']['type']) => [...new Set(components.filter((component) => component.source.type === type).map((component) => component.source.id))];
-  const checkIds = sourceIds('check');
-  const sloIds = sourceIds('slo');
-  const resourceIds = sourceIds('resource');
-  const barsFrom = dayStart(now) - (page.uptimeDays - 1) * DAY_MS;
+  const components = page.components;
   const since = new Date(now - Math.max(page.uptimeDays, page.historyDays) * DAY_MS);
-  const auto = readAuto(page.autoIncidents);
+  const auto = page.autoIncidents;
   const severities = autoSeverities(auto);
 
-  const [checks, slos, live, resources, candidates, windows, sloHistory] = await Promise.all([
-    checkIds.length ? prisma.syntheticCheck.findMany({ where: { projectId, id: { in: checkIds } } }) : Promise.resolve([]),
-    sloIds.length ? sloRows(projectId, now) : Promise.resolve([]),
-    resourceIds.length ? projectLive(projectId) : Promise.resolve(null),
-    prisma.resource.findMany({ where: { projectId }, select: { id: true, kind: true, clusterId: true } }),
+  const [evaluations, resources, candidates, windows] = await Promise.all([
+    evaluateComponents(projectId, components, { now, uptimeDays: page.uptimeDays }),
+    prisma.resource.findMany({ where: { projectId }, select: { id: true, clusterId: true } }),
     prisma.incident.findMany({
       where: {
         projectId,
@@ -295,7 +326,6 @@ async function build(page: StatusPage, now: number): Promise<PublicStatus> {
       take: 500,
     }),
     prisma.maintenanceWindow.findMany({ where: { projectId, public: true, enabled: true } }),
-    sloDays(sloIds, barsFrom, now),
   ]);
 
   const events = candidates.length
@@ -313,15 +343,14 @@ async function build(page: StatusPage, now: number): Promise<PublicStatus> {
 
   const membersOf = new Map<string, string[]>();
   for (const resource of resources) if (resource.clusterId) membersOf.set(resource.clusterId, [...(membersOf.get(resource.clusterId) ?? []), resource.id]);
-  const kindOf = new Map(resources.map((resource) => [resource.id, resource.kind as ResourceKind]));
-  const checkOf = new Map(checks.map((check) => [check.id, check]));
-  const sloOf = new Map(slos.map((slo) => [slo.id, slo]));
-  const liveOf = new Map((live?.resources ?? []).map((resource) => [resource.id, resource]));
-
+  const sets = new Map<string, Set<string>>();
   const setOf = (component: StatusComponent): Set<string> => {
-    if (component.source.type === 'resource') return new Set([component.source.id, ...(membersOf.get(component.source.id) ?? [])]);
-    const owner = component.source.type === 'check' ? checkOf.get(component.source.id)?.resourceId : sloOf.get(component.source.id)?.resourceId;
-    return new Set(owner ? [owner, ...(membersOf.get(owner) ?? [])] : []);
+    const cached = sets.get(component.id);
+    if (cached) return cached;
+    const owners = evaluations.get(component.id)?.owners ?? [];
+    const set = new Set(owners.flatMap((owner) => [owner, ...(membersOf.get(owner) ?? [])]));
+    sets.set(component.id, set);
+    return set;
   };
 
   type Row = (typeof candidates)[number];
@@ -345,53 +374,69 @@ async function build(page: StatusPage, now: number): Promise<PublicStatus> {
     .map((window) => ({ window, schedule: readSchedule(window.schedule) }))
     .filter((item): item is { window: (typeof windows)[number]; schedule: NonNullable<ReturnType<typeof readSchedule>> } => item.schedule !== null);
 
-  const uptimeSources = await Promise.all(
-    components.map(async (component): Promise<{ uptime: Map<string, number>; target: number; assumeUp: boolean }> => {
-      if (component.source.type === 'check') return { uptime: await seriesDays(checkSeries(component.source.id), 'up', barsFrom, now), target: DEFAULT_TARGET, assumeUp: false };
-      if (component.source.type === 'slo') {
-        const objective = sloOf.get(component.source.id)?.objective;
-        return { uptime: sloHistory.get(component.source.id) ?? new Map(), target: objective ? objective / 100 : DEFAULT_TARGET, assumeUp: false };
-      }
-      const key = UP_KEYS[kindOf.get(component.source.id) ?? 'cluster'];
-      if (!key) return { uptime: new Map(), target: DEFAULT_TARGET, assumeUp: true };
-      return { uptime: await seriesDays(component.source.id, key, barsFrom, now), target: DEFAULT_TARGET, assumeUp: false };
-    }),
-  );
-
   const attached = new Set<string>();
-  const built: { group: string; component: PublicComponent }[] = components.map((component, index) => {
+  const explain: ComponentExplain[] = [];
+  const built: { group: string; component: PublicComponent }[] = components.map((component) => {
     const set = setOf(component);
+    const evaluation = evaluations.get(component.id);
     const touching = incidents.filter((incident) => touchesComponent(incident, component));
     for (const incident of touching) attached.add(incident.id);
     const active = touching.filter((incident) => incident.status !== 'RESOLVED');
-    const maintenance = activeWindows.some(({ window, schedule }) => {
-      const covered = stringIds(window.resourceIds);
-      return (!covered.length || touches(set, covered)) && maintenanceSpan(schedule, now) !== null;
+    const running = activeWindows
+      .filter(({ window }) => {
+        const covered = stringIds(window.resourceIds);
+        return !covered.length || touches(set, covered);
+      })
+      .map(({ window, schedule }) => ({ window, span: maintenanceSpan(schedule, now) }))
+      .find((item) => item.span !== null);
+    const declared = active.flatMap((incident) => {
+      const level = levelOf(incident);
+      return level ? [{ level, since: incident.startedAt.getTime(), incident }] : [];
     });
-    let live: LiveSignal = 'unknown';
-    if (component.source.type === 'check') {
-      const check = checkOf.get(component.source.id);
-      if (check) live = checkSignal(check);
-    } else if (component.source.type === 'slo') {
-      const slo = sloOf.get(component.source.id);
-      if (slo) live = sloSignal(slo);
-    } else {
-      const resource = liveOf.get(component.source.id);
-      if (resource) live = resourceSignal(resource);
-    }
-    const level = componentLevel({ live, automatic: component.automatic, incidents: [], declared: active.map(levelOf).filter((value): value is StatusLevel => value !== null), maintenance });
-    const source = uptimeSources[index];
-    const days = dayBars({
+    const settled: Settled = evaluation?.settled ?? { level: 'operational', kind: null, since: null, pending: null, clearing: null };
+    const state = componentState({ automatic: component.automatic, declared, maintenance: Boolean(running), signal: settled });
+    const availability = evaluation?.availability;
+    const measured = Boolean(availability?.source);
+    const days: DayBar[] = dayBars({
       days: page.uptimeDays,
       end: now,
-      uptime: source.uptime,
-      target: source.target,
-      assumeUp: source.assumeUp,
+      units: measured ? availability?.units : new Map(),
+      hourly: availability?.hourly ?? false,
+      target: availability?.target,
+      assumeUp: false,
       incidents: touching
         .filter((incident) => levelOf(incident) !== null)
         .map((incident) => ({ from: incident.startedAt.getTime(), to: incident.resolvedAt?.getTime() ?? null, severity: severityOfLevel(levelOf(incident) ?? 'degraded') })),
     });
-    return { group: component.group, component: { id: component.id, name: component.name, description: component.description, level, uptime: periodUptime(days), days } };
+    const uptime = measured && availability ? unitsUptime(availability.units, days.map((day) => day.day)) : null;
+    const measuredDays = days.filter((day) => day.uptime !== null).length;
+    explain.push({
+      id: component.id,
+      name: component.name,
+      state,
+      settled,
+      automatic: component.automatic,
+      graceMin: component.signals.graceMin,
+      recoveryMin: component.signals.recoveryMin,
+      incidents: declared.map(({ level, incident }) => ({ number: incident.number, title: incident.publicTitle?.trim() || incident.title || null, level, startedAt: incident.startedAt.getTime() })),
+      maintenance: running?.span ? { name: running.window.name, to: running.span.to } : null,
+      sources: evaluation?.sources ?? [],
+      availability: {
+        hint: availability?.hint ?? 'noSource',
+        source: availability?.source ?? null,
+        sourceName: availability?.sourceName ?? null,
+        uptime,
+        measuredDays,
+        days: page.uptimeDays,
+        hourly: availability?.hourly ?? false,
+        requests: availability?.requests ?? false,
+        target: availability?.target ?? DEFAULT_TARGET,
+      },
+    });
+    return {
+      group: component.group,
+      component: { id: component.id, name: component.name, description: component.description, level: state.level, reason: state.reason, since: state.since, measured, uptime, measuredDays, days },
+    };
   });
 
   const groups: PublicGroup[] = [];
@@ -450,16 +495,18 @@ async function build(page: StatusPage, now: number): Promise<PublicStatus> {
     .filter((incident) => incident.status !== 'RESOLVED' && !attached.has(incident.id))
     .map(levelOf)
     .filter((value): value is StatusLevel => value !== null);
-  return {
+  const level = worstLevel([...built.map((item) => item.component.level), ...unattached]);
+  const status: PublicStatus = {
     slug: page.slug,
     title: page.title,
     description: page.description,
     noindex: page.noindex,
-    theme: readTheme(page.theme),
-    layout: readLayout(page.layout),
-    accent: readAccent(page.accent),
-    url: pageUrlOf(page),
-    level: worstLevel([...built.map((item) => item.component.level), ...unattached]),
+    theme: page.theme,
+    layout: page.layout,
+    accent: page.accent,
+    url: page.url,
+    level,
+    reason: bannerReason([...built.map((item) => item.component), ...unattached.map((value) => ({ level: value, reason: 'incident' as const }))], level),
     updatedAt: now,
     uptimeDays: page.uptimeDays,
     historyDays: page.historyDays,
@@ -468,13 +515,14 @@ async function build(page: StatusPage, now: number): Promise<PublicStatus> {
     past,
     maintenance,
   };
+  return { at: now, status, explain };
 }
 
 export async function publicStatus(slug: string, now = Date.now()): Promise<PublicStatus | null> {
   const hit = cache.get(slug);
   if (hit && now - hit.at < CACHE_MS) return hit.value;
   const page = await prisma.statusPage.findUnique({ where: { slug } });
-  const value = page?.enabled ? await build(page, now) : null;
+  const value = page?.enabled ? (await assemble(configOf(page), now)).status : null;
   cache.set(slug, { at: now, value });
   if (cache.size > 500) cache.delete(cache.keys().next().value as string);
   return value;
@@ -518,6 +566,30 @@ export function statusFeed(status: PublicStatus, locale: Locale, pageUrl: string
 
 export function statusPageUrl(slug: string): string | null {
   return publicUrl(pathOf(slug)) ?? null;
+}
+
+export async function statusPreview(project: { id: string; name: string; slug: string }, input: StatusPreviewInput, now = Date.now()): Promise<StatusPreview> {
+  const page = await prisma.statusPage.findUnique({ where: { projectId: project.id } });
+  const slug = page?.slug ?? slugFrom(project.slug);
+  return assemble(
+    {
+      id: page?.id ?? `preview:${project.id}`,
+      projectId: project.id,
+      slug,
+      title: input.title || page?.title || project.name,
+      description: input.description || null,
+      noindex: true,
+      theme: input.theme,
+      layout: input.layout,
+      accent: input.accent,
+      url: null,
+      components: input.components,
+      uptimeDays: input.uptimeDays,
+      historyDays: input.historyDays,
+      autoIncidents: input.autoIncidents,
+    },
+    now,
+  );
 }
 
 function severityOfLevel(level: StatusLevel): PublicSeverity {

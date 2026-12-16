@@ -1,4 +1,5 @@
 import type { ConsumesConfig } from '@/core/resources/kinds';
+import { isCodeHost, workflowFile } from '@/core/delivery/model';
 import { allRuleKeys } from '@/core/rules/catalog';
 import { prisma } from '@/services/db/client';
 import { latestKeys } from '@/services/metrics/store';
@@ -8,10 +9,12 @@ import type { FlowEditorOptions } from './components/flow-editor';
 
 /** What the flow editor offers in its pickers: resources and their metric keys, the services it can scale and the relations it can scale on. */
 export async function flowEditorOptions(projectId: string): Promise<FlowEditorOptions> {
-  const [resources, relations, policies] = await Promise.all([
+  const [resources, relations, policies, repositories, links] = await Promise.all([
     listResources(projectId),
     listRelations(projectId),
     prisma.backupPolicy.findMany({ where: { projectId }, select: { id: true, name: true } }),
+    prisma.codeRepository.findMany({ where: { projectId }, select: { id: true, owner: true, name: true, provider: true }, orderBy: [{ owner: 'asc' }, { name: 'asc' }] }),
+    prisma.repoLink.findMany({ where: { projectId }, select: { id: true, workflow: true, resource: { select: { name: true } }, repository: { select: { owner: true, name: true } } }, orderBy: { createdAt: 'asc' } }),
   ]);
   const nameOf = new Map(resources.map((resource) => [resource.id, resource.name]));
   return {
@@ -33,5 +36,7 @@ export async function flowEditorOptions(projectId: string): Promise<FlowEditorOp
       })),
     policies,
     ruleKeys: allRuleKeys(),
+    repositories: repositories.map((repository) => ({ id: repository.id, fullName: `${repository.owner}/${repository.name}`, provider: isCodeHost(repository.provider) ? repository.provider : 'github' })),
+    links: links.map((link) => ({ id: link.id, label: `${link.resource.name} · ${link.repository.owner}/${link.repository.name}${link.workflow ? ` · ${workflowFile(link.workflow)}` : ''}` })),
   };
 }

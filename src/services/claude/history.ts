@@ -1,4 +1,6 @@
 import type { Analysis, Prisma } from '@prisma/client';
+import type { PeriodicAnalysis } from '@/core/claude/periodic';
+import { isPeriodicAnalysis } from '@/core/claude/periodic';
 import { prisma } from '@/services/db/client';
 import type { Page } from '@/services/db/cursor';
 import { decodeCursor, pageOf, pageSize } from '@/services/db/cursor';
@@ -7,7 +9,13 @@ import { decodeCursor, pageOf, pageSize } from '@/services/db/cursor';
  * Everything Claude was asked, in wizmoni or by wizmoni, and every stored playbook: one
  * page at a time, newest first, so the record can grow without the screen slowing down.
  */
-export type AnalysisFilter = 'all' | 'finding' | 'resource' | 'project' | 'capacity' | 'system' | 'postmortem' | 'auto' | 'review' | 'reused';
+export type AnalysisFilter = 'all' | 'finding' | 'resource' | 'project' | 'capacity' | 'system' | 'postmortem' | 'auto' | 'review' | 'reused' | 'forecast';
+
+export const ANALYSIS_FILTERS: readonly AnalysisFilter[] = ['all', 'finding', 'resource', 'project', 'capacity', 'system', 'forecast', 'postmortem', 'auto', 'review', 'reused'];
+
+export function isAnalysisFilter(value: unknown): value is AnalysisFilter {
+  return typeof value === 'string' && (ANALYSIS_FILTERS as readonly string[]).includes(value);
+}
 
 export interface AnalysisItem {
   id: string;
@@ -18,6 +26,8 @@ export interface AnalysisItem {
   model: string | null;
   effort: string | null;
   label: string | null;
+  question: string | null;
+  periodic: PeriodicAnalysis | null;
   reused: boolean;
   summary: string | null;
   risk: string | null;
@@ -75,7 +85,7 @@ export async function analysesPage(projectId: string, filter: AnalysisFilter, cu
   const resourceName = new Map(resources.map((row) => [row.id, row.name]));
   const userName = new Map(users.map((row) => [row.id, row.name]));
   return pageOf(rows, take, (row) => [row.createdAt.getTime(), row.id], (row) => {
-    const input = (row.input ?? {}) as { effort?: string; label?: string };
+    const input = (row.input ?? {}) as { effort?: string; label?: string; followUp?: { question?: unknown }; periodic?: unknown };
     const actions = row.actions as { risk?: unknown } | null;
     return {
       id: row.id,
@@ -86,6 +96,8 @@ export async function analysesPage(projectId: string, filter: AnalysisFilter, cu
       model: row.model,
       effort: input.effort ?? null,
       label: input.label ?? null,
+      question: typeof input.followUp?.question === 'string' ? input.followUp.question : null,
+      periodic: isPeriodicAnalysis(input.periodic) ? input.periodic : null,
       reused: row.reused,
       summary: row.summary,
       risk: actions && typeof actions.risk === 'string' ? actions.risk : null,

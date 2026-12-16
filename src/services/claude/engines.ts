@@ -1,5 +1,4 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import type { BetaMessage, BetaMessageParam, BetaTool, BetaToolResultBlockParam, BetaToolUseBlock } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import { mkdir } from 'node:fs/promises';
 import type { z } from 'zod';
@@ -14,6 +13,7 @@ import { describeError } from '@/core/format/errors';
 import { enqueueClaude, followJob, waitForJob } from '@/services/agent/jobs';
 import { underHome } from '@/services/paths';
 import { run, stream, which } from '@/services/shell/exec';
+import { assertOutputSchema, cliOutputSchema } from './output-schema';
 
 /**
  * Three ways to reach Claude. The API engine uses an Anthropic API key with the Messages
@@ -56,13 +56,19 @@ export interface AnalysisOutcome {
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
 const CLI_TIMEOUT_MS = 900_000;
 
+function apiDetail(error: InstanceType<typeof Anthropic.APIError>): string {
+  const text = error.apiMessage ?? error.message;
+  const kind = error.type && !text.includes(error.type) ? ` [${error.type}]` : '';
+  return `${text}${kind}${error.requestID ? ` (request ${error.requestID})` : ''}`;
+}
+
 function apiError(error: unknown): string {
   if (error instanceof Anthropic.AuthenticationError) return 'The Anthropic API key was rejected.';
   if (error instanceof Anthropic.PermissionDeniedError) return 'The API key has no access to this model.';
   if (error instanceof Anthropic.NotFoundError) return 'The model was not found. Check the model name in Settings.';
   if (error instanceof Anthropic.RateLimitError) return 'Rate limited by the Anthropic API. Try again shortly.';
-  if (error instanceof Anthropic.BadRequestError) return `The request was rejected: ${error.message}`;
-  if (error instanceof Anthropic.APIError) return `Anthropic API error ${error.status ?? ''}: ${error.message}`;
+  if (error instanceof Anthropic.BadRequestError) return `The request was rejected: ${apiDetail(error)}`;
+  if (error instanceof Anthropic.APIError) return `Anthropic API error ${error.status ?? ''}: ${apiDetail(error)}`;
   return describeError(error);
 }
 
@@ -219,7 +225,7 @@ export function apiStructured<S extends z.ZodType>(message: Pick<BetaMessage, 'c
 async function structuredApi<S extends z.ZodType>(input: { apiKey: string; model: string; effort: Effort; fallbacks: boolean; context: string; instruction: string; schema: S }): Promise<StructuredOutcome<z.infer<S>>> {
   const client = new Anthropic({ apiKey: input.apiKey });
   const options = modelOptions(input.model, input.effort, input.fallbacks);
-  const format = betaZodOutputFormat(input.schema);
+  const schema = assertOutputSchema(input.schema);
   try {
     const message = await client.beta.messages
       .stream({
@@ -228,7 +234,7 @@ async function structuredApi<S extends z.ZodType>(input: { apiKey: string; model
         system: [{ type: 'text', text: ASSISTANT_SYSTEM, cache_control: { type: 'ephemeral' } }],
         messages: [{ role: 'user', content: userTurn(input.context, input.instruction) }],
         ...options.thinking,
-        output_config: { ...(options.effort ? { effort: options.effort } : {}), format: { type: format.type, schema: format.schema } },
+        output_config: { ...(options.effort ? { effort: options.effort } : {}), format: { type: 'json_schema', schema } },
         ...options.fallbacks,
       })
       .finalMessage();
@@ -358,6 +364,8 @@ function chatJob(input: { question: string; context: string; resumeId: string | 
   };
 }
 
+const ANALYSIS_CLI_SCHEMA = cliOutputSchema(ANALYSIS_JSON_SCHEMA);
+
 function analysisJob(input: { context: string; instruction: string; model: string; effort: Effort }): ClaudeJob {
   return {
     prompt: `${input.instruction}\n\n${ANALYSIS_JSON_SHAPE}`,
@@ -367,7 +375,7 @@ function analysisJob(input: { context: string; instruction: string; model: strin
     persist: false,
     model: input.model,
     effort: effortFor(input.model, input.effort) ?? undefined,
-    schema: ANALYSIS_JSON_SCHEMA,
+    schema: ANALYSIS_CLI_SCHEMA,
   };
 }
 
@@ -490,7 +498,7 @@ function structuredJob<S extends z.ZodType>(input: StructuredRequest<S>): Claude
     persist: false,
     model: input.model,
     effort: effortFor(input.model, input.effort) ?? undefined,
-    schema: input.jsonSchema,
+    schema: cliOutputSchema(input.jsonSchema),
   };
 }
 

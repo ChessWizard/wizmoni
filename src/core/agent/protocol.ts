@@ -1,6 +1,7 @@
 import type { Effort } from '@/core/claude/prompts';
 import { EFFORTS } from '@/core/claude/prompts';
 import { MODEL_PATTERN } from '@/core/claude/models';
+import type { AgentSandboxReport } from './sandbox';
 
 /**
  * How wizmoni gets Claude Code to answer on a person's own machine. The machine runs a
@@ -17,7 +18,7 @@ import { MODEL_PATTERN } from '@/core/claude/models';
 export const AGENT_PROTOCOL_VERSION = 1;
 
 /** The agent `public/wizmoni-agent.mjs` is now; a machine reporting another version is told how to update. */
-export const CURRENT_AGENT_VERSION = '1.1.0';
+export const CURRENT_AGENT_VERSION = '1.2.0';
 
 export const PAIRING_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const PAIRING_CODE_LENGTH = 8;
@@ -211,6 +212,7 @@ export interface AgentHello {
   hostname: string;
   platform: string;
   claude: AgentClaudeReport;
+  sandbox?: AgentSandboxReport;
 }
 
 export interface AgentPairRequest {

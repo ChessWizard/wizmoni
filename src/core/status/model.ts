@@ -1,6 +1,7 @@
 import { z } from 'zod';
-import type { ResourceKind } from '@/core/resources/kinds';
 import { ACCENT_COLOR, STATUS_LAYOUTS, STATUS_THEMES, isValidDomain, normalizeDomain } from './design';
+import type { DayUnits, SignalKind, SignalLevel } from './signals';
+import { HOUR_MS, defaultSignals, signalSettingsSchema } from './signals';
 
 export const STATUS_LEVELS = ['operational', 'maintenance', 'degraded', 'partial', 'major'] as const;
 export type StatusLevel = (typeof STATUS_LEVELS)[number];
@@ -30,7 +31,10 @@ export type Shown = 'public' | 'auto' | 'hidden' | 'off';
 
 export const STATUS_DOMAIN_HEADER = 'x-wizmoni-status-domain';
 
-export const UP_KEYS: Partial<Record<ResourceKind, string>> = { nats: 'server.up', api: 'health.up', endpoint: 'endpoint.up' };
+export const PUBLIC_REASONS = ['slow', 'errors', 'down', 'internal', 'incident', 'maintenance'] as const;
+export type PublicReason = (typeof PUBLIC_REASONS)[number];
+
+export const MAX_EXTRA_SOURCES = 3;
 
 const RANK: Record<StatusLevel, number> = { operational: 0, maintenance: 1, degraded: 2, partial: 3, major: 4 };
 
@@ -38,15 +42,32 @@ function oneOf<T extends number>(values: readonly T[], message: string) {
   return z.custom<T>((value) => typeof value === 'number' && (values as readonly number[]).includes(value), { message });
 }
 
+const sourceRefSchema = z.object({ type: z.enum(COMPONENT_SOURCES), id: z.string().trim().min(1, 'statusPage.error.source').max(64) });
+export type SourceRef = z.infer<typeof sourceRefSchema>;
+
 export const statusComponentSchema = z.object({
   id: z.string().min(1).max(40).regex(/^[A-Za-z0-9_-]+$/),
   name: z.string().trim().min(1, 'statusPage.error.componentName').max(80, 'statusPage.error.componentName'),
   description: z.string().trim().max(200).default(''),
   group: z.string().trim().max(60).default(''),
-  source: z.object({ type: z.enum(COMPONENT_SOURCES), id: z.string().trim().min(1, 'statusPage.error.source').max(64) }),
+  source: sourceRefSchema,
+  extra: z.array(sourceRefSchema).max(MAX_EXTRA_SOURCES, 'statusPage.error.tooManySources').default(() => []),
   automatic: z.boolean().default(true),
+  signals: signalSettingsSchema.default(defaultSignals),
 });
 export type StatusComponent = z.infer<typeof statusComponentSchema>;
+
+export function componentSources(component: Pick<StatusComponent, 'source' | 'extra'>): SourceRef[] {
+  const seen = new Set<string>();
+  const out: SourceRef[] = [];
+  for (const source of [component.source, ...(component.extra ?? [])]) {
+    const key = `${source.type}:${source.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(source);
+  }
+  return out;
+}
 
 export const STATUS_SLUG = /^[a-z0-9](?:[a-z0-9-]{1,46}[a-z0-9])$/;
 
@@ -89,6 +110,25 @@ export const statusPageInputSchema = z
   .refine((value) => !value.enabled || value.components.length > 0, { message: 'statusPage.error.noComponents' });
 export type StatusPageInput = z.infer<typeof statusPageInputSchema>;
 
+export const statusPreviewSchema = z.object({
+  title: z.string().trim().max(80, 'statusPage.error.title').default(''),
+  description: z.string().trim().max(500).nullable().default(null),
+  components: z.array(statusComponentSchema.extend({ name: z.string().trim().max(80, 'statusPage.error.componentName').default('') })).max(MAX_COMPONENTS, 'statusPage.error.tooMany'),
+  uptimeDays: oneOf(UPTIME_DAYS, 'statusPage.error.days'),
+  historyDays: oneOf(HISTORY_DAYS, 'statusPage.error.days'),
+  theme: z.enum(STATUS_THEMES).default('classic'),
+  layout: z.enum(STATUS_LAYOUTS).default('standard'),
+  accent: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .nullable()
+    .default(null)
+    .transform((value) => (value && ACCENT_COLOR.test(value) ? value : null)),
+  autoIncidents: z.enum(AUTO_INCIDENTS).default('off'),
+});
+export type StatusPreviewInput = z.infer<typeof statusPreviewSchema>;
+
 const componentIds = z.array(z.string().min(1).max(40)).max(MAX_COMPONENTS).default([]);
 
 export const reportIncidentSchema = z.object({
@@ -118,7 +158,8 @@ export function readComponents(value: unknown): StatusComponent[] {
   const seen = new Set<string>();
   const out: StatusComponent[] = [];
   for (const item of value) {
-    const parsed = statusComponentSchema.safeParse(item);
+    let parsed = statusComponentSchema.safeParse(item);
+    if (!parsed.success && item && typeof item === 'object') parsed = statusComponentSchema.safeParse({ ...item, extra: undefined, signals: undefined });
     if (!parsed.success || seen.has(parsed.data.id)) continue;
     seen.add(parsed.data.id);
     out.push(parsed.data);
@@ -201,6 +242,36 @@ export function componentLevel(input: { live: LiveSignal; automatic: boolean; in
   return input.automatic ? levelOfSignal(input.live) : 'operational';
 }
 
+export interface ComponentState {
+  level: StatusLevel;
+  reason: PublicReason | null;
+  since: number | null;
+  cause: 'incident' | 'maintenance' | 'signal' | 'manual' | 'clear';
+}
+
+export function liveOfLevel(level: SignalLevel): LiveSignal {
+  if (level === 'major') return 'down';
+  if (level === 'partial') return 'partial';
+  return level === 'degraded' ? 'degraded' : 'up';
+}
+
+export function componentState(input: { automatic: boolean; declared: { level: StatusLevel; since: number }[]; maintenance: boolean; signal: { level: SignalLevel; kind: SignalKind | null; since: number | null } }): ComponentState {
+  const level = componentLevel({ live: liveOfLevel(input.signal.level), automatic: input.automatic, incidents: [], declared: input.declared.map((item) => item.level), maintenance: input.maintenance });
+  if (input.declared.length) return { level, reason: 'incident', since: Math.min(...input.declared.map((item) => item.since)), cause: 'incident' };
+  if (input.maintenance) return { level, reason: 'maintenance', since: null, cause: 'maintenance' };
+  if (!input.automatic) return { level, reason: null, since: null, cause: 'manual' };
+  if (input.signal.level === 'operational' || !input.signal.kind) return { level, reason: null, since: null, cause: 'clear' };
+  return { level, reason: input.signal.kind, since: input.signal.since, cause: 'signal' };
+}
+
+export function bannerReason(items: { level: StatusLevel; reason: PublicReason | null }[], level: StatusLevel): 'slow' | 'errors' | null {
+  if (level !== 'degraded') return null;
+  const reasons = new Set(items.filter((item) => item.level === 'degraded').map((item) => item.reason));
+  if (reasons.size !== 1) return null;
+  const [only] = reasons;
+  return only === 'slow' || only === 'errors' ? only : null;
+}
+
 export function checkSignal(check: { enabled: boolean; lastOk: boolean | null; failures: number; failAfter: number }): LiveSignal {
   if (!check.enabled || check.lastOk === null) return 'unknown';
   if (check.lastOk) return 'up';
@@ -242,9 +313,24 @@ export interface DayBar {
   uptime: number | null;
   level: StatusLevel | null;
   incidents: number;
+  coverage?: number | null;
+  partial?: boolean;
 }
 
-export function dayBars(input: { days: number; end: number; uptime: Map<string, number>; incidents: { from: number; to: number | null; severity: PublicSeverity }[]; target?: number; assumeUp: boolean }): DayBar[] {
+function ratio(value: number): number {
+  return Math.max(0, Math.min(1, value));
+}
+
+export function dayBars(input: {
+  days: number;
+  end: number;
+  uptime?: Map<string, number>;
+  units?: Map<string, DayUnits>;
+  hourly?: boolean;
+  incidents: { from: number; to: number | null; severity: PublicSeverity }[];
+  target?: number;
+  assumeUp: boolean;
+}): DayBar[] {
   const last = dayStart(input.end);
   const out: DayBar[] = [];
   for (let index = input.days - 1; index >= 0; index -= 1) {
@@ -252,12 +338,16 @@ export function dayBars(input: { days: number; end: number; uptime: Map<string, 
     const to = from + DAY_MS;
     const day = dayKeyOf(from);
     const touching = input.incidents.filter((incident) => incident.from < to && (incident.to ?? input.end) >= from);
-    const measured = input.uptime.has(day) ? Math.max(0, Math.min(1, input.uptime.get(day) ?? 0)) : null;
+    const units = input.units?.get(day);
+    const measured = input.units ? (units && units.total > 0 ? ratio(units.good / units.total) : null) : input.uptime?.has(day) ? ratio(input.uptime.get(day) ?? 0) : null;
+    const today = input.end < to;
+    const hours = today ? Math.max(1, Math.ceil((input.end - from) / HOUR_MS)) : 24;
+    const coverage = input.units && input.hourly ? Math.min(1, (units?.total ?? 0) / hours) : null;
     const fromUptime = uptimeLevel(measured, input.target);
     const fromIncidents = touching.length ? worstLevel(touching.map((incident) => levelOfSeverity(incident.severity))) : null;
     const levels = [fromUptime, fromIncidents].filter((level): level is StatusLevel => level !== null);
     const level = levels.length ? worstLevel(levels) : input.assumeUp ? 'operational' : null;
-    out.push({ day, uptime: measured, level, incidents: touching.length });
+    out.push({ day, uptime: measured, level, incidents: touching.length, coverage, partial: today || (coverage !== null && coverage > 0 && coverage < 1) });
   }
   return out;
 }

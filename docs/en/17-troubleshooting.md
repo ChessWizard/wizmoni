@@ -6,7 +6,23 @@
 
 ## A NATS resource is down
 
-The finding shows the reason: `ECONNREFUSED` (nothing listens: start the server with `-m <port>`), `ENOTFOUND` (wrong host), a timeout (a firewall drops it). Check from the wizmoni host with `curl http://<host>:8222/varz`.
+**NATS server is not answering** opens only for failures on the server's side, confirmed over three readings: `ECONNREFUSED` (nothing listens: start the server with `-m <port>`), a timeout (the server or a firewall drops it) or a failing `/healthz`. A wrong host (`ENOTFOUND`) or a TLS error opens **wizmoni cannot read NATS** instead. Check from the wizmoni host with `curl http://<host>:8222/varz`.
+
+## "wizmoni cannot read …"
+
+These monitoring findings mean wizmoni lost sight of something, not that it stopped. Each names the cause and carries the error wizmoni got; none of them opens an incident.
+
+| Finding | What failed | What to check |
+|---|---|---|
+| wizmoni cannot read NATS, Redis, ClickHouse or PostgreSQL | The read failed on wizmoni's side: the name does not resolve, the network or TLS fails, or the login is refused | Open the address from where wizmoni runs; check the user, password and TLS settings on the resource |
+| wizmoni cannot read the API's (or the worker's) platform | The platform read (Cloud Run Admin API, Kubernetes, Docker) failed: `ENOTFOUND`, `ETIMEDOUT`, a missing permission such as `run.services.get` | The credential and its permissions; the service itself may be serving fine, its health check and traffic say so |
+| Health check failing | The health check fails while the API serves traffic, fails on wizmoni's side, or gets an answer it does not expect | The health address, path, headers and expected status on the API |
+| Health check is slow | The health check answers near its timeout or times out now and then while the API answers in between | The API's own latency; a health endpoint that waits on slow dependencies; the health check timeout |
+| wizmoni cannot check the endpoint | The check failed before reaching the address (name, network) | DNS and the network from where wizmoni runs |
+| wizmoni cannot read a cluster member | A member has no fresh reading, but its peers still see it or nothing shows it stopped | The member's address, credentials and TLS; it still counts towards the quorum |
+| wizmoni cannot read the cluster | No member could be read | The member list and credentials |
+
+When the cause says that many resources failed at the same time, the problem is most likely wizmoni's own network or DNS: the findings are informational, and the resources themselves usually work.
 
 ## Instances show as unknown
 
@@ -18,7 +34,7 @@ The worker was not busy during the last collection, so its pace is what arrived,
 
 ## Findings open and resolve repeatedly
 
-A value sits on a threshold. Raise or lower the rule's parameters for the project under **Insights → Rules**, or lengthen the resource's interval.
+A value sits on a threshold. Raise or lower the rule's parameters for the project under **Insights → Rules**, lengthen the rule's confirmation (**Readings** and **Minutes** under **Confirm before opening**), or lengthen the resource's interval. A finding that keeps coming back is reopened, not duplicated: **came back N×** counts the returns. To stop hearing about a known condition without deleting anything, **Archive** it until it gets worse or for a set time.
 
 ## Slack delivery failed
 

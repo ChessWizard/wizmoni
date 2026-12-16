@@ -4,10 +4,13 @@ import type { CandidateIncident, ProjectGraph } from '@/core/incidents/grouping'
 import { neighborhood, pickIncident, probableRoot } from '@/core/incidents/grouping';
 import type { IncidentSettings } from '@/core/incidents/settings';
 import { describeError } from '@/core/format/errors';
+import { ruleCategory } from '@/core/rules/catalog';
 import { atLeast, severityRank } from '@/core/rules/types';
 import { prisma } from '@/services/db/client';
+import type { ArchiveMode } from '@/core/insights/lifecycle';
+import { archiveSpanMs } from '@/core/insights/lifecycle';
 import type { AnnounceKind } from '@/services/insights/findings';
-import { onFindingResolved, setFindingRouter } from '@/services/insights/findings';
+import { archiveTick as findingArchiveTick, onFindingResolved, setFindingRouter } from '@/services/insights/findings';
 import type { NotificationKind } from '@/core/notifications/types';
 import { notify, setIncidentLoader } from '@/services/notifications/notify';
 import { incidentMessageDetail, incidentPath } from './detail';
@@ -21,6 +24,7 @@ import { incidentSilence, releaseTick, suppressionFor } from './suppress';
 
 export const ACTIVE_STATUSES: IncidentStatus[] = ['OPEN', 'ACKNOWLEDGED', 'MONITORING'];
 const ACTIVE_FINDING = { in: ['OPEN', 'ACKNOWLEDGED'] as ('OPEN' | 'ACKNOWLEDGED')[] };
+const NOT_ARCHIVED = { archivedAt: null, archivedById: null, archivedUntil: null, archivedSeverity: null };
 
 const lockStore = globalThis as typeof globalThis & { __wizmoniIncidentLocks?: Map<string, Promise<unknown>> };
 const locks: Map<string, Promise<unknown>> = lockStore.__wizmoniIncidentLocks ?? new Map();
@@ -53,7 +57,7 @@ export function groupKeyOf(finding: { source: string; scopeKey: string | null })
 
 async function candidates(projectId: string): Promise<(CandidateIncident & { incident: Incident })[]> {
   const rows = await prisma.incident.findMany({
-    where: { projectId, status: { in: ACTIVE_STATUSES } },
+    where: { projectId, status: { in: ACTIVE_STATUSES }, archivedAt: null },
     orderBy: { lastActivityAt: 'desc' },
     take: 50,
     include: { findings: { select: { resourceId: true, source: true, scopeKey: true } } },
@@ -100,7 +104,7 @@ export async function refreshIncident(incidentId: string): Promise<Incident | nu
     prisma.finding.findMany({ where: { incidentId }, select: { id: true, resourceId: true, severity: true, status: true, firstSeenAt: true } }),
     projectGraph(incident.projectId),
   ]);
-  const active = members.filter((member) => member.status !== 'RESOLVED');
+  const active = members.filter((member) => member.status === 'OPEN' || member.status === 'ACKNOWLEDGED');
   let severity = incident.severity;
   if (!incident.severityLocked) for (const member of active) severity = higher(severity, member.severity);
   const lead = members.find((member) => member.id === incident.leadFindingId);
@@ -137,6 +141,7 @@ async function reopen(incident: Incident, now: Date, userId: string | null, reas
       acknowledgedById: null,
       monitoringAt: null,
       autoResolveAt: null,
+      ...NOT_ARCHIVED,
       escalationPolicyId: incident.escalationChoice === 'policy' ? incident.escalationPolicyId : null,
       escalationStep: 0,
       escalationRound: 0,
@@ -211,12 +216,17 @@ setFindingRouter(async ({ finding, kind, link, announce }) => {
   }
   if (finding.suppressedBy || finding.announcePending) await prisma.finding.update({ where: { id: finding.id }, data: { suppressedBy: null, announcePending: false } });
   const settings = await incidentSettings(finding.projectId);
-  if (!settings.enabled || !atLeast(finding.severity, settings.minSeverity)) {
+  if (!settings.enabled || !atLeast(finding.severity, settings.minSeverity) || ruleCategory(finding.ruleKey) === 'monitoring') {
     await announce();
     return;
   }
   const attached = await attach(finding, settings, now);
-  const incident = attached.incident;
+  let incident = attached.incident;
+  if (incident.archivedAt) {
+    const worse = incident.archivedSeverity !== null && severityRank(incident.severity) > severityRank(incident.archivedSeverity);
+    if (!worse) return;
+    incident = (await unarchiveIncident(incident.id, null, 'escalated')) ?? incident;
+  }
   const path = await incidentPath(incident);
   const raised = attached.previousSeverity !== null && severityRank(incident.severity) > severityRank(attached.previousSeverity);
   if (settings.notifyPer === 'finding') {
@@ -272,7 +282,7 @@ async function userName(userId: string | null): Promise<string> {
 export async function resolveIncident(incident: Incident, now: Date, userId: string | null, how: 'auto' | 'manual' | 'merged', mergedInto?: number): Promise<Incident> {
   const resolved = await prisma.incident.update({
     where: { id: incident.id },
-    data: { status: 'RESOLVED', resolvedAt: now, resolvedById: userId, autoResolveAt: null, nextEscalationAt: null },
+    data: { status: 'RESOLVED', resolvedAt: now, resolvedById: userId, autoResolveAt: null, nextEscalationAt: null, ...NOT_ARCHIVED },
   });
   await addEvent(incident.id, 'status', { from: incident.status, to: 'RESOLVED', reason: how, ...(mergedInto ? { mergedInto } : {}) }, { userId });
   if (how === 'merged') return resolved;
@@ -293,7 +303,7 @@ onFindingResolved(async (finding) => {
   return withProjectLock(finding.projectId, async () => {
     const incident = await prisma.incident.findUnique({ where: { id: incidentId } });
     if (!incident) return false;
-    await addEvent(incident.id, 'finding.resolved', { findingId: finding.id, ruleKey: finding.ruleKey, subject: finding.subject, resourceId: finding.resourceId, params: finding.params });
+    await addEvent(incident.id, finding.status === 'ARCHIVED' ? 'finding.archived' : 'finding.resolved', { findingId: finding.id, ruleKey: finding.ruleKey, subject: finding.subject, resourceId: finding.resourceId, params: finding.params });
     if (!ACTIVE_STATUSES.includes(incident.status)) return handled;
     const active = await prisma.finding.count({ where: { incidentId: incident.id, status: ACTIVE_FINDING } });
     if (active > 0 || incident.status === 'MONITORING') {
@@ -386,8 +396,40 @@ async function routeAgain(finding: Finding): Promise<void> {
   if (attached.created) await beginEscalation(attached.incident);
 }
 
+async function archiveExpiryTick(now: Date): Promise<void> {
+  await findingArchiveTick(now);
+  const due = await prisma.incident.findMany({ where: { archivedUntil: { lte: now } }, select: { id: true, projectId: true }, take: 50 });
+  for (const row of due) await withProjectLock(row.projectId, () => unarchiveIncident(row.id, null, 'expired'));
+}
+
+export async function archiveIncident(incidentId: string, userId: string, mode: ArchiveMode): Promise<boolean> {
+  const incident = await prisma.incident.findUnique({ where: { id: incidentId } });
+  if (!incident || incident.status === 'RESOLVED' || incident.archivedAt) return false;
+  const now = new Date();
+  const span = archiveSpanMs(mode);
+  const claimed = await prisma.incident.updateMany({
+    where: { id: incidentId, archivedAt: null, status: { not: 'RESOLVED' } },
+    data: { archivedAt: now, archivedById: userId, archivedUntil: span === null ? null : new Date(now.getTime() + span), archivedSeverity: incident.severity, nextEscalationAt: null },
+  });
+  if (!claimed.count) return false;
+  await addEvent(incidentId, 'archived', { mode }, { userId });
+  return true;
+}
+
+export async function unarchiveIncident(incidentId: string, userId: string | null, reason: 'manual' | 'expired' | 'escalated'): Promise<Incident | null> {
+  const incident = await prisma.incident.findUnique({ where: { id: incidentId } });
+  if (!incident || !incident.archivedAt) return incident;
+  const claimed = await prisma.incident.updateMany({ where: { id: incidentId, archivedAt: { not: null } }, data: NOT_ARCHIVED });
+  if (!claimed.count) return prisma.incident.findUnique({ where: { id: incidentId } });
+  const updated = await prisma.incident.findUniqueOrThrow({ where: { id: incidentId } });
+  await addEvent(incidentId, 'unarchived', { reason }, { userId });
+  await beginEscalation(updated);
+  return prisma.incident.findUnique({ where: { id: incidentId } });
+}
+
 export async function incidentTick(now = new Date()): Promise<void> {
   await releaseTick(now).catch((error) => console.error(`[wizmoni] held findings check failed: ${describeError(error)}`));
+  await archiveExpiryTick(now).catch((error) => console.error(`[wizmoni] archive expiry check failed: ${describeError(error)}`));
   await settleTick(now);
   await returnTick(now);
   await escalationTick(now);

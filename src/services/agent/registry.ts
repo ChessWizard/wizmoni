@@ -1,6 +1,8 @@
 import { createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import type { Agent } from '@prisma/client';
 import type { AgentClaudeReport, AgentHello } from '@/core/agent/protocol';
+import type { AgentSandboxReport } from '@/core/agent/sandbox';
+import { sandboxReport } from '@/core/agent/sandbox';
 import { PAIRING_ALPHABET, PAIRING_CODE_LENGTH, PAIRING_TTL_MS, isAgentOnline, normalisePairingCode } from '@/core/agent/protocol';
 import { serverSecret } from '@/services/auth/secret';
 import { prisma } from '@/services/db/client';
@@ -118,9 +120,14 @@ export async function recordHello(agentId: string, hello: AgentHello): Promise<A
       version: String(hello.agentVersion ?? '').slice(0, 40) || null,
       protocol: Number(hello.protocol) || 1,
       claude: claudeReport(hello.claude) as object,
+      sandbox: sandboxReport(hello.sandbox) as object,
       lastSeenAt: new Date(),
     },
   });
+}
+
+export function sandboxOf(agent: Pick<Agent, 'sandbox'>): AgentSandboxReport {
+  return sandboxReport(agent.sandbox);
 }
 
 export async function touchAgent(agentId: string): Promise<void> {

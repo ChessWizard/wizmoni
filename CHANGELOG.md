@@ -4,6 +4,41 @@ What each release brings, newest first. The image for every version is on Docker
 
 [Türkçe](CHANGELOG.tr.md)
 
+## 0.1.0-beta.6
+
+### New
+
+- **GitLab CI, Cloud Build and Argo CD** — connect them beside GitHub and follow their pipelines, deploys, approvals and rollbacks in the same screens; their tokens' expiry shows under Security ([CI/CD providers](docs/en/36-ci-cd-providers.md)).
+- **Start any workflow** — test, migration and release workflows start from wizmoni too, with a typed form built from the workflow's inputs; the run opens by itself with its live job graph and log, and hovering a job shows its steps as they run ([Pipelines](docs/en/34-delivery.md#pipelines)).
+- **One-click rollback** — go back to the previous good deploy after seeing what changes; flows can deploy on a schedule and roll back when a regression is confirmed ([Flows](docs/en/08-flows.md)).
+- **Tests** — a new section for no-code scenarios with schedules, load tests and chaos experiments; risky tests run on a Docker copy on your own machine through the agent, and a scheduled test that fails or cannot start sends one notification, not one per run ([Tests](docs/en/37-tests.md)).
+- **Certificates** — manage and renew them, and choose when expiry warnings arrive (30, 14, 7 and 1 days by default, or per certificate) ([Certificates](docs/en/31-security.md#certificates)).
+- **Resolving and archiving** — findings and incidents can be resolved, archived for a while or until they get worse, and reopened, like in Sentry; nothing is deleted.
+- **Pull request review** — line comments, a Claude review sized to the change, and PR comments drafted from that review.
+- **Periodic Claude analyses** — system analysis, forecasts and what-if reviews on a schedule you set, each built on measured data ([Assistant](docs/en/11-assistant.md)).
+
+### Improved
+
+- **Fewer false alarms** — a finding opens only after enough readings over enough minutes, and a rule that flaps never confirms. Single health-check timeouts, NATS member-down or quorum-lost from one sample, TLS EOF lines and a wrong IP SAN error no longer raise alerts.
+- **Regression watch** — a regression is first *suspect* and becomes *regressed* only if it lasts through a confirmation window; you choose the windows and metrics ([Regression watch](docs/en/34-delivery.md#regression-watch)).
+- **Status page** — availability counts only the time that was measured (for an API, from request success), unmeasured time is hatched, and a component turns slow or degraded only after 10 minutes of trouble ([Status page](docs/en/33-status-page-oncall.md)).
+- **wizmoni losing sight of a platform** — no longer opens "platform unreachable" incidents; it is a monitoring finding that needs three readings in five minutes.
+- **Assistant conversations** — load as you scroll, can be searched, and a new conversation stays in view.
+- **Claude on a finding** — **Ask Claude** answers right on the finding, and you can follow its progress.
+- **Phones and tablets** — long lists page, tables scroll inside themselves, and the pages fit narrow screens.
+
+### Fixed
+
+- Analyses failed with `400 too many union parameters`; every answer schema now stays within the API's limits.
+- The status page could show availability far too low (for example 41%) when days had gaps in measurement.
+- The periodic analysis settings showed restricted projects to administrators who are not members of them.
+
+### Upgrade notes
+
+- Seven database migrations run by themselves on start; take a backup first.
+- Periodic Claude analyses now start switched off, because each run is billed to your API key; turn on the ones you want in Settings → Assistant.
+- Sandbox test runs need agent 1.2.0: run `update` on each paired agent.
+
 ## 0.1.0-beta.5
 
 ### New

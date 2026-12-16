@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PullImpact } from '@/core/delivery/impact';
 import { PULL_IMPACT_JSON_SCHEMA, endpointsBlock, filesBlock, impactInstruction, impactOf, impactReport, pullBlock, pullImpactSchema, targetsBlock } from '@/core/delivery/impact';
-import { WATCH_RULES, changeText, checkDue, checkStatus, compareWindow, splitWindow, watchedKeys, WATCH_SETTLE_MS, WATCH_WINDOW_MS } from '@/core/delivery/regression';
+import { DEFAULT_WATCH, WATCH_RULES, changeText, checkStatus, compareWindow, pointsIn, watchWindows, watchedKeys } from '@/core/delivery/regression';
 import { METRIC_IDS } from '@/core/metrics/catalog';
 
 const PATCH = ['@@ -1,2 +1,3 @@', ' package api', '+import "time"', ' func Pay() {}'].join('\n');
@@ -113,12 +113,15 @@ describe('regression watch', () => {
     expect(changeText(byKey['api.latency_p95'])).toBe('api.latency_p95 +60%');
   });
 
-  it('splits points around the deploy and waits for the window to close', () => {
+  it('places the windows around the deploy and keeps only the points inside each', () => {
     const at = 1_000_000_000;
-    const points = [at - WATCH_WINDOW_MS - 1, at - 60_000, at + 60_000, at + WATCH_SETTLE_MS, at + WATCH_SETTLE_MS + WATCH_WINDOW_MS].map((time, index) => ({ at: time, avg: index }));
-    expect(splitWindow(points, at)).toEqual({ before: [1], after: [3] });
-    expect(checkDue(at, at + WATCH_SETTLE_MS + WATCH_WINDOW_MS - 1)).toBe(false);
-    expect(checkDue(at, at + WATCH_SETTLE_MS + WATCH_WINDOW_MS)).toBe(true);
-    expect(checkDue(at, at + 7 * 3_600_000)).toBe(false);
+    const windows = watchWindows(at, DEFAULT_WATCH);
+    expect(windows.before).toEqual({ from: at - 30 * 60_000, to: at });
+    expect(windows.after).toEqual({ from: at + 10 * 60_000, to: at + 40 * 60_000 });
+    expect(windows.confirm).toEqual({ from: at + 40 * 60_000, to: at + 70 * 60_000 });
+    const points = [at - 31 * 60_000, at - 60_000, at + 60_000, at + 10 * 60_000, at + 40 * 60_000].map((time, index) => ({ at: time, avg: index }));
+    expect(pointsIn(points, windows.before)).toEqual([1]);
+    expect(pointsIn(points, windows.after)).toEqual([3]);
+    expect(watchWindows(at, { ...DEFAULT_WATCH, confirmMin: 0 }).confirm).toBeNull();
   });
 });

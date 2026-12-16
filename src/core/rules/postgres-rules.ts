@@ -1,4 +1,6 @@
 import type { PostgresDerived } from '../postgres/derive';
+import { CONFIRM_REPEAT, CONFIRM_STATE } from '../insights/confirm';
+import { downRule, unreadableRule } from './failure';
 import type { RuleDefinition, RuleHit } from './types';
 import { lastValues, sustainedMin } from './types';
 
@@ -13,17 +15,9 @@ function gb(bytes: number | null): string | number {
   return bytes === null ? '—' : Math.round((bytes / GB) * 100) / 100;
 }
 
-export const postgresDown: RuleDefinition<{ _: boolean }> = {
-  key: 'postgres.down',
-  appliesTo: 'postgres',
-  category: 'availability',
-  defaults: { _: true },
-  fixes: 3,
-  evaluate({ error }) {
-    if (!error) return [];
-    return [{ subject: 'server', severity: 'CRIT', params: { error }, evidence: { error } }];
-  },
-};
+export const postgresDown: RuleDefinition<{ _: boolean }> = downRule('postgres', 3);
+
+export const postgresUnreadable = unreadableRule('postgres', 3);
 
 export const postgresRestarted: RuleDefinition<{ _: boolean }> = {
   key: 'postgres.restarted',
@@ -31,6 +25,7 @@ export const postgresRestarted: RuleDefinition<{ _: boolean }> = {
   category: 'availability',
   defaults: { _: true },
   fixes: 2,
+  confirm: CONFIRM_REPEAT,
   evaluate({ derived }) {
     const current = postgres(derived);
     if (!current?.server.restarted) return [];
@@ -206,6 +201,7 @@ export const postgresReplicationBroken: RuleDefinition<{ _: boolean }> = {
   category: 'durability',
   defaults: { _: true },
   fixes: 3,
+  confirm: CONFIRM_STATE,
   evaluate({ derived }) {
     const current = postgres(derived);
     if (!current) return [];
@@ -304,6 +300,7 @@ export const postgresDeadTuples: RuleDefinition<{ warnPct: number; minDeadRows: 
 
 export const POSTGRES_RULES = [
   postgresDown,
+  postgresUnreadable,
   postgresRestarted,
   postgresConnectionsHigh,
   postgresQueriesLong,

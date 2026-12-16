@@ -241,6 +241,11 @@ p { margin: 0; }
 .field > label, .label { font-size: var(--text-sm); font-weight: 600; color: var(--text-2); }
 .input, .select, .textarea { width: 100%; padding: 9px 12px; border-radius: var(--radius-md); border: 1px solid var(--line-2); background: var(--bg-1); color: var(--text-1); font: inherit; font-size: var(--text-sm); transition: border-color var(--duration) var(--ease), box-shadow var(--duration) var(--ease); }
 .input:focus, .select:focus, .textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+input[type="file"]:not(.drop-input) { max-width: 100%; font: inherit; font-size: var(--text-sm); color: var(--text-3); }
+input[type="file"]:not(.drop-input)::file-selector-button { margin-right: var(--space-3); padding: 6px 12px; border-radius: var(--radius-md); border: 1px solid var(--line-2); background: var(--bg-3); color: var(--text-1); font: inherit; font-weight: 500; cursor: pointer; transition: background var(--duration) var(--ease), border-color var(--duration) var(--ease); }
+input[type="file"]:not(.drop-input)::file-selector-button:hover { background: var(--bg-4); border-color: var(--line-3); }
+input[type="file"]:not(.drop-input):focus-visible { outline: none; }
+input[type="file"]:not(.drop-input):focus-visible::file-selector-button { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .textarea { min-height: 120px; resize: vertical; font-family: var(--font-mono); font-size: var(--text-xs); }
 .hint { font-size: var(--text-xs); color: var(--text-3); }
 .error-text { font-size: var(--text-sm); color: var(--crit); }
@@ -666,6 +671,10 @@ input[type="range"] { accent-color: var(--accent); width: 100%; }
   .kv { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .kv dd { margin-bottom: var(--space-2); }
   .btn { white-space: normal; }
+  .topbar { gap: 4px; }
+  .topbar .live-pill { display: none; }
+  .topbar .menu-btn > svg:first-child { display: none; }
+  .project-switch { padding: 7px 24px 7px 8px; background-position: calc(100% - 13px) 50%, calc(100% - 8px) 50%; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
 }
 @media (hover: none) {
   .finding:hover { transform: none; }

@@ -14,6 +14,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ slu
     description: status.description,
     url: status.url,
     level: status.level,
+    reason: status.reason,
     updatedAt: status.updatedAt,
     uptimeDays: status.uptimeDays,
     historyDays: status.historyDays,

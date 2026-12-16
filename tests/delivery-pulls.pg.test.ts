@@ -351,18 +351,25 @@ describe.skipIf(!url)('Pull requests, impact analysis and the regression watch o
     for (let at = deployedAt - 30 * 60_000; at < deployedAt; at += 60_000) await writeFrame(api.id, at, { 'api.latency_p95': 200, 'api.request_rate': 50 });
     for (let at = deployedAt + 2 * 60_000; at < deployedAt + 32 * 60_000; at += 60_000) await writeFrame(api.id, at, { 'api.latency_p95': 420, 'api.request_rate': 48 });
     const early = await prisma.deployMarker.create({ data: { projectId: project.id, resourceId: worker.id, at: new Date(now - 50 * 60_000), source: 'manual' } });
-    const late = await prisma.deployMarker.create({ data: { projectId: project.id, resourceId: worker.id, at: new Date(now - 40 * 60_000), source: 'manual', revision: 'v2' } });
+    const late = await prisma.deployMarker.create({ data: { projectId: project.id, resourceId: worker.id, at: new Date(now - 48 * 60_000), source: 'manual', revision: 'v2' } });
     await prisma.deployMarker.create({ data: { projectId: project.id, resourceId: worker.id, at: new Date(now - 5 * 60_000), source: 'manual' } });
 
     expect(await regression.regressionTick(now)).toBeGreaterThanOrEqual(3);
-    const checks = await prisma.deployCheck.findMany({ where: { projectId: project.id } });
+    let checks = await prisma.deployCheck.findMany({ where: { projectId: project.id } });
     const statusOf = (deployId: string) => checks.find((check) => check.deployId === deployId)?.status;
-    expect(statusOf(markers[0].id)).toBe('regressed');
+    expect(statusOf(markers[0].id)).toBe('suspect');
     expect(statusOf(early.id)).toBe('superseded');
     expect(statusOf(late.id)).toBe('nodata');
     expect(checks).toHaveLength(3);
-    const results = checks.find((check) => check.deployId === markers[0].id)?.results as { key: string; regressed: boolean; before: number; after: number }[];
-    expect(results.find((result) => result.key === 'api.latency_p95')).toMatchObject({ before: 200, after: 420, regressed: true });
+    expect(await prisma.notification.count({ where: { projectId: project.id, kind: 'delivery.regression' } })).toBe(0);
+
+    for (let at = deployedAt + 40 * 60_000; at < deployedAt + 70 * 60_000; at += 60_000) await writeFrame(api.id, at, { 'api.latency_p95': 420, 'api.request_rate': 48 });
+    const confirmedAt = now + 30 * 60_000;
+    expect(await regression.regressionTick(confirmedAt)).toBe(1);
+    checks = await prisma.deployCheck.findMany({ where: { projectId: project.id } });
+    expect(statusOf(markers[0].id)).toBe('regressed');
+    const results = checks.find((check) => check.deployId === markers[0].id)?.results as { key: string; regressed: boolean; before: number; after: number; confirm?: number | null }[];
+    expect(results.find((result) => result.key === 'api.latency_p95')).toMatchObject({ before: 200, after: 420, confirm: 420, regressed: true });
     expect(results.find((result) => result.key === 'api.request_rate')).toMatchObject({ regressed: false });
     const notice = await prisma.notification.findFirstOrThrow({ where: { projectId: project.id, kind: 'delivery.regression' } });
     expect(notice).toMatchObject({ severity: 'WARN', titleKey: 'notif.delivery.regression.title', link: `/p/${project.slug}/delivery?deploy=${markers[0].id}` });
@@ -370,9 +377,9 @@ describe.skipIf(!url)('Pull requests, impact analysis and the regression watch o
     expect(String((notice.params as { changes: string }).changes)).toContain('api.latency_p95 +110%');
     expect(await prisma.notification.count({ where: { projectId: project.id, kind: 'delivery.regression' } })).toBe(1);
 
-    expect(await regression.regressionTick(now)).toBe(0);
-    const watch = await regression.regressionWatch(project.id, 7, now);
-    expect(watch.counts).toEqual({ ok: 0, regressed: 1, nodata: 1, superseded: 1 });
+    expect(await regression.regressionTick(confirmedAt)).toBe(0);
+    const watch = await regression.regressionWatch(project.id, 7, confirmedAt);
+    expect(watch.counts).toEqual({ ok: 0, regressed: 1, nodata: 1, superseded: 1, suspect: 0, recovered: 0, inconclusive: 0 });
     expect(watch.pending.map((item) => item.resource)).toEqual(['worker-prod']);
 
     fake.user = viewer;

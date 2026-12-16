@@ -96,6 +96,7 @@ const BY_RULE: readonly [string, string, Record<string, string>?][] = [
   ['cluster.leader', 'nats.jsz'],
   ['endpoint.', 'http.probe'],
   ['api.down', 'http.probe'],
+  ['api.health', 'http.probe'],
   ['api.latency', 'http.probe'],
 ];
 

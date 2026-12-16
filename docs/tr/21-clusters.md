@@ -29,6 +29,23 @@ Cluster sayfası üyeleri rolleri, sürümleri, istemci ve iç hızları, bağla
 
 Redis ve ClickHouse cluster'ları aynı mantıkla birleşir: Redis primary'leri, bağlantı durumu ve gecikmesiyle replikaları ve üyeler genelinde işlemleri, belleği ve anahtarları gösterir; ClickHouse üyeler genelinde sorguları ve eklenen satırları, en büyük replika gecikmesini, salt okunur replikaları ve Keeper bağlantısını kaybeden üyeleri gösterir.
 
+## wizmoni'nin okuyamadığı üye, çöken üye değildir
+
+Güncel okuması olmayan bir üye önce **gecikmiş** sayılır: son okuması kendi aralığının üç katından (en az 30 saniye) eskidir ama daha önce yanıt veriyordu. wizmoni sonra cluster'ın geri kalanına onu sorar:
+
+- **NATS**: yanıt veren üyeler onu JetStream meta grubunun çevrimiçi ve son bir dakikada etkin bir peer'ı olarak listeliyorsa, bu toplamada okunan bir stream ya da consumer lideri onu replikaları arasında aynı şekilde listeliyorsa ya da yanıt veren üyeler onu meta lider olarak gösteriyorsa üye hâlâ görülüyordur. JetStream yoksa böyle bir görüş olmadığından yalnızca üyenin kendi hatası karar verir.
+- **Redis**: primary onu bağlı olarak listeledikçe bir replika hâlâ görülür; replikaları ona olan bağlantılarını ayakta bildirdikçe bir primary hâlâ görülür.
+
+| wizmoni ne görüyor | Cluster ne diyor | Sonuç |
+|---|---|---|
+| Güncel okuma | — | ayakta |
+| Güncel okuma yok | Diğer üyeler onu hâlâ görüyor | **wizmoni bir cluster üyesini okuyamıyor** (bilgi); çoğunlukta ayakta sayılmaya devam eder |
+| Güncel okuma yok, hata wizmoni tarafında (ad, ağ, TLS, giriş) | İki yönde de bilgi yok | İzleme süresinden sonra **wizmoni bir cluster üyesini okuyamıyor** (uyarı) |
+| Güncel okuma yok | Diğer üyeler onu artık görmüyor | **Cluster üyesi çöktü** |
+| Üye bağlantıyı reddediyor, yanıt vermiyor ya da kendi tarafında hata veriyor | İki yönde de bilgi yok | **Cluster üyesi çöktü** |
+
+**Çoğunluk kaybı** yalnızca çöktüğü doğrulanan üyeleri düşer; böylece yalnızca wizmoni'nin gözden kaçırdığı bir üye cluster'ı çoğunluğunu kaybetmiş gibi gösteremez. JetStream'li NATS'te cluster'ın ayrıca bir meta lidere, Redis'te bir primary'ye ya da ona bağlı replikalara ihtiyacı vardır. İki bulgu da diğerleri gibi doğrulanır (bkz. [Doğrulama](06-findings-rules.md#doğrulama)): iki üyenin tek bir kötü okuması bulgu açmaz.
+
 ## İlişkiler cluster'a aittir
 
 Tüketir ve üretir ilişkilerini bir üyeye değil cluster'a çiz: cluster her stream'i liderinden okur, bu yüzden bir servis hangi üyeye bağlanırsa bağlansın sayıları doğrudur. Zaten üyelere bağlı olan ilişkiler cluster sayfasındaki **N ilişkiyi cluster'a taşı** ile taşınabilir. Taşınan bir ilişki kimliğini, dolayısıyla geçmişini korur; cluster'da zaten var olan bir ilişkinin tekrarı olacak bir ilişki yerinde kalır; üyelerin açık stream ve consumer bulguları da onunla birlikte taşınır. Bir ilişki hâlâ bir üyeye bağlı olduğu sürece **İlişkiler tek tek üyelere bağlı** bulgusu hangileri olduğunu söyler.
@@ -39,7 +56,7 @@ Tüketir ve üretir ilişkilerini bir üyeye değil cluster'a çiz: cluster her 
 |---|---|
 | Stream'ler ve consumer'lar (backlog, durma, yeniden teslim, doygunluk…) | Yalnızca cluster'da, liderden okunan görünümden: stream ya da consumer başına üç değil bir bulgu |
 | Sunucunun kendisi: düşme, yeniden başlama, CPU, bellek, disk ve depolama ile tahminleri, yavaş consumer'lar, sürüm, TLS | Her üyede, kendisi için |
-| Üye düştü, quorum kaybı, lider yok, lideri olmayan replike bir stream, split brain, geride kalan replikalar, izlenmeyen peer'lar, karışık sürümler, dengesiz liderlik, dengesiz yük, üyelere bağlı ilişkiler | Cluster'da |
+| Üye düştü, üye okunamıyor, cluster okunamıyor, quorum kaybı, lider yok, lideri olmayan replike bir stream, split brain, geride kalan replikalar, izlenmeyen peer'lar, karışık sürümler, dengesiz liderlik, dengesiz yük, üyelere bağlı ilişkiler | Cluster'da |
 | Yedekler | NATS için cluster'da (stream'leri bir kez yedeklenir); Redis ve ClickHouse için her üyede |
 
 ## Haritada

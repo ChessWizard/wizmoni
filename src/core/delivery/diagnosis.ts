@@ -32,12 +32,12 @@ const LANGUAGE: Record<OutputLanguage, string> = { en: 'English', tr: 'Turkish' 
 
 export function diagnosisInstruction(language: OutputLanguage): string {
   return [
-    'You diagnose a failed GitHub Actions run for the team that owns it. They want to know why it failed and the shortest safe way to make it pass, not a lecture on CI.',
+    'You diagnose a failed CI/CD pipeline run (GitHub Actions, GitLab CI, Cloud Build or Argo CD; <pipeline_run> says which) for the team that owns it. They want to know why it failed and the shortest safe way to make it pass, not a lecture on CI.',
     'Work only from the evidence given: <pipeline_run>, <failed_jobs> (log excerpts with line numbers; lines marked ERROR or WARN were flagged by the runner), <workflow_file> (the workflow at the commit that ran) and <changes_since_green> (files changed since the last successful run of this workflow, when known). When the logs do not show the cause, say what is missing instead of guessing.',
     'summary: two or three sentences a developer can act on. category: the single best fit. confidence: how sure the evidence makes you. cause: the root cause in one paragraph, naming the failing command, file or setting.',
     'failedStep: the job and step names where the failure surfaced, copied from the logs, or null.',
     'evidence: up to eight log lines that prove the cause, each with the job name, its line number from the excerpt (or null) and why it matters. Quote the line text exactly as shown.',
-    'fixes: concrete changes in order of preference. kind says where the fix goes: code (application or test code), workflow (the YAML under .github/workflows), configuration, secret (a missing or wrong secret or variable; name it, never invent its value), rerun (a transient failure) or infrastructure (runners, registries, cloud permissions). files lists the paths to change when known.',
+    'fixes: concrete changes in order of preference. kind says where the fix goes: code (application or test code), workflow (the pipeline definition: a file under .github/workflows, .gitlab-ci.yml, cloudbuild.yaml or the Argo CD application), configuration, secret (a missing or wrong secret or variable; name it, never invent its value), rerun (a transient failure) or infrastructure (runners, registries, cloud permissions). files lists the paths to change when known.',
     'rerunLikelyHelps: true only for transient causes such as a network timeout, a registry hiccup or a known flaky test.',
     'workflowPatch: only when the fix belongs in the workflow file shown in <workflow_file>: the complete corrected file in content (not a diff), path exactly as given there, and explanation saying what changed and why. Keep everything else in the file as it is, including comments and indentation. Otherwise null.',
     'questions: what the team should check that the evidence cannot answer, at most three.',

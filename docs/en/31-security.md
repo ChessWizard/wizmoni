@@ -6,13 +6,14 @@
 
 **Govern → Security** shows a project's exposure and secrets in one place: management ports that firewall rules open to the whole internet, the age and expiry of every key, certificate and token wizmoni holds, and who may open the project. For the whole console, **Settings → Security** adds single sign-on with Google Workspace or any OpenID Connect provider, and copies the audit log to Cloud Storage, BigQuery, a SIEM or a syslog server.
 
-## The four tabs
+## The tabs
 
 | Tab | Question | Built from |
 |---|---|---|
 | Overview | How many things need attention, and when was the last scan? | Everything below, with the project's security settings |
 | Open ports | Which VMs accept SSH, Redis, NATS monitoring and similar ports from anywhere? | The firewall rules and VMs of the connected Google Cloud projects, read once a day |
-| Keys & certificates | Which keys are old, and which certificates and tokens run out soon? | The project's connections, resource secrets, backup targets and ingest tokens, plus key dates from IAM |
+| Keys & certificates | Which keys are old, and which certificates and tokens run out soon? | The project's connections (CI/CD provider tokens included), resource secrets, backup targets and ingest tokens, plus key dates from IAM |
+| Certificates | Which certificates do the servers present and which were uploaded, when do they end, and do they verify? | The hourly certificate checks and the certificates uploaded here |
 | Access | Who can open this project, and with which role? | Console roles and the project's own roles |
 
 Every item that needs attention also becomes a finding under **Insights** (`security.exposure`, `security.expiry`, `security.rotation`, `security.personalCredential`). It reaches the inbox, the on-call route and incidents like any other finding. The finding closes on its own once the item is gone for three evaluations in a row, which run every hour and after every scan. Accepting the risk closes it at once.
@@ -71,8 +72,9 @@ The item stays listed, showing who accepted it, when, and until when. Its findin
 |---|---|---|---|
 | Service account key | The JSON key of a Google Cloud service account connection | The key's creation in IAM when wizmoni can read it, otherwise when the key was stored in wizmoni | The key's end date in IAM, if it has one |
 | Personal Google credential | A connection that uses a person's application default credentials | — | — (always a warning: use a service account instead) |
-| Client and CA certificates | PEM certificates stored with resources and with Docker and Kubernetes connections (the `cert` and `ca` fields) | — | The certificate's end date |
-| Tokens | JWTs that wizmoni stores as tokens: NATS `.creds` files, monitoring and bearer tokens, Kubernetes tokens | When the token was issued (`iat`) | The token's `exp` |
+| Client and CA certificates | PEM certificates stored with resources and with Docker and Kubernetes connections (the `cert` and `ca` fields) | — | A client certificate: the earliest end date of the certificate and the intermediates that issue it. A CA bundle: the end date of the CA that issued what the resource's server presents, or the last end date in the bundle when that is not known — an old extra CA in a bundle does not raise an alert |
+| Tokens | JWTs that wizmoni stores as tokens: NATS `.creds` files, monitoring and bearer tokens, Kubernetes tokens | When the token was issued (`iat`) | The token's `exp`, in seconds or milliseconds; `0` or no `exp` means no end date |
+| CI/CD provider tokens | The GitHub, GitLab and Argo CD tokens of delivery connections | — | The end date the provider reported when the connection was added or updated: GitHub's token expiration header, GitLab's `expires_at`, the Argo CD token's `exp`; none means no end date |
 | Ingest tokens | The project's tokens for traces, deploy reports and load tests | Creation | The end date chosen when the token was made |
 | Stored secrets | Passwords, keys and tokens in resources, connections and backup targets | The last time the secret changed | — |
 
@@ -81,12 +83,16 @@ Each item has one of these states:
 | State | Severity | When |
 |---|---|---|
 | Expired | Critical | The end date has passed, or IAM reports the key as disabled |
-| Expiring | Critical within 7 days, warning within 21 | The end date is near |
+| Expiring | Critical within 7 days, warning within 21; certificates follow the `cert.expiry` steps | The end date is near |
 | Rotate | Warning | Older than the rotation period: 90 days for service account keys and ingest tokens, 180 days for other secrets |
 | Personal | Warning | A person's own Google credential is in use |
 | OK | — | None of the above |
 
 The **Needs attention** filter shows only items that are not OK.
+
+Reading a value and judging it are kept apart. A token that is not a JWT (an opaque password or API key) has no dates and is tracked by age only; a token that looks like a JWT but does not decode shows a note and raises nothing. For JWTs and NATS credentials the row lists what the token allows: NATS publish and subscribe permissions, the account, a Kubernetes service account, OAuth scopes. The SSH key of an SFTP backup target shows its type and size, whether a passphrase protects it, and whether it is weak.
+
+**Alerts** on a row sets its expiry steps: the project's, its own (info, warning, critical and a final reminder), or none. Certificates use the `cert.expiry` steps; tokens and keys use the settings below unless they have their own.
 
 wizmoni reads a service account key's real creation date when it has `roles/iam.serviceAccountViewer` on the project that owns the service account. That role includes `iam.serviceAccountKeys.get`. Without the role, the age counts from when the key was stored in wizmoni, and the row says so and shows the IAM error.
 
@@ -112,7 +118,22 @@ wizmoni reads a service account key's real creation date when it has `roles/iam.
 
 Firewall rules are read once a day. Dates are checked every hour, without calling anything outside wizmoni.
 
-This page covers the certificates and keys that wizmoni itself holds. The certificates that your services present to their clients are covered by the **Certificates** tab and the `cert.expiry` rule. See [Revisions, traffic and certificates](24-revisions-certificates.md).
+## Certificates
+
+The **Certificates** tab lists every certificate wizmoni reads from your servers and every certificate uploaded here, with who it is for, its issuer chain, key and signature, validity, where it is used and the exact reason of the last check. **Needs attention** shows the ones that do not verify or reach a warning or critical step.
+
+**Upload** adds one of these:
+
+| Type | Used for | Private key |
+|---|---|---|
+| CA bundle | The checks of the chosen resources trust it next to the system's CAs | Not allowed |
+| Intermediate chain | Completes the chain when a server does not send its intermediates | Not allowed |
+| Client certificate | Presented by the checks of the chosen resources when the server asks for one | Required |
+| Server certificate | Records and expiry alerts | Optional |
+
+The upload is refused when the PEM cannot be read, a key does not belong to the certificate, or a passphrase is missing or wrong. A chain given out of order is saved with a warning. Keys are stored encrypted, like other secrets, and never shown again; the passphrase is not stored. **Download public PEM** returns the certificates only. **Check a private key** compares a pasted key with a certificate without storing it. **Replace** keeps the certificate's alerts and usage and records the change in its history. Changing a certificate or its usage checks the resources again at once.
+
+This page covers the certificates and keys that wizmoni holds and reads. How the checks work and the `cert.*` rules are described in [Revisions, traffic and certificates](24-revisions-certificates.md).
 
 ## Project access
 

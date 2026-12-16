@@ -1,7 +1,7 @@
 import type { Finding, FlowOutcome } from '@prisma/client';
 import { autoscaleDecision, cooldownActive, evaluateCondition, quietFor } from '@/core/flows/evaluate';
 import type { FlowAction, FlowCondition, FlowTrigger } from '@/core/flows/types';
-import { actionSchema, conditionSchema, triggerSchema } from '@/core/flows/types';
+import { ROLLBACK_FROM_TRIGGER, actionSchema, conditionSchema, triggerSchema } from '@/core/flows/types';
 import { atLeast } from '@/core/rules/types';
 import type { ApiDerived } from '@/core/apis/derive';
 import type { WorkerDerived } from '@/core/workers/derive';
@@ -14,11 +14,18 @@ import { recentFrames } from '@/services/metrics/store';
 import { notify } from '@/services/notifications/notify';
 import { resizeWorker, scaleWorker } from '@/services/platforms/workers';
 import { describeError } from '@/core/format/errors';
+import { workflowFile } from '@/core/delivery/model';
+import { rollbackDeploy, rollbackPlan, startWorkflow } from '@/services/delivery/dispatch';
+import { DeliveryError } from '@/services/delivery/repos';
+import type { RegressionEvent } from '@/services/delivery/events';
+import { onRegression } from '@/services/delivery/events';
+import { translateDynamic } from '@/shared/i18n/translate';
 
 export type FlowCause =
   | { type: 'interval' }
   | { type: 'schedule' }
   | { type: 'finding'; findingId: string }
+  | { type: 'regression'; deployId: string; resourceId: string }
   | { type: 'external' }
   | { type: 'manual'; userId: string };
 
@@ -29,6 +36,11 @@ export interface FlowResult {
 }
 
 const running = new Set<string>();
+
+function readable(error: unknown): never {
+  if (error instanceof DeliveryError) throw new Error(translateDynamic('en', error.key, { input: error.detail ?? '' }, error.detail ? `${error.key} (${error.detail})` : error.key));
+  throw error;
+}
 
 async function framesOf(resourceId: string) {
   const live = peekLive(resourceId);
@@ -42,7 +54,17 @@ interface Plan {
   execute: (() => Promise<Record<string, unknown>>) | null;
 }
 
-async function planAction(action: FlowAction, flowName: string, projectId: string, projectSlug: string): Promise<Plan> {
+async function linkFromCause(projectId: string, cause: FlowCause): Promise<{ linkId: string; runId: string | null } | null> {
+  if (cause.type !== 'regression') return null;
+  const deploy = await prisma.deployMarker.findFirst({ where: { id: cause.deployId, projectId }, select: { pipelineRunId: true, pipelineRun: { select: { repositoryId: true, workflowPath: true } } } });
+  const links = await prisma.repoLink.findMany({ where: { projectId, resourceId: cause.resourceId }, select: { id: true, repositoryId: true, workflow: true } });
+  const run = deploy?.pipelineRun ?? null;
+  const fitting = run ? links.filter((link) => link.repositoryId === run.repositoryId && (!link.workflow || !run.workflowPath || run.workflowPath.endsWith(link.workflow.split('/').pop() ?? link.workflow))) : links;
+  const chosen = fitting.length === 1 ? fitting[0] : links.length === 1 ? links[0] : null;
+  return chosen ? { linkId: chosen.id, runId: deploy?.pipelineRunId ?? null } : null;
+}
+
+async function planAction(action: FlowAction, flowName: string, projectId: string, projectSlug: string, cause: FlowCause): Promise<Plan> {
   switch (action.type) {
     case 'scale_fixed': {
       const derived = peekLive(action.workerId)?.derived as WorkerDerived | ApiDerived | null | undefined;
@@ -119,6 +141,37 @@ async function planAction(action: FlowAction, flowName: string, projectId: strin
         params: {},
         execute: async () => ({ runId: await runPolicy(action.policyId, 'flow') }),
       };
+    case 'pipeline': {
+      const repository = await prisma.codeRepository.findFirst({ where: { id: action.repositoryId, projectId }, select: { owner: true, name: true, defaultBranch: true } });
+      if (!repository) return { reasonKey: 'flow.reason.pipelineMissing', params: {}, execute: null };
+      const params = { workflow: workflowFile(action.workflow), repository: `${repository.owner}/${repository.name}`, ref: action.ref ?? repository.defaultBranch ?? 'main' };
+      return {
+        reasonKey: 'flow.reason.pipeline',
+        params,
+        execute: async () => {
+          const sent = await startWorkflow(projectId, { repositoryId: action.repositoryId, workflow: action.workflow, ref: action.ref, inputs: action.inputs }, null).catch(readable);
+          return { runId: sent.runId, ref: sent.ref, url: sent.url };
+        },
+      };
+    }
+    case 'rollback': {
+      const fromTrigger = action.linkId === ROLLBACK_FROM_TRIGGER ? await linkFromCause(projectId, cause) : null;
+      if (action.linkId === ROLLBACK_FROM_TRIGGER && !fromTrigger) return { reasonKey: 'flow.reason.rollbackNoLink', params: {}, execute: null };
+      const linkId = fromTrigger?.linkId ?? action.linkId;
+      const plan = await rollbackPlan(projectId, linkId).catch(() => null);
+      if (!plan) return { reasonKey: 'flow.reason.rollbackMissing', params: {}, execute: null };
+      if (plan.choice.state !== 'ready') return { reasonKey: plan.choice.state === 'expired' ? 'flow.reason.rollbackExpired' : 'flow.reason.rollbackNone', params: { resource: plan.resource.name }, execute: null };
+      if (fromTrigger?.runId && plan.choice.current.runId !== fromTrigger.runId) return { reasonKey: 'flow.reason.rollbackStale', params: { resource: plan.resource.name }, execute: null };
+      const target = plan.choice.target;
+      return {
+        reasonKey: 'flow.reason.rollback',
+        params: { resource: plan.resource.name, revision: (target.revision ?? '').slice(0, 7) || '—', number: target.number },
+        execute: async () => {
+          const done = await rollbackDeploy(projectId, linkId, null).catch(readable);
+          return { runId: done.runId, revision: done.revision };
+        },
+      };
+    }
     case 'resize': {
       const derived = peekLive(action.workerId)?.derived as WorkerDerived | ApiDerived | null | undefined;
       const current = derived?.platformInfo;
@@ -179,7 +232,7 @@ export async function runFlow(flowId: string, cause: FlowCause): Promise<FlowRes
       }
     }
 
-    const plan = await planAction(action.data, flow.name, flow.projectId, flow.project.slug);
+    const plan = await planAction(action.data, flow.name, flow.projectId, flow.project.slug, cause);
     const detail = { action: action.data.type, params: plan.params, conditionValue };
     if (!plan.execute) return record('SKIPPED', plan.reasonKey, detail);
 
@@ -248,3 +301,15 @@ async function onFindingRaised(finding: Finding): Promise<void> {
 }
 
 onFinding((finding) => onFindingRaised(finding));
+
+async function onRegressionConfirmed(event: RegressionEvent): Promise<void> {
+  const flows = await prisma.flow.findMany({ where: { projectId: event.projectId, enabled: true } });
+  for (const flow of flows) {
+    const trigger = parseTrigger(flow.trigger);
+    if (trigger?.type !== 'regression') continue;
+    if (trigger.resourceIds.length && !trigger.resourceIds.includes(event.resourceId)) continue;
+    void runFlow(flow.id, { type: 'regression', deployId: event.deployId, resourceId: event.resourceId });
+  }
+}
+
+onRegression((event) => onRegressionConfirmed(event));

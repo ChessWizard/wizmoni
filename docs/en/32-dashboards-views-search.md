@@ -123,7 +123,7 @@ A widget can only point at this project's resources, SLOs, checks and budgets. w
 - **Export** downloads the board now as **PDF** (charts, tables and key values, ready to print), **Excel** (a summary sheet and one sheet per widget, with filters) or **CSV (ZIP)** (the raw data, one CSV file per widget). Excel and CSV carry up to 5,000 rows per table; the PDF shows the first 40 rows and 8 columns of each table.
 - **Send to Slack** posts a summary to one of the project's Slack channels (see [Notifications](10-notifications.md)) with download links for the formats you pick and an optional note. The links work for 14 days.
 - **Scheduled** sends the board on its own: every day, on weekdays, every week or every month, at a time and in a time zone you choose, to a Slack channel. A board holds up to 10 schedules. A schedule always covers a range up to the moment it runs, such as the last 24 hours or 7 days, and runs with the rights of the person who saved it last.
-- **History** lists the last 30 reports with their period and whether they were sent. Their files can be downloaded for 14 days; the records are deleted after 90 days.
+- **History** lists the reports newest first, 30 at a time (**Show more** brings older ones), with their period and whether they were sent. Their files can be downloaded for 14 days; the records are deleted after 90 days.
 
 #### Report period
 

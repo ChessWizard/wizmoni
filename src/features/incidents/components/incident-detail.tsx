@@ -21,6 +21,7 @@ import {
   acknowledgeIncidentAction,
   addIncidentNoteAction,
   analyseIncidentAction,
+  archiveIncidentAction,
   detachFindingAction,
   draftPostmortemAction,
   mergeIncidentAction,
@@ -40,8 +41,10 @@ import {
   silenceIncidentAction,
   templatePostmortemAction,
   unacknowledgeIncidentAction,
+  unarchiveIncidentAction,
 } from '../actions';
 import { IncidentStatusChip, incidentTitle } from './shared';
+import { ArchiveDialog } from '@/features/insights/components/finding-lifecycle';
 import { DeployChange } from '@/features/reliability/components/deploys-view';
 
 
@@ -64,7 +67,7 @@ export function IncidentDetailScreen({
   const locale = useLocale();
   const format = useFormat();
   const now = useNow();
-  const [dialog, setDialog] = useState<'resolve' | 'edit' | 'page' | 'silence' | 'merge' | 'postmortem' | null>(null);
+  const [dialog, setDialog] = useState<'resolve' | 'edit' | 'page' | 'silence' | 'merge' | 'postmortem' | 'archive' | null>(null);
   const title = incidentTitle(locale, detail);
   const live = detail.status !== 'RESOLVED' || detail.postmortem.status === 'drafting';
   const end = detail.resolvedAt ?? now;
@@ -92,9 +95,15 @@ export function IncidentDetailScreen({
           {t('incident.reopen')}
         </ActionButton>
       )}
+      {detail.archivedAt ? (
+        <ActionButton variant="ghost" icon="eye" action={() => unarchiveIncidentAction(detail.id)}>
+          {t('archive.unarchive')}
+        </ActionButton>
+      ) : null}
       <MoreMenu
         items={[
           { key: 'edit', label: t('incident.edit'), icon: 'edit', onClick: () => setDialog('edit') },
+          ...(detail.status !== 'RESOLVED' && !detail.archivedAt ? [{ key: 'archive', label: t('archive.action'), icon: 'eyeOff' as const, onClick: () => setDialog('archive') }] : []),
           ...(detail.status !== 'RESOLVED' ? [{ key: 'page', label: t('incident.page'), icon: 'phone' as const, onClick: () => setDialog('page') }] : []),
           ...(detail.status !== 'RESOLVED' ? [{ key: 'silence', label: t('incident.silence'), icon: 'mute' as const, onClick: () => setDialog('silence') }] : []),
           ...(detail.status !== 'RESOLVED' && mergeTargets.length ? [{ key: 'merge', label: t('incident.merge'), icon: 'split' as const, onClick: () => setDialog('merge') }] : []),
@@ -120,6 +129,7 @@ export function IncidentDetailScreen({
             <SeverityChip severity={detail.severity} />
             {detail.severityLocked ? <Chip tone="muted">{t('incident.severityLocked')}</Chip> : null}
             <IncidentStatusChip status={detail.status} />
+            {detail.archivedAt ? <Chip tone="muted">{detail.archivedUntil ? t('archive.untilDate', { date: format.dateTime(detail.archivedUntil) }) : t('archive.untilWorse')}</Chip> : null}
             {detail.origin === 'manual' ? <Chip tone="accent">{t('incident.origin.manual')}</Chip> : null}
             <span className="small muted" title={format.dateTime(detail.startedAt)}>
               {t('incident.startedAgo', { ago: format.ago(detail.startedAt) })} · {t('incident.lasted', { duration: format.duration(Math.round((end - detail.startedAt) / 1000)) })}
@@ -156,6 +166,7 @@ export function IncidentDetailScreen({
         </div>
       </div>
       {dialog === 'resolve' ? <ResolveDialog detail={detail} onClose={() => setDialog(null)} /> : null}
+      {dialog === 'archive' ? <ArchiveDialog title={t('archive.incidentTitle', { number: detail.number })} body={t('archive.incidentBody')} onArchive={(mode) => archiveIncidentAction(detail.id, mode)} onClose={() => setDialog(null)} /> : null}
       {dialog === 'edit' ? <EditDialog detail={detail} title={detail.title ?? ''} onClose={() => setDialog(null)} /> : null}
       {dialog === 'page' ? <PageDialog detail={detail} directory={directory} onClose={() => setDialog(null)} /> : null}
       {dialog === 'silence' ? <SilenceDialog incidentId={detail.id} onClose={() => setDialog(null)} /> : null}
@@ -165,7 +176,7 @@ export function IncidentDetailScreen({
   );
 }
 
-function MoreMenu({ items }: { items: { key: string; label: string; icon: 'edit' | 'phone' | 'mute' | 'split'; onClick: () => void }[] }) {
+function MoreMenu({ items }: { items: { key: string; label: string; icon: 'edit' | 'phone' | 'mute' | 'split' | 'eyeOff'; onClick: () => void }[] }) {
   const t = useTranslator();
   const [open, setOpen] = useState(false);
   if (!items.length) return null;
@@ -220,7 +231,7 @@ function FindingsPanel({ project, detail, canOperate }: { project: { slug: strin
                     {finding.suppressedBy ? <Chip tone="muted">{t(`incident.hold.${finding.suppressedBy.split(':')[0]}` as MessageKey)}</Chip> : null}
                     {finding.source !== 'collector' ? <Chip tone="accent">{t(`finding.source.${finding.source}` as MessageKey)}</Chip> : null}
                     <SeverityChip severity={finding.severity} />
-                    <Chip tone={finding.status === 'RESOLVED' ? 'ok' : finding.status === 'ACKNOWLEDGED' ? 'warn' : 'crit'}>{t(`finding.status.${finding.status}` as MessageKey)}</Chip>
+                    <Chip tone={finding.status === 'RESOLVED' ? 'ok' : finding.status === 'ARCHIVED' ? 'muted' : finding.status === 'ACKNOWLEDGED' ? 'warn' : 'crit'}>{t(`finding.status.${finding.status}` as MessageKey)}</Chip>
                   </span>
                 </div>
                 <div className="msg clamp-2">{translateDynamic(locale, `rule.${finding.ruleKey}.message`, finding.params, '')}</div>
@@ -262,7 +273,10 @@ const EVENT_ICON: Record<string, 'incident' | 'alert' | 'check' | 'phone' | 'use
   created: 'incident',
   'finding.joined': 'alert',
   'finding.resolved': 'check',
+  'finding.archived': 'mute',
   'finding.removed': 'split',
+  archived: 'mute',
+  unarchived: 'alert',
   severity: 'alert',
   status: 'shield',
   owner: 'users',

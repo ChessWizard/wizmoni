@@ -4,10 +4,13 @@ import { randomBytes } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
-import { actionSchema, conditionSchema, triggerSchema } from '@/core/flows/types';
+import type { FlowAction, FlowTrigger } from '@/core/flows/types';
+import { ROLLBACK_FROM_TRIGGER, actionSchema, conditionSchema, triggerSchema } from '@/core/flows/types';
 import { prisma } from '@/services/db/client';
 import { audit } from '@/services/audit/log';
 import { requirePermission } from '@/services/auth/guard';
+import type { FlowRunView } from '@/services/flows/history';
+import { flowRunsPage } from '@/services/flows/history';
 import { runFlow } from '@/services/flows/runner';
 
 const flowSchema = z.object({
@@ -21,10 +24,30 @@ const flowSchema = z.object({
 });
 export type FlowInput = z.input<typeof flowSchema>;
 
+async function ownsTarget(projectId: string, action: FlowAction, trigger: FlowTrigger): Promise<string | null> {
+  if (trigger.type === 'regression' && trigger.resourceIds.length) {
+    const owned = await prisma.resource.count({ where: { projectId, id: { in: trigger.resourceIds } } });
+    if (owned !== new Set(trigger.resourceIds).size) return 'flow.error.resource';
+  }
+  if (action.type === 'pipeline') {
+    if (!action.workflow) return 'delivery.dispatch.error.workflow';
+    const repository = await prisma.codeRepository.findFirst({ where: { id: action.repositoryId, projectId }, select: { id: true } });
+    return repository ? null : 'delivery.error.repository';
+  }
+  if (action.type === 'rollback') {
+    if (action.linkId === ROLLBACK_FROM_TRIGGER) return trigger.type === 'regression' ? null : 'flow.rollback.needsRegression';
+    const link = await prisma.repoLink.findFirst({ where: { id: action.linkId, projectId }, select: { id: true } });
+    return link ? null : 'delivery.error.link';
+  }
+  return null;
+}
+
 export async function saveFlowAction(projectId: string, flowId: string | null, input: FlowInput): Promise<{ id: string } | { error: string }> {
   const user = await requirePermission('configure', projectId, flowId ? { flow: flowId } : null);
   const parsed = flowSchema.safeParse(input);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? 'form.error.invalid' };
+  const owned = await ownsTarget(projectId, parsed.data.action, parsed.data.trigger);
+  if (owned) return { error: owned };
   const data = {
     name: parsed.data.name,
     trigger: parsed.data.trigger,
@@ -69,4 +92,12 @@ export async function rotateFlowTokenAction(flowId: string): Promise<void> {
   const flow = await prisma.flow.update({ where: { id: flowId }, data: { token: randomBytes(24).toString('base64url') } });
   await audit('flow.token_rotated', { name: flow.name }, { projectId: flow.projectId, userId: user.id });
   revalidatePath('/p', 'layout');
+}
+
+const runsQuery = z.object({ flowId: z.string().min(1).max(64).nullable().default(null), cursor: z.string().min(1).max(512) });
+
+export async function flowRunsAction(projectId: string, input: { flowId?: string | null; cursor: string }): Promise<{ items: FlowRunView[]; next: string | null }> {
+  const parsed = runsQuery.parse(input);
+  await requirePermission('view', projectId, parsed.flowId ? { flow: parsed.flowId } : null);
+  return flowRunsPage(projectId, { flowId: parsed.flowId, cursor: parsed.cursor });
 }

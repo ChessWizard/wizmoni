@@ -244,8 +244,11 @@ describe('API rules', () => {
 
   it('call the API down after consecutive failed health checks', () => {
     const health = apiHealthFrom(apiConfigSchema.parse({ health: { target: 'https://api.example.com/health' } }).health, { at: T0, ok: false, latencyMs: null, statusCode: 503, error: 'Answered 503', certificate: null });
-    const down = api({ health });
+    const down = api({ health, traffic: traffic({ requestRate: 0.2, byClass: { '2xx': 0, '3xx': 0, '4xx': 0, '5xx': 0.2 } }) });
     expect(hitOf(run(down, history([{ 'health.up': 0 }, { 'health.up': 0 }])), 'api.down')).toMatchObject({ severity: 'CRIT', params: { failures: 2 } });
     expect(hitOf(run(down, history([{ 'health.up': 1 }, { 'health.up': 0 }])), 'api.down')).toBeUndefined();
+    const serving = api({ health });
+    expect(hitOf(run(serving, history([{ 'health.up': 0 }, { 'health.up': 0 }])), 'api.down')).toBeUndefined();
+    expect(hitOf(run(serving, history([{ 'health.up': 0 }, { 'health.up': 0 }])), 'api.health.failing')).toMatchObject({ severity: 'WARN' });
   });
 });

@@ -23,6 +23,7 @@ wizmoni'nin söylediği her şey projenin gelen kutusuna düşer; Slack'e, kendi
 | | Periyodik inceleme | Proje incelemesi seçilen riske ulaşır |
 | Yedekler | Yedek başarısız / gecikti / başarılı | Bir çalışma biter ya da iki aralık boyunca hiçbiri başarılı olmaz; *Yedeği olmayan veri* ve *Yedekler üst üste başarısız* bulgu olarak gelir |
 | Akışlar | Akış başarısız / uygulandı / deneme | Bir akış başarısız olur, eylemini çalıştırır ya da deneme modunda karar verir |
+| Testler | Zamanlanmış test başarısız / çalışmadı | Zamanlanmış bir test geçtikten sonra ya da ilk çalıştırmasında başarısız olur ve yeniden geçene kadar tekrar duyurulmaz; ya da zamanlanmış bir çalıştırma başlayamaz veya bir şey değerlendiremeden biter, her neden için bir kez (bkz. [Testler](37-tests.md#zamanlamalar)) |
 | wizmoni'den yapılan değişiklikler | Trafik dağılımı değişti / Rollout işlemi / Sertifika yenileme istendi | Biri wizmoni'den bir Cloud Run dağılımını değiştirir, bir Kubernetes rollout'unu yeniden başlatır, duraklatır, sürdürür ya da geri alır veya bir cert-manager sertifikasını yeniler; bilgi seviyesindedir, kimin yaptığını söyler ve sayfaya bağlanır |
 | — | Çağrı | Bir eskalasyon adımı ya da bir kişi bu kanalı çağırır; süzgeçleri ne olursa olsun yalnızca çağrılan kanallara gider |
 | — | Test | Biri test gönderir; her zaman iletilir |

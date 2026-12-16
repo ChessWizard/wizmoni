@@ -4,6 +4,41 @@ Her sürümün getirdikleri, en yenisi önce. Her sürümün imajı Docker Hub'd
 
 [English](CHANGELOG.md)
 
+## 0.1.0-beta.6
+
+### Yeni
+
+- **GitLab CI, Cloud Build ve Argo CD** — GitHub'ın yanına bağlanır; pipeline'ları, deploy'ları, onayları ve geri almaları aynı ekranlarda izlenir; token'larının son kullanma tarihi Güvenlik altında görünür ([CI/CD sağlayıcıları](docs/tr/36-ci-cd-providers.md)).
+- **Her workflow'u başlatmak** — test, migration ve release workflow'ları da wizmoni'den, workflow'un girdilerinden üretilen tipli bir formla başlar; çalıştırma canlı iş grafiği ve loguyla kendiliğinden açılır, bir işin üzerine gelince adımları çalıştıkça görünür ([Pipeline'lar](docs/tr/34-delivery.md#pipelinelar)).
+- **Tek tıkla geri alma** — neyin değişeceğini gördükten sonra bir önceki sağlıklı deploy'a dön; flow'lar zamanlanmış deploy yapabilir ve regresyon onaylanınca geri alabilir ([Flow'lar](docs/tr/08-flows.md)).
+- **Testler** — kodsuz senaryolar ve zamanlamaları, yük testleri ve kaos deneyleri için yeni bir bölüm; riskli testler agent üzerinden kendi makinendeki bir Docker kopyasında çalışır, başarısız olan ya da başlayamayan zamanlanmış test her çalıştırmada değil bir kez bildirir ([Testler](docs/tr/37-tests.md)).
+- **Sertifikalar** — yönet, yenile ve süre uyarılarının ne zaman geleceğini seç (varsayılan 30, 14, 7 ve 1 gün kala ya da sertifika başına) ([Sertifikalar](docs/tr/31-security.md#sertifikalar)).
+- **Çözmek ve arşivlemek** — bulgular ve olaylar Sentry'deki gibi çözülebilir, bir süreliğine ya da kötüleşene kadar arşivlenebilir ve yeniden açılabilir; hiçbir şey silinmez.
+- **Pull request incelemesi** — satır yorumları, değişiklikle orantılı bir Claude incelemesi ve bu incelemeden üretilen PR yorumları.
+- **Periyodik Claude analizleri** — sistem analizi, tahmin ve ya-olursa incelemeleri senin belirlediğin aralıkla, her biri ölçülmüş veriye dayanarak ([Asistan](docs/tr/11-assistant.md)).
+
+### İyileştirildi
+
+- **Daha az yanlış alarm** — bir bulgu ancak yeterli sayıda okuma ve yeterli süre sonunda açılır, inip çıkan bir kural hiç onaylanmaz. Tek seferlik sağlık kontrolü zaman aşımları, tek örnekten okunan NATS üye düştü ya da quorum kaybı, TLS EOF satırları ve yanlış IP SAN hatası artık uyarı üretmez.
+- **Regresyon izleme** — bir regresyon önce *şüpheli* olur, ancak onay penceresi boyunca sürerse *regresyon* sayılır; pencereleri ve metrikleri sen seçersin ([Regresyon izleme](docs/tr/34-delivery.md#regresyon-izleme)).
+- **Durum sayfası** — erişilebilirlik yalnızca ölçülen süreyi sayar (bir API için istek başarısından), ölçülmeyen süre taralı görünür ve bir bileşen ancak 10 dakika süren bir sorunda yavaş ya da düşük performanslı olur ([Durum sayfası](docs/tr/33-status-page-oncall.md)).
+- **wizmoni'nin bir platformu okuyamaması** — artık "platforma ulaşılamıyor" olayı açmaz; beş dakikada üç okuma isteyen bir izleme bulgusudur.
+- **Asistan konuşmaları** — kaydırdıkça yüklenir, aranabilir ve yeni bir konuşma görünür kalır.
+- **Bir bulguda Claude** — **Claude'a sor** cevabı bulgunun üzerinde verir ve ilerlemesi izlenebilir.
+- **Telefon ve tabletler** — uzun listeler sayfalanır, tablolar kendi içinde kayar ve sayfalar dar ekranlara sığar.
+
+### Düzeltildi
+
+- Analizler `400 too many union parameters` hatasıyla başarısız oluyordu; tüm cevap şemaları artık API'nin sınırları içinde.
+- Ölçümde boşluk olan günlerde durum sayfası erişilebilirliği çok düşük (örneğin %41) gösterebiliyordu.
+- Periyodik analiz ayarları, kısıtlı projeleri üyesi olmayan yöneticilere gösteriyordu.
+
+### Yükseltme notları
+
+- Açılışta yedi veritabanı migration'ı kendiliğinden çalışır; önce yedek al.
+- Periyodik Claude analizleri artık kapalı başlar, çünkü her çalışma API anahtarına faturalanır; istediklerini Ayarlar → Asistan'dan aç.
+- Sandbox test çalıştırmaları agent 1.2.0 ister: eşleşmiş her agent'ta `update` çalıştır.
+
 ## 0.1.0-beta.5
 
 ### Yeni

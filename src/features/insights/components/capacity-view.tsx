@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
+import type { AssessmentItem } from '@/core/claude/assessment';
 import type { EntryProfile } from '@/core/planning/volume';
 import { dateAfterWeeks, factorForVolume, parseVolume, volumeAtFactor, weeksToVolume } from '@/core/planning/volume';
 import type { Outcome, Projection, SystemModel, Unit } from '@/core/system/model';
@@ -14,6 +15,8 @@ import { Chip, Empty, Notice, Panel } from '@/shared/ui/primitives';
 import { ResourceMark } from '@/shared/ui/tech-logos';
 import { ClaudeInterpret } from '@/features/system/components/system-view';
 import { useDay } from '@/features/planning/components/shared';
+import { ClaudeAssessment, ClaudeNote, useAssessmentItems } from './claude-assessment';
+import { SourceTag } from './claude-parts';
 
 const OUTCOME_TONE: Record<Outcome, 'ok' | 'warn' | 'crit' | 'info' | 'muted'> = { ok: 'ok', tight: 'warn', raise: 'crit', blocked: 'crit', check: 'info', unknown: 'muted' };
 const PRESETS = [1.5, 2, 3, 5, 10];
@@ -64,7 +67,7 @@ function LoadBar({ load, target }: { load: number | null; target: number }) {
  * one resource sends onwards, and each resource shows the level it needs at the target
  * utilisation and how to get there.
  */
-function Timeline({ profile, currentRate, peak, target, firstFactor, now }: { profile: EntryProfile; currentRate: number | null; peak: number; target: number | null; firstFactor: number | null; now: number }) {
+function Timeline({ profile, currentRate, peak, target, firstFactor, now, claude }: { profile: EntryProfile; currentRate: number | null; peak: number; target: number | null; firstFactor: number | null; now: number; claude?: AssessmentItem }) {
   const t = useTranslator();
   const format = useFormat();
   const dayOf = useDay();
@@ -97,6 +100,12 @@ function Timeline({ profile, currentRate, peak, target, firstFactor, now }: { pr
           <div className="tile-sub">{breakVolume === null ? t('whatif.toBreakNone') : t('whatif.toBreakSub', { volume: format.compact(breakVolume) })}</div>
         </div>
       </div>
+      {claude ? (
+        <div className="claude-detail">
+          <ClaudeNote item={claude} />
+          <div className="small muted analysis-text">{claude.detail}</div>
+        </div>
+      ) : null}
       <div className="xs faint" style={{ marginTop: 8 }}>
         {t('whatif.timelineHint')}
       </div>
@@ -131,7 +140,14 @@ export function CapacityView({ project, model, canOperate, profiles, now = model
     [model, factor, scope, entryId, target],
   );
   const names = new Map(model.nodes.map((node) => [node.id, node]));
+  const claude = useAssessmentItems(project.id, 'whatif');
   if (!model.nodes.some((node) => node.dimensions.length)) return <Empty title={t('capacity.empty')} body={t('capacity.emptyBody')} />;
+  const refLabel = (ref: string) => {
+    if (ref.startsWith('step:x')) return `${t('capacity.scenario')} ×${ref.slice(6)}`;
+    if (ref.startsWith('entry:')) return ref.slice(6);
+    return null;
+  };
+  const stepNote = factor && scope === 'all' ? claude.items.get(`step:x${factor}`) : undefined;
 
   const rows = simulation?.projections ?? [];
   const needs = rows.filter((row) => row.outcome === 'raise' || row.outcome === 'blocked');
@@ -231,7 +247,7 @@ export function CapacityView({ project, model, canOperate, profiles, now = model
       </Panel>
 
       {scope === 'entry' && profile && profile.dailyVolume !== null ? (
-        <Timeline profile={profile} currentRate={currentRate} peak={peak} target={basis === 'daily' ? volume : factor && profile.dailyVolume ? profile.dailyVolume * factor : null} firstFactor={simulation?.firstLimit?.atFactor ?? null} now={now} />
+        <Timeline profile={profile} currentRate={currentRate} peak={peak} target={basis === 'daily' ? volume : factor && profile.dailyVolume ? profile.dailyVolume * factor : null} firstFactor={simulation?.firstLimit?.atFactor ?? null} now={now} claude={entry ? claude.items.get(`entry:${entry.name}`) : undefined} />
       ) : null}
 
       {simulation ? (
@@ -260,6 +276,20 @@ export function CapacityView({ project, model, canOperate, profiles, now = model
       ) : (
         <Notice tone="warn">{t('capacity.noFactor')}</Notice>
       )}
+
+      {stepNote ? (
+        <div className="claude-detail panel">
+          <ClaudeNote item={stepNote} />
+          <div className="small muted analysis-text">{stepNote.detail}</div>
+        </div>
+      ) : null}
+
+      <div className="source-legend">
+        <span className="eyebrow">{t('source.legend')}</span>
+        <SourceTag kind="measured" at={model.at} />
+        <SourceTag kind="computed" at={model.at} />
+        {claude.at ? <SourceTag kind="claude" at={claude.at} /> : null}
+      </div>
 
       <div className="stack-lg">
         <Panel title={t('capacity.levels')} icon="resources">
@@ -343,6 +373,7 @@ export function CapacityView({ project, model, canOperate, profiles, now = model
             )}
           </Panel>
         </div>
+        <ClaudeAssessment projectId={project.id} slug={project.slug} analysis="whatif" refLabel={refLabel} computedAt={model.at} />
       </div>
     </div>
   );

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { PeriodicInput, PeriodicSettings } from '@/core/claude/periodic';
 import type { AssistantSettings, ScopesInput } from '@/core/claude/scopes';
 import { assistantSettingsSchema } from '@/core/claude/scopes';
 import { DEFAULT_RETENTION, RETENTION_LIMITS, normalizeRetention } from '@/core/metrics/tiers';
@@ -73,6 +74,17 @@ export async function maskedAnthropicKey(): Promise<string | null> {
 export async function saveAssistantScopes(scopes: ScopesInput): Promise<void> {
   const current = await assistantSettings();
   await write('assistant', assistantSettingsSchema.parse({ ...current, ...scopes, apiKey: current.apiKey }));
+}
+
+export async function periodicSettings(): Promise<PeriodicSettings> {
+  return (await assistantSettings()).periodic;
+}
+
+export async function savePeriodicSettings(periodic: PeriodicInput): Promise<PeriodicSettings> {
+  const current = await assistantSettings();
+  const next = assistantSettingsSchema.parse({ ...current, periodic });
+  await write('assistant', next);
+  return next.periodic;
 }
 
 /** Store a new key encrypted, or clear the stored one with null. */

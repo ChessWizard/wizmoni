@@ -11,6 +11,21 @@ import { startAnalysis } from '@/services/claude/analysis';
 import { reusePlaybook, setPlaybookStatus } from '@/services/claude/playbooks';
 import { prisma } from '@/services/db/client';
 import { ChatUnavailable, createChat, deleteChat } from '@/services/claude/chat';
+import type { ConversationSummary } from '@/services/assistant/conversations';
+import { SEARCH_LIMIT, conversationsPage } from '@/services/assistant/conversations';
+import type { Page } from '@/services/db/cursor';
+
+const listInput = z.object({
+  cursor: z.string().max(512).nullable().optional(),
+  query: z.string().max(SEARCH_LIMIT * 2).nullable().optional(),
+});
+
+export async function listConversationsAction(projectId: string, input: z.input<typeof listInput>): Promise<Page<ConversationSummary>> {
+  await requirePermission('view', projectId);
+  const parsed = listInput.safeParse(input ?? {});
+  if (!parsed.success) return { items: [], next: null };
+  return conversationsPage(projectId, { cursor: parsed.data.cursor ?? null, query: parsed.data.query ?? '' });
+}
 
 const scopeSchema = z.object({
   resourceId: z.string().nullable().optional(),

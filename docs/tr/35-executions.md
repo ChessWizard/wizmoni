@@ -75,5 +75,5 @@ Gece raporu, `nightly-report` adlı Cloud Run job'u olarak çalışıyor ve 02:0
 6. Çalışma başarılı olur ve bulgu bir sonraki toplamada kapanır.
 
 <!-- foot -->
-← Önceki: [Teslimat: GitHub, pipeline'lar, pull request'ler ve deploy'lar](34-delivery.md) · [Dokümantasyon](README.md)
+← Önceki: [Teslimat: GitHub, pipeline'lar, pull request'ler ve deploy'lar](34-delivery.md) · [Dokümantasyon](README.md) · Sonraki: [CI/CD sağlayıcıları: GitLab CI, Cloud Build ve Argo CD](36-ci-cd-providers.md) →
 <!-- /foot -->

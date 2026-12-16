@@ -1,8 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useState, useTransition } from 'react';
-import { isActive } from '@/core/delivery/model';
+import { HOST_TRAITS, isActive } from '@/core/delivery/model';
 import type { RunDetail } from '@/services/delivery/pipelines';
+import type { MessageKey } from '@/shared/i18n/translate';
 import { translateDynamic } from '@/shared/i18n/translate';
 import { useLocale, useTranslator } from '@/shared/i18n/provider';
 import { useFormat } from '@/shared/lib/format';
@@ -10,13 +11,55 @@ import { Icon } from '@/shared/ui/icons';
 import { ConfirmButton, Modal } from '@/shared/ui/interactive';
 import { Chip, Kv, Notice } from '@/shared/ui/primitives';
 import { cancelAction, rerunAction, reviewAction, runDetailAction } from '../actions';
-import { CommitRef, StateChip, commitUrl, useErrorText } from './delivery-parts';
+import { CommitRef, StateChip, useErrorText } from './delivery-parts';
 import { JobLog } from './job-log';
+import { PipelineGraph } from './pipeline-graph';
 import { RunDiagnosis } from './run-diagnosis';
 import { InlineSkeleton, TableSkeleton } from '@/shared/ui/skeleton';
 
 function clock(): number {
   return Date.now();
+}
+
+const SETTLED = new Set(['success', 'failure', 'cancelled', 'skipped', 'neutral']);
+
+function progressOf(jobs: RunDetail['jobs']): { done: number; total: number; job: string | null; step: string | null } {
+  let done = 0;
+  let total = 0;
+  for (const job of jobs) {
+    if (job.steps.length) {
+      total += job.steps.length;
+      done += job.steps.filter((step) => SETTLED.has(step.state)).length;
+    } else {
+      total += 1;
+      if (SETTLED.has(job.state)) done += 1;
+    }
+  }
+  const running = jobs.find((job) => job.state === 'running') ?? null;
+  const step = running?.steps.find((item) => item.state === 'running') ?? null;
+  return { done, total, job: running?.name ?? null, step: step?.name ?? null };
+}
+
+function Progress({ jobs, state }: { jobs: RunDetail['jobs']; state: string }) {
+  const t = useTranslator();
+  const progress = progressOf(jobs);
+  if (!progress.total) return state === 'queued' || state === 'running' ? <Notice>{t('delivery.run.queuedNote')}</Notice> : null;
+  const pct = Math.round((progress.done / progress.total) * 100);
+  return (
+    <div className="delivery-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={t('delivery.run.progressLabel')}>
+      <div className="delivery-progress-bar">
+        <span style={{ width: `${pct}%` }} className={state === 'failure' ? 'is-crit' : state === 'success' ? 'is-ok' : undefined} />
+      </div>
+      <div className="row wrap" style={{ gap: 10 }}>
+        <span className="xs muted">{t('delivery.run.progress', { done: progress.done, total: progress.total, pct })}</span>
+        {progress.job ? (
+          <span className="xs">
+            <Icon name="refresh" size={12} className="spin" /> {progress.step ? t('delivery.run.nowStep', { job: progress.job, step: progress.step }) : t('delivery.run.nowJob', { job: progress.job })}
+          </span>
+        ) : null}
+      </div>
+    </div>
+  );
 }
 
 function Approvals({ project, detail, canOperate, onDone }: { project: { id: string }; detail: RunDetail; canOperate: boolean; onDone: () => void }) {
@@ -76,7 +119,7 @@ function Approvals({ project, detail, canOperate, onDone }: { project: { id: str
   );
 }
 
-export function RunDetailDialog({ project, runId, canOperate, onClose, onChanged }: { project: { id: string; slug: string }; runId: string; canOperate: boolean; onClose: () => void; onChanged: () => void }) {
+export function RunDetailDialog({ project, runId, canOperate, onClose, onChanged, onFollow }: { project: { id: string; slug: string }; runId: string; canOperate: boolean; onClose: () => void; onChanged: () => void; onFollow?: (runId: string) => void }) {
   const t = useTranslator();
   const locale = useLocale();
   const format = useFormat();
@@ -86,6 +129,7 @@ export function RunDetailDialog({ project, runId, canOperate, onClose, onChanged
   const [loading, startLoading] = useTransition();
   const [open, setOpen] = useState<Record<number, boolean>>({});
   const [logs, setLogs] = useState<Record<number, boolean>>({});
+  const [selected, setSelected] = useState<number | null>(null);
   const [now, setNow] = useState(clock);
 
   const load = useCallback(
@@ -130,8 +174,25 @@ export function RunDetailDialog({ project, runId, canOperate, onClose, onChanged
     load();
   };
 
+  const follow = (next: string) => {
+    if (next !== runId && onFollow) {
+      onChanged();
+      onFollow(next);
+      return;
+    }
+    changed();
+  };
+
+  const select = (jobId: number) => {
+    const job = detail?.jobs.find((item) => item.id === jobId);
+    setSelected(jobId);
+    setOpen((current) => ({ ...current, [jobId]: true }));
+    if (job && job.state !== 'queued' && job.state !== 'waiting') setLogs((current) => ({ ...current, [jobId]: true }));
+    window.requestAnimationFrame(() => document.getElementById(`delivery-job-${jobId}`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
+  };
+
   const run = detail?.run ?? null;
-  const commit = run ? commitUrl(run.repository.url, run.sha) : null;
+  const commit = run ? run.commitUrl : null;
 
   return (
     <Modal
@@ -149,18 +210,18 @@ export function RunDetailDialog({ project, runId, canOperate, onClose, onChanged
                 changed();
               }} />
             ) : null}
-            {run && canOperate && !active && run.state === 'failure' ? (
+            {run && canOperate && !active && run.state === 'failure' && HOST_TRAITS[run.provider].rerunFailed ? (
               <ConfirmButton small icon="refresh" label={t('delivery.run.rerunFailed')} title={t('delivery.run.rerunTitle')} body={t('delivery.run.rerunFailedBody', { workflow: run.workflow, number: run.number })} confirmLabel={t('delivery.run.rerunFailed')} onConfirm={async () => {
                 const result = await rerunAction(project.id, run.id, true);
                 if ('error' in result) throw new Error(errorText(result.error));
-                changed();
+                follow(result.runId);
               }} />
             ) : null}
             {run && canOperate && !active ? (
               <ConfirmButton small icon="refresh" label={t('delivery.run.rerun')} title={t('delivery.run.rerunTitle')} body={t('delivery.run.rerunBody', { workflow: run.workflow, number: run.number })} confirmLabel={t('delivery.run.rerun')} onConfirm={async () => {
                 const result = await rerunAction(project.id, run.id, false);
                 if ('error' in result) throw new Error(errorText(result.error));
-                changed();
+                follow(result.runId);
               }} />
             ) : null}
           </div>
@@ -172,7 +233,7 @@ export function RunDetailDialog({ project, runId, canOperate, onClose, onChanged
             {run?.url ? (
               <a className="btn btn-sm" href={run.url} target="_blank" rel="noreferrer">
                 <Icon name="external" size={14} />
-                {t('delivery.run.openGitHub')}
+                {t(`delivery.provider.${run.provider}.open` as MessageKey)}
               </a>
             ) : null}
           </div>
@@ -210,6 +271,8 @@ export function RunDetailDialog({ project, runId, canOperate, onClose, onChanged
           />
           {run.state === 'waiting' && detail.pending.length ? <Approvals project={project} detail={detail} canOperate={canOperate} onDone={changed} /> : null}
           {run.state === 'waiting' && !detail.pending.length && run.waitingOn.length ? <Notice tone="warn">{t('delivery.run.waitingOn', { environments: run.waitingOn.join(', ') })}</Notice> : null}
+          <Progress jobs={detail.jobs} state={run.state} />
+          {detail.jobs.length > 1 ? <PipelineGraph jobs={detail.jobs} elapsed={elapsed} selected={selected} onSelect={select} /> : null}
           <section>
             <h4 className="row" style={{ gap: 6, marginBottom: 8 }}>
               <Icon name="layers" size={15} />
@@ -219,9 +282,9 @@ export function RunDetailDialog({ project, runId, canOperate, onClose, onChanged
               <ul className="delivery-jobs">
                 {detail.jobs.map((job) => {
                   const expanded = open[job.id] ?? (job.state === 'failure' || job.state === 'running');
-                  const showLog = logs[job.id] ?? job.state === 'failure';
+                  const showLog = logs[job.id] ?? (job.state === 'failure' || job.state === 'running');
                   return (
-                    <li key={job.id} className="delivery-job">
+                    <li key={job.id} id={`delivery-job-${job.id}`} className={`delivery-job${selected === job.id ? ' is-selected' : ''}`}>
                       <button type="button" className="delivery-job-head" onClick={() => setOpen((current) => ({ ...current, [job.id]: !expanded }))} aria-expanded={expanded}>
                         <Icon name={expanded ? 'down' : 'chevron'} size={14} />
                         <StateChip state={job.state} />

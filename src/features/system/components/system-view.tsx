@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useMemo, useState, useTransition } from 'react';
+import type { AssessmentItem } from '@/core/claude/assessment';
 import type { FlowRow, FlowVerdict, Impact, Note, SystemModel } from '@/core/system/model';
 import { blastRadius, entryCandidates, flowBalance, flowNotes, pathsFrom, singlePoints } from '@/core/system/model';
 import type { SystemAsk, SystemQuestion } from '@/core/system/report';
@@ -12,8 +13,11 @@ import { Icon } from '@/shared/ui/icons';
 import type { IconName } from '@/shared/ui/icons';
 import { Chip, Empty, Notice, Panel } from '@/shared/ui/primitives';
 import { ResourceMark } from '@/shared/ui/tech-logos';
-import { AnalysisView, ModelPicker, useModelChoice, useModelPick } from '@/features/assistant/components/ask-claude';
+import { ModelPicker, useModelChoice, useModelPick } from '@/features/assistant/components/ask-claude';
 import { analyseSystemAction } from '@/features/insights/actions';
+import { AnalysisDetailView } from '@/features/insights/components/analysis-detail';
+import { ClaudeAssessment, ClaudeNote, useAssessmentItems } from '@/features/insights/components/claude-assessment';
+import { SourceTag } from '@/features/insights/components/claude-parts';
 
 type Tone = 'ok' | 'warn' | 'crit' | 'info' | 'muted' | 'accent';
 
@@ -61,7 +65,7 @@ export function ClaudeInterpret({ projectId, ask, label, canOperate }: { project
         </button>
       </div>
       {error ? <div className="error-text small">{error}</div> : null}
-      {analysisId ? <AnalysisView key={analysisId} id={analysisId} /> : null}
+      {analysisId ? <AnalysisDetailView key={analysisId} id={analysisId} onRetried={setAnalysisId} /> : null}
     </div>
   );
 }
@@ -81,7 +85,7 @@ export function NoteList({ notes }: { notes: Note[] }) {
   );
 }
 
-function FlowTable({ rows, slug }: { rows: FlowRow[]; slug: string }) {
+function FlowTable({ rows, slug, claude }: { rows: FlowRow[]; slug: string; claude?: Map<string, AssessmentItem> }) {
   const t = useTranslator();
   const format = useFormat();
   if (!rows.length) return <Empty title={t('system.flow.none')} body={t('system.flow.noneBody')} />;
@@ -103,6 +107,7 @@ function FlowTable({ rows, slug }: { rows: FlowRow[]; slug: string }) {
               {row.maxInRate !== null ? ` · ${t('system.flow.max', { rate: format.rate(row.maxInRate) })}` : ''}
             </span>
           </div>
+          <ClaudeNote item={claude?.get(`flow:${row.hub}/${row.channel}`)} />
           <div className="flow-sides">
             <div className="stack" style={{ gap: 4 }}>
               <span className="eyebrow">{t('system.flow.producers')}</span>
@@ -200,6 +205,14 @@ export function SystemView({ project, model, canOperate }: { project: { id: stri
   const impacted = useMemo(() => (nodeId ? blastRadius(model, nodeId) : []), [model, nodeId]);
   const spof = useMemo(() => singlePoints(model), [model]);
   const names = new Map(model.nodes.map((node) => [node.id, node]));
+  const claude = useAssessmentItems(project.id, 'system');
+  const refLabel = (ref: string) => {
+    const at = ref.indexOf(':');
+    const kind = at > 0 ? ref.slice(0, at) : '';
+    const value = at > 0 ? ref.slice(at + 1) : ref;
+    if (kind === 'flow' || kind === 'path' || kind === 'spof') return `${t(`system.q.${kind}` as MessageKey)} · ${value}`;
+    return ref;
+  };
 
   if (!model.nodes.length) return <Empty title={t('system.empty')} body={t('system.emptyBody')} />;
 
@@ -235,7 +248,7 @@ export function SystemView({ project, model, canOperate }: { project: { id: stri
                 </span>
               }
             >
-              <FlowTable rows={flows} slug={project.slug} />
+              <FlowTable rows={flows} slug={project.slug} claude={claude.items} />
             </Panel>
           ) : null}
 
@@ -363,7 +376,13 @@ export function SystemView({ project, model, canOperate }: { project: { id: stri
             <ClaudeInterpret projectId={project.id} ask={ask} label={label} canOperate={canOperate} />
           </Panel>
         </div>
-        <div className="xs faint">{t('system.measured', { ago: format.ago(model.at), target: Math.round(model.targetUtilization * 100) })}</div>
+        <div className="row wrap xs faint" style={{ gap: 8 }}>
+          <span>{t('system.measured', { ago: format.ago(model.at), target: Math.round(model.targetUtilization * 100) })}</span>
+          <SourceTag kind="measured" at={model.at} />
+          <SourceTag kind="computed" at={model.at} />
+          {claude.at ? <SourceTag kind="claude" at={claude.at} /> : null}
+        </div>
+        <ClaudeAssessment projectId={project.id} slug={project.slug} analysis="system" refLabel={refLabel} computedAt={model.at} />
       </div>
     </div>
   );

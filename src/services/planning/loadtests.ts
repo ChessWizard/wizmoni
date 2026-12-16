@@ -126,6 +126,28 @@ export async function importLoadTest(projectId: string, input: LoadImport, body:
   return rowOf(created);
 }
 
+export async function recordLoadTest(projectId: string, input: { name: string; resourceId: string | null; startedAt: number; endedAt: number; summary: LoadSummary; userId: string | null }): Promise<string> {
+  const resource = input.resourceId ? await prisma.resource.findFirst({ where: { id: input.resourceId, projectId }, select: { id: true, kind: true, config: true } }) : null;
+  const usable = resource && (resource.kind === 'api' || resource.kind === 'worker') ? resource : null;
+  const window = { startedAt: input.startedAt, endedAt: Math.max(input.endedAt, input.startedAt + 1000) };
+  const analysis = await analysisFor(usable, input.summary, window, null);
+  const created = await prisma.loadTest.create({
+    data: {
+      projectId,
+      resourceId: usable?.id ?? null,
+      name: input.name.slice(0, 120),
+      source: 'scenario',
+      format: input.summary.format,
+      startedAt: new Date(window.startedAt),
+      endedAt: new Date(window.endedAt),
+      summary: input.summary as unknown as Prisma.InputJsonValue,
+      analysis: analysis as unknown as Prisma.InputJsonValue,
+      createdById: input.userId,
+    },
+  });
+  return created.id;
+}
+
 export async function reanalyseLoadTest(projectId: string, id: string): Promise<LoadTestRow | null> {
   const test = await prisma.loadTest.findFirst({ where: { id, projectId }, include: { resource: { select: { id: true, name: true, kind: true, config: true } } } });
   if (!test) return null;

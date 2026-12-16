@@ -1,17 +1,21 @@
 import { z } from 'zod';
 import { MODEL_PATTERN } from './models';
+import type { PeriodicAnalysis } from './periodic';
 import type { Effort, Engine } from './prompts';
 import { EFFORTS, OUTPUT_LANGUAGES } from './prompts';
 import type { AssistantSettings } from './scopes';
 
-export const CLAUDE_PROCESSES = ['chat', 'analysis', 'auto', 'review', 'postmortem', 'dashboards', 'pullImpact', 'runDiagnosis', 'workflows', 'conflicts'] as const;
+export const CLAUDE_PROCESSES = ['chat', 'analysis', 'auto', 'review', 'postmortem', 'dashboards', 'pullImpact', 'runDiagnosis', 'workflows', 'conflicts', 'systemReview', 'forecastReview', 'whatifReview'] as const;
 export type ClaudeProcess = (typeof CLAUDE_PROCESSES)[number];
 
-export const PROCESS_GROUPS: readonly { key: 'assistant' | 'operations' | 'delivery'; processes: readonly ClaudeProcess[] }[] = [
+export const PROCESS_GROUPS: readonly { key: 'assistant' | 'operations' | 'planning' | 'delivery'; processes: readonly ClaudeProcess[] }[] = [
   { key: 'assistant', processes: ['chat', 'analysis'] },
   { key: 'operations', processes: ['auto', 'review', 'postmortem', 'dashboards'] },
+  { key: 'planning', processes: ['systemReview', 'forecastReview', 'whatifReview'] },
   { key: 'delivery', processes: ['pullImpact', 'runDiagnosis', 'workflows', 'conflicts'] },
 ];
+
+export const PERIODIC_PROCESS: Record<PeriodicAnalysis, ClaudeProcess> = { system: 'systemReview', forecast: 'forecastReview', whatif: 'whatifReview' };
 
 export function isClaudeProcess(value: unknown): value is ClaudeProcess {
   return typeof value === 'string' && (CLAUDE_PROCESSES as readonly string[]).includes(value);
@@ -54,11 +58,14 @@ export function baseScope(settings: AssistantSettings, process: ClaudeProcess): 
   if (process === 'chat') return settings.chat;
   if (process === 'auto') return settings.auto;
   if (process === 'review') return settings.review;
+  if (process === 'systemReview') return settings.periodic.system;
+  if (process === 'forecastReview') return settings.periodic.forecast;
+  if (process === 'whatifReview') return settings.periodic.whatif;
   return settings.analysis;
 }
 
 export function processEngine(settings: AssistantSettings, process: ClaudeProcess): Engine {
-  if (process === 'auto' || process === 'review') return 'api';
+  if (process === 'auto' || process === 'review' || process === 'systemReview' || process === 'forecastReview' || process === 'whatifReview') return 'api';
   if (process === 'chat') return settings.chat.engine;
   return settings.analysis.engine;
 }

@@ -34,7 +34,9 @@ A page shows up to 30 components, and publishing needs at least one. Each compon
 - **Public name**, and an optional short description that visitors see.
 - **Group**, such as *API* or *Website*, to show the page in sections. When some components have a group, the others appear under *Other*.
 - **Follows**: a synthetic check, an SLO or a resource of this project. Sources of other projects are refused.
+- **Also watch**: up to three more checks, SLOs or resources. The component shows the worst of all its sources, and its bars come from the first source that can measure availability.
 - **Set the state from live signals** (on by default). Turn it off for a component whose state you want to set only through incidents and maintenance.
+- **Signal settings**, under the live signals switch: the grace period, the recovery wait, what each kind of signal shows on the page, and the thresholds described in [Live signals](#live-signals).
 
 The arrows reorder components, and the order is the order on the page.
 
@@ -42,23 +44,86 @@ The arrows reorder components, and the order is the order on the page.
 
 wizmoni decides each component's state in this order:
 
-1. **An incident on the page that touches the component.** A critical incident means **Major outage**, a warning **Partial outage**, and info **Degraded performance**, unless its **impact** says otherwise; an announcement changes nothing. With more than one, the worst wins. An incident touches a component when its resources include the component's resource (the resource itself, the resource a check or SLO belongs to, and the members of a cluster), or when the component was chosen for it in the status page settings.
+1. **An incident on the page that touches the component.** A critical incident means **Major outage**, a warning **Partial outage**, and info **Degraded performance**, unless its **impact** says otherwise; an announcement changes nothing. With more than one, the worst wins. An incident touches a component when its resources include one of the component's resources (the resource itself, the resource a check or SLO belongs to, and the members of a cluster), or when the component was chosen for it in the status page settings.
 2. **A public maintenance window that is running** and covers the component, or the whole project: **Maintenance**.
-3. **Live signals**, when the component follows them:
-   - A check that has failed **Alert after** times in a row is a **Major outage**; fewer failures are **Degraded performance**.
-   - An SLO whose error budget is spent is a **Partial outage**; one with a burn-rate alert firing is **Degraded performance**.
-   - A resource that is down is a **Major outage**, and a degraded one **Degraded performance**.
-4. Otherwise the component is **Operational**. A check that has not run yet, a disabled source or a resource with no state yet counts as operational too.
+3. **Live signals**, when the component follows them and a signal has lasted longer than the grace period. See [Live signals](#live-signals).
+4. Otherwise the component is **Operational**.
 
-The banner at the top shows the worst state of all components, together with public incidents that touch none of them: *All systems operational*, *Some systems are slower than usual*, *Some systems are partly unavailable*, *Major outage in progress* or *Scheduled maintenance in progress*. A group's header shows the worst state of its components.
+The banner at the top shows the worst state of all components, together with public incidents that touch none of them:
+
+| Banner | When |
+|---|---|
+| *All systems operational* | Every component is operational |
+| *Some systems are slower than usual* | Every degraded component is degraded because it is slow |
+| *Some requests are failing more often than usual* | Every degraded component is degraded because of errors |
+| *Some systems are not at full performance* | Components are degraded for mixed reasons or because of an incident |
+| *Some systems are partly unavailable* | The worst state is a partial outage |
+| *Major outage in progress* | The worst state is a major outage |
+| *Scheduled maintenance in progress* | The worst state is maintenance |
+
+Under the banner, *Affected* names the components that are not operational. A group's header shows the worst state of its components.
+
+### Live signals
+
+For every minute of the last three hours, wizmoni reads each source of a component as one of: no problem, **slower than usual**, **errors**, **down**, an **internal warning**, or no recent data.
+
+| Source | Slower than usual | Errors | Down | Internal warning |
+|---|---|---|---|---|
+| Synthetic check | — | — | It failed at least **Alert after** times in a row, or the component's own **Failures in a row before down** | — |
+| SLO that measures latency | The last 5 and the last 30 minutes are both below the objective | — | — | — |
+| SLO that measures errors | — | A burn-rate pair agrees: the 1-hour and the 5-minute burn are both above the fast threshold, or the 6-hour and the 30-minute burn are both above the slow threshold | Fewer than 50% of events succeeded over the last 5 minutes | — |
+| Endpoint | Every probe of a minute was slower than its slow limit | — | Its probe fails on the endpoint's side | — |
+| API | — | Its error share is above its limit with at least 10 requests per minute | Its health check fails on the API's side and no request succeeds | Its health check fails while requests succeed, or answers with an error status |
+| NATS server | — | It reports itself unhealthy | — | — |
+| Worker | — | — | No instances run while it has work to consume | — |
+| Cluster | — | — | It lost its quorum | A member is degraded |
+| Any resource | — | — | Its readings fail on its own side (it refuses or fails them) while wizmoni can still read its other resources | A warning such as high CPU, memory or replication lag |
+
+A check with fewer failures in a row than its threshold is not a signal.
+
+When wizmoni cannot read a resource, its state is unknown, not down: the resource's status is *unknown*, or a finding says wizmoni cannot tell, such as *wizmoni cannot read the API's platform*, *wizmoni cannot check the endpoint* or *Health check failing*. That time reads as no data. It never changes the page, and it does not count in availability. A resource's latest status also has the last word over its recent minutes, so a failure that wizmoni stops attributing to the resource stops counting at once.
+
+wizmoni detects what an SLO measures from its indicator. Trace latency, or a latency or duration metric that must stay below a limit, measures latency; everything else measures errors. **What the SLO measures** in the signal settings overrides the detection. The burn thresholds are the SLO's own alert thresholds unless the component sets its own. The SLO's alerts still notify the team at once, but they no longer change the page by themselves, and neither does a spent error budget.
+
+Three settings turn signals into a public state:
+
+- **Grace period** (default 10 minutes): a signal must last this long without a break before the page shows it. A single bad minute or a short spike stays off the page.
+- **Recovery wait** (default 10 minutes): after the signal clears, the page waits this long before it shows the component as working again. A signal that comes back within the wait keeps its original start time.
+- **What the public page shows**: the state each kind of signal maps to. By default, slower than usual and errors show **Degraded performance**, down shows **Major outage**, and internal warnings are not shown. No recent data counts as no problem.
+
+When a component watches several sources, each minute takes the source whose signal maps to the worst state.
+
+### Why a component shows what it shows
+
+**Live state and preview**, below the components, evaluates the components as they are on screen, unsaved changes included, and refreshes every minute. For each component it shows:
+
+- the state on the page, and the reason in the words visitors see
+- why: the public incident or maintenance that sets it, or the signal that lasted past the grace period, and since when
+- what comes next: a signal still within the grace period and when it would show, or a recovery and when the page returns to normal
+- each source with its current reading, whether that reading is shown publicly, and its numbers against their thresholds: SLI and burn rates for an SLO, failures in a row for a check, latency, error share, collection time or the collection error for a resource
+- where availability comes from, or why it is not measured and how to measure it
+
+**Show the page** displays the public page with live data, as visitors would see it after saving. In the component list, each component also shows its live state next to its name. None of this appears on the public page.
 
 ### The daily bars
 
-Each component has one bar per UTC day. A bar's colour is the worse of two things:
+Each component has one bar per UTC day, and the figure next to it uses the same data. Availability comes from the first source of the component that can measure it:
 
-- **The day's uptime against a target.** For a check, the target is 99.9% of its `up` series. For an SLO, it is the SLO's own objective, measured as good events over all events that day. For a NATS server, an API or an endpoint, it is 99.9% of its up series. Other resource kinds have no up series, so their days count as operational unless an incident touched them.
+| Source | What a day counts |
+|---|---|
+| Synthetic check | Its runs: the share that succeeded |
+| SLO | Its good and its total events. Closed days are kept, so the bars keep their history after the SLO's own window moves on. |
+| Endpoint, NATS server, cluster | Their up or quorum readings |
+| API | The share of its requests that succeeded without a server error. Hours in which wizmoni could not read the request metrics are not measured, and the health check is not used while the API reports request metrics. An API that reports no request metrics at all is measured by its health check; with neither it is not measured. |
+| Worker, Redis, PostgreSQL, ClickHouse | Not measured |
 
-  | Day's uptime | State |
+Every hour counts for the time it was measured: the number of readings or check runs times the interval between them, at most the whole hour. An hour with a single reading, such as the first one after wizmoni starts, weighs a few seconds, not a whole hour. Time in which wizmoni could not read the resource is not measured (see [Live signals](#live-signals)). A day needs at least an hour of measurements to count; a day with less shows as *No data*.
+
+A bar's colour is the worse of two things:
+
+- **The day's availability against a target.** For an SLO the target is its objective; otherwise it is 99.9%.
+
+  | Day's availability | State |
   |---|---|
   | At or above the target | Operational |
   | Within 10 times the allowed downtime (99.0% for a 99.9% target) | Degraded performance |
@@ -67,24 +132,27 @@ Each component has one bar per UTC day. A bar's colour is the worse of two thing
 
 - **The worst public incident that was open that day.**
 
-A day without data is grey (*No data*). Hovering over a bar shows the date, the uptime and how many incidents touched that day. On phones the page shows the last 30 days. The figure next to each component is its average uptime over the days that have data.
+The figure next to each component is the share of measured time that was up over the whole period, or of all events for an SLO. The bars and the figure therefore always agree. When only some days have data, the figure says over how many days, for example *99.998% uptime over 15 days*.
+
+A day with no data is grey (*No data*). A day on which only some hours were measured is marked partial, and so is today. Hovering over a bar shows the UTC date, the availability, how much of the day was measured, and how many incidents touched it. A component without a measurable source shows hatched bars and *Not measured* instead of green bars; only days with incidents are coloured. The legend under the components explains each state in plain words. On phones the page shows the last 30 days.
 
 ### What visitors see, and what they never see
 
 The page shows:
 
-- the banner
+- the banner, and the components it affects
 - announcements
 - active public incidents with their public updates
 - maintenance in progress
-- the components with their bars
+- the components with their bars, and a short line under each component that is not operational: *Responses are slower than usual*, *Some requests are failing*, *Not responding*, *Under scheduled maintenance*, *Affected by an ongoing incident*, or, when internal warnings are shown, *Affected by an internal problem the team is working on*, with how long it has lasted
+- a legend that says what each state means for users
 - maintenance planned for the next 14 days
 - past incidents
 - a language switch (English or Turkish)
 
 It refreshes every minute, and again when the tab comes back into view.
 
-Only component names, their states and uptime, public incidents and public maintenance windows appear. A public incident shows:
+Only component names, their states and reasons, uptime, public incidents and public maintenance windows appear. A public incident shows:
 
 - its **Public title**, or *Service disruption* when it has none
 - its status: Investigating, Identified, Monitoring or Resolved, taken from its latest public update and otherwise from the incident's own state
@@ -92,7 +160,7 @@ Only component names, their states and uptime, public incidents and public maint
 - the components it touches
 - the updates posted with **Show on the status page**
 
-Incident ids are replaced with opaque ids. Internal titles, private updates, resource names, hosts, findings and people never appear.
+Incident ids are replaced with opaque ids. Internal titles, private updates, resource names, hosts, findings, signal details, thresholds and people never appear.
 
 To put an incident on the page, open it under **Incidents** and turn on **Status page** with a public title. Post updates with **Show on the status page** ticked. To announce maintenance, tick **Show on the status page** on the maintenance window ([Incidents](26-incidents.md)).
 
@@ -103,7 +171,7 @@ To put an incident on the page, open it under **Incidents** and turn on **Status
 | `/api/status/<address>/feed` | An Atom feed of public incidents and their updates for feed readers, in the reader's language |
 | `/api/status/<address>` | The same data the page shows, as JSON, open to every origin (CORS), for your own website or tools |
 
-On a [custom domain](#your-own-domain) the same data is at `/feed` and `/status.json`. The JSON leaves out the look (theme, layout, accent).
+On a [custom domain](#your-own-domain) the same data is at `/feed` and `/status.json`. The JSON leaves out the look (theme, layout, accent). Next to the states it carries `reason` for the banner (`slow`, `errors` or null) and, for each component, `reason` (`slow`, `errors`, `down`, `internal`, `incident`, `maintenance` or null), `since`, `measured` and `measuredDays`; each bar carries `coverage` and `partial`.
 
 Each console process builds a page at most every 30 seconds, whatever the number of visitors, and saving the settings updates it at once. The JSON may be cached for 30 seconds and the feed for 60. Links in the feed use `WIZMONI_URL` when it is set.
 

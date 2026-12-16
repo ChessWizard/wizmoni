@@ -66,7 +66,7 @@ async function policyFor(incident: Incident) {
 }
 
 export async function beginEscalation(incident: Incident, now = new Date()): Promise<void> {
-  if (incident.status !== 'OPEN') return;
+  if (incident.status !== 'OPEN' || incident.archivedAt) return;
   const found = await policyFor(incident);
   if (!found || (!found.chosen && !atLeast(incident.severity, found.policy.minSeverity))) return;
   const policy = found.policy;
@@ -189,7 +189,7 @@ async function runStep(incident: Incident, now: Date): Promise<void> {
   const state = { step: incident.escalationStep, round: incident.escalationRound, nextAt: incident.nextEscalationAt?.getTime() ?? null };
   const { paged, next } = advanceEscalation(steps, policy.repeat, state, now.getTime());
   const claimed = await prisma.incident.updateMany({
-    where: { id: incident.id, status: 'OPEN', escalationStep: incident.escalationStep, escalationRound: incident.escalationRound, nextEscalationAt: incident.nextEscalationAt },
+    where: { id: incident.id, status: 'OPEN', archivedAt: null, escalationStep: incident.escalationStep, escalationRound: incident.escalationRound, nextEscalationAt: incident.nextEscalationAt },
     data: { escalationStep: next.step, escalationRound: next.round, nextEscalationAt: next.nextAt === null ? null : new Date(next.nextAt) },
   });
   if (!claimed.count || paged === null) return;
@@ -199,7 +199,7 @@ async function runStep(incident: Incident, now: Date): Promise<void> {
 }
 
 export async function escalationTick(now = new Date()): Promise<void> {
-  const due = await prisma.incident.findMany({ where: { status: 'OPEN', nextEscalationAt: { lte: now } }, orderBy: { nextEscalationAt: 'asc' }, take: 50 });
+  const due = await prisma.incident.findMany({ where: { status: 'OPEN', archivedAt: null, nextEscalationAt: { lte: now } }, orderBy: { nextEscalationAt: 'asc' }, take: 50 });
   for (const incident of due) {
     await runStep(incident, now).catch((error) => console.error(`[wizmoni] escalation of incident ${incident.id} failed: ${describeError(error)}`));
   }

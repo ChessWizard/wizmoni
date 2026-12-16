@@ -1,4 +1,5 @@
 import { can } from '@/core/auth/roles';
+import { codeHostOf } from '@/core/delivery/model';
 import { requireUser } from '@/services/auth/guard';
 import { prisma } from '@/services/db/client';
 import type { RunFilter } from '@/services/delivery/pipelines';
@@ -42,7 +43,7 @@ export default async function DeliveryPage({ params, searchParams }: { params: P
       runsPage(project.id, { filter, repositoryId, resourceId }),
       waitingRuns(project.id),
       deliveryTargets(project.id),
-      prisma.codeRepository.findMany({ where: { projectId: project.id }, select: { id: true, owner: true, name: true }, orderBy: [{ owner: 'asc' }, { name: 'asc' }] }),
+      prisma.codeRepository.findMany({ where: { projectId: project.id }, select: { id: true, owner: true, name: true, provider: true }, orderBy: [{ owner: 'asc' }, { name: 'asc' }] }),
       regressionWatch(project.id),
     ]);
     active = stats.active > 0 || watch.pending.length > 0;
@@ -53,7 +54,7 @@ export default async function DeliveryPage({ params, searchParams }: { params: P
         first={first}
         waiting={waiting}
         targets={targets}
-        repositories={repositories.map((repository) => ({ id: repository.id, fullName: `${repository.owner}/${repository.name}` }))}
+        repositories={repositories.map((repository) => ({ id: repository.id, fullName: `${repository.owner}/${repository.name}`, provider: codeHostOf(repository.provider) }))}
         filter={filter}
         repositoryId={repositoryId}
         resourceId={resourceId}
@@ -65,7 +66,7 @@ export default async function DeliveryPage({ params, searchParams }: { params: P
       />
     );
   } else if (tab === 'pulls') {
-    const repositories = await prisma.codeRepository.findMany({ where: { projectId: project.id }, select: { id: true, owner: true, name: true }, orderBy: [{ owner: 'asc' }, { name: 'asc' }] });
+    const repositories = await prisma.codeRepository.findMany({ where: { projectId: project.id, provider: 'github' }, select: { id: true, owner: true, name: true }, orderBy: [{ owner: 'asc' }, { name: 'asc' }] });
     const repositoryId = query.repo && repositories.some((repository) => repository.id === query.repo) ? query.repo : null;
     const state: PullFilter = (PULL_FILTERS as readonly string[]).includes(query.state ?? '') ? (query.state as PullFilter) : 'open';
     const page = Math.max(1, Math.min(50, Number(query.page) || 1));

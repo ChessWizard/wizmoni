@@ -19,6 +19,8 @@ import { prisma } from '@/services/db/client';
 import { audit } from '@/services/audit/log';
 import { encryptJson } from '@/services/auth/crypto';
 import { requirePermission } from '@/services/auth/guard';
+import type { BackupRunView } from '@/services/backups/history';
+import { backupRunsPage } from '@/services/backups/history';
 import type { BackupPlan } from '@/services/backups/runner';
 import { planDraft, planPolicy, runPolicy, verifyRun } from '@/services/backups/runner';
 import { scanHostKeys } from '@/services/backups/sftp';
@@ -189,4 +191,12 @@ export async function runPolicyNowAction(id: string): Promise<void> {
   void runPolicy(id, 'manual', user.id);
   await new Promise((resolve) => setTimeout(resolve, 400));
   revalidatePath('/p', 'layout');
+}
+
+const runsQuery = z.object({ policyId: z.string().min(1).max(64).nullable().default(null), cursor: z.string().min(1).max(512) });
+
+export async function backupRunsAction(projectId: string, input: { policyId?: string | null; cursor: string }): Promise<{ items: BackupRunView[]; next: string | null }> {
+  const parsed = runsQuery.parse(input);
+  await requirePermission('view', projectId, parsed.policyId ? { backupPolicy: parsed.policyId } : null);
+  return backupRunsPage(projectId, { policyId: parsed.policyId, cursor: parsed.cursor });
 }

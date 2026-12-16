@@ -1,6 +1,8 @@
 import type { ClickHouseDerived } from '../clickhouse/derive';
 import type { ForecastParams } from './forecast';
 import { FORECAST_DEFAULTS, forecastTo, trendEvidence } from './forecast';
+import { CONFIRM_REPEAT, CONFIRM_STATE } from '../insights/confirm';
+import { downRule, unreadableRule } from './failure';
 import type { RuleDefinition, RuleHit } from './types';
 import { lastValues, sustainedMin } from './types';
 
@@ -15,17 +17,9 @@ function gb(bytes: number | null): string | number {
 }
 
 /** The server does not answer over HTTP, or refuses the login. */
-export const clickhouseDown: RuleDefinition<{ _: boolean }> = {
-  key: 'clickhouse.down',
-  appliesTo: 'clickhouse',
-  category: 'availability',
-  defaults: { _: true },
-  fixes: 3,
-  evaluate({ error }) {
-    if (!error) return [];
-    return [{ subject: 'server', severity: 'CRIT', params: { error }, evidence: { error } }];
-  },
-};
+export const clickhouseDown: RuleDefinition<{ _: boolean }> = downRule('clickhouse', 3);
+
+export const clickhouseUnreadable = unreadableRule('clickhouse', 3);
 
 /** The server started again: queries in flight failed and caches are cold. */
 export const clickhouseRestarted: RuleDefinition<{ _: boolean }> = {
@@ -34,6 +28,7 @@ export const clickhouseRestarted: RuleDefinition<{ _: boolean }> = {
   category: 'availability',
   defaults: { _: true },
   fixes: 2,
+  confirm: CONFIRM_REPEAT,
   evaluate({ derived }) {
     const current = clickhouse(derived);
     if (!current?.server.restarted) return [];
@@ -153,6 +148,7 @@ export const clickhouseInsertsDelayed: RuleDefinition<{ _: boolean }> = {
   category: 'performance',
   defaults: { _: true },
   fixes: 2,
+  confirm: CONFIRM_STATE,
   evaluate({ derived }) {
     const current = clickhouse(derived);
     if (!current || ((current.parts.delayedRate ?? 0) <= 0 && current.parts.delayedNow <= 0)) return [];
@@ -167,6 +163,7 @@ export const clickhouseInsertsRejected: RuleDefinition<{ _: boolean }> = {
   category: 'durability',
   defaults: { _: true },
   fixes: 2,
+  confirm: CONFIRM_REPEAT,
   evaluate({ derived }) {
     const current = clickhouse(derived);
     if (!current || (current.parts.rejectedRate ?? 0) <= 0) return [];
@@ -181,6 +178,7 @@ export const clickhouseReplicaReadonly: RuleDefinition<{ _: boolean }> = {
   category: 'availability',
   defaults: { _: true },
   fixes: 3,
+  confirm: CONFIRM_STATE,
   evaluate({ derived }) {
     const current = clickhouse(derived);
     if (!current || current.replication.readonly <= 0) return [];
@@ -227,6 +225,7 @@ export const clickhouseKeeperSession: RuleDefinition<{ _: boolean }> = {
   category: 'availability',
   defaults: { _: true },
   fixes: 2,
+  confirm: CONFIRM_STATE,
   evaluate({ derived }) {
     const current = clickhouse(derived);
     if (!current || current.replication.keeperSession !== false || !current.replication.replicatedTables) return [];
@@ -349,6 +348,7 @@ export const clickhouseDistributedPending: RuleDefinition<{ warnFiles: number; w
 
 export const CLICKHOUSE_RULES = [
   clickhouseDown,
+  clickhouseUnreadable,
   clickhouseRestarted,
   clickhouseDiskUsage,
   clickhouseDiskForecast,

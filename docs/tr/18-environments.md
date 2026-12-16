@@ -145,6 +145,7 @@ Sertifikalar wizmoni sunucusundan bir TLS el sıkışmasıyla okunur; bu yüzden
 - **Yedekler** — Google Cloud'da sürümlemesi açık bir bucket; on-prem'de bir SFTP sunucusu ya da bağlanmış bir NAS klasörü; ikisinde de 3-2-1 için diğer konumdaki bir hedefe **ayrıca şuraya kopyala**. Bkz. [Yedekler](09-backups.md).
 - **Flow'lar** — zamanlamalar ve aralıklar her yerde wizmoni'nin içinde çalışır. wizmoni'nin adresi ona açıksa Google Cloud'da Cloud Scheduler bir seçenektir; on-prem'de bir crontab ya da bir Kubernetes CronJob'u aynı işi yapar. Bkz. [Flow'lar ve otomatik ölçekleme](08-flows.md).
 - **Asistan** — API motoru `api.anthropic.com`'a giden HTTPS ister (trafik bir vekilden geçiyorsa `HTTPS_PROXY` ayarla). Eşleştirilmiş makineler wizmoni'ye kendileri bağlanır; bu yüzden wizmoni'nin onlara bir yola ihtiyacı yoktur. Bkz. [Claude asistanı](11-assistant.md).
+- **Sandbox test çalıştırmaları** — kopyaladıkları ortamdan hiçbir şey istemez: bir kişinin eşleştirilmiş makinesinde Docker'da çalışırlar; o makine tanımın adını verdiği imajları kendi registry'lerinden çeker (özel bir registry için orada `docker login` gerekir) ve test isteklerini yalnızca `127.0.0.1` üzerindeki kendi konteynerlerine gönderir. Bkz. [Testler](37-tests.md#makinendeki-bir-sandboxta).
 
 ## Durum sayfası ve nöbet uygulaması
 

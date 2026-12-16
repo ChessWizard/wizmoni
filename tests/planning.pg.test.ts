@@ -367,7 +367,7 @@ describe.skipIf(!url)('planning on PostgreSQL', () => {
     expect(created.status).toBe(201);
     const body = (await created.json()) as { id: string; url: string; startedAt: string; endedAt: string; requestRate: number; saturated: boolean; signals: string[]; perInstanceRate: number; capacityKind: string };
     expect(body).toMatchObject({ requestRate: 200, saturated: true, signals: ['thresholds'], perInstanceRate: 100, capacityKind: 'measured' });
-    expect(body.url.endsWith(`/p/${slug}/planning/loadtests/${body.id}`)).toBe(true);
+    expect(body.url.endsWith(`/p/${slug}/tests/loadtests/${body.id}`)).toBe(true);
     expect(Date.parse(body.endedAt) - Date.parse(body.startedAt)).toBe(300_000);
     expect(await prisma.auditEvent.count({ where: { projectId, kind: 'loadtest.imported' } })).toBe(1);
 

@@ -1,19 +1,26 @@
-import type { PipelineRun, Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+import type { PipelineRun, RepoLink } from '@prisma/client';
 import type { RunRecord } from '@/core/delivery/github';
-import { runRecord, stamp } from '@/core/delivery/github';
-import type { DispatchInput, PipelineState, PipelineStats, ReviewInput } from '@/core/delivery/model';
-import { deployLinks, deployTargets, durationMs, isActive, pipelineState, pipelineStats, signature, syncEveryMs } from '@/core/delivery/model';
+import type { CodeHost, DispatchInput, PipelineState, PipelineStats, ReviewInput } from '@/core/delivery/model';
+import { BACKFILL_MS, CODE_HOSTS, codeHostOf, deployLinks, deployTargets, durationMs, isActive, pipelineState, pipelineStats, syncEveryMs } from '@/core/delivery/model';
+import type { ProviderJob, ProviderPending } from '@/core/delivery/providers/common';
+import { providerCommitUrl } from '@/core/delivery/providers/common';
 import { describeError } from '@/core/format/errors';
 import { prisma } from '@/services/db/client';
 import { recordDeploy } from '@/services/deploys/record';
 import { notify } from '@/services/notifications/notify';
-import { gitHubFailure } from './github';
-import { DeliveryError, clientOf } from './repos';
+import type { StartResult } from './dispatch';
+import { markRerun, recordStarted, startWorkflow } from './dispatch';
+import { DeliveryError } from './errors';
+import { providerOf } from './providers/index';
+import type { DeliveryProvider, DeployFact, Restarted, RunListing } from './providers/types';
 
 const FRESH_MS = 30 * 60_000;
 const MAX_PER_TICK = 12;
 
 type RepositoryWithLinks = Prisma.CodeRepositoryGetPayload<{ include: { credential: true; links: true; project: { select: { slug: true } } } }>;
+
+const DEPLOY_SOURCES = [...CODE_HOSTS];
 
 function changed(row: PipelineRun, next: RunRecord): boolean {
   return (
@@ -46,8 +53,12 @@ async function resourceNames(ids: string[]): Promise<Map<string, string>> {
   return new Map(rows.map((row) => [row.id, row.name]));
 }
 
-async function writeDeploys(repository: RepositoryWithLinks, row: PipelineRun, record: RunRecord, announce: boolean, now: Date): Promise<number> {
-  const targets = deployTargets(record, repository.links, repository.defaultBranch);
+function pipelineLinks(repository: RepositoryWithLinks, host: CodeHost): RepoLink[] {
+  return host === 'gitlab' ? repository.links.filter((link) => !link.environment) : repository.links;
+}
+
+async function writeDeploys(repository: RepositoryWithLinks, row: PipelineRun, record: RunRecord, announce: boolean, now: Date, host: CodeHost = 'github'): Promise<number> {
+  const targets = deployTargets(record, pipelineLinks(repository, host), repository.defaultBranch, host);
   if (!targets.length) return 0;
   const claimed = await prisma.pipelineRun.updateMany({ where: { id: row.id, deployedAt: null }, data: { deployedAt: now } });
   if (!claimed.count) return 0;
@@ -55,7 +66,7 @@ async function writeDeploys(repository: RepositoryWithLinks, row: PipelineRun, r
     await recordDeploy({
       projectId: repository.projectId,
       resourceId,
-      source: 'github',
+      source: host,
       at: record.finishedAt ?? now,
       revision: record.sha ? record.sha.slice(0, 12) : null,
       description: [record.workflow, record.title].filter(Boolean).join(' · ').slice(0, 300),
@@ -79,25 +90,90 @@ async function writeDeploys(repository: RepositoryWithLinks, row: PipelineRun, r
   return targets.length;
 }
 
+function unique(error: unknown): boolean {
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
+}
+
+async function runRowFor(provider: DeliveryProvider, repository: RepositoryWithLinks, externalId: string): Promise<PipelineRun | null> {
+  const known = await prisma.pipelineRun.findUnique({ where: { repositoryId_externalId: { repositoryId: repository.id, externalId } } });
+  if (known) return known;
+  const record = await provider.fetchRun(repository, externalId).catch(() => null);
+  if (!record) return null;
+  return prisma.pipelineRun
+    .upsert({ where: { repositoryId_externalId: { repositoryId: repository.id, externalId } }, create: { ...record, projectId: repository.projectId, repositoryId: repository.id }, update: {} })
+    .catch(() => null);
+}
+
+async function writeEnvironmentDeploys(provider: DeliveryProvider, repository: RepositoryWithLinks, firstSync: boolean, now: Date): Promise<number> {
+  const links = repository.links.filter((link) => link.environment);
+  if (!links.length || !provider.deployments) return 0;
+  const since = new Date(Math.min(...links.map((link) => link.createdAt.getTime() - BACKFILL_MS)));
+  const facts: DeployFact[] = await provider.deployments(repository, [...new Set(links.map((link) => link.environment as string))], since);
+  if (!facts.length) return 0;
+  const existing = await prisma.deployMarker.findMany({ where: { resourceId: { in: links.map((link) => link.resourceId) }, externalRef: { in: facts.map((fact) => fact.externalRef) } }, select: { resourceId: true, externalRef: true } });
+  const seen = new Set(existing.map((item) => `${item.resourceId}|${item.externalRef}`));
+  let written = 0;
+  for (const fact of [...facts].sort((a, b) => a.at.getTime() - b.at.getTime())) {
+    const targets = links.filter((link) => link.environment === fact.environment && fact.at.getTime() >= link.createdAt.getTime() - BACKFILL_MS && !seen.has(`${link.resourceId}|${fact.externalRef}`));
+    if (!targets.length) continue;
+    const row = fact.runExternalId ? await runRowFor(provider, repository, fact.runExternalId) : null;
+    const done: string[] = [];
+    for (const link of targets) {
+      const marker = await recordDeploy({
+        projectId: repository.projectId,
+        resourceId: link.resourceId,
+        source: provider.kind as 'github',
+        at: fact.at,
+        revision: fact.sha ? fact.sha.slice(0, 12) : null,
+        description: [row?.workflow, fact.description].filter(Boolean).join(' · ').slice(0, 300),
+        link: fact.url ?? row?.url ?? null,
+        author: fact.author,
+        pipelineRunId: row?.id ?? null,
+      });
+      try {
+        await prisma.deployMarker.update({ where: { id: marker.id }, data: { externalRef: fact.externalRef } });
+        done.push(link.resourceId);
+        written += 1;
+      } catch (error) {
+        await prisma.deployMarker.delete({ where: { id: marker.id } }).catch(() => undefined);
+        if (!unique(error)) throw error;
+      }
+    }
+    if (done.length && !firstSync && now.getTime() - fact.at.getTime() <= FRESH_MS) {
+      const names = await resourceNames(done);
+      await notify({
+        projectId: repository.projectId,
+        kind: 'delivery.deployed',
+        severity: 'INFO',
+        titleKey: 'notif.delivery.deployed.title',
+        bodyKey: 'notif.delivery.deployed.body',
+        params: { repository: fullName(repository), workflow: row?.workflow ?? fact.environment, branch: fact.ref ?? '', sha: (fact.sha ?? '').slice(0, 7), resources: done.map((id) => names.get(id) ?? id).join(', '), actor: fact.author ?? '' },
+        link: row ? runLink(repository.project.slug, row.id) : undefined,
+      }).catch(() => undefined);
+    }
+  }
+  return written;
+}
+
 export async function syncRepository(repositoryId: string, now = new Date()): Promise<{ changed: number; error: string | null }> {
   const repository = await prisma.codeRepository.findUnique({ where: { id: repositoryId }, include: { credential: true, links: true, project: { select: { slug: true } } } });
   if (!repository) return { changed: 0, error: 'delivery.error.repository' };
   const firstSync = !repository.syncedAt;
-  let listing;
-  let client;
+  const provider = providerOf(repository);
+  const host = provider.kind;
+  let listing: RunListing;
   try {
-    client = clientOf(repository.credential);
-    listing = await client.runs(repository.owner, repository.name, repository.etag);
+    listing = await provider.listRuns(repository);
   } catch (error) {
-    const message = error instanceof DeliveryError ? error.key : gitHubFailure(error);
+    const message = provider.failure(error).key;
     await prisma.codeRepository.update({ where: { id: repositoryId }, data: { syncedAt: now, syncError: message.slice(0, 300) } });
     return { changed: 0, error: message };
   }
   if (!listing.changed) {
-    await prisma.codeRepository.update({ where: { id: repositoryId }, data: { syncedAt: now, syncError: null } });
+    await prisma.codeRepository.update({ where: { id: repositoryId }, data: { syncedAt: now, syncError: null, ...(host === 'github' ? {} : { etag: listing.etag }) } });
     return { changed: 0, error: null };
   }
-  const records = listing.runs.map(runRecord);
+  const records = listing.runs;
   const existing = await prisma.pipelineRun.findMany({ where: { repositoryId, externalId: { in: records.map((record) => record.externalId) } } });
   const known = new Map(existing.map((row) => [row.externalId, row]));
   let count = 0;
@@ -115,8 +191,7 @@ export async function syncRepository(repositoryId: string, now = new Date()): Pr
     }
     const announce = !firstSync && fresh(record, now);
     if (state === 'waiting' && (before !== 'waiting' || previous?.attempt !== record.attempt)) {
-      const pending = await client.pending(repository.owner, repository.name, record.externalId).catch(() => []);
-      const environments = pending.map((item) => item.environment.name ?? String(item.environment.id)).slice(0, 20);
+      const environments = await provider.waitingOn(repository, record).catch(() => [] as string[]);
       row = await prisma.pipelineRun.update({ where: { id: row.id }, data: { waitingOn: environments } });
       if (announce || (!firstSync && !previous)) {
         await notify({
@@ -132,9 +207,9 @@ export async function syncRepository(repositoryId: string, now = new Date()): Pr
     } else if (state !== 'waiting' && row.waitingOn.length) {
       row = await prisma.pipelineRun.update({ where: { id: row.id }, data: { waitingOn: [] } });
     }
-    if (state === 'success' && !row.deployedAt) await writeDeploys(repository, row, record, announce, now);
+    if (state === 'success' && !row.deployedAt) await writeDeploys(repository, row, record, announce, now, host);
     if (state === 'failure' && before !== 'failure' && announce) {
-      const links = deployLinks(record, repository.links, repository.defaultBranch);
+      const links = deployLinks(record, repository.links, repository.defaultBranch, host);
       if (links.length) {
         const names = await resourceNames(links.map((link) => link.resourceId));
         await notify({
@@ -147,6 +222,16 @@ export async function syncRepository(repositoryId: string, now = new Date()): Pr
           link: runLink(repository.project.slug, row.id),
         }).catch(() => undefined);
       }
+    }
+  }
+  const freshLinks = repository.links.some((link) => link.environment && (!repository.syncedAt || link.createdAt.getTime() >= repository.syncedAt.getTime()));
+  if (provider.deployments && (count > 0 || firstSync || freshLinks)) {
+    try {
+      count += await writeEnvironmentDeploys(provider, repository, firstSync, now);
+    } catch (error) {
+      const message = provider.failure(error).key;
+      await prisma.codeRepository.update({ where: { id: repositoryId }, data: { syncedAt: now, syncError: message.slice(0, 300) } });
+      return { changed: count, error: message };
     }
   }
   await prisma.codeRepository.update({ where: { id: repositoryId }, data: { syncedAt: now, syncError: null, etag: listing.etag } });
@@ -178,6 +263,8 @@ export async function deliveryTick(now = new Date()): Promise<void> {
 
 export interface RunView {
   id: string;
+  provider: CodeHost;
+  commitUrl: string | null;
   repository: { id: string; fullName: string; url: string | null };
   number: number;
   attempt: number;
@@ -207,10 +294,13 @@ const RUN_INCLUDE = {
 } as const;
 
 function viewOf(row: RunRow, now = Date.now()): RunView {
+  const host = codeHostOf(row.repository.provider);
   const deployed = row.deploys.filter((deploy) => deploy.resourceId).map((deploy) => ({ id: deploy.resourceId as string, name: deploy.resource?.name ?? '' }));
-  const targets = deployed.length ? deployed : deployLinks(row, row.repository.links, row.repository.defaultBranch).map((link) => ({ id: link.resourceId, name: link.resource.name }));
+  const targets = deployed.length ? deployed : deployLinks(row, row.repository.links, row.repository.defaultBranch, host).map((link) => ({ id: link.resourceId, name: link.resource.name }));
   return {
     id: row.id,
+    provider: host,
+    commitUrl: providerCommitUrl(host, row.repository.url, row.sha),
     repository: { id: row.repository.id, fullName: fullName(row.repository), url: row.repository.url },
     number: row.number,
     attempt: row.attempt,
@@ -228,7 +318,7 @@ function viewOf(row: RunRow, now = Date.now()): RunView {
     durationMs: durationMs(row, now),
     waitingOn: row.waitingOn,
     pullNumbers: row.pullNumbers,
-    deployed: Boolean(row.deployedAt),
+    deployed: Boolean(row.deployedAt) || deployed.length > 0,
     targets,
   };
 }
@@ -241,7 +331,7 @@ export async function runsPage(projectId: string, options: { filter: RunFilter; 
   const where: Prisma.PipelineRunWhereInput = { projectId, ...(options.repositoryId ? { repositoryId: options.repositoryId } : {}) };
   if (options.filter === 'active') where.status = { not: 'completed' };
   if (options.filter === 'failed') where.conclusion = { in: ['failure', 'timed_out', 'startup_failure'] };
-  if (options.filter === 'deploys') where.deployedAt = { not: null };
+  if (options.filter === 'deploys') where.AND = [{ OR: [{ deployedAt: { not: null } }, { deploys: { some: {} } }] }];
   if (options.resourceId) where.OR = [{ deploys: { some: { resourceId: options.resourceId } } }, { repository: { links: { some: { resourceId: options.resourceId } } } }];
   const rows = await prisma.pipelineRun.findMany({
     where,
@@ -256,50 +346,22 @@ export async function runsPage(projectId: string, options: { filter: RunFilter; 
 
 export interface RunDetail {
   run: RunView;
-  jobs: { id: number; name: string; state: PipelineState; startedAt: number | null; finishedAt: number | null; durationMs: number | null; url: string | null; runner: string | null; steps: { number: number; name: string; state: PipelineState; startedAt: number | null; durationMs: number | null }[] }[];
-  pending: { id: number; name: string; canApprove: boolean; reviewers: string[]; waitTimerMin: number | null }[];
+  jobs: ProviderJob[];
+  pending: ProviderPending[];
   unavailable: string | null;
-}
-
-function span(start: string | null | undefined, end: string | null | undefined): number | null {
-  const from = stamp(start);
-  const to = stamp(end);
-  return from && to ? Math.max(0, to.getTime() - from.getTime()) : null;
 }
 
 export async function runDetail(runId: string): Promise<RunDetail | null> {
   const row = await prisma.pipelineRun.findUnique({ where: { id: runId }, include: { ...RUN_INCLUDE, repository: { include: { ...RUN_INCLUDE.repository.include, credential: true } } } });
   if (!row) return null;
   const run = viewOf(row);
+  const provider = providerOf(row.repository);
   try {
-    const client = clientOf(row.repository.credential);
-    const live = isActive(run.state) ? await client.run(row.repository.owner, row.repository.name, row.externalId).catch(() => null) : null;
-    if (live?.status) run.state = pipelineState(live.status, live.conclusion ?? null);
-    const [jobs, pending] = await Promise.all([client.jobs(row.repository.owner, row.repository.name, row.externalId), run.state === 'waiting' ? client.pending(row.repository.owner, row.repository.name, row.externalId) : Promise.resolve([])]);
-    return {
-      run,
-      jobs: jobs.map((job) => ({
-        id: job.id,
-        name: job.name,
-        state: pipelineState(job.status, job.conclusion ?? null),
-        startedAt: stamp(job.started_at)?.getTime() ?? null,
-        finishedAt: stamp(job.completed_at)?.getTime() ?? null,
-        durationMs: span(job.started_at, job.completed_at),
-        url: job.html_url ?? null,
-        runner: job.runner_name ?? null,
-        steps: (job.steps ?? []).map((step) => ({ number: step.number, name: step.name, state: pipelineState(step.status, step.conclusion ?? null), startedAt: stamp(step.started_at)?.getTime() ?? null, durationMs: span(step.started_at, step.completed_at) })),
-      })),
-      pending: pending.map((item) => ({
-        id: item.environment.id,
-        name: item.environment.name ?? String(item.environment.id),
-        canApprove: item.current_user_can_approve,
-        reviewers: (item.reviewers ?? []).map((entry) => entry.reviewer?.login ?? entry.reviewer?.slug ?? entry.reviewer?.name ?? '').filter(Boolean),
-        waitTimerMin: item.wait_timer ?? null,
-      })),
-      unavailable: null,
-    };
+    const detail = await provider.detail(row.repository, row, run.state);
+    if (detail.state) run.state = detail.state;
+    return { run, jobs: detail.jobs, pending: detail.pending, unavailable: null };
   } catch (error) {
-    return { run, jobs: [], pending: [], unavailable: error instanceof DeliveryError ? error.key : gitHubFailure(error) };
+    return { run, jobs: [], pending: [], unavailable: provider.failure(error).key };
   }
 }
 
@@ -313,65 +375,50 @@ async function soon(repositoryId: string): Promise<void> {
   await prisma.codeRepository.update({ where: { id: repositoryId }, data: { syncedAt: new Date(0), etag: null } });
 }
 
-function failure(error: unknown): never {
-  if (error instanceof DeliveryError) throw error;
-  throw new DeliveryError(gitHubFailure(error));
-}
 
-export async function dispatchDeploy(input: DispatchInput): Promise<{ repository: string; workflow: string; ref: string; resourceId: string; repositoryId: string }> {
-  const link = await prisma.repoLink.findUnique({ where: { id: input.linkId }, include: { repository: { include: { credential: true } } } });
+export async function dispatchDeploy(projectId: string, input: DispatchInput, userId: string | null): Promise<StartResult> {
+  const link = await prisma.repoLink.findFirst({ where: { id: input.linkId, projectId } });
   if (!link) throw new DeliveryError('delivery.error.link');
   if (!link.workflow) throw new DeliveryError('delivery.error.noWorkflow');
-  if (!input.ref && !link.ref && link.tagPattern) throw new DeliveryError('delivery.error.tagRequired');
-  const ref = input.ref ?? link.ref ?? link.repository.defaultBranch ?? 'main';
-  const inputs = { ...(link.inputs && typeof link.inputs === 'object' ? (link.inputs as Record<string, string>) : {}), ...input.inputs };
-  try {
-    await clientOf(link.repository.credential).dispatch(link.repository.owner, link.repository.name, link.workflow, ref, inputs);
-  } catch (error) {
-    failure(error);
-  }
-  await soon(link.repositoryId);
-  return { repository: fullName(link.repository), workflow: link.workflow, ref, resourceId: link.resourceId, repositoryId: link.repositoryId };
+  return startWorkflow(projectId, { repositoryId: link.repositoryId, workflow: link.workflow, ref: input.ref, inputs: input.inputs, linkId: link.id }, userId);
 }
 
 export async function reviewDeployment(input: ReviewInput, by: string): Promise<{ repository: string; environments: string[] }> {
   const row = await runWithRepository(input.runId);
-  const client = clientOf(row.repository.credential);
-  let pending;
+  const provider = providerOf(row.repository);
+  let environments: string[];
   try {
-    pending = await client.pending(row.repository.owner, row.repository.name, row.externalId);
+    environments = await provider.review(row.repository, row, input.environments, input.decision, input.comment, by);
   } catch (error) {
-    failure(error);
-  }
-  const chosen = pending.filter((item) => item.current_user_can_approve && (!input.environments.length || input.environments.includes(item.environment.id)));
-  if (!chosen.length) throw new DeliveryError('delivery.error.cannotApprove');
-  try {
-    await client.reviewPending(row.repository.owner, row.repository.name, row.externalId, chosen.map((item) => item.environment.id), input.decision, signature(input.comment, by));
-  } catch (error) {
-    failure(error);
+    throw provider.failure(error);
   }
   await soon(row.repositoryId);
-  return { repository: fullName(row.repository), environments: chosen.map((item) => item.environment.name ?? String(item.environment.id)) };
+  return { repository: fullName(row.repository), environments };
 }
 
-export async function rerunPipeline(runId: string, failedOnly: boolean, userId: string): Promise<{ repository: string; workflow: string }> {
+export async function rerunPipeline(runId: string, failedOnly: boolean, userId: string): Promise<{ repository: string; workflow: string; runId: string }> {
   const row = await runWithRepository(runId);
+  const provider = providerOf(row.repository);
+  let restarted: Restarted;
   try {
-    await clientOf(row.repository.credential).rerun(row.repository.owner, row.repository.name, row.externalId, failedOnly);
+    restarted = await provider.rerun(row.repository, row, failedOnly);
   } catch (error) {
-    failure(error);
+    throw provider.failure(error);
   }
-  await prisma.pipelineRun.update({ where: { id: runId }, data: { triggeredById: userId } });
+  let next = runId;
+  if (restarted.reopened) await markRerun(runId, userId, provider.kind !== 'github');
+  else if (restarted.externalId) next = (await recordStarted(provider, row.repository, restarted.externalId, userId))?.id ?? runId;
   await soon(row.repositoryId);
-  return { repository: fullName(row.repository), workflow: row.workflow };
+  return { repository: fullName(row.repository), workflow: row.workflow, runId: next };
 }
 
 export async function cancelPipeline(runId: string): Promise<{ repository: string; workflow: string }> {
   const row = await runWithRepository(runId);
+  const provider = providerOf(row.repository);
   try {
-    await clientOf(row.repository.credential).cancel(row.repository.owner, row.repository.name, row.externalId);
+    await provider.cancel(row.repository, row);
   } catch (error) {
-    failure(error);
+    throw provider.failure(error);
   }
   await soon(row.repositoryId);
   return { repository: fullName(row.repository), workflow: row.workflow };
@@ -380,10 +427,10 @@ export async function cancelPipeline(runId: string): Promise<{ repository: strin
 export async function deliveryStats(projectId: string, days = 7, now = new Date()): Promise<PipelineStats> {
   const rows = await prisma.pipelineRun.findMany({
     where: { projectId, OR: [{ startedAt: { gte: new Date(now.getTime() - days * 86_400_000) } }, { status: { not: 'completed' } }] },
-    select: { status: true, conclusion: true, startedAt: true, finishedAt: true, deployedAt: true, workflow: true, workflowPath: true, branch: true, event: true, repository: { select: { defaultBranch: true, links: { select: { workflow: true, ref: true, tagPattern: true, resourceId: true, createdAt: true } } } } },
+    select: { status: true, conclusion: true, startedAt: true, finishedAt: true, deployedAt: true, workflow: true, workflowPath: true, branch: true, event: true, repository: { select: { provider: true, defaultBranch: true, links: { select: { workflow: true, ref: true, tagPattern: true, resourceId: true, createdAt: true } } } } },
     take: 2000,
   });
-  return pipelineStats(rows.map((row) => ({ ...row, deployTarget: deployLinks(row, row.repository.links, row.repository.defaultBranch).length > 0 })));
+  return pipelineStats(rows.map((row) => ({ ...row, deployTarget: deployLinks(row, row.repository.links, row.repository.defaultBranch, codeHostOf(row.repository.provider)).length > 0 })));
 }
 
 export function activeIn(runs: readonly { state: PipelineState }[]): boolean {
@@ -393,7 +440,7 @@ export function activeIn(runs: readonly { state: PipelineState }[]): boolean {
 export interface TargetView {
   linkId: string;
   resource: { id: string; name: string; kind: string };
-  repository: { id: string; fullName: string; url: string | null; defaultBranch: string | null };
+  repository: { id: string; fullName: string; url: string | null; defaultBranch: string | null; provider: CodeHost };
   workflow: string | null;
   ref: string | null;
   tagPattern: string | null;
@@ -407,7 +454,7 @@ export interface TargetView {
 export async function deliveryTargets(projectId: string): Promise<TargetView[]> {
   const links = await prisma.repoLink.findMany({
     where: { projectId },
-    include: { resource: { select: { id: true, name: true, kind: true } }, repository: { select: { id: true, owner: true, name: true, url: true, defaultBranch: true } } },
+    include: { resource: { select: { id: true, name: true, kind: true } }, repository: { select: { id: true, owner: true, name: true, url: true, defaultBranch: true, provider: true } } },
     orderBy: { createdAt: 'asc' },
   });
   if (!links.length) return [];
@@ -420,19 +467,20 @@ export async function deliveryTargets(projectId: string): Promise<TargetView[]> 
       select: { id: true, repositoryId: true, number: true, workflow: true, workflowPath: true, event: true, branch: true, sha: true, status: true, conclusion: true, startedAt: true, url: true },
     }),
     prisma.deployMarker.findMany({
-      where: { projectId, source: 'github', resourceId: { in: links.map((link) => link.resourceId) } },
+      where: { projectId, source: { in: DEPLOY_SOURCES }, resourceId: { in: links.map((link) => link.resourceId) } },
       orderBy: { at: 'desc' },
       take: 200,
       select: { resourceId: true, at: true, revision: true, author: true, link: true, pipelineRunId: true, pipelineRun: { select: { repositoryId: true } } },
     }),
   ]);
   return links.map((link) => {
-    const run = runs.find((item) => item.repositoryId === link.repositoryId && deployLinks(item, [link], link.repository.defaultBranch).length > 0) ?? null;
+    const host = codeHostOf(link.repository.provider);
+    const run = runs.find((item) => item.repositoryId === link.repositoryId && deployLinks(item, [link], link.repository.defaultBranch, host).length > 0) ?? null;
     const deploy = deploys.find((item) => item.resourceId === link.resourceId && (!item.pipelineRun || item.pipelineRun.repositoryId === link.repositoryId)) ?? null;
     return {
       linkId: link.id,
       resource: link.resource,
-      repository: { id: link.repository.id, fullName: fullName(link.repository), url: link.repository.url, defaultBranch: link.repository.defaultBranch },
+      repository: { id: link.repository.id, fullName: fullName(link.repository), url: link.repository.url, defaultBranch: link.repository.defaultBranch, provider: host },
       workflow: link.workflow,
       ref: link.ref,
       tagPattern: link.tagPattern,

@@ -26,6 +26,9 @@ import { jobLogView } from '@/services/delivery/logs';
 import type { PullDetail, PullListItem } from '@/services/delivery/pulls';
 import { commentOnPull, mergePull, openPulls, pullDetail, reviewPull } from '@/services/delivery/pulls';
 import { getLocale } from '@/services/panel/locale';
+import { formSchema, startSchema } from '@/core/delivery/dispatch';
+import type { DispatchFormView, RollbackPlan } from '@/services/delivery/dispatch';
+import { dispatchForm, rollbackDeploy, rollbackPlan, startWorkflow } from '@/services/delivery/dispatch';
 
 type Done = { ok: true } | { error: string };
 
@@ -131,7 +134,7 @@ export async function syncRepositoryAction(projectId: string, repositoryId: stri
   return result.error ? { error: result.error } : { ok: true, changed: result.changed };
 }
 
-export async function repositoryOptionsAction(projectId: string, repositoryId: string): Promise<{ workflows: { name: string; path: string; active: boolean }[]; branches: string[]; tags: string[]; defaultBranch: string | null } | { error: string }> {
+export async function repositoryOptionsAction(projectId: string, repositoryId: string): Promise<{ workflows: { name: string; path: string; active: boolean }[]; branches: string[]; tags: string[]; defaultBranch: string | null; freeRef?: boolean } | { error: string }> {
   await requirePermission('operate', projectId, { repository: repositoryId });
   return guarded(() => repositoryOptions(repositoryId));
 }
@@ -286,15 +289,49 @@ export async function suggestConflictsAction(projectId: string, repositoryId: st
   return { ok: true as const, ...result };
 }
 
-export async function dispatchAction(projectId: string, input: unknown): Promise<{ ok: true; ref: string } | { error: string }> {
+export async function dispatchAction(projectId: string, input: unknown): Promise<{ ok: true; ref: string; runId: string | null; url: string | null } | { error: string; detail?: string }> {
   const user = await requirePermission('operate', projectId, { repoLink: field(input, 'linkId') });
   const parsed = dispatchSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   return guarded(async () => {
-    const sent = await dispatchDeploy(parsed.data);
-    await audit('delivery.dispatched', { linkId: parsed.data.linkId, repository: sent.repository, workflow: sent.workflow, ref: sent.ref, resourceId: sent.resourceId, inputs: Object.keys(parsed.data.inputs) }, { projectId, userId: user.id });
+    const sent = await dispatchDeploy(projectId, parsed.data, user.id);
+    await audit('delivery.dispatched', { linkId: parsed.data.linkId, repository: sent.repository, workflow: sent.workflow, ref: sent.ref, resourceId: sent.resourceId, runId: sent.runId, inputs: sent.inputs }, { projectId, userId: user.id });
     refresh();
-    return { ok: true as const, ref: sent.ref };
+    return { ok: true as const, ref: sent.ref, runId: sent.runId, url: sent.url };
+  });
+}
+
+export async function dispatchFormAction(projectId: string, input: unknown): Promise<DispatchFormView | { error: string; detail?: string }> {
+  await requirePermission('operate', projectId, { repository: field(input, 'repositoryId') });
+  const parsed = formSchema.safeParse(input);
+  if (!parsed.success) return { error: firstIssue(parsed.error) };
+  return guarded(() => dispatchForm(projectId, parsed.data));
+}
+
+export async function startWorkflowAction(projectId: string, input: unknown): Promise<{ ok: true; ref: string; runId: string | null; url: string | null } | { error: string; detail?: string }> {
+  const user = await requirePermission('operate', projectId, { repository: field(input, 'repositoryId') });
+  const parsed = startSchema.safeParse(input);
+  if (!parsed.success) return { error: firstIssue(parsed.error) };
+  return guarded(async () => {
+    const sent = await startWorkflow(projectId, parsed.data, user.id);
+    await audit('delivery.started', { repository: sent.repository, workflow: sent.workflow, ref: sent.ref, runId: sent.runId, inputs: sent.inputs }, { projectId, userId: user.id });
+    refresh();
+    return { ok: true as const, ref: sent.ref, runId: sent.runId, url: sent.url };
+  });
+}
+
+export async function rollbackPlanAction(projectId: string, linkId: string): Promise<RollbackPlan | { error: string }> {
+  await requirePermission('operate', projectId, { repoLink: linkId });
+  return guarded(() => rollbackPlan(projectId, linkId));
+}
+
+export async function rollbackAction(projectId: string, linkId: string): Promise<{ ok: true; runId: string } | { error: string; detail?: string }> {
+  const user = await requirePermission('operate', projectId, { repoLink: linkId });
+  return guarded(async () => {
+    const done = await rollbackDeploy(projectId, linkId, user.id);
+    await audit('delivery.rolled_back', { linkId, repository: done.repository, resourceId: done.resource.id, runId: done.runId, revision: done.revision }, { projectId, userId: user.id });
+    refresh();
+    return { ok: true as const, runId: done.runId };
   });
 }
 
@@ -310,13 +347,13 @@ export async function reviewAction(projectId: string, input: unknown): Promise<{
   });
 }
 
-export async function rerunAction(projectId: string, runId: string, failedOnly: boolean): Promise<Done> {
+export async function rerunAction(projectId: string, runId: string, failedOnly: boolean): Promise<{ ok: true; runId: string } | { error: string }> {
   const user = await requirePermission('operate', projectId, { pipelineRun: runId });
   return guarded(async () => {
     const done = await rerunPipeline(runId, Boolean(failedOnly), user.id);
-    await audit('delivery.rerun', { runId, repository: done.repository, workflow: done.workflow, failedOnly: Boolean(failedOnly) }, { projectId, userId: user.id });
+    await audit('delivery.rerun', { runId, next: done.runId, repository: done.repository, workflow: done.workflow, failedOnly: Boolean(failedOnly) }, { projectId, userId: user.id });
     refresh();
-    return { ok: true as const };
+    return { ok: true as const, runId: done.runId };
   });
 }
 

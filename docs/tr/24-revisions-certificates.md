@@ -28,11 +28,45 @@ Her değişiklik dışarıya dönük bir işlemdir; bu yüzden neyin değiştiğ
 
 ## Sertifikalar
 
-wizmoni yaklaşık saatte bir, bir kaynağın her TLS adresine — bir NATS istemci ya da izleme portu, `rediss://`, `https` bir ClickHouse ya da sağlık kontrolü adresi, bir endpoint — bir TLS el sıkışması açar, sunucunun sunduğu sertifikayı okur ve kapatır. El sıkışmasından sonra hiçbir şey gönderilmez. **Sertifikalar** sekmesi her sertifikanın konusunu, adlarını, düzenleyicisini, bitiş tarihini, kaynak için tanımlanan güvene göre doğrulanıp doğrulanmadığını, protokolü ve şifreleme takımını gösterir.
+wizmoni yaklaşık saatte bir, bir kaynağın her TLS adresine — bir NATS istemci ya da izleme portu, `rediss://`, PostgreSQL (`sslmode` `disable` değilse), `https` bir ClickHouse ya da sağlık kontrolü adresi, bir endpoint — bir TLS el sıkışması açar, sunucunun sunduğu sertifikayı okur ve kapatır. El sıkışmasından sonra hiçbir şey gönderilmez. Bir kaynağın **Sertifikalar** sekmesi her sertifikanın konusunu, alternatif adlarını, yayımlayan zincirini, anahtarını ve imzasını, bitiş tarihini, protokolü ve şifreleme takımını, son kontrolün de tam nedenini gösterir.
 
-Kubernetes'te ayrıca namespace'in cert-manager sertifikalarını listeler: neyi kapsadıklarını, hazır olup olmadıklarını, ne zaman dolacaklarını ve cert-manager'ın onları ne zaman yenileyeceğini. **Şimdi yenile**, `cmctl renew`'un yaptığını yapar — sertifika bir `Issuing` koşulu alır ve cert-manager yenisini çıkarır — bir dry run'dan sonra, bir onay, bir denetim kaydı ve bir değişiklik bildirimiyle.
+### Kontrol nasıl yapılır
 
-Bulgular bunların hepsini izler: 21 gün içinde dolacak bir sertifika (7 gün içindeyse kritik), doğrulanmayan bir sertifika, başarısız bir el sıkışması ve zayıf bir protokol ya da anahtar. Başka yerlerde yenileme sertifikayı kim çıkarıyorsa ondadır; wizmoni ne zaman gerektiğini gösterir.
+| Adım | wizmoni ne yapar |
+|---|---|
+| Protokolü konuşur | NATS: `INFO` satırını okur ve TLS'i aynı bağlantıda başlatır; sunucu önce istemcinin selamını bekliyorsa (`handshake_first`) yeniden bağlanmadan TLS'i başlatır. PostgreSQL: `SSLRequest` gönderir ve `S` yanıtından sonra TLS'i başlatır. Redis, ClickHouse ve HTTPS: hemen TLS |
+| Kontrol edilen ad | Kaynağın TLS ayarlarındaki sunucu adı, yoksa adresin host'u. IP adresi sertifikanın IP alternatif adlarıyla karşılaştırılır ve SNI gönderilmez; host adı DNS adlarıyla, joker karakterler dahil, karşılaştırılır |
+| Güven | Sistemin CA'ları, ayrıca kaynağın TLS ayarlarındaki CA ve **Güvenlik › Sertifikalar**'a yüklenip kaynağa (ya da kümesine) atanan CA paketi veya zincir. Kaynakta tanımlı ya da yüklenmiş bir istemci sertifikası, sunucu isterse sunulur |
+| İptal | Sunucu bir OCSP yanıtı iliştirirse iptal edilmiş sertifika bildirilir |
+| Kapatma | El sıkışma tamamlanır ve bağlantı düzgünce kapatılır; sunucular `EOF` kaydı düşmez |
+
+### Sorun sayılanlar
+
+Bağlantı sorunları ile sertifika sorunları ayrı tutulur:
+
+| Okuma | Anlamı | Bulgu |
+|---|---|---|
+| Okunamadı | Bağlantı yok, zamanında yanıt yok, beklenmeyen yanıt, TLS sunulmuyor ya da el sıkışma başarısız | `cert.handshake` (bilgi), yalnızca kuralda ayarlanan sayıda (`checks`, varsayılan 2) art arda saatlik kontrolden sonra |
+| Süresi dolmuş, doluyor | Bitiş tarihi geçmiş ya da yakın | `cert.expiry`, aşağıdaki bitiş adımlarına göre |
+| Henüz geçerli değil, ad eşleşmiyor, güvenilmiyor, iptal edilmiş | Sertifika kaynağa verilen güvene göre doğrulanmıyor | `cert.invalid`, yalnızca birkaç saniye sonraki ikinci okuma da aynı sonucu verirse |
+| Zayıf anahtar, zayıf imza, eski TLS sürümü | 2048 bitten kısa RSA, 256 bitten kısa EC, DSA, MD5 ya da SHA-1 imzaları, TLS 1.0 ya da 1.1 | `cert.weak` |
+
+Tek bir başarısız el sıkışma asla bulgu açmaz: kontrol yinelenir, yinelenmeyen bir okuma toparlandı olarak gösterilir. Bir kaynakta doğrulama kapalıysa (`insecure` ya da PostgreSQL'de `verify-full` dışındaki `sslmode`) yalnızca tarihler ve güç değerlendirilir. Doğru CA'yı elle ya da yükleyerek eklemek hemen yeni bir kontrol başlatır ve bulguyu kapatır.
+
+### Bitiş uyarıları
+
+| Adım | Varsayılan | Önem |
+|---|---|---|
+| `infoDays` | 30 | Bilgi (gösterilir, duyurulmaz) |
+| `warnDays` | 14 | Uyarı |
+| `critDays` | 7 | Kritik, süresi dolduğunda da |
+| `finalDays` | 1 | Ayrı bir kritik hatırlatma |
+
+Adımlar `cert.expiry` kuralının parametreleridir: proje için **İçgörüler › Kurallar** altından değiştirin. Bir sertifikanın kendi adımları olabilir ya da hiç uyarısı olmayabilir: **Güvenlik › Sertifikalar** (ayrıntılar › **Bitiş uyarıları**). Bulgular diğerleri gibi yönlendirilir: yönlendirmeler için [Bildirimler](10-notifications.md) sayfasına bakın. Aynı adımlar yüklenen sertifikaların ve kaynaklarda saklanan CA paketleriyle istemci sertifikalarının tarihlerine de uygulanır.
+
+### Yenileme
+
+Kubernetes'te sekme ayrıca namespace'in cert-manager sertifikalarını listeler: neyi kapsadıklarını, hazır olup olmadıklarını, ne zaman dolacaklarını ve cert-manager'ın onları ne zaman yenileyeceğini. **Şimdi yenile**, `cmctl renew`'un yaptığını yapar — sertifika bir `Issuing` koşulu alır ve cert-manager yenisini çıkarır — bir dry run'dan sonra, bir onay, bir denetim kaydı ve bir değişiklik bildirimiyle. **Yenileme** sütunu ardından isteği izler: istendi, çıkarılıyor, yenilendi (yeni bir revizyon ya da daha geç bir bitiş tarihi), başarısız (cert-manager bir hata bildirdi ya da sertifika hazır olmadı) ya da 30 dakika sonra ilerlemiyor. Başka yerlerde yenileme sertifikayı kim çıkarıyorsa ondadır; wizmoni ne zaman gerektiğini gösterir, **Şimdi kontrol et** de yenisini doğrular.
 
 <!-- foot -->
 ← Önceki: [Logs Explorer](23-logs.md) · [Dokümantasyon](README.md) · Sonraki: [PostgreSQL'i izlemek](25-postgres.md) →

@@ -1,8 +1,10 @@
 import type { Prisma } from '@prisma/client';
-import type { GhPull } from '@/core/delivery/pulls';
+import type { GhPull, GhReviewComment } from '@/core/delivery/pulls';
 import type { ChecksSummary, CheckItem, InlineComment, MergeBlocker, PullMergeInput, PullReviewInput, PullState, ReviewSummary } from '@/core/delivery/pulls';
 import { affectedLinks, checkItems, checksSummary, commentable, mergeBlockers, pathMatches, pullState, reviewSummary } from '@/core/delivery/pulls';
 import type { ImpactResult } from '@/core/delivery/impact';
+import type { ReviewSubmitInput, ReviewThread, SingleCommentInput, ThreadComment, ThreadReplyInput, ThreadResolveInput, ThreadState } from '@/core/delivery/review';
+import { placeComments, threadStatesOf, threadsOf } from '@/core/delivery/review';
 import type { PipelineState } from '@/core/delivery/model';
 import { linkBranch, pipelineState, signature } from '@/core/delivery/model';
 import type { CheckStatus, WatchResult } from '@/core/delivery/regression';
@@ -10,6 +12,8 @@ import { stamp } from '@/core/delivery/github';
 import { prisma } from '@/services/db/client';
 import { gitHubDetail, gitHubFailure } from './github';
 import { DeliveryError, clientOf, metaOf } from './repos';
+import type { CodeReviewView } from './review';
+import { codeReviewViews } from './review';
 
 function fail(error: unknown): never {
   if (error instanceof DeliveryError) throw error;
@@ -143,7 +147,7 @@ export async function listPulls(projectId: string, options: { repositoryId?: str
     return { ...open, more: false };
   }
   const repositories = await prisma.codeRepository.findMany({
-    where: { projectId, ...(options.repositoryId ? { id: options.repositoryId } : {}) },
+    where: { projectId, provider: 'github', ...(options.repositoryId ? { id: options.repositoryId } : {}) },
     include: { credential: true, links: { include: { resource: { select: { id: true, name: true, kind: true } } } } },
     orderBy: [{ owner: 'asc' }, { name: 'asc' }],
   });
@@ -195,6 +199,20 @@ export async function openPulls(projectId: string, repositoryId: string | null =
   return { items, errors: results.filter((result) => result.error).map((result) => ({ repository: `${result.repository.owner}/${result.repository.name}`, error: result.error as string })) };
 }
 
+export interface PullThread extends ReviewThread {
+  threadId: string | null;
+  resolved: boolean;
+  canResolve: boolean;
+  canUnresolve: boolean;
+}
+
+function withStates(threads: readonly ReviewThread[], states: ReadonlyMap<number, ThreadState>): PullThread[] {
+  return threads.map((thread) => {
+    const state = states.get(thread.id);
+    return { ...thread, threadId: state?.threadId ?? null, resolved: state?.resolved ?? false, canResolve: state?.canResolve ?? false, canUnresolve: state?.canUnresolve ?? false };
+  });
+}
+
 export interface PullDetail {
   repository: { id: string; fullName: string; url: string | null; defaultBranch: string | null; actor: string | null };
   pull: {
@@ -229,6 +247,8 @@ export interface PullDetail {
   blockers: MergeBlocker[];
   links: { linkId: string; resourceId: string; name: string; kind: string; branch: string; workflow: string | null; environment: string | null; files: number; wholeRepository: boolean; deploysOnMerge: boolean }[];
   analyses: PullAnalysisView[];
+  threads: PullThread[];
+  codeReviews: CodeReviewView[];
   trail: { runs: { id: string; number: number; workflow: string; state: PipelineState; url: string | null; at: number | null }[]; deploys: { id: string; resourceId: string | null; resource: string | null; at: number; check: { status: CheckStatus; results: WatchResult[] } | null }[] } | null;
   partial: string[];
 }
@@ -255,7 +275,7 @@ export async function pullDetail(projectId: string, repositoryId: string, number
     soft('files', client.pullFiles(repository.owner, repository.name, number), []),
     soft('reviews', client.reviews(repository.owner, repository.name, number), []),
     soft('comments', client.issueComments(repository.owner, repository.name, number), []),
-    soft('comments', client.reviewComments(repository.owner, repository.name, number), []),
+    soft('comments', client.reviewCommentsAll(repository.owner, repository.name, number), []),
     soft('checks', client.checkRuns(repository.owner, repository.name, pull.head.sha), []),
     soft('checks', client.status(repository.owner, repository.name, pull.head.sha), { state: 'pending', statuses: [] }),
   ]);
@@ -291,7 +311,13 @@ export async function pullDetail(projectId: string, repositoryId: string, number
       deploys: rows.flatMap((row) => row.deploys.map((deploy) => ({ id: deploy.id, resourceId: deploy.resourceId, resource: deploy.resource?.name ?? null, at: deploy.at.getTime(), check: deploy.check ? { status: deploy.check.status as CheckStatus, results: deploy.check.results as unknown as WatchResult[] } : null }))),
     };
   }
-  const analyses = (await pullAnalyses(projectId, repositoryId, [number], pull.head.sha, 5)).get(number) ?? [];
+  const threads = threadsOf(inline);
+  const [analysisRows, states, codeReviews] = await Promise.all([
+    pullAnalyses(projectId, repositoryId, [number], pull.head.sha, 5),
+    threads.length ? client.reviewThreadStates(repository.owner, repository.name, number).then(threadStatesOf, () => new Map<number, ThreadState>()) : Promise.resolve(new Map<number, ThreadState>()),
+    codeReviewViews(projectId, repositoryId, number, pull.head.sha, 5),
+  ]);
+  const analyses = analysisRows.get(number) ?? [];
   return {
     repository: { id: repository.id, fullName: `${repository.owner}/${repository.name}`, url: repository.url, defaultBranch: repository.defaultBranch, actor: metaOf(repository.credential).login ?? null },
     pull: {
@@ -339,9 +365,80 @@ export async function pullDetail(projectId: string, repositoryId: string, number
     blockers: mergeBlockers(pull, summary, reviewState),
     links,
     analyses,
+    threads: withStates(threads, states),
+    codeReviews,
     trail,
     partial: [...new Set(partial)],
   };
+}
+
+function threadOf(comment: GhReviewComment): PullThread {
+  return withStates(threadsOf([comment]), new Map())[0];
+}
+
+export async function commentOnLine(projectId: string, input: SingleCommentInput, by: string): Promise<{ repository: string; thread: PullThread }> {
+  const repository = await repositoryOf(projectId, input.repositoryId);
+  const client = clientOf(repository.credential);
+  try {
+    const files = await client.pullFiles(repository.owner, repository.name, input.number);
+    const placed = placeComments([input.comment], files).kept[0];
+    if (!placed) throw new DeliveryError('delivery.pull.error.offDiff');
+    const created = await client.createReviewComment(repository.owner, repository.name, input.number, {
+      sha: input.sha,
+      path: placed.path,
+      line: placed.line,
+      side: placed.side,
+      startLine: placed.startLine,
+      startSide: placed.startSide,
+      body: signature(placed.body, by),
+    });
+    return { repository: `${repository.owner}/${repository.name}`, thread: threadOf(created) };
+  } catch (error) {
+    fail(error);
+  }
+}
+
+export async function replyOnThread(projectId: string, input: ThreadReplyInput, by: string): Promise<{ repository: string; comment: ThreadComment }> {
+  const repository = await repositoryOf(projectId, input.repositoryId);
+  try {
+    const created = await clientOf(repository.credential).replyToReviewComment(repository.owner, repository.name, input.number, input.commentId, signature(input.body, by));
+    return { repository: `${repository.owner}/${repository.name}`, comment: threadOf(created).comments[0] };
+  } catch (error) {
+    fail(error);
+  }
+}
+
+export async function resolveThread(projectId: string, input: ThreadResolveInput): Promise<{ repository: string; resolved: boolean }> {
+  const repository = await repositoryOf(projectId, input.repositoryId);
+  const client = clientOf(repository.credential);
+  try {
+    const states = threadStatesOf(await client.reviewThreadStates(repository.owner, repository.name, input.number));
+    const state = [...states.values()].find((item) => item.threadId === input.threadId);
+    if (!state) throw new DeliveryError('delivery.error.notFound');
+    if (input.resolved ? !state.canResolve && !state.resolved : !state.canUnresolve && state.resolved) throw new DeliveryError('delivery.error.forbidden');
+    const resolved = state.resolved === input.resolved ? state.resolved : await client.setThreadResolved(input.threadId, input.resolved);
+    return { repository: `${repository.owner}/${repository.name}`, resolved };
+  } catch (error) {
+    fail(error);
+  }
+}
+
+export async function submitPullReview(projectId: string, input: ReviewSubmitInput, by: string): Promise<{ repository: string; comments: number; dropped: number; url: string | null }> {
+  const repository = await repositoryOf(projectId, input.repositoryId);
+  const client = clientOf(repository.credential);
+  try {
+    let kept: ReviewSubmitInput['comments'] = [];
+    let dropped = 0;
+    if (input.comments.length) {
+      const files = await client.pullFiles(repository.owner, repository.name, input.number);
+      ({ kept, dropped } = placeComments(input.comments, files));
+      if (!kept.length && !input.body && input.event === 'COMMENT') throw new DeliveryError('delivery.pull.error.offDiff');
+    }
+    const sent = await client.submitReview(repository.owner, repository.name, input.number, { sha: input.sha, event: input.event, body: signature(input.body, input.drafted ? `${by} · drafted with Claude` : by), comments: kept });
+    return { repository: `${repository.owner}/${repository.name}`, comments: kept.length, dropped, url: sent.url };
+  } catch (error) {
+    fail(error);
+  }
 }
 
 export async function commentOnPull(projectId: string, input: { repositoryId: string; number: number; body: string }, by: string): Promise<{ repository: string }> {

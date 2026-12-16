@@ -12,7 +12,7 @@ Redis'in belleği dolduğunda arkasındaki API hata vermeye başlar, gecikmesi a
 
 ## Bulgular nasıl olaya dönüşür
 
-**Şu önemden itibaren olay aç** eşiğindeki (varsayılan Uyarı) ya da üstündeki bir bulgu bir olaya yönlendirilir; altındaki bulgu eskisi gibi tek başına duyurulur ve kimseyi çağırmaz. Bulgu, şu ikisi birlikte sağlanıyorsa hâlâ aktif olan bir olaya katılır:
+Olaylara yalnızca doğrulanmış bulgular ulaşır: bir kuralın eşleşmesi bulguya dönüşmeden önce doğrulama süresi boyunca sürmelidir (bkz. [Doğrulama](06-findings-rules.md#doğrulama)); böylece tek bir kötü okuma asla olay açmaz ya da çağrı yapmaz. İzleme bulguları — "wizmoni … okuyamıyor", platform okumaları, okunamayan üyeler ve uç noktalar — bir şeyin bozulduğunu değil, wizmoni'nin onu gözden kaçırdığını söyler; tek başlarına duyurulurlar ve asla olay açmazlar. **Şu önemden itibaren olay aç** eşiğindeki (varsayılan Uyarı) ya da üstündeki bir bulgu bir olaya yönlendirilir; altındaki bulgu eskisi gibi tek başına duyurulur ve kimseyi çağırmaz. Bulgu, şu ikisi birlikte sağlanıyorsa hâlâ aktif olan bir olaya katılır:
 
 - olayda **Şu süre içinde grupla** süresi içinde (varsayılan 30 dakika) bir hareket olmuştur ve
 - olayın kaynaklarından biri bulgunun kaynağıdır ya da ona **İlişki derinliği** kadar adımla (varsayılan 2) bağlıdır. İlişkiler iki yönde de sayılır, bir cluster üyeleriyle birlikte sayılır; bu yüzden bir NATS düğümündeki bulguyla o cluster'dan tüketen bir worker'daki bulgu ilişkilidir.
@@ -31,6 +31,8 @@ Her olay bir **olası kök** gösterir: diğerlerinin bağlı olduğu üye; bu k
 | Çözüldü | Bitti | Kendiliğinden, bir kişi tarafından (hâlâ aktif olan bulgular olaydan çıkarılır ve zaman çizelgesine yazılır) ya da başka bir olaya birleştirilerek |
 
 Olay çözüldükten sonra **Şu süre içinde yeniden aç** süresi içinde (varsayılan 30 dakika) geri gelen bulgu olayı yeniden açar; daha sonra gelirse yeni bir olay açar. Üstlenmek konsoldan ya da çağrıdaki bağlantıdan yapılır. Bağlantı 24 saat, tek kez ve oturum açmadan çalışır: önce **Üstlen** düğmesi olan bir sayfa açar, böylece bağlantıları kendiliğinden açan bir e-posta tarayıcısı hiçbir şeyi üstlenmiş olmaz. Bağlantılar için konsolun dışarıdan erişilen adresi `WIZMONI_URL` ile verilmelidir.
+
+**Arşivle** (olaydaki **Diğer** altında) aktif bir olayı Aktif listesinden çıkarır ve çağrılarını durdurur: ya şu ankinden kötüleşene kadar ya da 1 saat, 24 saat veya 7 gün; hiçbir şey silinmez. Yeni bulgular arşivdeki bir olaya katılmaz. Zaten içinde olan ve önemini arşivlendiği önemin üstüne çıkaran bir bulgu onu geri getirir ve yeniden çağırır; süre dolunca yeniden aktif olur ve eskalasyonu baştan başlar. **Arşivden çıkar** onu elle geri getirir, çözmek de arşivi bitirir. Zaman çizelgesi her adımı kaydeder. Olay listesinde bir **Arşiv** sekmesi vardır; olaylar birlikte üstlenmek, çözmek, arşivlemek ya da arşivden çıkarmak için işaretlenebilir. Bir bulguyu arşivlemek, olayı için onun temizlenmesi sayılır: bir olayın bütün bulguları çözülmüş ya da arşivlenmişse olay İzleniyor durumuna geçer.
 
 **Olay bildir**, kuralların henüz görmediği bir şey için elle olay açar: bir müşteri şikâyeti, bir sağlayıcı kesintisi, riskli bir değişiklik. Başlık, önem, özet, istersen etkilenen kaynaklar (açık kaldığı sürece bu kaynaklardaki bulgular olaya katılır) ve eskalasyon politikası seçilir. Elle bildirilen olay verdiğin önemi korur ve kendiliğinden çözülmez; bütün bulguları temizlendiğinde zaman çizelgesine yazılır ve olayı bir kişi kapatır.
 

@@ -1,6 +1,6 @@
 import type { IncidentStatus } from '@prisma/client';
 import type { PublicSeverity, ReportIncidentInput, Shown, StatusComponent, StatusDisplayInput, StatusImpact, UpdateStatus } from '@/core/status/model';
-import { DAY_MS, readAuto, readComponents, readImpact, severityOfImpact, shownOnPage } from '@/core/status/model';
+import { DAY_MS, componentSources, readAuto, readComponents, readImpact, severityOfImpact, shownOnPage } from '@/core/status/model';
 import { prisma } from '@/services/db/client';
 import { addEvent } from '@/services/incidents/events';
 import { declareIncident, postIncidentUpdate, resolveIncidentManually } from '@/services/incidents/manager';
@@ -55,8 +55,8 @@ async function resourceSets(projectId: string, components: StatusComponent[]): P
   const owner = new Map<string, string | null>([...checks.map((check) => [`check:${check.id}`, check.resourceId] as const), ...slos.map((slo) => [`slo:${slo.id}`, slo.resourceId] as const)]);
   const out = new Map<string, Set<string>>();
   for (const component of components) {
-    const root = component.source.type === 'resource' ? component.source.id : (owner.get(`${component.source.type}:${component.source.id}`) ?? null);
-    out.set(component.id, new Set(root ? [root, ...(members.get(root) ?? [])] : []));
+    const roots = componentSources(component).map((source) => (source.type === 'resource' ? source.id : (owner.get(`${source.type}:${source.id}`) ?? null)));
+    out.set(component.id, new Set(roots.flatMap((root) => (root ? [root, ...(members.get(root) ?? [])] : []))));
   }
   return out;
 }

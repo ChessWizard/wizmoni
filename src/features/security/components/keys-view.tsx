@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
+import type { ExpirySteps } from '@/core/certs/types';
 import type { SecurityKind } from '@/core/security/inventory';
 import type { SecuritySettings } from '@/core/security/settings';
 import type { MessageKey } from '@/shared/i18n/translate';
@@ -11,8 +12,9 @@ import { Icon } from '@/shared/ui/icons';
 import { CopyButton, Modal, Segmented } from '@/shared/ui/interactive';
 import { Empty, Notice, Panel } from '@/shared/ui/primitives';
 import type { SecurityRow } from '@/services/security/scan';
+import { AlertEditor } from '@/features/certificates/components/alert-editor';
 import type { SecurityResult } from '../actions';
-import { replaceKeyAction, rotateIngestTokenAction } from '../actions';
+import { replaceKeyAction, rotateIngestTokenAction, setSecurityItemAlertAction } from '../actions';
 import { AcceptControls, AcceptDialog, AcceptedNote, isoDay, KIND_ICON, StateChip, useReason } from './shared';
 
 type Filter = 'attention' | 'all';
@@ -92,6 +94,54 @@ function TokenDialog({ token, graceUntil, onClose }: { token: string; graceUntil
   );
 }
 
+const CERT_KINDS: SecurityKind[] = ['client-cert', 'ca-cert'];
+
+function AlertDialog({ projectId, slug, row, settings, certSteps, canConfigure, onClose }: { projectId: string; slug: string; row: SecurityRow; settings: SecuritySettings; certSteps: ExpirySteps; canConfigure: boolean; onClose: () => void }) {
+  const t = useTranslator();
+  const router = useRouter();
+  const cert = CERT_KINDS.includes(row.kind);
+  const defaults: ExpirySteps = cert ? certSteps : { infoDays: settings.warnDays, warnDays: settings.warnDays, critDays: settings.critDays, finalDays: 0 };
+  return (
+    <Modal open onClose={onClose} title={t('certs.alert.titleFor', { name: row.name })}>
+      <AlertEditor
+        value={row.alert}
+        defaults={defaults}
+        slug={slug}
+        disabled={!canConfigure}
+        defaultsLabel={cert ? t('certs.alert.defaults', { ...certSteps }) : t('security.keys.alertDefaults', { warn: settings.warnDays, crit: settings.critDays })}
+        onSave={async (alert) => {
+          const result = await setSecurityItemAlertAction(projectId, row.id, alert);
+          if ('error' in result) return { error: result.error };
+          router.refresh();
+          return {};
+        }}
+      />
+    </Modal>
+  );
+}
+
+function TokenFacts({ row }: { row: SecurityRow }) {
+  const t = useTranslator();
+  const detail = row.detail;
+  const permissions = Array.isArray(detail.permissions) ? (detail.permissions as unknown[]).filter((item): item is string => typeof item === 'string') : [];
+  const ssh = detail.ssh && typeof detail.ssh === 'object' ? (detail.ssh as { keyType?: string | null; bits?: number | null; encrypted?: boolean; weak?: boolean; format?: string; note?: string | null }) : null;
+  return (
+    <>
+      {row.kind === 'token' && typeof detail.format === 'string' ? <div className="xs faint">{t(`security.token.format.${detail.format}` as MessageKey)}</div> : null}
+      {permissions.length ? <div className="xs faint mono">{t('security.token.permissions', { list: permissions.join(' · ') })}</div> : null}
+      {typeof detail.note === 'string' && detail.note ? <div className="xs muted">{detail.note}</div> : null}
+      {ssh ? (
+        <div className={ssh.weak ? 'xs' : 'xs faint'} style={ssh.weak ? { color: 'var(--warn)' } : undefined}>
+          {ssh.format === 'unreadable' ? t('security.ssh.unreadable') : t('security.ssh.key', { type: ssh.keyType ?? '?', bits: ssh.bits ?? '?' })}
+          {ssh.encrypted ? ` · ${t('security.ssh.encrypted')}` : ''}
+          {ssh.weak ? ` · ${t('security.ssh.weak')}` : ''}
+        </div>
+      ) : null}
+      {row.alert && row.alert.mode !== 'default' ? <div className="xs muted">{t(row.alert.mode === 'off' ? 'certs.alert.offNote' : 'certs.alert.customNote')}</div> : null}
+    </>
+  );
+}
+
 function ageText(row: SecurityRow, t: ReturnType<typeof useTranslator>): string {
   if (row.ageDays === null) return '—';
   return row.limitDays ? t('security.keys.ageOf', { age: row.ageDays, limit: row.limitDays }) : t('security.keys.age', { age: row.ageDays });
@@ -105,13 +155,14 @@ function SourceNote({ row }: { row: SecurityRow }) {
   return <div className="xs faint">{t('security.keys.iamAge', { date: isoDay(typeof row.detail.validAfter === 'number' ? row.detail.validAfter : null) })}</div>;
 }
 
-export function KeysView({ projectId, slug, rows, settings, canOperate, canConfigure }: { projectId: string; slug: string; rows: SecurityRow[]; settings: SecuritySettings; canOperate: boolean; canConfigure: boolean }) {
+export function KeysView({ projectId, slug, rows, settings, certSteps, canOperate, canConfigure }: { projectId: string; slug: string; rows: SecurityRow[]; settings: SecuritySettings; certSteps: ExpirySteps; canOperate: boolean; canConfigure: boolean }) {
   const t = useTranslator();
   const router = useRouter();
   const reason = useReason();
   const [filter, setFilter] = useState<Filter>(rows.some((row) => !row.accepted && row.severity !== 'OK') ? 'attention' : 'all');
   const [accepting, setAccepting] = useState<SecurityRow | null>(null);
   const [replacing, setReplacing] = useState<SecurityRow | null>(null);
+  const [alerting, setAlerting] = useState<SecurityRow | null>(null);
   const [issued, setIssued] = useState<{ token: string; graceUntil: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -174,6 +225,7 @@ export function KeysView({ projectId, slug, rows, settings, canOperate, canConfi
                             <div className="xs faint">{row.account}</div>
                             <div className="xs muted">{reason(row)}</div>
                             <SourceNote row={row} />
+                            <TokenFacts row={row} />
                             <AcceptedNote row={row} />
                           </td>
                           <td className="small">{ageText(row, t)}</td>
@@ -195,6 +247,12 @@ export function KeysView({ projectId, slug, rows, settings, canOperate, canConfi
                                   {t('security.rotate.token')}
                                 </button>
                               ) : null}
+                              {row.expiresAt !== null || CERT_KINDS.includes(row.kind) ? (
+                                <button type="button" className="btn btn-sm btn-ghost" onClick={() => setAlerting(row)}>
+                                  <Icon name="bell" size={13} />
+                                  {t('certs.alert.button')}
+                                </button>
+                              ) : null}
                               {link ? (
                                 <Link className="btn btn-sm btn-ghost" href={link}>
                                   {t('common.open')}
@@ -214,6 +272,7 @@ export function KeysView({ projectId, slug, rows, settings, canOperate, canConfi
       )}
       {accepting ? <AcceptDialog projectId={projectId} row={accepting} onClose={() => setAccepting(null)} /> : null}
       {replacing ? <ReplaceKeyDialog projectId={projectId} row={replacing} onClose={() => setReplacing(null)} /> : null}
+      {alerting ? <AlertDialog projectId={projectId} slug={slug} row={alerting} settings={settings} certSteps={certSteps} canConfigure={canConfigure} onClose={() => setAlerting(null)} /> : null}
       {issued ? <TokenDialog token={issued.token} graceUntil={issued.graceUntil} onClose={() => setIssued(null)} /> : null}
     </div>
   );

@@ -3,28 +3,28 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
+import type { RefObject } from 'react';
 import type { Engine } from '@/core/claude/prompts';
+import { describeError } from '@/core/format/errors';
+import type { ConversationSummary } from '@/services/assistant/conversations';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { withBasePath } from '@/shared/lib/base-path';
+import { cn } from '@/shared/lib/cn';
 import { useFormat } from '@/shared/lib/format';
+import type { PageOf } from '@/shared/lib/use-paged';
+import { usePaged } from '@/shared/lib/use-paged';
 import { Icon } from '@/shared/ui/icons';
-import { ConfirmButton } from '@/shared/ui/interactive';
+import { ConfirmButton, LoadMore } from '@/shared/ui/interactive';
 import { Markdown } from '@/shared/ui/markdown';
 import { Chip, Empty, Notice, PageHead, Panel } from '@/shared/ui/primitives';
-import { deleteChatAction, openChatAction } from '../actions';
+import { deleteChatAction, listConversationsAction, openChatAction } from '../actions';
 import type { DraftChat } from '../draft';
 import { draftHref } from '../draft';
+import { highlightParts, searchWords } from '../highlight';
 import { AnalysisView } from './ask-claude';
 
-export interface ChatSummary {
-  id: string;
-  title: string;
-  engine: string;
-  updatedAt: number;
-  messages: number;
-  scope: string | null;
-}
+export type ChatSummary = ConversationSummary;
 
 export interface ChatMessageRow {
   id: string;
@@ -90,7 +90,6 @@ function Conversation({
   const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
   const [stream, setStream] = useState<StreamState | null>(null);
   const list = useRef<HTMLDivElement>(null);
-  const bottom = useRef<HTMLDivElement>(null);
   const following = useRef(true);
 
   const onScroll = () => {
@@ -120,7 +119,10 @@ function Conversation({
     setInput('');
     setStream({ text: '', thinking: '', status: null, error: null });
     following.current = true;
-    requestAnimationFrame(() => bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
+    requestAnimationFrame(() => {
+      const element = list.current;
+      if (element) element.scrollTo({ top: element.scrollHeight, behavior: 'smooth' });
+    });
     let id = chatId;
     if (!id && draft) {
       const created = await openChatAction(project.id, { resourceId: draft.resourceId, findingId: draft.findingId, title: draft.title, engine: draft.engine });
@@ -170,7 +172,7 @@ function Conversation({
       }
     }
     if (!chatId) {
-      router.replace(`/p/${project.slug}/assistant?s=${id}`);
+      router.replace(`/p/${project.slug}/assistant?s=${id}`, { scroll: false });
       return;
     }
     router.refresh();
@@ -234,7 +236,6 @@ function Conversation({
             {stream.error ? <div className="notice crit small">{stream.error}</div> : null}
           </div>
         ) : null}
-        <div ref={bottom} />
       </div>
       {canOperate ? (
         <form
@@ -299,6 +300,169 @@ function BackgroundPanel({ items, focus }: { items: BackgroundAnalysis[]; focus:
   );
 }
 
+function Highlighted({ text, words }: { text: string; words: readonly string[] }) {
+  if (!words.length) return <>{text}</>;
+  return (
+    <>
+      {highlightParts(text, words).map((part, index) =>
+        part.hit ? (
+          <mark key={index} className="convo-hit">
+            {part.text}
+          </mark>
+        ) : (
+          <span key={index}>{part.text}</span>
+        ),
+      )}
+    </>
+  );
+}
+
+function ConversationRows({
+  project,
+  first,
+  query,
+  activeId,
+  onPick,
+}: {
+  project: { id: string; slug: string };
+  first: PageOf<ChatSummary>;
+  query: string;
+  activeId: string | null;
+  onPick: () => void;
+}) {
+  const t = useTranslator();
+  const format = useFormat();
+  const list = usePaged(first, (cursor) => listConversationsAction(project.id, { cursor, query }));
+  const words = query ? searchWords(query) : [];
+  const sentinel = useRef<HTMLDivElement>(null);
+  const more = useRef(list.loadMore);
+  const hasNext = Boolean(list.next);
+  const count = list.items.length;
+
+  useEffect(() => {
+    more.current = list.loadMore;
+  });
+
+  useEffect(() => {
+    const node = sentinel.current;
+    if (!node || !hasNext || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) more.current();
+    }, { root: node.closest('.convo-list'), rootMargin: '0px 0px 200px 0px' });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [hasNext, count]);
+
+  if (!list.items.length) return <p className="convo-empty xs muted">{query ? t('assistant.search.none', { query }) : t('assistant.list.empty')}</p>;
+  return (
+    <>
+      {list.items.map((chat) => {
+        const title = chat.title === '…' ? t('assistant.untitled') : chat.title;
+        const on = activeId === chat.id;
+        return (
+          <Link key={chat.id} href={`/p/${project.slug}/assistant?s=${chat.id}`} scroll={false} className={cn('convo-item', on && 'is-on')} aria-current={on ? 'page' : undefined} onClick={onPick} title={title}>
+            <span className="convo-item-title">
+              <Highlighted text={title} words={words} />
+            </span>
+            {chat.match ? (
+              <span className="convo-item-match">
+                <b>{chat.match.role === 'user' ? t('assistant.you') : t('assistant.claude')}:</b> <Highlighted text={chat.match.text} words={words} />
+              </span>
+            ) : null}
+            <span className="convo-item-meta">
+              {chat.scope ? <span className="trunc">{chat.scope === 'finding' ? t('assistant.scope.finding') : chat.scope}</span> : null}
+              <span>{t('assistant.messageCount', { count: chat.messages })}</span>
+              <span>{format.ago(chat.updatedAt)}</span>
+            </span>
+          </Link>
+        );
+      })}
+      <div ref={sentinel} className="convo-sentinel" aria-hidden="true" />
+      <LoadMore shown={list.items.length} next={list.next} pending={list.pending} error={list.error} onMore={list.loadMore} />
+    </>
+  );
+}
+
+function ConversationList({ project, first, activeId, onPick }: { project: { id: string; slug: string }; first: PageOf<ChatSummary>; activeId: string | null; onPick: () => void }) {
+  const t = useTranslator();
+  const [query, setQuery] = useState('');
+  const [found, setFound] = useState<{ term: string; page: PageOf<ChatSummary> | null; error: string | null } | null>(null);
+  const term = query.trim();
+
+  useEffect(() => {
+    if (!term) return;
+    let live = true;
+    const timer = window.setTimeout(() => {
+      listConversationsAction(project.id, { query: term, cursor: null })
+        .then((page) => {
+          if (live) setFound({ term, page, error: null });
+        })
+        .catch((error: unknown) => {
+          if (live) setFound({ term, page: null, error: describeError(error) });
+        });
+    }, 250);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [project.id, term]);
+
+  const shown = term && found ? found : null;
+  const stale = Boolean(shown && shown.term !== term);
+
+  return (
+    <>
+      <div className="convo-search">
+        <Icon name="search" size={14} />
+        <input
+          type="search"
+          className="input input-sm"
+          value={query}
+          maxLength={120}
+          placeholder={t('assistant.search.placeholder')}
+          aria-label={t('assistant.search.placeholder')}
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && query) {
+              event.preventDefault();
+              event.stopPropagation();
+              setQuery('');
+            }
+          }}
+        />
+        {term && (!shown || stale) ? <Icon name="refresh" size={13} className="spin convo-search-busy" /> : null}
+      </div>
+      <nav className={cn('convo-list', stale && 'is-stale')} aria-label={t('assistant.list.title')} aria-busy={stale || (Boolean(term) && !shown)}>
+        {!term ? (
+          <ConversationRows key="all" project={project} first={first} query="" activeId={activeId} onPick={onPick} />
+        ) : !shown ? (
+          <p className="convo-empty xs muted">{t('assistant.search.searching')}</p>
+        ) : shown.page ? (
+          <ConversationRows key={`q:${shown.term}`} project={project} first={shown.page} query={shown.term} activeId={activeId} onPick={onPick} />
+        ) : (
+          <p className="convo-empty xs error-text">{shown.error}</p>
+        )}
+      </nav>
+    </>
+  );
+}
+
+function useFitHeight(ref: RefObject<HTMLDivElement | null>) {
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const measure = () => element.style.setProperty('--convo-top', `${Math.max(0, Math.round(element.getBoundingClientRect().top + window.scrollY))}px`);
+    measure();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    if (observer && element.previousElementSibling) observer.observe(element.previousElementSibling);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [ref]);
+}
+
 export function AssistantScreen({
   project,
   chats,
@@ -311,7 +475,7 @@ export function AssistantScreen({
   draft,
 }: {
   project: { id: string; slug: string };
-  chats: ChatSummary[];
+  chats: PageOf<ChatSummary>;
   active: ChatSummary | null;
   messages: ChatMessageRow[];
   status: EngineStatus;
@@ -321,9 +485,10 @@ export function AssistantScreen({
   draft: (DraftChat & { scope: string | null }) | null;
 }) {
   const t = useTranslator();
-  const format = useFormat();
   const router = useRouter();
+  const shell = useRef<HTMLDivElement>(null);
   const [engine, setEngine] = useState<Engine>(status.defaultEngine);
+  const [listOpen, setListOpen] = useState(false);
   const ready = engine === 'api' ? status.apiKey : engine === 'agent' ? status.agent !== null : status.claudeCode.available;
   const readiness =
     engine === 'api'
@@ -338,90 +503,120 @@ export function AssistantScreen({
           ? t('assistant.engine.cliReady', { version: status.claudeCode.version ?? '' })
           : t('assistant.engine.cliMissing', { error: status.claudeCode.error ?? '' });
 
+  useFitHeight(shell);
+
+  useEffect(() => {
+    if (!listOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setListOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [listOpen]);
+
+  const toggle = (
+    <button type="button" className="btn btn-sm convo-toggle" onClick={() => setListOpen(true)} aria-expanded={listOpen}>
+      <Icon name="sidebar" size={14} />
+      {t('assistant.list.open')}
+    </button>
+  );
+
   return (
     <div className="page">
       <PageHead eyebrow={t('nav.assistant')} title={t('assistant.title')} lede={t('assistant.lede')} />
-      <div className="chat">
-        <div className="stack">
-          {canOperate ? (
-            <Panel bodyClassName="tight">
-              <div className="stack">
-                <select className="select" value={engine} onChange={(event) => setEngine(event.target.value as Engine)} aria-label={t('settings.engine')}>
-                  <option value="api">{t('assistant.engine.api')}</option>
-                  <option value="claude-code">{t('assistant.engine.cli')}</option>
-                  <option value="agent">{t('assistant.engine.agent')}</option>
-                </select>
-                <div className="xs faint">{readiness}</div>
-                <button type="button" className="btn btn-primary" disabled={!ready} onClick={() => router.push(draftHref(project.slug, { engine }))}>
-                  <Icon name="plus" size={16} />
-                  {t('assistant.new')}
-                </button>
+      <div ref={shell} className={cn('convo-shell', listOpen && 'is-list-open')}>
+        <aside className="convo-side" aria-label={t('assistant.list.title')}>
+          <div className="convo-side-head">
+            <div className="row spread">
+              <b className="small">{t('assistant.list.title')}</b>
+              <button type="button" className="icon-btn convo-close" onClick={() => setListOpen(false)} aria-label={t('common.close')} title={t('common.close')}>
+                <Icon name="x" size={16} />
+              </button>
+            </div>
+            {canOperate ? (
+              <div className="convo-new">
+                <div className="convo-new-row">
+                  <select className="select select-sm" value={engine} onChange={(event) => setEngine(event.target.value as Engine)} aria-label={t('settings.engine')}>
+                    <option value="api">{t('assistant.engine.api')}</option>
+                    <option value="claude-code">{t('assistant.engine.cli')}</option>
+                    <option value="agent">{t('assistant.engine.agent')}</option>
+                  </select>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    disabled={!ready}
+                    onClick={() => {
+                      setListOpen(false);
+                      router.push(draftHref(project.slug, { engine }), { scroll: false });
+                    }}
+                  >
+                    <Icon name="plus" size={14} />
+                    {t('assistant.new')}
+                  </button>
+                </div>
+                <div className="xs faint convo-readiness" title={readiness}>
+                  {readiness}
+                </div>
                 {!ready ? (
                   <Link href="/settings" className="xs">
                     {engine === 'agent' ? t('assistant.pairMachine') : t('assistant.configure')}
                   </Link>
                 ) : null}
               </div>
-            </Panel>
-          ) : null}
-          <div className="chat-list">
-            {chats.map((chat) => (
-              <Link key={chat.id} href={`/p/${project.slug}/assistant?s=${chat.id}`} className={active?.id === chat.id ? 'is-on' : ''}>
-                <div className="trunc" style={{ fontWeight: 600 }}>
-                  {chat.title === '…' ? t('assistant.untitled') : chat.title}
-                </div>
-                <div className="xs faint row" style={{ gap: 6 }}>
-                  {chat.scope ? <span className="trunc">{chat.scope}</span> : null}
-                  <span>· {t('assistant.messageCount', { count: chat.messages })}</span>
-                  <span>· {format.ago(chat.updatedAt)}</span>
-                </div>
-              </Link>
-            ))}
+            ) : null}
           </div>
-        </div>
-        {active ? (
-          <div className="stack">
-            <div className="row spread wrap">
-              <div className="row wrap grow">
-                <h3 className="trunc">{active.title === '…' ? t('assistant.untitled') : active.title}</h3>
+          <ConversationList project={project} first={chats} activeId={active?.id ?? null} onPick={() => setListOpen(false)} />
+        </aside>
+        <section className="convo-main">
+          {active ? (
+            <>
+              <div className="convo-main-head">
+                {toggle}
+                <h3 className="trunc grow" title={active.title === '…' ? t('assistant.untitled') : active.title}>
+                  {active.title === '…' ? t('assistant.untitled') : active.title}
+                </h3>
                 <Chip tone="accent">{t(ENGINE_LABEL[active.engine] ?? 'assistant.engine.api')}</Chip>
-                {active.scope ? <Chip>{active.scope}</Chip> : null}
+                {active.scope ? <Chip>{active.scope === 'finding' ? t('assistant.scope.finding') : active.scope}</Chip> : null}
+                {canOperate ? (
+                  <ConfirmButton
+                    label=""
+                    icon="trash"
+                    small
+                    variant="ghost"
+                    title={t('assistant.delete.title')}
+                    body={t('assistant.delete.body')}
+                    confirmLabel={t('common.delete')}
+                    onConfirm={async () => {
+                      await deleteChatAction(active.id);
+                      router.push(`/p/${project.slug}/assistant`, { scroll: false });
+                    }}
+                  />
+                ) : null}
               </div>
-              {canOperate ? (
-                <ConfirmButton
-                  label=""
-                  icon="trash"
-                  small
-                  variant="ghost"
-                  title={t('assistant.delete.title')}
-                  body={t('assistant.delete.body')}
-                  confirmLabel={t('common.delete')}
-                  onConfirm={async () => {
-                    await deleteChatAction(active.id);
-                    router.push(`/p/${project.slug}/assistant`);
-                  }}
-                />
-              ) : null}
-            </div>
-            {active.engine === 'claude-code' && !status.claudeCode.available ? <Notice tone="warn">{t('assistant.engine.cliMissing', { error: status.claudeCode.error ?? '' })}</Notice> : null}
-            <Conversation key={active.id} chatId={active.id} draft={null} project={project} messages={messages} engine={active.engine} canOperate={canOperate} />
-            <div className="hint">{t('assistant.contextNote')}</div>
-          </div>
-        ) : draft ? (
-          <div className="stack">
-            <div className="row wrap grow">
-              <h3 className="trunc">{draft.title === '…' ? t('assistant.untitled') : draft.title}</h3>
-              <Chip tone="accent">{t(ENGINE_LABEL[draft.engine] ?? 'assistant.engine.api')}</Chip>
-              {draft.scope ? <Chip>{draft.scope}</Chip> : null}
-            </div>
-            <Conversation key="draft" chatId={null} draft={draft} project={project} messages={[]} engine={draft.engine} canOperate={canOperate} />
-            <div className="hint">{t('assistant.contextNote')}</div>
-          </div>
-        ) : (
-          <div className="panel">
-            <Empty title={t('assistant.empty.title')} body={t('assistant.empty.body')} />
-          </div>
-        )}
+              {active.engine === 'claude-code' && !status.claudeCode.available ? <Notice tone="warn">{t('assistant.engine.cliMissing', { error: status.claudeCode.error ?? '' })}</Notice> : null}
+              <Conversation key={active.id} chatId={active.id} draft={null} project={project} messages={messages} engine={active.engine} canOperate={canOperate} />
+              <div className="hint convo-hint">{t('assistant.contextNote')}</div>
+            </>
+          ) : draft ? (
+            <>
+              <div className="convo-main-head">
+                {toggle}
+                <h3 className="trunc grow">{draft.title === '…' ? t('assistant.untitled') : draft.title}</h3>
+                <Chip tone="accent">{t(ENGINE_LABEL[draft.engine] ?? 'assistant.engine.api')}</Chip>
+                {draft.scope ? <Chip>{draft.scope === 'finding' ? t('assistant.scope.finding') : draft.scope}</Chip> : null}
+              </div>
+              <Conversation key="draft" chatId={null} draft={draft} project={project} messages={[]} engine={draft.engine} canOperate={canOperate} />
+              <div className="hint convo-hint">{t('assistant.contextNote')}</div>
+            </>
+          ) : (
+            <>
+              <div className="convo-main-head">{toggle}</div>
+              <div className="panel convo-blank">
+                <Empty title={t('assistant.empty.title')} body={t('assistant.empty.body')} />
+              </div>
+            </>
+          )}
+        </section>
       </div>
       <BackgroundPanel items={background} focus={focus} />
     </div>

@@ -34,7 +34,9 @@ Bir sayfa en fazla 30 bileşen gösterir; yayınlamak için en az bir bileşen g
 - **Herkese açık ad** ve ziyaretçilerin gördüğü isteğe bağlı kısa bir açıklama.
 - Sayfayı bölümlere ayırmak için *API* ya da *Web sitesi* gibi bir **Grup**. Bazı bileşenlerin grubu varsa diğerleri *Diğer* altında görünür.
 - **İzlediği**: bu projenin bir sentetik kontrolü, bir SLO'su ya da bir kaynağı. Başka projelerin kaynakları reddedilir.
+- **Ayrıca izle**: en fazla üç kontrol, SLO ya da kaynak daha. Bileşen tüm kaynaklarının en kötüsünü gösterir; çubukları, erişilebilirliği ölçebilen ilk kaynaktan gelir.
 - **Durumu canlı sinyallerden belirle** (varsayılan olarak açık). Durumunu yalnızca olaylar ve bakımlarla belirlemek istediğin bir bileşende bunu kapat.
+- Canlı sinyal anahtarının altındaki **Sinyal ayarları**: bekleme süresi, toparlanma bekleme süresi, her sinyal türünün sayfada ne gösterdiği ve [Canlı sinyaller](#canlı-sinyaller) bölümünde anlatılan eşikler.
 
 Oklar bileşenlerin sırasını değiştirir; sayfadaki sıra da budur.
 
@@ -42,21 +44,84 @@ Oklar bileşenlerin sırasını değiştirir; sayfadaki sıra da budur.
 
 wizmoni her bileşenin durumunu şu sırayla belirler:
 
-1. **Sayfadaki, bileşene dokunan bir olay.** Kritik bir olay **Büyük kesinti**, uyarı **Kısmi kesinti**, bilgi düzeyi **Düşük performans** demektir; olayın **etkisi** başka bir şey söylüyorsa o geçerlidir, duyuru ise hiçbir şeyi değiştirmez. Birden fazla olay varsa en kötüsü geçerlidir. Bir olayın kaynakları bileşenin kaynağını içeriyorsa (kaynağın kendisi, bir kontrolün ya da SLO'nun ait olduğu kaynak ve bir cluster'ın üyeleri) ya da bileşen durum sayfası ayarlarında o olay için seçildiyse olay bileşene dokunur.
+1. **Sayfadaki, bileşene dokunan bir olay.** Kritik bir olay **Büyük kesinti**, uyarı **Kısmi kesinti**, bilgi düzeyi **Düşük performans** demektir; olayın **etkisi** başka bir şey söylüyorsa o geçerlidir, duyuru ise hiçbir şeyi değiştirmez. Birden fazla olay varsa en kötüsü geçerlidir. Bir olayın kaynakları bileşenin kaynaklarından birini içeriyorsa (kaynağın kendisi, bir kontrolün ya da SLO'nun ait olduğu kaynak ve bir cluster'ın üyeleri) ya da bileşen durum sayfası ayarlarında o olay için seçildiyse olay bileşene dokunur.
 2. Bileşeni ya da tüm projeyi kapsayan, **şu an süren herkese açık bir bakım penceresi**: **Bakımda**.
-3. Bileşen canlı sinyalleri izliyorsa **canlı sinyaller**:
-   - **Alarm eşiği** kadar art arda başarısız olan bir kontrol **Büyük kesinti**, daha az hata **Düşük performans** demektir.
-   - Hata bütçesi tükenen bir SLO **Kısmi kesinti**, burn-rate alarmı çalan bir SLO **Düşük performans** demektir.
-   - Kapalı bir kaynak **Büyük kesinti**, bozulmuş bir kaynak **Düşük performans** demektir.
-4. Bunların hiçbiri yoksa bileşen **Çalışıyor** durumundadır. Henüz çalışmamış bir kontrol, kapatılmış bir kontrol ya da SLO ve henüz durumu olmayan bir kaynak da çalışıyor sayılır.
+3. Bileşen canlı sinyalleri izliyorsa ve bir sinyal bekleme süresinden uzun sürdüyse **canlı sinyaller**. Bkz. [Canlı sinyaller](#canlı-sinyaller).
+4. Bunların hiçbiri yoksa bileşen **Çalışıyor** durumundadır.
 
-Üstteki şerit, tüm bileşenlerin ve hiçbir bileşene dokunmayan herkese açık olayların en kötü durumunu gösterir: *Tüm sistemler çalışıyor*, *Bazı sistemler her zamankinden yavaş*, *Bazı sistemlere kısmen erişilemiyor*, *Büyük bir kesinti yaşanıyor* ya da *Planlı bakım sürüyor*. Bir grubun başlığı, bileşenlerinin en kötü durumunu gösterir.
+Üstteki şerit, tüm bileşenlerin ve hiçbir bileşene dokunmayan herkese açık olayların en kötü durumunu gösterir:
+
+| Şerit | Ne zaman |
+|---|---|
+| *Tüm sistemler çalışıyor* | Tüm bileşenler çalışıyor |
+| *Bazı sistemler her zamankinden yavaş* | Düşük performanstaki her bileşen yavaşlık yüzünden bu durumda |
+| *Bazı istekler her zamankinden sık hata veriyor* | Düşük performanstaki her bileşen hatalar yüzünden bu durumda |
+| *Bazı sistemler tam performansla çalışmıyor* | Bileşenler farklı nedenlerle ya da bir olay yüzünden düşük performansta |
+| *Bazı sistemlere kısmen erişilemiyor* | En kötü durum kısmi kesinti |
+| *Büyük bir kesinti yaşanıyor* | En kötü durum büyük kesinti |
+| *Planlı bakım sürüyor* | En kötü durum bakım |
+
+Şeridin altında *Etkilenen*, çalışıyor durumunda olmayan bileşenleri sayar. Bir grubun başlığı, bileşenlerinin en kötü durumunu gösterir.
+
+### Canlı sinyaller
+
+wizmoni son üç saatin her dakikası için bir bileşenin her kaynağını şunlardan biri olarak okur: sorun yok, **her zamankinden yavaş**, **hatalar**, **kapalı**, **iç uyarı** ya da yakın zamanda veri yok.
+
+| Kaynak | Her zamankinden yavaş | Hatalar | Kapalı | İç uyarı |
+|---|---|---|---|---|
+| Sentetik kontrol | — | — | En az **Alarm eşiği** kadar ya da bileşenin kendi **Kapalı saymak için art arda hata** değeri kadar art arda başarısız oldu | — |
+| Gecikmeyi ölçen SLO | Son 5 ve son 30 dakikanın ikisi de hedefin altında | — | — | — |
+| Hataları ölçen SLO | — | Bir yanma hızı çifti aynı fikirde: 1 saatlik ve 5 dakikalık yanmanın ikisi de hızlı eşiğin ya da 6 saatlik ve 30 dakikalık yanmanın ikisi de yavaş eşiğin üstünde | Son 5 dakikada olayların %50'sinden azı başarılı | — |
+| Uç nokta | Bir dakikadaki tüm yoklamalar yavaşlık sınırından yavaş | — | Yoklaması uç noktanın kendi tarafında başarısız | — |
+| API | — | Dakikada en az 10 istekle hata oranı sınırının üstünde | Sağlık kontrolü API'nin kendi tarafında başarısız ve hiçbir istek başarılı değil | İstekler başarılıyken sağlık kontrolü başarısız ya da bir hata durumuyla yanıt veriyor |
+| NATS sunucusu | — | Kendini sağlıksız bildiriyor | — | — |
+| Worker | — | — | Tüketeceği iş varken çalışan örnek yok | — |
+| Cluster | — | — | Çoğunluğunu kaybetti | Bir üyesi bozulmuş |
+| Her kaynak | — | — | wizmoni diğer kaynaklarını okuyabildiği hâlde okumaları kaynağın kendi tarafında başarısız oluyor (kaynak reddediyor ya da hata veriyor) | Yüksek CPU, bellek veya replikasyon gecikmesi gibi bir uyarı |
+
+Eşiğinden az art arda hata veren bir kontrol sinyal sayılmaz.
+
+wizmoni bir kaynağı okuyamadığında kaynağın durumu kapalı değil, bilinmiyor sayılır: kaynağın durumu *bilinmiyor* olur ya da *wizmoni API'nin platformunu okuyamıyor*, *wizmoni uç noktayı kontrol edemiyor* veya *Sağlık kontrolü başarısız* gibi wizmoni'nin ayırt edemediğini söyleyen bir bulgu açıktır. Bu süre veri yok sayılır; sayfayı hiç değiştirmez ve erişilebilirliğe sayılmaz. Bir kaynağın son durumu, yakın dakikaları üzerinde de son sözü söyler; wizmoni'nin artık kaynağa yüklemediği bir hata hemen sayılmaz olur.
+
+wizmoni bir SLO'nun neyi ölçtüğünü göstergesinden anlar. İz gecikmesi ya da bir sınırın altında kalması gereken bir gecikme veya süre metriği gecikmeyi ölçer; diğer her şey hataları ölçer. Sinyal ayarlarındaki **SLO neyi ölçüyor** bu algılamayı geçersiz kılar. Bileşen kendi eşiklerini vermedikçe yanma eşikleri SLO'nun kendi alarm eşikleridir. SLO'nun alarmları ekibi yine hemen uyarır, ama sayfayı tek başlarına artık değiştirmezler; tükenen bir hata bütçesi de değiştirmez.
+
+Üç ayar sinyalleri herkese açık bir duruma çevirir:
+
+- **Bekleme süresi** (varsayılan 10 dakika): sayfanın bir sinyali göstermesi için sinyalin kesintisiz bu kadar sürmesi gerekir. Tek bir kötü dakika ya da kısa bir sıçrama sayfaya yansımaz.
+- **Toparlanma bekleme süresi** (varsayılan 10 dakika): sinyal geçtikten sonra sayfa, bileşeni yeniden çalışıyor göstermeden önce bu kadar bekler. Bu süre içinde geri gelen sinyal ilk başlangıç zamanını korur.
+- **Herkese açık sayfada ne görünür**: her sinyal türünün karşılık geldiği durum. Varsayılan olarak her zamankinden yavaş ve hatalar **Düşük performans**, kapalı **Büyük kesinti** gösterir; iç uyarılar gösterilmez. Yakın zamanda veri olmaması sorun yok sayılır.
+
+Bir bileşen birkaç kaynağı izliyorsa her dakika, sinyali en kötü duruma karşılık gelen kaynağı alır.
+
+### Bir bileşen neden bu durumu gösteriyor
+
+Bileşenlerin altındaki **Canlı durum ve önizleme**, bileşenleri ekranda oldukları gibi, kaydedilmemiş değişiklikler dahil değerlendirir ve dakikada bir yenilenir. Her bileşen için şunları gösterir:
+
+- sayfadaki durum ve ziyaretçilerin gördüğü sözcüklerle nedeni
+- neden: durumu belirleyen herkese açık olay ya da bakım veya bekleme süresini aşan sinyal ve ne zamandan beri sürdüğü
+- sırada ne var: hâlâ bekleme süresi içinde olan bir sinyal ve ne zaman görüneceği ya da bir toparlanma ve sayfanın ne zaman normale döneceği
+- her kaynağın şu anki okuması, bu okumanın herkese açık gösterilip gösterilmediği ve eşiklerine göre değerleri: bir SLO için SLI ve yanma hızları, bir kontrol için art arda hatalar, bir kaynak için gecikme, hata oranı, toplama zamanı ya da toplama hatası
+- erişilebilirliğin nereden geldiği ya da neden ölçülmediği ve nasıl ölçüleceği
+
+**Sayfayı göster**, herkese açık sayfayı canlı verilerle, kaydettikten sonra ziyaretçilerin göreceği gibi gösterir. Bileşen listesinde de her bileşenin adının yanında canlı durumu görünür. Bunların hiçbiri herkese açık sayfada görünmez.
 
 ### Günlük çubuklar
 
-Her bileşenin her UTC günü için bir çubuğu vardır. Çubuğun rengi iki şeyden kötü olanıdır:
+Her bileşenin her UTC günü için bir çubuğu vardır; yanındaki oran da aynı veriyi kullanır. Erişilebilirlik, bileşenin onu ölçebilen ilk kaynağından gelir:
 
-- **Günün erişilebilirliğinin bir hedefe göre durumu.** Bir kontrolde hedef, `up` serisinin %99,9'udur. Bir SLO'da hedef SLO'nun kendi amacıdır; o günkü iyi olayların tüm olaylara oranıyla ölçülür. NATS sunucusu, API ya da endpoint için hedef, up serisinin %99,9'udur. Diğer kaynak türlerinin up serisi yoktur; onların günleri bir olay dokunmadıkça çalışıyor sayılır.
+| Kaynak | Bir gün neyi sayar |
+|---|---|
+| Sentetik kontrol | Çalıştırmalarını: başarılı olanların oranı |
+| SLO | İyi ve toplam olaylarını. Kapanan günler saklanır; böylece SLO'nun kendi penceresi ilerledikten sonra da çubuklar geçmişini korur. |
+| Uç nokta, NATS sunucusu, cluster | Up ya da çoğunluk okumalarını |
+| API | Sunucu hatası olmadan başarılı olan isteklerinin oranını. wizmoni'nin istek metriklerini okuyamadığı saatler ölçülmez; API istek metrikleri bildirdiği sürece sağlık kontrolü kullanılmaz. Hiç istek metriği bildirmeyen bir API sağlık kontrolüyle ölçülür; ikisi de yoksa ölçülmez. |
+| Worker, Redis, PostgreSQL, ClickHouse | Ölçülmez |
+
+Her saat, ölçüldüğü süre kadar sayılır: okuma ya da kontrol çalıştırma sayısı çarpı aralarındaki süre, en fazla bir saat. wizmoni başladıktan sonraki ilk okuma gibi tek okumalı bir saat, bir saat değil birkaç saniye ağırlık taşır. wizmoni'nin kaynağı okuyamadığı süre ölçülmüş sayılmaz (bkz. [Canlı sinyaller](#canlı-sinyaller)). Bir günün sayılması için en az bir saatlik ölçüm gerekir; daha azı olan gün *Veri yok* olarak görünür.
+
+Çubuğun rengi iki şeyden kötü olanıdır:
+
+- **Günün erişilebilirliğinin bir hedefe göre durumu.** Bir SLO'da hedef SLO'nun kendi amacıdır; diğerlerinde %99,9'dur.
 
   | Günün erişilebilirliği | Durum |
   |---|---|
@@ -67,24 +132,27 @@ Her bileşenin her UTC günü için bir çubuğu vardır. Çubuğun rengi iki ş
 
 - **O gün açık olan en kötü herkese açık olay.**
 
-Verisi olmayan gün gridir (*Veri yok*). Bir çubuğun üzerine gelince tarih, erişilebilirlik ve o güne dokunan olay sayısı görünür. Telefonlarda sayfa son 30 günü gösterir. Her bileşenin yanındaki oran, verisi olan günlerin ortalama erişilebilirliğidir.
+Her bileşenin yanındaki oran, tüm dönem boyunca ölçülen sürenin ya da bir SLO için tüm olayların ne kadarında çalıştığıdır. Bu yüzden çubuklar ve oran her zaman uyuşur. Yalnızca bazı günlerin verisi varsa oran kaç günü kapsadığını söyler; örneğin *15 günde %99,998 erişilebilirlik*.
+
+Verisi olmayan gün gridir (*Veri yok*). Yalnızca bazı saatleri ölçülen gün ve bugün kısmi olarak işaretlenir. Bir çubuğun üzerine gelince UTC tarihi, erişilebilirlik, günün ne kadarının ölçüldüğü ve o güne dokunan olay sayısı görünür. Ölçülebilir kaynağı olmayan bir bileşen yeşil çubuklar yerine taralı çubuklar ve *Ölçülmüyor* gösterir; yalnızca olay olan günler renklenir. Bileşenlerin altındaki açıklama her durumu sade sözcüklerle anlatır. Telefonlarda sayfa son 30 günü gösterir.
 
 ### Ziyaretçiler neyi görür, neyi asla görmez
 
 Sayfada şunlar görünür:
 
-- şerit
+- şerit ve etkilediği bileşenler
 - duyurular
 - süren herkese açık olaylar ve herkese açık güncellemeleri
 - süren bakım
-- bileşenler ve çubukları
+- bileşenler ve çubukları; çalışıyor durumunda olmayan her bileşenin altında ne kadar süredir sürdüğüyle birlikte kısa bir satır: *Yanıtlar her zamankinden yavaş*, *Bazı istekler hata veriyor*, *Yanıt vermiyor*, *Planlı bakımda*, *Süren bir olaydan etkileniyor* ya da iç uyarılar gösteriliyorsa *Ekibin üzerinde çalıştığı bir iç sorundan etkileniyor*
+- her durumun kullanıcılar için ne anlama geldiğini anlatan bir açıklama
 - önümüzdeki 14 gün için planlanan bakımlar
 - geçmiş olaylar
 - bir dil seçici (İngilizce ya da Türkçe)
 
 Sayfa dakikada bir ve sekme yeniden görünür olduğunda yenilenir.
 
-Yalnızca bileşen adları, durumları ve erişilebilirlikleri, herkese açık olaylar ve herkese açık bakım pencereleri görünür. Herkese açık bir olay şunları gösterir:
+Yalnızca bileşen adları, durumları ve nedenleri, erişilebilirlikleri, herkese açık olaylar ve herkese açık bakım pencereleri görünür. Herkese açık bir olay şunları gösterir:
 
 - **Herkese açık başlık**; başlık yoksa *Hizmet kesintisi*
 - durumu: İnceleniyor, Sebep bulundu, İzleniyor ya da Çözüldü; durum son herkese açık güncellemeden, o yoksa olayın kendi durumundan alınır
@@ -92,7 +160,7 @@ Yalnızca bileşen adları, durumları ve erişilebilirlikleri, herkese açık o
 - dokunduğu bileşenler
 - **Durum sayfasında göster** işaretlenerek paylaşılan güncellemeler
 
-Olay kimlikleri, içinden bir şey okunamayan kimliklerle değiştirilir. İç başlıklar, gizli güncellemeler, kaynak adları, sunucular, bulgular ve kişiler hiçbir zaman görünmez.
+Olay kimlikleri, içinden bir şey okunamayan kimliklerle değiştirilir. İç başlıklar, gizli güncellemeler, kaynak adları, sunucular, bulgular, sinyal ayrıntıları, eşikler ve kişiler hiçbir zaman görünmez.
 
 Bir olayı sayfaya koymak için onu **Olaylar** altında aç ve bir herkese açık başlıkla **Durum sayfası**'nı aç. Güncellemeleri **Durum sayfasında göster** işaretli paylaş. Bakımı duyurmak için bakım penceresinde **Durum sayfasında göster**'i işaretle ([Olaylar](26-incidents.md)).
 
@@ -103,7 +171,7 @@ Bir olayı sayfaya koymak için onu **Olaylar** altında aç ve bir herkese aç�
 | `/api/status/<adres>/feed` | Akış okuyucular için herkese açık olayların ve güncellemelerinin Atom akışı, okuyanın dilinde |
 | `/api/status/<adres>` | Sayfanın gösterdiği verinin aynısı, JSON olarak; her kaynağa açık (CORS), kendi web siten ya da araçların için |
 
-[Özel alan adında](#kendi-alan-adın) aynı veriler `/feed` ve `/status.json` adreslerindedir. JSON görünüm bilgilerini (tema, yerleşim, vurgu rengi) içermez.
+[Özel alan adında](#kendi-alan-adın) aynı veriler `/feed` ve `/status.json` adreslerindedir. JSON görünüm bilgilerini (tema, yerleşim, vurgu rengi) içermez. Durumların yanında şerit için `reason` (`slow`, `errors` ya da null), her bileşen için `reason` (`slow`, `errors`, `down`, `internal`, `incident`, `maintenance` ya da null), `since`, `measured` ve `measuredDays`, her çubuk için `coverage` ve `partial` taşır.
 
 Her konsol süreci, ziyaretçi sayısı ne olursa olsun bir sayfayı en fazla 30 saniyede bir oluşturur; ayarları kaydetmek sayfayı hemen günceller. JSON 30 saniye, akış 60 saniye önbellekte tutulabilir. Akıştaki bağlantılar, ayarlıysa `WIZMONI_URL`'yi kullanır.
 

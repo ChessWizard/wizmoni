@@ -49,6 +49,7 @@ wizmoni shapes each request to what the model takes: adaptive thinking only wher
 |---|---|
 | Assistant | Conversations, On-demand analysis |
 | Operations | Automatic analysis, Periodic review, Postmortems, Dashboard planning |
+| Planning | Scheduled system assessment, Scheduled forecast assessment, Scheduled what-if assessment |
 | Delivery (CI/CD) | Pull request impact, Pipeline failures, Writing workflows, Merge conflicts |
 
 A process with nothing chosen inherits the model and effort from Settings. For a single call the order is:
@@ -85,13 +86,23 @@ Sign in to Claude Code on that machine once (`claude auth login`); `status` and 
 
 The agent runs one program, `claude`, and builds its command line itself from a structured request: a question, the context, a model and an effort. wizmoni never sends a command line. Claude Code starts in `~/.wizmoni-agent/work` in read-only plan mode, with no tools (`--tools ""`), no MCP servers (`--strict-mcp-config`) and none of your customisations (`--safe-mode`) wherever the installed version knows those switches; an older one gets every tool refused by name. Variables of a Claude Code session the agent was started from are not passed on. Every request is printed in the agent's terminal before it runs.
 
+Sandbox test runs are the only other thing it does, and only on a machine where you allowed them: `node ~/.wizmoni-agent/wizmoni-agent.mjs sandbox on` (or `run --sandbox` for one session; `sandbox off` withdraws it, `sandbox status` shows the setting and whether Docker answers, `sandbox clean` removes what a crashed run left behind). For such a run the agent calls `docker` with arguments it builds itself from a spec it checks first: it pulls only the images the spec names, starts them on a network of their own with ports published on `127.0.0.1` only, a memory limit and no new privileges, sends test requests to those containers and nowhere else, streams the results back, and removes the containers, their volumes and the network when the run ends or is stopped. Values for the spec's placeholders come from `~/.wizmoni-agent/sandbox.env` and never leave your machine. One sandbox runs at a time, next to Claude requests. See [Tests](37-tests.md#in-a-sandbox-on-your-machine).
+
 A conversation on this engine continues on the machine it began on and only for its owner, because a Claude Code session resumes only where it was created. Analyses are not saved as sessions on your machine.
 
 ## Conversations
 
-**Assistant → New conversation** starts one for the whole project with the chosen engine; **Ask Claude** on a resource or a finding starts one scoped to it with the chat scope's engine. The first screen offers questions to start with: the project's health, how much more traffic it can take, whether workers are sized right, the biggest risks.
+**Assistant → New conversation** starts one for the whole project with the chosen engine; **Ask Claude** on a resource starts one scoped to it with the chat scope's engine. On a finding, **Ask Claude** asks right there instead (see [Asking Claude about a finding](#asking-claude-about-a-finding)). The first screen offers questions to start with: the project's health, how much more traffic it can take, whether workers are sized right, the biggest risks.
 
-A conversation is stored with its first question, not when it is opened: opening one and leaving without asking leaves nothing behind. **Ask Claude** on a finding or a resource returns to the last conversation you had about it, so its earlier answers stay in view; **New conversation** always starts another. Every question and answer is kept until the conversation is deleted, and the list on the left shows each one with how many messages it holds. While an answer is being written the conversation follows it, unless you scroll up to read; the page itself stays where you put it.
+A conversation is stored with its first question, not when it is opened: opening one and leaving without asking leaves nothing behind. **Ask Claude** on a resource returns to the last conversation you had about it, so its earlier answers stay in view; **New conversation** always starts another. Every question and answer is kept until the conversation is deleted.
+
+### Finding a conversation
+
+The list beside the conversation shows the newest first, each with what it is about, how many messages it holds and when it last changed. It scrolls inside its own column and loads the next 25 when you reach its end, so the conversation on the right stays in place however long the list grows. **Show more** at the end of the list does the same by hand.
+
+The search box above the list searches the titles and the text of every question and answer in the project's conversations. The search runs on the server, a moment after you stop typing, and its results page the same way. Each word you type must appear somewhere in the conversation, in any letter case. Matches are marked, and under the title the list shows the part of the message that matched. **Esc** clears the search.
+
+Opening a conversation or starting a new one leaves the page where it is. The conversation opens at its latest message. While an answer is being written, the conversation follows it, unless you scroll up to read. On a phone, the list and the conversation take turns: **Conversations** opens the list, and picking a conversation goes back to it.
 
 ## What Claude sees
 
@@ -123,7 +134,51 @@ Claude points at evidence instead of describing where to look. A Markdown link t
 
 **Analyse with Claude** on a finding or resource asks for a structured answer: a summary, a risk level, likely causes, prioritised actions (each with urgency, kind and whether wizmoni can automate it with a flow or a backup) and what to watch afterwards. It runs in the background; the screen fills in when it is done. System analyses and load scenarios are interpreted the same way, from the figures wizmoni computed (see [Capacity and system analysis](07-capacity.md)).
 
-**Insights → Analyses** keeps every analysis, newest first and thirty at a time: who or what started it (a person, a finding, the periodic review), the model and effort, the risk and the outcome. Filter by kind, open one to read it in full, or jump to its finding. The tiles count the Claude calls made today and the ones playbooks saved.
+**Insights → Analyses** keeps every analysis, newest first and thirty at a time: who or what started it (a person, a finding, the periodic review, a schedule), the model and effort, the risk and the outcome. Filter by kind, open one to read it in full, or jump to its finding or the page it started from. The tiles count the Claude calls made today and the ones playbooks saved.
+
+An analysis that failed says what went wrong in plain words — the API key was rejected, the model is not available, the rate limit was reached, the answer format was refused — with what to do about it. The error as the API returned it, with its request id, is folded underneath under **Technical details**, and **Try again** repeats the same analysis with the same model, effort and language. An analysis started on another page (a dashboard design, a pull request, a pipeline run) opens that page instead, since it is repeated there. A finished analysis of a finding, a resource, the project, the system or a load scenario takes **follow-up questions**: each one is answered with the earlier answers in its context and is kept with them as one conversation, listed under the first analysis.
+
+Every answer format wizmoni asks for stays within what the API accepts for structured answers (at most 16 fields that may hold more than one type), and a format that would not is refused before any call is made, so a call is never spent on an answer the API would reject.
+
+## Asking Claude about a finding
+
+**Ask Claude** on a finding (operators and above) asks Claude about that finding right where it is shown, with its evidence, its resource and the project's current state as context, and the answer opens under the finding's buttons:
+
+1. If a saved [playbook](#playbooks-answering-the-same-problem-once) answers the finding in the chosen language, it answers at once, with no Claude call.
+2. Otherwise a finding analysis starts with the model, effort and language picked for analyses (the project's choice, or Settings). While it runs, the panel shows its progress; you can leave the page, and it stays on **Insights → Analyses**.
+3. If someone already asked and the answer is still being written, the button joins that run instead of starting another.
+
+Below the answer, **Ask a follow-up question** continues the same thread: *"which change most likely caused this?"*, *"how do I confirm it from the logs?"*. Claude answers with the earlier answers in view, and the thread stays with the finding: the next time you open it, the button shows **Show Claude's answer** with the number of follow-ups. **Ask again** starts a fresh analysis with the latest data instead of the playbook, and **Open in Analyses** opens the same thread on the Analyses tab. Every question asked this way is written to the audit log.
+
+## Scheduled Claude analyses
+
+**Settings → Assistant → Scheduled Claude analyses** has Claude review three computed analyses on a schedule, so their figures are read against the measured history, recent incidents and deploys rather than only by a formula:
+
+| Analysis | Shown on | What Claude reviews | On by default | Every | At most per day |
+|---|---|---|---|---|---|
+| System analysis | Insights → System analysis | flows, paths from entry points, single points of failure | no | 24 hours | 10 |
+| Forecast | Planning → Forecast | each metric's trend and the dates it crosses its target and limit | no | 12 hours | 20 |
+| What-if | Planning → What-if | load scenarios from ×1.5 to ×5 and each entry point's growth | no | 24 hours | 10 |
+
+They start off, because each run is a call billed to your API key: turn on the ones you want. For each one you can turn it on or off, change how often it runs (1 to 168 hours) and the daily limit (1 to 200 calls, counted across all projects from midnight UTC), pick the model, effort and answer language, choose from which risk the result is sent to the project's notification channels (or never), and narrow it to some projects and resources. A project's own choice under **Project settings → Claude** (the *Planning* group) takes precedence over the model and effort set here. **Restore defaults** puts the table above back. These analyses always run on the API key, because nobody is there to start them; changing the settings needs the configure role and is audited. The project list shows only the projects you can open: a restricted project you are not a member of is left out, and if it was picked, a note says so and the pick stays when you save.
+
+Every five minutes wizmoni checks which projects are due, starting at most one analysis of each kind per check and never two at once for the same project. Each run sends Claude:
+
+- the project context and the history digest, as for any analysis;
+- the computed result, in names and rounded numbers, with the window of data it was computed from;
+- the incidents of the last 30 days and the ones still open, and the deploys of the last 30 days.
+
+With **Skip when nothing changed** on (the default), a run whose computed figures, incidents, deploys and open findings are the same as at the last run does not call Claude and does not count against the limit. Claude answers with an **assessment**: a summary, an overall risk and its confidence, what it expects for each item it names (an expected date, whether it agrees with the computed estimate, comes sooner or later, or is unlikely, and a confidence), the assumptions it made, the actions and what to watch.
+
+The assessment appears next to the computed numbers on each page, with when it was produced, the model and the data window. **Run now** (operators and above) runs it at once; a run started by hand does not count against the daily limit and never notifies. Every run, scheduled or by hand, is kept on **Insights → Analyses**, marked *Scheduled*.
+
+Each figure on these pages says where it comes from:
+
+| Label | Meaning |
+|---|---|
+| Measured | a value collected from your resources, with when it was collected |
+| Computed estimate | a deterministic figure wizmoni calculated from the measurements: a trend fit, a crossing date, a load simulation |
+| Claude assessment | Claude's reading of the measurements and the computed figures, with when it was produced |
 
 ## Playbooks: answering the same problem once
 

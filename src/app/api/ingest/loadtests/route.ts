@@ -61,7 +61,7 @@ export async function POST(request: Request): Promise<Response> {
       {
         ok: true,
         id: row.id,
-        url: project ? publicUrl(`/p/${project.slug}/planning/loadtests/${row.id}`) : null,
+        url: project ? publicUrl(`/p/${project.slug}/tests/loadtests/${row.id}`) : null,
         startedAt: new Date(row.startedAt).toISOString(),
         endedAt: new Date(row.endedAt).toISOString(),
         requestRate: row.summary.requestRate,

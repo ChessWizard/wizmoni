@@ -16,6 +16,7 @@ import { LanguageSwitch } from '@/features/shell/components/language-switch';
 
 const REFRESH_MS = 60_000;
 const MOBILE_DAYS = 30;
+const LEGEND: StatusLevel[] = ['operational', 'degraded', 'partial', 'major', 'maintenance'];
 
 const LEVEL_ICON: Record<StatusLevel, IconName> = {
   operational: 'check',
@@ -40,16 +41,40 @@ function useDayLabel() {
   return (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString(locale, { dateStyle: 'medium', timeZone: 'UTC' });
 }
 
-function Bars({ days }: { days: DayBar[] }) {
+function Bars({ days, measured }: { days: DayBar[]; measured: boolean }) {
   const t = useTranslator();
   const format = useFormat();
   const label = useDayLabel();
+  const last = days.at(-1)?.day;
   return (
-    <div className="status-bars" role="img" aria-label={t('statusPage.barsLabel', { days: days.length })}>
+    <div className={cn('status-bars', !measured && 'is-unmeasured')} role="img" aria-label={t(measured ? 'statusPage.barsLabel' : 'statusPage.barsLabelUnmeasured', { days: days.length })}>
       {days.map((day) => {
-        const text = [label(day.day), day.uptime === null ? t('statusPage.noData') : t('statusPage.uptimeValue', { value: format.percent(day.uptime, 2) }), day.incidents ? t('statusPage.incidentsOnDay', { count: day.incidents }) : null].filter(Boolean).join(' · ');
-        return <span key={day.day} className={cn('status-bar', `lvl-${day.level ?? 'none'}`)} title={text} />;
+        const value = !measured ? t('statusPage.notMeasured') : day.uptime === null ? t('statusPage.noData') : t('statusPage.uptimeValue', { value: format.percent(day.uptime, 2) });
+        const coverage = measured && day.uptime !== null && day.coverage !== null && day.coverage !== undefined && day.coverage < 1 ? t('statusPage.coverage', { value: format.percent(day.coverage, 0) }) : null;
+        const text = [
+          t('statusPage.dayUtc', { day: label(day.day) }),
+          day.day === last ? t('statusPage.todaySoFar') : null,
+          value,
+          coverage,
+          day.incidents ? t('statusPage.incidentsOnDay', { count: day.incidents }) : null,
+        ]
+          .filter(Boolean)
+          .join(' · ');
+        return <span key={day.day} className={cn('status-bar', `lvl-${day.level ?? 'none'}`, !measured && day.level === null && 'is-unmeasured')} title={text} />;
       })}
+    </div>
+  );
+}
+
+function Reason({ component }: { component: PublicComponent }) {
+  const t = useTranslator();
+  const format = useFormat();
+  if (component.level === 'operational' || !component.reason) return null;
+  const since = component.since !== null && component.reason !== 'incident' && component.reason !== 'maintenance' ? t('statusPage.sinceAgo', { ago: format.ago(component.since) }) : null;
+  return (
+    <div className={cn('status-reason xs', `lvl-${component.level}`)}>
+      {t(`statusPage.reason.${component.reason}` as MessageKey)}
+      {since ? <span className="faint"> · {since}</span> : null}
     </div>
   );
 }
@@ -60,10 +85,21 @@ function incidentTitle(incident: PublicIncident, t: ReturnType<typeof useTransla
   return incident.components.length ? `${t(`statusPage.level.${incident.level}` as MessageKey)} · ${incident.components.join(', ')}` : t('statusPage.incidentUntitled');
 }
 
-function Uptime({ value, digits }: { value: number | null; digits: number }) {
+function uptimeText(component: PublicComponent, total: number, digits: number, t: ReturnType<typeof useTranslator>, format: ReturnType<typeof useFormat>): string {
+  if (!component.measured) return t('statusPage.notMeasured');
+  if (component.uptime === null) return t('statusPage.noData');
+  const value = format.percent(component.uptime, digits);
+  return component.measuredDays < total ? t('statusPage.uptimeOver', { value, days: component.measuredDays }) : t('statusPage.uptimeValue', { value });
+}
+
+function Uptime({ component, total, digits }: { component: PublicComponent; total: number; digits: number }) {
   const t = useTranslator();
   const format = useFormat();
-  return <span className="xs faint num">{value === null ? t('statusPage.noData') : t('statusPage.uptimeValue', { value: format.percent(value, digits) })}</span>;
+  return (
+    <span className="xs faint num" title={component.measured ? undefined : t('statusPage.notMeasuredHint')}>
+      {uptimeText(component, total, digits, t, format)}
+    </span>
+  );
 }
 
 function ComponentRow({ component, layout, uptimeDays }: { component: PublicComponent; layout: PublicStatus['layout']; uptimeDays: number }) {
@@ -71,13 +107,16 @@ function ComponentRow({ component, layout, uptimeDays }: { component: PublicComp
   const format = useFormat();
   if (layout === 'compact') {
     return (
-      <div className="status-component is-compact row">
-        <span className="grow trunc">
-          <b>{component.name}</b>
-          {component.description ? <span className="xs faint"> · {component.description}</span> : null}
-        </span>
-        <Uptime value={component.uptime} digits={2} />
-        <LevelText level={component.level} />
+      <div className="status-component is-compact">
+        <div className="row">
+          <span className="grow trunc">
+            <b>{component.name}</b>
+            {component.description ? <span className="xs faint"> · {component.description}</span> : null}
+          </span>
+          <Uptime component={component} total={uptimeDays} digits={2} />
+          <LevelText level={component.level} />
+        </div>
+        <Reason component={component} />
       </div>
     );
   }
@@ -89,10 +128,11 @@ function ComponentRow({ component, layout, uptimeDays }: { component: PublicComp
           <LevelText level={component.level} />
         </div>
         {component.description ? <div className="xs faint">{component.description}</div> : null}
-        <Bars days={component.days.slice(-MOBILE_DAYS)} />
+        <Reason component={component} />
+        <Bars days={component.days.slice(-MOBILE_DAYS)} measured={component.measured} />
         <div className="row xs faint">
           <span className="grow">{t('statusPage.daysAgo', { days: Math.min(MOBILE_DAYS, uptimeDays) })}</span>
-          <Uptime value={component.uptime} digits={2} />
+          <Uptime component={component} total={uptimeDays} digits={2} />
         </div>
       </div>
     );
@@ -106,12 +146,13 @@ function ComponentRow({ component, layout, uptimeDays }: { component: PublicComp
         </span>
         <LevelText level={component.level} />
       </div>
-      <Bars days={component.days} />
+      <Reason component={component} />
+      <Bars days={component.days} measured={component.measured} />
       <div className="row xs faint status-axis">
         <span className="status-axis-from">{t('statusPage.daysAgo', { days: uptimeDays })}</span>
         <span className="status-axis-from-short">{t('statusPage.daysAgo', { days: Math.min(MOBILE_DAYS, uptimeDays) })}</span>
         <span className="grow status-axis-line" />
-        <span>{component.uptime === null ? t('statusPage.noData') : t('statusPage.uptimeValue', { value: format.percent(component.uptime, 3) })}</span>
+        <span title={component.measured ? undefined : t('statusPage.notMeasuredHint')}>{uptimeText(component, uptimeDays, 3, t, format)}</span>
         <span className="grow status-axis-line" />
         <span>{t('statusPage.today')}</span>
       </div>
@@ -204,6 +245,9 @@ export function StatusView({ status, brandName, feedHref, jsonHref, preview = fa
   const notices = status.active.filter((incident) => incident.notice);
   const incidents = status.active.filter((incident) => !incident.notice);
   const style = status.accent ? ({ '--accent': status.accent } as CSSProperties) : undefined;
+  const affected = status.groups.flatMap((group) => group.components).filter((component) => component.level !== 'operational').map((component) => component.name);
+  const banner = status.level === 'degraded' && status.reason ? (`statusPage.banner.degraded${status.reason === 'slow' ? 'Slow' : 'Errors'}` as MessageKey) : (`statusPage.banner.${status.level}` as MessageKey);
+  const unmeasured = status.groups.some((group) => group.components.some((component) => !component.measured));
 
   return (
     <div className={cn('sp-root', preview && 'is-preview')} data-sp-theme={status.theme} data-sp-layout={status.layout} style={style}>
@@ -220,7 +264,8 @@ export function StatusView({ status, brandName, feedHref, jsonHref, preview = fa
         <section className={cn('status-banner', `lvl-${status.level}`)} aria-live="polite">
           <Icon name={LEVEL_ICON[status.level]} size={22} />
           <div className="grow">
-            <b>{t(`statusPage.banner.${status.level}` as MessageKey)}</b>
+            <b>{t(banner)}</b>
+            {affected.length && status.level !== 'operational' ? <div className="small">{t('statusPage.bannerAffected', { components: affected.join(', ') })}</div> : null}
             <div className="xs">{t('statusPage.updated', { ago: format.ago(status.updatedAt) })}</div>
           </div>
         </section>
@@ -280,18 +325,28 @@ export function StatusView({ status, brandName, feedHref, jsonHref, preview = fa
               </div>
             </div>
           ))}
-          <div className="row wrap xs faint status-legend">
-            {(['operational', 'degraded', 'partial', 'major', 'maintenance'] as StatusLevel[]).map((level) => (
-              <span key={level} className="row" style={{ gap: 6 }}>
+          <ul className="xs status-legend status-legend-list" aria-label={t('statusPage.legend')}>
+            {LEGEND.map((level) => (
+              <li key={level}>
                 <span className={cn('status-bar is-key', `lvl-${level}`)} aria-hidden="true" />
-                {t(`statusPage.level.${level}` as MessageKey)}
-              </span>
+                <b>{t(`statusPage.level.${level}` as MessageKey)}</b>
+                <span className="faint">{t(`statusPage.levelHint.${level}` as MessageKey)}</span>
+              </li>
             ))}
-            <span className="row" style={{ gap: 6 }}>
+            <li>
               <span className="status-bar is-key lvl-none" aria-hidden="true" />
-              {t('statusPage.noData')}
-            </span>
-          </div>
+              <b>{t('statusPage.noData')}</b>
+              <span className="faint">{t('statusPage.noDataHint')}</span>
+            </li>
+            {unmeasured ? (
+              <li>
+                <span className="status-bar is-key lvl-none is-unmeasured" aria-hidden="true" />
+                <b>{t('statusPage.notMeasured')}</b>
+                <span className="faint">{t('statusPage.notMeasuredHint')}</span>
+              </li>
+            ) : null}
+            <li className="status-legend-note faint">{t('statusPage.barsUtc')}</li>
+          </ul>
         </section>
 
         {upcoming.length ? (

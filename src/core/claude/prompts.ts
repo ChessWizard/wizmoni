@@ -64,6 +64,10 @@ export const SYSTEM_INSTRUCTION = `The context ends with a system analysis that 
 /** Appended to every analysis instruction while the context carries history. */
 export const HISTORY_INSTRUCTION = `\n\nThe context carries a digest of the collected history. Use it: say whether what you see is new, growing, recurring or usual, compare today with the past week and month, and name the window each figure comes from.`;
 
+export function followUpInstruction(question: string): string {
+  return `\n\nThe context ends with your earlier analysis of this subject and any follow-up questions already answered (<earlier_analysis>). The engineer now asks a follow-up question:\n<question>\n${question.trim()}\n</question>\nAnswer it directly in the summary, grounded in the context. Keep the causes, actions and watch list that still hold, change the ones the answer changes, and add an action only when the question calls for one.`;
+}
+
 export const ANALYSIS_KINDS = ['finding', 'resource', 'project', 'capacity', 'system'] as const;
 export type AnalysisKind = (typeof ANALYSIS_KINDS)[number];
 

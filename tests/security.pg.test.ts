@@ -207,6 +207,25 @@ describe.skipIf(!url)('security on PostgreSQL', () => {
     expect(String(stored?.detail.iamError)).toContain('denied');
   });
 
+  it('tracks the expiry of CI/CD provider tokens', async () => {
+    const { scanSecurity, securityRows } = await import('@/services/security/scan');
+    const { id: projectId } = await project('provider-tokens');
+    await prisma.credential.create({ data: { projectId, kind: 'gitlab', name: 'gitlab', meta: { login: 'deploy-bot', expiresAt: new Date(NOW + 5 * DAY).toISOString() } } });
+    await prisma.credential.create({ data: { projectId, kind: 'argocd', name: 'argocd', meta: { username: 'ci', expiresAt: new Date(NOW - DAY).toISOString() } } });
+    await prisma.credential.create({ data: { projectId, kind: 'github', name: 'github', meta: { login: 'octocat', expiresAt: null } } });
+    await prisma.credential.create({ data: { projectId, kind: 'cloudbuild', name: 'cloudbuild', meta: { project: 'acme-prod' } } });
+
+    await scanSecurity(projectId, NOW);
+    const rows = (await securityRows(projectId, NOW)).filter((row) => row.kind === 'token');
+    expect(rows.map((row) => [row.name, row.account, row.state, row.detail.format, row.detail.provider]).sort()).toEqual([
+      ['argocd › token', 'ci', 'expired', 'provider', 'argocd'],
+      ['github › token', 'octocat', 'ok', 'provider', 'github'],
+      ['gitlab › token', 'deploy-bot', 'expiring', 'provider', 'gitlab'],
+    ]);
+    const findings = await prisma.finding.findMany({ where: { projectId, source: 'security', status: 'OPEN' }, select: { ruleKey: true } });
+    expect(findings.map((finding) => finding.ruleKey)).toEqual(['security.expiry', 'security.expiry']);
+  });
+
   it('rotates ingest tokens with a grace period and replaces service account keys safely', async () => {
     const { rotateIngestToken, replaceServiceAccountKey } = await import('@/services/security/rotate');
     const { createIngestToken } = await import('@/services/ingest/tokens');

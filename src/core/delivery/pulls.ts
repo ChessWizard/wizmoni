@@ -47,7 +47,22 @@ export const ghReviewSchema = z.object({ id: z.number(), user: login, state: z.s
 export type GhReview = z.infer<typeof ghReviewSchema>;
 
 export const ghIssueCommentSchema = z.object({ id: z.number(), user: login, body: text, created_at: text, html_url: text });
-export const ghReviewCommentSchema = z.object({ id: z.number(), user: login, body: text, path: z.string(), line: z.number().nullable().optional(), created_at: text, html_url: text });
+export const ghReviewCommentSchema = z.object({
+  id: z.number(),
+  user: login,
+  body: text,
+  path: z.string(),
+  line: z.number().nullable().optional(),
+  created_at: text,
+  html_url: text,
+  in_reply_to_id: z.number().nullable().optional(),
+  side: text,
+  start_line: z.number().nullable().optional(),
+  start_side: text,
+  original_line: z.number().nullable().optional(),
+  diff_hunk: text,
+});
+export type GhReviewComment = z.infer<typeof ghReviewCommentSchema>;
 
 export const ghCheckRunsSchema = z.object({
   check_runs: z
@@ -290,6 +305,7 @@ export function diffRows(patch: string | null | undefined, limit = 2000): { rows
   if (!patch) return { rows, cut: false };
   let oldLine = 0;
   let newLine = 0;
+  let inHunk = false;
   const lines = patch.split('\n');
   if (lines[lines.length - 1] === '') lines.pop();
   for (const row of lines) {
@@ -298,8 +314,9 @@ export function diffRows(patch: string | null | undefined, limit = 2000): { rows
     if (hunk) {
       oldLine = Number(hunk[1]);
       newLine = Number(hunk[2]);
+      inHunk = true;
       rows.push({ kind: 'hunk', text: row, oldLine: null, newLine: null });
-    } else if (row.startsWith('\\') || !newLine) rows.push({ kind: 'meta', text: row, oldLine: null, newLine: null });
+    } else if (row.startsWith('\\') || !inHunk) rows.push({ kind: 'meta', text: row, oldLine: null, newLine: null });
     else if (row.startsWith('+')) rows.push({ kind: 'add', text: row.slice(1), oldLine: null, newLine: newLine++ });
     else if (row.startsWith('-')) rows.push({ kind: 'del', text: row.slice(1), oldLine: oldLine++, newLine: null });
     else rows.push({ kind: 'ctx', text: row.startsWith(' ') ? row.slice(1) : row, oldLine: oldLine++, newLine: newLine++ });

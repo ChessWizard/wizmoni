@@ -1,5 +1,10 @@
 import type { Finding, Severity } from '@prisma/client';
+import type { Candidate, ConfirmSpec } from '@/core/insights/confirm';
+import type { ArchiveMode } from '@/core/insights/lifecycle';
+import { ARCHIVE_LIVE_MS, archiveSpanMs } from '@/core/insights/lifecycle';
+import { CONFIRM_NOW, confirmationOf, expired, immediate, isConfirmed, lapse, sight, windowMs } from '@/core/insights/confirm';
 import type { EvaluatedHit, Override } from '@/core/rules/catalog';
+import { confirmGroupOf, RULES, ruleConfirm } from '@/core/rules/catalog';
 import { fingerprintOf, severityRank } from '@/core/rules/types';
 import { prisma } from '@/services/db/client';
 import { notify } from '@/services/notifications/notify';
@@ -27,7 +32,69 @@ const pendingHits: Map<string, number> = hitStore.__wizmoniFindingHits ?? new Ma
 hitStore.__wizmoniFindingHits = pendingHits;
 
 /** Rules that can still be evaluated when a collection failed. */
-const ERROR_RULES = new Set(['nats.down', 'redis.down', 'clickhouse.down', 'postgres.down', 'worker.platform.unreachable', 'api.platform.unreachable', 'cluster.member.down', 'cluster.quorum.lost']);
+const ERROR_RULES = new Set(RULES.filter((rule) => rule.whenFailed).map((rule) => rule.key));
+
+interface Held {
+  candidate: Candidate;
+  keepMs: number;
+  whenFailed: boolean;
+}
+
+const candidateStore = globalThis as typeof globalThis & { __wizmoniCandidates?: Map<string, Map<string, Held>>; __wizmoniEscalations?: Map<string, Candidate> };
+const candidates: Map<string, Map<string, Held>> = candidateStore.__wizmoniCandidates ?? new Map();
+candidateStore.__wizmoniCandidates = candidates;
+const escalations: Map<string, Candidate> = candidateStore.__wizmoniEscalations ?? new Map();
+candidateStore.__wizmoniEscalations = escalations;
+
+function spaceKeyOf(projectId: string, source: string, scope: string): string {
+  return `${projectId}|${source}|${scope}`;
+}
+
+function groupKeyOf(ruleKey: string, subject: string): string {
+  return `${confirmGroupOf(ruleKey)}|${subject}`;
+}
+
+export function pendingConfirmations(projectId: string, source: string, scope: string): { group: string; candidate: Candidate }[] {
+  return [...(candidates.get(spaceKeyOf(projectId, source, scope)) ?? new Map<string, Held>()).entries()].map(([group, held]) => ({ group, candidate: held.candidate }));
+}
+
+export function forgetCandidates(): void {
+  candidates.clear();
+  escalations.clear();
+}
+
+function dropCandidate(finding: Pick<Finding, 'projectId' | 'source' | 'scopeKey' | 'resourceId' | 'ruleKey' | 'subject' | 'fingerprint'>): void {
+  const space = candidates.get(spaceKeyOf(finding.projectId, finding.source, finding.scopeKey ?? finding.resourceId ?? finding.projectId));
+  space?.delete(groupKeyOf(finding.ruleKey, finding.subject));
+  escalations.delete(finding.fingerprint);
+}
+
+function pruneCandidates(now: number): void {
+  for (const [key, space] of candidates) {
+    for (const [group, held] of space) if (expired(held.candidate, { mode: 'repeated', frames: 1, minutes: held.keepMs / 60_000 }, now)) space.delete(group);
+    if (!space.size) candidates.delete(key);
+  }
+  for (const [key, candidate] of escalations) if (now - candidate.lastAt > 3_600_000) escalations.delete(key);
+}
+
+function escalationConfirmed(fingerprint: string, severity: Severity, current: Severity, spec: ConfirmSpec, now: number): boolean {
+  if (severityRank(severity) <= severityRank(current)) {
+    escalations.delete(fingerprint);
+    return false;
+  }
+  if (immediate(spec)) {
+    escalations.delete(fingerprint);
+    return true;
+  }
+  const held = escalations.get(fingerprint);
+  const next = sight(held && severityRank(held.severity) >= severityRank(severity) ? held : undefined, now, severity, windowMs(spec));
+  if (isConfirmed(next, spec, now)) {
+    escalations.delete(fingerprint);
+    return true;
+  }
+  escalations.set(fingerprint, next);
+  return false;
+}
 
 const overrideCache = new Map<string, { at: number; value: Record<string, Override> }>();
 
@@ -113,43 +180,114 @@ async function reconcile(input: {
   const { projectId, resourceId, hits, source, scopeKey } = input;
   const scope = scopeKey ?? resourceId ?? projectId;
   const active = await prisma.finding.findMany({
-    where: { projectId, source, ...(scopeKey ? { scopeKey } : { resourceId }), status: { in: ['OPEN', 'ACKNOWLEDGED'] } },
+    where: { projectId, source, ...(scopeKey ? { scopeKey } : { resourceId }), status: { in: ['OPEN', 'ACKNOWLEDGED', 'ARCHIVED'] } },
   });
   const byFingerprint = new Map(active.map((finding) => [finding.fingerprint, finding]));
   const seen = new Set<string>();
   const now = new Date();
+  const at = now.getTime();
   const link = `/p/${input.projectSlug}/insights`;
+  const overrides = source === 'collector' ? await ruleOverrides(projectId) : {};
+  const specOf = (ruleKey: string): ConfirmSpec => (source === 'collector' ? ruleConfirm(ruleKey, overrides[ruleKey]) : CONFIRM_NOW);
+  const spaceKey = spaceKeyOf(projectId, source, scope);
+  const space = candidates.get(spaceKey) ?? new Map<string, Held>();
+  const sighted = new Map<string, Held>();
+  if (Math.random() < 0.02) pruneCandidates(at);
 
   for (const hit of hits) {
     const fingerprint = fingerprintOf(scope, hit.ruleKey, hit.subject);
     seen.add(fingerprint);
     const params = { ...hit.params, resource: input.resourceName };
+    const spec = specOf(hit.ruleKey);
+    const group = groupKeyOf(hit.ruleKey, hit.subject);
+    const before = sighted.get(group);
+    const held = before ?? space.get(group);
+    const keepMs = Math.max(windowMs(spec), held?.keepMs ?? 0);
+    const whenFailed = ERROR_RULES.has(hit.ruleKey) || (held?.whenFailed ?? false);
+    const candidate = before ? before.candidate : sight(held?.candidate, at, hit.severity, keepMs);
+    const next = { candidate, keepMs, whenFailed };
+    sighted.set(group, next);
+    space.set(group, next);
     const existing = byFingerprint.get(fingerprint);
-    if (!existing) {
-      const recent = await prisma.finding.findFirst({
-        where: { projectId, fingerprint, status: 'RESOLVED', resolvedAt: { gte: new Date(now.getTime() - REOPEN_QUIET_MS) } },
-        orderBy: { resolvedAt: 'desc' },
+
+    if (existing?.status === 'ARCHIVED') {
+      const ceiling = existing.archivedSeverity ?? existing.severity;
+      const timeUp = existing.archivedUntil !== null && existing.archivedUntil.getTime() <= at;
+      const worse = escalationConfirmed(fingerprint, hit.severity as Severity, ceiling, spec, at);
+      if (!timeUp && !worse) {
+        if (at - existing.lastSeenAt.getTime() < REFRESH_EVERY_MS) {
+          pendingHits.set(existing.id, (pendingHits.get(existing.id) ?? 0) + 1);
+          continue;
+        }
+        const hitsSince = pendingHits.get(existing.id) ?? 0;
+        pendingHits.delete(existing.id);
+        await prisma.finding.update({
+          where: { id: existing.id },
+          data: { params, evidence: hit.evidence as object, lastSeenAt: now, missed: 0, occurrences: { increment: 1 + hitsSince }, ...(severityRank(hit.severity) <= severityRank(ceiling) ? { severity: hit.severity as Severity } : {}) },
+        });
+        continue;
+      }
+      const hitsSince = pendingHits.get(existing.id) ?? 0;
+      pendingHits.delete(existing.id);
+      const announce = worse && shouldAnnounce(hit.severity, existing.notifiedSeverity);
+      const back = await prisma.finding.update({
+        where: { id: existing.id },
+        data: {
+          status: 'OPEN',
+          archivedAt: null,
+          archivedBy: null,
+          archivedUntil: null,
+          archivedSeverity: null,
+          severity: hit.severity as Severity,
+          params,
+          evidence: hit.evidence as object,
+          lastSeenAt: now,
+          missed: 0,
+          occurrences: { increment: 1 + hitsSince },
+          ...(announce ? { notifiedSeverity: hit.severity as Severity } : {}),
+        },
       });
+      if (announce) {
+        await announceFinding(back, 'finding.escalated', params, `${link}?f=${back.id}`);
+        for (const hook of hooks) await hook(back, 'escalated').catch(() => undefined);
+      }
+      continue;
+    }
+
+    if (!existing) {
+      if (!isConfirmed(candidate, spec, at)) continue;
+      const confirmation = confirmationOf(candidate, spec, at) as unknown as object;
+      const onset = immediate(spec) ? now : new Date(spec.mode === 'repeated' ? candidate.seen.find((time) => time >= at - spec.minutes * 60_000) ?? at : candidate.streakAt);
+      const recent = await prisma.finding.findFirst({ where: { projectId, fingerprint, status: 'RESOLVED' }, orderBy: { resolvedAt: 'desc' } });
       if (recent) {
-        const announce = shouldAnnounce(hit.severity, recent.notifiedSeverity);
+        const quiet = recent.resolvedBy === null && recent.resolvedAt !== null && at - recent.resolvedAt.getTime() < REOPEN_QUIET_MS;
+        const announce = quiet ? shouldAnnounce(hit.severity, recent.notifiedSeverity) : hit.severity !== 'INFO';
         const reopened = await prisma.finding.update({
           where: { id: recent.id },
           data: {
             status: 'OPEN',
             resolvedAt: null,
+            resolvedBy: null,
+            resolveNote: null,
+            acknowledgedAt: null,
+            acknowledgedBy: null,
             missed: 0,
             severity: hit.severity as Severity,
             params,
             evidence: hit.evidence as object,
             lastSeenAt: now,
+            ...(quiet ? {} : { firstSeenAt: onset }),
             occurrences: { increment: 1 },
             reopens: { increment: 1 },
-            ...(announce ? { notifiedSeverity: hit.severity as Severity } : {}),
+            confirmedAt: now,
+            confirmation,
+            ...(announce ? { notifiedSeverity: hit.severity as Severity } : quiet ? {} : { notifiedSeverity: null }),
           },
         });
         if (announce) {
-          await announceFinding(reopened, 'finding.escalated', params, `${link}?f=${reopened.id}`);
-          for (const hook of hooks) await hook(reopened, 'escalated').catch(() => undefined);
+          const kind = quiet ? 'finding.escalated' : 'finding.opened';
+          await announceFinding(reopened, kind, params, `${link}?f=${reopened.id}`);
+          for (const hook of hooks) await hook(reopened, quiet ? 'escalated' : 'opened').catch(() => undefined);
         }
         continue;
       }
@@ -165,6 +303,11 @@ async function reconcile(input: {
           severity: hit.severity,
           params,
           evidence: hit.evidence as object,
+          firstSeenAt: onset,
+          lastSeenAt: now,
+          occurrences: immediate(spec) ? 1 : Math.max(1, (confirmationOf(candidate, spec, at).seen)),
+          confirmedAt: now,
+          confirmation,
           notifiedSeverity: hit.severity === 'INFO' ? null : (hit.severity as Severity),
         },
       });
@@ -172,10 +315,14 @@ async function reconcile(input: {
       for (const hook of hooks) await hook(created, 'opened').catch(() => undefined);
       continue;
     }
-    const escalated = severityRank(hit.severity) > severityRank(existing.severity);
+
+    const rising = severityRank(hit.severity) > severityRank(existing.severity);
+    const escalated = rising && escalationConfirmed(fingerprint, hit.severity as Severity, existing.severity, spec, at);
+    if (!rising) escalations.delete(fingerprint);
+    const severity = rising && !escalated ? existing.severity : (hit.severity as Severity);
     const announce = escalated && shouldAnnounce(hit.severity, existing.notifiedSeverity);
-    const unchanged = !escalated && hit.severity === existing.severity && existing.missed === 0;
-    if (unchanged && now.getTime() - existing.lastSeenAt.getTime() < REFRESH_EVERY_MS) {
+    const unchanged = !escalated && severity === existing.severity && existing.missed === 0;
+    if (unchanged && at - existing.lastSeenAt.getTime() < REFRESH_EVERY_MS) {
       pendingHits.set(existing.id, (pendingHits.get(existing.id) ?? 0) + 1);
       continue;
     }
@@ -184,7 +331,7 @@ async function reconcile(input: {
     const updated = await prisma.finding.update({
       where: { id: existing.id },
       data: {
-        severity: hit.severity as Severity,
+        severity,
         params,
         evidence: hit.evidence as object,
         lastSeenAt: now,
@@ -200,11 +347,28 @@ async function reconcile(input: {
     }
   }
 
+  for (const [group, held] of space) {
+    if (sighted.has(group)) continue;
+    if (input.forceResolve) {
+      space.delete(group);
+      continue;
+    }
+    if (input.collectionFailed && !held.whenFailed) continue;
+    const next = lapse(held.candidate, at, held.keepMs);
+    if (next) space.set(group, { ...held, candidate: next });
+    else space.delete(group);
+  }
+  if (space.size) candidates.set(spaceKey, space);
+  else candidates.delete(spaceKey);
+
   for (const finding of active) {
     if (seen.has(finding.fingerprint)) continue;
+    if (finding.status === 'ARCHIVED' && !input.forceResolve) continue;
     if (input.collectionFailed && !ERROR_RULES.has(finding.ruleKey)) continue;
+    escalations.delete(finding.fingerprint);
     const missed = input.forceResolve ? Math.max(RESOLVE_AFTER, finding.missed + 1) : finding.missed + 1;
-    if (missed < RESOLVE_AFTER) {
+    const quietMs = input.forceResolve ? 0 : windowMs(specOf(finding.ruleKey));
+    if (missed < RESOLVE_AFTER || at - finding.lastSeenAt.getTime() < quietMs) {
       await prisma.finding.update({ where: { id: finding.id }, data: { missed } });
       continue;
     }
@@ -212,22 +376,25 @@ async function reconcile(input: {
     pendingHits.delete(finding.id);
     const resolved = await prisma.finding.update({
       where: { id: finding.id },
-      data: { missed, status: 'RESOLVED', resolvedAt: now, announcePending: false, ...(hitsSince ? { occurrences: { increment: hitsSince } } : {}) },
+      data: { missed, status: 'RESOLVED', resolvedAt: now, resolvedBy: null, resolveNote: null, announcePending: false, archivedAt: null, archivedBy: null, archivedUntil: null, archivedSeverity: null, ...(hitsSince ? { occurrences: { increment: hitsSince } } : {}) },
     });
-    const handled = await runResolvedHooks(resolved);
-    if (!handled && finding.notifiedSeverity !== null) {
-      await notify({
-        projectId,
-        kind: 'finding.resolved',
-        severity: finding.notifiedSeverity,
-        titleKey: `rule.${finding.ruleKey}.title`,
-        bodyKey: 'notif.finding.resolved.body',
-        params: { ...(finding.params as Record<string, string | number>), resource: input.resourceName, subject: finding.subject },
-        link: `${link}?f=${finding.id}`,
-        findingId: finding.id,
-      });
-    }
+    await settleResolved(finding, resolved, input.resourceName, input.projectSlug, null);
   }
+}
+
+async function settleResolved(before: Finding, resolved: Finding, resourceName: string, projectSlug: string, by: string | null): Promise<void> {
+  const handled = await runResolvedHooks(resolved);
+  if (handled || before.notifiedSeverity === null) return;
+  await notify({
+    projectId: before.projectId,
+    kind: 'finding.resolved',
+    severity: before.notifiedSeverity,
+    titleKey: `rule.${before.ruleKey}.title`,
+    bodyKey: by === null ? 'notif.finding.resolved.body' : 'notif.finding.resolved.byBody',
+    params: { ...(before.params as Record<string, string | number>), resource: resourceName, subject: before.subject, ...(by === null ? {} : { by }) },
+    link: `/p/${projectSlug}/insights?f=${before.id}`,
+    findingId: before.id,
+  });
 }
 
 export type AnnounceKind = 'finding.opened' | 'finding.escalated' | 'incident.opened' | 'incident.escalated' | 'incident.reopened';
@@ -297,4 +464,87 @@ export async function acknowledgeFinding(id: string, userId: string): Promise<vo
 
 export async function reopenFinding(id: string): Promise<void> {
   await prisma.finding.update({ where: { id }, data: { status: 'OPEN', acknowledgedAt: null, acknowledgedBy: null } });
+}
+
+const WITH_NAMES = { resource: { select: { name: true } }, project: { select: { slug: true } } } as const;
+
+async function userLabel(userId: string): Promise<string> {
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { name: true, email: true } });
+  return user?.name || user?.email || '—';
+}
+
+export async function resolveFindings(ids: string[], userId: string, note: string | null): Promise<number> {
+  const rows = await prisma.finding.findMany({ where: { id: { in: ids }, status: { in: ['OPEN', 'ACKNOWLEDGED', 'ARCHIVED'] } }, include: WITH_NAMES });
+  if (!rows.length) return 0;
+  const now = new Date();
+  const by = await userLabel(userId);
+  for (const finding of rows) {
+    const claimed = await prisma.finding.updateMany({
+      where: { id: finding.id, status: { in: ['OPEN', 'ACKNOWLEDGED', 'ARCHIVED'] } },
+      data: { status: 'RESOLVED', resolvedAt: now, resolvedBy: userId, resolveNote: note, missed: RESOLVE_AFTER, announcePending: false, archivedAt: null, archivedBy: null, archivedUntil: null, archivedSeverity: null },
+    });
+    if (!claimed.count) continue;
+    const hitsSince = pendingHits.get(finding.id) ?? 0;
+    pendingHits.delete(finding.id);
+    const resolved = await prisma.finding.update({ where: { id: finding.id }, data: hitsSince ? { occurrences: { increment: hitsSince } } : {} });
+    dropCandidate(finding);
+    await settleResolved(finding, resolved, finding.resource?.name ?? finding.subject, finding.project.slug, by);
+  }
+  return rows.length;
+}
+
+export async function archiveFindings(ids: string[], userId: string, mode: ArchiveMode): Promise<number> {
+  const rows = await prisma.finding.findMany({ where: { id: { in: ids }, status: { in: ['OPEN', 'ACKNOWLEDGED'] } } });
+  const now = new Date();
+  const span = archiveSpanMs(mode);
+  for (const finding of rows) {
+    const claimed = await prisma.finding.updateMany({
+      where: { id: finding.id, status: { in: ['OPEN', 'ACKNOWLEDGED'] } },
+      data: { status: 'ARCHIVED', archivedAt: now, archivedBy: userId, archivedUntil: span === null ? null : new Date(now.getTime() + span), archivedSeverity: finding.severity },
+    });
+    if (!claimed.count) continue;
+    escalations.delete(finding.fingerprint);
+    const archived = await prisma.finding.findUnique({ where: { id: finding.id } });
+    if (archived) await runResolvedHooks(archived);
+  }
+  return rows.length;
+}
+
+export async function reopenFindings(ids: string[]): Promise<number> {
+  const rows = await prisma.finding.findMany({ where: { id: { in: ids }, status: { in: ['RESOLVED', 'ARCHIVED'] } } });
+  for (const finding of rows) {
+    await prisma.finding.updateMany({
+      where: { id: finding.id, status: finding.status },
+      data: {
+        status: 'OPEN',
+        missed: 0,
+        resolvedAt: null,
+        resolvedBy: null,
+        resolveNote: null,
+        archivedAt: null,
+        archivedBy: null,
+        archivedUntil: null,
+        archivedSeverity: null,
+        acknowledgedAt: null,
+        acknowledgedBy: null,
+        lastSeenAt: finding.status === 'RESOLVED' ? new Date() : finding.lastSeenAt,
+      },
+    });
+  }
+  return rows.length;
+}
+
+export async function archiveTick(now = new Date()): Promise<number> {
+  const due = await prisma.finding.findMany({ where: { status: 'ARCHIVED', archivedUntil: { lte: now } }, select: { id: true, lastSeenAt: true }, take: 200 });
+  const cleared = { archivedAt: null, archivedBy: null, archivedUntil: null, archivedSeverity: null };
+  let done = 0;
+  for (const finding of due) {
+    const live = now.getTime() - finding.lastSeenAt.getTime() < ARCHIVE_LIVE_MS;
+    const moved = await prisma.finding.updateMany({
+      where: { id: finding.id, status: 'ARCHIVED' },
+      data: live ? { status: 'OPEN', missed: 0, ...cleared } : { status: 'RESOLVED', resolvedAt: now, resolvedBy: null, resolveNote: null, missed: RESOLVE_AFTER, ...cleared },
+    });
+    done += moved.count;
+  }
+  return done;
 }

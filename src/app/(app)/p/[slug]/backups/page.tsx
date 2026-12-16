@@ -3,11 +3,11 @@ import type { BackupStrategy, RetentionRule, TargetKind } from '@/core/backups/t
 import { backupOverdue, backupSubject, gcsTargetSchema, localTargetSchema, sftpTargetSchema, strategiesFor } from '@/core/backups/types';
 import type { ClickHouseConfig, PostgresConfig, NatsConfig } from '@/core/resources/kinds';
 import { requireUser } from '@/services/auth/guard';
+import { backupRunsPage } from '@/services/backups/history';
 import { listCredentials } from '@/services/credentials/repo';
 import { prisma } from '@/services/db/client';
 import type { ResourceRecord } from '@/services/resources/repo';
 import { listResources } from '@/services/resources/repo';
-import type { BackupRunRow } from '@/features/backups/components/backups-screen';
 import { BackupsScreen } from '@/features/backups/components/backups-screen';
 import { loadProject } from '@/features/projects/load';
 
@@ -15,10 +15,10 @@ function checkedAt(): number {
   return Date.now();
 }
 
-export default async function BackupsPage({ params }: { params: Promise<{ slug: string }> }) {
-  const { slug } = await params;
+export default async function BackupsPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ policy?: string }> }) {
+  const [{ slug }, query] = await Promise.all([params, searchParams]);
   const [, project] = await Promise.all([requireUser(), loadProject(slug)]);
-  const [targets, policies, runs, resources, credentials] = await Promise.all([
+  const [targets, policies, resources, credentials] = await Promise.all([
     prisma.backupTarget.findMany({ where: { projectId: project.id }, orderBy: { createdAt: 'asc' } }),
     prisma.backupPolicy.findMany({
       where: { projectId: project.id },
@@ -29,10 +29,11 @@ export default async function BackupsPage({ params }: { params: Promise<{ slug: 
         runs: { orderBy: { startedAt: 'desc' }, take: 1, select: { status: true } },
       },
     }),
-    prisma.backupRun.findMany({ where: { projectId: project.id }, orderBy: { startedAt: 'desc' }, take: 40, include: { policy: { select: { name: true } } } }),
     listResources(project.id),
     listCredentials(project.id),
   ]);
+  const runFilter = policies.find((policy) => policy.id === query.policy)?.id ?? null;
+  const runs = await backupRunsPage(project.id, { policyId: runFilter });
   const lastSuccess = new Map(
     (
       await prisma.backupRun.groupBy({ by: ['policyId'], where: { projectId: project.id, status: 'SUCCEEDED' }, _max: { startedAt: true } })
@@ -42,6 +43,7 @@ export default async function BackupsPage({ params }: { params: Promise<{ slug: 
   const now = checkedAt();
   return (
     <BackupsScreen
+      key={runFilter ?? 'all'}
       project={{ id: project.id, slug: project.slug }}
       canOperate={can(project.role, 'operate')}
       canConfigure={can(project.role, 'configure')}
@@ -86,27 +88,8 @@ export default async function BackupsPage({ params }: { params: Promise<{ slug: 
         lastRunAt: policy.lastRunAt?.getTime() ?? null,
         lastStatus: policy.runs[0]?.status ?? null,
       }))}
-      runs={runs.map(
-        (run): BackupRunRow => ({
-          id: run.id,
-          policyName: run.policy.name,
-          trigger: run.trigger,
-          status: run.status,
-          startedAt: run.startedAt.getTime(),
-          finishedAt: run.finishedAt?.getTime() ?? null,
-          bytes: run.bytes === null ? null : Number(run.bytes),
-          location: run.location,
-          error: run.error,
-          items: (run.items ?? []) as BackupRunRow['items'],
-          destinations: (Array.isArray(run.destinations) ? (run.destinations as { name: string; kind: string; location: string; verified: boolean; manifest?: { encrypted?: boolean } }[]) : []).map((destination) => ({
-            name: destination.name,
-            kind: destination.kind,
-            location: destination.location,
-            verified: destination.verified,
-            encrypted: Boolean(destination.manifest?.encrypted),
-          })),
-        }),
-      )}
+      runs={runs}
+      runFilter={runFilter}
       resources={resources.map((resource) => {
         const subject = backupSubject(resource.kind, resource.config);
         const members = resources.filter((item) => item.clusterId === resource.id);

@@ -18,6 +18,8 @@ import type { RedisCounters, RedisDerived, RedisSnapshot } from '@/core/redis/de
 import type { ManagedRedis, ProviderRedisMetrics } from '@/core/redis/managed';
 import { deriveRedis, evictsWhenFull } from '@/core/redis/derive';
 import { evaluateRules } from '@/core/rules/catalog';
+import { servingRate } from '@/core/rules/api-rules';
+import { classifyFailure, targetSide, verdictOf } from '@/core/insights/reach';
 import type { ApiConfig, ApiSecret, ClickHouseConfig, ClusterConfig, EndpointConfig, EndpointSecret, NatsConfig, PostgresConfig, RedisConfig, WorkerConfig } from '@/core/resources/kinds';
 import { assertNever } from '@/core/resources/kinds';
 import type { ResourceDerived } from '@/core/resources/derived';
@@ -45,6 +47,7 @@ import { consoleSettings } from '@/services/settings/settings';
 import { describeError } from '@/core/format/errors';
 import '@/services/incidents/register';
 import { noteVersion } from '@/services/deploys/record';
+import { noteReach, reachContext } from './reach';
 
 /** Connections are the part of a NATS snapshot that grows with traffic; the stored copy keeps the busiest. */
 const STORED_CONNECTIONS = 50;
@@ -265,7 +268,7 @@ async function collectWorkerResource(resource: ResourceRecord) {
     targetUtilization: settings.targetUtilization,
   });
   let status: LiveStatus = 'UP';
-  if (config.platform !== 'none' && !platform.reachable) status = 'DEGRADED';
+  if (config.platform !== 'none' && !platform.reachable) status = 'UNKNOWN';
   if (derived.instances === 0 && derived.consumes.length > 0) status = 'DOWN';
   return { derived, frame: flattenWorker(derived), status, latencyMs: null };
 }
@@ -297,11 +300,26 @@ async function collectApiResource(resource: ResourceRecord, entry: LiveEntry) {
     health: probe ? apiHealthFrom(config.health, probe, rolling(entry, 'health.latency_ms', probe.ok ? probe.latencyMs : null)) : null,
   });
   let status: LiveStatus = 'UP';
-  if (config.platform !== 'none' && !platform.reachable) status = 'DEGRADED';
+  if (config.platform !== 'none' && !platform.reachable && !derived.health && !derived.traffic) status = 'UNKNOWN';
   const requestsPerMinute = (derived.traffic?.requestRate ?? 0) * 60;
   if (derived.errorShare !== null && requestsPerMinute >= 10 && derived.errorShare * 100 >= config.errorPct) status = 'DEGRADED';
-  if (derived.health && !derived.health.up) status = 'DOWN';
+  if (derived.health && !derived.health.up) status = apiHealthStatus(derived);
   return { derived, frame: flattenApi(derived), status, latencyMs: derived.health?.latencyMs ?? null };
+}
+
+function apiHealthStatus(derived: ApiDerived): LiveStatus {
+  const failure = classifyFailure(derived.health?.error, derived.health?.statusCode ?? null) ?? 'other';
+  const serving = servingRate(derived);
+  if (serving !== null && serving > 0) return 'DEGRADED';
+  if (targetSide(failure)) return 'DOWN';
+  return failure === 'http' ? 'DEGRADED' : 'UNKNOWN';
+}
+
+function readFailure(derived: ResourceDerived | null): { error: string | null; statusCode: number | null } {
+  if (derived?.kind === 'endpoint' && !derived.up) return { error: derived.error ?? 'failed', statusCode: derived.statusCode };
+  if (derived?.kind === 'api' && derived.health && !derived.health.up) return { error: derived.health.error ?? 'failed', statusCode: derived.health.statusCode };
+  if ((derived?.kind === 'api' || derived?.kind === 'worker') && derived.platform !== 'none' && !derived.platformInfo.reachable) return { error: derived.platformInfo.error ?? 'platform', statusCode: null };
+  return { error: null, statusCode: null };
 }
 
 async function collectEndpointResource(resource: ResourceRecord, entry: LiveEntry) {
@@ -372,8 +390,11 @@ export async function collectResource(resourceId: string): Promise<void> {
       frame = result.frame;
     } catch (failure) {
       error = describeError(failure);
-      entry.status = 'DOWN';
     }
+    const read = error ? { error, statusCode: null } : readFailure(entry.derived ?? null);
+    noteReach(resource.id, at, read.error, read.statusCode);
+    const reach = reachContext(resource.id, resource.clusterId, at);
+    if (error) entry.status = verdictOf(classifyFailure(error), reach) === 'down' ? 'DOWN' : 'UNKNOWN';
     entry.error = error;
     entry.collectedAt = at;
 
@@ -419,6 +440,7 @@ export async function collectResource(resourceId: string): Promise<void> {
         error,
         history: entry.history,
         certificates: await latestCertificates(resource.id),
+        reach,
         ...(extra ? { backups: extra.backups, relations: extra.relations } : {}),
       },
       await ruleOverrides(resource.projectId),

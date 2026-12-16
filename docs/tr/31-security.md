@@ -6,13 +6,14 @@
 
 **Yönetim → Güvenlik**, bir projenin dışa açıklığını ve gizli bilgilerini tek yerde gösterir: güvenlik duvarı kurallarının tüm internete açtığı yönetim portlarını, wizmoni'nin tuttuğu her anahtarın, sertifikanın ve token'ın yaşını ve bitiş tarihini, projeyi kimlerin açabileceğini. Konsolun tamamı için **Ayarlar → Güvenlik**, Google Workspace ya da herhangi bir OpenID Connect sağlayıcısıyla tek oturum açma (SSO) ekler ve denetim kaydını Cloud Storage'a, BigQuery'ye, bir SIEM'e veya bir syslog sunucusuna kopyalar.
 
-## Dört sekme
+## Sekmeler
 
 | Sekme | Soru | Neyden oluşur |
 |---|---|---|
 | Genel bakış | Kaç şey ilgi bekliyor, son tarama ne zamandı? | Aşağıdakilerin tümü ve projenin güvenlik ayarları |
 | Açık portlar | Hangi VM'ler SSH, Redis, NATS izleme ve benzeri portlara her yerden bağlantı kabul ediyor? | Bağlı Google Cloud projelerinin güvenlik duvarı kuralları ve VM'leri, günde bir kez okunur |
-| Anahtarlar ve sertifikalar | Hangi anahtarlar eskidi, hangi sertifika ve token'ların süresi yakında doluyor? | Projenin bağlantıları, kaynak gizli bilgileri, yedek hedefleri ve veri alım token'ları, ayrıca IAM'deki anahtar tarihleri |
+| Anahtarlar ve sertifikalar | Hangi anahtarlar eskidi, hangi sertifika ve token'ların süresi yakında doluyor? | Projenin bağlantıları (CI/CD sağlayıcı token'ları dahil), kaynak gizli bilgileri, yedek hedefleri ve veri alım token'ları, ayrıca IAM'deki anahtar tarihleri |
+| Sertifikalar | Sunucular hangi sertifikaları sunuyor, hangileri yüklendi, ne zaman bitiyorlar ve doğrulanıyorlar mı? | Saatlik sertifika kontrolleri ve burada yüklenen sertifikalar |
 | Erişim | Bu projeyi kimler, hangi rolle açabilir? | Konsol rolleri ve projenin kendi rolleri |
 
 İlgi bekleyen her öge **İçgörüler** altında bir bulguya da dönüşür (`security.exposure`, `security.expiry`, `security.rotation`, `security.personalCredential`). Bu bulgular diğer bulgular gibi gelen kutusuna, nöbet rotasına ve olaylara ulaşır. Öge art arda üç değerlendirmede görünmezse bulgu kendiliğinden kapanır; değerlendirmeler her saat ve her taramadan sonra çalışır. Riski kabul etmek bulguyu hemen kapatır.
@@ -71,8 +72,9 @@ Bazı açık portlar bilerek bırakılmıştır; örneğin bir bastion sunucusu 
 |---|---|---|---|
 | Servis hesabı anahtarı | Bir Google Cloud servis hesabı bağlantısının JSON anahtarı | wizmoni okuyabiliyorsa anahtarın IAM'de oluşturulduğu an, yoksa anahtarın wizmoni'ye kaydedildiği an | Varsa anahtarın IAM'deki bitiş tarihi |
 | Kişisel Google kimliği | Bir kişinin application default credentials bilgisini kullanan bağlantı | — | — (her zaman uyarıdır: yerine servis hesabı kullan) |
-| İstemci ve CA sertifikaları | Kaynaklarla ve Docker ile Kubernetes bağlantılarıyla saklanan PEM sertifikaları (`cert` ve `ca` alanları) | — | Sertifikanın bitiş tarihi |
-| Token'lar | wizmoni'nin token olarak sakladığı JWT'ler: NATS `.creds` dosyaları, izleme ve bearer token'ları, Kubernetes token'ları | Token'ın verildiği an (`iat`) | Token'ın `exp` değeri |
+| İstemci ve CA sertifikaları | Kaynaklarla ve Docker ile Kubernetes bağlantılarıyla saklanan PEM sertifikaları (`cert` ve `ca` alanları) | — | İstemci sertifikası: sertifikanın ve onu yayımlayan ara sertifikaların en erken bitiş tarihi. CA paketi: kaynağın sunucusunun sunduğunu yayımlayan CA'nın bitiş tarihi, bu bilinmiyorsa paketteki son bitiş tarihi — paketteki eski, fazladan bir CA uyarı açmaz |
+| Token'lar | wizmoni'nin token olarak sakladığı JWT'ler: NATS `.creds` dosyaları, izleme ve bearer token'ları, Kubernetes token'ları | Token'ın verildiği an (`iat`) | Token'ın saniye ya da milisaniye cinsinden `exp` değeri; `0` ya da `exp` olmaması bitiş yok demektir |
+| CI/CD sağlayıcı token'ları | Teslimat bağlantılarının GitHub, GitLab ve Argo CD token'ları | — | Bağlantı eklenirken ya da güncellenirken sağlayıcının bildirdiği bitiş tarihi: GitHub'ın token bitiş başlığı, GitLab'ın `expires_at` değeri, Argo CD token'ının `exp` değeri; yoksa bitiş yok demektir |
 | Veri alım token'ları | Projenin izler, dağıtım raporları ve yük testleri için kullandığı token'lar | Oluşturulma anı | Token oluşturulurken seçilen bitiş tarihi |
 | Saklanan gizli bilgiler | Kaynaklardaki, bağlantılardaki ve yedek hedeflerindeki parolalar, anahtarlar ve token'lar | Gizli bilginin son değiştiği an | — |
 
@@ -81,12 +83,16 @@ Her öge şu durumlardan birindedir:
 | Durum | Önem | Ne zaman |
 |---|---|---|
 | Süresi doldu | Kritik | Bitiş tarihi geçmiştir ya da IAM anahtarı devre dışı gösterir |
-| Süresi doluyor | 7 gün içinde kritik, 21 gün içinde uyarı | Bitiş tarihi yaklaşmıştır |
+| Süresi doluyor | 7 gün içinde kritik, 21 gün içinde uyarı; sertifikalar `cert.expiry` adımlarını izler | Bitiş tarihi yaklaşmıştır |
 | Yenilenmeli | Uyarı | Yenileme süresinden eskidir: servis hesabı anahtarları ve veri alım token'ları için 90 gün, diğer gizli bilgiler için 180 gün |
 | Kişisel | Uyarı | Bir kişinin kendi Google kimliği kullanılıyordur |
 | Sorun yok | — | Yukarıdakilerin hiçbiri |
 
 **İlgi bekleyen** filtresi yalnızca sorunu olan ögeleri gösterir.
+
+Bir değeri okumak ile onu değerlendirmek ayrı tutulur. JWT olmayan bir token'ın (opak bir parola ya da API anahtarı) tarihi yoktur, yalnızca yaşı izlenir; JWT'ye benzeyip çözümlenemeyen bir token bir not gösterir ve hiçbir şey açmaz. JWT'ler ve NATS kimlik bilgileri için satır token'ın neye izin verdiğini listeler: NATS yayın ve abonelik yetkileri, hesap, bir Kubernetes servis hesabı, OAuth kapsamları. Bir SFTP yedek hedefinin SSH anahtarı türünü ve boyutunu, parolayla korunup korunmadığını ve zayıf olup olmadığını gösterir.
+
+Bir satırdaki **Uyarılar** bitiş adımlarını ayarlar: projeninkiler, kendi adımları (bilgi, uyarı, kritik ve son hatırlatma) ya da hiçbiri. Sertifikalar `cert.expiry` adımlarını kullanır; token'lar ve anahtarlar, kendi adımları yoksa aşağıdaki ayarları.
 
 wizmoni, servis hesabının bağlı olduğu projede `roles/iam.serviceAccountViewer` rolüne sahipse, bir servis hesabı anahtarının gerçek oluşturulma tarihini okur. Bu rol `iam.serviceAccountKeys.get` iznini içerir. Rol yoksa yaş, anahtarın wizmoni'ye kaydedildiği andan sayılır; satır bunu belirtir ve IAM hatasını gösterir.
 
@@ -112,7 +118,22 @@ wizmoni, servis hesabının bağlı olduğu projede `roles/iam.serviceAccountVie
 
 Güvenlik duvarı kuralları günde bir kez okunur. Tarihler her saat, wizmoni dışında hiçbir şey çağrılmadan denetlenir.
 
-Bu sayfa wizmoni'nin kendi tuttuğu sertifikaları ve anahtarları kapsar. Servislerinin istemcilerine sunduğu sertifikalar **Sertifikalar** sekmesinde ve `cert.expiry` kuralıyla izlenir. Bkz. [Revizyonlar, trafik ve sertifikalar](24-revisions-certificates.md).
+## Sertifikalar
+
+**Sertifikalar** sekmesi wizmoni'nin sunuculardan okuduğu ve burada yüklenen tüm sertifikaları listeler: kimin için olduğu, yayımlayan zinciri, anahtarı ve imzası, geçerliliği, nerede kullanıldığı ve son kontrolün tam nedeni. **İlgi bekleyenler** doğrulanmayanları ya da uyarı veya kritik adıma ulaşanları gösterir.
+
+**Yükle** şunlardan birini ekler:
+
+| Tür | Ne için kullanılır | Özel anahtar |
+|---|---|---|
+| CA paketi | Seçilen kaynakların kontrolleri ona sistemin CA'larının yanında güvenir | İzin verilmez |
+| Ara zincir | Sunucu ara sertifikalarını göndermediğinde zinciri tamamlar | İzin verilmez |
+| İstemci sertifikası | Sunucu isterse seçilen kaynakların kontrolleri tarafından sunulur | Gerekli |
+| Sunucu sertifikası | Kayıt ve bitiş uyarıları | İsteğe bağlı |
+
+PEM okunamıyorsa, anahtar sertifikaya ait değilse ya da parola eksik veya yanlışsa yükleme reddedilir. Sırası bozuk verilen bir zincir uyarıyla kaydedilir. Anahtarlar diğer gizli bilgiler gibi şifreli saklanır ve bir daha gösterilmez; parola saklanmaz. **Açık PEM'i indir** yalnızca sertifikaları verir. **Özel anahtarı denetle** yapıştırılan bir anahtarı saklamadan sertifikayla karşılaştırır. **Değiştir** sertifikanın uyarılarını ve kullanımını korur, değişikliği geçmişine yazar. Bir sertifikayı ya da kullanımını değiştirmek kaynakları hemen yeniden kontrol eder.
+
+Bu sayfa wizmoni'nin tuttuğu ve okuduğu sertifikaları ve anahtarları kapsar. Kontrollerin nasıl çalıştığı ve `cert.*` kuralları [Revizyonlar, trafik ve sertifikalar](24-revisions-certificates.md) sayfasında anlatılır.
 
 ## Proje erişimi
 

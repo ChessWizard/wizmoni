@@ -2,14 +2,15 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, useTransition } from 'react';
+import type { CodeHost } from '@/core/delivery/model';
 import { inputsText, matchingTags, parseInputs, workflowFile } from '@/core/delivery/model';
-import type { ConnectionView, LinkView, RepositoryChoice, RepositoryView } from '@/services/delivery/repos';
+import type { ConnectionView, GcpCredentialChoice, LinkView, RepositoryChoice, RepositoryView } from '@/services/delivery/repos';
 import { useTranslator } from '@/shared/i18n/provider';
 import { useNow } from '@/shared/lib/clock';
 import { useFormat } from '@/shared/lib/format';
 import { FieldLabel, HelpTip } from '@/shared/ui/help-tip';
 import { Icon } from '@/shared/ui/icons';
-import { ActionButton, ConfirmButton, Modal } from '@/shared/ui/interactive';
+import { ActionButton, ConfirmButton, Modal, Segmented } from '@/shared/ui/interactive';
 import { ButtonLink, Chip, Empty, Notice, Panel } from '@/shared/ui/primitives';
 import {
   addRepositoryAction,
@@ -24,14 +25,18 @@ import {
   syncRepositoryAction,
   testConnectionAction,
 } from '../actions';
-import { StateChip, useErrorText } from './delivery-parts';
+import { connectArgoAction, connectCloudBuildAction, connectGitLabAction, gcpCredentialsAction, replaceConnectionTokenAction } from '../provider-actions';
+import { ProviderBadge, StateChip, useErrorText } from './delivery-parts';
 import { TableSkeleton } from '@/shared/ui/skeleton';
 import { PasswordInput } from '@/shared/ui/password-input';
 
 type Resource = { id: string; name: string; kind: string };
 
-function TokenHelp() {
+function TokenHelp({ provider = 'github' }: { provider?: CodeHost }) {
   const t = useTranslator();
+  if (provider === 'gitlab') return <p>{t('delivery.provider.gitlab.tokenHelp')}</p>;
+  if (provider === 'argocd') return <p>{t('delivery.provider.argocd.tokenHelp')}</p>;
+  if (provider === 'cloudbuild') return <p>{t('delivery.provider.cloudbuild.credentialHelp')}</p>;
   return (
     <div className="stack" style={{ gap: 6 }}>
       <p>{t('delivery.token.helpLede')}</p>
@@ -50,39 +55,89 @@ function TokenHelp() {
   );
 }
 
+const PROVIDERS: CodeHost[] = ['github', 'gitlab', 'cloudbuild', 'argocd'];
+
+const FULL_NAME_PLACEHOLDER: Record<CodeHost, string> = { github: 'acme/payments-api', gitlab: 'platform/payments-api', cloudbuild: 'example-project/global', argocd: 'argocd/payments-api' };
+
+const TOKEN_PLACEHOLDER: Record<CodeHost, string> = { github: 'github_pat_…', gitlab: 'glpat-…', cloudbuild: '', argocd: 'eyJhbGciOi…' };
+
 function ConnectDialog({ project, onClose }: { project: { id: string }; onClose: () => void }) {
   const t = useTranslator();
   const errorText = useErrorText();
   const router = useRouter();
+  const [provider, setProvider] = useState<CodeHost>('github');
   const [name, setName] = useState('GitHub');
+  const [named, setNamed] = useState(false);
   const [token, setToken] = useState('');
   const [apiUrl, setApiUrl] = useState('');
   const [enterprise, setEnterprise] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [credentials, setCredentials] = useState<GcpCredentialChoice[] | null>(null);
+  const [credentialId, setCredentialId] = useState('');
+  const [gcpProject, setGcpProject] = useState('');
+  const [serverUrl, setServerUrl] = useState('');
+  const [insecure, setInsecure] = useState(false);
+  const [ca, setCa] = useState('');
+  const [error, setError] = useState<{ key: string; detail: string | null } | null>(null);
   const [pending, start] = useTransition();
   const helpLabel = t('delivery.help.aria');
+
+  useEffect(() => {
+    if (provider !== 'cloudbuild' || credentials !== null) return;
+    let live = true;
+    gcpCredentialsAction(project.id)
+      .then((result) => {
+        if (!live) return;
+        setCredentials(result.items);
+        setCredentialId((current) => current || result.items[0]?.id || '');
+      })
+      .catch(() => {
+        if (live) setCredentials([]);
+      });
+    return () => {
+      live = false;
+    };
+  }, [provider, credentials, project.id]);
+
+  const choose = (next: CodeHost) => {
+    setProvider(next);
+    setError(null);
+    setEnterprise(false);
+    if (!named) setName(t(`delivery.provider.${next}.name`));
+  };
+
+  const chosenCredential = credentials?.find((item) => item.id === credentialId) ?? null;
+  const ready = Boolean(name.trim()) && (provider === 'cloudbuild' ? Boolean(credentialId) : Boolean(token.trim())) && (provider !== 'argocd' || Boolean(serverUrl.trim()));
+
   const save = () =>
     start(async () => {
       setError(null);
-      const result = await connectGitHubAction(project.id, { name, token, apiUrl: enterprise ? apiUrl : '' });
-      if ('error' in result) setError(result.error);
+      const result =
+        provider === 'github'
+          ? await connectGitHubAction(project.id, { name, token, apiUrl: enterprise ? apiUrl : '' })
+          : provider === 'gitlab'
+            ? await connectGitLabAction(project.id, { name, token, baseUrl: enterprise ? apiUrl : '' })
+            : provider === 'cloudbuild'
+              ? await connectCloudBuildAction(project.id, { name, credentialId, project: gcpProject })
+              : await connectArgoAction(project.id, { name, serverUrl, token, ca, insecure });
+      if ('error' in result) setError({ key: result.error, detail: 'detail' in result && typeof result.detail === 'string' ? result.detail : null });
       else {
         router.refresh();
         onClose();
       }
     });
+
   return (
     <Modal
       open
       onClose={onClose}
       size="lg"
-      title={t('delivery.connect.title')}
+      title={provider === 'github' ? t('delivery.connect.title') : t('delivery.connect.titleAny')}
       footer={
         <div className="row">
           <button type="button" className="btn" onClick={onClose}>
             {t('common.cancel')}
           </button>
-          <button type="button" className="btn btn-primary" disabled={pending || !token.trim() || !name.trim()} onClick={save}>
+          <button type="button" className="btn btn-primary" disabled={pending || !ready} onClick={save}>
             {pending ? <Icon name="refresh" size={14} className="spin" /> : <Icon name="check" size={14} />}
             {t('delivery.connect.save')}
           </button>
@@ -90,35 +145,103 @@ function ConnectDialog({ project, onClose }: { project: { id: string }; onClose:
       }
     >
       <div className="form">
-        <p className="small muted">{t('delivery.connect.lede')}</p>
+        <div className="field">
+          <span className="label">{t('delivery.connect.provider')}</span>
+          <Segmented value={provider} onChange={choose} options={PROVIDERS.map((item) => ({ value: item, label: t(`delivery.provider.${item}.name`) }))} />
+        </div>
+        <p className="small muted">{provider === 'github' ? t('delivery.connect.lede') : t(`delivery.provider.${provider}.lede`)}</p>
         <div className="field">
           <FieldLabel htmlFor="gh-name" help={t('delivery.help.connectionName')} helpLabel={helpLabel}>
             {t('delivery.field.connectionName')}
           </FieldLabel>
-          <input id="gh-name" className="input" value={name} onChange={(event) => setName(event.target.value)} maxLength={60} />
+          <input
+            id="gh-name"
+            className="input"
+            value={name}
+            onChange={(event) => {
+              setName(event.target.value);
+              setNamed(true);
+            }}
+            maxLength={60}
+          />
         </div>
-        <div className="field">
-          <FieldLabel htmlFor="gh-token" help={<TokenHelp />} helpLabel={helpLabel}>
-            {t('delivery.field.token')}
-          </FieldLabel>
-          <PasswordInput id="gh-token" className="input mono" autoComplete="off" spellCheck={false} value={token} onChange={(event) => setToken(event.target.value)} maxLength={400} placeholder="github_pat_…" />
-          <span className="hint">{t('delivery.connect.tokenHint')}</span>
-        </div>
-        <label className="row small" style={{ gap: 8 }}>
-          <input type="checkbox" checked={enterprise} onChange={(event) => setEnterprise(event.target.checked)} />
-          {t('delivery.connect.enterprise')}
-          <HelpTip label={helpLabel}>{t('delivery.help.apiUrl')}</HelpTip>
-        </label>
-        {enterprise ? (
+        {provider === 'argocd' ? (
           <div className="field">
-            <FieldLabel htmlFor="gh-api" help={t('delivery.help.apiUrl')} helpLabel={helpLabel}>
-              {t('delivery.field.apiUrl')}
+            <FieldLabel htmlFor="argo-server" help={t('delivery.provider.argocd.serverHelp')} helpLabel={helpLabel}>
+              {t('delivery.provider.argocd.serverUrl')}
             </FieldLabel>
-            <input id="gh-api" className="input mono" value={apiUrl} onChange={(event) => setApiUrl(event.target.value)} maxLength={300} placeholder="https://github.example.com/api/v3" />
+            <input id="argo-server" className="input mono" value={serverUrl} onChange={(event) => setServerUrl(event.target.value)} maxLength={300} placeholder="https://argocd.example.com" />
           </div>
         ) : null}
+        {provider === 'cloudbuild' ? (
+          <>
+            <div className="field">
+              <FieldLabel htmlFor="cb-credential" help={<TokenHelp provider="cloudbuild" />} helpLabel={helpLabel}>
+                {t('delivery.provider.cloudbuild.credential')}
+              </FieldLabel>
+              {credentials === null ? (
+                <input id="cb-credential" className="input" readOnly value="" placeholder="…" />
+              ) : credentials.length ? (
+                <select id="cb-credential" className="select" value={credentialId} onChange={(event) => setCredentialId(event.target.value)}>
+                  {credentials.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name}
+                      {item.project ? ` · ${item.project}` : ''}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <Notice tone="warn">{t('delivery.provider.cloudbuild.noCredentials')}</Notice>
+              )}
+            </div>
+            <div className="field">
+              <label className="label" htmlFor="cb-project">
+                {t('delivery.provider.cloudbuild.project')}
+              </label>
+              <input id="cb-project" className="input mono" value={gcpProject} onChange={(event) => setGcpProject(event.target.value)} maxLength={100} placeholder={chosenCredential?.project ?? 'example-project'} />
+              <span className="hint">{t('delivery.provider.cloudbuild.projectHint')}</span>
+            </div>
+          </>
+        ) : (
+          <div className="field">
+            <FieldLabel htmlFor="gh-token" help={<TokenHelp provider={provider} />} helpLabel={helpLabel}>
+              {t('delivery.field.token')}
+            </FieldLabel>
+            <PasswordInput id="gh-token" className="input mono" autoComplete="off" spellCheck={false} value={token} onChange={(event) => setToken(event.target.value)} maxLength={provider === 'argocd' ? 8000 : 400} placeholder={TOKEN_PLACEHOLDER[provider]} />
+            <span className="hint">{provider === 'github' ? t('delivery.connect.tokenHint') : t(`delivery.provider.${provider}.tokenHint`)}</span>
+          </div>
+        )}
+        {provider === 'github' || provider === 'gitlab' ? (
+          <label className="row small" style={{ gap: 8 }}>
+            <input type="checkbox" checked={enterprise} onChange={(event) => setEnterprise(event.target.checked)} />
+            {provider === 'github' ? t('delivery.connect.enterprise') : t('delivery.provider.gitlab.selfManaged')}
+            <HelpTip label={helpLabel}>{provider === 'github' ? t('delivery.help.apiUrl') : t('delivery.provider.gitlab.baseUrlHelp')}</HelpTip>
+          </label>
+        ) : null}
+        {enterprise && (provider === 'github' || provider === 'gitlab') ? (
+          <div className="field">
+            <FieldLabel htmlFor="gh-api" help={provider === 'github' ? t('delivery.help.apiUrl') : t('delivery.provider.gitlab.baseUrlHelp')} helpLabel={helpLabel}>
+              {provider === 'github' ? t('delivery.field.apiUrl') : t('delivery.provider.gitlab.baseUrl')}
+            </FieldLabel>
+            <input id="gh-api" className="input mono" value={apiUrl} onChange={(event) => setApiUrl(event.target.value)} maxLength={300} placeholder={provider === 'github' ? 'https://github.example.com/api/v3' : 'https://gitlab.example.com'} />
+          </div>
+        ) : null}
+        {provider === 'argocd' ? (
+          <>
+            <label className="row small" style={{ gap: 8 }}>
+              <input type="checkbox" checked={insecure} onChange={(event) => setInsecure(event.target.checked)} />
+              {t('delivery.provider.argocd.insecure')}
+            </label>
+            <div className="field">
+              <FieldLabel htmlFor="argo-ca" help={t('delivery.provider.argocd.caHelp')} helpLabel={helpLabel}>
+                {t('delivery.provider.argocd.ca')}
+              </FieldLabel>
+              <textarea id="argo-ca" className="input mono" rows={3} value={ca} onChange={(event) => setCa(event.target.value)} maxLength={20000} placeholder="-----BEGIN CERTIFICATE-----" />
+            </div>
+          </>
+        ) : null}
         <Notice>{t('delivery.connect.safety')}</Notice>
-        {error ? <div className="error-text small">{errorText(error)}</div> : null}
+        {error ? <div className="error-text small">{errorText(error.key, error.detail)}</div> : null}
       </div>
     </Modal>
   );
@@ -134,7 +257,7 @@ function TokenDialog({ project, connection, onClose }: { project: { id: string }
   const save = () =>
     start(async () => {
       setError(null);
-      const result = await replaceTokenAction(project.id, connection.id, { token });
+      const result = connection.provider === 'github' ? await replaceTokenAction(project.id, connection.id, { token }) : await replaceConnectionTokenAction(project.id, connection.id, { token });
       if ('error' in result) setError(result.error);
       else {
         router.refresh();
@@ -160,11 +283,11 @@ function TokenDialog({ project, connection, onClose }: { project: { id: string }
     >
       <div className="form">
         <div className="field">
-          <FieldLabel htmlFor="gh-new-token" help={<TokenHelp />} helpLabel={t('delivery.help.aria')}>
+          <FieldLabel htmlFor="gh-new-token" help={<TokenHelp provider={connection.provider} />} helpLabel={t('delivery.help.aria')}>
             {t('delivery.field.token')}
           </FieldLabel>
-          <PasswordInput id="gh-new-token" className="input mono" autoComplete="off" spellCheck={false} value={token} onChange={(event) => setToken(event.target.value)} maxLength={400} />
-          <span className="hint">{t('delivery.token.replaceHint')}</span>
+          <PasswordInput id="gh-new-token" className="input mono" autoComplete="off" spellCheck={false} value={token} onChange={(event) => setToken(event.target.value)} maxLength={connection.provider === 'argocd' ? 8000 : 400} />
+          <span className="hint">{connection.provider === 'argocd' ? t('delivery.provider.argocd.tokenHint') : connection.provider === 'gitlab' ? t('delivery.provider.gitlab.tokenHint') : t('delivery.token.replaceHint')}</span>
         </div>
         {error ? <div className="error-text small">{errorText(error)}</div> : null}
       </div>
@@ -184,6 +307,8 @@ function AddRepositoryDialog({ project, connections, onClose }: { project: { id:
   const [listError, setListError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const provider: CodeHost = connections.find((connection) => connection.id === connectionId)?.provider ?? 'github';
+  const searchLabel = provider === 'github' ? t('delivery.repo.search') : t(`delivery.provider.${provider}.search`);
 
   useEffect(() => {
     if (!connectionId) return;
@@ -241,22 +366,31 @@ function AddRepositoryDialog({ project, connections, onClose }: { project: { id:
             <label className="label" htmlFor="repo-connection">
               {t('delivery.field.connection')}
             </label>
-            <select id="repo-connection" className="select" value={connectionId} onChange={(event) => setConnectionId(event.target.value)}>
+            <select
+              id="repo-connection"
+              className="select"
+              value={connectionId}
+              onChange={(event) => {
+                setConnectionId(event.target.value);
+                setFullName('');
+                setChoices(null);
+              }}
+            >
               {connections.map((connection) => (
                 <option key={connection.id} value={connection.id}>
-                  {connection.name} · {connection.login ?? connection.host}
+                  {t(`delivery.provider.${connection.provider}.name`)} · {connection.name} · {connection.login ?? connection.host}
                 </option>
               ))}
             </select>
           </div>
         ) : null}
         <div className="field">
-          <FieldLabel htmlFor="repo-search" help={t('delivery.help.repoSearch')} helpLabel={t('delivery.help.aria')}>
-            {t('delivery.repo.search')}
+          <FieldLabel htmlFor="repo-search" help={provider === 'github' ? t('delivery.help.repoSearch') : t(`delivery.provider.${provider}.fullNameHelp`)} helpLabel={t('delivery.help.aria')}>
+            {searchLabel}
           </FieldLabel>
           <input id="repo-search" className="input" value={query} onChange={(event) => setQuery(event.target.value)} maxLength={100} placeholder={t('delivery.repo.searchPlaceholder')} />
         </div>
-        <div className="delivery-picker" role="listbox" aria-label={t('delivery.repo.search')}>
+        <div className="delivery-picker" role="listbox" aria-label={searchLabel}>
           {choices === null ? (
             <div style={{ padding: 8 }}>
               <TableSkeleton rows={4} columns={2} />
@@ -282,10 +416,10 @@ function AddRepositoryDialog({ project, connections, onClose }: { project: { id:
           )}
         </div>
         <div className="field">
-          <FieldLabel htmlFor="repo-full" help={t('delivery.help.fullName')} helpLabel={t('delivery.help.aria')}>
-            {t('delivery.field.fullName')}
+          <FieldLabel htmlFor="repo-full" help={provider === 'github' ? t('delivery.help.fullName') : t(`delivery.provider.${provider}.fullNameHelp`)} helpLabel={t('delivery.help.aria')}>
+            {provider === 'github' ? t('delivery.field.fullName') : t(`delivery.provider.${provider}.fullName`)}
           </FieldLabel>
-          <input id="repo-full" className="input mono" value={fullName} onChange={(event) => setFullName(event.target.value)} maxLength={220} placeholder="acme/payments-api" />
+          <input id="repo-full" className="input mono" value={fullName} onChange={(event) => setFullName(event.target.value)} maxLength={300} placeholder={FULL_NAME_PLACEHOLDER[provider]} />
         </div>
         {error ? <div className="error-text small">{errorText(error)}</div> : null}
       </div>
@@ -304,11 +438,14 @@ function LinkDialog({ project, repository, resources, link, onClose }: { project
   const [environment, setEnvironment] = useState(link?.environment ?? '');
   const [paths, setPaths] = useState((link?.paths ?? []).join('\n'));
   const [inputs, setInputs] = useState(inputsText(link?.inputs ?? {}));
-  const [options, setOptions] = useState<{ workflows: { name: string; path: string; active: boolean }[]; branches: string[]; tags: string[] } | null>(null);
+  const [options, setOptions] = useState<{ workflows: { name: string; path: string; active: boolean }[]; branches: string[]; tags: string[]; freeRef?: boolean } | null>(null);
   const [optionsError, setOptionsError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const helpLabel = t('delivery.help.aria');
+  const provider = repository.provider;
+  const workflowLabel = provider === 'github' ? t('delivery.field.workflow') : t(`delivery.provider.${provider}.workflow`);
+  const workflowHelp = provider === 'gitlab' ? t('delivery.provider.gitlab.linkWorkflowHelp') : provider === 'cloudbuild' ? t('delivery.provider.cloudbuild.linkWorkflowHelp') : t('delivery.help.linkWorkflow');
 
   useEffect(() => {
     let live = true;
@@ -400,71 +537,82 @@ function LinkDialog({ project, repository, resources, link, onClose }: { project
             ))}
           </select>
         </div>
-        <div className="field">
-          <FieldLabel htmlFor="link-workflow" help={t('delivery.help.linkWorkflow')} helpLabel={helpLabel}>
-            {t('delivery.field.workflow')}
-          </FieldLabel>
-          {options && options.workflows.length ? (
-            <select id="link-workflow" className="select mono" value={workflowKnown ? workflow : '__custom'} onChange={(event) => setWorkflow(event.target.value === '__custom' ? workflow : event.target.value)}>
-              <option value="">{t('delivery.link.noWorkflow')}</option>
-              {options.workflows.map((item) => (
-                <option key={item.path} value={item.path}>
-                  {item.name} · {workflowFile(item.path)}
-                  {item.active ? '' : ` (${t('delivery.link.disabledWorkflow')})`}
-                </option>
-              ))}
-              {!workflowKnown ? <option value="__custom">{workflow}</option> : null}
-            </select>
-          ) : (
-            <input id="link-workflow" className="input mono" value={workflow} onChange={(event) => setWorkflow(event.target.value)} maxLength={300} placeholder=".github/workflows/deploy.yml" />
-          )}
-          {optionsError ? <span className="hint">{t('delivery.link.optionsFailed', { error: errorText(optionsError) })}</span> : null}
-        </div>
-        <div className="grid cols-2" style={{ gap: 'var(--space-3)' }}>
+        {provider === 'argocd' ? <Notice>{t('delivery.provider.argocd.linkHelp')}</Notice> : null}
+        {provider === 'argocd' ? null : (
           <div className="field">
-            <FieldLabel htmlFor="link-ref" help={t('delivery.help.linkRef')} helpLabel={helpLabel}>
-              {t('delivery.field.ref')}
+            <FieldLabel htmlFor="link-workflow" help={workflowHelp} helpLabel={helpLabel}>
+              {workflowLabel}
             </FieldLabel>
-            {options ? (
-              <select id="link-ref" className="select mono" value={ref} onChange={(event) => setRef(event.target.value)}>
-                <option value="">{tagPattern.trim() ? t('delivery.link.tagsOnly') : t('delivery.link.defaultBranch', { branch: repository.defaultBranch ?? '—' })}</option>
-                {[...new Set([ref, ...options.branches].filter(Boolean))].map((branch) => (
-                  <option key={branch} value={branch}>
-                    {branch}
+            {options && options.workflows.length ? (
+              <select id="link-workflow" className="select mono" value={workflowKnown ? workflow : '__custom'} onChange={(event) => setWorkflow(event.target.value === '__custom' ? workflow : event.target.value)}>
+                <option value="">{t('delivery.link.noWorkflow')}</option>
+                {options.workflows.map((item) => (
+                  <option key={item.path} value={item.path}>
+                    {provider !== 'github' && item.name === item.path ? item.name : `${item.name} · ${workflowFile(item.path)}`}
+                    {item.active ? '' : ` (${t('delivery.link.disabledWorkflow')})`}
                   </option>
                 ))}
+                {!workflowKnown ? <option value="__custom">{workflow}</option> : null}
               </select>
             ) : (
-              <input id="link-ref" className="input mono" value={ref} onChange={(event) => setRef(event.target.value)} maxLength={200} placeholder={repository.defaultBranch ?? 'main'} />
+              <input id="link-workflow" className="input mono" value={workflow} onChange={(event) => setWorkflow(event.target.value)} maxLength={300} placeholder={provider === 'gitlab' ? '.gitlab-ci.yml' : provider === 'cloudbuild' ? 'deploy-orders-api' : '.github/workflows/deploy.yml'} />
             )}
+            {optionsError ? <span className="hint">{t('delivery.link.optionsFailed', { error: errorText(optionsError) })}</span> : null}
           </div>
+        )}
+        {provider === 'argocd' ? null : (
+          <div className="grid cols-2" style={{ gap: 'var(--space-3)' }}>
+            <div className="field">
+              <FieldLabel htmlFor="link-ref" help={t('delivery.help.linkRef')} helpLabel={helpLabel}>
+                {t('delivery.field.ref')}
+              </FieldLabel>
+              {options && (options.branches.length || !options.freeRef) ? (
+                <select id="link-ref" className="select mono" value={ref} onChange={(event) => setRef(event.target.value)}>
+                  <option value="">{tagPattern.trim() ? t('delivery.link.tagsOnly') : t('delivery.link.defaultBranch', { branch: repository.defaultBranch ?? '—' })}</option>
+                  {[...new Set([ref, ...options.branches].filter(Boolean))].map((branch) => (
+                    <option key={branch} value={branch}>
+                      {branch}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input id="link-ref" className="input mono" value={ref} onChange={(event) => setRef(event.target.value)} maxLength={200} placeholder={repository.defaultBranch ?? 'main'} />
+              )}
+            </div>
+            {provider === 'github' || provider === 'gitlab' ? (
+              <div className="field">
+                <FieldLabel htmlFor="link-env" help={provider === 'gitlab' ? t('delivery.provider.gitlab.linkEnvironmentHelp') : t('delivery.help.linkEnvironment')} helpLabel={helpLabel}>
+                  {t('delivery.field.environment')}
+                </FieldLabel>
+                <input id="link-env" className="input mono" value={environment} onChange={(event) => setEnvironment(event.target.value)} maxLength={100} placeholder="production" />
+              </div>
+            ) : null}
+          </div>
+        )}
+        {provider === 'argocd' ? null : (
           <div className="field">
-            <FieldLabel htmlFor="link-env" help={t('delivery.help.linkEnvironment')} helpLabel={helpLabel}>
-              {t('delivery.field.environment')}
+            <FieldLabel htmlFor="link-tags" help={t('delivery.help.linkTagPattern')} helpLabel={helpLabel}>
+              {t('delivery.field.tagPattern')}
             </FieldLabel>
-            <input id="link-env" className="input mono" value={environment} onChange={(event) => setEnvironment(event.target.value)} maxLength={100} placeholder="production" />
+            <input id="link-tags" className="input mono" value={tagPattern} onChange={(event) => setTagPattern(event.target.value)} maxLength={100} placeholder="v*" />
+            {options && tagPattern.trim() ? (
+              <span className="hint">
+                {(() => {
+                  const matched = matchingTags(tagPattern.trim(), options.tags);
+                  return matched.length ? t('delivery.link.tagsMatched', { count: matched.length, sample: matched.slice(0, 3).join(', ') }) : t('delivery.link.tagsNone');
+                })()}
+              </span>
+            ) : null}
           </div>
-        </div>
-        <div className="field">
-          <FieldLabel htmlFor="link-tags" help={t('delivery.help.linkTagPattern')} helpLabel={helpLabel}>
-            {t('delivery.field.tagPattern')}
-          </FieldLabel>
-          <input id="link-tags" className="input mono" value={tagPattern} onChange={(event) => setTagPattern(event.target.value)} maxLength={100} placeholder="v*" />
-          {options && tagPattern.trim() ? (
-            <span className="hint">
-              {(() => {
-                const matched = matchingTags(tagPattern.trim(), options.tags);
-                return matched.length ? t('delivery.link.tagsMatched', { count: matched.length, sample: matched.slice(0, 3).join(', ') }) : t('delivery.link.tagsNone');
-              })()}
-            </span>
-          ) : null}
-        </div>
-        <div className="field">
-          <FieldLabel htmlFor="link-paths" help={t('delivery.help.linkPaths')} helpLabel={helpLabel}>
-            {t('delivery.field.paths')}
-          </FieldLabel>
-          <textarea id="link-paths" className="input mono" rows={3} value={paths} onChange={(event) => setPaths(event.target.value)} maxLength={10000} placeholder={'services/payments/**\nlibs/billing/**'} />
-        </div>
+        )}
+        {provider === 'github' ? (
+          <div className="field">
+            <FieldLabel htmlFor="link-paths" help={t('delivery.help.linkPaths')} helpLabel={helpLabel}>
+              {t('delivery.field.paths')}
+            </FieldLabel>
+            <textarea id="link-paths" className="input mono" rows={3} value={paths} onChange={(event) => setPaths(event.target.value)} maxLength={10000} placeholder={'services/payments/**\nlibs/billing/**'} />
+          </div>
+        ) : null}
         <div className="field">
           <FieldLabel htmlFor="link-inputs" help={t('delivery.help.linkInputs')} helpLabel={helpLabel}>
             {t('delivery.field.inputs')}
@@ -493,8 +641,9 @@ function ConnectionRow({ project, connection, canConfigure, onToken }: { project
       <div className="stack" style={{ gap: 2, minWidth: 0 }}>
         <span className="row wrap" style={{ gap: 6 }}>
           <b className="small">{connection.name}</b>
+          <ProviderBadge provider={connection.provider} />
           <Chip>{connection.host}</Chip>
-          <Chip tone={connection.tokenKind === 'fine-grained' ? 'ok' : 'muted'}>{t(`delivery.tokenKind.${connection.tokenKind === 'fine-grained' ? 'fine' : connection.tokenKind === 'classic' ? 'classic' : 'other'}`)}</Chip>
+          {connection.provider === 'github' ? <Chip tone={connection.tokenKind === 'fine-grained' ? 'ok' : 'muted'}>{t(`delivery.tokenKind.${connection.tokenKind === 'fine-grained' ? 'fine' : connection.tokenKind === 'classic' ? 'classic' : 'other'}`)}</Chip> : null}
           {expires ? <Chip tone={soon ? 'warn' : 'muted'}>{t('delivery.connection.expires', { date: format.dateTime(expires) })}</Chip> : null}
         </span>
         <span className="xs muted">
@@ -517,10 +666,12 @@ function ConnectionRow({ project, connection, canConfigure, onToken }: { project
           >
             {t('delivery.connection.test')}
           </ActionButton>
-          <button type="button" className="btn btn-sm" onClick={onToken}>
-            <Icon name="key" size={14} />
-            {t('delivery.token.replace')}
-          </button>
+          {connection.provider === 'cloudbuild' ? null : (
+            <button type="button" className="btn btn-sm" onClick={onToken}>
+              <Icon name="key" size={14} />
+              {t('delivery.token.replace')}
+            </button>
+          )}
           <ConfirmButton
             small
             variant="danger"
@@ -559,7 +710,8 @@ function RepositoryCard({ project, repository, canOperate, canConfigure, onLink 
             ) : (
               <b className="mono">{repository.fullName}</b>
             )}
-            {repository.private ? <Chip>{t('delivery.repo.private')}</Chip> : null}
+            <ProviderBadge provider={repository.provider} compact />
+            {repository.private && repository.provider !== 'cloudbuild' && repository.provider !== 'argocd' ? <Chip>{t('delivery.repo.private')}</Chip> : null}
             {repository.lastRun ? <StateChip state={repository.lastRun.state} /> : null}
           </span>
           <span className="xs muted">
@@ -570,9 +722,11 @@ function RepositoryCard({ project, repository, canOperate, canConfigure, onLink 
           {repository.syncError ? <span className="xs error-text">{t('delivery.repo.syncError', { error: errorText(repository.syncError) })}</span> : null}
         </div>
         <div className="row wrap" style={{ gap: 6 }}>
-          <ButtonLink small href={`/p/${project.slug}/delivery/workflow?repo=${repository.id}`} icon="code">
-            {t('delivery.workflow.entry')}
-          </ButtonLink>
+          {repository.provider === 'github' ? (
+            <ButtonLink small href={`/p/${project.slug}/delivery/workflow?repo=${repository.id}`} icon="code">
+              {t('delivery.workflow.entry')}
+            </ButtonLink>
+          ) : null}
           {canOperate ? (
             <ActionButton
               small
@@ -616,7 +770,7 @@ function RepositoryCard({ project, repository, canOperate, canConfigure, onLink 
             <thead>
               <tr>
                 <th>{t('delivery.field.resource')}</th>
-                <th>{t('delivery.field.workflow')}</th>
+                <th>{repository.provider === 'github' ? t('delivery.field.workflow') : t(`delivery.provider.${repository.provider}.workflow`)}</th>
                 <th>{t('delivery.field.ref')}</th>
                 <th>{t('delivery.field.environment')}</th>
                 <th>{t('delivery.field.paths')}</th>
@@ -636,7 +790,7 @@ function RepositoryCard({ project, repository, canOperate, canConfigure, onLink 
                   </td>
                   <td className="mono xs">{link.environment ?? '—'}</td>
                   <td className="mono xs" title={link.paths.join('\n')}>
-                    {link.paths.length ? (link.paths.length > 2 ? `${link.paths.slice(0, 2).join(', ')} +${link.paths.length - 2}` : link.paths.join(', ')) : <span className="faint">{t('delivery.link.allPaths')}</span>}
+                    {repository.provider !== 'github' ? '—' : link.paths.length ? (link.paths.length > 2 ? `${link.paths.slice(0, 2).join(', ')} +${link.paths.length - 2}` : link.paths.join(', ')) : <span className="faint">{t('delivery.link.allPaths')}</span>}
                   </td>
                   <td className="right">
                     {canConfigure ? (
@@ -703,7 +857,7 @@ export function RepositoriesView({
           canConfigure ? (
             <button type="button" className="btn btn-sm btn-primary" onClick={() => setConnecting(true)}>
               <Icon name="plus" size={14} />
-              {t('delivery.connect.open')}
+              {t('delivery.connect.openAny')}
             </button>
           ) : undefined
         }
@@ -723,6 +877,7 @@ export function RepositoriesView({
               <li>{t('delivery.connections.step3')}</li>
               <li>{t('delivery.connections.step4')}</li>
             </ol>
+            <p className="small muted">{t('delivery.connections.others')}</p>
           </div>
         )}
       </Panel>
@@ -744,7 +899,7 @@ export function RepositoriesView({
             {repositories.map((repository) => (
               <RepositoryCard key={repository.id} project={project} repository={repository} canOperate={canOperate} canConfigure={canConfigure} onLink={(link) => setLinking({ repository, link })} />
             ))}
-            <p className="xs faint">{t('delivery.repos.cadence')}</p>
+            <p className="xs faint">{repositories.every((repository) => repository.provider === 'github') ? t('delivery.repos.cadence') : t('delivery.repos.cadenceAll')}</p>
           </div>
         ) : (
           <Empty title={t('delivery.repos.emptyTitle')} body={t(connections.length ? 'delivery.repos.emptyBody' : 'delivery.repos.needConnection')} />

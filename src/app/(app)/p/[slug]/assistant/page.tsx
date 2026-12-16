@@ -1,9 +1,9 @@
 import { redirect } from 'next/navigation';
 import { can } from '@/core/auth/roles';
-import { chatSubjectOf } from '@/core/claude/subject';
 import { claudeOf, readyAgentFor } from '@/services/agent/registry';
+import { conversationScope, conversationsPage } from '@/services/assistant/conversations';
 import { requireUser } from '@/services/auth/guard';
-import { chatWithMessages, latestChatFor, listChats, pruneEmptyChats } from '@/services/claude/chat';
+import { chatWithMessages, latestChatFor, pruneEmptyChats } from '@/services/claude/chat';
 import { claudeCodeStatus } from '@/services/claude/engines';
 import { prisma } from '@/services/db/client';
 import { anthropicKey, assistantSettings } from '@/services/settings/settings';
@@ -20,7 +20,7 @@ export default async function AssistantPage({ params, searchParams }: { params: 
   const [user, project] = await Promise.all([requireUser(), loadProject(slug)]);
   await pruneEmptyChats(project.id).catch(() => 0);
   const [chats, settings, key, cli, resources, agent, background] = await Promise.all([
-    listChats(project.id),
+    conversationsPage(project.id),
     assistantSettings(),
     anthropicKey(),
     claudeCodeStatus(),
@@ -43,23 +43,20 @@ export default async function AssistantPage({ params, searchParams }: { params: 
     const earlier = await latestChatFor({ projectId: project.id, resourceId: draft.resourceId, findingId: draft.findingId, userId: user.id });
     if (earlier) redirect(`/p/${project.slug}/assistant?s=${earlier.id}`);
   }
-  const summaries = chats.map((chat) => ({
-    id: chat.id,
-    title: chat.title,
-    engine: chat.engine,
-    updatedAt: chat.updatedAt.getTime(),
-    messages: chat._count.messages,
-    scope: chat.resourceId ? nameOf.get(chat.resourceId) ?? null : chat.findingId ? 'finding' : chatSubjectOf(chat.subject)?.label ?? null,
-  }));
-  const selectedId = draft ? null : s ?? summaries[0]?.id ?? null;
-  const active = selectedId ? await chatWithMessages(selectedId) : null;
+  const selectedId = draft ? null : s ?? chats.items[0]?.id ?? null;
+  const found = selectedId ? await chatWithMessages(selectedId) : null;
+  const active = found && found.projectId === project.id ? found : null;
   return (
     <AssistantScreen
       project={{ id: project.id, slug: project.slug }}
-      chats={summaries}
-      active={active && active.projectId === project.id ? summaries.find((chat) => chat.id === active.id) ?? null : null}
+      chats={chats}
+      active={
+        active
+          ? { id: active.id, title: active.title, engine: active.engine, updatedAt: active.updatedAt.getTime(), messages: active.messages.length, scope: conversationScope(active, nameOf), match: null }
+          : null
+      }
       messages={
-        active && active.projectId === project.id
+        active
           ? active.messages
               .filter((message) => message.role === 'user' || message.role === 'assistant')
               .map((message) => ({

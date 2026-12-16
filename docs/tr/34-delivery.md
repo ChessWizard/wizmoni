@@ -11,7 +11,8 @@ Burada yapabileceklerin:
 - her CI/CD çalıştırmasını görmek ve loglarını canlı izlemek;
 - bir çalıştırmanın neden başarısız olduğunu Claude'a sormak ve düzeltmesini pull request'e çevirmek;
 - GitHub Actions workflow'larını şablonlarla ya da Claude'la yazmak ve değiştirmek;
-- deploy başlatmak;
+- deploy, test, migration ya da sürüm gibi herhangi bir workflow'u girdilerinden oluşturulan bir formla başlatmak ve canlı bir pipeline grafiğiyle izlemek;
+- bir sunucuyu tek tıkla önceki deploy'una geri almak ya da bir deploy regresyona yol açınca bunu bir flow'a yaptırmak;
 - onay bekleyen deploy'ları onaylamak;
 - kapananlar ve birleştirilenler dahil pull request'leri Claude'un etki analiziyle inceleyip birleştirmek;
 - birleştirme çakışmalarını adım adım çözmek ya da çözümü Claude'a önermek;
@@ -28,7 +29,7 @@ wizmoni kendisi hiçbir şeyi derlemez ya da deploy etmez. Zaten var olan GitHub
 | **Bağ** | Bir repo ile bir sunucunun eşleşmesi. Sunucuyu hangi workflow'un, hangi branch'ten ve hangi GitHub environment ile deploy ettiğini söyler. Monorepo'larda hangi klasörlerin sunucuya ulaştığını da söyler. |
 | **Çalıştırma** | Bir GitHub Actions workflow çalıştırması; GitHub'dan 20 saniye ile 2 dakika arasında bir okunur |
 | **Deploy** | Bir bağın workflow'unun, bağın branch'inde başarılı biten ve pull request için başlamamış bir çalıştırması. wizmoni bunu sunucuya *GitHub Actions* kaynaklı bir deploy işareti olarak yazar. |
-| **Regresyon kontrolü** | Deploy'dan 32 dakika sonra wizmoni sunucunun deploy sonrası metriklerini öncesiyle karşılaştırır |
+| **Regresyon kontrolü** | Bir deploy'dan ve ısınma süresinden sonra wizmoni sunucunun deploy sonrası metriklerini öncesiyle karşılaştırır ve şüpheli bir regresyonu bildirmeden önce yeniden ölçer |
 
 Bir değişiklik şu yolu izler; Teslimat her adımı gösterir:
 
@@ -43,7 +44,7 @@ Deploy işareti, diğer kaynaklardan gelen işaretler gibi sunucunun grafiklerin
 
 ## GitHub'ı bağlamak
 
-**Teslimat → Repolar → GitHub bağla**'yı aç; bunu yalnızca yöneticiler yapabilir. Bağlantıya tanıyacağın bir ad ver (örneğin token'ın sahibi olan organizasyon ya da ekip) ve token'ı yapıştır.
+**Teslimat → Repolar → Sağlayıcı bağlayın**'ı aç ve **GitHub**'ı seçili bırak; bunu yalnızca yöneticiler yapabilir. GitLab CI, Cloud Build ve Argo CD de aynı pencereden bağlanır; [CI/CD sağlayıcıları](36-ci-cd-providers.md) bölümü anlatıyor. Bağlantıya tanıyacağın bir ad ver (örneğin token'ın sahibi olan organizasyon ya da ekip) ve token'ı yapıştır.
 
 GitHub Enterprise Server için **GitHub Enterprise Server**'ı aç ve sunucunun API adresini yaz; genellikle `https://HOST/api/v3` olur.
 
@@ -123,13 +124,21 @@ Hiç bağı olmayan bir repo yalnızca izlenir: çalıştırmaları ve pull requ
 
 - **Kutucuklar:** son 7 günün çalıştırma sayısı, ortanca süreyle birlikte başarı oranı, deploy'lar ve başarısız deploy çalıştırmaları, onay bekleyen çalıştırmalar.
 - **Onay bekleyenler:** zorunlu inceleyicisi olan bir GitHub environment kuralıyla bekletilen çalıştırmalar. **İncele** çalıştırmayı açar. **Onayla** ya da **Reddet** kararı, istersen bir yorumla birlikte, token'ın hesabının onay verebildiği her environment için gönderir.
-- **Sunucular ve pipeline'ları:** her bağ, son deploy'u ve son çalıştırmasıyla. **Deploy**, bağın workflow'unu `workflow_dispatch` ile başlatır. Başlamadan önce branch'i seçer, girdileri düzenler ve onaylarsın.
+- **Sunucular ve pipeline'ları:** her bağ, son deploy'u ve son çalıştırmasıyla. **Deploy**, bağın workflow'unu `workflow_dispatch` ile başlatır. Başlamadan önce branch'i seçer, girdileri doldurur ve onaylarsın. **Geri al**, şu ankinden önce çalışan sürümü yeniden deploy eder; bkz. [Geri almak](#geri-almak).
+- **Pipeline başlat:** aynı panelde, yalnızca bir bağın deploy workflow'unu değil, bağlı bir reponun herhangi bir workflow'unu başlatır: testler, migration'lar, sürümler ya da `workflow_dispatch` tanımlayan başka her şey. Bkz. [wizmoni'den workflow başlatmak](#wizmoniden-workflow-başlatmak).
 - **Regresyon izleme:** bkz. [Regresyon izleme](#regresyon-izleme).
 - **Workflow çalıştırmaları:** **Tümü**, **Devam eden**, **Deploy'lar** ya da **Başarısız** ile, ayrıca repoya ve sunucuya göre süzebilirsin. Bir çalıştırmaya tıklarsan işlerini ve adımlarını görürsün. Orada **Çalıştırmayı iptal et** onu durdurur, **Başarısız işleri yeniden çalıştır** yalnızca başarısız işleri, **Yeniden çalıştır** ise bütün işleri yeniden çalıştırır.
 
 ### Canlı loglar
 
 Bir çalıştırmanın sayfası işlerini ve adımlarını, her birinin o ana kadar sürdüğü zamanla gösterir; çalıştırma sürerken 4 saniyede bir yenilenir. **Logu gösterin** bir işin logunu sayfada açar; başarısız ve süren işler loglarını kendiliğinden açar.
+
+Birden fazla işi olan bir çalıştırma ayrıca işlerinin canlı grafiği olan **Pipeline akışı**nı gösterir:
+
+- **Sıra:** her sütun birlikte çalışabilen işleri tutar. wizmoni her işin `needs:` alanını çalıştırmanın commit'indeki workflow dosyasından okur; böylece bir iş beklediği işlerin sağında durur ve okla onlara bağlanır. Matrix işleri (`test (node 20)`) ve yeniden kullanılabilir workflow işleri (`deploy / migrate`) onları tanımlayan işin yerine konur. `needs:` kullanmayan bir çalıştırma işlerini başlama sırasıyla gösterir.
+- **Durum:** bir kutunun rengi ve simgesi işin durumunu gösterir; süren iş nabız gibi atar ve ona giden oklar akar. Kutunun altındaki çubuk adımlarının ne kadarının bittiğini gösterir.
+- Bir işin **üzerine gelince** ya da klavyeyle odaklanınca canlı adımları, süreleri, runner'ı ve beklediği işlerle bir kart açılır. Ona bağlı olmayan işler soluklaşır.
+- Bir işe **tıklayınca** adımları ve canlı logu aşağıdaki listede açılır ve sayfa oraya kayar.
 
 - **Adımlar:** log, işin adımlarına bölünür. Başarısız adımlar ve hata içeren adımlar açık, diğerleri kapalı gelir.
 - **Canlı:** iş sürerken log 5 saniyede bir yeniden yüklenir. **Sona kaydır** açıkken görünüm en yeni satırda kalır.
@@ -181,9 +190,9 @@ Teslimat dört bildirim gönderir. Hangisinin hangi kanala gideceğini **Bildiri
 - *Deploy tamamlandı* (bilgi)
 - *Deploy regresyonu* (uyarı)
 
-### wizmoni'den deploy başlatmak
+### wizmoni'den workflow başlatmak
 
-**Deploy**'un bir workflow'u başlatabilmesi için workflow'da `workflow_dispatch` tanımlı olmalı. Girdiler isteğe bağlıdır:
+**Pipeline başlat** bağlı bir reponun herhangi bir workflow'unu, **Deploy** ise bir bağın kendi workflow'unu başlatır. İki durumda da workflow'da `workflow_dispatch` tanımlı olmalı. Girdiler isteğe bağlıdır:
 
 ```yaml
 on:
@@ -205,6 +214,26 @@ jobs:
 
 `environment: production` satırı sayesinde, bu environment için zorunlu inceleyici tanımlıysa GitHub onay bekler. Çalıştırma o zaman **Onay bekleyenler** altında görünür.
 
+Pencere şu sırayla çalışır:
+
+1. **Repo ve workflow:** bir repo, ardından onun workflow dosyalarından birini seçersin. GitHub'da devre dışı bırakılmış bir workflow işaretlenir ve başlatılamaz.
+2. **Ref:** bir branch ya da tag deseni olan bir bağ için desene uyan bir tag. Girdiler branch'ten branch'e değişebildiği için wizmoni workflow dosyasını o ref üzerinden okur. Oradaki dosyada `workflow_dispatch` yoksa pencere bunu söyler ve başlatmaz.
+3. **Girdiler:** o dosyanın `inputs:` bölümünden oluşturulan bir form. `choice` girdisi seçeneklerinin listesi, `boolean` bir doğru/yanlış anahtarı, `environment` girdisi reponun environment'larının listesi, `number` ise sayı alanıdır. Zorunlu girdiler işaretlenir ve doldurulmadan başlatılamaz; diğerleri workflow'un varsayılanını gösterir ve değiştirmezsen hiçbir şey göndermez. Dosya YAML olarak okunamazsa pencere `anahtar=değer` satırlarına döner ve onları GitHub denetler.
+4. **Onay:** workflow'u ve ref'i adıyla söyleyen onay kutusunu işaretler, **Başlat**'a basarsın.
+
+wizmoni girdileri GitHub'ı çağırmadan önce sunucuda yeniden denetler. GitHub hangi çalıştırmayı başlattığını söylerse çalıştırma canlı logu ve pipeline grafiğiyle hemen açılır. Söylemezse wizmoni yeni çalıştırmayı workflow'un son çalıştırmaları arasında arar; görünene kadar **Devam eden** süzgeci onu birkaç saniye içinde gösterir.
+
+Workflow başlatmak operatör rolü ister ve her başlatma girdileriyle birlikte denetim kaydına girer.
+
+### Geri almak
+
+**Sunucular ve pipeline'ları** panelinde bir bağdaki **Geri al**, şu ankinden önce çalışan sürümü yeniden deploy eder. wizmoni bağın deploy'larına en yeniden başlayarak bakar, şu an çalışanı alır ve ondan önceki, farklı bir commit'e ait en son başarılı deploy'u bulur. Pencere ikisini çalıştırma numaraları, commit'leri, yazarları ve zamanlarıyla gösterir; **Geri al** o önceki deploy çalıştırmasını GitHub'da yeniden çalıştırır: o zamanki commit, girdiler ve workflow dosyasıyla. Onayları ve koruma kuralları yeniden uygulanır.
+
+- GitHub bir çalıştırmayı yalnızca başladıktan sonraki 30 gün içinde yeniden çalıştırır. Daha eski bir deploy için pencere bunu söyler; o zaman o sürümün tag'i ya da branch'i üzerinde **Deploy** ile workflow'u başlat.
+- Önceki çalıştırma hâlâ sürüyorsa bitmesini bekle.
+- Geri alma operatör rolü ister ve denetim kaydına girer.
+- Regresyon izleme bir regresyonu doğruladığında bir flow kendiliğinden geri alabilir; bkz. [Flow'lar](08-flows.md#regresyona-yol-açan-deployu-geri-almak).
+
 ### Tag'le deploy edilen sürümler
 
 Birçok production workflow'u bir branch ilerleyince değil, bir sürüm tag'i gönderilince başlar:
@@ -218,7 +247,7 @@ on:
 
 GitHub böyle bir çalıştırmayı bir branch'in değil, tag'in adıyla (`v1.4.0`) kaydeder. Bu yüzden yalnızca branch'i olan bir bağ onu asla deploy saymaz. Bağa **Tag deseni** olarak `v*` yaz ve **Branch**'i boş bırak:
 
-- uyan bir tag'de başarıyla biten her çalıştırma sunucunun deploy'u olur; grafiklerde işareti düşer, 32 dakika sonra regresyon kontrolü yapılır;
+- uyan bir tag'de başarıyla biten her çalıştırma sunucunun deploy'u olur; grafiklerde işareti düşer ve [regresyon kontrolü](#regresyon-izleme) yapılır;
 - **Deploy**, uyan tag'leri en yeni sürüm en üstte olacak şekilde branch'lerin üstünde listeler ve workflow'u seçtiğin tag'de başlatır; böylece `github.ref_name` push sonrasındaki gibi tam olarak tag olur;
 - ne bağın branch'i ne de uyan bir tag olan bir branch seçersen çalıştırma yine başlar, ama wizmoni bunun sunucunun deploy'u olmayacağını söyler;
 - birleştirilen bir pull request yalnızca tag'le deploy edilen bir sunucuyu deploy etmez: **Nereye iniyor** bölümündeki satırı bunu söyler, deploy bir sonraki tag'le gelir.
@@ -268,11 +297,12 @@ Workflow göndermek için yapılandırma (configure) yetkisi gerekir; token'da d
 | **Birleştirmeye hazırlık** | Son commit'teki kontroller (Actions çalıştırmaları ve commit durumları), her inceleyicinin son incelemesi ve inceleme istenen kişiler. Birleştirmeyi neyin engellediğini de listeler: taslak olması, birleştirme çakışması, başarısız kontroller, süren kontroller, istenen değişiklikler, branch koruması ya da hedef branch'in gerisinde kalmak. |
 | **Nereye iniyor** | Her bağlı sunucu, değişen bir dosyanın kod yolları üzerinden ona ulaşıp ulaşmadığı ve birleştirmenin onu deploy edip etmediği |
 | **Etki analizi** | Claude'un, değişikliğin çalışan sisteme ne yaptığına dair analizi (aşağıya bak) |
-| **İncelemeniz** | Satır içi yorumlarla birlikte Yorum, Onayla ya da Değişiklik iste |
+| **İncelemeniz** | Satır yorumların, sayfanın altındaki bir çubukta sayılan bekleyen bir incelemede durur. Oradaki **İncelemeyi bitir** ya da sekmelerin yanındaki **İncele**, onu yorum, onay ya da değişiklik isteği olarak gönderir (*İnceleme ve yorum* bölümüne bak). |
 | **Birleştir** | Birleştirme yöntemi, bir onay kutusu ve birleştirmenin kendisi |
 | **Birleşme sonrası** | Birleştirme commit'inin başlattığı çalıştırmalar, yaptıkları deploy'lar ve her deploy'un regresyon kontrolü. Değişikliğin ulaştığı sunucular için **Deploy** düğmeleri de burada. |
 | **Konuşma** | Açıklama, incelemeler ve yorumlar, bir de yeni yorum kutusu |
-| **Değişen dosyalar** | Her dosyanın diff'i ve ulaştığı sunucuların etiketleri. Satır içi yorum başlatmak için yeni taraftaki bir satır numarasına tıkla. |
+| **Değişen dosyalar** | Her dosyanın diff'i, bir dosya ağacı, her dosyanın ulaştığı sunucuların etiketleri ve inceleme konuşmaları olan bir sekme. Bir satıra yorum yazmak için satır numarasına ya da satırın yanındaki **+**'ya tıkla. |
+| **Kod incelemesi** | Claude'un değişikliği doğruluk açısından incelediği sekme (*Claude'un kod incelemesi* bölümüne bak) |
 
 İzleyiciler her şeyi görebilir. Operatörler ve üstü yorum yapabilir, inceleyebilir, analiz edebilir ve birleştirebilir. Her yorum, inceleme ve birleştirme denetim kaydına yazılır.
 
@@ -303,18 +333,74 @@ Analiz kod stilini değil, çalışan sisteme etkisini değerlendirir. Cevabı �
 
 Analiz, **Ayarlar → Asistan**'da seçili motorla çalışır: API anahtarı, ajan üzerinden kendi makinen ya da Claude Code. Her analiz **İçgörüler → Analizler** altında *Pull request etkisi* olarak saklanır. Yeni commit'ler gelince sayfa, analizin eski bir commit için yapıldığını belirtir; onları da kapsaması için **Yeniden analiz et**'e bas.
 
-**İncelememde kullan**, inceleme formunu taslakla doldurur:
+**İncelememde kullan**, taslağı bekleyen incelemene koyar ve inceleme penceresini açar:
 
 - önerilen karar inceleme türü olur;
-- metin ve satır içi yorumlar kopyalanır.
+- metin özet olur;
+- satır içi yorumlar bekleyen satır yorumları olur ve önceki bir taslağın yorumlarının yerini alır.
 
-Düğmeye basana kadar hiçbir şey gönderilmez; önce istediğini değiştir. İncelemenin son satırında *drafted with Claude* yazar.
+Penceredeki düğmeye basana kadar hiçbir şey gönderilmez; önce istediğini değiştir. İncelemenin son satırında *drafted with Claude* yazar.
 
 ### İnceleme ve yorum
 
-- **Yorum** geri bildirim bırakır, **Onayla** birleştirmeyi onaylar. **Değişiklik iste**, branch koruması inceleme istiyorsa birleştirmeyi engeller. GitHub bir hesabın kendi pull request'ini onaylamasına izin vermez; reddederse GitHub'ın gerekçesi gösterilir.
-- **Satır içi yorum**, bir dosyanın yeni sürümündeki tek bir satıra yazılır. GitHub bunu yalnızca diff'te görünen satırlarda kabul eder. Form diğer satırlar için uyarır ve gönderirken onları çıkarır.
-- **Konuşma** bölümünün altındaki kutu pull request'e düz bir yorum ekler; düğmesi **Yorum yap**'tır.
+Pull request sayfasında üç sekme var: **Genel bakış** (birleştirmeye hazırlık, nereye indiği, etki analizi, birleştirme ve konuşma), **Değişen dosyalar** ve **Kod incelemesi**. Adres açık sekmeyi tutar; kopyaladığın bağlantı aynı görünümü açar.
+
+**Satırlara yorum.** **Değişen dosyalar**'da:
+
+- Bir satır numarasına ya da satırın yanında beliren **+**'ya tıkla; yorum kutusu hemen o satırın altında açılır. Eklenen ve değişmeyen satırlarda yorum yeni sürüme, silinen bir satırda eski sürüme yazılır.
+- Birkaç satıra birden yorum için ilk satıra tıkla, sonra son satıra Shift ile tıkla. İkisi de aynı hunk'ta olmalı.
+- **Yaz** ve **Önizleme**, metinle Markdown görünümü arasında geçiş yapar. Ctrl+Enter (Mac'te ⌘+Enter) yorumu incelemene ekler; Esc boş kutuyu kapatır.
+- **Tek yorum ekle**, yorumu hemen GitHub'a gönderir. **İncelemeye başla**, ardından **İncelemeye ekle** ise onu incelemenin bekleyen bir yorumu olarak tutar. Bekleyen yorum satırının altında durur; incelemeyi gönderene kadar düzenleyebilir ya da silebilirsin.
+
+**İncelemeyi göndermek.**
+
+- Bekleyen yorumlar ve özet, sen gönderene kadar bu tarayıcıda saklanır. Sayfa yenilense de kaybolmazlar; ama sen göndermeden GitHub'a hiçbir şey gitmez ve başka kimse onları görmez.
+- Bekleyen bir inceleme varken sayfanın altındaki çubuk yorumlarını sayar. Oradaki **İncelemeyi bitir** ya da sekmelerin yanındaki **İncele** diyaloğu açar. Orada **Yorum**, **Onayla** ya da **Değişiklik iste**'yi seçer, özeti yazar, satır yorumlarını gözden geçirir (birine tıklayınca diff'te gösterilir, istersen silersin) ve gönderirsin. **Değişiklik iste** için özet gerekir; satır yorumu olmayan bir yorum için de. **İncelemeyi sil**, bekleyen incelemeyi bu tarayıcıdan siler.
+- GitHub satır yorumlarını yalnızca güncel diff'teki satırlarda kabul eder. İncelemeye başladıktan sonra yeni commit'ler geldiyse diyalog bunu söyler; satırı diff'ten çıkmış yorumlar gönderilirken çıkarılır ve sonuç kaç tane olduğunu belirtir.
+- GitHub bir hesabın kendi pull request'ini onaylamasına izin vermez; reddederse GitHub'ın gerekçesi gösterilir.
+- wizmoni'den gönderilen her yorum ve inceleme seni adınla anan bir satırla biter. Claude'un metnini kullanan bir incelemede ayrıca *drafted with Claude* yazar.
+
+**Konuşmalar.** Pull request'te zaten olan inceleme yorumları satırlarının altında konuşma olarak görünür. **Yanıtla** konuşmaya cevap yazar. GitHub bağlı hesaba izin veriyorsa **Konuşmayı çözüldü yap** ve **Konuşmayı yeniden aç** görünür. Çözülmüş konuşmalar katlanır. Artık diff'te olmayan satırlara yazılmış eskimiş konuşmalar dosyalarının en üstünde listelenir.
+
+**Yolunu bulmak.**
+
+- Soldaki dosya ağacı her dosyanın durumunu, açık yorumlarını ve onu görüp görmediğini gösterir; bir dosyaya tıklayınca oraya gidersin. Telefonda ağacı **Dosyalar** düğmesi açar.
+- **Tümü**, **Görülmemiş** ve **Yorumlu** dosyaları süzer; yanlarındaki kutu yola göre süzer.
+- **Görüldü** dosyayı katlar ve diff'ini bu tarayıcıda hatırlar. Dosya sonradan değişirse yeniden açılır ve *Görüldükten sonra değişti* diye işaretlenir.
+- Kilit dosyaları, küçültülmüş ya da derlenmiş dosyalar ve snapshot'lar gibi üretilmiş dosyalar katlı başlar; 400'den fazla satırı değişen diff'ler de öyle. **Diff'i göster** onları açar. Uzun bir diff, tamamını isteyene kadar ilk 600 satırını gösterir.
+- Araç çubuğundaki oklar ya da n ve p, açık konuşmalar, bekleyen yorumlar ve Claude'un sorunları arasında gezinir. j ve k sonraki ve önceki dosyaya geçer; v en üstteki dosyayı görüldü olarak işaretler. Tuşlar bir metin kutusu odakta değilken çalışır.
+
+**Konuşma.** Genel bakış sekmesindeki **Konuşma** bölümünün altındaki kutu pull request'e düz bir yorum ekler; düğmesi **Yorum yap**'tır. Orada listelenen bir inceleme yorumu kendi satırına bağlanır.
+
+#### Claude'un kod incelemesi
+
+**Kod incelemesi** sekmesindeki **Claude ile incele**, değişikliği doğruluk açısından denetler. Düğmenin yanında başka bir model seçmezsen **Proje ayarları → Claude**'da *Pull request etki analizi* için seçilen model ve efor kullanılır. Claude şunları okur:
+
+- **Pull request:** başlığı, açıklaması, branch'leri ve büyüklüğü.
+- **Branch'ler:** hedef branch'in şu an nerede olduğu, bu branch'in ondan nereden ayrıldığı, hedef branch'in o zamandan beri kaç commit kazandığı ve bu commit'lerin hangi dosyaları değiştirdiği.
+- **Diff:** eski ve yeni satır numaralarıyla her değişen dosya. Üretilmiş dosyaların yalnızca adı geçer.
+- **Yeni sürümün tamamı:** en fazla 15 değişen dosya için.
+- **Hedef branch'teki sürüm:** branch ayrıldıktan sonra hedef branch'in de değiştirdiği en fazla 6 değişen dosya için.
+- **Kaldırılanı hâlâ kim kullanıyor:** değişiklik bir fonksiyonu, sınıfı, tipi ya da sabiti siliyorsa GitHub kod araması bu adı hâlâ kullanan başka dosyaları arar ve her kullanımın çevresindeki satırlar gönderilir. GitHub kod araması varsayılan branch'i tarar.
+
+Cevap değişikliğin boyutuyla orantılıdır; küçük ve temiz bir değişiklik kısa bir inceleme alır. Şu bölümlerden oluşur:
+
+| Bölüm | Ne söyler |
+|---|---|
+| **Özet** | Pull request'in ne yaptığı ve neden, birkaç sade cümleyle |
+| **Neler değişti** | Değişikliğin her parçası, dosyaları, neyin değiştiği ve ne işe yaradığı |
+| **Sorunlar** | Yalnızca derlemeyi kıran ya da hata üreten şeyler: derlenmeyen kod, artık uymayan bir çağrı, olağan bir yolda çalışma hatası, veri kaybı, başarısız olan bir migration, bir güvenlik açığı ya da bir çağıranı kıran değişiklik. Her biri satırı, koddan kanıtı ve bir düzeltmeyle gelir. |
+| **Kontrol edilmeye değer** | Bir şeyi kırdığı bilinmeyen ama bakmaya değer en fazla 8 nokta: bir davranış değişikliği ya da testi olmayan riskli bir yol gibi |
+
+Stil, adlandırma ve biçim asla bildirilmez.
+
+- Değişen bir satırdaki sorun, **Değişen dosyalar**'da o satırda bir işaret olarak da görünür.
+- **İnceleme yorumu olarak ekle**, bir sorunu ya da kontrol edilecek noktayı kendi satırında bekleyen bir yoruma çevirir; göndermeden önce düzenleyebilirsin. **Tüm sorunları incelememe ekle** bunu her sorun için yapar. Değişen bir satırda olmayan bir sorun satır yorumu olamaz; onu özette belirt.
+- **İnceleme özeti olarak kullan**, özeti, değişiklikleri, sorunları ve kontrol edilecek noktaları bekleyen incelemenin özetine yazar.
+- İncelemeyi gönderene kadar hiçbir şey gönderilmez.
+- Yeni commit'ler gelince inceleme eski bir commit için yapılmış diye işaretlenir ve işaretleri diff'ten kalkar; **Yeniden incele** yeni commit'leri de kapsar. Bir deneme bitemezse wizmoni daha düşük eforla ya da daha kısa bir bağlamla kendiliğinden yeniden dener ve bunu belirtir.
+
+İnceleme **Ayarlar → Asistan**'da seçili motorla çalışır. Her inceleme **İçgörüler → Analizler** altında *Pull request kod incelemesi* olarak saklanır. İzleyiciler incelemeleri okuyabilir; operatörler ve üstü başlatabilir.
 
 ### Birleştirme
 
@@ -343,13 +429,20 @@ Conflict çözmek için çalıştırma (operate) yetkisi, token'da da **Contents
 
 ## Regresyon izleme
 
-wizmoni bir sunucudaki her deploy'u izler; deploy GitHub'dan, deploy API'sinden, platformdan ya da elle gelmiş olabilir:
+wizmoni bir sunucudaki her deploy'u izler; deploy GitHub'dan, deploy API'sinden, platformdan ya da elle gelmiş olabilir. Varsayılan ayarlarla:
 
-1. Yeni sürümün oturması için 2 dakika bekler.
-2. Sonraki 30 dakikayı deploy öncesi 30 dakikayla karşılaştırır.
-3. Kontrol deploy'dan 32 dakika sonra çalışır. 6 saate kadar eski deploy'lar kontrol edilir.
+1. **Isınma:** önbellekler, bağlantılar ve yeni instance'lar ısınırken deploy'dan sonraki ilk 10 dakikayı atlar.
+2. **Karşılaştırma:** sonraki 30 dakikayı deploy öncesi 30 dakikayla her metriğin medyanı üzerinden karşılaştırır; böylece birkaç aykırı değer sonucu belirlemez.
+3. **Doğrulama:** kötüleşmiş görünen bir metrik 30 dakika sonra yeniden ölçülür; regresyon yalnızca hâlâ sürüyorsa bildirilir.
 
-Bir metrik, ancak aşağıdaki iki payı birden aşarak kötü yöne giderse regresyon sayılır:
+İlk sonuç deploy'dan 40 dakika, doğrulanmış bir regresyon 70 dakika sonra gelir. 6 saate kadar eski deploy'lar kontrol edilir.
+
+Bir metrik ancak şunların hepsi doğruysa regresyon sayılır:
+
+- aşağıdaki tablodaki iki payı da aşarak kötü yöne gider: oransal değişim ve mutlak değişim;
+- deploy sonrasındaki değer, deploy öncesindeki olağan dalgalanmanın dışındadır: öncesindeki değerlerin %90'ından yüksektir, düşmesi kötü olan bir metrikte ise %90'ından düşüktür;
+- pencerenin ikinci yarısında da kötüdür; böylece yeni sürüm ısınırken geçen bir sıçrama sayılmaz;
+- gecikme, CPU, bellek ve worker birikimi için: trafik deploy'un iki yanında %50'den fazla değişmemiştir. Bu metrikler yükü izler; trafik ikiye katlandığında yavaşlayan bir p95 koddan çok trafiği anlatır. Hata oranları, yeniden başlatmalar ve sağlık kontrolleri her zaman karşılaştırılır.
 
 | Metrik | Ne zaman regresyon |
 |---|---|
@@ -374,30 +467,50 @@ Bir kontrol şu durumlardan biriyle biter:
 
 | Durum | Anlamı |
 |---|---|
-| **Temiz** | İzlenen hiçbir metrik iki payı birden aşarak kötü yöne gitmedi |
-| **Regresyon** | En az biri gitti |
+| **Temiz** | İzlenen hiçbir metrikte regresyon yok |
+| **Doğrulanıyor** | Bazı metrikler kötüleşmiş göründü; gösterilen zamanda yeniden ölçülür |
+| **Regresyon** | Doğrulama penceresinde de kötüydüler. *Deploy regresyonu* bildirimi şimdi gönderilir |
+| **Toparlandı** | Önce kötü göründüler ama doğrulama penceresinde yeniden sınırların içindeydiler. Bildirim gönderilmez |
+| **Belirsiz** | Trafik, gecikme ve kaynakları adil yargılamaya izin vermeyecek kadar değişti; hata oranları ve sağlık kontrolleri temizdi |
 | **Veri yok** | Hiçbir metriğin iki yanda da yeterli noktası yoktu |
-| **Yeni deploy geldi** | 32 dakika içinde sunucuya başka bir deploy geldi; onun yerine o kontrol edilir |
+| **Yeni deploy geldi** | Kontrol bitmeden sunucuya başka bir deploy geldi; onun yerine o kontrol edilir |
 
-Regresyon, değişen metriklerle birlikte *Deploy regresyonu* bildirimini gönderir. Bildirimin bağlantısı kontrolü Pipeline'lar sekmesinde, her metriğin öncesi ve sonrasıyla açar. Pull request sayfası da birleştirmenin yaptığı deploy'ların kontrollerini gösterir.
+Bir kontrolü açınca her metriğin deploy öncesi ve sonrası değerlerini, doğrulama değerini ve sayılmayan metriklerin notunu görürsün: *Trafik değişti*, *Olağan dalgalanma*, *Yalnızca ısınma* ya da *Normale döndü*. Kontrol ayrıca karşılaştırdığı pencereleri ve trafiğin ne kadar değiştiğini de söyler.
 
-Regresyonu bir hüküm değil, bakılacak bir sinyal olarak gör. Mesai bitiminde düşen trafik ya da planlı bir migration da regresyon gibi görünebilir.
+*Deploy regresyonu* bildirimi Pipeline'lar sekmesindeki kontrole bağlanır. Pull request sayfası da birleştirmenin yaptığı deploy'ların kontrollerini gösterir.
+
+### Ayarlar
+
+Regresyon izleme panelindeki **Ayarlar**, izlemeyi projenin tüm sunucuları için belirler. Yöneticiler değiştirir; diğerleri okuyabilir.
+
+- **Deploy'ları regresyon için izle:** izlemeyi proje için kapatır ve açar.
+- **Isınma:** deploy'dan sonra atlanan 0 ile 60 dakika. JVM ya da büyük bir önbellek gibi uzun ısınan servislerde artır.
+- **Karşılaştırma penceresi:** deploy'un her iki yanında 10 ile 120 dakika. Uzun pencere kısa dalgalanmaları gizler ama daha geç bildirir.
+- **Doğrulama gecikmesi:** şüpheli bir regresyonun yeniden ölçülmesinden önceki 0 ile 120 dakika. 0, doğrulamadan hemen bildirir.
+- **Trafik toleransı:** gecikme ve kaynaklar artık yargılanmadan önce trafiğin ne kadar değişebileceği, %10 ile %500.
+- **İzlenen metrikler:** her metriği kapat ya da oransal ve mutlak paylarını değiştir.
+
+**Varsayılanlara dön** yukarıdaki değerleri geri getirir. Her kontrol kullandığı ısınmayı ve pencereyi kaydeder; ayarları değiştirmek önceki kontrolleri yeniden yazmaz.
+
+### Bir regresyon karşısında
+
+Regresyonu bir hüküm değil, bakılacak bir sinyal olarak gör. Planlı bir migration ya da kullanıcı davranışındaki ani bir değişim de regresyon gibi görünebilir. Sorun koddaysa sunucunun bağındaki **Geri al** önceki sürümü deploy eder; bkz. [Geri almak](#geri-almak). Birini beklemeden geri almak için tetikleyicisi *Deploy regresyonunda*, eylemi *Regresyona yol açan deploy* seçili *Deploy'u geri al* olan bir flow kur; bkz. [Flow'lar](08-flows.md#regresyona-yol-açan-deployu-geri-almak). Kaydettiği kararlar doğru görünene kadar kuru çalıştırmada bırak.
 
 ## Güvenlik
 
 - **Değişiklik yalnızca commit olarak:** wizmoni secret'lara ve environment kurallarına asla dokunmaz. Dosya yalnızca biri bir workflow'u kaydettiğinde ya da bir conflict çözümünü commit ettiğinde yazar; o da sıradan bir commit olarak: varsayılan olarak pull request'li yeni bir branch'te, asla force push olmadan; branch bu arada ilerlediyse GitHub reddeder.
-- **Yazma yalnızca düğmeyle:** wizmoni GitHub'a yalnızca biri deploy, onay, red, iptal, yeniden çalıştırma, yorum, inceleme, birleştirme, GitHub'a gönderme ya da birleştirmeyi commit etme düğmelerinden birine bastığında yazar. Kendi başına yalnızca çalıştırmaları, logları ve pull request'leri okur.
+- **Yazma yalnızca düğmeyle ya da kurduğun bir flow'la:** wizmoni GitHub'a yalnızca biri pipeline başlatma, deploy, geri alma, onay, red, iptal, yeniden çalıştırma, yorum, inceleme, birleştirme, GitHub'a gönderme ya da birleştirmeyi commit etme düğmelerinden birine bastığında ya da bir yöneticinin kurup kuru çalıştırmadan çıkardığı bir flow bir pipeline başlattığında veya bir deploy'u geri aldığında yazar. Kendi başına yalnızca çalıştırmaları, logları ve pull request'leri okur.
 - **GitHub'ın kuralları geçerli:** branch koruması, zorunlu inceleyiciler ve environment kuralları eskisi gibi çalışır; wizmoni bunları aşamaz.
 - **İzlenebilir:** her yazma işlemi kullanıcının adıyla denetim kaydına girer. GitHub'daki her yorum ve incelemenin sonunda *Sent from wizmoni by <ad>* satırı olur.
 - **Token:** diskte şifreli durur. `AUTH_SECRET` değişirse token okunamaz hale gelir; token'ı değiştir.
 - **Roller:**
   - İzleyiciler yalnızca okur.
-  - Operatörler ayrıca deploy eder, onaylar, inceler, analiz eder, birleştirir, conflict çözer ve başarısız çalıştırmaları Claude'a sorar.
-  - Yöneticiler ayrıca bağlantıları, repoları ve bağları yönetir, workflow'ları GitHub'a gönderir.
+  - Operatörler ayrıca workflow başlatır, deploy eder, geri alır, onaylar, inceler, analiz eder, birleştirir, conflict çözer ve başarısız çalıştırmaları Claude'a sorar.
+  - Yöneticiler ayrıca bağlantıları, repoları ve bağları yönetir, workflow'ları GitHub'a gönderir ve regresyon izleme ayarlarını değiştirir.
 
 ## Sınırlar
 
-- Şimdilik yalnızca GitHub destekleniyor. Sağlayıcı katmanı GitLab ve Azure DevOps için hazır.
+- Pipeline'lar, deploy'lar ve geri almalar GitLab CI, Google Cloud Build ve Argo CD ile de çalışır; [CI/CD sağlayıcıları](36-ci-cd-providers.md) bölümüne bak. Pull request'ler, workflow düzenleyicisi ve çakışma çözümü yalnızca GitHub'da var.
 - wizmoni webhook almak yerine GitHub'a düzenli olarak sorar; yeni bir çalıştırma 20 saniye ile 2 dakika içinde görünür.
 - **Açık** her reponun en son güncellenen 50 açık pull request'ini gösterir. **Birleşen**, **Kapanan** ve **Tümü** her sayfada repo başına 30 tane okur.
 - Workflow editörü 200 KB'a kadar dosya alır. Conflict çözümü 400 KB'a kadar dosyaları okur ve Claude'a bir seferde yaklaşık 120.000 karaktere kadar çakışma gönderir; dışarıda kalan dosyaları sayfa adıyla söyler.
@@ -415,12 +528,13 @@ Regresyonu bir hüküm değil, bakılacak bir sinyal olarak gör. Mesai bitimind
    - Uç noktanın p95'i bugün 180 ms ve bu çağrı yaklaşık 100 ms ekliyor.
    - Claude birleştirmeden önce bir zaman aşımı ve `POST /pay` için yük testi öneriyor.
    - İnceleme taslağı, yeni çağrıya satır içi yorumla birlikte değişiklik istiyor.
-4. **İnceleme.** **İncelememde kullan** formu dolduruyor. Metni kısaltıp **Değişiklik iste**'yi gönderiyorsun.
+4. **İnceleme.** **İncelememde kullan** inceleme penceresini taslakla açıyor. Özeti kısaltıp **Değişiklik iste**'yi gönderiyorsun.
 5. **Birleştirme.** Yazar zaman aşımı ve test ekliyor. Yeniden analiz ediyorsun, *düşük* çıkıyor; onaylayıp **Squash ile birleştir**'e basıyorsun.
 6. **Deploy.** *Deploy* workflow'u `main` üzerinde çalışıyor ve `production` onayını bekliyor. **Onay bekleyenler** altından onaylıyorsun; *api-prod*'a bir deploy işareti düşüyor.
-7. **Kontrol.** 32 dakika sonra **Birleşme sonrası** regresyon kontrolünü gösteriyor:
+7. **Kontrol.** 40 dakika sonra **Birleşme sonrası** regresyon kontrolünü gösteriyor:
    - *Temiz*: p95 %8 arttı, aralıkta;
-   - ya da *Regresyon*: kötü yöne giden metrikle birlikte; bildirim gitmiş, geri alıp almamaya karar vermen gerekiyor.
+   - ya da *Doğrulanıyor*: aynı trafikte p95 %70 arttı. 30 dakika sonra ya yalnızca ısınma olduğu için *Toparlandı*, ya da kötü yöne giden metrik ve gönderilen bildirimle *Regresyon* oluyor.
+8. **Geri alma.** *Regresyon* durumunda *api-prod*'daki **Geri al** önceki deploy çalıştırmasını yeniden çalıştırıyor. *Regresyona yol açan deploy*'u geri alan bir *Deploy regresyonunda* flow'u varsa bu, kimse düğmeye basmadan oluyor ve flow'un çalıştırması nedenini kaydediyor.
 
 <!-- foot -->
 ← Önceki: [Durum sayfası ve mobil nöbet](33-status-page-oncall.md) · [Dokümantasyon](README.md) · Sonraki: [Job çalıştırmaları: Cloud Run job'ları ve Kubernetes CronJob'ları](35-executions.md) →

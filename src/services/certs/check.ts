@@ -1,14 +1,16 @@
-import { connect as netConnect } from 'node:net';
-import type { DetailedPeerCertificate, TLSSocket } from 'node:tls';
-import { connect as tlsConnect } from 'node:tls';
+import { createHash } from 'node:crypto';
+import { mergeAttempts, problemsOf, statusOf } from '@/core/certs/problems';
 import type { CertificateTarget } from '@/core/certs/targets';
-import { certificateTargets } from '@/core/certs/targets';
-import type { CertificateCheck } from '@/core/certs/types';
-import { daysLeft, isGoogleManaged } from '@/core/certs/types';
-import { describeError } from '@/core/format/errors';
+import { addressOf, certificateTargets, identityOf } from '@/core/certs/targets';
+import type { CertificateCheck, CheckFailureStage } from '@/core/certs/types';
+import { daysLeft, isGoogleManaged, needsConfirmation, outcomeSignature } from '@/core/certs/types';
 import type { ResourceRecord } from '@/services/resources/repo';
 import { getResource, rawSecretOf } from '@/services/resources/repo';
-import type { Socket } from 'node:net';
+import type { PeerReading } from './probe';
+import { probe } from './probe';
+import type { Attempted, UploadedMaterial } from './readings';
+import { persistReadings, storedChecks, uploadedMaterial } from './readings';
+import { factsOf, pemOf } from './x509';
 
 /**
  * Certificate checks: a TLS handshake with each TLS address of a resource, about once an hour.
@@ -18,6 +20,20 @@ import type { Socket } from 'node:net';
  */
 const CHECK_EVERY_MS = 60 * 60_000;
 const TIMEOUT_MS = 8_000;
+const RETRY_DELAY_MS = 5_000;
+const SHARED_FOR_MS = 10 * 60_000;
+
+export interface CheckMaterial extends UploadedMaterial {
+  secret: Record<string, unknown>;
+}
+
+export interface CheckOptions {
+  retryDelayMs?: number;
+  timeoutMs?: number;
+  natsInfoWaitMs?: number;
+  closeWaitMs?: number;
+  force?: boolean;
+}
 
 interface Cached {
   at: number;
@@ -25,82 +41,31 @@ interface Cached {
   refreshing: Promise<CertificateCheck[]> | null;
 }
 
-const store = globalThis as typeof globalThis & { __wizmoniCerts?: Map<string, Cached> };
+const store = globalThis as typeof globalThis & { __wizmoniCerts?: Map<string, Cached>; __wizmoniCertProbes?: Map<string, { at: number; result: Promise<Attempted | null> }> };
 const cache: Map<string, Cached> = store.__wizmoniCerts ?? new Map();
 store.__wizmoniCerts = cache;
+const shared: Map<string, { at: number; result: Promise<Attempted | null> }> = store.__wizmoniCertProbes ?? new Map();
+store.__wizmoniCertProbes = shared;
 
-function nameOf(value: unknown): string {
-  if (!value || typeof value !== 'object') return '';
-  const entries = Object.entries(value as Record<string, string | string[]>);
-  const common = entries.find(([key]) => key === 'CN');
-  if (common) return Array.isArray(common[1]) ? common[1].join(', ') : common[1];
-  return entries.map(([key, part]) => `${key}=${Array.isArray(part) ? part.join('+') : part}`).join(', ');
-}
-
-function isoOf(text: string | undefined): string | null {
-  if (!text) return null;
-  const at = Date.parse(text);
-  return Number.isNaN(at) ? null : new Date(at).toISOString();
-}
-
-function chainOf(peer: DetailedPeerCertificate): CertificateCheck['chain'] {
-  const chain: CertificateCheck['chain'] = [];
-  const seen = new Set<string>([peer.fingerprint256]);
-  let current: DetailedPeerCertificate | undefined = peer.issuerCertificate;
-  while (current && !seen.has(current.fingerprint256) && chain.length < 6) {
-    seen.add(current.fingerprint256);
-    chain.push({ subject: nameOf(current.subject), issuer: nameOf(current.issuer), validTo: isoOf(current.valid_to) });
-    if (current.issuerCertificate === current) break;
-    current = current.issuerCertificate;
-  }
-  return chain;
-}
-
-function readingOf(socket: TLSSocket, target: CertificateTarget): CertificateCheck {
-  const peer = socket.getPeerCertificate(true) as DetailedPeerCertificate;
-  const now = Date.now();
-  const validTo = isoOf(peer.valid_to);
-  const subject = nameOf(peer.subject);
-  const issuer = nameOf(peer.issuer);
-  const keyType = peer.asn1Curve || peer.nistCurve ? 'EC' : peer.modulus ? 'RSA' : null;
-  const cipher = socket.getCipher();
-  const chain = chainOf(peer);
+function base(target: CertificateTarget, trusted: boolean, now: number): CertificateCheck {
+  const identity = identityOf(target);
   return {
-    address: `${target.host}:${target.port}`,
+    address: addressOf(target),
     role: target.role,
     checkedAt: now,
-    ok: true,
-    error: null,
-    subject: subject || null,
-    altNames: (peer.subjectaltname ?? '')
-      .split(',')
-      .map((item) => item.trim().replace(/^(DNS|IP Address):/, ''))
-      .filter(Boolean),
-    issuer: issuer || null,
-    validFrom: isoOf(peer.valid_from),
-    validTo,
-    daysLeft: daysLeft(validTo, now),
-    serial: peer.serialNumber ?? null,
-    fingerprint256: peer.fingerprint256 ?? null,
-    keyType,
-    keyBits: typeof peer.bits === 'number' ? peer.bits : null,
-    protocol: socket.getProtocol() ?? null,
-    cipher: cipher?.standardName ?? cipher?.name ?? null,
-    authorized: target.tls.insecure ? null : socket.authorized,
-    authorizationError: target.tls.insecure || socket.authorized ? null : String(socket.authorizationError ?? ''),
-    selfSigned: chain.length === 0 && nameOf(peer.subject) === nameOf(peer.issuer),
-    chain,
-    managedBy: isGoogleManaged(target.host) ? 'google' : null,
-  };
-}
-
-function failed(target: CertificateTarget, error: unknown): CertificateCheck {
-  return {
-    address: `${target.host}:${target.port}`,
-    role: target.role,
-    checkedAt: Date.now(),
     ok: false,
-    error: describeError(error),
+    status: 'unreachable',
+    error: null,
+    failure: null,
+    problems: [],
+    identity: identity.name,
+    sni: identity.sni,
+    verify: target.verify,
+    trust: trusted ? 'configured' : 'system',
+    attempts: 1,
+    confirmed: false,
+    streak: 0,
+    recovered: null,
     subject: null,
     altNames: [],
     issuer: null,
@@ -111,126 +76,177 @@ function failed(target: CertificateTarget, error: unknown): CertificateCheck {
     fingerprint256: null,
     keyType: null,
     keyBits: null,
+    signatureAlgorithm: null,
     protocol: null,
     cipher: null,
     authorized: null,
     authorizationError: null,
     selfSigned: false,
     chain: [],
-    managedBy: null,
+    ocsp: null,
+    managedBy: isGoogleManaged(target.host) ? 'google' : null,
   };
 }
 
-function handshake(target: CertificateTarget, key: string | undefined, socket?: Socket): Promise<CertificateCheck> {
-  return new Promise((resolve, reject) => {
-    const tls = tlsConnect({
-      ...(socket ? { socket } : { host: target.host, port: target.port }),
-      servername: target.tls.serverName || (/^[\d.:]+$/.test(target.host) ? undefined : target.host),
-      ca: target.tls.ca || undefined,
-      cert: target.tls.cert || undefined,
-      key: target.tls.cert ? key || undefined : undefined,
-      rejectUnauthorized: false,
-    });
-    const timer = setTimeout(() => tls.destroy(new Error(`No TLS handshake with ${target.host}:${target.port} within ${TIMEOUT_MS} ms.`)), TIMEOUT_MS);
-    tls.once('secureConnect', () => {
-      clearTimeout(timer);
-      try {
-        resolve(readingOf(tls, target));
-      } catch (error) {
-        reject(error);
-      } finally {
-        tls.end();
-        tls.destroy();
-      }
-    });
-    tls.once('error', (error) => {
-      clearTimeout(timer);
-      reject(error);
-    });
-  });
+function unreachable(target: CertificateTarget, trusted: boolean, stage: CheckFailureStage, code: string | null, message: string, now: number): CertificateCheck {
+  return { ...base(target, trusted, now), error: message, failure: { stage, code } };
 }
 
-/**
- * NATS: read the server's INFO line in plain text and switch to TLS when it offers it. A server
- * that wants TLS first (`handshake_first`) sends nothing, so after a short wait the handshake
- * starts on a new connection. A server without TLS gives no reading.
- */
-function natsHandshake(target: CertificateTarget, key: string | undefined): Promise<CertificateCheck | null> {
-  return new Promise((resolve, reject) => {
-    const socket = netConnect({ host: target.host, port: target.port });
-    let buffer = '';
-    let settled = false;
-    const finish = (action: () => void) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      action();
-    };
-    const timer = setTimeout(() => {
-      finish(() => {
-        socket.destroy();
-        handshake(target, key).then(resolve, reject);
-      });
-    }, 2_000);
-    socket.on('data', (chunk) => {
-      buffer += chunk.toString('utf8');
-      const end = buffer.indexOf('\r\n');
-      if (end < 0) {
-        if (buffer.length > 64 * 1024) finish(() => (socket.destroy(), reject(new Error('The server did not send a NATS INFO line.'))));
-        return;
-      }
-      const line = buffer.slice(0, end);
-      finish(() => {
-        if (!line.startsWith('INFO ')) {
-          socket.destroy();
-          reject(new Error('The server did not answer like a NATS server.'));
-          return;
-        }
-        let info: { tls_required?: boolean; tls_available?: boolean } = {};
-        try {
-          info = JSON.parse(line.slice(5)) as typeof info;
-        } catch {
-        }
-        if (!info.tls_required && !info.tls_available) {
-          socket.destroy();
-          resolve(null);
-          return;
-        }
-        socket.removeAllListeners('data');
-        handshake(target, key, socket).then(resolve, reject);
-      });
-    });
-    socket.once('error', (error) => finish(() => reject(error)));
-  });
+function readingOf(target: CertificateTarget, trusted: boolean, peer: PeerReading, now: number): Attempted {
+  const leaf = factsOf(peer.leaf);
+  const chain = peer.chain.map((item) => factsOf(item));
+  const problems = problemsOf(
+    {
+      validFrom: leaf.validFrom,
+      validTo: leaf.validTo,
+      verify: target.verify,
+      authorizationError: peer.authorizationError,
+      identityError: peer.identityError,
+      keyType: leaf.keyType,
+      keyBits: leaf.keyBits,
+      signatureAlgorithm: leaf.signatureAlgorithm,
+      chainSignatures: chain.map((link) => ({ subject: link.subject, algorithm: link.signatureAlgorithm, selfSigned: link.selfSigned })),
+      protocol: peer.protocol,
+      ocsp: peer.ocsp,
+    },
+    now,
+  );
+  const check: CertificateCheck = {
+    ...base(target, trusted, now),
+    ok: true,
+    status: statusOf(problems),
+    error: peer.clientCertNote,
+    problems,
+    subject: leaf.subject || null,
+    altNames: [...leaf.dnsNames, ...leaf.ipAddresses],
+    issuer: leaf.issuer || null,
+    validFrom: leaf.validFrom,
+    validTo: leaf.validTo,
+    daysLeft: daysLeft(leaf.validTo, now),
+    serial: leaf.serial,
+    fingerprint256: leaf.fingerprint256,
+    keyType: leaf.keyType,
+    keyBits: leaf.keyBits,
+    signatureAlgorithm: leaf.signatureAlgorithm,
+    protocol: peer.protocol,
+    cipher: peer.cipher,
+    authorized: target.verify ? peer.authorized && !peer.identityError : null,
+    authorizationError: target.verify ? peer.authorizationError ?? (peer.identityError ? `ERR_TLS_CERT_ALTNAME_INVALID: ${peer.identityError}` : null) : null,
+    selfSigned: leaf.selfSigned,
+    chain: chain.map((link) => ({ subject: link.subject, issuer: link.issuer, validTo: link.validTo, fingerprint256: link.fingerprint256, selfSigned: link.selfSigned })),
+    ocsp: peer.ocsp?.status ?? null,
+  };
+  return { check, facts: { leaf, chain, pems: [pemOf(peer.leaf.raw), ...peer.chain.map((item) => pemOf(item.raw))] } };
 }
 
-async function checkTarget(target: CertificateTarget, secret: Record<string, unknown>): Promise<CertificateCheck | null> {
-  const key = typeof secret[target.keyField] === 'string' ? (secret[target.keyField] as string) : undefined;
-  try {
-    return target.protocol === 'nats' ? await natsHandshake(target, key) : await handshake(target, key);
-  } catch (error) {
-    return failed(target, error);
-  }
+function materialFor(target: CertificateTarget, material: CheckMaterial): { ca: string[]; cert?: string; key?: string } {
+  const ca = [target.tls.ca, ...material.trust].filter((pem) => typeof pem === 'string' && pem.trim().length > 0);
+  const ownKey = material.secret[target.keyField];
+  if (target.tls.cert) return { ca, cert: target.tls.cert, key: typeof ownKey === 'string' && ownKey ? ownKey : undefined };
+  if (material.client) return { ca, cert: material.client.cert, key: material.client.key };
+  return { ca };
+}
+
+async function attempt(target: CertificateTarget, material: CheckMaterial, options: CheckOptions, infoWaitMs: number): Promise<Attempted | null> {
+  const identity = identityOf(target);
+  const tls = materialFor(target, material);
+  const trusted = tls.ca.length > 0;
+  const result = await probe({
+    host: target.host,
+    port: target.port,
+    protocol: target.protocol,
+    identity: identity.name,
+    sni: identity.sni,
+    ca: tls.ca,
+    cert: tls.cert,
+    key: tls.key,
+    timeoutMs: options.timeoutMs ?? TIMEOUT_MS,
+    natsInfoWaitMs: infoWaitMs,
+    closeWaitMs: options.closeWaitMs,
+  });
+  const now = Date.now();
+  if (result.kind === 'no-tls') return target.required ? { check: unreachable(target, trusted, 'no-tls', null, result.detail, now), facts: null } : null;
+  if (result.kind === 'failed') return { check: unreachable(target, trusted, result.stage, result.code, result.message, now), facts: null };
+  return readingOf(target, trusted, result.peer, now);
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function confirmedAttempt(target: CertificateTarget, material: CheckMaterial, options: CheckOptions): Promise<Attempted | null> {
+  const wait = options.natsInfoWaitMs ?? 1_500;
+  const first = await attempt(target, material, options, wait);
+  if (!first) return null;
+  if (first.check.status === 'valid' && !needsConfirmation(first.check.problems)) return first;
+  await sleep(options.retryDelayMs ?? RETRY_DELAY_MS);
+  const second = await attempt(target, material, options, wait * 3);
+  if (!second) return { ...first, check: { ...first.check, confirmed: false } };
+  return { check: mergeAttempts(first.check, second.check, outcomeSignature), facts: second.facts ?? first.facts };
+}
+
+function sharedKey(target: CertificateTarget, material: CheckMaterial): string {
+  const tls = materialFor(target, material);
+  const identity = identityOf(target);
+  return createHash('sha256')
+    .update(JSON.stringify([target.protocol, target.host, target.port, identity.name, target.verify, target.required, tls.ca, tls.cert ?? '', tls.key ? createHash('sha256').update(tls.key).digest('hex') : '']))
+    .digest('hex');
+}
+
+function withStreak(check: CertificateCheck, previous: CertificateCheck[]): CertificateCheck {
+  const signature = outcomeSignature(check);
+  if (signature === 'valid') return { ...check, streak: 0 };
+  const before = previous.find((item) => item.address === check.address && item.role === check.role);
+  const prior = before && typeof before.streak === 'number' && outcomeSignature({ status: before.status ?? (before.ok ? 'valid' : 'unreachable'), problems: before.problems ?? [], failure: before.failure ?? null }) === signature ? before.streak : 0;
+  return { ...check, streak: prior + 1 };
+}
+
+export async function checkTargets(targets: CertificateTarget[], material: CheckMaterial, previous: CertificateCheck[], options: CheckOptions = {}): Promise<Attempted[]> {
+  const now = Date.now();
+  for (const [key, entry] of shared) if (now - entry.at > SHARED_FOR_MS) shared.delete(key);
+  const results = await Promise.all(
+    targets.map(async (target) => {
+      const key = sharedKey(target, material);
+      const reuse = options.force ? undefined : shared.get(key);
+      let pending = reuse?.result;
+      if (!pending) {
+        pending = confirmedAttempt(target, material, options).catch((error: unknown) => ({
+          check: unreachable(target, false, 'tls', null, error instanceof Error ? error.message : String(error), Date.now()),
+          facts: null,
+        }));
+        shared.set(key, { at: now, result: pending });
+      }
+      const outcome = await pending;
+      return outcome ? { ...outcome, check: withStreak(outcome.check, previous) } : null;
+    }),
+  );
+  return results.filter((item): item is Attempted => item !== null);
 }
 
 /** Check every TLS address of the resource now. */
-export async function checkResourceCertificates(resource: ResourceRecord): Promise<CertificateCheck[]> {
+export async function checkResourceCertificates(resource: ResourceRecord, options: CheckOptions = {}): Promise<CertificateCheck[]> {
   const targets = certificateTargets(resource.kind, resource.config);
-  if (!targets.length) return [];
+  const previous = cache.get(resource.id)?.checks ?? (await storedChecks(resource.id).catch(() => []));
+  if (!targets.length) {
+    await persistReadings(resource, []).catch(() => undefined);
+    return [];
+  }
   const secret: Record<string, unknown> = await rawSecretOf(resource.id).catch(() => ({}));
-  const checks = await Promise.all(targets.map((target) => checkTarget(target, secret)));
-  return checks.filter((check): check is CertificateCheck => check !== null);
+  const uploads = await uploadedMaterial(resource.projectId, resource.id, resource.clusterId ?? null).catch(() => ({ trust: [], client: null }));
+  const results = await checkTargets(targets, { secret, ...uploads }, previous, options);
+  const alerts = await persistReadings(resource, results).catch(() => new Map<string, CertificateCheck['alert']>());
+  return results.map((result) => ({ ...result.check, alert: alerts.get(result.check.address) ?? previous.find((item) => item.address === result.check.address)?.alert ?? null }));
 }
 
 /** Check now and keep the result; at most one check per resource runs at a time. */
-export async function refreshCertificates(resourceId: string): Promise<CertificateCheck[]> {
+export async function refreshCertificates(resourceId: string, options: CheckOptions = {}): Promise<CertificateCheck[]> {
   const cached = cache.get(resourceId) ?? { at: 0, checks: [], refreshing: null };
   cache.set(resourceId, cached);
   if (cached.refreshing) return cached.refreshing;
   cached.refreshing = (async () => {
     const resource = await getResource(resourceId);
     if (!resource) return [];
-    const checks = await checkResourceCertificates(resource);
+    const checks = await checkResourceCertificates(resource, options);
     cached.at = Date.now();
     cached.checks = checks;
     return checks;
@@ -240,12 +256,27 @@ export async function refreshCertificates(resourceId: string): Promise<Certifica
   return cached.refreshing;
 }
 
+const loading = new Map<string, Promise<void>>();
+
+async function seed(resourceId: string): Promise<void> {
+  const pending = loading.get(resourceId) ?? (async () => {
+    const stored = await storedChecks(resourceId).catch(() => []);
+    if (!cache.has(resourceId)) {
+      const at = stored.reduce((latest, check) => Math.max(latest, check.checkedAt ?? 0), 0);
+      cache.set(resourceId, { at, checks: stored, refreshing: null });
+    }
+  })().finally(() => loading.delete(resourceId));
+  loading.set(resourceId, pending);
+  await pending;
+}
+
 /**
  * The latest readings, at once. When they are older than an hour a new check starts in the
  * background and the next collection sees its result; the first call after a start returns
  * nothing while the first check runs.
  */
 export async function latestCertificates(resourceId: string): Promise<CertificateCheck[]> {
+  if (!cache.has(resourceId)) await seed(resourceId);
   const cached = cache.get(resourceId);
   if (!cached || (!cached.refreshing && Date.now() - cached.at >= CHECK_EVERY_MS)) {
     void refreshCertificates(resourceId).catch(() => undefined);
@@ -258,5 +289,13 @@ export function certificatesCheckedAt(resourceId: string): number | null {
 }
 
 export function forgetCertificates(resourceId: string): void {
-  cache.delete(resourceId);
+  const cached = cache.get(resourceId);
+  if (cached) cached.at = 0;
+  void refreshCertificates(resourceId, { force: true }).catch(() => undefined);
+}
+
+export function applyAlert(resourceId: string, address: string, alert: CertificateCheck['alert']): void {
+  const cached = cache.get(resourceId);
+  if (!cached) return;
+  cached.checks = cached.checks.map((check) => (check.address === address ? { ...check, alert } : check));
 }

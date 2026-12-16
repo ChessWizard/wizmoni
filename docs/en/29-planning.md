@@ -4,19 +4,17 @@
 
 # Planning
 
-**Operate → Planning** answers the questions that come before an outage: when will a limit be reached at today's growth, what does a target such as 50 million messages a day need, how much can one instance really carry, and does the system behave as we believe when a part of it goes away. Every answer starts from figures wizmoni measured; nothing is a rule of thumb.
+**Operate → Planning** answers the questions that come before an outage: when will a limit be reached at today's growth, what does a target such as 50 million messages a day need, and what stops when a part of the system goes away. Every answer starts from figures wizmoni measured; nothing is a rule of thumb. How much one instance really carries, and whether the system survives the loss of a part, are measured under [Tests](37-tests.md) with load tests and chaos experiments.
 
-## The five tabs
+## The three tabs
 
 | Tab | Question | Built from |
 |---|---|---|
 | Forecast | When does each metric reach its limit? | 28 days of hourly history per metric |
 | What-if | What does more load need, and when does it arrive? | The system model, a growth factor, a target rate or a daily volume |
-| Load tests | How much does one instance carry? | k6 summaries plus wizmoni's own metrics for the test window |
-| Chaos | Does the system survive the loss of a part? | Experiments that scale a service down, or a fault you apply by hand, judged against a baseline |
 | Dependencies | What stops if this goes down? | The topology, the failure behaviour you declare per relation and the last chaos run |
 
-The tab you are on is kept in the address (`?tab=forecast`), so a link opens the same view. The old **Insights → Capacity** address opens **Planning → What-if**.
+The tab you are on is kept in the address (`?tab=forecast`), so a link opens the same view. The old **Insights → Capacity** address opens **Planning → What-if**. Load tests and chaos experiments moved to **Tests**; `?tab=loadtests`, `?tab=chaos` and the addresses of single tests and runs open them there.
 
 ## Forecast
 
@@ -50,6 +48,10 @@ The table shows, for each metric, the value now, its limit and where that limit 
 
 With **Open findings for limits forecast to be reached** on (the default), the hourly check opens a **Limit forecast to be reached** finding for every metric in the warning window — a warning, critical inside the critical window — saying where the metric stands, in how many days it reaches its limit and how fast it grows. The finding resolves by itself when the forecast moves out of the window, for example after you raise the limit or once a one-off backfill stops weighing on the trend. A low-confidence forecast never alerts. Both windows are 1 to 90 days and the critical one cannot be longer than the warning one; turning the alerts off resolves the open forecast findings. Changing these settings needs the admin role and is audited.
 
+### Claude's forecast assessment
+
+The forecast is a formula: it extends the history it is given. Once you turn it on, every 12 hours by default (see [Scheduled Claude analyses](11-assistant.md#scheduled-claude-analyses)), Claude reviews it with what a formula does not see — the incidents and deploys of the last 30 days and the project's history digest — and writes **Claude's forecast assessment** at the end of the tab. For each metric it names, Claude gives the date it expects, whether it agrees with the computed date, expects it sooner or later or thinks it unlikely, and how sure it is. That note sits in the metric's row under the computed dates, which stay as they are, and in its chart's details with Claude's reasoning. The assessment adds the assumptions Claude made, the actions it suggests and what to watch, with when it was produced and the window of data it read. **Run now** (operators and above) runs it at once, and every run is kept on **Insights → Analyses**. Below the table, **Sources** says when the figures were *Measured*, when the *Computed estimate* was made and when the *Claude assessment* was produced.
+
 ## What-if
 
 The load scenarios formerly under **Insights → Capacity** live here. Pick what grows (the whole system, or one service and everything it feeds) and how much:
@@ -71,92 +73,17 @@ The **growth timeline** above the results puts dates on it:
 
 Dates assume the growth of the last weeks continues in a straight line. Check them against the Forecast tab, which also sees daily and weekly patterns.
 
+### Claude's what-if assessment
+
+Once you turn it on, every 24 hours by default, Claude reviews the whole system at ×1.5, ×2, ×3 and ×5 and the growth of each entry point, with the incidents and deploys of the last 30 days and the history digest, and writes **Claude's what-if assessment** at the end of the tab: which limit it expects to be reached first and when, whether the computed dates look right to it, the assumptions it made and the order of changes. A scenario for the whole system at one of those factors shows Claude's note for that step under the results, and an entry point's growth timeline shows Claude's note about that entry point. The scenario you run is always computed on the spot from the latest measurements; Claude's assessment says when it was produced and from which window of data, so an older reading is not taken for today's. **Run now** (operators and above) runs it at once, and every run is kept on **Insights → Analyses**.
+
 ## Load tests
 
-A k6 run says what its clients saw; wizmoni adds what the service did in the same minutes, so a load test becomes a measured capacity per instance.
-
-### Importing a summary
-
-**Import k6 summary** (operator role) takes a file or pasted JSON of up to 2 MB in any of the three forms k6 writes: the file of `k6 run --summary-export=summary.json`, the `data` object `handleSummary()` receives, or the machine-readable summary of newer k6 versions. Name the test and link the **resource under test**, the API or worker the load reached. wizmoni places the test window from the summary: the end time it carries, or the import time, minus the test's duration. When you import later than the test ran, give the start and end yourself. Enter the instance count only when wizmoni does not measure it (an API or worker without a platform).
-
-### From CI
-
-Create an ingest token with the **Load tests (k6)** scope under **Project settings → Ingest**, keep it in a CI secret, and post the summary after the test. The **Load tests** tab shows the command with your console's address and your resource:
-
-```bash
-k6 run --summary-export=summary.json load.js
-curl -sS -X POST "https://wizmoni.example.com/api/ingest/loadtests?resource=orders-api&name=nightly-load" \
-  -H "Authorization: Bearer $WIZMONI_INGEST_TOKEN" \
-  -H "Content-Type: application/json" \
-  --data-binary @summary.json
-```
-
-| Query parameter | Meaning |
-|---|---|
-| `resource` | the resource's name or id; omit it to keep the test unlinked |
-| `name` | the test's name; `k6 <date and time>` when omitted |
-| `instances` | instance count, when wizmoni does not measure it |
-| `startedAt`, `endedAt` | the window, as ISO time or epoch seconds or milliseconds, when the test did not just end |
-
-The answer is `201` with the test's address in the console, its window, the request rate, whether the service saturated and why, the capacity per instance and whether it is measured or a lower bound. `401` means the token is missing, revoked, expired or without the scope; `404` an unknown resource; `400` a body that is not a k6 summary, a resource that is not an API or a worker, or an unusable window; `413` a body over 2 MB. A test may last up to 24 hours and cannot end in the future.
-
-### What the analysis says
-
-For the test window wizmoni reads the linked resource's own metrics: the served rate, the instances, latency and errors and, for a worker, the backlog. The service **saturated** when any of these signals fired:
-
-| Signal | Fires when |
-|---|---|
-| Thresholds crossed | a k6 threshold failed |
-| Client-side failures | k6 saw more failed requests than the resource's error limit (1% by default) |
-| Latency climbed | the p95 k6 saw exceeds the resource's latency limit, or the server's latency in the last third of the test is at least twice the first third |
-| Server errors | the server's error share went over the error limit |
-| Backlog grew | a worker's backlog grew by more than 2% of what it processed (at least 50 messages) |
-
-The peak rate is the highest rate the server sustained for three readings in a row, divided by the instances running at that peak. When the service saturated, that is the **measured capacity** per instance. When it did not, the service could take more, and the figure is only a **lower bound**: run a heavier test. Without server metrics for the window, the client's request rate is used instead.
-
-**Apply to capacity** (admin role) writes the figure, rounded, into the resource's **capacity per instance** setting, which API forms now have as well as worker forms. From then on the what-if, the capacity rules and the forecast limits use the measured number instead of an estimate. **Analyse again** re-reads the server metrics, for example after late collections; deleting a test leaves an applied capacity as it is.
+Load tests are now under **Tests → Load tests**: importing a k6 summary, posting one from CI with an ingest token and reading the analysis are described in [Tests → Load tests](37-tests.md#load-tests).
 
 ## Chaos experiments
 
-A chaos experiment states a hypothesis — *if one worker goes away, the backlog stays under 10,000 and drains within 5 minutes* — applies a fault, watches the metrics and gives a verdict. Run them in staging first.
-
-### Safety model
-
-- **Off by default.** An admin turns experiments on per project by typing the project's slug; the tab then says since when. They cannot be turned off while a run is active.
-- **One run at a time** per project; starting one asks you to type the target's name.
-- **Recorded before applied.** The run is written before the platform is touched. If the platform refuses the change, the run ends at once as *The fault could not be injected* and nothing was tested.
-- **Automatic rollback with retries.** When the fault ends — its time is up, a guardrail trips, someone presses **Stop now**, or the target was removed — wizmoni restores the previous instance count, retrying after 15 s, 30 s, 1 min and up to every 10 min until it succeeds.
-- **An alarm when it cannot.** After three failed attempts a critical **Chaos rollback failed** finding opens and notifies like any other critical finding. Restore the count on the platform yourself and press **I restored it by hand** on the run: retries stop and the finding resolves.
-- **Guardrails** are read every 10 seconds; the first breach ends the fault immediately and rolls it back.
-- **Quiet alerts**, when chosen, hold new findings of the affected resources until the recovery window ends; what is still open then is announced. The rollback alarm is never held.
-
-### Writing an experiment
-
-| Field | Meaning |
-|---|---|
-| Target | the resource the fault hits |
-| Hypothesis | what you expect, in your own words |
-| Fault | **Scale down**: an API or worker on Cloud Run (manual scaling), Kubernetes or Docker Compose runs N instances, fewer than now; or **Manual fault**: steps you apply yourself, with how to undo them |
-| Fault duration | 1 to 60 minutes |
-| Recovery window | 1 to 120 minutes after the fault (15 by default) in which the metrics should come back |
-| Expectations | conditions that must hold during the fault, such as `api.error_pct ≤ 1`; a broken one fails the run without stopping it |
-| Guardrails | conditions that stop the fault at once, such as `worker.backlog ≤ 50000` |
-| Quiet alerts | hold new alerts of the affected resources during the run |
-
-Conditions name any metric key of any resource in the project with `≤` or `≥` and a number; the form offers the keys the resource reports.
-
-### A run, and its verdict
-
-A run is *running* while the fault is on, *recovering* during the recovery window and *completed* once judged. wizmoni compares three phases: a **baseline** of the 15 minutes before the start, the **fault**, and the **recovery** window. It watches the target's key metrics, those of every resource in its blast radius (see [Capacity and system analysis](07-capacity.md)) and every metric named in a condition, up to 60 series. A series is **affected** when it leaves its baseline band during the fault — the largest of three standard deviations, 10% of the baseline and 2% of the series' largest reading — and **recovered** at the first of two readings back inside that band. The run page draws every watched series with markers for the start, the end of the fault and the recovery.
-
-| Verdict | When |
-|---|---|
-| Passed | every expectation held and every affected series recovered within the window |
-| Failed | an expectation broke, or something did not recover in time |
-| Aborted | a guardrail tripped, the run was stopped, the target was removed, or the fault could not be injected |
-| Inconclusive | not enough data to judge an expectation or the recovery |
-
-A run in recovery is judged as soon as everything has recovered, or at the end of the window; **Finish and judge now** judges it with what is there. While a run is active, every Planning tab shows a banner with **Stop now**.
+Chaos experiments are now under **Tests → Chaos**, with the same safety model, form and verdicts: see [Tests → Chaos experiments](37-tests.md#chaos-experiments). While a chaos run is active, every Planning tab still shows a banner with **Stop now**.
 
 ## Dependencies
 
@@ -170,21 +97,21 @@ For each resource the tab answers *if this goes down, what happens?* It lists th
 | Unaffected | it does not notice |
 | Unknown | not declared yet |
 
-*Fails* and *Unknown* count as **hard** dependencies. Resources are sorted by risk: hard dependencies count double and a single point of failure adds more. Each row shows the last chaos run on that resource, whose verdict is the proof; runs that could not inject their fault do not count. **Plan an experiment** opens the Chaos tab with the resource as target. The tiles count declared behaviours, hard dependencies, single points of failure and resources proved by a passing chaos run. Declaring behaviour needs the admin role and is audited.
+*Fails* and *Unknown* count as **hard** dependencies. Resources are sorted by risk: hard dependencies count double and a single point of failure adds more. Each row shows the last chaos run on that resource, whose verdict is the proof; runs that could not inject their fault do not count. **Plan an experiment** opens **Tests → Chaos** with the resource as target. The tiles count declared behaviours, hard dependencies, single points of failure and resources proved by a passing chaos run. Declaring behaviour needs the admin role and is audited.
 
 ## Roles and audit
 
 | Action | Role |
 |---|---|
 | Read every tab | Viewer |
-| Import or re-analyse a load test; stop a chaos run or judge it now | Operator |
-| Forecast alert settings; apply or delete a load test; turn chaos on or off; write, delete and start experiments; confirm a manual restore; declare dependency behaviour | Admin |
+| Run Claude's forecast or what-if assessment now | Operator |
+| Forecast alert settings; declare dependency behaviour | Admin |
 
-The audit log records forecast settings, load tests imported (with the token that sent them), applied and deleted, chaos switched on and off, experiments created, updated and deleted, and each run's start, failed start, end, rollback, manual restore and verdict.
+The audit log records forecast settings and declared dependency behaviour. Load tests and chaos experiments are audited as described under [Tests](37-tests.md#roles-and-audit).
 
 ## Example
 
-A Redis's memory grows about 11% a week. The forecast says *Soon*: 90% of `maxmemory` now, the limit in about 7 days, the earliest in 6, with high confidence, and a warning finding opens. Meanwhile the target is 50 million webhooks a day: the what-if, scoped to the edge API with a measured peak factor of 1.5, turns that into 868 requests a second at the busiest hour, ×2.9 today's. It says the webhook workers need 9 instances against a cap of 6, and the timeline puts that volume 14 weeks away at today's growth. A k6 run from CI against two worker instances saturates at 230 messages a second (the backlog grew): a measured 115 per instance, applied to the worker. A chaos run scales the workers from 3 to 1 for 5 minutes with the guardrail `worker.backlog ≤ 50000`: the backlog peaks at 8,000 and drains 4 minutes after the rollback, so the hypothesis passes and the dependency view shows the workers as proved.
+A Redis's memory grows about 11% a week. The forecast says *Soon*: 90% of `maxmemory` now, the limit in about 7 days, the earliest in 6, with high confidence, and a warning finding opens. Meanwhile the target is 50 million webhooks a day: the what-if, scoped to the edge API with a measured peak factor of 1.5, turns that into 868 requests a second at the busiest hour, ×2.9 today's. It says the webhook workers need 9 instances against a cap of 6, and the timeline puts that volume 14 weeks away at today's growth. How the workers' capacity was measured with a load test, and their resilience proved with a chaos run, is told in the [Tests example](37-tests.md#example).
 
 <!-- foot -->
 ← Previous: [Traces](28-traces.md) · [Documentation](README.md) · Next: [Costs](30-costs.md) →

@@ -1,10 +1,15 @@
 import type { ClusterDerived } from '../clusters/derive';
 import { compareVersions } from '../nats/monitor';
+import { CONFIRM_GAP, CONFIRM_STATE } from '../insights/confirm';
 import type { RuleDefinition, RuleHit } from './types';
 import { sustainedMin } from './types';
 
 function cluster(derived: unknown): ClusterDerived | null {
   return derived && (derived as { kind?: string }).kind === 'cluster' ? (derived as ClusterDerived) : null;
+}
+
+function age(seconds: number | null): string | number {
+  return seconds === null ? '—' : Math.round(seconds);
 }
 
 /** A member is down or has not been read for three of its intervals. */
@@ -14,17 +19,50 @@ export const clusterMemberDown: RuleDefinition<{ _: boolean }> = {
   category: 'availability',
   defaults: { _: true },
   fixes: 3,
+  confirm: CONFIRM_STATE,
+  confirmGroup: 'member',
   evaluate({ derived }) {
     const current = cluster(derived);
     if (!current) return [];
     return current.members
-      .filter((member) => !member.fresh)
+      .filter((member) => (member.down ?? !member.fresh) && !member.fresh)
       .map((member) => ({
         subject: `member:${member.name}`,
         severity: current.health.hasQuorum ? ('WARN' as const) : ('CRIT' as const),
-        params: { member: member.name, up: current.health.up, size: current.health.size, error: member.error ?? '—' },
-        evidence: { member: member.name, status: member.status, ageSec: member.ageSec, error: member.error },
+        params: {
+          member: member.name,
+          up: current.health.up,
+          size: current.health.size,
+          error: member.error ?? '—',
+          basis: `msg:rule.cluster.member.down.basis.${member.seenByPeers === false ? 'peers' : 'refused'}`,
+        },
+        evidence: { member: member.name, status: member.status, ageSec: member.ageSec, error: member.error, reach: member.reach ?? null, seenByPeers: member.seenByPeers ?? null },
       }));
+  },
+};
+
+export const clusterMemberUnreadable: RuleDefinition<{ _: boolean }> = {
+  key: 'cluster.member.unreadable',
+  appliesTo: 'cluster',
+  category: 'monitoring',
+  defaults: { _: true },
+  fixes: 3,
+  confirm: CONFIRM_GAP,
+  confirmGroup: 'member',
+  evaluate({ derived }) {
+    const current = cluster(derived);
+    if (!current) return [];
+    return current.members
+      .filter((member) => !member.fresh && member.down === false)
+      .map((member) => {
+        const why = member.seenByPeers === true ? 'peers' : member.reach === 'late' ? 'late' : 'unknown';
+        return {
+          subject: `member:${member.name}`,
+          severity: member.seenByPeers === true ? ('INFO' as const) : ('WARN' as const),
+          params: { member: member.name, ageSec: age(member.ageSec), error: member.error ?? '—', why: `msg:rule.cluster.member.unreadable.why.${why}` },
+          evidence: { member: member.name, status: member.status, ageSec: member.ageSec, error: member.error, reach: member.reach ?? null, seenByPeers: member.seenByPeers ?? null },
+        };
+      });
   },
 };
 
@@ -35,10 +73,26 @@ export const clusterQuorumLost: RuleDefinition<{ _: boolean }> = {
   category: 'availability',
   defaults: { _: true },
   fixes: 3,
+  confirm: CONFIRM_STATE,
   evaluate({ derived }) {
     const current = cluster(derived);
     if (!current || current.health.hasQuorum || current.members.length === 0) return [];
-    return [{ subject: 'quorum', severity: 'CRIT', params: { up: current.health.up, quorum: current.health.quorum, size: current.health.size }, evidence: { health: current.health } }];
+    const down = current.health.down ?? current.health.size - current.health.up;
+    return [{ subject: 'quorum', severity: 'CRIT', params: { up: Math.max(0, current.health.size - down), down, quorum: current.health.quorum, size: current.health.size }, evidence: { health: current.health } }];
+  },
+};
+
+export const clusterUnreadable: RuleDefinition<{ _: boolean }> = {
+  key: 'cluster.unreadable',
+  appliesTo: 'cluster',
+  category: 'monitoring',
+  defaults: { _: true },
+  fixes: 2,
+  confirm: CONFIRM_GAP,
+  whenFailed: true,
+  evaluate({ error, reach }) {
+    if (!error) return [];
+    return [{ subject: 'members', severity: reach?.outage ? 'INFO' : 'WARN', params: { error }, evidence: { error, outage: reach?.outage ?? null } }];
   },
 };
 
@@ -49,6 +103,7 @@ export const clusterLeaderless: RuleDefinition<{ windowFrames: number }> = {
   category: 'availability',
   defaults: { windowFrames: 2 },
   fixes: 2,
+  confirm: CONFIRM_STATE,
   evaluate({ derived, history, params }) {
     const current = cluster(derived);
     if (!current || current.health.up === 0) return [];
@@ -69,6 +124,7 @@ export const clusterSplitBrain: RuleDefinition<{ _: boolean }> = {
   category: 'durability',
   defaults: { _: true },
   fixes: 2,
+  confirm: CONFIRM_STATE,
   evaluate({ derived }) {
     const current = cluster(derived);
     if (!current?.redis || current.redis.primaries.length < 2) return [];
@@ -83,6 +139,7 @@ export const clusterStreamLeaderless: RuleDefinition<{ _: boolean }> = {
   category: 'availability',
   defaults: { _: true },
   fixes: 2,
+  confirm: CONFIRM_STATE,
   evaluate({ derived }) {
     const current = cluster(derived);
     if (!current?.natsCluster || !current.health.hasQuorum) return [];
@@ -222,7 +279,9 @@ export const clusterRelationsOnMembers: RuleDefinition<{ _: boolean }> = {
 
 export const CLUSTER_RULES = [
   clusterMemberDown,
+  clusterMemberUnreadable,
   clusterQuorumLost,
+  clusterUnreadable,
   clusterLeaderless,
   clusterSplitBrain,
   clusterStreamLeaderless,

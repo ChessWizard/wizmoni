@@ -4,7 +4,7 @@
 
 # Kapasite ve sistem analizi
 
-wizmoni projeyi tek bir çizge olarak okur: her kaynak taşıdığı yük ve taşıyabileceği en fazla yükle, her ilişki boyunca akan iş miktarıyla. İki ekran bu çizgeyle çalışır: **İçgörüler → Sistem analizi** parçaların bugün birlikte nasıl davrandığını söyler, **Planlama → Ya olursa** onları daha fazla yük altında projekte eder. [Planlama](29-planning.md) ayrıca sınırlara ne zaman ulaşılacağını tahmin eder, kapasiteyi yük testleriyle ölçer ve dayanıklılığı kaos deneyleriyle kanıtlar. İkisi de sayı uydurmaz: her değer ölçülmüştür, her projeksiyon ölçülmüş bir değerin bir çarpanla çarpımıdır.
+wizmoni projeyi tek bir çizge olarak okur: her kaynak taşıdığı yük ve taşıyabileceği en fazla yükle, her ilişki boyunca akan iş miktarıyla. İki ekran bu çizgeyle çalışır: **İçgörüler → Sistem analizi** parçaların bugün birlikte nasıl davrandığını söyler, **Planlama → Ya olursa** onları daha fazla yük altında projekte eder. [Planlama](29-planning.md) ayrıca sınırlara ne zaman ulaşılacağını tahmin eder; [Testler](37-tests.md) kapasiteyi yük testleriyle ölçer ve dayanıklılığı kaos deneyleriyle kanıtlar. İkisi de sayı uydurmaz: her değer ölçülmüştür, her projeksiyon ölçülmüş bir değerin bir çarpanla çarpımıdır.
 
 ## İkisinin arkasındaki model
 
@@ -29,7 +29,9 @@ Yeni bir kaynak türü yalnızca kendi adaptörünü ister (`src/core/system/ada
 - **Etki alanı** — bir kaynak çökerse ne durur. Çöken bir hub'a yazanlar yayınlayamaz, tüketicileri aç kalır ve açlık o tüketicilerin beslediklerine yayılır. Çöken bir servisi ya da depoyu çağıranlar listelenir ama izlenmez: yeniden deneyebilir ya da kısıtlı çalışabilirler.
 - **Tek hata noktaları** — yedeği olmayan kaynaklar (tek NATS kopyası, kopyasız Redis, tek instance'la sınırlı servis), kaç kaynağın onlara bağımlı olduğuna göre sıralanır.
 
-**Bulgular ve öneriler**, hesaplamanın bulduklarını düz cümlelerle listeler. **Claude ile yorumla**, hesaplanan sonucu adlar ve yuvarlanmış sayılarla, proje bağlamıyla birlikte gönderir; Claude değerlendirmeyi ve öncelik sıralı aksiyonları yazar. O çağrının modelini ve eforunu düğmenin yanında seç; analiz **İçgörüler → Analizler** altında saklanır.
+**Bulgular ve öneriler**, hesaplamanın bulduklarını düz cümlelerle listeler. **Claude ile yorumla**, hesaplanan sonucu adlar ve yuvarlanmış sayılarla, proje bağlamıyla birlikte gönderir; Claude değerlendirmeyi ve öncelik sıralı aksiyonları yazar. O çağrının modelini ve eforunu düğmenin yanında seç; analiz **İçgörüler → Analizler** altında saklanır. Çağrı başarısız olursa panel nedenini sade bir dille söyler ve **Yeniden dene** onu aynı yerde tekrarlar.
+
+Sayfanın sonundaki **Claude'un sistem değerlendirmesi**, Claude'un tüm analizi kendi okumasıdır; biri düğmeye bastığında değil, açtığında belirli aralıklarla yapılır (varsayılan olarak 24 saatte bir, bkz. [Zamanlanmış Claude analizleri](11-assistant.md#zamanlanmış-claude-analizleri)). Claude akışları, her giriş noktasından çıkan yolları ve tek hata noktalarını toplanan geçmişle ve son 30 günün olayları ve deploy'larıyla birlikte gözden geçirir ve her biri için beklentisini söyler: bir risk, bir sınırın yaklaştığını görüyorsa bir tarih, ne kadar emin olduğu ve dayandığı varsayımlar. Bir akış hakkındaki notu o akışın satırında görünür. Panel değerlendirmenin ne zaman, hangi modelle, hangi veri penceresinden oluşturulduğunu, bir sonrakinin ne zaman geleceğini ve günün zamanlanmış çağrılarından kaçının kullanıldığını gösterir; **Şimdi çalıştır** (operatör ve üstü) hemen bir tane çalıştırır. Sayfadaki her değer zamanıyla birlikte *Ölçülen*, *Hesaplanan tahmin* ya da *Claude değerlendirmesi* olarak işaretlenir; böylece formülden gelen bir sayı Claude'un okumasıyla, Claude'unki de formülle karıştırılmaz.
 
 ## Yük senaryoları
 
@@ -53,7 +55,7 @@ Tablo her boyut için şimdiki değeri, senaryodaki değeri, sınırı ve aksiyo
 ## Doğru okumak
 
 - Hızlar son toplamalardan gelir. Senaryoyu sakin değil yoğun bir saatte çalıştır.
-- *Alt sınır* işaretli instance başı hız, hiç doymamış bir worker'dan gelir. Bunun hesabına kapasite almadan önce onu bir yük testiyle ölç ve sonucu uygula ([Planlama → Yük testleri](29-planning.md#yük-testleri)) ya da bir kuyruğun bir kez birikmesine izin ver.
+- *Alt sınır* işaretli instance başı hız, hiç doymamış bir worker'dan gelir. Bunun hesabına kapasite almadan önce onu bir yük testiyle ölç ve sonucu uygula ([Testler → Yük testleri](37-tests.md#yük-testleri)) ya da bir kuyruğun bir kez birikmesine izin ver.
 - Yaş sınırı olan bir stream bayt hızı × yaş kadar saklar; olmayan şu an tuttuğu kadar. Redis belleğinin trafikle büyüdüğü varsayılır; anahtar uzayı sabit bir önbellek daha az büyür.
 
 ## Örnek

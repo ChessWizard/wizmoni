@@ -175,6 +175,8 @@ export function messageFor(locale: Locale, input: NotifyInput, project: { name: 
   if (typeof input.params.flow === 'string') facts.push({ label: t('notif.slack.field.flow'), value: input.params.flow });
   if (input.kind === 'backup.failed' || input.kind === 'backup.overdue') sections.push({ heading: t('notif.slack.todo'), lines: [t('notif.backup.todo.1'), t('notif.backup.todo.2')], numbered: true });
   if (input.kind === 'flow.failed') sections.push({ heading: t('notif.slack.todo'), lines: [t('notif.flow.todo.1'), t('notif.flow.todo.2')], numbered: true });
+  if (input.kind === 'test.failed') sections.push({ heading: t('notif.slack.todo'), lines: [t('notif.test.todo.1'), t('notif.test.todo.2')], numbered: true });
+  if (input.kind === 'test.skipped') sections.push({ heading: t('notif.slack.todo'), lines: [t('notif.test.skippedTodo.1'), t('notif.test.skippedTodo.2')], numbered: true });
   if (incident) {
     facts.unshift({ label: t('notif.slack.field.incident'), value: `#${incident.number} · ${t(`incident.status.${incident.status}`, undefined, incident.status)}` });
     if (incident.root) facts.push({ label: t('notif.slack.field.root'), value: incident.root });

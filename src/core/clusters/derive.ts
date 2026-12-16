@@ -4,6 +4,7 @@ import { processedRate } from '../nats/derive';
 import { compareVersions } from '../nats/monitor';
 import type { RedisDerived } from '../redis/derive';
 import type { ClusterableKind } from '../resources/kinds';
+import { classifyFailure, targetSide } from '../insights/reach';
 
 /**
  * A cluster read through its members. Every member is collected as a resource of its own;
@@ -56,13 +57,20 @@ export interface ClusterMember {
   leads: number;
   publishedRate: number | null;
   processedRate: number | null;
+  reach?: MemberReach;
+  seenByPeers?: boolean | null;
+  down?: boolean;
 }
+
+export type MemberReach = 'fresh' | 'late' | 'failing' | 'unknown';
 
 export interface ClusterHealth {
   size: number;
   up: number;
   quorum: number;
   hasQuorum: boolean;
+  down?: number;
+  unread?: number;
   leader: string | null;
   /** Peers the cluster reports that are not members in wizmoni, so they are not watched. */
   unmonitored: string[];
@@ -138,6 +146,35 @@ export interface ClusterDerived {
 export function isFresh(reading: { collectedAt: number | null; intervalSec: number; status: MemberStatus; enabled: boolean }, now: number): boolean {
   if (!reading.enabled || !reading.collectedAt || reading.status === 'DOWN') return false;
   return now - reading.collectedAt <= Math.max(30, reading.intervalSec * 3) * 1000;
+}
+
+export const PEER_ACTIVE_SEC = 60;
+
+export function memberReach(reading: { collectedAt: number | null; status: MemberStatus; enabled: boolean; error: string | null }, fresh: boolean): MemberReach {
+  if (fresh) return 'fresh';
+  if (!reading.enabled || (reading.collectedAt === null && !reading.error)) return 'unknown';
+  return reading.status === 'DOWN' || reading.error ? 'failing' : 'late';
+}
+
+export function peerSeen(entries: { offline: boolean; activeAgoSec: number | null }[], leaderSeen: boolean): boolean | null {
+  if (leaderSeen) return true;
+  if (!entries.length) return null;
+  return entries.some((entry) => !entry.offline && (entry.activeAgoSec === null || entry.activeAgoSec <= PEER_ACTIVE_SEC));
+}
+
+export function confirmedDown(reach: MemberReach, seen: boolean | null, error: string | null): boolean {
+  if (reach === 'fresh') return false;
+  if (seen !== null) return !seen;
+  return reach === 'failing' && (error === null || targetSide(classifyFailure(error)));
+}
+
+function withReach<D>(row: ClusterMember, reading: MemberReading<D>, seen: boolean | null): ClusterMember {
+  const reach = memberReach(reading, row.fresh);
+  return { ...row, reach, seenByPeers: reach === 'fresh' ? true : seen, down: confirmedDown(reach, seen, reading.error) };
+}
+
+function countDown(members: ClusterMember[]): { down: number; unread: number } {
+  return { down: members.filter((member) => member.down).length, unread: members.filter((member) => !member.fresh && !member.down).length };
 }
 
 function sum(values: (number | null | undefined)[]): number | null {
@@ -331,6 +368,13 @@ export function mergeNats(input: { name: string; members: MemberReading<NatsDeri
   const versions = [...new Set(servers.map((server) => server.version).filter(Boolean))];
   const size = Math.max(input.members.length, metaSize ?? 0);
   const quorum = input.quorum ?? defaultQuorum('nats', size);
+  const peerEntries = (name: string) => {
+    if (!name) return [];
+    const fromMeta = peers.filter((peer) => peer.name === name && !(peer.current && peer.lag === 0 && peer.activeAgoSec === 0 && servers.some((server) => server.name === name)));
+    const fromEntries = [...streamEntries, ...consumerEntries].filter((entry) => entry.fromLeader).flatMap((entry) => entry.peers.filter((peer) => peer.name === name));
+    return [...fromMeta, ...fromEntries];
+  };
+  const leaderNames = new Set(metas.map((meta) => meta.leader).filter(Boolean));
   const memberRows = input.members.map((member) => {
     const serverName = member.derived?.server.name ?? '';
     const live = fresh.includes(member) && Boolean(serverName) && Boolean(member.derived?.jetstream.enabled);
@@ -338,8 +382,13 @@ export function mergeNats(input: { name: string; members: MemberReading<NatsDeri
       published: live && streams.some((stream) => stream.pubRate !== null) ? published.get(serverName) ?? 0 : null,
       processed: live && consumers.some((consumer) => consumer.ackRate !== null) ? processed.get(serverName) ?? 0 : null,
     };
-    return natsMember(member, fresh.includes(member), now, serverName ? leaderCounts[serverName] ?? 0 : 0, work);
+    const row = natsMember(member, fresh.includes(member), now, serverName ? leaderCounts[serverName] ?? 0 : 0, work);
+    return withReach(row, member, peerSeen(peerEntries(serverName), Boolean(serverName) && leaderNames.has(serverName)));
   });
+  const offlineUnmonitored = peers.filter((peer) => !peer.monitored && peer.offline).length;
+  const counted = countDown(memberRows);
+  const jetstreamOn = views.some(({ derived }) => derived.jetstream.enabled);
+  const natsQuorum = size - counted.down - offlineUnmonitored >= quorum && !(jetstreamOn && metas.length > 0 && !metaLeader);
 
   const jetstreams = views.map(({ derived }) => derived.jetstream).filter((jetstream) => jetstream.enabled);
   const storageUsed = sum(jetstreams.map((jetstream) => jetstream.storageUsed)) ?? 0;
@@ -377,7 +426,7 @@ export function mergeNats(input: { name: string; members: MemberReading<NatsDeri
     writeDeadlineSec: maxOf(servers.map((item) => item.writeDeadlineSec)) ?? 0,
     authRequired: servers.length > 0 && servers.every((item) => item.authRequired),
     tlsRequired: servers.length > 0 && servers.every((item) => item.tlsRequired),
-    healthy: servers.length > 0 && servers.every((item) => item.healthy) && fresh.length >= quorum,
+    healthy: servers.length > 0 && servers.every((item) => item.healthy) && natsQuorum,
     latencyMs: maxOf(servers.map((item) => item.latencyMs)) ?? 0,
     monitorPublic: servers.some((item) => item.monitorPublic === true) ? true : servers.every((item) => item.monitorPublic === false) ? false : null,
     clusterName,
@@ -429,7 +478,9 @@ export function mergeNats(input: { name: string; members: MemberReading<NatsDeri
       size,
       up: fresh.length,
       quorum,
-      hasQuorum: fresh.length >= quorum,
+      hasQuorum: natsQuorum,
+      down: counted.down + offlineUnmonitored,
+      unread: counted.unread,
       leader: metaLeader,
       unmonitored: peers.filter((peer) => !peer.monitored).map((peer) => peer.name),
       versions,
@@ -463,41 +514,32 @@ export function mergeRedis(input: { members: MemberReading<RedisDerived>[]; now:
   const size = input.members.length;
   const quorum = input.quorum ?? defaultQuorum('redis', size);
   const ops = sum(derived.map((item) => item.rates.ops));
+  const freshPrimary = fresh.find((member) => member.derived?.replication.role === 'master')?.derived ?? null;
+  const freshReplicas = fresh.filter((member) => member.derived?.replication.role === 'slave').map((member) => member.derived as RedisDerived);
+  const redisSeen = (member: MemberReading<RedisDerived>): boolean | null => {
+    const last = member.derived;
+    if (!last) return null;
+    if (last.replication.role === 'master' && freshReplicas.length) return freshReplicas.some((replica) => replica.replication.linkStatus === 'up' && (replica.replication.lastIoSec ?? 0) <= PEER_ACTIVE_SEC);
+    if (freshPrimary && freshPrimary !== last) {
+      const listed = freshPrimary.replication.replicas.find((replica) => replica.address === last.address);
+      if (listed) return listed.state === 'online';
+    }
+    return null;
+  };
+  const redisRows = input.members.map((member) => withReach(redisMemberRow(member, fresh.includes(member), now), member, fresh.includes(member) ? true : redisSeen(member)));
+  const redisCounted = countDown(redisRows);
   return {
     kind: 'cluster',
     at: maxOf(derived.map((item) => item.at)) ?? now,
     memberKind: 'redis',
-    members: input.members.map((member) => {
-      const item = member.derived;
-      return {
-        id: member.id,
-        name: member.name,
-        status: member.status,
-        fresh: fresh.includes(member),
-        ageSec: member.collectedAt ? Math.max(0, (now - member.collectedAt) / 1000) : null,
-        error: member.error,
-        serverName: item?.address ?? null,
-        role: item?.replication.role === 'master' ? 'primary' : item?.replication.role === 'slave' ? 'replica' : item ? 'member' : null,
-        version: item?.version ?? null,
-        clientInRate: item?.rates.ops ?? null,
-        clientOutRate: null,
-        internalInRate: null,
-        internalOutRate: null,
-        connections: item?.clients.connected ?? null,
-        cpuShare: item?.rates.cpuPct === null || item?.rates.cpuPct === undefined ? null : item.rates.cpuPct / 100,
-        memoryBytes: item?.memory.used ?? null,
-        storageUsed: null,
-        storageMax: null,
-        leads: item?.replication.role === 'master' ? 1 : 0,
-        publishedRate: null,
-        processedRate: null,
-      };
-    }),
+    members: redisRows,
     health: {
       size,
       up: fresh.length,
       quorum,
-      hasQuorum: fresh.length >= quorum && primaries.length > 0,
+      hasQuorum: size - redisCounted.down >= quorum && (primaries.length > 0 || replicas.some((replica) => replica.linkUp)),
+      down: redisCounted.down,
+      unread: redisCounted.unread,
       leader: primaries.length === 1 ? primaries[0] : null,
       unmonitored: [],
       versions: [...new Set(derived.map((item) => item.version).filter((version): version is string => Boolean(version)))],
@@ -516,6 +558,33 @@ export function mergeRedis(input: { members: MemberReading<RedisDerived>[]; now:
   };
 }
 
+function redisMemberRow(member: MemberReading<RedisDerived>, fresh: boolean, now: number): ClusterMember {
+  const item = member.derived;
+  return {
+    id: member.id,
+    name: member.name,
+    status: member.status,
+    fresh,
+    ageSec: member.collectedAt ? Math.max(0, (now - member.collectedAt) / 1000) : null,
+    error: member.error,
+    serverName: item?.address ?? null,
+    role: item?.replication.role === 'master' ? 'primary' : item?.replication.role === 'slave' ? 'replica' : item ? 'member' : null,
+    version: item?.version ?? null,
+    clientInRate: item?.rates.ops ?? null,
+    clientOutRate: null,
+    internalInRate: null,
+    internalOutRate: null,
+    connections: item?.clients.connected ?? null,
+    cpuShare: item?.rates.cpuPct === null || item?.rates.cpuPct === undefined ? null : item.rates.cpuPct / 100,
+    memoryBytes: item?.memory.used ?? null,
+    storageUsed: null,
+    storageMax: null,
+    leads: item?.replication.role === 'master' ? 1 : 0,
+    publishedRate: null,
+    processedRate: null,
+  };
+}
+
 /** ClickHouse replicas and shards: the queries and inserts they take together, and how far replication lags. */
 export function mergeClickHouse(input: { members: MemberReading<ClickHouseDerived>[]; now: number; quorum: number | null }): ClusterDerived {
   const { now } = input;
@@ -524,42 +593,20 @@ export function mergeClickHouse(input: { members: MemberReading<ClickHouseDerive
   const size = input.members.length;
   const quorum = input.quorum ?? defaultQuorum('clickhouse', size);
   const queries = sum(derived.map((item) => item.load.queryRate));
+  const clickhouseRows = input.members.map((member) => withReach(clickhouseMemberRow(member, fresh.includes(member), now), member, fresh.includes(member) ? true : null));
+  const clickhouseCounted = countDown(clickhouseRows);
   return {
     kind: 'cluster',
     at: maxOf(derived.map((item) => item.at)) ?? now,
     memberKind: 'clickhouse',
-    members: input.members.map((member) => {
-      const item = member.derived;
-      const disk = item?.disks.find((entry) => entry.name === 'default') ?? item?.disks[0];
-      return {
-        id: member.id,
-        name: member.name,
-        status: member.status,
-        fresh: fresh.includes(member),
-        ageSec: member.collectedAt ? Math.max(0, (now - member.collectedAt) / 1000) : null,
-        error: member.error,
-        serverName: item?.server.hostName ?? null,
-        role: item ? 'member' : null,
-        version: item?.server.version ?? null,
-        clientInRate: item?.load.queryRate ?? null,
-        clientOutRate: item?.load.insertedRowsRate ?? null,
-        internalInRate: null,
-        internalOutRate: null,
-        connections: item?.connections.total ?? null,
-        cpuShare: item?.cpu.share ?? null,
-        memoryBytes: item?.memory.tracked ?? null,
-        storageUsed: disk ? disk.total - disk.free : null,
-        storageMax: disk?.total ?? null,
-        leads: 0,
-        publishedRate: null,
-        processedRate: null,
-      };
-    }),
+    members: clickhouseRows,
     health: {
       size,
       up: fresh.length,
       quorum,
-      hasQuorum: fresh.length >= quorum,
+      hasQuorum: size - clickhouseCounted.down >= quorum,
+      down: clickhouseCounted.down,
+      unread: clickhouseCounted.unread,
       leader: null,
       unmonitored: [],
       versions: [...new Set(derived.map((item) => item.server.version).filter(Boolean))],
@@ -576,6 +623,34 @@ export function mergeClickHouse(input: { members: MemberReading<ClickHouseDerive
       keeperDown: fresh.filter((member) => member.derived?.replication.keeperSession === false).map((member) => member.name),
       bytes: maxOf(derived.map((item) => item.storage.bytes)),
     },
+  };
+}
+
+function clickhouseMemberRow(member: MemberReading<ClickHouseDerived>, fresh: boolean, now: number): ClusterMember {
+  const item = member.derived;
+  const disk = item?.disks.find((entry) => entry.name === 'default') ?? item?.disks[0];
+  return {
+    id: member.id,
+    name: member.name,
+    status: member.status,
+    fresh,
+    ageSec: member.collectedAt ? Math.max(0, (now - member.collectedAt) / 1000) : null,
+    error: member.error,
+    serverName: item?.server.hostName ?? null,
+    role: item ? 'member' : null,
+    version: item?.server.version ?? null,
+    clientInRate: item?.load.queryRate ?? null,
+    clientOutRate: item?.load.insertedRowsRate ?? null,
+    internalInRate: null,
+    internalOutRate: null,
+    connections: item?.connections.total ?? null,
+    cpuShare: item?.cpu.share ?? null,
+    memoryBytes: item?.memory.tracked ?? null,
+    storageUsed: disk ? disk.total - disk.free : null,
+    storageMax: disk?.total ?? null,
+    leads: 0,
+    publishedRate: null,
+    processedRate: null,
   };
 }
 

@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react';
 import { useEffect, useState, useTransition } from 'react';
-import { inputsText, matchingTags, parseInputs, tagMatches, workflowFile } from '@/core/delivery/model';
+import { matchingTags, tagMatches, workflowFile } from '@/core/delivery/model';
 import type { TargetView } from '@/services/delivery/pipelines';
 import { useTranslator } from '@/shared/i18n/provider';
 import { FieldLabel } from '@/shared/ui/help-tip';
@@ -10,18 +10,20 @@ import { Icon } from '@/shared/ui/icons';
 import { Modal } from '@/shared/ui/interactive';
 import { Kv, Notice } from '@/shared/ui/primitives';
 import { dispatchAction, repositoryOptionsAction } from '../actions';
-import { useErrorText } from './delivery-parts';
+import { ProviderBadge, useErrorText } from './delivery-parts';
+import { DispatchFields, useDispatchForm } from './dispatch-fields';
 
-export function DeployDialog({ project, target, onClose, onSent }: { project: { id: string }; target: TargetView; onClose: () => void; onSent: (ref: string) => void }) {
+export function DeployDialog({ project, target, onClose, onSent }: { project: { id: string }; target: TargetView; onClose: () => void; onSent: (sent: { ref: string; runId: string | null }) => void }) {
   const t = useTranslator();
   const errorText = useErrorText();
   const fallback = target.ref ?? (target.tagPattern ? '' : (target.repository.defaultBranch ?? ''));
+  const provider = target.repository.provider;
   const [branches, setBranches] = useState<string[] | null>(null);
+  const [freeRef, setFreeRef] = useState(false);
   const [tags, setTags] = useState<string[]>([]);
   const [ref, setRef] = useState(fallback);
-  const [inputs, setInputs] = useState(inputsText(target.inputs));
   const [sure, setSure] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ key: string; detail: string | null } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
@@ -36,6 +38,7 @@ export function DeployDialog({ project, target, onClose, onSent }: { project: { 
       const matched = matchingTags(target.tagPattern, result.tags);
       setTags(matched);
       setBranches(result.branches);
+      setFreeRef(Boolean(result.freeRef));
       if (matched[0]) setRef((current) => current || matched[0]);
     });
     return () => {
@@ -43,22 +46,26 @@ export function DeployDialog({ project, target, onClose, onSent }: { project: { 
     };
   }, [project.id, target.repository.id, target.tagPattern]);
 
-  const parsed = parseInputs(inputs);
+  const needsRef = provider !== 'argocd';
+  const form = useDispatchForm(project.id, target.workflow && (ref || !needsRef) ? { repositoryId: target.repository.id, workflow: target.workflow, ref, linkId: target.linkId } : null);
   const send = () =>
     start(async () => {
       setError(null);
-      if (!parsed) {
-        setError('delivery.error.inputs');
-        return;
-      }
-      const result = await dispatchAction(project.id, { linkId: target.linkId, ref, inputs: parsed });
-      if ('error' in result) setError(result.error);
-      else onSent(result.ref);
+      if (!form.inputs) return;
+      const result = await dispatchAction(project.id, { linkId: target.linkId, ref, inputs: form.inputs });
+      if ('error' in result) setError({ key: result.error, detail: result.detail ?? null });
+      else onSent({ ref: result.ref, runId: result.runId });
     });
 
   const helpLabel = t('delivery.help.aria');
   const choices = branches ? [...new Set([fallback, ...branches].filter((branch) => branch && !tags.includes(branch)))] : [];
   const offPattern = Boolean(target.tagPattern && ref && ref !== target.ref && !tagMatches(target.tagPattern, ref));
+  const workflowName = target.workflow ? workflowFile(target.workflow) : '—';
+  const warning =
+    provider === 'github'
+      ? t('delivery.deploy.warning', { workflow: workflowName, ref: ref || '—', repository: target.repository.fullName })
+      : t(`delivery.provider.${provider}.deployWarning`, { workflow: workflowName, ref: ref || target.repository.defaultBranch || '—', repository: target.repository.fullName });
+  const refHint = provider === 'argocd' ? t('delivery.provider.argocd.revisionHint') : provider === 'cloudbuild' ? t('delivery.provider.cloudbuild.refHint') : null;
 
   return (
     <Modal
@@ -71,7 +78,7 @@ export function DeployDialog({ project, target, onClose, onSent }: { project: { 
           <button type="button" className="btn" onClick={onClose}>
             {t('common.cancel')}
           </button>
-          <button type="button" className="btn btn-primary" disabled={pending || !sure || !ref || !target.workflow} onClick={send}>
+          <button type="button" className="btn btn-primary" disabled={pending || !sure || (needsRef && !ref) || !target.workflow || !form.ready} onClick={send}>
             {pending ? <Icon name="refresh" size={14} className="spin" /> : <Icon name="rocket" size={14} />}
             {t('delivery.deploy.send')}
           </button>
@@ -82,18 +89,27 @@ export function DeployDialog({ project, target, onClose, onSent }: { project: { 
         <Kv
           items={[
             [t('delivery.field.resource'), <b key="resource">{target.resource.name}</b>],
-            [t('delivery.field.repository'), <span key="repo" className="mono small">{target.repository.fullName}</span>],
-            [t('delivery.field.workflow'), <span key="workflow" className="mono small">{target.workflow ? workflowFile(target.workflow) : '—'}</span>],
-            [t('delivery.field.environment'), target.environment ?? '—'],
+            [t('delivery.field.repository'), <span key="repo" className="row wrap" style={{ gap: 6 }}><span className="mono small">{target.repository.fullName}</span><ProviderBadge provider={provider} compact /></span>],
+            ...(provider === 'argocd' ? [] : [[provider === 'github' ? t('delivery.field.workflow') : t(`delivery.provider.${provider}.workflow`), <span key="workflow" className="mono small">{workflowName}</span>] as [string, ReactNode]]),
+            ...(provider === 'github' || provider === 'gitlab' ? [[t('delivery.field.environment'), target.environment ?? '—'] as [string, ReactNode]] : []),
             ...(target.tagPattern ? [[t('delivery.field.tagPattern'), <span key="tags" className="mono small">{target.tagPattern}</span>] as [string, ReactNode]] : []),
           ]}
         />
         {!target.workflow ? <Notice tone="warn">{t('delivery.deploy.noWorkflow')}</Notice> : null}
         <div className="field">
-          <FieldLabel htmlFor="deploy-ref" help={t('delivery.help.dispatchRef')} helpLabel={helpLabel}>
-            {t('delivery.field.ref')}
+          <FieldLabel htmlFor="deploy-ref" help={refHint ?? t('delivery.help.dispatchRef')} helpLabel={helpLabel}>
+            {provider === 'argocd' ? t('delivery.provider.argocd.revision') : t('delivery.field.ref')}
           </FieldLabel>
-          {branches ? (
+          {branches && freeRef ? (
+            <>
+              <input id="deploy-ref" className="input mono" list="deploy-ref-options" value={ref} onChange={(event) => setRef(event.target.value)} maxLength={200} placeholder={target.repository.defaultBranch ?? ''} />
+              <datalist id="deploy-ref-options">
+                {[...tags, ...choices].map((item) => (
+                  <option key={item} value={item} />
+                ))}
+              </datalist>
+            </>
+          ) : branches ? (
             <select id="deploy-ref" className="select mono" value={ref} onChange={(event) => setRef(event.target.value)}>
               {!ref ? <option value="">{t('delivery.deploy.chooseRef')}</option> : null}
               {tags.length ? (
@@ -118,22 +134,17 @@ export function DeployDialog({ project, target, onClose, onSent }: { project: { 
             <input id="deploy-ref" className="input mono" value={ref} onChange={(event) => setRef(event.target.value)} maxLength={200} placeholder={loadError ? '' : t('delivery.deploy.loadingBranches')} />
           )}
           {loadError ? <span className="hint">{t('delivery.deploy.branchesFailed', { error: errorText(loadError) })}</span> : null}
+          {refHint && freeRef ? <span className="hint">{refHint}</span> : null}
           {branches && target.tagPattern && !tags.length ? <span className="hint">{t('delivery.deploy.noTags', { pattern: target.tagPattern })}</span> : null}
         </div>
         {offPattern ? <Notice tone="warn">{t('delivery.deploy.offPattern', { ref, pattern: target.tagPattern ?? '' })}</Notice> : null}
-        <div className="field">
-          <FieldLabel htmlFor="deploy-inputs" help={t('delivery.help.dispatchInputs')} helpLabel={helpLabel}>
-            {t('delivery.field.inputs')}
-          </FieldLabel>
-          <textarea id="deploy-inputs" className="input mono" rows={4} value={inputs} onChange={(event) => setInputs(event.target.value)} maxLength={20000} placeholder={'image_tag=v1.42.0\ndry_run=false'} />
-          {!parsed ? <span className="error-text xs">{t('delivery.error.inputs')}</span> : null}
-        </div>
-        <Notice tone="warn">{t('delivery.deploy.warning', { workflow: target.workflow ? workflowFile(target.workflow) : '—', ref: ref || '—', repository: target.repository.fullName })}</Notice>
+        {target.workflow && (ref || !needsRef) ? <DispatchFields state={form} idPrefix="deploy-input" /> : null}
+        <Notice tone="warn">{warning}</Notice>
         <label className="row small" style={{ gap: 8 }}>
           <input type="checkbox" checked={sure} onChange={(event) => setSure(event.target.checked)} />
           {t('delivery.deploy.confirm', { resource: target.resource.name, ref: ref || '—' })}
         </label>
-        {error ? <div className="error-text small">{errorText(error)}</div> : null}
+        {error ? <div className="error-text small">{errorText(error.key, error.detail)}</div> : null}
       </div>
     </Modal>
   );

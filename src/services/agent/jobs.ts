@@ -1,5 +1,7 @@
 import type { AgentJobChunk, AgentJobRequest, AgentJobResult, ClaudeJob } from '@/core/agent/protocol';
 import { refuseClaudeJob } from '@/core/agent/protocol';
+import type { SandboxJobRequest } from '@/core/agent/sandbox';
+import { refuseSandboxJob } from '@/core/agent/sandbox';
 import { prisma } from '@/services/db/client';
 
 /**
@@ -27,12 +29,26 @@ export async function enqueueClaude(agentId: string, job: ClaudeJob, options: { 
   return row.id;
 }
 
+export async function enqueueSandbox(agentId: string, job: Omit<SandboxJobRequest, 'id'>): Promise<string> {
+  const refusal = refuseSandboxJob({ ...job, id: 'pending' });
+  if (refusal) throw new AgentJobError(`The sandbox run was refused before it left: ${refusal}.`);
+  const { kind, label, timeoutMs, ...request } = job;
+  const row = await prisma.agentJob.create({
+    data: { agentId, kind, label: label.slice(0, 200), request: request as unknown as object, timeoutMs },
+  });
+  return row.id;
+}
+
 /** Hand the oldest queued job to the machine that asked; the state in the filter makes two claims impossible. */
-export async function claimNext(agentId: string): Promise<AgentJobRequest | null> {
+export async function claimNext(agentId: string): Promise<AgentJobRequest | SandboxJobRequest | null> {
   const queued = await prisma.agentJob.findFirst({ where: { agentId, state: 'QUEUED' }, orderBy: { createdAt: 'asc' } });
   if (!queued) return null;
   const claimed = await prisma.agentJob.updateMany({ where: { id: queued.id, state: 'QUEUED' }, data: { state: 'CLAIMED', claimedAt: new Date() } });
   if (claimed.count === 0) return null;
+  if (queued.kind === 'sandbox') {
+    const sandbox = queued.request as unknown as Omit<SandboxJobRequest, 'id' | 'kind' | 'label' | 'timeoutMs'>;
+    return { ...sandbox, id: queued.id, kind: 'sandbox', timeoutMs: queued.timeoutMs, label: queued.label };
+  }
   const request = queued.request as unknown as ClaudeJob;
   return { ...request, id: queued.id, kind: 'claude', timeoutMs: queued.timeoutMs, label: queued.label };
 }
@@ -64,6 +80,11 @@ export async function finishJob(jobId: string, result: AgentJobResult): Promise<
   });
 }
 
+export async function cancelJob(jobId: string, reason: string): Promise<boolean> {
+  const result = await prisma.agentJob.updateMany({ where: { id: jobId, state: { in: ['QUEUED', 'CLAIMED'] } }, data: { state: 'EXPIRED', endedAt: new Date(), error: reason.slice(0, 500) } });
+  return result.count > 0;
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -74,10 +95,10 @@ export type FollowItem = { chunk: AgentJobChunk } | { result: AgentJobResult };
  * Replay a job's output as it arrives, then its result. A job nobody claims within
  * three quarters of a minute is called off: the machine looked online but is not taking work.
  */
-export async function* followJob(jobId: string, timeoutMs: number, signal?: AbortSignal): AsyncGenerator<FollowItem> {
+export async function* followJob(jobId: string, timeoutMs: number, signal?: AbortSignal, from = -1): AsyncGenerator<FollowItem> {
   const started = Date.now();
   const deadline = started + timeoutMs + 15_000;
-  let after = -1;
+  let after = from;
   while (Date.now() < deadline) {
     if (signal?.aborted) return;
     const chunks = await prisma.agentJobChunk.findMany({ where: { jobId, seq: { gt: after } }, orderBy: { seq: 'asc' }, take: 500 });

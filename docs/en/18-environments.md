@@ -145,6 +145,7 @@ Certificates are read by a TLS handshake from the wizmoni server, so a TLS addre
 - **Backups** — in Google Cloud, a bucket with versioning; on premises, an SFTP server or a mounted NAS folder; in both, **also copy to** a target in the other place for 3-2-1. See [Backups](09-backups.md).
 - **Flows** — schedules and intervals run inside wizmoni anywhere. Cloud Scheduler is an option in Google Cloud when wizmoni's address is reachable for it; on premises a crontab or a Kubernetes CronJob does the same. See [Flows and autoscaling](08-flows.md).
 - **Assistant** — the API engine needs outbound HTTPS to `api.anthropic.com` (set `HTTPS_PROXY` where traffic goes through a proxy). Paired machines dial out to wizmoni, so wizmoni itself needs no route to them. See [The Claude assistant](11-assistant.md).
+- **Sandbox test runs** — need nothing from the environment they copy: they run in Docker on a person's paired machine, which pulls the images the spec names from their registries (a private registry needs `docker login` there) and sends test requests only to its own containers on `127.0.0.1`. See [Tests](37-tests.md#in-a-sandbox-on-your-machine).
 
 ## Status page and the on-call app
 

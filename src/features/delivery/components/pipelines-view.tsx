@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import type { PipelineStats } from '@/core/delivery/model';
+import type { CodeHost, PipelineStats } from '@/core/delivery/model';
 import { workflowFile } from '@/core/delivery/model';
 import type { RunFilter, RunView, TargetView } from '@/services/delivery/pipelines';
 import type { WatchView } from '@/services/delivery/regression';
@@ -16,10 +16,12 @@ import { Icon } from '@/shared/ui/icons';
 import { LoadMore, Segmented } from '@/shared/ui/interactive';
 import { ButtonLink, Empty, Notice, Panel } from '@/shared/ui/primitives';
 import { loadRunsAction } from '../actions';
-import { CommitRef, StateChip, commitUrl } from './delivery-parts';
+import { CommitRef, ProviderBadge, StateChip } from './delivery-parts';
 import { DeployDialog } from './deploy-dialog';
 import { RegressionPanel } from './regression-panel';
+import { RollbackDialog } from './rollback-dialog';
 import { RunDetailDialog } from './run-detail';
+import { RunWorkflowDialog } from './run-workflow-dialog';
 
 const FILTERS: RunFilter[] = ['all', 'active', 'deploys', 'failed'];
 
@@ -44,7 +46,7 @@ export function PipelinesView({
   first: { items: RunView[]; next: string | null };
   waiting: RunView[];
   targets: TargetView[];
-  repositories: { id: string; fullName: string }[];
+  repositories: { id: string; fullName: string; provider: CodeHost }[];
   filter: RunFilter;
   repositoryId: string | null;
   resourceId: string | null;
@@ -61,8 +63,16 @@ export function PipelinesView({
   const [runId, setRunId] = useState<string | null>(openRun);
   const [deploying, setDeploying] = useState<TargetView | null>(null);
   const [sent, setSent] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [rollingBack, setRollingBack] = useState<TargetView | null>(null);
   const paged = usePaged(first, (cursor) => loadRunsAction(project.id, { filter, repositoryId, resourceId, cursor }));
   const base = `/p/${project.slug}/delivery`;
+  const mixed = new Set(repositories.map((repository) => repository.provider)).size > 1;
+  const runName = (run: RunView) => {
+    if (run.provider === 'argocd') return t('delivery.provider.argocd.runTitle');
+    if (run.provider === 'gitlab' && run.workflowPath && run.workflow === run.workflowPath.split('/').pop()) return t('delivery.provider.gitlab.runTitle');
+    return run.workflow;
+  };
 
   useEffect(() => {
     if (!sent) return;
@@ -138,14 +148,14 @@ export function PipelinesView({
                 <StateChip state={run.state} />
                 <div className="stack" style={{ gap: 2, minWidth: 0 }}>
                   <b className="small">
-                    {run.workflow} #{run.number}
+                    {runName(run)} #{run.number}
                   </b>
                   <span className="xs muted">
                     {run.repository.fullName} · {run.waitingOn.length ? t('delivery.approvals.environments', { environments: run.waitingOn.join(', ') }) : t('delivery.approvals.unknown')}
                     {run.actor ? ` · ${run.actor}` : ''}
                   </span>
                 </div>
-                <CommitRef branch={run.branch} sha={run.sha} url={commitUrl(run.repository.url, run.sha)} />
+                <CommitRef branch={run.branch} sha={run.sha} url={run.commitUrl} />
                 <button type="button" className="btn btn-sm btn-primary" onClick={() => setRunId(run.id)}>
                   <Icon name="eye" size={14} />
                   {t('delivery.approvals.review')}
@@ -169,6 +179,12 @@ export function PipelinesView({
             <ButtonLink small href={`${base}/workflow${repositoryId ? `?repo=${repositoryId}` : ''}`} icon="code">
               {t('delivery.workflow.entry')}
             </ButtonLink>
+            {canOperate ? (
+              <button type="button" className="btn btn-sm btn-primary" onClick={() => setStarting(true)}>
+                <Icon name="play" size={14} />
+                {t('delivery.start.open')}
+              </button>
+            ) : null}
             {canConfigure ? <ButtonLink small href={`${base}?tab=repositories`} icon="link">{t('delivery.targets.manage')}</ButtonLink> : null}
           </div>
         }
@@ -196,9 +212,12 @@ export function PipelinesView({
                     </td>
                     <td>
                       <div className="stack" style={{ gap: 2 }}>
-                        <span className="small mono">{target.repository.fullName}</span>
+                        <span className="row wrap" style={{ gap: 6 }}>
+                          <span className="small mono">{target.repository.fullName}</span>
+                          {target.repository.provider !== 'github' || mixed ? <ProviderBadge provider={target.repository.provider} compact /> : null}
+                        </span>
                         <span className="xs muted">
-                          {target.workflow ? workflowFile(target.workflow) : t('delivery.targets.noWorkflow')}
+                          {target.repository.provider === 'argocd' ? t('delivery.provider.argocd.workflow') : target.workflow ? workflowFile(target.workflow) : t('delivery.targets.noWorkflow')}
                           {' · '}
                           {target.ref ?? target.repository.defaultBranch ?? '—'}
                           {target.environment ? ` · ${target.environment}` : ''}
@@ -230,10 +249,18 @@ export function PipelinesView({
                     </td>
                     <td className="right">
                       {canOperate ? (
-                        <button type="button" className="btn btn-sm btn-primary" disabled={!target.workflow} title={target.workflow ? undefined : t('delivery.targets.noWorkflow')} onClick={() => setDeploying(target)}>
-                          <Icon name="rocket" size={14} />
-                          {t('delivery.targets.deploy')}
-                        </button>
+                        <div className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
+                          {target.lastDeploy ? (
+                            <button type="button" className="btn btn-sm" title={t('delivery.rollback.hint')} onClick={() => setRollingBack(target)}>
+                              <Icon name="refresh" size={14} />
+                              {t('delivery.rollback.open')}
+                            </button>
+                          ) : null}
+                          <button type="button" className="btn btn-sm btn-primary" disabled={!target.workflow} title={target.workflow ? undefined : t('delivery.targets.noWorkflow')} onClick={() => setDeploying(target)}>
+                            <Icon name="rocket" size={14} />
+                            {t('delivery.targets.deploy')}
+                          </button>
+                        </div>
                       ) : null}
                     </td>
                   </tr>
@@ -300,8 +327,11 @@ export function PipelinesView({
                       </td>
                       <td>
                         <div className="stack" style={{ gap: 2, minWidth: 0 }}>
-                          <span className="small">
-                            <b>{run.workflow}</b> <span className="faint">#{run.number}</span>
+                          <span className="small row wrap" style={{ gap: 6 }}>
+                            <span>
+                              <b>{runName(run)}</b> <span className="faint">#{run.number}</span>
+                            </span>
+                            {run.provider !== 'github' || mixed ? <ProviderBadge provider={run.provider} compact /> : null}
                           </span>
                           <span className="xs muted delivery-title" title={run.title ?? undefined}>
                             {run.title ?? ''}
@@ -346,15 +376,42 @@ export function PipelinesView({
         {t('delivery.runs.foot')} <Link href={`/p/${project.slug}/reliability?tab=deploys`}>{t('delivery.runs.deploysLink')}</Link>
       </p>
 
-      {runId ? <RunDetailDialog project={project} runId={runId} canOperate={canOperate} onClose={() => setRunId(null)} onChanged={() => router.refresh()} /> : null}
+      {runId ? <RunDetailDialog key={runId} project={project} runId={runId} canOperate={canOperate} onClose={() => setRunId(null)} onChanged={() => router.refresh()} onFollow={setRunId} /> : null}
       {deploying ? (
         <DeployDialog
           project={project}
           target={deploying}
           onClose={() => setDeploying(null)}
-          onSent={(ref) => {
+          onSent={(result) => {
             setDeploying(null);
-            setSent(t('delivery.deploy.sent', { resource: deploying.resource.name, ref }));
+            if (result.runId) setRunId(result.runId);
+            else setSent(t('delivery.deploy.sent', { resource: deploying.resource.name, ref: result.ref }));
+            router.refresh();
+          }}
+        />
+      ) : null}
+      {starting ? (
+        <RunWorkflowDialog
+          project={project}
+          repositories={repositories}
+          initial={{ repositoryId }}
+          onClose={() => setStarting(false)}
+          onStarted={(result) => {
+            setStarting(false);
+            if (result.runId) setRunId(result.runId);
+            else setSent(t('delivery.start.sent', { workflow: result.workflow, ref: result.ref }));
+            router.refresh();
+          }}
+        />
+      ) : null}
+      {rollingBack ? (
+        <RollbackDialog
+          project={project}
+          target={rollingBack}
+          onClose={() => setRollingBack(null)}
+          onDone={(id) => {
+            setRollingBack(null);
+            setRunId(id);
             router.refresh();
           }}
         />

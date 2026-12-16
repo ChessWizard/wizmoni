@@ -6,7 +6,23 @@
 
 ## Bir NATS kaynağı kapalı görünüyor
 
-Bulgu nedeni gösterir: `ECONNREFUSED` (dinleyen yok: sunucuyu `-m <port>` ile başlat), `ENOTFOUND` (yanlış host), zaman aşımı (bir güvenlik duvarı düşürüyor). wizmoni sunucusundan `curl http://<host>:8222/varz` ile kontrol et.
+**NATS sunucusu yanıt vermiyor** yalnızca sunucu tarafındaki, üç okumada doğrulanan hatalarda açılır: `ECONNREFUSED` (dinleyen yok: sunucuyu `-m <port>` ile başlat), zaman aşımı (sunucu ya da bir güvenlik duvarı düşürüyor) ya da başarısız bir `/healthz`. Yanlış bir host (`ENOTFOUND`) ya da bir TLS hatası bunun yerine **wizmoni NATS'i okuyamıyor** bulgusunu açar. wizmoni sunucusundan `curl http://<host>:8222/varz` ile kontrol et.
+
+## "wizmoni … okuyamıyor"
+
+Bu izleme bulguları bir şeyin durduğunu değil, wizmoni'nin onu gözden kaçırdığını söyler. Her biri nedeni söyler ve wizmoni'nin aldığı hatayı taşır; hiçbiri olay açmaz.
+
+| Bulgu | Ne başarısız oldu | Neye bakılmalı |
+|---|---|---|
+| wizmoni NATS'i, Redis'i, ClickHouse'u ya da PostgreSQL'i okuyamıyor | Okuma wizmoni tarafında başarısız oldu: ad çözümlenmiyor, ağ ya da TLS hata veriyor ya da giriş reddediliyor | Adresi wizmoni'nin çalıştığı yerden aç; kaynaktaki kullanıcıyı, parolayı ve TLS ayarlarını kontrol et |
+| wizmoni API'nin (ya da worker'ın) platformunu okuyamıyor | Platform okuması (Cloud Run Admin API, Kubernetes, Docker) başarısız oldu: `ENOTFOUND`, `ETIMEDOUT`, `run.services.get` gibi eksik bir izin | Kimlik bilgisi ve izinleri; servisin kendisi sorunsuz hizmet veriyor olabilir, bunu sağlık kontrolü ve trafiği söyler |
+| Sağlık kontrolü başarısız | Sağlık kontrolü API trafiğe hizmet verirken, wizmoni tarafında ya da beklemediği bir yanıtla başarısız oluyor | API'deki sağlık adresi, yolu, başlıkları ve beklenen durum kodu |
+| Sağlık kontrolü yavaş | Sağlık kontrolü zaman aşımına yakın yanıt veriyor ya da API arada yanıt verirken ara ara zaman aşımına uğruyor | API'nin kendi gecikmesi; yavaş bağımlılıkları bekleyen bir sağlık uç noktası; sağlık kontrolü zaman aşımı |
+| wizmoni uç noktayı kontrol edemiyor | Kontrol adrese ulaşmadan (ad, ağ) başarısız oldu | wizmoni'nin çalıştığı yerden DNS ve ağ |
+| wizmoni bir cluster üyesini okuyamıyor | Bir üyenin güncel okuması yok ama diğer üyeler onu hâlâ görüyor ya da durduğunu gösteren bir şey yok | Üyenin adresi, kimlik bilgileri ve TLS'i; çoğunlukta ayakta sayılmaya devam eder |
+| wizmoni cluster'ı okuyamıyor | Hiçbir üye okunamadı | Üye listesi ve kimlik bilgileri |
+
+Neden, birçok kaynağın aynı anda başarısız olduğunu söylüyorsa sorun büyük olasılıkla wizmoni'nin kendi ağı ya da DNS'idir: bulgular bilgi seviyesindedir ve kaynakların kendisi genellikle çalışır.
 
 ## Instance'lar bilinmiyor görünüyor
 
@@ -18,7 +34,7 @@ Worker son toplamada meşgul değildi; hızı yapabileceği değil, gelen kadard
 
 ## Bulgular sürekli açılıp çözülüyor
 
-Bir değer bir eşiğin üzerinde gidip geliyor. **İçgörüler → Kurallar** altında kuralın parametrelerini proje için yükselt ya da düşür veya kaynağın aralığını uzat.
+Bir değer bir eşiğin üzerinde gidip geliyor. **İçgörüler → Kurallar** altında kuralın parametrelerini proje için yükselt ya da düşür, kuralın doğrulamasını uzat (**Açmadan önce doğrula** altında **Okuma** ve **Dakika**) ya da kaynağın aralığını uzat. Sürekli geri gelen bir bulgu çoğaltılmaz, yeniden açılır: **N kez geri geldi** dönüşleri sayar. Bilinen bir durumdan hiçbir şey silmeden haberdar olmayı bırakmak için onu kötüleşene kadar ya da belirli bir süre **Arşivle**.
 
 ## Slack gönderimi başarısız
 

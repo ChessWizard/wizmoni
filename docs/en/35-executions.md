@@ -75,5 +75,5 @@ The nightly report runs as the Cloud Run job `nightly-report`, started at 02:00 
 6. It succeeds, and the finding closes at the next collection.
 
 <!-- foot -->
-← Previous: [Delivery: GitHub, pipelines, pull requests and deploys](34-delivery.md) · [Documentation](README.md)
+← Previous: [Delivery: GitHub, pipelines, pull requests and deploys](34-delivery.md) · [Documentation](README.md) · Next: [CI/CD providers: GitLab CI, Cloud Build and Argo CD](36-ci-cd-providers.md) →
 <!-- /foot -->

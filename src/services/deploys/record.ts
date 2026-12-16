@@ -1,3 +1,4 @@
+import type { CodeHost } from '@/core/delivery/model';
 import type { DeployMarker, Finding } from '@prisma/client';
 import type { DeployView, VersionInfo } from '@/core/deploys/model';
 import { CHANGES_BEFORE_MS, deployLabel, graceUntil, versionChanged } from '@/core/deploys/model';
@@ -50,7 +51,7 @@ export async function noteVersion(resource: { id: string; projectId: string }, d
 export async function recordDeploy(input: {
   projectId: string;
   resourceId: string | null;
-  source: 'api' | 'manual' | 'github';
+  source: 'api' | 'manual' | CodeHost;
   at?: Date;
   version?: string | null;
   revision?: string | null;

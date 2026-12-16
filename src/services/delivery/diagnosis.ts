@@ -9,10 +9,10 @@ import { createChat } from '@/services/claude/chat';
 import { structuredCall } from '@/services/claude/engines';
 import { prisma } from '@/services/db/client';
 import { claudeFor, claudeTarget } from '@/services/settings/project-claude';
-import { gitHubFailure } from './github';
+import { DeliveryError } from './errors';
 import type { FailureLogs } from './logs';
 import { failureLogs } from './logs';
-import { DeliveryError, clientOf } from './repos';
+import { providerOf } from './providers/index';
 
 type RunRow = Prisma.PipelineRunGetPayload<{ include: { repository: { include: { credential: true } } } }>;
 
@@ -29,8 +29,12 @@ async function runRow(projectId: string, runId: string): Promise<RunRow> {
   return row;
 }
 
+function patchablePath(row: RunRow): string | null {
+  return row.repository.provider === 'github' ? row.workflowPath : null;
+}
+
 export async function runEvidence(row: RunRow): Promise<RunEvidence> {
-  const client = clientOf(row.repository.credential);
+  const provider = providerOf(row.repository);
   const { owner, name } = row.repository;
   const facts = runBlock({
     repository: `${owner}/${name}`,
@@ -49,10 +53,9 @@ export async function runEvidence(row: RunRow): Promise<RunEvidence> {
   });
   const [logs, workflow, changes] = await Promise.all([
     failureLogs(row.id),
-    row.workflowPath
-      ? client
-          .file(owner, name, row.workflowPath, row.sha)
-          .then((file) => (file && row.workflowPath ? { path: row.workflowPath, text: file.text } : null))
+    row.workflowPath && provider.configFile
+      ? provider
+          .configFile(row.repository, row.workflowPath, row.sha)
           .catch(() => null)
       : Promise.resolve(null),
     (async () => {
@@ -63,9 +66,10 @@ export async function runEvidence(row: RunRow): Promise<RunEvidence> {
         select: { sha: true, startedAt: true },
       });
       if (!green?.sha || green.sha === row.sha) return null;
+      if (!provider.compare) return null;
       try {
-        const compare = await client.compare(owner, name, green.sha, row.sha);
-        const files = (compare.files ?? []).map((file) => ({ filename: file.filename, status: file.status }));
+        const files = await provider.compare(row.repository, green.sha, row.sha);
+        if (!files) return null;
         return { since: green.sha, at: green.startedAt?.getTime() ?? null, files, total: files.length };
       } catch {
         return null;
@@ -96,7 +100,7 @@ export async function diagnoseRun(request: { projectId: string; userId: string; 
   try {
     evidence = await runEvidence(row);
   } catch (error) {
-    return { error: error instanceof DeliveryError ? error.key : gitHubFailure(error) };
+    return { error: providerOf(row.repository).failure(error).key };
   }
   const fullName = `${row.repository.owner}/${row.repository.name}`;
   const analysis = await prisma.analysis.create({
@@ -122,7 +126,7 @@ export async function diagnoseRun(request: { projectId: string; userId: string; 
       effort: run.effort,
     });
     if (!outcome.result) throw new Error(outcome.text.trim().slice(0, 400) || 'Claude returned no diagnosis.');
-    const diagnosis = diagnosisOf(outcome.result, row.workflowPath);
+    const diagnosis = diagnosisOf(outcome.result, patchablePath(row));
     const model = outcome.model ?? run.model;
     await prisma.analysis.update({
       where: { id: analysis.id },

@@ -38,6 +38,12 @@ export function describeEvent(kind: string, detail: Record<string, unknown>): Ev
       return { ...base, params: { subject: str(detail.subject) }, refs: { severity: `severity.${str(detail.severity)}` } };
     case 'finding.resolved':
       return { ...base, params: { subject: str(detail.subject) } };
+    case 'finding.archived':
+      return { ...base, params: { subject: str(detail.subject) } };
+    case 'archived':
+      return { ...base, refs: { span: `archive.span.${str(detail.mode) || 'escalates'}` } };
+    case 'unarchived':
+      return { ...base, refs: { reason: `incident.unarchive.${str(detail.reason) || 'manual'}` } };
     case 'finding.removed':
       return { ...base, params: { subject: str(detail.subject) }, refs: { reason: `incident.removed.${str(detail.reason) || 'manual'}` } };
     case 'severity':

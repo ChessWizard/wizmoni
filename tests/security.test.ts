@@ -357,6 +357,8 @@ describe('access checks', () => {
     'src/features/backups/actions.ts:scanHostKeysAction',
     'src/features/projects/actions.ts:createProjectAction',
     'src/features/settings/actions.ts:saveAssistantAction',
+    'src/features/settings/claude-analyses-actions.ts:loadClaudeAnalysesAction',
+    'src/features/settings/claude-analyses-actions.ts:saveClaudeAnalysesAction',
     'src/features/settings/actions.ts:setApiKeyAction',
     'src/features/settings/actions.ts:testApiKeyAction',
     'src/features/settings/actions.ts:saveRetentionAction',

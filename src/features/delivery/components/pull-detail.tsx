@@ -1,8 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { useState, useTransition } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { useMemo, useRef, useState, useTransition } from 'react';
 import type { ImpactResult } from '@/core/delivery/impact';
 import type { MergeBlocker, MergeMethod, ReviewEvent } from '@/core/delivery/pulls';
 import { MERGE_METHODS } from '@/core/delivery/pulls';
@@ -10,17 +10,21 @@ import type { TargetView } from '@/services/delivery/pipelines';
 import type { PullDetail } from '@/services/delivery/pulls';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
+import { cn } from '@/shared/lib/cn';
 import { useFormat } from '@/shared/lib/format';
 import { HelpTip } from '@/shared/ui/help-tip';
+import type { IconName } from '@/shared/ui/icons';
 import { Icon } from '@/shared/ui/icons';
 import { ButtonLink, Chip, Notice, Panel } from '@/shared/ui/primitives';
 import { mergePullAction } from '../actions';
 import { StateChip, shortSha, useErrorText } from './delivery-parts';
 import { DeployDialog } from './deploy-dialog';
-import { FilesPanel } from './pull-files';
+import { isEmptyReview, newCommentId, usePendingReview } from '../review-store';
+import { CodeReviewPanel, problemMarkers } from './pull-claude-review';
+import type { FilesHandle, LineTarget } from './pull-files';
+import { FilesView } from './pull-files';
 import { PullImpactPanel } from './pull-impact';
-import type { ReviewDraft } from './pull-review';
-import { Conversation, EMPTY_DRAFT, ReviewForm } from './pull-review';
+import { Conversation, ReviewBar, ReviewDialog } from './pull-review';
 import { PullStateChip } from './pulls-view';
 import { CheckChip, ResultsTable } from './regression-panel';
 
@@ -242,6 +246,7 @@ function Trail({ project, detail, targets, canOperate }: { project: { id: string
   const [sent, setSent] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const trail = detail.trail;
+  const router = useRouter();
   const base = `/p/${project.slug}/delivery`;
   const reached = new Set(detail.links.filter((link) => link.files > 0).map((link) => link.linkId));
   const deployable = targets.filter((target) => target.workflow && reached.has(target.linkId));
@@ -317,14 +322,23 @@ function Trail({ project, detail, targets, canOperate }: { project: { id: string
           project={project}
           target={deploying}
           onClose={() => setDeploying(null)}
-          onSent={(ref) => {
-            setSent(t('delivery.deploy.sent', { resource: deploying.resource.name, ref }));
+          onSent={(result) => {
             setDeploying(null);
+            if (result.runId) router.push(`${base}?run=${result.runId}`);
+            else setSent(t('delivery.deploy.sent', { resource: deploying.resource.name, ref: result.ref }));
           }}
         />
       ) : null}
     </Panel>
   );
+}
+
+type PullTab = 'overview' | 'files' | 'review';
+const PULL_TABS: readonly PullTab[] = ['overview', 'files', 'review'];
+const TAB_ICON: Record<PullTab, IconName> = { overview: 'overview', files: 'code', review: 'assistant' };
+
+function tabOf(value: string | null): PullTab {
+  return value && (PULL_TABS as readonly string[]).includes(value) ? (value as PullTab) : 'overview';
 }
 
 export function PullDetailView({
@@ -342,26 +356,51 @@ export function PullDetailView({
 }) {
   const t = useTranslator();
   const format = useFormat();
-  const [draft, setDraftState] = useState<ReviewDraft>(EMPTY_DRAFT);
-  const setDraft = (update: (current: ReviewDraft) => ReviewDraft) => setDraftState(update);
+  const params = useSearchParams();
+  const [tab, setTabState] = useState<PullTab>(() => tabOf(params.get('view')));
+  const [review, setReview] = usePendingReview(detail.repository.id, detail.pull.number);
+  const [submitting, setSubmitting] = useState(false);
+  const [sent, setSent] = useState<string | null>(null);
+  const files = useRef<FilesHandle>(null);
   const pull = detail.pull;
   const open = pull.state === 'open' || pull.state === 'draft';
+  const canReview = canOperate && open;
   const base = `/p/${project.slug}/delivery`;
+  const latest = detail.codeReviews.find((item) => item.status === 'SUCCEEDED') ?? null;
+  const problems = useMemo(() => problemMarkers(latest), [latest]);
+  const unresolved = detail.threads.filter((thread) => !thread.resolved).length;
+  const freshReview = latest && !latest.stale ? latest.review : null;
 
-  const focusReview = () => window.setTimeout(() => document.getElementById('pull-review')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+  const setTab = (next: PullTab) => {
+    setTabState(next);
+    const url = new URL(window.location.href);
+    if (next === 'overview') url.searchParams.delete('view');
+    else url.searchParams.set('view', next);
+    window.history.replaceState(window.history.state, '', url);
+  };
 
-  const addInline = (path: string, line: number) => {
-    setDraftState((current) => (current.comments.some((comment) => comment.path === path && comment.line === line) ? current : { ...current, comments: [...current.comments, { path, line, body: '' }] }));
-    focusReview();
+  const jump = (target: LineTarget) => {
+    setTab('files');
+    files.current?.jump(target);
   };
 
   const applyDraft = (impact: ImpactResult) => {
-    setDraftState({ event: VERDICT_EVENT[impact.review.verdict], body: impact.review.body, comments: impact.review.comments.map((comment) => ({ ...comment })), drafted: true });
-    focusReview();
+    setReview((current) => ({
+      ...current,
+      event: VERDICT_EVENT[impact.review.verdict],
+      body: impact.review.body,
+      drafted: true,
+      sha: current.sha ?? pull.headSha,
+      comments: [
+        ...current.comments.filter((comment) => comment.source !== 'impact'),
+        ...impact.review.comments.map((comment) => ({ id: newCommentId(), path: comment.path, line: comment.line, side: 'RIGHT' as const, startLine: null, startSide: null, body: comment.body, source: 'impact' })),
+      ],
+    }));
+    setSubmitting(true);
   };
 
   return (
-    <div className="stack-lg">
+    <div className="stack-lg pr-page">
       <Panel className="pull-head">
         <div className="stack" style={{ gap: 10 }}>
           <div className="row wrap" style={{ gap: 8 }}>
@@ -406,29 +445,108 @@ export function PullDetailView({
         </div>
       </Panel>
 
-      <div className="grid cols-2 pull-top">
-        <Readiness detail={detail} />
-        <Landing detail={detail} base={base} canConfigure={canConfigure} />
+      <div className="pr-tabs" role="tablist" aria-label={t('delivery.pr.tab.aria')}>
+        {PULL_TABS.map((key) => (
+          <button key={key} type="button" role="tab" id={`pr-tab-${key}`} aria-selected={tab === key} aria-controls={`pr-panel-${key}`} className={cn('pr-tab', tab === key && 'is-on')} onClick={() => setTab(key)}>
+            <Icon name={TAB_ICON[key]} size={14} />
+            <span>{t(`delivery.pr.tab.${key}` as MessageKey)}</span>
+            {key === 'files' ? <span className="pr-tab-count">{detail.files.length}</span> : null}
+            {key === 'files' && unresolved ? (
+              <span className="pr-tab-count is-info" title={t('delivery.pr.file.comments', { count: unresolved })}>
+                <Icon name="message" size={10} />
+                {unresolved}
+              </span>
+            ) : null}
+            {key === 'review' && freshReview ? (
+              freshReview.problems.length ? (
+                <span className="pr-tab-count is-crit" title={t('delivery.pr.code.problems', { count: freshReview.problems.length })}>
+                  {freshReview.problems.length}
+                </span>
+              ) : (
+                <Icon name="check" size={12} className="ok-text" />
+              )
+            ) : null}
+          </button>
+        ))}
+        {canReview ? (
+          <button type="button" className="btn btn-sm btn-primary pr-tabs-review" onClick={() => setSubmitting(true)}>
+            <Icon name="send" size={13} />
+            {t('delivery.pr.bar.review')}
+            {review.comments.length ? <span className="pr-tab-count">{review.comments.length}</span> : null}
+          </button>
+        ) : null}
       </div>
 
-      <PullImpactPanel
-        project={project}
-        repositoryId={detail.repository.id}
-        number={pull.number}
-        headSha={pull.headSha}
-        analyses={detail.analyses}
-        links={detail.links}
-        canOperate={canOperate}
-        canDraft={canOperate && open}
-        onUseDraft={applyDraft}
-      />
+      {sent ? (
+        <Notice tone="ok">
+          <span className="row wrap" style={{ gap: 8, justifyContent: 'space-between' }}>
+            {sent}
+            <button type="button" className="link-btn xs" onClick={() => setSent(null)}>
+              {t('common.close')}
+            </button>
+          </span>
+        </Notice>
+      ) : null}
 
-      {canOperate && open ? <ReviewForm project={project} detail={detail} draft={draft} setDraft={setDraft} /> : null}
-      {canOperate && pull.state !== 'merged' && pull.state !== 'closed' ? <Merge project={project} detail={detail} /> : null}
-      {pull.state === 'merged' ? <Trail project={project} detail={detail} targets={targets} canOperate={canOperate} /> : null}
+      <div className="pr-panel" id="pr-panel-overview" role="tabpanel" aria-labelledby="pr-tab-overview" hidden={tab !== 'overview'}>
+        <div className="stack-lg">
+          <div className="grid cols-2 pull-top">
+            <Readiness detail={detail} />
+            <Landing detail={detail} base={base} canConfigure={canConfigure} />
+          </div>
+          <PullImpactPanel
+            project={project}
+            repositoryId={detail.repository.id}
+            number={pull.number}
+            headSha={pull.headSha}
+            analyses={detail.analyses}
+            links={detail.links}
+            canOperate={canOperate}
+            canDraft={canReview}
+            onUseDraft={applyDraft}
+          />
+          {canOperate && pull.state !== 'merged' && pull.state !== 'closed' ? <Merge project={project} detail={detail} /> : null}
+          {pull.state === 'merged' ? <Trail project={project} detail={detail} targets={targets} canOperate={canOperate} /> : null}
+          <Conversation project={project} detail={detail} canComment={canOperate} onJump={jump} />
+        </div>
+      </div>
 
-      <Conversation project={project} detail={detail} canComment={canOperate} />
-      <FilesPanel detail={detail} canComment={canOperate && open} drafts={draft.comments} onComment={addInline} />
+      <div className="pr-panel" id="pr-panel-files" role="tabpanel" aria-labelledby="pr-tab-files" hidden={tab !== 'files'}>
+        <FilesView project={project} detail={detail} canComment={canReview} review={review} setReview={setReview} problems={problems} active={tab === 'files'} handle={files} />
+      </div>
+
+      <div className="pr-panel" id="pr-panel-review" role="tabpanel" aria-labelledby="pr-tab-review" hidden={tab !== 'review'}>
+        <CodeReviewPanel
+          project={project}
+          repositoryId={detail.repository.id}
+          number={pull.number}
+          headSha={pull.headSha}
+          reviews={detail.codeReviews}
+          canOperate={canOperate}
+          canDraft={canReview}
+          review={review}
+          setReview={setReview}
+          onJump={jump}
+          onFinish={() => setSubmitting(true)}
+        />
+      </div>
+
+      {canReview && !isEmptyReview(review) ? <ReviewBar review={review} onFinish={() => setSubmitting(true)} /> : null}
+      {canReview ? (
+        <ReviewDialog
+          project={project}
+          detail={detail}
+          review={review}
+          setReview={setReview}
+          open={submitting}
+          onClose={() => setSubmitting(false)}
+          onJump={jump}
+          onSent={(message) => {
+            setSubmitting(false);
+            setSent(message);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

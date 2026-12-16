@@ -82,7 +82,7 @@ export function LoadTestDetail({
                 confirmLabel={t('common.delete')}
                 onConfirm={async () => {
                   await deleteLoadTestAction(project.id, row.id);
-                  router.push(`/p/${project.slug}/planning?tab=loadtests`);
+                  router.push(`/p/${project.slug}/tests?tab=loadtests`);
                 }}
               />
             ) : null}

@@ -162,7 +162,7 @@ export function ChaosRunView({ project, detail, canOperate, canConfigure }: { pr
               [t('chaos.field.recovery'), t('chaos.minutes', { value: plan.recoveryMin })],
               [t('chaos.field.quiet'), plan.quietAlerts ? t('chaos.quietOn') : t('chaos.quietOff')],
               [t('chaos.affected'), plan.affected.length ? plan.affected.map((id) => names.get(id) ?? id).join(', ') : t('chaos.affectedNone')],
-              [t('chaos.experiment'), <Link key="experiment" href={`/p/${project.slug}/planning?tab=chaos`}>{plan.experimentName}</Link>],
+              [t('chaos.experiment'), <Link key="experiment" href={`/p/${project.slug}/tests?tab=chaos`}>{plan.experimentName}</Link>],
             ]}
           />
         </div>

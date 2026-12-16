@@ -18,22 +18,24 @@ function Attributes({ title, values }: { title: string; values: Record<string, u
   return (
     <div className="stack" style={{ gap: 4 }}>
       <span className="label">{title}</span>
-      <table className="table compact">
-        <tbody>
-          {entries
-            .sort(([a], [b]) => a.localeCompare(b))
-            .map(([key, value]) => (
-              <tr key={key}>
-                <td className="mono xs" style={{ width: '40%' }}>
-                  {key}
-                </td>
-                <td className="mono xs" style={{ wordBreak: 'break-all' }}>
-                  {typeof value === 'string' ? value : JSON.stringify(value)}
-                </td>
-              </tr>
-            ))}
-        </tbody>
-      </table>
+      <div className="table-wrap">
+        <table className="table compact">
+          <tbody>
+            {entries
+              .sort(([a], [b]) => a.localeCompare(b))
+              .map(([key, value]) => (
+                <tr key={key}>
+                  <td className="mono xs" style={{ width: '40%' }}>
+                    {key}
+                  </td>
+                  <td className="mono xs" style={{ wordBreak: 'break-all' }}>
+                    {typeof value === 'string' ? value : JSON.stringify(value)}
+                  </td>
+                </tr>
+              ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

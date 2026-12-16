@@ -29,6 +29,23 @@ The cluster page shows the members with their role, version, client and internal
 
 Redis and ClickHouse clusters merge in the same spirit: Redis shows primaries, replicas with their link and lag, and operations, memory and keys across members; ClickHouse shows queries and inserted rows across members, the largest replica delay, read-only replicas and members that lost Keeper.
 
+## A member wizmoni cannot read is not a member that is down
+
+A member without a fresh reading is first **late**: its last reading is older than three of its intervals (at least 30 seconds), but it was answering before. wizmoni then asks the rest of the cluster about it:
+
+- **NATS**: the member is still seen when the members that answer list it as an online peer of the JetStream meta group that was active within the last minute, when a stream or consumer leader read in this collection lists it the same way among its replicas, or when the members that answer name it as the meta leader. Without JetStream there is no such view, so only the member's own error decides.
+- **Redis**: a replica is still seen while the primary lists it as connected; a primary is still seen while its replicas report their link to it as up.
+
+| What wizmoni sees | What the cluster says | Result |
+|---|---|---|
+| Fresh reading | — | up |
+| No fresh reading | The other members still see it | **wizmoni cannot read a cluster member** (informational); it still counts as up for the quorum |
+| No fresh reading, error on wizmoni's side (name, network, TLS, login) | Nothing either way | **wizmoni cannot read a cluster member** (warning), after the monitoring window |
+| No fresh reading | The other members no longer see it | **Cluster member down** |
+| The member refuses connections, does not answer or fails on its own side | Nothing either way | **Cluster member down** |
+
+**Quorum lost** subtracts only members confirmed down, so a member that only wizmoni lost sight of cannot make the cluster look like it lost its quorum. On NATS with JetStream the cluster also needs a meta leader; on Redis it needs a primary or replicas linked to one. Both findings are confirmed like any other (see [Confirmation](06-findings-rules.md#confirmation)): a single bad read of two members raises nothing.
+
 ## Relations belong to the cluster
 
 Draw consumes and produces relations to the cluster, not to a member: the cluster reads each stream from its leader, so its numbers are right whichever member a service happens to connect to. Relations that already point at members can be moved with **Move N relations to the cluster** on the cluster page. A moved relation keeps its id and therefore its history; a relation that would duplicate one already on the cluster stays where it is; open stream and consumer findings of the members move with it. While any relation still points at a member, the finding **Relations point at single members** says which.
@@ -39,7 +56,7 @@ Draw consumes and produces relations to the cluster, not to a member: the cluste
 |---|---|
 | Streams and consumers (backlog, stalled, redelivery, saturation…) | The cluster only, from the leader-read view: one finding per stream or consumer, not three |
 | The server itself: down, restarts, CPU, memory, disk and storage with their forecasts, slow consumers, version, TLS | Each member, for itself |
-| Member down, quorum lost, no leader, a replicated stream without a leader, split brain, replicas behind, unmonitored peers, mixed versions, unbalanced leaders, skewed load, relations on members | The cluster |
+| Member down, member unreadable, cluster unreadable, quorum lost, no leader, a replicated stream without a leader, split brain, replicas behind, unmonitored peers, mixed versions, unbalanced leaders, skewed load, relations on members | The cluster |
 | Backups | The cluster for NATS (its streams are backed up once); each member for Redis and ClickHouse |
 
 ## On the map

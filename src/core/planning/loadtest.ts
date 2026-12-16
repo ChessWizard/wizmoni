@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { Sample } from './forecast';
 
-export const LOAD_FORMATS = ['k6-summary', 'k6-data', 'k6-export'] as const;
+export const LOAD_FORMATS = ['k6-summary', 'k6-data', 'k6-export', 'wizmoni'] as const;
 export type LoadFormat = (typeof LOAD_FORMATS)[number];
 
 export const LOAD_SIGNALS = ['thresholds', 'client-errors', 'server-errors', 'latency', 'backlog'] as const;
@@ -65,7 +65,7 @@ function latency(values: Values | null): LatencyStats | null {
   return Object.values(stats).some((value) => value !== null) ? stats : null;
 }
 
-function detect(input: Values): LoadFormat | null {
+function detect(input: Values): Exclude<LoadFormat, 'wizmoni'> | null {
   const results = object(input.results);
   if (typeof input.version === 'string' && results && Array.isArray(results.metrics)) return 'k6-summary';
   const metrics = object(input.metrics);

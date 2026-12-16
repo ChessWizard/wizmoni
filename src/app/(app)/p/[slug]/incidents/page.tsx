@@ -34,11 +34,11 @@ export default async function IncidentsPage({ params, searchParams }: { params: 
 
   let body: React.ReactNode = null;
   if (tab === 'incidents') {
-    const filter: IncidentFilter = query.filter === 'resolved' || query.filter === 'all' ? query.filter : 'active';
+    const filter: IncidentFilter = query.filter === 'resolved' || query.filter === 'all' || query.filter === 'archived' ? query.filter : 'active';
     const [first, counts, directory] = await Promise.all([incidentsPage(project.id, filter, null), incidentCounts(project.id), incidentDirectory(project.id)]);
     body = (
       <>
-        <AutoRefresh when={filter !== 'resolved'} everyMs={15000} />
+        <AutoRefresh when={filter === 'active' || filter === 'all'} everyMs={15000} />
         <IncidentsList project={ref} first={first} filter={filter} counts={counts} resources={directory.resources} policies={directory.policies} canOperate={canOperate} />
       </>
     );
