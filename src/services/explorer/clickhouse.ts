@@ -1,6 +1,8 @@
 import type { ColumnUnit, ExplorerColumn, ExplorerResult } from '@/core/explorer/catalog';
 import { sqlMemoryCap } from '@/core/explorer/catalog';
 import { serverMemoryLimit } from '@/core/clickhouse/derive';
+import type { QuerySettings } from '@/core/clickhouse/constraints';
+import { applyLearned, withinConstraint } from '@/core/clickhouse/constraints';
 import type { ClickHouseConfig, ClickHouseSecret } from '@/core/resources/kinds';
 import type { ClickHouseAccess, QueryResult } from '@/services/clickhouse/client';
 import { chQuery, clickhouseAccess, isReadonlyProfile, readOnlyStatement } from '@/services/clickhouse/client';
@@ -43,6 +45,35 @@ function isUnknownSetting(error: unknown, name: string): boolean {
   return /Code: 115\b|UNKNOWN_SETTING/.test(message) && message.includes(`Setting ${name} `);
 }
 
+const store = globalThis as typeof globalThis & { __wizmoniClickhouseLimits?: Map<string, { learned: QuerySettings; dropped: Set<string> }> };
+const learnedLimits = (store.__wizmoniClickhouseLimits ??= new Map());
+const CONSTRAINT_RETRIES = 4;
+
+function limitsKey(access: ClickHouseAccess): string {
+  return JSON.stringify([access.url, access.username]);
+}
+
+async function underConstraints(access: ClickHouseAccess, statement: string, settings: QuerySettings): Promise<QueryResult<Record<string, unknown>>> {
+  const key = limitsKey(access);
+  const known = learnedLimits.get(key);
+  let current = applyLearned(settings, known?.learned, known?.dropped);
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await chQuery<Record<string, unknown>>(access, statement, { settings: current, timeoutMs: 35_000 });
+    } catch (error) {
+      const next = attempt < CONSTRAINT_RETRIES ? withinConstraint(current, error instanceof Error ? error.message : String(error)) : null;
+      if (!next) throw error;
+      const entry = learnedLimits.get(key) ?? { learned: {}, dropped: new Set<string>() };
+      for (const name of Object.keys(current)) {
+        if (!(name in next)) entry.dropped.add(name);
+        else if (next[name] !== current[name]) entry.learned[name] = next[name];
+      }
+      learnedLimits.set(key, entry);
+      current = next;
+    }
+  }
+}
+
 async function memoryCap(access: ClickHouseAccess): Promise<number> {
   try {
     const result = await chQuery<{ fixed: number | null; ratio: number | null; ram: number | null }>(access, MEMORY_STATEMENT, { timeoutMs: 8_000 });
@@ -64,11 +95,11 @@ export async function clickhouseQuery(id: string, target: Reachable, params: Rec
       const limits: Record<string, string | number> = { readonly: 2, max_execution_time: 30, limit, max_result_rows: limit, result_overflow_mode: 'break', max_memory_usage: await memoryCap(access) };
       let result: QueryResult<Record<string, unknown>>;
       try {
-        result = await chQuery<Record<string, unknown>>(access, checked.statement, { settings: limits, timeoutMs: 35_000 });
+        result = await underConstraints(access, checked.statement, limits);
       } catch (error) {
         if (isUnknownSetting(error, 'limit')) {
           const older = Object.fromEntries(Object.entries(limits).filter(([key]) => key !== 'limit'));
-          result = await chQuery<Record<string, unknown>>(access, checked.statement, { settings: older, timeoutMs: 35_000 });
+          result = await underConstraints(access, checked.statement, older);
         } else if (isReadonlyProfile(error)) {
           result = await chQuery<Record<string, unknown>>(access, checked.statement, { timeoutMs: 35_000 });
         } else {

@@ -4,6 +4,16 @@ What each release brings, newest first. The image for every version is on Docker
 
 [Türkçe](CHANGELOG.tr.md)
 
+## 0.1.0-beta.9
+
+### Fixed
+
+- ClickHouse SQL in the explorer, query widgets and the Claude dashboard planner failed with `Code: 452 … max_memory_usage shouldn't be greater than …` when the ClickHouse user's settings profile capped memory below wizmoni's limit. wizmoni now runs the query again within the server's cap and remembers it.
+
+### Upgrade notes
+
+- No database migrations.
+
 ## 0.1.0-beta.8
 
 ### New

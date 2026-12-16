@@ -4,6 +4,16 @@ Her sürümün getirdikleri, en yenisi önce. Her sürümün imajı Docker Hub'd
 
 [English](CHANGELOG.md)
 
+## 0.1.0-beta.9
+
+### Düzeltmeler
+
+- ClickHouse kullanıcısının ayar profili belleği wizmoni'nin sınırından düşük tuttuğunda, gezginde ClickHouse SQL'i, sorgu widget'ları ve Claude pano planlayıcısı `Code: 452 … max_memory_usage shouldn't be greater than …` hatasıyla başarısız oluyordu. wizmoni artık sorguyu sunucunun sınırıyla yeniden çalıştırır ve bu sınırı hatırlar.
+
+### Yükseltme notları
+
+- Veritabanı migration'ı yok.
+
 ## 0.1.0-beta.8
 
 ### Yeni
