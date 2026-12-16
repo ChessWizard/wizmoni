@@ -1,12 +1,14 @@
-import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import type { Dashboard, DashboardShare } from '@prisma/client';
 import type { Role } from '@/core/auth/roles';
-import type { ShareAccess, ShareInput } from '@/core/dashboards/share';
-import { SHARE_ACCESS, SHARE_TOKEN, networksOf } from '@/core/dashboards/share';
+import type { ShareAccess, ShareDenial, ShareInput } from '@/core/dashboards/share';
+import { SHARE_ACCESS, SHARE_TOKEN, SHARE_UNLOCK_SECONDS, clientIp, networksOf, shareDecision } from '@/core/dashboards/share';
 import { projectRoleOf } from '@/services/auth/access';
 import { decryptJson, encryptJson } from '@/services/auth/crypto';
+import { hashPassword, verifyPassword } from '@/services/auth/password';
 import { serverSecret } from '@/services/auth/secret';
+import { currentUser } from '@/services/auth/session';
 import { prisma } from '@/services/db/client';
 import { publicUrl } from '@/services/paths';
 import type { DomainCheck } from '@/services/status/domains';
@@ -22,6 +24,7 @@ export interface ShareView {
   expiresAt: number | null;
   allowRange: boolean;
   allowExport: boolean;
+  passwordSet: boolean;
   views: number;
   lastViewedAt: number | null;
   checkPath: string;
@@ -63,6 +66,7 @@ function view(share: DashboardShare): ShareView | null {
     expiresAt: share.expiresAt ? share.expiresAt.getTime() : null,
     allowRange: share.allowRange,
     allowExport: share.allowExport,
+    passwordSet: Boolean(share.passwordHash),
     views: share.views,
     lastViewedAt: share.lastViewedAt ? share.lastViewedAt.getTime() : null,
     checkPath: DOMAIN_TOKEN_PATH,
@@ -89,6 +93,7 @@ export async function saveShare(dashboardId: string, input: ShareInput, userId: 
     expiresAt: input.expiresAt ? new Date(input.expiresAt) : null,
     allowRange: input.allowRange,
     allowExport: input.allowExport,
+    ...(input.password === undefined ? {} : { passwordHash: input.password === null ? null : await hashPassword(input.password) }),
   };
   try {
     const existing = await prisma.dashboardShare.findUnique({ where: { dashboardId }, select: { id: true } });
@@ -146,4 +151,75 @@ export async function checkShareDomain(dashboardId: string): Promise<DomainCheck
   const share = await prisma.dashboardShare.findUnique({ where: { dashboardId }, select: { id: true, domain: true } });
   if (!share?.domain) return null;
   return checkDomain(share.domain, shareDomainToken(share.id));
+}
+
+const UNLOCK_FAILURES = 10;
+const UNLOCK_WINDOW_MS = 15 * 60_000;
+
+interface UnlockFailures {
+  count: number;
+  since: number;
+}
+
+const unlockGlobal = globalThis as typeof globalThis & { __wizmoniShareUnlock?: Map<string, UnlockFailures> };
+const unlockFailures = (unlockGlobal.__wizmoniShareUnlock ??= new Map<string, UnlockFailures>());
+
+export function shareUnlockCookie(shareId: string): string {
+  return `wizmoni_share_${shareId}`;
+}
+
+function unlockSignature(share: Pick<DashboardShare, 'id' | 'passwordHash'>, expires: number): string {
+  return createHmac('sha256', serverSecret()).update(`dashboard-share-unlock:${share.id}:${share.passwordHash ?? ''}:${expires}`).digest('hex');
+}
+
+export function shareUnlockValue(share: Pick<DashboardShare, 'id' | 'passwordHash'>, now = Date.now()): string {
+  const expires = Math.floor(now / 1000) + SHARE_UNLOCK_SECONDS;
+  return `${expires}.${unlockSignature(share, expires)}`;
+}
+
+export function shareUnlocked(share: Pick<DashboardShare, 'id' | 'passwordHash'>, value: string | undefined, now = Date.now()): boolean {
+  if (!share.passwordHash) return true;
+  const [expiresText, signature] = (value ?? '').split('.');
+  const expires = Number(expiresText);
+  if (!signature || !/^[0-9a-f]{64}$/.test(signature) || !/^\d{1,12}$/.test(expiresText) || expires * 1000 <= now) return false;
+  const expected = Buffer.from(unlockSignature(share, expires), 'hex');
+  const actual = Buffer.from(signature, 'hex');
+  return actual.length === expected.length && timingSafeEqual(actual, expected);
+}
+
+export function requestCookie(requestHeaders: { get(name: string): string | null }, name: string): string | undefined {
+  for (const part of (requestHeaders.get('cookie') ?? '').split(';')) {
+    const index = part.indexOf('=');
+    if (index > 0 && part.slice(0, index).trim() === name) return part.slice(index + 1).trim();
+  }
+  return undefined;
+}
+
+export function shareUnlockHeader(share: Pick<DashboardShare, 'id' | 'passwordHash'>, secure: boolean, now = Date.now()): string {
+  return `${shareUnlockCookie(share.id)}=${shareUnlockValue(share, now)}; Path=/; Max-Age=${SHARE_UNLOCK_SECONDS}; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`;
+}
+
+export async function viewerDenial(share: DashboardShare, requestHeaders: { get(name: string): string | null }, options: { ignorePassword?: boolean } = {}): Promise<ShareDenial | null> {
+  const viewer = await currentUser().catch(() => null);
+  const unlocked = options.ignorePassword || shareUnlocked(share, requestCookie(requestHeaders, shareUnlockCookie(share.id)));
+  return shareDecision({ access: share.access, expiresAt: share.expiresAt, networks: networksOf(share.networks), locked: Boolean(share.passwordHash) }, { signedIn: Boolean(viewer), ip: clientIp(requestHeaders), unlocked });
+}
+
+export type UnlockResult = 'ok' | 'wrong' | 'tooMany';
+
+export async function unlockShare(share: Pick<DashboardShare, 'id' | 'passwordHash'>, password: string, ip: string | null, now = Date.now()): Promise<UnlockResult> {
+  if (!share.passwordHash) return 'ok';
+  const key = `${share.id}:${ip ?? 'unknown'}`;
+  const failures = unlockFailures.get(key);
+  const recent = failures && now - failures.since < UNLOCK_WINDOW_MS ? failures : null;
+  if (recent && recent.count >= UNLOCK_FAILURES) return 'tooMany';
+  if (await verifyPassword(password, share.passwordHash)) {
+    unlockFailures.delete(key);
+    return 'ok';
+  }
+  unlockFailures.set(key, recent ? { count: recent.count + 1, since: recent.since } : { count: 1, since: now });
+  if (unlockFailures.size > 10_000) {
+    for (const [entry, value] of unlockFailures) if (now - value.since >= UNLOCK_WINDOW_MS) unlockFailures.delete(entry);
+  }
+  return 'wrong';
 }

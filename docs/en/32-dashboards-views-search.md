@@ -93,7 +93,7 @@ Claude runs with the engine, model and effort that **Settings → Assistant** se
 
 A board opens at its own default range: 15 minutes, 1, 6 or 24 hours, 7 or 30 days. Outside edit mode, the range picker changes the range for you only and keeps it in the address (`?range=24h`), so a link opens the same range. In edit mode, the range you pick becomes the board's default when you save.
 
-**Custom** sets any start and end, up to 366 days: pick today, yesterday, this or last week, this or last month, or type the dates. Start and end are read in your browser's time zone, and a range that runs into the future stops at now. Metric, stat and query widgets show that window (a query reads it through `{{from}}` and `{{to}}`); findings, incidents, SLOs, checks, resources and budgets always show the present. The range stays in the address (`?startDate=2026-10-01T00:00&endDate=2026-11-30T23:59`), so a link opens the same period. A custom range is never saved as the board's default, and shared boards keep the preset ranges. **Details** changes the board's name and description. Every widget refreshes every 30 seconds.
+**Custom** sets any start and end, up to 366 days: pick today, yesterday, this or last week, this or last month, or type the dates. Start and end are read in your browser's time zone, and a range that runs into the future stops at now. Metric, stat and query widgets show that window (a query reads it through `{{from}}` and `{{to}}`); findings, incidents, SLOs, checks, resources and budgets always show the present. The range stays in the address (`?startDate=2026-10-01T00:00&endDate=2026-11-30T23:59`), so a link opens the same period. A custom range is never saved as the board's default. A shared board offers it too when its viewers may change the time range. **Details** changes the board's name and description. Every widget refreshes every 30 seconds.
 
 ### Who can change a board
 
@@ -115,7 +115,10 @@ A widget can only point at this project's resources, SLOs, checks and budgets. w
 - **Link expires** never, or in 1, 7, 30, 90 or 365 days.
 - **Viewers can change the time range** is on and **Viewers can download reports (PDF, Excel, CSV)** is off until you change them.
 - Query widgets on a shared board run with the rights of the person who created the share; if that account is disabled or leaves the project, they stop. Viewers see a plain message instead of a query's raw error.
+- **Require a password** asks everyone who opens the link for a password of at least 8 characters, people signed in to the console too, after the access check above. Once entered, the board stays open in that browser for 12 hours. Changing the password, or turning it off and on again, closes every open session; **New link** keeps the password. After 10 wrong passwords from one address in 15 minutes, that address waits until the 15 minutes pass. The password is stored only as a hash.
 - **New link** stops the old link at once.
+- Viewers pick their own **language** and **theme** (light, dark or the system's) at the top of the shared board, and on the password page. The choice is kept in their browser, as in the console.
+- When viewers may change the time range, a shared link can carry a custom range the same way the console does: `/d/<token>?startDate=2026-10-01T00:00&endDate=2026-11-30T23:59`, read in the viewer's time zone, up to 366 days. Metric, stat and query widgets and the report downloads follow it. Without that permission the dates are ignored and the board shows its own range.
 - **Custom domain**, for **Company network** and **Public**, serves the board at the root of a domain of its own. Set it up like a status page's domain (DNS, reverse proxy keeping the `Host` header, then **Check**); see [Your own domain](33-status-page-oncall.md#your-own-domain). On that domain only the board answers.
 
 ### Reports

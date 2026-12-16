@@ -93,7 +93,7 @@ Claude, **Ayarlar → Asistan**'ın senin başlattığın analizler için belirl
 
 Pano kendi varsayılan aralığıyla açılır: 15 dakika, 1, 6 ya da 24 saat, 7 ya da 30 gün. Düzenleme modunun dışında aralık seçici aralığı yalnızca senin için değiştirir ve adreste tutar (`?range=24h`); böylece bir bağlantı aynı aralıkla açılır. Düzenleme modunda seçtiğin aralık, kaydettiğinde panonun varsayılanı olur.
 
-**Özel**, en fazla 366 günlük herhangi bir başlangıç ve bitiş seçer: bugün, dün, bu ya da geçen hafta, bu ya da geçen ay, ya da tarihleri kendin yazarsın. Başlangıç ve bitiş tarayıcının saat dilimine göre okunur; geleceğe uzanan bir aralık şu anda biter. Metrik, istatistik ve sorgu widget'ları bu dönemi gösterir (sorgu onu `{{from}}` ve `{{to}}` ile okur); bulgular, olaylar, SLO'lar, kontroller, kaynaklar ve bütçeler her zaman şu anı gösterir. Aralık adreste kalır (`?startDate=2026-10-01T00:00&endDate=2026-11-30T23:59`), böylece bir bağlantı aynı dönemi açar. Özel aralık hiçbir zaman panonun varsayılanı olarak kaydedilmez; paylaşılan panolar hazır aralıklarla kalır. **Ayrıntılar** panonun adını ve açıklamasını değiştirir. Her widget 30 saniyede bir yenilenir.
+**Özel**, en fazla 366 günlük herhangi bir başlangıç ve bitiş seçer: bugün, dün, bu ya da geçen hafta, bu ya da geçen ay, ya da tarihleri kendin yazarsın. Başlangıç ve bitiş tarayıcının saat dilimine göre okunur; geleceğe uzanan bir aralık şu anda biter. Metrik, istatistik ve sorgu widget'ları bu dönemi gösterir (sorgu onu `{{from}}` ve `{{to}}` ile okur); bulgular, olaylar, SLO'lar, kontroller, kaynaklar ve bütçeler her zaman şu anı gösterir. Aralık adreste kalır (`?startDate=2026-10-01T00:00&endDate=2026-11-30T23:59`), böylece bir bağlantı aynı dönemi açar. Özel aralık hiçbir zaman panonun varsayılanı olarak kaydedilmez. Bakanlar zaman aralığını değiştirebiliyorsa paylaşılan pano da özel aralık sunar. **Ayrıntılar** panonun adını ve açıklamasını değiştirir. Her widget 30 saniyede bir yenilenir.
 
 ### Panoyu kim değiştirebilir
 
@@ -115,7 +115,10 @@ Bir widget yalnızca bu projenin kaynaklarını, SLO'larını, kontrollerini ve 
 - **Bağlantının süresi** süresiz ya da 1, 7, 30, 90 veya 365 gün olabilir.
 - **Bakanlar zaman aralığını değiştirebilir** açık, **Bakanlar rapor indirebilir (PDF, Excel, CSV)** kapalı gelir; istersen değiştirirsin.
 - Paylaşılan panodaki sorgu widget'ları, paylaşımı oluşturan kişinin yetkileriyle çalışır; o hesap kapatılır ya da projeden çıkarsa durur. Bakanlar, sorgunun ham hatası yerine sade bir mesaj görür.
+- **Şifre iste**, bağlantıyı açan herkesten, konsolda oturum açmış kişiler de dahil, yukarıdaki erişim kontrolünden sonra en az 8 karakterlik bir şifre ister. Şifre bir kez girildiğinde pano o tarayıcıda 12 saat açık kalır. Şifreyi değiştirmek ya da kapatıp yeniden açmak tüm açık oturumları kapatır; **Yeni bağlantı** şifreyi korur. Bir adresten 15 dakika içinde 10 hatalı şifre girilirse o adres 15 dakika dolana kadar bekler. Şifre yalnızca özet (hash) olarak saklanır.
 - **Yeni bağlantı** eski bağlantıyı hemen geçersiz kılar.
+- Bakanlar paylaşılan panonun üstünde ve şifre sayfasında kendi **dilini** ve **temasını** (açık, koyu ya da sistemin) seçer. Seçim, konsoldaki gibi kendi tarayıcılarında saklanır.
+- Bakanlar zaman aralığını değiştirebiliyorsa, paylaşılan bağlantı konsoldaki gibi özel bir aralık taşıyabilir: `/d/<token>?startDate=2026-10-01T00:00&endDate=2026-11-30T23:59`; bakanın saat diliminde okunur, en fazla 366 gün. Metrik, istatistik ve sorgu widget'ları ile rapor indirmeleri bu aralığı izler. Bu izin yoksa tarihler yok sayılır ve pano kendi aralığını gösterir.
 - **Özel alan adı**, **Şirket ağı** ve **Herkese açık** erişimde panoyu kendi alan adının kökünde sunar. Kurulumu durum sayfasının alan adıyla aynıdır (DNS, `Host` başlığını koruyan ters proxy, sonra **Kontrol et**); bkz. [Kendi alan adın](33-status-page-oncall.md#kendi-alan-adın). O alan adında yalnızca pano cevap verir.
 
 ### Raporlar

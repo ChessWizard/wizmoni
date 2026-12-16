@@ -4,6 +4,18 @@ Her sürümün getirdikleri, en yenisi önce. Her sürümün imajı Docker Hub'd
 
 [English](CHANGELOG.md)
 
+## 0.1.0-beta.10
+
+### Yeni
+
+- **Paylaşılan panolar için şifre** — paylaşılan bir pano açılmadan önce şifre isteyebilir. Pano o tarayıcıda 12 saat açık kalır, şifreyi değiştirmek tüm açık oturumları kapatır ve bir adresten gelen art arda hatalı denemeler yavaşlatılır ([Panoyu paylaşmak](docs/tr/32-dashboards-views-search.md#panoyu-paylaşmak)).
+- **Paylaşılan panolarda dil ve tema** — paylaşılan panoya ve şifre sayfasına bakanlar dili ve açık, koyu ya da sistem temasını kendileri seçer.
+- **Paylaşılan panolarda özel aralık** — bakanlar zaman aralığını değiştirebiliyorsa paylaşılan pano özel başlangıç ve bitiş tarihini de sunar; `?startDate=…&endDate=…` içeren bir bağlantı o dönemi açar. Paylaşılan panodan indirilen raporlar da bu aralığı izler.
+
+### Yükseltme notları
+
+- Bir veritabanı migration'ı (`20261225090000_dashboard_share_password`); konteyner başlarken uygulanır. Bir sütun ekler, veriyi değiştirmez.
+
 ## 0.1.0-beta.9
 
 ### Düzeltmeler

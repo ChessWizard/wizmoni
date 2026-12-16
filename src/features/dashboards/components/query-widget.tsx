@@ -38,10 +38,6 @@ function periodText(range: BoardPeriod): string {
   return JSON.stringify(isDashboardWindow(range) ? { from: range.from, to: range.to } : { range });
 }
 
-export function presetOf(range: BoardPeriod): Exclude<BoardPeriod, { from: number }> {
-  return isDashboardWindow(range) ? '6h' : range;
-}
-
 async function postQuery(projectId: string, definition: QueryDefinition, period: string, fresh: boolean): Promise<QueryRun> {
   const response = await fetch(withBasePath(`/api/projects/${projectId}/query`), {
     method: 'POST',
@@ -455,7 +451,7 @@ function sharedError(error: FetchError | undefined): string | null {
 }
 
 function SharedQueryWidget({ widget, share, range }: { widget: WidgetOf<'query'>; share: string; range: BoardPeriod }) {
-  const { data, error, isValidating, mutate } = useSWR<{ kind: 'query'; run: QueryRun }, FetchError>(widget.query ? sharedWidgetUrl(share, widget.id, presetOf(range)) : null, fetchJson, {
+  const { data, error, isValidating, mutate } = useSWR<{ kind: 'query'; run: QueryRun }, FetchError>(widget.query ? sharedWidgetUrl(share, widget.id, range) : null, fetchJson, {
     refreshInterval: REFRESH_SECONDS[widget.refresh] * 1000,
     keepPreviousData: true,
     revalidateOnFocus: false,

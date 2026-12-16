@@ -1,10 +1,8 @@
 import type { DashboardRange } from '@/core/dashboards/model';
 import { isDashboardRange } from '@/core/dashboards/model';
-import { clientIp, networksOf, shareDecision } from '@/core/dashboards/share';
 import { isTimeZone } from '@/core/flows/cron';
 import { isReportFormat, requestedWindow } from '@/core/reports/model';
-import { currentUser } from '@/services/auth/session';
-import { resolveShare, shareActor } from '@/services/dashboards/share';
+import { resolveShare, shareActor, viewerDenial } from '@/services/dashboards/share';
 import { getLocale } from '@/services/panel/locale';
 import { publicUrl } from '@/services/paths';
 import { buildReport, reportDashboard } from '@/services/reports/build';
@@ -23,8 +21,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
   const resolved = await resolveShare(token);
   if (!resolved) return fail('dashboards.share.denied.off', 404);
   const { share, dashboard } = resolved;
-  const viewer = await currentUser().catch(() => null);
-  const denied = shareDecision({ access: share.access, expiresAt: share.expiresAt, networks: networksOf(share.networks) }, { signedIn: Boolean(viewer), ip: clientIp(request.headers) });
+  const denied = await viewerDenial(share, request.headers);
   if (denied) return fail(`dashboards.share.denied.${denied}`, denied === 'off' ? 404 : 403);
   if (!share.allowExport) return fail('dashboards.share.error.export', 403);
   const url = new URL(request.url);

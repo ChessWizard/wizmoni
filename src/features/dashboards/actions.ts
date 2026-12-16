@@ -148,7 +148,7 @@ export async function saveDashboardShareAction(projectId: string, dashboardId: s
   try {
     const share = await saveShare(dashboardId, parsed.data, user.id);
     forgetShareDomains();
-    await audit('dashboard.shared', { id: dashboardId, name: dashboard.name, access: share.access, domain: share.domain, networks: share.networks.length, export: share.allowExport }, { projectId, userId: user.id });
+    await audit('dashboard.shared', { id: dashboardId, name: dashboard.name, access: share.access, domain: share.domain, networks: share.networks.length, export: share.allowExport, password: share.passwordSet }, { projectId, userId: user.id });
     return { share };
   } catch (error) {
     if (error instanceof ShareError) return { error: error.message };

@@ -22,7 +22,7 @@ import type { SeriesResult } from '@/services/metrics/store';
 import type { MetricNames } from './labels';
 import { metricLabel } from './labels';
 import { ChartSkeleton, InlineSkeleton } from '@/shared/ui/skeleton';
-import { QueryWidget, presetOf } from './query-widget';
+import { QueryWidget } from './query-widget';
 import { sharedWidgetUrl, useWidgetSource } from './widget-source';
 
 export const REFRESH_MS = 30_000;
@@ -70,7 +70,7 @@ function useWidgetData<T extends WidgetData>(project: WidgetProject, widgetId: s
 
 function useSeries(widgetId: string, resourceId: string, keys: string[], range: BoardPeriod) {
   const { share } = useWidgetSource();
-  const url = share ? sharedWidgetUrl(share, widgetId, presetOf(range)) : seriesUrl(resourceId, keys, range);
+  const url = share ? sharedWidgetUrl(share, widgetId, range) : seriesUrl(resourceId, keys, range);
   const result = useSWR<SeriesResult | { kind: 'series'; series: SeriesResult }>(url, fetchJson, { refreshInterval: REFRESH_MS, keepPreviousData: true });
   const data = result.data && 'kind' in result.data && result.data.kind === 'series' ? result.data.series : (result.data as SeriesResult | undefined);
   return { data, error: result.error as unknown };

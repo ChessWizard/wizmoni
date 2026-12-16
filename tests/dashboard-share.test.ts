@@ -75,4 +75,29 @@ describe('share settings', () => {
     expect(shareDecision(share('network', { networks: ['203.0.113.0/24'] }), anonymous, now)).toBeNull();
     expect(shareDecision(share('network', { networks: ['10.0.0.0/8'] }), member, now)).toBeNull();
   });
+
+  it('reads the password choice', () => {
+    expect(shareInputSchema.parse({ access: 'public' }).password).toBeUndefined();
+    expect(shareInputSchema.parse({ access: 'public', password: null }).password).toBeNull();
+    expect(shareInputSchema.parse({ access: 'public', password: 'correct horse' }).password).toBe('correct horse');
+    const issue = (password: unknown) => {
+      const result = shareInputSchema.safeParse({ access: 'public', password });
+      return result.success ? null : result.error.issues[0]?.message;
+    };
+    expect(issue('short')).toBe('dashboards.share.error.passwordShort');
+    expect(issue('x'.repeat(129))).toBe('dashboards.share.error.passwordLong');
+  });
+
+  it('asks for the password after the other checks pass', () => {
+    const now = Date.UTC(2026, 11, 15);
+    const locked = (access: string, extra: { expiresAt?: Date | null; networks?: string[] } = {}) => ({ access, expiresAt: extra.expiresAt ?? null, networks: extra.networks ?? [], locked: true });
+    const anonymous = { signedIn: false, ip: '203.0.113.7' };
+    expect(shareDecision(locked('public'), anonymous, now)).toBe('password');
+    expect(shareDecision(locked('public'), { ...anonymous, unlocked: true }, now)).toBeNull();
+    expect(shareDecision(locked('public'), { signedIn: true, ip: null }, now)).toBe('password');
+    expect(shareDecision(locked('organization'), anonymous, now)).toBe('signIn');
+    expect(shareDecision(locked('network', { networks: ['10.0.0.0/8'] }), anonymous, now)).toBe('network');
+    expect(shareDecision(locked('public', { expiresAt: new Date(now - 1) }), { ...anonymous, unlocked: true }, now)).toBe('expired');
+    expect(shareDecision(locked('off'), { ...anonymous, unlocked: true }, now)).toBe('off');
+  });
 });

@@ -2,7 +2,8 @@
 
 import { createContext, useContext } from 'react';
 import type { ReactNode } from 'react';
-import type { DashboardRange } from '@/core/dashboards/model';
+import type { BoardPeriod } from '@/core/dashboards/model';
+import { isDashboardWindow } from '@/core/dashboards/model';
 
 interface WidgetSource {
   share: string | null;
@@ -18,6 +19,7 @@ export function useWidgetSource(): WidgetSource {
   return useContext(SourceContext);
 }
 
-export function sharedWidgetUrl(share: string, widgetId: string, range: DashboardRange): string {
-  return `/api/shared/${encodeURIComponent(share)}/widget/${encodeURIComponent(widgetId)}?range=${range}`;
+export function sharedWidgetUrl(share: string, widgetId: string, period: BoardPeriod): string {
+  const query = isDashboardWindow(period) ? `from=${period.from}&to=${period.to}` : `range=${period}`;
+  return `/api/shared/${encodeURIComponent(share)}/widget/${encodeURIComponent(widgetId)}?${query}`;
 }

@@ -1338,6 +1338,7 @@ model DashboardShare {
   expiresAt    DateTime?
   allowRange   Boolean   @default(true)
   allowExport  Boolean   @default(false)
+  passwordHash String?
   createdById  String?
   views        Int       @default(0)
   lastViewedAt DateTime?

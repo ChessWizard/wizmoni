@@ -814,6 +814,12 @@ a.widget-stack:hover b { color: var(--accent); }
 .shared-denied-card { display: grid; justify-items: center; gap: var(--space-3); width: min(460px, 100%); padding: var(--space-6) var(--space-5); text-align: center; color: var(--text-2); }
 .shared-denied-card h1 { margin: 0; color: var(--text-1); font-size: 20px; }
 .shared-denied-card p { margin: 0; }
+.shared-prefs { display: inline-flex; align-items: center; gap: 6px; }
+.shared-theme { display: inline-flex; gap: 4px; padding: 0; }
+.shared-theme .theme-option { flex-direction: row; padding: 6px 8px; }
+.shared-denied-prefs { align-self: flex-end; }
+.shared-unlock { width: 100%; text-align: left; }
+.shared-unlock .btn { justify-self: stretch; justify-content: center; }
 .share-body { min-width: 0; }
 .share-modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .share-mode { display: flex; align-items: flex-start; gap: 10px; min-width: 0; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: var(--radius-md); background: var(--bg-1); color: var(--text-2); font: inherit; text-align: left; cursor: pointer; transition: border-color var(--duration) var(--ease), background var(--duration) var(--ease); }

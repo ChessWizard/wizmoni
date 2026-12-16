@@ -4,6 +4,18 @@ What each release brings, newest first. The image for every version is on Docker
 
 [Türkçe](CHANGELOG.tr.md)
 
+## 0.1.0-beta.10
+
+### New
+
+- **Password for shared dashboards** — a shared board can ask for a password before it opens. It stays open in that browser for 12 hours, changing the password closes every open session, and repeated wrong guesses from one address are slowed down ([Sharing a board](docs/en/32-dashboards-views-search.md#sharing-a-board)).
+- **Language and theme on shared dashboards** — viewers of a shared board, and of its password page, choose the language and a light, dark or system theme themselves.
+- **Custom range on shared dashboards** — when viewers may change the time range, a shared board offers the custom start and end date too, and a link with `?startDate=…&endDate=…` opens that period. Report downloads from the shared board follow it.
+
+### Upgrade notes
+
+- One database migration (`20261225090000_dashboard_share_password`), applied when the container starts. It adds a column and changes no data.
+
 ## 0.1.0-beta.9
 
 ### Fixed

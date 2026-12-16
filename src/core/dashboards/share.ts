@@ -11,6 +11,9 @@ export function isShareAccess(value: unknown): value is ShareAccess {
 export const SHARE_TOKEN = /^[A-Za-z0-9_-]{32,64}$/;
 export const SHARE_DOMAIN_HEADER = 'x-wizmoni-dashboard-domain';
 export const SHARE_EXPIRY_DAYS = [0, 1, 7, 30, 90, 365] as const;
+export const SHARE_PASSWORD_MIN = 8;
+export const SHARE_PASSWORD_MAX = 128;
+export const SHARE_UNLOCK_SECONDS = 12 * 3600;
 
 export interface IpAddress {
   family: 4 | 6;
@@ -132,6 +135,12 @@ export const shareInputSchema = z
     expiresAt: z.number().int().positive().nullable().default(null),
     allowRange: z.boolean().default(true),
     allowExport: z.boolean().default(false),
+    password: z
+      .string()
+      .min(SHARE_PASSWORD_MIN, 'dashboards.share.error.passwordShort')
+      .max(SHARE_PASSWORD_MAX, 'dashboards.share.error.passwordLong')
+      .nullable()
+      .optional(),
   })
   .transform((input) => ({ ...input, networks: [...new Set(input.networks.filter(Boolean))] }))
   .refine((input) => input.networks.every((text) => parseNetwork(text) !== null), { message: 'dashboards.share.error.network', path: ['networks'] })
@@ -140,15 +149,24 @@ export const shareInputSchema = z
 
 export type ShareInput = z.infer<typeof shareInputSchema>;
 
-export type ShareDenial = 'off' | 'expired' | 'signIn' | 'network';
+export type ShareDenial = 'off' | 'expired' | 'signIn' | 'network' | 'password';
 
-export function shareDecision(share: { access: string; expiresAt: Date | null; networks: readonly string[] }, viewer: { signedIn: boolean; ip: string | null }, now = Date.now()): ShareDenial | null {
-  if (share.access === 'off' || !(SHARE_ACCESS as readonly string[]).includes(share.access)) return 'off';
-  if (share.expiresAt && share.expiresAt.getTime() <= now) return 'expired';
-  if (share.access === 'public') return null;
-  if (viewer.signedIn) return null;
+function accessDenial(share: { access: string; networks: readonly string[] }, viewer: { signedIn: boolean; ip: string | null }): ShareDenial | null {
+  if (share.access === 'public' || viewer.signedIn) return null;
   if (share.access === 'organization') return 'signIn';
   return inNetworks(viewer.ip, share.networks) ? null : 'network';
+}
+
+export function shareDecision(
+  share: { access: string; expiresAt: Date | null; networks: readonly string[]; locked?: boolean },
+  viewer: { signedIn: boolean; ip: string | null; unlocked?: boolean },
+  now = Date.now(),
+): ShareDenial | null {
+  if (share.access === 'off' || !(SHARE_ACCESS as readonly string[]).includes(share.access)) return 'off';
+  if (share.expiresAt && share.expiresAt.getTime() <= now) return 'expired';
+  const denied = accessDenial(share, viewer);
+  if (denied) return denied;
+  return share.locked && !viewer.unlocked ? 'password' : null;
 }
 
 export function networksOf(value: unknown): string[] {

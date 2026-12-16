@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useTransition } from 'react';
 import type { ShareAccess } from '@/core/dashboards/share';
-import { SHARE_ACCESS, SHARE_EXPIRY_DAYS, parseNetwork } from '@/core/dashboards/share';
+import { SHARE_ACCESS, SHARE_EXPIRY_DAYS, SHARE_PASSWORD_MAX, SHARE_PASSWORD_MIN, parseNetwork } from '@/core/dashboards/share';
 import type { ShareView } from '@/services/dashboards/share';
 import type { DomainCheck } from '@/services/status/domains';
 import type { MessageKey } from '@/shared/i18n/translate';
@@ -30,6 +30,8 @@ interface Draft {
   expiry: 'keep' | `${(typeof SHARE_EXPIRY_DAYS)[number]}`;
   allowRange: boolean;
   allowExport: boolean;
+  protect: boolean;
+  password: string;
 }
 
 function draftOf(share: ShareView | null): Draft {
@@ -40,6 +42,8 @@ function draftOf(share: ShareView | null): Draft {
     expiry: share?.expiresAt ? 'keep' : '0',
     allowRange: share?.allowRange ?? true,
     allowExport: share?.allowExport ?? false,
+    protect: share?.passwordSet ?? false,
+    password: '',
   };
 }
 
@@ -92,6 +96,9 @@ export function ShareModal({ projectId, dashboardId, hasQueries, onClose }: { pr
   const badNetworks = networks.filter((item) => !parseNetwork(item));
   const domainAllowed = draft.access === 'network' || draft.access === 'public';
   const message = (key: string) => (hasKey(key) ? t(key as MessageKey) : key);
+  const passwordShort = draft.protect && draft.password.length > 0 && draft.password.length < SHARE_PASSWORD_MIN;
+  const passwordMissing = draft.protect && draft.access !== 'off' && !share?.passwordSet && !draft.password;
+  const passwordValue = !draft.protect ? (share?.passwordSet ? null : undefined) : draft.password || undefined;
 
   const save = () =>
     start(async () => {
@@ -103,6 +110,7 @@ export function ShareModal({ projectId, dashboardId, hasQueries, onClose }: { pr
         expiresAt,
         allowRange: draft.allowRange,
         allowExport: draft.allowExport,
+        password: passwordValue,
       });
       if ('error' in result) {
         setError(result.error);
@@ -150,7 +158,7 @@ export function ShareModal({ projectId, dashboardId, hasQueries, onClose }: { pr
       <button type="button" className="btn" onClick={onClose}>
         {t('common.close')}
       </button>
-      <button type="button" className="btn btn-primary" onClick={save} disabled={busy || !loaded || (draft.access === 'network' && (!networks.length || badNetworks.length > 0))}>
+      <button type="button" className="btn btn-primary" onClick={save} disabled={busy || !loaded || passwordShort || passwordMissing || (draft.access === 'network' && (!networks.length || badNetworks.length > 0))}>
         {busy ? <Icon name="refresh" size={14} className="spin" /> : <Icon name="check" size={14} />}
         {share ? t('common.save') : t('dashboards.share.create')}
       </button>
@@ -207,6 +215,7 @@ export function ShareModal({ projectId, dashboardId, hasQueries, onClose }: { pr
                 {t('dashboards.share.views', { count: share.views })}
                 {share.lastViewedAt ? ` · ${t('dashboards.share.lastViewed', { ago: format.ago(share.lastViewedAt) })}` : ''}
                 {share.expiresAt ? ` · ${t('dashboards.share.expires', { time: format.dateTime(share.expiresAt) })}` : ''}
+                {share.passwordSet ? ` · ${t('dashboards.share.passwordOn')}` : ''}
               </span>
               {confirm === 'rotate' ? (
                 <div className="share-confirm">
@@ -263,7 +272,31 @@ export function ShareModal({ projectId, dashboardId, hasQueries, onClose }: { pr
                   <input type="checkbox" checked={draft.allowExport} onChange={(event) => set({ allowExport: event.target.checked })} />
                   <span>{t('dashboards.share.allowExport')}</span>
                 </label>
+                <label className="check">
+                  <input type="checkbox" checked={draft.protect} onChange={(event) => set({ protect: event.target.checked, password: '' })} />
+                  <span>{t('dashboards.share.protect')}</span>
+                </label>
               </div>
+            </div>
+          ) : null}
+
+          {draft.access !== 'off' && draft.protect ? (
+            <div className="field">
+              <label htmlFor="share-password">{t('dashboards.share.password')}</label>
+              <input
+                id="share-password"
+                className="input"
+                type="password"
+                autoComplete="new-password"
+                minLength={SHARE_PASSWORD_MIN}
+                maxLength={SHARE_PASSWORD_MAX}
+                value={draft.password}
+                placeholder={share?.passwordSet ? t('dashboards.share.passwordKeep') : undefined}
+                aria-invalid={passwordShort ? true : undefined}
+                onChange={(event) => set({ password: event.target.value })}
+              />
+              <span className="hint">{t('dashboards.share.passwordHint', { min: SHARE_PASSWORD_MIN })}</span>
+              {passwordShort ? <span className="xs error-text">{t('dashboards.share.error.passwordShort')}</span> : null}
             </div>
           ) : null}
 
