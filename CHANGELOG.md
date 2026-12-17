@@ -4,6 +4,26 @@ What each release brings, newest first. The image for every version is on Docker
 
 [Türkçe](CHANGELOG.tr.md)
 
+## 0.1.0-beta.11
+
+### New
+
+- **The assistant works with wizmoni itself** — Claude sees the open incidents, how the status page shows them and its components, and with the API engine reads findings, incidents, rules, the status page and resource settings on its own. It proposes changes as cards under its answer — acknowledge or resolve an incident, hide it from the status page or set its impact, archive findings, tune a rule, change the status page or a resource's settings — that run only when someone clicks **Apply**, with that person's rights, and are audited ([Working with wizmoni itself](docs/en/11-assistant.md#working-with-wizmoni-itself)).
+
+### Fixed
+
+- **The status page no longer shows an outage the users never had.** An automatic incident colours a component only through its findings on that component's own resources: availability findings by their severity, performance findings as degraded at most. Capacity forecasts, client errors (4xx) and other internal findings never reach the page, so a forecast on a worker or a monitor calling without a key cannot turn the API component red ([Incidents and announcements on the page](docs/en/33-status-page-oncall.md#incidents-and-announcements-on-the-page)).
+- **An automatic incident's severity comes down again** when its worse findings resolve and milder ones stay open, instead of keeping its highest severity until it closes ([Incidents](docs/en/26-incidents.md)).
+- **No critical forecast from a guess** — a forecast against a worker capacity worked out from a lower-bound rate, or a low-confidence one already past its limit, is informational: no incident, no page ([Forecast alerts](docs/en/29-planning.md#forecast-alerts)).
+- **No more open-close-open on a threshold** — once open, `api.client_errors.high` stays until the share drops below 20%, and `api.latency.high` and `api.errors.high` until below 0.8× the target, so a value hovering at the threshold no longer opens and resolves the same finding dozens of times a night. Their evidence now gives the window's request and matching counts next to the rates at the moment of reading, which no longer show zeros beside a high share ([API rules](docs/en/06-findings-rules.md)).
+- **Incidents group only what is really related** — findings join an incident along dependencies (down to what a resource uses, up to what uses it), not across two services that merely share a database; forecasts no longer join incidents of live findings; and a dependency is named the probable root only if its problem started before, or within 5 minutes after, the one it would explain. An incident now waits 30 minutes in Monitoring before it resolves (was 10), so a finding that comes back soon does not resolve and reopen it ([Incidents](docs/en/26-incidents.md)).
+- **Quiet hours no longer raise percentage alarms** — `api.latency.high` waits for 100 requests in its window (critical from 200), `api.client_errors.high` for 100, and `api.errors.high` for 5 failed requests (critical from 100 requests), so a few slow or rejected requests at night stop opening and reopening findings ([API rules](docs/en/06-findings-rules.md)).
+
+### Upgrade notes
+
+- One database migration (`20261226090000_assistant_actions`), applied when the container starts. It adds a table for the assistant's proposals and changes no data.
+- The API rules' new request minimums and clearing thresholds apply to projects that never changed those rules; a project that saved its own parameters keeps them and gets the new parameters at their defaults. The same goes for **Resolve after**: projects that saved their incident settings keep their value.
+
 ## 0.1.0-beta.10
 
 ### New

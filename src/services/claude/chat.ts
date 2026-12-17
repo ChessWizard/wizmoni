@@ -11,6 +11,11 @@ import type { ChatChunk, ChatTools, HistoryTurn } from './engines';
 import { agentChat, apiChat, cliChat } from './engines';
 import { logTools } from './log-tools';
 import { historyTools } from './metric-history';
+import { consoleTools } from './console-tools';
+import { actionBlocks } from '@/core/claude/console';
+import type { ActionView } from '@/core/claude/console';
+import { ActionRejected, linkActions, proposeAction } from '@/services/assistant/actions';
+import { describeError } from '@/core/format/errors';
 
 export class ChatUnavailable extends Error {
   constructor(message: string) {
@@ -70,11 +75,6 @@ export async function latestChatFor(input: { projectId: string; resourceId: stri
   });
 }
 
-/**
- * Conversations nobody asked anything in: left by a first question that failed before it was
- * stored, or by the earlier flow that created one before the question. Those older than
- * a few minutes are removed, so one being created right now is never touched.
- */
 export async function pruneEmptyChats(projectId: string, olderThanMs = 10 * 60_000): Promise<number> {
   const { count } = await prisma.chatSession.deleteMany({
     where: { projectId, messages: { none: {} }, createdAt: { lt: new Date(Date.now() - olderThanMs) } },
@@ -105,13 +105,6 @@ function combineTools(...sets: (ChatTools | undefined)[]): ChatTools | undefined
   };
 }
 
-/**
- * One turn: store the question, build fresh context from the latest measurements, stream
- * the answer from the session's engine, store the answer. Previous turns are sent as
- * plain text; the context is rebuilt every turn so the assistant never reasons over stale
- * numbers. A conversation on the agent engine continues only on the machine it began on,
- * and only for the person who owns that machine.
- */
 export async function* replyStream(sessionId: string, question: string, userId: string): AsyncGenerator<ChatChunk> {
   const session = await prisma.chatSession.findUnique({
     where: { id: sessionId },
@@ -145,7 +138,7 @@ export async function* replyStream(sessionId: string, question: string, userId: 
 
   const settings = await assistantSettings();
   const choice = resolveChoice(settings, await projectClaude(session.projectId), 'chat');
-  const project = await prisma.project.findUnique({ where: { id: session.projectId }, select: { id: true, slug: true } });
+  const project = await prisma.project.findUnique({ where: { id: session.projectId }, select: { id: true, slug: true, name: true } });
   const subject = chatSubjectOf(session.subject);
   const live = await buildContext({ projectId: session.projectId, resourceId: session.resourceId, findingId: session.findingId, history: settings.history });
   const context = subject ? `${live}\n\n${subjectBlock(subject)}` : live;
@@ -181,26 +174,50 @@ export async function* replyStream(sessionId: string, question: string, userId: 
       history,
       context,
       question,
-      tools: combineTools(settings.history ? historyTools(session.projectId) : undefined, project ? logTools(project, userId) : undefined),
+      tools: combineTools(settings.history ? historyTools(session.projectId) : undefined, project ? logTools(project, userId) : undefined, project ? consoleTools(project, sessionId, userId) : undefined),
     });
   }
 
   let answer = '';
+  const proposed: string[] = [];
   for await (const chunk of source) {
     if (chunk.kind === 'session') {
       await prisma.chatSession.update({ where: { id: sessionId }, data: { externalId: chunk.id } });
       continue;
     }
     if (chunk.kind === 'delta') answer += chunk.text;
+    if (chunk.kind === 'action') proposed.push(chunk.action.id);
     if (chunk.kind === 'done') {
-      await prisma.chatMessage.create({
-        data: { sessionId, role: 'assistant', content: chunk.text || answer, meta: chunk.meta as object },
-      });
+      const written = project ? await proposalsIn(chunk.text || answer, { project, sessionId, userId }) : { text: chunk.text || answer, actions: [], errors: [] };
+      for (const action of written.actions) {
+        proposed.push(action.id);
+        yield { kind: 'action', action };
+      }
+      const meta = { ...chunk.meta, ...(written.errors.length ? { actionErrors: written.errors } : {}) };
+      const message = await prisma.chatMessage.create({ data: { sessionId, role: 'assistant', content: written.text, meta: meta as object } });
+      await linkActions(sessionId, message.id, proposed);
       await prisma.chatSession.update({ where: { id: sessionId }, data: { updatedAt: new Date() } });
+      yield { ...chunk, text: written.text };
+      continue;
     }
     if (chunk.kind === 'error' && answer) {
-      await prisma.chatMessage.create({ data: { sessionId, role: 'assistant', content: answer, meta: { error: chunk.message } } });
+      const message = await prisma.chatMessage.create({ data: { sessionId, role: 'assistant', content: answer, meta: { error: chunk.message } } });
+      await linkActions(sessionId, message.id, proposed);
     }
     yield chunk;
   }
+}
+
+async function proposalsIn(text: string, input: { project: { id: string; name: string; slug: string }; sessionId: string; userId: string }): Promise<{ text: string; actions: ActionView[]; errors: string[] }> {
+  const found = actionBlocks(text);
+  const actions: ActionView[] = [];
+  const errors: string[] = [];
+  for (const block of found.blocks) {
+    try {
+      actions.push(await proposeAction({ ...input, change: JSON.parse(block) }));
+    } catch (error) {
+      errors.push(error instanceof ActionRejected ? error.message : error instanceof SyntaxError ? `The proposal is not valid JSON: ${error.message}` : describeError(error));
+    }
+  }
+  return { text: found.text, actions, errors };
 }

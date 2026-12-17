@@ -194,4 +194,53 @@ describe.skipIf(!url)('status page design, domains and incidents on PostgreSQL',
     expect((await statusBoard(a.id)).resolved.map((incident) => incident.number)).toContain(major.number);
     expect(info.id).toBeTruthy();
   });
+  it("colours a component from the automatic incident's findings on its own resources, not from the incident's severity", async () => {
+    const actions = await import('@/features/status/actions');
+    const { publicStatus, forgetStatus } = await import('@/services/status/page');
+    const { statusBoard } = await import('@/services/status/incidents');
+    const a = await project('impact-a');
+    fake.user = await user('impact-admin', 'ADMIN');
+    const now = Date.now();
+    const edge = await prisma.resource.create({ data: { projectId: a.id, kind: 'api', name: 'edge', config: {} } });
+    const worker = await prisma.resource.create({ data: { projectId: a.id, kind: 'worker', name: 'worker', config: {} } });
+    const slug = `spi-impact-${suffix}`;
+    expect(
+      await actions.saveStatusPageAction(a.id, {
+        enabled: true,
+        slug,
+        title: 'Impact',
+        uptimeDays: 30,
+        historyDays: 14,
+        autoIncidents: 'WARN',
+        components: [{ id: 'm', name: 'Messaging API', group: '', source: { type: 'resource', id: edge.id }, automatic: false }],
+      }),
+    ).toEqual({ ok: true });
+    const incident = await prisma.incident.create({ data: { projectId: a.id, number: 201, severity: 'CRIT', title: 'mixed', resourceIds: [edge.id, worker.id], rootResourceId: edge.id, startedAt: new Date(now - 600_000) } });
+    const finding = (resourceId: string, ruleKey: string, severity: 'WARN' | 'CRIT', status: 'OPEN' | 'RESOLVED' = 'OPEN') =>
+      prisma.finding.create({ data: { projectId: a.id, resourceId, ruleKey, fingerprint: `${ruleKey}-${resourceId}-${Math.random()}`, subject: 's', severity, status, params: {}, evidence: {}, incidentId: incident.id } });
+    await finding(worker.id, 'forecast.limit', 'CRIT');
+    await finding(edge.id, 'api.client_errors.high', 'WARN');
+
+    forgetStatus();
+    let status = await publicStatus(slug, now);
+    expect(status?.active).toEqual([]);
+    expect(status?.groups[0].components.map((item) => item.level)).toEqual(['operational']);
+    expect((await statusBoard(a.id, now)).active.find((item) => item.number === 201)?.shown).toBe('off');
+
+    const latency = await finding(edge.id, 'api.latency.high', 'CRIT');
+    forgetStatus();
+    status = await publicStatus(slug, now);
+    expect(status?.active.map((item) => [item.level, item.components])).toEqual([['degraded', ['Messaging API']]]);
+
+    await prisma.finding.update({ where: { id: latency.id }, data: { status: 'RESOLVED' } });
+    await finding(edge.id, 'api.errors.high', 'CRIT');
+    forgetStatus();
+    status = await publicStatus(slug, now);
+    expect(status?.groups[0].components.map((item) => item.level)).toEqual(['major']);
+
+    expect(await actions.setStatusDisplayAction(a.id, incident.id, { shown: true, impact: 'partial', components: [] })).toEqual({ ok: true });
+    forgetStatus();
+    status = await publicStatus(slug, now);
+    expect(status?.groups[0].components.map((item) => item.level)).toEqual(['partial']);
+  });
 });

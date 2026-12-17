@@ -8,6 +8,7 @@ import {
   HOUR_MS,
   SHOWN_HISTORY_DAYS,
   backtest,
+  boundedStatus,
   confidenceOf,
   crossing,
   downsample,
@@ -36,6 +37,7 @@ export interface ForecastRow {
   current: number | null;
   limit: number | null;
   limitSource: 'const' | 'series' | 'capacity' | null;
+  limitLowerBound?: boolean;
   target: number | null;
   seasonality: Seasonality;
   confidence: Confidence;
@@ -100,6 +102,7 @@ export async function forecastReport(projectId: string, now = Date.now(), model?
   const needsCapacity = resources.some((resource) => (FORECAST_METRICS[resource.kind as ResourceKind] ?? []).some((metric) => metric.limit?.type === 'capacity'));
   const graph = needsCapacity ? (model ?? (await systemModel(projectId).catch(() => null))) : null;
   const capacity = new Map((graph?.nodes ?? []).map((node) => [node.id, node.throughput.capacityMax]));
+  const lowerBound = new Set((graph?.nodes ?? []).filter((node) => node.throughput.capacityLowerBound).map((node) => node.id));
   const rows: ForecastRow[] = [];
   const short: ForecastReport['short'] = [];
   const target = general.targetUtilization;
@@ -146,6 +149,7 @@ export async function forecastReport(projectId: string, now = Date.now(), model?
         current,
         limit,
         limitSource: limit === null ? null : (metric.limit?.type ?? null),
+        limitLowerBound: limit !== null && metric.limit?.type === 'capacity' && lowerBound.has(resource.id),
         target: goal,
         seasonality: fit.seasonality,
         confidence,
@@ -155,7 +159,7 @@ export async function forecastReport(projectId: string, now = Date.now(), model?
         growthPct: growth.relative,
         toTarget,
         toLimit,
-        status: forecastStatus(toLimit, now, settings.warnDays, settings.critDays, confidence),
+        status: boundedStatus(forecastStatus(toLimit, now, settings.warnDays, settings.critDays, confidence), limit !== null && metric.limit?.type === 'capacity' && lowerBound.has(resource.id)),
         history: downsample(
           samples.filter((sample) => sample.at >= now - SHOWN_HISTORY_DAYS * DAY_MS),
           3 * HOUR_MS,
@@ -195,14 +199,14 @@ export async function forecastTick(now = Date.now()): Promise<void> {
           return {
             ruleKey: 'forecast.limit',
             subject: row.key,
-            severity: row.status === 'crit' ? ('CRIT' as const) : ('WARN' as const),
+            severity: row.limitLowerBound || row.confidence === 'low' ? ('INFO' as const) : row.status === 'crit' ? ('CRIT' as const) : ('WARN' as const),
             params: {
               metric: `msg:forecast.metric.${row.key}`,
               days: round(days),
               share: row.limit && row.current !== null ? round((row.current / row.limit) * 100, 0) : 0,
               growth: row.growthPct === null ? 0 : round(row.growthPct * 100),
             },
-            evidence: { key: row.key, current: row.current, limit: row.limit, expectedAt: row.toLimit?.expectedAt ?? null, earliestAt: row.toLimit?.earliestAt ?? null, seasonality: row.seasonality, confidence: row.confidence, error: row.error },
+            evidence: { key: row.key, current: row.current, limit: row.limit, expectedAt: row.toLimit?.expectedAt ?? null, earliestAt: row.toLimit?.earliestAt ?? null, seasonality: row.seasonality, confidence: row.confidence, error: row.error, limitLowerBound: row.limitLowerBound },
           };
         });
       await reconcileScope({ projectId: item.id, projectSlug: item.slug, source: 'forecast', scopeKey: `forecast:${resource.id}`, resourceId: resource.id, resourceName: resource.name, hits });

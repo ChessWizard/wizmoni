@@ -256,4 +256,37 @@ describe.skipIf(!url)('incident management on PostgreSQL', () => {
     expect(await prisma.finding.count({ where: { incidentId: grouped.id, status: { in: ['OPEN', 'ACKNOWLEDGED'] } } })).toBe(0);
     expect((await events(grouped.id, 'finding.removed')).map((event) => (event.detail as { reason: string }).reason)).toEqual(['resolvedWhileActive']);
   });
+  it('lowers an automatic incident to its worst open finding once the worse ones resolve', async () => {
+    const api = await prisma.resource.create({ data: { projectId, kind: 'api', name: 'orders-api', config: {} } });
+    const cache = await prisma.resource.create({ data: { projectId, kind: 'redis', name: 'orders-cache', config: {} } });
+    const { createRelation } = await import('@/services/relations/repo');
+    await createRelation(projectId, { kind: 'uses', fromId: api.id, toId: cache.id, config: { note: '' } });
+    const report = (resource: { id: string; name: string }, hits: { ruleKey: string; severity: 'WARN' | 'CRIT' }[]) =>
+      findings.reconcileFindings({
+        projectId,
+        projectSlug: slug,
+        resourceId: resource.id,
+        resourceName: resource.name,
+        hits: hits.map((hit) => ({ ...hit, subject: 'server', params: { value: 97 }, evidence: {} })),
+        collectionFailed: false,
+      });
+
+    await report(cache, [{ ruleKey: 'redis.memory.high', severity: 'CRIT' }]);
+    await report(api, [{ ruleKey: 'api.errors.high', severity: 'WARN' }]);
+    const opened = await prisma.incident.findFirstOrThrow({ where: { projectId, origin: 'auto', rootResourceId: cache.id, status: { not: 'RESOLVED' } } });
+    expect(opened.severity).toBe('CRIT');
+
+    for (let pass = 0; pass < 3; pass += 1) {
+      await report(cache, []);
+      await report(api, [{ ruleKey: 'api.errors.high', severity: 'WARN' }]);
+    }
+    const settled = await incident(opened.id);
+    expect(settled).toMatchObject({ status: 'OPEN', severity: 'WARN' });
+    expect((await events(opened.id, 'severity')).map((event) => event.detail)).toContainEqual({ from: 'CRIT', to: 'WARN', settled: true });
+
+    await manager.setIncidentSeverity(opened.id, 'CRIT', ayse);
+    await report(api, [{ ruleKey: 'api.errors.high', severity: 'WARN' }]);
+    expect((await incident(opened.id)).severity).toBe('CRIT');
+    await manager.resolveIncidentManually(opened.id, ayse, null);
+  });
 });

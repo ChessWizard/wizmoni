@@ -270,9 +270,13 @@ export function growthPerWeek(fit: Fit): { absolute: number; relative: number | 
 
 export type ForecastStatus = 'crit' | 'warn' | 'ok' | 'none';
 
+export function boundedStatus(status: ForecastStatus, limitLowerBound: boolean): ForecastStatus {
+  return limitLowerBound && status === 'crit' ? 'warn' : status;
+}
+
 export function forecastStatus(toLimit: Crossing | null, now: number, warnDays: number, critDays: number, confidence: Confidence): ForecastStatus {
   if (!toLimit) return 'none';
-  if (toLimit.already) return 'crit';
+  if (toLimit.already) return confidence === 'low' ? 'warn' : 'crit';
   if (toLimit.expectedAt === null || confidence === 'low') return 'ok';
   const days = (toLimit.expectedAt - now) / DAY_MS;
   if (days <= critDays) return 'crit';

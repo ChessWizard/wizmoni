@@ -15,11 +15,13 @@ Redis'in belleği dolduğunda arkasındaki API hata vermeye başlar, gecikmesi a
 Olaylara yalnızca doğrulanmış bulgular ulaşır: bir kuralın eşleşmesi bulguya dönüşmeden önce doğrulama süresi boyunca sürmelidir (bkz. [Doğrulama](06-findings-rules.md#doğrulama)); böylece tek bir kötü okuma asla olay açmaz ya da çağrı yapmaz. İzleme bulguları — "wizmoni … okuyamıyor", platform okumaları, okunamayan üyeler ve uç noktalar — bir şeyin bozulduğunu değil, wizmoni'nin onu gözden kaçırdığını söyler; tek başlarına duyurulurlar ve asla olay açmazlar. **Şu önemden itibaren olay aç** eşiğindeki (varsayılan Uyarı) ya da üstündeki bir bulgu bir olaya yönlendirilir; altındaki bulgu eskisi gibi tek başına duyurulur ve kimseyi çağırmaz. Bulgu, şu ikisi birlikte sağlanıyorsa hâlâ aktif olan bir olaya katılır:
 
 - olayda **Şu süre içinde grupla** süresi içinde (varsayılan 30 dakika) bir hareket olmuştur ve
-- olayın kaynaklarından biri bulgunun kaynağıdır ya da ona **İlişki derinliği** kadar adımla (varsayılan 2) bağlıdır. İlişkiler iki yönde de sayılır, bir cluster üyeleriyle birlikte sayılır; bu yüzden bir NATS düğümündeki bulguyla o cluster'dan tüketen bir worker'daki bulgu ilişkilidir.
+- olayın kaynaklarından biri bulgunun kaynağıdır ya da ona **İlişki derinliği** kadar adımla (varsayılan 2) bağlıdır. İlişkiler her seferinde tek yönde izlenir — kaynağın bağlı olduğu şeylere doğru aşağı ya da ona bağlı olanlara doğru yukarı — ve bir cluster üyeleriyle birlikte sayılır; bu yüzden bir NATS düğümündeki bulguyla o cluster'dan tüketen bir worker'daki bulgu ilişkilidir. Yalnızca ortak bir bağımlılığı paylaşan iki kaynak, örneğin aynı veritabanını kullanan iki servis, onun üzerinden ilişkili sayılmaz: bulguları ancak ortak bağımlılığın kendi bulgusu olduğunda gruplanır.
+
+Tahminler — `forecast.limit` ve `*.forecast` kuralları — olanı değil olacak olanı söyler; bu yüzden canlı bulguların olayına asla katılmazlar ve canlı bulgular da bir tahminin olayına katılmaz.
 
 Birden fazla olay uygunsa önce aynı kaynaktaki olay, sonra en son hareket gören olay seçilir. Tek bir kaynağa değil tek bir konuya ait bulgular (örneğin bir sertifika ya da bir sentetik kontrol) ne kadar zaman geçerse geçsin o konu için tek olayda kalır. **İlişki derinliği** 0 ise yalnızca aynı kaynaktaki bulgular gruplanır. Haritadaki değişiklikler (yeni bir ilişki, bir cluster'ın üyeleri) hemen geçerli olur.
 
-Her olay bir **olası kök** gösterir: diğerlerinin bağlı olduğu üye; bu karar vermezse en önce görülen. **Aşağı akış** köke bağlı kaynakları listeler; kendi bulguları olmasa da etkiyi hissedebilirler. Olayın önemi en kötü aktif bulgusunu izler ve yalnızca yükselir. Önemi elle seçmek onu kilitler; **Bulgulara göre** seçeneği kilidi açar ve önemi yeniden bulgulara bırakır.
+Her olay bir **olası kök** gösterir: diğerlerinin bağlı olduğu üye; bu karar vermezse en önce görülen. Bir bağımlılık ancak bulgusu, ona bağlı olanın bulgusundan en fazla 5 dakika sonra çıktıysa neden sayılır; sonradan başlayan bir sorun zaten var olan bir sorunu açıklayamaz. **Aşağı akış** köke bağlı kaynakları listeler; kendi bulguları olmasa da etkiyi hissedebilirler. Otomatik bir olayın önemi en kötü aktif bulgusunu izler: onunla yükselir, daha ağır bulgular çözülüp diğerleri açık kaldığında yeniden düşer (zaman çizelgesi bunu yazar). Elle açılan bir olayın önemi yalnızca yükselir. Önemi elle seçmek onu kilitler; **Bulgulara göre** seçeneği kilidi açar ve önemi yeniden bulgulara bırakır.
 
 ## Bir olayın yaşamı
 
@@ -27,7 +29,7 @@ Her olay bir **olası kök** gösterir: diğerlerinin bağlı olduğu üye; bu k
 |---|---|---|
 | Açık | Birini bekliyor | Eskalasyon politikası biri üstlenene kadar adımlarını çağırır |
 | Üstlenildi | Biri ilgileniyor | Çağrı durur, olayın bulguları da onunla birlikte üstlenilir. **Bırak** olayı yeniden Açık yapar ve politika ilk adımından yeniden başlar |
-| İzleniyor | Bütün bulgular temizlendi | Bir bulgu geri gelmezse **Şu süre sonra çöz** süresinin sonunda (varsayılan 10 dakika) kendiliğinden çözülür; geri gelen bulgu onu önceki durumuna döndürür |
+| İzleniyor | Bütün bulgular temizlendi | Bir bulgu geri gelmezse **Şu süre sonra çöz** süresinin sonunda (varsayılan 30 dakika) kendiliğinden çözülür; geri gelen bulgu onu önceki durumuna döndürür |
 | Çözüldü | Bitti | Kendiliğinden, bir kişi tarafından (hâlâ aktif olan bulgular olaydan çıkarılır ve zaman çizelgesine yazılır) ya da başka bir olaya birleştirilerek |
 
 Olay çözüldükten sonra **Şu süre içinde yeniden aç** süresi içinde (varsayılan 30 dakika) geri gelen bulgu olayı yeniden açar; daha sonra gelirse yeni bir olay açar. Üstlenmek konsoldan ya da çağrıdaki bağlantıdan yapılır. Bağlantı 24 saat, tek kez ve oturum açmadan çalışır: önce **Üstlen** düğmesi olan bir sayfa açar, böylece bağlantıları kendiliğinden açan bir e-posta tarayıcısı hiçbir şeyi üstlenmiş olmaz. Bağlantılar için konsolun dışarıdan erişilen adresi `WIZMONI_URL` ile verilmelidir.
@@ -116,7 +118,7 @@ Proje ayarları → **Olaylar**:
 | Şu süre içinde grupla | 30 dk | İlişkili bir bulgunun katılabilmesi için olaydaki hareketin ne kadar yeni olması gerektiği |
 | İlişki derinliği | 2 adım | İki kaynağın ilişkiler ve cluster'lar boyunca ne kadar uzakta olup hâlâ ilişkili sayılacağı |
 | Mesajlar | Olay başına bir | Bkz. [Mesajlar](#mesajlar) |
-| Şu süre sonra çöz | 10 dk | Olayın çözülmeden önce İzleniyor'da beklediği süre; 0 hemen çözer |
+| Şu süre sonra çöz | 30 dk | Olayın çözülmeden önce İzleniyor'da beklediği süre; 0 hemen çözer |
 | Şu süre içinde yeniden aç | 30 dk | Bu kadar kısa sürede geri gelen bulgu olayı yeniden açar |
 | Deploy toleransı | 10 dk | Bir kaynakta deploy'dan hemen sonra ilk kez görülen bulguların ne kadar bekleyeceği |
 | Otomatik postmortem | Kritik olaylar | Kapalı, kritik olaylar ya da her olay |

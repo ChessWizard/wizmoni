@@ -48,6 +48,7 @@ export interface Throughput {
   /** The most it could take per second at today's size, and at the largest size allowed. */
   capacityNow: number | null;
   capacityMax: number | null;
+  capacityLowerBound?: boolean;
   sourceKey: string;
   /** Work per second this resource finishes (acknowledged messages, answered requests); services only. */
   completed?: number | null;

@@ -5,7 +5,7 @@ import type { FailureClass } from '../insights/reach';
 import { classifyFailure, failureParams, targetSide } from '../insights/reach';
 import { platformGap } from './failure';
 import type { HistoryFrame, RuleContext, RuleDefinition, RuleHit } from './types';
-import { lastValues, sustainedMin } from './types';
+import { holding, lastValues, sustainedMin } from './types';
 
 function api(derived: unknown): ApiDerived | null {
   return derived && (derived as { kind?: string }).kind === 'api' ? (derived as ApiDerived) : null;
@@ -18,13 +18,7 @@ function round(value: number, digits = 1): number {
 
 /** Requests a window of frames covers: each frame's rate times the time since the frame before it. */
 function requestsIn(window: HistoryFrame[]): number {
-  let total = 0;
-  for (let index = 1; index < window.length; index += 1) {
-    const rate = window[index].values['api.request_rate'];
-    if (typeof rate !== 'number') continue;
-    total += rate * Math.min(120, Math.max(0, (window[index].at - window[index - 1].at) / 1000));
-  }
-  return total;
+  return countIn(window, 'api.request_rate');
 }
 
 function robustSharePct(window: HistoryFrame[], key: string, drop: number): number | null {
@@ -42,6 +36,21 @@ function robustSharePct(window: HistoryFrame[], key: string, drop: number): numb
 }
 
 /** One status class's share of all requests across a window, in percent. */
+function countIn(window: HistoryFrame[], key: string): number {
+  let total = 0;
+  for (let index = 1; index < window.length; index += 1) {
+    const rate = window[index].values[key];
+    if (typeof rate !== 'number') continue;
+    total += rate * Math.min(120, Math.max(0, (window[index].at - window[index - 1].at) / 1000));
+  }
+  return total;
+}
+
+function windowEvidence(window: HistoryFrame[], requests: number, key: string, current: ApiDerived) {
+  const minutes = window.length > 1 ? Math.round((window[window.length - 1].at - window[0].at) / 60_000) : 0;
+  return { window: { minutes, requests: Math.round(requests), matching: Math.round(countIn(window, key)) }, now: { byClass: current.traffic?.byClass ?? null, requestRate: current.traffic?.requestRate ?? null } };
+}
+
 function sharePct(window: HistoryFrame[], key: string): number | null {
   let part = 0;
   let all = 0;
@@ -166,73 +175,82 @@ export const apiHealthFailing: RuleDefinition<{ _: boolean }> = {
 };
 
 /** More 5xx answers than the API's error target allows, over enough requests to mean something. */
-export const apiErrorsHigh: RuleDefinition<{ windowFrames: number; minRequests: number; critFactor: number; ignoreFrames: number }> = {
+export const apiErrorsHigh: RuleDefinition<{ windowFrames: number; minRequests: number; minFailed: number; critFactor: number; critMinRequests: number; ignoreFrames: number; clearRatio: number }> = {
   key: 'api.errors.high',
   appliesTo: 'api',
   category: 'availability',
-  defaults: { windowFrames: 10, minRequests: 20, critFactor: 5, ignoreFrames: 2 },
+  defaults: { windowFrames: 10, minRequests: 20, minFailed: 5, critFactor: 5, critMinRequests: 100, ignoreFrames: 2, clearRatio: 0.8 },
   fixes: 3,
-  evaluate({ derived, history, params }) {
+  evaluate(context) {
+    const { derived, history, params } = context;
     const current = api(derived);
     if (!current?.traffic) return [];
     const window = history.slice(-params.windowFrames);
     if (window.length < params.windowFrames) return [];
     const requests = requestsIn(window);
     const pct = robustSharePct(window, 'api.rate.5xx', params.ignoreFrames);
-    if (requests < params.minRequests || pct === null || pct < current.slo.errorPct) return [];
+    const held = holding(context, 'api.errors.high', 'traffic');
+    const threshold = held ? current.slo.errorPct * params.clearRatio : current.slo.errorPct;
+    if (requests < params.minRequests || pct === null || pct < threshold || (requests * pct) / 100 < (held ? 1 : params.minFailed)) return [];
     return [
       {
         subject: 'traffic',
-        severity: pct >= current.slo.errorPct * params.critFactor ? 'CRIT' : 'WARN',
+        severity: pct >= current.slo.errorPct * params.critFactor && requests >= params.critMinRequests ? 'CRIT' : 'WARN',
         params: { pct: round(pct), threshold: current.slo.errorPct, requests: Math.round(requests) },
-        evidence: { byClass: current.traffic.byClass, requestRate: current.traffic.requestRate },
+        evidence: windowEvidence(window, requests, 'api.rate.5xx', current),
       },
     ];
   },
 };
 
 /** A large share of 4xx answers: callers with a wrong key, a changed contract, or rejected signatures. */
-export const apiClientErrorsHigh: RuleDefinition<{ windowFrames: number; minRequests: number; warnPct: number; ignoreFrames: number }> = {
+export const apiClientErrorsHigh: RuleDefinition<{ windowFrames: number; minRequests: number; warnPct: number; clearPct: number; ignoreFrames: number }> = {
   key: 'api.client_errors.high',
   appliesTo: 'api',
   category: 'availability',
-  defaults: { windowFrames: 10, minRequests: 20, warnPct: 25, ignoreFrames: 2 },
+  defaults: { windowFrames: 10, minRequests: 100, warnPct: 25, clearPct: 20, ignoreFrames: 2 },
   fixes: 3,
-  evaluate({ derived, history, params }) {
+  evaluate(context) {
+    const { derived, history, params } = context;
     const current = api(derived);
     if (!current?.traffic) return [];
     const window = history.slice(-params.windowFrames);
     if (window.length < params.windowFrames) return [];
     const requests = requestsIn(window);
     const pct = robustSharePct(window, 'api.rate.4xx', params.ignoreFrames);
-    if (requests < params.minRequests || pct === null || pct < params.warnPct) return [];
+    const threshold = holding(context, 'api.client_errors.high', 'traffic') ? Math.min(params.clearPct, params.warnPct) : params.warnPct;
+    if (requests < params.minRequests || pct === null || pct < threshold) return [];
     return [
       {
         subject: 'traffic',
         severity: 'WARN',
         params: { pct: round(pct), threshold: params.warnPct, requests: Math.round(requests) },
-        evidence: { byClass: current.traffic.byClass },
+        evidence: windowEvidence(window, requests, 'api.rate.4xx', current),
       },
     ];
   },
 };
 
 /** The 95th percentile stayed above the API's latency target for the whole window. */
-export const apiLatencyHigh: RuleDefinition<{ windowFrames: number; critFactor: number }> = {
+export const apiLatencyHigh: RuleDefinition<{ windowFrames: number; critFactor: number; minRequests: number; critMinRequests: number; clearRatio: number }> = {
   key: 'api.latency.high',
   appliesTo: 'api',
   category: 'performance',
-  defaults: { windowFrames: 10, critFactor: 2 },
+  defaults: { windowFrames: 10, critFactor: 2, minRequests: 100, critMinRequests: 200, clearRatio: 0.8 },
   fixes: 3,
-  evaluate({ derived, history, params }) {
+  evaluate(context) {
+    const { derived, history, params } = context;
     const current = api(derived);
     if (!current?.traffic) return [];
+    const requests = requestsIn(history.slice(-params.windowFrames));
+    if (requests < params.minRequests) return [];
     const lowest = sustainedMin(history, 'api.latency_p95', params.windowFrames);
-    if (lowest === null || lowest <= current.slo.latencyMs) return [];
+    const threshold = holding(context, 'api.latency.high', 'latency') ? current.slo.latencyMs * params.clearRatio : current.slo.latencyMs;
+    if (lowest === null || lowest <= threshold) return [];
     return [
       {
         subject: 'latency',
-        severity: lowest >= current.slo.latencyMs * params.critFactor ? 'CRIT' : 'WARN',
+        severity: lowest >= current.slo.latencyMs * params.critFactor && requests >= params.critMinRequests ? 'CRIT' : 'WARN',
         params: { p95: Math.round(current.traffic.latency.p95 ?? lowest), threshold: current.slo.latencyMs, p50: Math.round(current.traffic.latency.p50 ?? 0) },
         evidence: { latency: current.traffic.latency },
       },

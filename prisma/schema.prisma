@@ -579,6 +579,7 @@ model ChatSession {
   updatedAt   DateTime      @updatedAt
   project     Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
   messages    ChatMessage[]
+  actions     AssistantAction[]
 
   @@index([projectId, updatedAt])
 }
@@ -593,6 +594,28 @@ model ChatMessage {
   session   ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@index([sessionId, createdAt])
+}
+
+/// A change the assistant proposed to wizmoni itself; it runs only when a person applies it.
+model AssistantAction {
+  id          String      @id @default(cuid())
+  sessionId   String
+  messageId   String?
+  projectId   String
+  kind        String
+  payload     Json
+  refs        Json
+  preview     Json
+  status      String      @default("PENDING")
+  error       String?
+  createdById String?
+  decidedById String?
+  decidedAt   DateTime?
+  createdAt   DateTime    @default(now())
+  session     ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, createdAt])
+  @@index([projectId, status])
 }
 
 /// Who did what: every action that changes a resource, a setting or a cloud object.

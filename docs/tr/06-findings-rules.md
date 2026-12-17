@@ -108,9 +108,9 @@ Listede **Açık**, **Çözülenler** ve **Arşiv** sekmeleri vardır. Bulgular�
 | `api.down` | API'nin sağlık kontrolünün, başarılı trafik yokken art arda API tarafında başarısız olması | 2 kontrol, doğrulanmış |
 | `api.health.slow` | Sağlık kontrolünün zaman aşımına yakın yanıt vermesi ya da API arada yanıt verirken ara ara zaman aşımına uğraması | zaman aşımının %80'i; 10 dk içinde 3 kez |
 | `api.health.failing` | Sağlık kontrolünün API trafiğe hizmet verirken, wizmoni tarafında ya da beklenmeyen bir yanıtla başarısız olması | izleme |
-| `api.errors.high` | Penceredeki 5xx payının API'nin hata hedefine oranı | 10 toplama, en az 20 istek; hedefin 5 katında kritik |
-| `api.client_errors.high` | 4xx yanıtlarının payının yüksek olması | %25, 10 toplama, en az 20 istek |
-| `api.latency.high` | 95. yüzdeliğin pencere boyunca API'nin gecikme hedefinin üstünde olması | 10 toplama; hedefin 2 katında kritik |
+| `api.errors.high` | Penceredeki 5xx payının API'nin hata hedefine oranı | 10 toplama, en az 20 istek ve 5 başarısız istek; en az 100 istekte hedefin 5 katında kritik; açıldıktan sonra hedefin 0,8 katının altına inene kadar sürer |
+| `api.client_errors.high` | 4xx yanıtlarının payının yüksek olması; durum sayfasında hiç görünmez | %25, 10 toplama, en az 100 istek; açıldıktan sonra %20'nin altına inene kadar sürer |
+| `api.latency.high` | 95. yüzdeliğin pencere boyunca API'nin gecikme hedefinin üstünde olması | 10 toplama, en az 100 istek; en az 200 istekte hedefin 2 katında kritik; açıldıktan sonra hedefin 0,8 katının altına inene kadar sürer |
 | `api.traffic.stopped` | Trafikli bir dönemden sonra hiç istek gelmemesi | saniyede en az 0,05 istekli 40 toplamanın ardından 20 sessiz toplama |
 | `api.concurrency.high` | Instance başına aynı anda işlenen isteğin eşzamanlılık sınırına yakın olması; instance üst sınırında kritik | %80, 6 toplama |
 | `api.cpu_throttled` | NATS ile de çalışan bir API'ye Cloud Run'da CPU'nun yalnızca istek sırasında verilmesi | — |

@@ -1,7 +1,7 @@
 import type { Finding, Incident, IncidentStatus, Severity } from '@prisma/client';
 import { Prisma } from '@prisma/client';
 import type { CandidateIncident, ProjectGraph } from '@/core/incidents/grouping';
-import { neighborhood, pickIncident, probableRoot } from '@/core/incidents/grouping';
+import { findingKind, neighborhood, pickIncident, probableRoot } from '@/core/incidents/grouping';
 import type { IncidentSettings } from '@/core/incidents/settings';
 import { describeError } from '@/core/format/errors';
 import { ruleCategory } from '@/core/rules/catalog';
@@ -60,13 +60,14 @@ async function candidates(projectId: string): Promise<(CandidateIncident & { inc
     where: { projectId, status: { in: ACTIVE_STATUSES }, archivedAt: null },
     orderBy: { lastActivityAt: 'desc' },
     take: 50,
-    include: { findings: { select: { resourceId: true, source: true, scopeKey: true } } },
+    include: { findings: { select: { resourceId: true, source: true, scopeKey: true, ruleKey: true } } },
   });
   return rows.map(({ findings, ...incident }) => ({
     id: incident.id,
     resourceIds: [...new Set([...findings.map((finding) => finding.resourceId).filter((id): id is string => Boolean(id)), ...idsOf(incident.resourceIds), ...(incident.rootResourceId ? [incident.rootResourceId] : [])])],
     groupKeys: [...new Set(findings.map(groupKeyOf).filter((key): key is string => Boolean(key)))],
     lastActivityAt: incident.lastActivityAt.getTime(),
+    kinds: [...new Set(findings.map((finding) => findingKind(finding.ruleKey)))],
     incident,
   }));
 }
@@ -106,11 +107,15 @@ export async function refreshIncident(incidentId: string): Promise<Incident | nu
   ]);
   const active = members.filter((member) => member.status === 'OPEN' || member.status === 'ACKNOWLEDGED');
   let severity = incident.severity;
-  if (!incident.severityLocked) for (const member of active) severity = higher(severity, member.severity);
+  if (!incident.severityLocked && active.length) {
+    const worst = active.map((member) => member.severity).reduce((a, b) => higher(a, b));
+    severity = incident.origin === 'auto' ? worst : higher(severity, worst);
+  }
   const lead = members.find((member) => member.id === incident.leadFindingId);
   const strongest = [...(active.length ? active : members)].sort((a, b) => severityRank(b.severity) - severityRank(a.severity) || a.firstSeenAt.getTime() - b.firstSeenAt.getTime())[0];
   const leadFindingId = !lead || (strongest && severityRank(strongest.severity) > severityRank(lead.severity)) ? (strongest?.id ?? null) : lead.id;
   const back = incident.status === 'MONITORING' && active.length > 0;
+  if (severityRank(severity) < severityRank(incident.severity)) await addEvent(incident.id, 'severity', { from: incident.severity, to: severity, settled: true });
   return prisma.incident.update({
     where: { id: incidentId },
     data: {
@@ -180,7 +185,7 @@ async function attach(finding: Finding, settings: IncidentSettings, now: Date): 
     const graph = await projectGraph(fresh.projectId);
     const related = fresh.resourceId ? neighborhood(fresh.resourceId, graph, settings.hops) : new Set<string>();
     const list = await candidates(fresh.projectId);
-    const chosen = pickIncident({ resourceId: fresh.resourceId, groupKey: groupKeyOf(fresh), related, candidates: list, now: now.getTime(), windowMs: settings.groupWindowMin * 60_000 });
+    const chosen = pickIncident({ resourceId: fresh.resourceId, groupKey: groupKeyOf(fresh), related, candidates: list, now: now.getTime(), windowMs: settings.groupWindowMin * 60_000, kind: findingKind(fresh.ruleKey) });
     const existing = chosen ? list.find((item) => item.id === chosen)?.incident : undefined;
     if (existing) return join(existing, fresh, now, { created: false, reopened: false });
     const incident = await createIncident({

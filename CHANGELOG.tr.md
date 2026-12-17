@@ -4,6 +4,26 @@ Her sürümün getirdikleri, en yenisi önce. Her sürümün imajı Docker Hub'd
 
 [English](CHANGELOG.md)
 
+## 0.1.0-beta.11
+
+### Yeni
+
+- **Asistan wizmoni'nin kendisiyle çalışıyor** — Claude açık olayları, durum sayfasında nasıl göründüklerini ve sayfanın bileşenlerini görür; API motoruyla bulguları, olayları, kuralları, durum sayfasını ve kaynak ayarlarını kendi başına okur. Değişiklikleri yanıtının altında kartlar olarak önerir — bir olayı üstlenmek ya da çözmek, durum sayfasından gizlemek ya da etkisini belirlemek, bulguları arşivlemek, bir kuralı ayarlamak, durum sayfasını ya da bir kaynağın ayarlarını değiştirmek — bunlar yalnızca biri **Uygula**'ya tıkladığında, o kişinin yetkileriyle çalışır ve denetim kaydına yazılır ([wizmoni'nin kendisiyle çalışmak](docs/tr/11-assistant.md#wizmoninin-kendisiyle-çalışmak)).
+
+### Düzeltildi
+
+- **Durum sayfası artık kullanıcıların hiç yaşamadığı bir kesintiyi göstermiyor.** Otomatik bir olay bir bileşeni yalnızca o bileşenin kendi kaynaklarındaki bulgularıyla boyar: erişilebilirlik bulguları önem derecesiyle, performans bulguları en fazla düşük performans olarak. Kapasite tahminleri, istemci hataları (4xx) ve diğer iç bulgular sayfaya hiç yansımaz; böylece bir worker'daki tahmin ya da anahtarsız istek atan bir izleme aracı API bileşenini kırmızıya çeviremez ([Sayfadaki olaylar ve duyurular](docs/tr/33-status-page-oncall.md#sayfadaki-olaylar-ve-duyurular)).
+- **Otomatik bir olayın önemi yeniden düşer**: daha ağır bulguları çözülüp hafifleri açık kaldığında, olay kapanana kadar en yüksek önemde kalmaz ([Olaylar](docs/tr/26-incidents.md)).
+- **Tahminden kritik alarm yok** — alt sınır hızından hesaplanan bir worker kapasitesine karşı yapılan ya da sınırı zaten geçmiş düşük güvenli bir tahmin yalnızca bilgi amaçlıdır: olay açmaz, kimseyi çağırmaz ([Tahmin uyarıları](docs/tr/29-planning.md#tahmin-uyarıları)).
+- **Eşikte açılıp kapanma bitti** — açıldıktan sonra `api.client_errors.high` pay %20'nin altına inene, `api.latency.high` ve `api.errors.high` ise hedefin 0,8 katının altına inene kadar açık kalır; böylece eşik çevresinde gezinen bir değer aynı bulguyu bir gecede onlarca kez açıp kapatmaz. Kanıtları artık okunduğu andaki oranların yanında pencerenin istek ve eşleşen sayılarını da verir; yüksek bir payın yanında sıfırlar görünmez ([API kuralları](docs/tr/06-findings-rules.md)).
+- **Olaylar yalnızca gerçekten ilişkili olanları gruplar** — bulgular bir olaya bağımlılıklar boyunca katılır (kaynağın kullandığına doğru aşağı, onu kullananlara doğru yukarı), yalnızca aynı veritabanını paylaşan iki servis arasında değil; tahminler canlı bulguların olaylarına artık katılmaz; bir bağımlılık da ancak sorunu açıklayacağı sorundan önce ya da en fazla 5 dakika sonra başladıysa olası kök sayılır. Bir olay artık çözülmeden önce İzleniyor'da 30 dakika bekler (önceden 10); böylece kısa sürede geri dönen bir bulgu olayı çözüp yeniden açmaz ([Olaylar](docs/tr/26-incidents.md)).
+- **Sakin saatler artık yüzde alarmı üretmiyor** — `api.latency.high` penceresinde 100 istek bekler (kritik için 200), `api.client_errors.high` 100 istek, `api.errors.high` ise 5 başarısız istek (kritik için 100 istek); böylece gece birkaç yavaş ya da reddedilen istek bulguları açıp kapatmaz ([API kuralları](docs/tr/06-findings-rules.md)).
+
+### Yükseltme notları
+
+- Bir veritabanı migration'ı (`20261226090000_assistant_actions`), konteyner açılırken uygulanır. Asistanın önerileri için bir tablo ekler, veriyi değiştirmez.
+- API kurallarının yeni istek alt sınırları ve kapanma eşikleri, bu kuralları hiç değiştirmemiş projelere uygulanır; kendi parametrelerini kaydetmiş bir proje onları korur ve yeni parametreleri varsayılan değerleriyle alır. **Şu süre sonra çöz** için de aynısı geçerli: olay ayarlarını kaydetmiş projeler kendi değerini korur.
+
 ## 0.1.0-beta.10
 
 ### Yeni
@@ -83,7 +103,7 @@ Her sürümün getirdikleri, en yenisi önce. Her sürümün imajı Docker Hub'd
 
 - **Daha az yanlış alarm** — bir bulgu ancak yeterli sayıda okuma ve yeterli süre sonunda açılır, inip çıkan bir kural hiç onaylanmaz. Tek seferlik sağlık kontrolü zaman aşımları, tek örnekten okunan NATS üye düştü ya da quorum kaybı, TLS EOF satırları ve yanlış IP SAN hatası artık uyarı üretmez.
 - **Regresyon izleme** — bir regresyon önce *şüpheli* olur, ancak onay penceresi boyunca sürerse *regresyon* sayılır; pencereleri ve metrikleri sen seçersin ([Regresyon izleme](docs/tr/34-delivery.md#regresyon-izleme)).
-- **Durum sayfası** — erişilebilirlik yalnızca ölçülen süreyi sayar (bir API için istek başarısından), ölçülmeyen süre taralı görünür ve bir bileşen ancak 10 dakika süren bir sorunda yavaş ya da düşük performanslı olur ([Durum sayfası](docs/tr/33-status-page-oncall.md)).
+- **Durum sayfası** — erişilebilirlik yalnızca ölçülen süreyi sayar (bir API için istek başarısından), ölçülmeyen süre taralı görünür ve bir bileşen ancak 10 dakika süren bir sorunda yavaş ya da düşük performanslı olur ([Durum sayfası](docs/tr/33-status-page-oncall.md#sayfadaki-olaylar-ve-duyurular)).
 - **wizmoni'nin bir platformu okuyamaması** — artık "platforma ulaşılamıyor" olayı açmaz; beş dakikada üç okuma isteyen bir izleme bulgusudur.
 - **Asistan konuşmaları** — kaydırdıkça yüklenir, aranabilir ve yeni bir konuşma görünür kalır.
 - **Bir bulguda Claude** — **Claude'a sor** cevabı bulgunun üzerinde verir ve ilerlemesi izlenebilir.

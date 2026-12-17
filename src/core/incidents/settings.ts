@@ -6,7 +6,7 @@ export const incidentSettingsSchema = z.object({
   groupWindowMin: z.number().int().min(1).max(1440).default(30),
   hops: z.number().int().min(0).max(4).default(2),
   notifyPer: z.enum(['incident', 'finding']).default('incident'),
-  settleMin: z.number().int().min(0).max(1440).default(10),
+  settleMin: z.number().int().min(0).max(1440).default(30),
   reopenMin: z.number().int().min(0).max(1440).default(30),
   autoPostmortem: z.enum(['off', 'crit', 'all']).default('crit'),
   deployGraceMin: z.number().int().min(0).max(240).default(10),

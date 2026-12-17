@@ -9,6 +9,8 @@ import type { NatsDerived } from '@/core/nats/derive';
 import type { RedisDerived } from '@/core/redis/derive';
 import type { ResourceDerived } from '@/core/resources/derived';
 import type { WorkerDerived } from '@/core/workers/derive';
+import { statusBoard } from '@/services/status/incidents';
+import { statusSettings } from '@/services/status/page';
 import { prisma } from '@/services/db/client';
 import { peekLive } from '@/services/live/cache';
 import { listRelations } from '@/services/relations/repo';
@@ -17,11 +19,6 @@ import { describeError } from '@/core/format/errors';
 import { historyDigest } from './metric-history';
 import { translateDynamic } from '@/shared/i18n/translate';
 
-/**
- * What the assistant is shown: a compact, deterministic picture of the project built from
- * what the collectors measured. Numbers are rounded, lists are capped, and nothing is
- * added that was not measured.
- */
 const r = (value: number | null | undefined, digits = 2) =>
   value === null || value === undefined || !Number.isFinite(value) ? null : Math.round(value * 10 ** digits) / 10 ** digits;
 
@@ -357,6 +354,31 @@ function summaryOf(derived: ResourceDerived) {
   }
 }
 
+async function consoleDigest(project: { id: string; name: string; slug: string }, nameOf: Map<string, string>) {
+  const [board, settings] = await Promise.all([statusBoard(project.id), statusSettings(project)]);
+  const components = new Map(settings.components.map((component) => [component.id, component.name]));
+  const follows = (source: { type: string; id: string }) => (source.type === 'resource' ? `resource ${nameOf.get(source.id) ?? source.id}` : `${source.type} ${source.id}`);
+  return {
+    openIncidents: board.active.map((incident) => ({
+      number: incident.number,
+      title: incident.title,
+      severity: incident.severity,
+      status: incident.status,
+      origin: incident.origin,
+      startedAt: new Date(incident.startedAt).toISOString(),
+      statusPage: { shown: incident.shown, impact: incident.impact ?? 'auto', components: incident.matched.map((id) => components.get(id) ?? id) },
+    })),
+    statusPage: settings.exists
+      ? {
+          enabled: settings.enabled,
+          path: settings.path,
+          autoIncidents: settings.autoIncidents,
+          components: settings.components.map((component) => ({ id: component.id, name: component.name, group: component.group, follows: [component.source, ...component.extra].map(follows), live: component.automatic })),
+        }
+      : null,
+  };
+}
+
 export async function buildContext(input: { projectId: string; resourceId?: string | null; findingId?: string | null; history?: boolean }): Promise<string> {
   const project = await prisma.project.findUnique({ where: { id: input.projectId } });
   if (!project) return '';
@@ -427,6 +449,7 @@ export async function buildContext(input: { projectId: string; resourceId?: stri
       bytes: run.bytes === null ? null : Number(run.bytes),
       error: run.error,
     })),
+    wizmoni: await consoleDigest(project, nameOf).catch((error: unknown) => ({ unavailable: describeError(error) })),
     focus: {
       resource: input.resourceId ? nameOf.get(input.resourceId) ?? null : null,
       findingId: input.findingId ?? null,

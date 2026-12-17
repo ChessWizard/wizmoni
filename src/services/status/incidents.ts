@@ -1,5 +1,7 @@
 import type { IncidentStatus } from '@prisma/client';
 import type { PublicSeverity, ReportIncidentInput, Shown, StatusComponent, StatusDisplayInput, StatusImpact, UpdateStatus } from '@/core/status/model';
+import type { ImpactFinding } from '@/core/status/impact';
+import { findingsImpact, followsFindings } from '@/core/status/impact';
 import { DAY_MS, componentSources, readAuto, readComponents, readImpact, severityOfImpact, shownOnPage } from '@/core/status/model';
 import { prisma } from '@/services/db/client';
 import { addEvent } from '@/services/incidents/events';
@@ -77,6 +79,10 @@ export async function statusBoard(projectId: string, now = Date.now()): Promise<
   ]);
   const ids = [...active, ...resolved].map((incident) => incident.id);
   const updates = ids.length ? await prisma.incidentEvent.findMany({ where: { incidentId: { in: ids }, kind: 'update', public: true }, orderBy: { at: 'desc' }, take: 1000 }) : [];
+  const findingRows = ids.length ? await prisma.finding.findMany({ where: { incidentId: { in: ids } }, select: { incidentId: true, resourceId: true, severity: true, status: true, ruleKey: true } }) : [];
+  const findingsOf = new Map<string, ImpactFinding[]>();
+  for (const row of findingRows) if (row.incidentId) findingsOf.set(row.incidentId, [...(findingsOf.get(row.incidentId) ?? []), row]);
+  const byFindings = (incident: { id: string; public: boolean; origin: string; statusImpact: unknown; statusComponents: unknown }) => followsFindings(incident) && (findingsOf.get(incident.id)?.length ?? 0) > 0;
   const lastOf = new Map<string, BoardUpdate>();
   for (const event of updates) {
     if (lastOf.has(event.incidentId)) continue;
@@ -86,7 +92,13 @@ export async function statusBoard(projectId: string, now = Date.now()): Promise<
   const known = new Set(components.map((component) => component.id));
   const view = (incident: (typeof active)[number]): BoardIncident => {
     const resourceIds = [...stringIds(incident.resourceIds), ...(incident.rootResourceId ? [incident.rootResourceId] : [])];
-    const matched = components.filter((component) => resourceIds.some((id) => sets.get(component.id)?.has(id))).map((component) => component.id);
+    const matched = components
+      .filter((component) =>
+        byFindings(incident)
+          ? findingsImpact(findingsOf.get(incident.id) ?? [], sets.get(component.id) ?? new Set<string>(), incident.status !== 'RESOLVED') !== null
+          : resourceIds.some((id) => sets.get(component.id)?.has(id)),
+      )
+      .map((component) => component.id);
     const chosen = stringIds(incident.statusComponents).filter((id) => known.has(id));
     const shown = page ? shownOnPage({ public: incident.public, hidden: incident.statusHidden, origin: incident.origin, severity: incident.severity as PublicSeverity, touches: matched.length > 0 || chosen.length > 0 }, auto) : 'off';
     return {

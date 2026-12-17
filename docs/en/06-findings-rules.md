@@ -108,9 +108,9 @@ The list has **Open**, **Resolved** and **Archived** tabs. Tick findings, or **S
 | `api.down` | The API's health check failing on the API's side several times in a row while no successful traffic is served | 2 checks, confirmed |
 | `api.health.slow` | The health check answering close to its timeout, or timing out now and then while the API answers in between | 80% of the timeout; 3 times in 10 min |
 | `api.health.failing` | The health check failing while the API serves traffic, on wizmoni's side, or with an unexpected answer | monitoring |
-| `api.errors.high` | The 5xx share over the window against the API's error target | 10 collections, at least 20 requests; critical at 5× the target |
-| `api.client_errors.high` | A large share of 4xx answers | 25%, 10 collections, at least 20 requests |
-| `api.latency.high` | The 95th percentile above the API's latency target for the whole window | 10 collections; critical at 2× the target |
+| `api.errors.high` | The 5xx share over the window against the API's error target | 10 collections, at least 20 requests and 5 failed ones; critical at 5× the target over at least 100 requests; once open, stays until below 0.8× the target |
+| `api.client_errors.high` | A large share of 4xx answers; never shown on the status page | 25%, 10 collections, at least 100 requests; once open, stays until below 20% |
+| `api.latency.high` | The 95th percentile above the API's latency target for the whole window | 10 collections, at least 100 requests; critical at 2× the target over at least 200 requests; once open, stays until below 0.8× the target |
 | `api.traffic.stopped` | No requests after a period with traffic | 20 quiet collections after 40 with at least 0.05 requests/s |
 | `api.concurrency.high` | Requests at once per instance close to the concurrency limit; critical at the instance maximum | 80%, 6 collections |
 | `api.cpu_throttled` | Cloud Run CPU only during requests on an API that also works with NATS | — |

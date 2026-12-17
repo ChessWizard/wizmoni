@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { advanceEscalation, escalationPlan, escalationPolicySchema, readSteps as readEscalationSteps, startEscalation } from '@/core/incidents/escalation';
 import { describeEvent, targetsText } from '@/core/incidents/events';
-import { affectedBy, neighborhood, pickIncident, probableRoot } from '@/core/incidents/grouping';
+import { affectedBy, findingKind, neighborhood, pickIncident, probableRoot } from '@/core/incidents/grouping';
 import type { ProjectGraph } from '@/core/incidents/grouping';
 import { onCallAt, rotationShiftAt, scheduleSchema, scheduleViewOf, shiftsBetween } from '@/core/incidents/oncall';
 import type { ScheduleView } from '@/core/incidents/oncall';
@@ -68,11 +68,26 @@ const graph: ProjectGraph = {
 };
 
 describe('grouping findings into incidents', () => {
-  it('walks the topology both ways, cluster members included, up to the hop limit', () => {
+  it('follows dependencies down and dependents up, never across to a sibling that only shares a dependency', () => {
     expect(neighborhood('n1', graph, 0)).toEqual(new Set(['n1']));
     expect(neighborhood('redis', graph, 1)).toEqual(new Set(['redis', 'api']));
-    expect(neighborhood('redis', graph, 2)).toEqual(new Set(['redis', 'api', 'nats']));
-    expect(neighborhood('redis', graph, 3)).toEqual(new Set(['redis', 'api', 'nats', 'worker', 'n1', 'n2']));
+    expect(neighborhood('redis', graph, 3)).toEqual(new Set(['redis', 'api']));
+    expect(neighborhood('api', graph, 2)).toEqual(new Set(['api', 'redis', 'nats', 'n1', 'n2']));
+    expect(neighborhood('n1', graph, 1)).toEqual(new Set(['n1', 'nats', 'n2']));
+    expect(neighborhood('n1', graph, 2)).toEqual(new Set(['n1', 'nats', 'n2', 'worker', 'api']));
+    expect(neighborhood('worker', graph, 4)).toEqual(new Set(['worker', 'nats', 'n1', 'n2']));
+  });
+
+  it('keeps forecasts and live symptoms in separate incidents', () => {
+    const now = Date.UTC(2026, 11, 13, 12);
+    const live = { id: 'live', resourceIds: ['api'], groupKeys: [], lastActivityAt: now, kinds: ['live' as const] };
+    const declared = { id: 'declared', resourceIds: ['api'], groupKeys: [], lastActivityAt: now - MIN, kinds: [] };
+    expect(findingKind('forecast.limit')).toBe('forecast');
+    expect(findingKind('redis.memory.forecast')).toBe('forecast');
+    expect(findingKind('api.latency.high')).toBe('live');
+    expect(pickIncident({ resourceId: 'api', groupKey: null, related: new Set(['api']), candidates: [live], now, windowMs: 30 * MIN, kind: 'forecast' })).toBeNull();
+    expect(pickIncident({ resourceId: 'api', groupKey: null, related: new Set(['api']), candidates: [live, declared], now, windowMs: 30 * MIN, kind: 'forecast' })).toBe('declared');
+    expect(pickIncident({ resourceId: 'api', groupKey: null, related: new Set(['api']), candidates: [live], now, windowMs: 30 * MIN, kind: 'live' })).toBe('live');
   });
 
   it('joins a related incident with recent activity, preferring one on the same resource', () => {
@@ -101,6 +116,8 @@ describe('grouping findings into incidents', () => {
     expect(probableRoot(['api', 'redis'], graph, {})).toBe('redis');
     expect(probableRoot(['worker', 'nats', 'n1'], graph, {})).toBe('n1');
     expect(probableRoot(['redis', 'worker'], graph, { redis: 20, worker: 10 })).toBe('worker');
+    expect(probableRoot(['api', 'redis'], graph, { api: 0, redis: 20 * MIN })).toBe('api');
+    expect(probableRoot(['api', 'redis'], graph, { api: 0, redis: 4 * MIN })).toBe('redis');
   });
 
   it('lists everything downstream of the root', () => {

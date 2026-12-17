@@ -82,6 +82,7 @@ function workerNode(base: Omit<SystemNode, 'throughput' | 'latencyMs' | 'errorSh
       rate: sum(derived.consumes.map((item) => item.arrivalRate)),
       capacityNow: sum(derived.consumes.map((item) => item.capacity.capacity)),
       capacityMax: max === null ? null : sum(derived.consumes.map((item) => (item.capacity.perInstanceRate === null ? null : item.capacity.perInstanceRate * max))),
+      capacityLowerBound: derived.consumes.some((item) => item.capacity.rateSource === 'lower-bound'),
       sourceKey: 'system.source.consumers',
       completed: sum(derived.consumes.map((item) => item.ackRate)),
     },

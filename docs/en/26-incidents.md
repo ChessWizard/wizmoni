@@ -15,11 +15,13 @@ When Redis runs out of memory, the API behind it starts failing, its latency ris
 Only confirmed findings reach incidents: a rule's hit must last its confirmation window before it becomes a finding at all (see [Confirmation](06-findings-rules.md#confirmation)), so a single bad reading never opens or pages an incident. Monitoring findings — "wizmoni cannot read …", platform reads, unreadable members and endpoints — say wizmoni lost sight of something rather than that it broke; they are announced on their own and never open an incident. A finding at or above **Open incidents from** (Warning by default) is routed into an incident; a finding below it is announced on its own, as before, and never pages anyone. The finding joins an incident that is still active when both of these hold:
 
 - the incident had activity within **Group within** (30 minutes by default), and
-- one of its resources is the finding's resource or is related to it within **Related within** hops (2 by default). Relations count in both directions and a cluster counts together with its members, so a finding on a NATS node and one on a worker that consumes from that cluster are related.
+- one of its resources is the finding's resource or is related to it within **Related within** hops (2 by default). Relations are followed in one direction at a time — down to what the resource depends on, or up to what depends on it — and a cluster counts together with its members, so a finding on a NATS node and one on a worker that consumes from that cluster are related. Two resources that only share a dependency, such as two services using the same database, are not related through it: their findings group only once the shared dependency has a finding of its own.
+
+Forecasts — `forecast.limit` and the `*.forecast` rules — say what will happen, not what is happening, so they never join an incident of live findings and live findings never join a forecast's incident.
 
 When several incidents qualify, the one on the same resource wins, then the most recently active. Findings that belong to one subject rather than one resource, such as a certificate or a synthetic check, keep a single incident for that subject however much time passes. With **Related within** at 0 only findings on the same resource are grouped. Changes to the map (a new relation, a cluster's members) apply at once.
 
-Every incident names a **probable root**: the member the others depend on, the earliest one when that does not decide. **Downstream** lists the resources that depend on the root; they may feel the impact without a finding of their own. The incident's severity follows its worst active finding and only rises. Setting it by hand locks it; **Follow the findings** hands it back.
+Every incident names a **probable root**: the member the others depend on, the earliest one when that does not decide. A dependency counts as the cause only if its finding appeared no more than 5 minutes after the finding of what depends on it; a problem that started later cannot explain one that was already there. **Downstream** lists the resources that depend on the root; they may feel the impact without a finding of their own. An automatic incident's severity follows its worst active finding: it rises with it, and goes down again when the worse findings resolve while others are still open (the timeline says so). A declared incident only rises. Setting it by hand locks it; **Follow the findings** hands it back.
 
 ## The life of an incident
 
@@ -27,7 +29,7 @@ Every incident names a **probable root**: the member the others depend on, the e
 |---|---|---|
 | Open | Waiting for someone | The escalation policy pages its steps until someone acknowledges |
 | Acknowledged | Someone is on it | Paging stops and the incident's findings are acknowledged with it. **Release** puts it back to Open and the policy starts again from its first step |
-| Monitoring | Every finding has cleared | It resolves on its own after **Resolve after** (10 minutes by default) unless a finding comes back, which returns it to where it was |
+| Monitoring | Every finding has cleared | It resolves on its own after **Resolve after** (30 minutes by default) unless a finding comes back, which returns it to where it was |
 | Resolved | Over | By itself, by a person (findings still active are taken out of it and the timeline says so) or by being merged into another incident |
 
 A finding that comes back within **Reopen within** (30 minutes by default) after the incident resolved reopens it; later, it opens a new incident. Acknowledging works in the console or through the link in a page, which works for 24 hours, once, without signing in: the link opens a page with an **Acknowledge** button, so a mail scanner that opens links does not acknowledge anything. Links need the console's public address in `WIZMONI_URL`.
@@ -116,7 +118,7 @@ Project settings → **Incidents**:
 | Group within | 30 min | How recent an incident's activity must be for a related finding to join it |
 | Related within | 2 hops | How far along relations and clusters two resources still count as related |
 | Messages | One per incident | See [Messages](#messages) |
-| Resolve after | 10 min | Time in Monitoring before an incident resolves; 0 resolves at once |
+| Resolve after | 30 min | Time in Monitoring before an incident resolves; 0 resolves at once |
 | Reopen within | 30 min | A finding that returns this soon reopens the incident |
 | Deploy grace | 10 min | How long findings that first appear on a resource right after a deploy wait |
 | Automatic postmortem | Critical incidents | Off, critical incidents or every incident |

@@ -18,6 +18,7 @@ import type { RedisCounters, RedisDerived, RedisSnapshot } from '@/core/redis/de
 import type { ManagedRedis, ProviderRedisMetrics } from '@/core/redis/managed';
 import { deriveRedis, evictsWhenFull } from '@/core/redis/derive';
 import { evaluateRules } from '@/core/rules/catalog';
+import { activeKey } from '@/core/rules/types';
 import { servingRate } from '@/core/rules/api-rules';
 import { classifyFailure, targetSide, verdictOf } from '@/core/insights/reach';
 import type { ApiConfig, ApiSecret, ClickHouseConfig, ClusterConfig, EndpointConfig, EndpointSecret, NatsConfig, PostgresConfig, RedisConfig, WorkerConfig } from '@/core/resources/kinds';
@@ -432,6 +433,7 @@ export async function collectResource(resourceId: string): Promise<void> {
     }
 
     const extra = await ruleData(resource).catch(() => null);
+    const open = await prisma.finding.findMany({ where: { projectId: resource.projectId, status: { in: ['OPEN', 'ACKNOWLEDGED'] }, resourceId: resource.id, source: 'collector' }, select: { ruleKey: true, subject: true } });
     const hits = evaluateRules(
       {
         now: at,
@@ -441,6 +443,7 @@ export async function collectResource(resourceId: string): Promise<void> {
         history: entry.history,
         certificates: await latestCertificates(resource.id),
         reach,
+        active: new Set(open.map((finding) => activeKey(finding.ruleKey, finding.subject))),
         ...(extra ? { backups: extra.backups, relations: extra.relations } : {}),
       },
       await ruleOverrides(resource.projectId),

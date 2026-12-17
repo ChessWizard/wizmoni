@@ -47,6 +47,7 @@ export function describeEvent(kind: string, detail: Record<string, unknown>): Ev
     case 'finding.removed':
       return { ...base, params: { subject: str(detail.subject) }, refs: { reason: `incident.removed.${str(detail.reason) || 'manual'}` } };
     case 'severity':
+      if (detail.settled) return { ...base, key: 'incident.event.severity.settled', refs: { to: `severity.${str(detail.to)}`, from: `severity.${str(detail.from)}` } };
       if (detail.auto) return { ...base, key: 'incident.event.severity.auto', params: { subject: str(detail.subject) }, refs: { severity: `severity.${str(detail.severity)}` } };
       if (detail.locked === false) return { ...base, key: 'incident.event.severity.unlocked' };
       return { ...base, key: 'incident.event.severity.set', refs: { to: `severity.${str(detail.to)}`, from: `severity.${str(detail.from)}` } };

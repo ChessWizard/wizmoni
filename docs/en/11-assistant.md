@@ -106,7 +106,21 @@ Opening a conversation or starting a new one leaves the page where it is. The co
 
 ## What Claude sees
 
-The context is rebuilt for every question: the project's resources and their states, derived metrics (rates, backlogs, saturation, capacity, endpoint latency and certificates), relations, open findings with evidence, for a scoped conversation the resource or finding in detail, and the history digest described below. Each resource also carries its links — its page, and its Logs and Query Explorer when it has them — with the Explorer questions it can answer and their parameters. A ClickHouse carries its load, merges, replication and disks; a PostgreSQL its transactions, connections, locks, wraparound, replication and slots, and its heaviest tables and statements; a cluster carries its members, the client load apart from the servers' internal chatter, and for each replicated stream its leader and the member it was read from. Secrets — tokens, passwords, keys, webhook URLs — are never included. With the API engine this context is sent to Anthropic; with the Claude Code engines it goes to the account signed in on the server or on your machine.
+The context is rebuilt for every question: the project's resources and their states, derived metrics (rates, backlogs, saturation, capacity, endpoint latency and certificates), relations, open findings with evidence, for a scoped conversation the resource or finding in detail, and the history digest described below. Each resource also carries its links — its page, and its Logs and Query Explorer when it has them — with the Explorer questions it can answer and their parameters. A ClickHouse carries its load, merges, replication and disks; a PostgreSQL its transactions, connections, locks, wraparound, replication and slots, and its heaviest tables and statements; a cluster carries its members, the client load apart from the servers' internal chatter, and for each replicated stream its leader and the member it was read from. Secrets — tokens, passwords, keys, webhook URLs — are never included. Claude can also read and propose changes to wizmoni's own findings, incidents, rules and status page ([Working with wizmoni itself](#working-with-wizmoni-itself)). With the API engine this context is sent to Anthropic; with the Claude Code engines it goes to the account signed in on the server or on your machine.
+
+## Working with wizmoni itself
+
+Claude also sees wizmoni's own state: the open incidents with how the status page shows each of them, and the status page's components with what each follows. With the API engine it can look further on its own while it answers — findings (active, resolved or archived, per resource), incidents with their findings and timeline, the status page with each component's current level and the reason for it, the rules with their defaults and this project's overrides, and a resource's settings with its secrets masked. These reads use your access to the project and are not written to the audit log.
+
+When a change would help, Claude proposes it instead of making it. A proposal appears under its answer as a card: what it changes, the value now and the value it would become, and why. **Apply** runs exactly the action the screens run, with the rights of the person who clicks it, and records it in the audit log; **Reject** drops it. A proposal can:
+
+- acknowledge or resolve an incident, show or hide it on the status page, set its public impact and title, or post a status page update;
+- acknowledge, resolve, archive or reopen findings;
+- change a rule's parameters, turn it on or off, or return it to its defaults;
+- set which automatic incidents the status page shows, and a component's live signals and timings;
+- change a resource's collection interval, turn it on or off, or change a setting other than headers, authentication, TLS and secrets.
+
+Applying needs the operator role, and the change itself needs the role the screen would ask for: rules, the status page and resources need an admin, so an operator's **Apply** on those fails and says so. A proposal is applied once; it expires after 24 hours; and if what it changes was edited in the meantime, applying it is refused so that nothing is overwritten unseen — ask again for a fresh one. The Claude Code engines have no tools: they read the same state from the context and write proposals as `wizmoni-action` blocks, which become the same cards.
 
 ## The collected history
 

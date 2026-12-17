@@ -78,7 +78,16 @@ export interface RuleContext<P extends RuleParams = RuleParams> {
   /** Relations that end at the resource or at one of its members. */
   relations?: RelationView[];
   reach?: ReachContext;
+  active?: ReadonlySet<string>;
   params: P;
+}
+
+export function activeKey(ruleKey: string, subject: string): string {
+  return `${ruleKey}|${subject}`;
+}
+
+export function holding(context: { active?: ReadonlySet<string> }, ruleKey: string, subject: string): boolean {
+  return context.active?.has(activeKey(ruleKey, subject)) ?? false;
 }
 
 /**

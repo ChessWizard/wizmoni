@@ -177,7 +177,7 @@ function history(values: Record<string, number>[], stepMs = 30_000): HistoryFram
   return values.map((frame, index) => ({ at: T0 - (values.length - 1 - index) * stepMs, values: frame }));
 }
 
-function run(derived: ApiDerived, frames: HistoryFrame[]) {
+function run(derived: ApiDerived, frames: HistoryFrame[], active: string[] = []) {
   return evaluateRules(
     {
       now: T0,
@@ -185,6 +185,7 @@ function run(derived: ApiDerived, frames: HistoryFrame[]) {
       derived,
       error: null,
       history: frames,
+      active: new Set(active),
     },
     {},
   );
@@ -204,19 +205,51 @@ describe('API rules', () => {
     expect(hitOf(run(api(), history(Array.from({ length: 10 }, () => failing(0.2)))), 'api.errors.high')?.severity).toBe('CRIT');
     const few = history(Array.from({ length: 10 }, () => ({ ...failing(0.5), 'api.request_rate': 0.01, 'api.rate.5xx': 0.005 })));
     expect(hitOf(run(api(), few), 'api.errors.high')).toBeUndefined();
+    const thin = history(Array.from({ length: 10 }, () => ({ ...failing(0.5), 'api.request_rate': 0.2, 'api.rate.5xx': 0.1 })));
+    expect(hitOf(run(api(), thin), 'api.errors.high')?.severity).toBe('WARN');
+    const twoFailures = history(Array.from({ length: 10 }, () => ({ ...failing(0.05), 'api.request_rate': 0.1, 'api.rate.5xx': 0.005 })));
+    expect(hitOf(run(api(), twoFailures), 'api.errors.high')).toBeUndefined();
   });
 
   it('raise a large 4xx share as a warning', () => {
     const rejected = { ...flattenApi(api()), 'api.rate.4xx': 0.4 };
     expect(hitOf(run(api(), history(Array.from({ length: 10 }, () => rejected))), 'api.client_errors.high')).toMatchObject({ severity: 'WARN', params: { pct: 40 } });
+    const night = { ...rejected, 'api.request_rate': 0.1, 'api.rate.4xx': 0.04 };
+    expect(hitOf(run(api(), history(Array.from({ length: 10 }, () => night))), 'api.client_errors.high')).toBeUndefined();
   });
 
   it('raise p95 above the target held for the window', () => {
     const slow = (p95: number) => ({ ...flattenApi(api()), 'api.latency_p95': p95 });
     expect(hitOf(run(api(), history(Array.from({ length: 10 }, () => slow(1500)))), 'api.latency.high')).toMatchObject({ severity: 'WARN', params: { threshold: 1000 } });
     expect(hitOf(run(api(), history(Array.from({ length: 10 }, () => slow(2500)))), 'api.latency.high')?.severity).toBe('CRIT');
+    const quiet = (p95: number) => ({ ...slow(p95), 'api.request_rate': 0.1 });
+    expect(hitOf(run(api(), history(Array.from({ length: 10 }, () => quiet(3300)))), 'api.latency.high')).toBeUndefined();
+    const modest = (p95: number) => ({ ...slow(p95), 'api.request_rate': 0.5 });
+    expect(hitOf(run(api(), history(Array.from({ length: 10 }, () => modest(2500)))), 'api.latency.high')?.severity).toBe('WARN');
     const once = history([...Array.from({ length: 9 }, () => slow(1500)), slow(800)]);
     expect(hitOf(run(api(), once), 'api.latency.high')).toBeUndefined();
+  });
+
+  it('keep an open finding until the share or latency falls clearly below the threshold, and say what the window counted', () => {
+    const rejected = (share: number) => ({ ...flattenApi(api()), 'api.rate.4xx': share });
+    const near = history(Array.from({ length: 10 }, () => rejected(0.22)));
+    expect(hitOf(run(api(), near), 'api.client_errors.high')).toBeUndefined();
+    expect(hitOf(run(api(), near, ['api.client_errors.high|traffic']), 'api.client_errors.high')).toMatchObject({ params: { pct: 22, threshold: 25 } });
+    expect(hitOf(run(api(), history(Array.from({ length: 10 }, () => rejected(0.15))), ['api.client_errors.high|traffic']), 'api.client_errors.high')).toBeUndefined();
+    const evidence = hitOf(run(api(), history(Array.from({ length: 10 }, () => rejected(0.4)))), 'api.client_errors.high')?.evidence as { window: { minutes: number; requests: number; matching: number } };
+    expect(evidence.window.minutes).toBe(5);
+    expect(evidence.window.matching / evidence.window.requests).toBeCloseTo(0.4, 2);
+
+    const slow = (p95: number) => ({ ...flattenApi(api()), 'api.latency_p95': p95 });
+    const easing = history(Array.from({ length: 10 }, () => slow(900)));
+    expect(hitOf(run(api(), easing), 'api.latency.high')).toBeUndefined();
+    expect(hitOf(run(api(), easing, ['api.latency.high|latency']), 'api.latency.high')?.severity).toBe('WARN');
+    expect(hitOf(run(api(), history(Array.from({ length: 10 }, () => slow(700))), ['api.latency.high|latency']), 'api.latency.high')).toBeUndefined();
+
+    const failing = (share: number) => flattenApi({ ...api(), traffic: traffic({ byClass: { '2xx': 1 - share, '3xx': 0, '4xx': 0, '5xx': share } }), errorShare: share });
+    const settling = history(Array.from({ length: 10 }, () => failing(0.009)));
+    expect(hitOf(run(api(), settling), 'api.errors.high')).toBeUndefined();
+    expect(hitOf(run(api(), settling, ['api.errors.high|traffic']), 'api.errors.high')?.severity).toBe('WARN');
   });
 
   it('notice when requests stop after a period with traffic', () => {

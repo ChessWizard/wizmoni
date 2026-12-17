@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { can } from '@/core/auth/roles';
 import { claudeOf, readyAgentFor } from '@/services/agent/registry';
+import { sessionActions } from '@/services/assistant/actions';
 import { conversationScope, conversationsPage } from '@/services/assistant/conversations';
 import { requireUser } from '@/services/auth/guard';
 import { chatWithMessages, latestChatFor, pruneEmptyChats } from '@/services/claude/chat';
@@ -46,6 +47,7 @@ export default async function AssistantPage({ params, searchParams }: { params: 
   const selectedId = draft ? null : s ?? chats.items[0]?.id ?? null;
   const found = selectedId ? await chatWithMessages(selectedId) : null;
   const active = found && found.projectId === project.id ? found : null;
+  const actions = active ? await sessionActions(active.id) : new Map();
   return (
     <AssistantScreen
       project={{ id: project.id, slug: project.slug }}
@@ -65,6 +67,7 @@ export default async function AssistantPage({ params, searchParams }: { params: 
                 content: message.content,
                 meta: (message.meta ?? null) as Record<string, unknown> | null,
                 at: message.createdAt.getTime(),
+                actions: actions.get(message.id) ?? [],
               }))
           : []
       }

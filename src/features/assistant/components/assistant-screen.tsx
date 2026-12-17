@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
+import type { ActionView } from '@/core/claude/console';
 import type { Engine } from '@/core/claude/prompts';
 import { describeError } from '@/core/format/errors';
 import type { ConversationSummary } from '@/services/assistant/conversations';
@@ -23,6 +24,7 @@ import { deleteChatAction, listConversationsAction, openChatAction } from '../ac
 import type { DraftChat } from '../draft';
 import { draftHref } from '../draft';
 import { highlightParts, searchWords } from '../highlight';
+import { ActionCard } from './action-card';
 import { AnalysisView } from './ask-claude';
 
 export type ChatSummary = ConversationSummary;
@@ -33,6 +35,7 @@ export interface ChatMessageRow {
   content: string;
   meta: Record<string, unknown> | null;
   at: number;
+  actions?: ActionView[];
 }
 
 export interface EngineStatus {
@@ -60,6 +63,7 @@ interface StreamState {
   thinking: string;
   status: string | null;
   error: string | null;
+  actions: ActionView[];
 }
 
 const SUGGESTIONS: MessageKey[] = ['assistant.suggest.health', 'assistant.suggest.capacity', 'assistant.suggest.scale', 'assistant.suggest.risks'];
@@ -111,6 +115,7 @@ function Conversation({
     if (kind === 'history.list') return t('assistant.status.historyList', { resource });
     if (kind === 'history.read') return t('assistant.status.historyRead', { resource });
     if (kind === 'logs.search') return t('assistant.status.logsSearch', { resource });
+    if (kind.startsWith('console.')) return t(kind === 'console.propose_change' ? 'assistant.status.propose' : 'assistant.status.console');
     return status || null;
   };
 
@@ -118,7 +123,7 @@ function Conversation({
     if (!question.trim() || stream) return;
     setPendingQuestion(question);
     setInput('');
-    setStream({ text: '', thinking: '', status: null, error: null });
+    setStream({ text: '', thinking: '', status: null, error: null, actions: [] });
     following.current = true;
     requestAnimationFrame(() => {
       const element = list.current;
@@ -128,7 +133,7 @@ function Conversation({
     if (!id && draft) {
       const created = await openChatAction(project.id, { resourceId: draft.resourceId, findingId: draft.findingId, title: draft.title, engine: draft.engine });
       if ('error' in created) {
-        setStream({ text: '', thinking: '', status: null, error: created.error });
+        setStream({ text: '', thinking: '', status: null, error: created.error, actions: [] });
         return;
       }
       id = created.id;
@@ -140,7 +145,7 @@ function Conversation({
       body: JSON.stringify({ message: question }),
     });
     if (!response.ok || !response.body) {
-      setStream({ text: '', thinking: '', status: null, error: await response.text() });
+      setStream({ text: '', thinking: '', status: null, error: await response.text(), actions: [] });
       return;
     }
     const reader = response.body.getReader();
@@ -158,12 +163,13 @@ function Conversation({
         boundary = buffer.indexOf('\n\n');
         const data = block.split('\n').find((line) => line.startsWith('data: '));
         if (!data) continue;
-        const chunk = JSON.parse(data.slice(6)) as { kind: string; text?: string; status?: string; message?: string };
+        const chunk = JSON.parse(data.slice(6)) as { kind: string; text?: string; status?: string; message?: string; action?: ActionView };
         setStream((current) => {
-          const state = current ?? { text: '', thinking: '', status: null, error: null };
+          const state = current ?? { text: '', thinking: '', status: null, error: null, actions: [] };
           if (chunk.kind === 'delta') return { ...state, text: state.text + (chunk.text ?? ''), status: null };
           if (chunk.kind === 'thinking') return { ...state, thinking: state.thinking + (chunk.text ?? '') };
           if (chunk.kind === 'status') return { ...state, status: statusText(chunk.status ?? '') };
+          if (chunk.kind === 'action' && chunk.action) return { ...state, actions: [...state.actions, chunk.action] };
           if (chunk.kind === 'error') {
             failed = true;
             return { ...state, error: chunk.message ?? 'error' };
@@ -210,6 +216,7 @@ function Conversation({
               {message.meta && typeof message.meta.model === 'string' ? <span className="faint">· {message.meta.model}</span> : null}
             </div>
             {message.role === 'assistant' ? <Markdown text={message.content} /> : <div className="body">{message.content}</div>}
+            {message.actions?.map((action) => <ActionCard key={action.id} action={action} canOperate={canOperate} />)}
           </div>
         ))}
         {pendingQuestion && !messages.some((message) => message.role === 'user' && message.content === pendingQuestion && stream === null) ? (
@@ -233,6 +240,7 @@ function Conversation({
                 <i />
               </span>
             )}
+            {stream.actions.map((action) => <ActionCard key={action.id} action={action} canOperate={canOperate} />)}
             {stream.status ? <div className="faint xs">{stream.status}</div> : null}
             {stream.error ? <div className="notice crit small">{stream.error}</div> : null}
           </div>

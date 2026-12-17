@@ -7,7 +7,8 @@ import { claudeArgs, claudeFlagsFromHelp, claudeHasAuthCommand, claudeLoginFrom 
 import { StructuredFailure } from '@/core/claude/attempts';
 import { effortFor, modelTraits } from '@/core/claude/models';
 import type { AnalysisResult, Effort } from '@/core/claude/prompts';
-import { ANALYSIS_JSON_SCHEMA, ANALYSIS_JSON_SHAPE, ASSISTANT_SYSTEM, analysisSchema, extractJsonObject } from '@/core/claude/prompts';
+import { ANALYSIS_JSON_SCHEMA, ANALYSIS_JSON_SHAPE, ASSISTANT_SYSTEM, CHAT_SYSTEM, analysisSchema, extractJsonObject } from '@/core/claude/prompts';
+import type { ActionView } from '@/core/claude/console';
 import { parseCliLine } from '@/core/claude/stream';
 import { describeError } from '@/core/format/errors';
 import { enqueueClaude, followJob, waitForJob } from '@/services/agent/jobs';
@@ -28,6 +29,7 @@ export type ChatChunk =
   | { kind: 'thinking'; text: string }
   | { kind: 'status'; status: string }
   | { kind: 'session'; id: string }
+  | { kind: 'action'; action: ActionView }
   | { kind: 'done'; text: string; meta: Record<string, unknown> }
   | { kind: 'error'; message: string };
 
@@ -41,7 +43,7 @@ export interface ChatTools {
   definitions: BetaTool[];
   /** What the screen shows while a call runs. */
   status: (name: string, input: unknown) => string;
-  run: (name: string, input: unknown) => Promise<{ content: string; isError?: boolean }>;
+  run: (name: string, input: unknown) => Promise<{ content: string; isError?: boolean; action?: ActionView }>;
 }
 
 /** Tool rounds one question may take before Claude is asked to answer with what it has. */
@@ -122,7 +124,7 @@ export async function* apiChat(input: {
       const messageStream = client.beta.messages.stream({
         model: input.model,
         max_tokens: Math.min(64_000, options.traits.maxOutput),
-        system: [{ type: 'text', text: ASSISTANT_SYSTEM, cache_control: { type: 'ephemeral' } }],
+        system: [{ type: 'text', text: CHAT_SYSTEM, cache_control: { type: 'ephemeral' } }],
         messages,
         ...(input.tools ? { tools: input.tools.definitions } : {}),
         ...options.thinking,
@@ -177,6 +179,7 @@ export async function* apiChat(input: {
         toolCalls += 1;
         yield { kind: 'status', status: input.tools.status(use.name, use.input) };
         const result = await input.tools.run(use.name, use.input);
+        if (result.action) yield { kind: 'action', action: result.action };
         results.push({ type: 'tool_result', tool_use_id: use.id, content: result.content, ...(result.isError ? { is_error: true } : {}) });
       }
       messages.push({ role: 'user', content: results });
@@ -354,7 +357,7 @@ export function analysisFromEnvelope(stdout: string): AnalysisOutcome {
 function chatJob(input: { question: string; context: string; resumeId: string | null; model: string; effort: Effort }): ClaudeJob {
   return {
     prompt: input.question,
-    system: ASSISTANT_SYSTEM,
+    system: CHAT_SYSTEM,
     input: contextInput(input.context),
     format: 'stream',
     persist: true,

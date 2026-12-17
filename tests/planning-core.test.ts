@@ -3,7 +3,7 @@ import type { Condition, Phases, Rollback } from '@/core/planning/chaos';
 import { breachedGuardrail, chaosInputSchema, holdUntil, judgeExpectation, observe, recoveryOf, retryDue, seriesKey, verdictOf, watchList } from '@/core/planning/chaos';
 import { coverageOf, dependencyRows, readResilience } from '@/core/planning/dependencies';
 import type { Sample } from '@/core/planning/forecast';
-import { DAY_MS, HOUR_MS, backtest, confidenceOf, crossing, fitSeries, forecastStatus, predict, readPlanningSettings } from '@/core/planning/forecast';
+import { DAY_MS, HOUR_MS, backtest, boundedStatus, confidenceOf, crossing, fitSeries, forecastStatus, predict, readPlanningSettings } from '@/core/planning/forecast';
 import type { LoadSummary, ServerWindow } from '@/core/planning/loadtest';
 import { LoadTestError, analyseLoad, loadWindow, parseK6, roundRate, sustainedPeak } from '@/core/planning/loadtest';
 import { entryProfile, factorForVolume, parseVolume, volumeAtFactor, weeksToVolume } from '@/core/planning/volume';
@@ -94,7 +94,11 @@ describe('forecast', () => {
   it('turns a crossing into a status and never alerts on low confidence', () => {
     const at = (days: number) => ({ expectedAt: START + days * DAY_MS, earliestAt: null, extrapolated: false, already: false });
     expect(forecastStatus(null, START, 14, 3, 'high')).toBe('none');
-    expect(forecastStatus({ ...at(0), already: true }, START, 14, 3, 'low')).toBe('crit');
+    expect(forecastStatus({ ...at(0), already: true }, START, 14, 3, 'high')).toBe('crit');
+    expect(forecastStatus({ ...at(0), already: true }, START, 14, 3, 'low')).toBe('warn');
+    expect(boundedStatus('crit', true)).toBe('warn');
+    expect(boundedStatus('crit', false)).toBe('crit');
+    expect(boundedStatus('warn', true)).toBe('warn');
     expect(forecastStatus(at(2), START, 14, 3, 'medium')).toBe('crit');
     expect(forecastStatus(at(10), START, 14, 3, 'high')).toBe('warn');
     expect(forecastStatus(at(20), START, 14, 3, 'high')).toBe('ok');

@@ -5,6 +5,8 @@ import { maintenanceSpan, nextMaintenance, readSchedule } from '@/core/incidents
 import type { StatusLayout, StatusTheme } from '@/core/status/design';
 import { readAccent, readLayout, readTheme, sameHost } from '@/core/status/design';
 import type { AutoIncidents, ComponentState, DayBar, PublicReason, PublicSeverity, SourceRef, StatusComponent, StatusLevel, StatusPageInput, StatusPreviewInput } from '@/core/status/model';
+import type { ImpactFinding } from '@/core/status/impact';
+import { findingsImpact, followsFindings } from '@/core/status/impact';
 import {
   DAY_MS,
   DEFAULT_TARGET,
@@ -328,6 +330,13 @@ async function assemble(page: PageConfig, now: number): Promise<StatusPreview> {
     prisma.maintenanceWindow.findMany({ where: { projectId, public: true, enabled: true } }),
   ]);
 
+  const findingRows = candidates.length
+    ? await prisma.finding.findMany({ where: { incidentId: { in: candidates.map((incident) => incident.id) } }, select: { incidentId: true, resourceId: true, severity: true, status: true, ruleKey: true } })
+    : [];
+  const findingsOf = new Map<string, ImpactFinding[]>();
+  for (const row of findingRows) if (row.incidentId) findingsOf.set(row.incidentId, [...(findingsOf.get(row.incidentId) ?? []), row]);
+  const byFindings = (incident: { id: string; public: boolean; origin: string; statusImpact: unknown; statusComponents: unknown }) => followsFindings(incident) && (findingsOf.get(incident.id)?.length ?? 0) > 0;
+
   const events = candidates.length
     ? await prisma.incidentEvent.findMany({ where: { incidentId: { in: candidates.map((incident) => incident.id) }, public: true, kind: 'update' }, orderBy: { at: 'desc' }, take: 2000 })
     : [];
@@ -356,6 +365,15 @@ async function assemble(page: PageConfig, now: number): Promise<StatusPreview> {
   type Row = (typeof candidates)[number];
   const incidentIds = (incident: Row) => [...stringIds(incident.resourceIds), ...(incident.rootResourceId ? [incident.rootResourceId] : [])];
   const touchesComponent = (incident: Row, component: StatusComponent) => stringIds(incident.statusComponents).includes(component.id) || touches(setOf(component), incidentIds(incident));
+  const levelOf = (incident: Row) => impactLevel(incident.severity as PublicSeverity, readImpact(incident.statusImpact));
+  const levelFor = (incident: Row, component: StatusComponent): StatusLevel | null =>
+    byFindings(incident) ? findingsImpact(findingsOf.get(incident.id) ?? [], setOf(component), incident.status !== 'RESOLVED') : levelOf(incident);
+  const touchesFor = (incident: Row, component: StatusComponent): boolean => (byFindings(incident) ? levelFor(incident, component) !== null : touchesComponent(incident, component));
+  const overallOf = (incident: Row): StatusLevel | null => {
+    if (!byFindings(incident)) return levelOf(incident);
+    const levels = components.map((component) => levelFor(incident, component)).filter((level): level is StatusLevel => level !== null);
+    return levels.length ? worstLevel(levels) : null;
+  };
   const incidents = candidates.filter((incident) => {
     const shown = shownOnPage(
       {
@@ -363,13 +381,12 @@ async function assemble(page: PageConfig, now: number): Promise<StatusPreview> {
         hidden: incident.statusHidden,
         origin: incident.origin,
         severity: incident.severity as PublicSeverity,
-        touches: components.some((component) => touchesComponent(incident, component)),
+        touches: components.some((component) => touchesFor(incident, component)),
       },
       auto,
     );
     return shown === 'public' || shown === 'auto';
   });
-  const levelOf = (incident: Row) => impactLevel(incident.severity as PublicSeverity, readImpact(incident.statusImpact));
   const activeWindows = windows
     .map((window) => ({ window, schedule: readSchedule(window.schedule) }))
     .filter((item): item is { window: (typeof windows)[number]; schedule: NonNullable<ReturnType<typeof readSchedule>> } => item.schedule !== null);
@@ -379,7 +396,7 @@ async function assemble(page: PageConfig, now: number): Promise<StatusPreview> {
   const built: { group: string; component: PublicComponent }[] = components.map((component) => {
     const set = setOf(component);
     const evaluation = evaluations.get(component.id);
-    const touching = incidents.filter((incident) => touchesComponent(incident, component));
+    const touching = incidents.filter((incident) => touchesFor(incident, component));
     for (const incident of touching) attached.add(incident.id);
     const active = touching.filter((incident) => incident.status !== 'RESOLVED');
     const running = activeWindows
@@ -390,7 +407,7 @@ async function assemble(page: PageConfig, now: number): Promise<StatusPreview> {
       .map(({ window, schedule }) => ({ window, span: maintenanceSpan(schedule, now) }))
       .find((item) => item.span !== null);
     const declared = active.flatMap((incident) => {
-      const level = levelOf(incident);
+      const level = levelFor(incident, component);
       return level ? [{ level, since: incident.startedAt.getTime(), incident }] : [];
     });
     const settled: Settled = evaluation?.settled ?? { level: 'operational', kind: null, since: null, pending: null, clearing: null };
@@ -405,8 +422,8 @@ async function assemble(page: PageConfig, now: number): Promise<StatusPreview> {
       target: availability?.target,
       assumeUp: false,
       incidents: touching
-        .filter((incident) => levelOf(incident) !== null)
-        .map((incident) => ({ from: incident.startedAt.getTime(), to: incident.resolvedAt?.getTime() ?? null, severity: severityOfLevel(levelOf(incident) ?? 'degraded') })),
+        .filter((incident) => levelFor(incident, component) !== null)
+        .map((incident) => ({ from: incident.startedAt.getTime(), to: incident.resolvedAt?.getTime() ?? null, severity: severityOfLevel(levelFor(incident, component) ?? 'degraded') })),
     });
     const uptime = measured && availability ? unitsUptime(availability.units, days.map((day) => day.day)) : null;
     const measuredDays = days.filter((day) => day.uptime !== null).length;
@@ -453,7 +470,7 @@ async function assemble(page: PageConfig, now: number): Promise<StatusPreview> {
   const namesFor = (incidentResourceIds: string[]) => components.filter((component) => touches(setOf(component), incidentResourceIds)).map((component) => component.name);
   const publicIncident = (incident: Row): PublicIncident => {
     const updates = updatesOf.get(incident.id) ?? [];
-    const level = levelOf(incident);
+    const level = overallOf(incident);
     return {
       id: opaque(page.id, incident.id),
       title: incident.publicTitle?.trim() || null,
@@ -463,7 +480,7 @@ async function assemble(page: PageConfig, now: number): Promise<StatusPreview> {
       startedAt: incident.startedAt.getTime(),
       resolvedAt: incident.resolvedAt?.getTime() ?? null,
       updatedAt: Math.max(incident.startedAt.getTime(), incident.resolvedAt?.getTime() ?? 0, updates[0]?.at ?? 0),
-      components: components.filter((component) => touchesComponent(incident, component)).map((component) => component.name),
+      components: components.filter((component) => touchesFor(incident, component)).map((component) => component.name),
       updates,
     };
   };
@@ -493,7 +510,7 @@ async function assemble(page: PageConfig, now: number): Promise<StatusPreview> {
 
   const unattached = incidents
     .filter((incident) => incident.status !== 'RESOLVED' && !attached.has(incident.id))
-    .map(levelOf)
+    .map(overallOf)
     .filter((value): value is StatusLevel => value !== null);
   const level = worstLevel([...built.map((item) => item.component.level), ...unattached]);
   const status: PublicStatus = {
