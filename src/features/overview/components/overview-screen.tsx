@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import useSWR from 'swr';
 import type { ProjectLive } from '@/services/live/views';
+import type { InvalidResource } from '@/services/resources/repo';
 import { translateDynamic } from '@/shared/i18n/translate';
 import { useLocale, useTranslator } from '@/shared/i18n/provider';
 import { fetchJson } from '@/shared/lib/fetcher';
@@ -15,6 +16,7 @@ import { ButtonLink, Empty, PageHead, Panel } from '@/shared/ui/primitives';
 import { SeverityChip, StatusChip, StatusDot } from '@/shared/ui/status';
 import type { Positions } from '@/core/topology/layout';
 import { TopologyMap } from '@/features/topology/components/topology-map';
+import { InvalidResourcesNotice } from '@/features/resources/components/invalid-resources';
 
 export interface OverviewFinding {
   id: string;
@@ -43,11 +45,15 @@ export function OverviewScreen({
   layout,
   initial,
   findings,
+  invalid = [],
+  canConfigure = false,
 }: {
   project: { id: string; slug: string; name: string; description: string | null };
   layout: Positions;
   initial: ProjectLive;
   findings: OverviewFinding[];
+  invalid?: InvalidResource[];
+  canConfigure?: boolean;
 }) {
   const t = useTranslator();
   const locale = useLocale();
@@ -65,6 +71,7 @@ export function OverviewScreen({
     return (
       <div className="page">
         <PageHead eyebrow={t('nav.overview')} title={project.name} lede={project.description ?? undefined} />
+        <InvalidResourcesNotice slug={project.slug} resources={invalid} canConfigure={canConfigure} />
         <div className="panel">
           <Empty
             title={t('overview.empty.title')}
@@ -90,6 +97,7 @@ export function OverviewScreen({
           </>
         }
       />
+      <InvalidResourcesNotice slug={project.slug} resources={invalid} canConfigure={canConfigure} />
 
       <div className="grid cols-6">
         <div className="panel tile span-2">

@@ -85,6 +85,7 @@ export interface ClusterLoad {
   internalOutRate: number | null;
   publishedRate: number | null;
   processedRate: number | null;
+  entryRate?: number | null;
   unit: 'msgs' | 'ops' | 'queries';
   /** `measured` when every fresh member split its traffic, `partial` when some could not. */
   source: 'measured' | 'partial' | 'unknown';
@@ -262,7 +263,13 @@ function natsMember(reading: MemberReading<NatsDerived>, fresh: boolean, now: nu
 }
 
 /** One NATS view of the cluster, each stream and consumer read once from the member that leads it. */
-export function mergeNats(input: { name: string; members: MemberReading<NatsDerived>[]; now: number; quorum: number | null }): ClusterDerived {
+export function entryRate(streams: readonly { name: string; pubRate: number | null }[], entry: readonly string[]): number | null {
+  const wanted = new Set(entry);
+  const known = streams.filter((stream) => wanted.has(stream.name) && stream.pubRate !== null);
+  return known.length ? known.reduce((total, stream) => total + (stream.pubRate ?? 0), 0) : null;
+}
+
+export function mergeNats(input: { name: string; members: MemberReading<NatsDerived>[]; now: number; quorum: number | null; entryStreams?: readonly string[] }): ClusterDerived {
   const { now } = input;
   const fresh = input.members.filter((member) => member.derived && isFresh(member, now));
   const views = fresh.map((member) => ({ member, derived: member.derived as NatsDerived }));
@@ -505,6 +512,7 @@ export function mergeNats(input: { name: string; members: MemberReading<NatsDeri
       internalOutRate: allSplit ? sum([traffic.routeOutMsgsRate, traffic.linkOutMsgsRate]) : null,
       publishedRate: nats.totals.pubRate,
       processedRate: nats.totals.processedRate,
+      entryRate: entryRate(streams, input.entryStreams ?? []),
       unit: 'msgs',
       source: allSplit ? 'measured' : someSplit ? 'partial' : 'unknown',
     },

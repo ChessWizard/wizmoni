@@ -176,6 +176,7 @@ export function flattenCluster(derived: ClusterDerived): Frame {
   put(frame, 'cluster.load_out', derived.load.outRate);
   put(frame, 'cluster.internal_in', derived.load.internalInRate);
   put(frame, 'cluster.internal_out', derived.load.internalOutRate);
+  put(frame, 'cluster.entry_rate', derived.load.entryRate ?? null);
   if (derived.natsCluster) {
     put(frame, 'cluster.followers_read', derived.natsCluster.streams.filter((entry) => !entry.fromLeader).length + derived.natsCluster.consumers.filter((entry) => !entry.fromLeader).length);
     for (const entry of derived.natsCluster.streams) {

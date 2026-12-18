@@ -6,11 +6,21 @@ import { schemaOutline } from '@/core/sql/complete';
 import type { Widget } from './model';
 import { MAX_METRIC_KEYS, MAX_WIDGETS, STAT_AGGREGATES, WIDGET_KINDS, nearestHeight, nearestWidth, nextWidgetId, widgetSchema } from './model';
 import { MAX_QUERY_COLUMNS, MAX_QUERY_SERIES, QUERY_AGGREGATES, QUERY_REFRESH, QUERY_UNITS, QUERY_VIEWS } from './query';
+import { BUCKETS, COMBINE_MODES, JOIN_TYPES, MAX_COMPUTED, MAX_EXTRA_SOURCES, MAX_JOIN_KEYS, PRIMARY_ALIAS, nextAlias } from './combine';
 
 export const PLAN_PROMPT_MAX = 1000;
 export const MAX_PLANNED = 16;
 export const PLAN_MODES = ['new', 'append', 'replace'] as const;
 export type PlanMode = (typeof PLAN_MODES)[number];
+
+const plannedSourceSchema = z.object({
+  resourceId: z.string(),
+  sql: z.string(),
+  database: z.string().nullable(),
+  join: z.enum(JOIN_TYPES).nullable(),
+  keys: z.array(z.object({ left: z.string(), right: z.string() })),
+  bucketSec: z.number().int().nullable(),
+});
 
 const plannedColumnSchema = z.object({ key: z.string(), label: z.string() });
 
@@ -41,6 +51,9 @@ const plannedWidgetSchema = z.object({
   columns: z.array(plannedColumnSchema),
   unit: z.enum(QUERY_UNITS).nullable(),
   refresh: z.enum(QUERY_REFRESH).nullable(),
+  sources: z.array(plannedSourceSchema),
+  combine: z.enum(COMBINE_MODES).nullable(),
+  computed: z.array(z.object({ key: z.string(), expr: z.string() })),
 });
 
 export const dashboardPlanSchema = z.object({
@@ -56,11 +69,11 @@ export type PlannedWidget = z.infer<typeof plannedWidgetSchema>;
 export const DASHBOARD_PLAN_JSON_SCHEMA = JSON.stringify(z.toJSONSchema(dashboardPlanSchema));
 
 export const DASHBOARD_PLAN_JSON_SHAPE = `Reply with one JSON object and nothing else, in this shape:
-{"name": string, "summary": string, "gaps": string[], "widgets": [{"kind": "metric"|"stat"|"findings"|"incidents"|"slo"|"check"|"resources"|"budget"|"text"|"query", "title": string, "reason": string, "w": 3|4|6|8|12, "h": 1|2|3, "resourceId": string|null, "keys": string[], "aggregate": "first"|"last"|"sum"|"avg"|"min"|"max"|"count"|null, "direction": "above"|"below"|null, "warn": number|null, "crit": number|null, "severity": "all"|"CRIT"|"WARN"|null, "scope": "active"|"recent"|null, "limit": number|null, "targetId": string|null, "resourceIds": string[], "markdown": string|null, "sql": string|null, "database": string|null, "view": "table"|"number"|"line"|"bar"|"pie"|null, "x": string|null, "y": string[], "split": string|null, "columns": [{"key": string, "label": string}], "unit": "auto"|"number"|"bytes"|"ms"|"seconds"|"percent"|null, "refresh": "off"|"1m"|"5m"|"15m"|"1h"|null}]}`;
+{"name": string, "summary": string, "gaps": string[], "widgets": [{"kind": "metric"|"stat"|"findings"|"incidents"|"slo"|"check"|"resources"|"budget"|"text"|"query", "title": string, "reason": string, "w": 3|4|6|8|12, "h": 1|2|3, "resourceId": string|null, "keys": string[], "aggregate": "first"|"last"|"sum"|"avg"|"min"|"max"|"count"|null, "direction": "above"|"below"|null, "warn": number|null, "crit": number|null, "severity": "all"|"CRIT"|"WARN"|null, "scope": "active"|"recent"|null, "limit": number|null, "targetId": string|null, "resourceIds": string[], "markdown": string|null, "sql": string|null, "database": string|null, "view": "table"|"number"|"line"|"bar"|"pie"|null, "x": string|null, "y": string[], "split": string|null, "columns": [{"key": string, "label": string}], "unit": "auto"|"number"|"bytes"|"ms"|"seconds"|"percent"|null, "refresh": "off"|"1m"|"5m"|"15m"|"1h"|null, "sources": [{"resourceId": string, "sql": string, "database": string|null, "join": "inner"|"left"|"full"|null, "keys": [{"left": string, "right": string}], "bucketSec": 0|60|300|900|3600|86400|null}], "combine": "join"|"union"|null, "computed": [{"key": string, "expr": string}]}]}`;
 
 const LANGUAGE: Record<OutputLanguage, string> = { en: 'English', tr: 'Turkish' };
 
-const QUERY_KIND = `- query: the result of one read-only SQL SELECT on a PostgreSQL or ClickHouse resource listed in <query_sources>, for what the metrics cannot show: business numbers, counts and rates stored in tables. resourceId, sql, database (PostgreSQL only: a database listed for that resource, or null for its default), view (table, number, line, bar or pie), x (line: the time column; bar and pie: the category column; otherwise null), y (number and pie: exactly one value column; line and bar: up to ${MAX_QUERY_SERIES} value columns, or exactly one when split is set; table: [] to show every column), split (a column whose values become separate series, or null), columns (readable names for result columns, as [{"key": column, "label": name}], or []), unit (auto, number, bytes, ms, seconds or percent), aggregate (number only: how the rows become one value; first takes the first row), warn, crit and direction for a number, refresh (1m, 5m, 15m or 1h; 5m unless the request needs fresher data). Write the SQL only against the tables and columns listed for that resource, never invent one; give every computed column an alias with AS and name x, y and split by those aliases; limit time ranges with {{from}} and {{to}}, the dashboard window in Unix seconds (PostgreSQL: to_timestamp({{from}}), ClickHouse: toDateTime({{from}})); keep results small with GROUP BY or LIMIT; never write to the database. w 6, 8 or 12 and h 2 or 3 for a table or chart; w 3 or 4 and h 1 for a number.`;
+const QUERY_KIND = `- query: the result of one read-only SQL SELECT on a PostgreSQL or ClickHouse resource listed in <query_sources>, for what the metrics cannot show: business numbers, counts and rates stored in tables. resourceId, sql, database (PostgreSQL only: a database listed for that resource, or null for its default), view (table, number, line, bar or pie), x (line: the time column; bar and pie: the category column; otherwise null), y (number and pie: exactly one value column; line and bar: up to ${MAX_QUERY_SERIES} value columns, or exactly one when split is set; table: [] to show every column), split (a column whose values become separate series, or null), columns (readable names for result columns, as [{"key": column, "label": name}], or []), unit (auto, number, bytes, ms, seconds or percent), aggregate (number only: how the rows become one value; first takes the first row), warn, crit and direction for a number, refresh (1m, 5m, 15m or 1h; 5m unless the request needs fresher data). Write the SQL only against the tables and columns listed for that resource, never invent one; give every computed column an alias with AS and name x, y and split by those aliases; limit time ranges with {{from}} and {{to}}, the dashboard window in Unix seconds (PostgreSQL: to_timestamp({{from}}), ClickHouse: toDateTime({{from}})); keep results small with GROUP BY or LIMIT; never write to the database. w 6, 8 or 12 and h 2 or 3 for a table or chart; w 3 or 4 and h 1 for a number. A query widget can also read up to ${MAX_EXTRA_SOURCES} more databases from <query_sources> — another PostgreSQL or ClickHouse resource, or another database of the same one — in sources, each with its own resourceId, sql and database. Use them only when the request relates data kept apart, such as orders in PostgreSQL and events in ClickHouse; otherwise sources is []. The first extra source is b, the next c, and so on; their result columns are named b.<column>, c.<column>. With combine "join" each source's rows are matched to the rows above: keys pairs a column above (a column of the main query, or b.<column> of an earlier source) with a column of this source, join is inner (only matching rows), left (keep every row above) or full (keep both sides; use it with a time column and bucketSec 60 or more to draw several databases on one time axis), and bucketSec rounds times before matching (0 for ids and names). With combine "union" the sources' rows are stacked and a _source column names each row's source. computed adds up to ${MAX_COMPUTED} columns worked out on every row, written with column names in braces and + - * / and parentheses, such as {"key": "error_pct", "expr": "{b.errors} / {requests} * 100"}. x, y, split and columns name the combined columns. When there is a single source, sources and computed are [] and combine is null.`;
 
 const NO_QUERY_KIND = '- query: not available here, because <query_sources> lists no database to read; never use it.';
 
@@ -337,6 +350,8 @@ function queryCandidate(item: PlannedWidget, catalog: PlanCatalog): Record<strin
   const params: Record<string, string> = { sql };
   const database = item.database?.trim();
   if (dialect === 'postgres' && database) params.database = database;
+  const extra = plannedSources(item, catalog);
+  if ('reason' in extra) return extra;
   const view = item.view ?? 'table';
   const y = [...new Set(item.y.map((key) => key.trim()).filter(Boolean))].slice(0, MAX_QUERY_SERIES);
   const seen = new Set<string>();
@@ -361,7 +376,39 @@ function queryCandidate(item: PlannedWidget, catalog: PlanCatalog): Record<strin
     warn: finite(item.warn),
     crit: finite(item.crit),
     direction: item.direction ?? 'above',
+    alias: PRIMARY_ALIAS,
+    sources: extra.sources,
+    combine: item.combine ?? 'join',
+    computed: item.computed
+      .map((entry) => ({ key: entry.key.trim().slice(0, 80), expr: entry.expr.trim().slice(0, 400) }))
+      .filter((entry) => entry.key && entry.expr)
+      .slice(0, MAX_COMPUTED),
   };
+}
+
+function plannedSources(item: PlannedWidget, catalog: PlanCatalog): { sources: Record<string, unknown>[] } | Drop {
+  const sources: Record<string, unknown>[] = [];
+  const taken = [PRIMARY_ALIAS];
+  for (const planned of item.sources.slice(0, MAX_EXTRA_SOURCES)) {
+    const resourceId = resolveId(planned.resourceId, catalog.sql, catalog.names);
+    const dialect = resourceId ? catalog.sql.get(resourceId) : undefined;
+    if (!resourceId || !dialect) return drop('resource', planned.resourceId);
+    const sql = planned.sql.trim().replace(/;\s*$/, '');
+    if (!sql) return drop('empty');
+    if (sql.length > 20_000) return drop('invalid', 'SQL longer than 20,000 characters');
+    const params: Record<string, string> = { sql };
+    const database = planned.database?.trim();
+    if (dialect === 'postgres' && database) params.database = database;
+    const alias = nextAlias(taken);
+    taken.push(alias);
+    const keys = planned.keys
+      .map((key) => ({ left: key.left.trim(), right: key.right.trim().replace(new RegExp(`^${alias}\\.`), '') }))
+      .filter((key) => key.left && key.right)
+      .slice(0, MAX_JOIN_KEYS);
+    const bucketSec = (BUCKETS as readonly number[]).includes(planned.bucketSec ?? 0) ? (planned.bucketSec ?? 0) : 60;
+    sources.push({ alias, resourceId, query: dialect === 'postgres' ? 'pg.sql' : 'ch.sql', params, member: null, join: { type: planned.join ?? 'left', keys, bucketSec, caseSensitive: false }, rename: {} });
+  }
+  return { sources };
 }
 
 function isDrop(value: Record<string, unknown> | Drop): value is Drop {

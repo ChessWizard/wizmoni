@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { MemberReading, MemberStatus } from '@/core/clusters/derive';
-import { mergeNats, pickEntry } from '@/core/clusters/derive';
+import { entryRate, mergeNats, pickEntry } from '@/core/clusters/derive';
+import { flattenCluster } from '@/core/metrics/flatten';
+import { clusterConfigSchema } from '@/core/resources/kinds';
 import type { NatsDerived } from '@/core/nats/derive';
 import { deriveNats } from '@/core/nats/derive';
 import type { StreamFixture } from './fixtures/nats';
@@ -47,7 +49,7 @@ function member(name: (typeof NAMES)[number], input: MemberInput): MemberReading
   return { id: name, name, status: input.status ?? 'UP', enabled: true, collectedAt: input.status === 'DOWN' ? T0 - 600_000 : T0, intervalSec: 10, error: null, derived: second.derived, subscribers };
 }
 
-function cluster(down: (typeof NAMES)[number][] = [], published = 0) {
+function cluster(down: (typeof NAMES)[number][] = [], published = 0, entryStreams: string[] = []) {
   const inputs: Record<(typeof NAMES)[number], MemberInput> = {
     'nats-1': { lastSeq: 990, connections: [{ cid: 5, name: 'billing-a', subs: ['deliver.billing'] }], inMsgs: 80, routeIn: 80, published },
     'nats-2': { lastSeq: 1000, connections: [{ cid: 7, name: 'billing-b', subs: ['deliver.billing'] }, { cid: 9, name: 'api' }], inMsgs: 180 + 2 * published, routeIn: 80, published },
@@ -57,6 +59,7 @@ function cluster(down: (typeof NAMES)[number][] = [], published = 0) {
     name: 'gw-nats',
     now: T0,
     quorum: null,
+    entryStreams,
     members: NAMES.map((name) => member(name, { ...inputs[name], status: down.includes(name) ? 'DOWN' : 'UP' })),
   });
 }
@@ -119,6 +122,26 @@ describe('a three-node NATS cluster', () => {
     expect(busy.load.processedRate).toBeCloseTo(10);
     expect(busy.load.inRate).toBeCloseTo(30);
     expect(busy.nats?.totals.processedRate).toBeCloseTo(10);
+  });
+
+  it('counts what arrives from outside only on the streams marked as entry', () => {
+    expect(cluster([], 100).load.entryRate).toBeNull();
+    expect(cluster([], 100, ['MISSING']).load.entryRate).toBeNull();
+    const marked = cluster([], 100, ['ORDERS']);
+    expect(marked.load.entryRate).toBeCloseTo(10);
+    expect(flattenCluster(marked)['cluster.entry_rate']).toBeCloseTo(10);
+    expect(flattenCluster(cluster([], 100))['cluster.entry_rate']).toBeUndefined();
+    const streams = [
+      { name: 'INGEST', pubRate: 4 },
+      { name: 'WORK', pubRate: 4 },
+      { name: 'ARCHIVE', pubRate: 4 },
+      { name: 'IDLE', pubRate: null },
+    ];
+    expect(entryRate(streams, ['INGEST'])).toBe(4);
+    expect(entryRate(streams, ['INGEST', 'IDLE'])).toBe(4);
+    expect(entryRate(streams, ['IDLE'])).toBeNull();
+    expect(clusterConfigSchema.parse({ memberKind: 'nats' }).entryStreams).toEqual([]);
+    expect(clusterConfigSchema.safeParse({ memberKind: 'nats', entryStreams: [''] }).success).toBe(false);
   });
 
   it('gives each member the messages of the streams and consumers it leads', () => {

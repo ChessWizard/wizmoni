@@ -371,6 +371,24 @@ export const gitLabProvider: DeliveryProvider = {
     return (reply?.diffs ?? []).map((diff) => ({ filename: diff.new_path, status: diff.new_file ? 'added' : diff.deleted_file ? 'removed' : diff.renamed_file ? 'renamed' : 'modified' }));
   },
 
+  async changes(repository, from, to) {
+    const transport = transportOf(repository.credential);
+    const reply = await remoteJson<{ commits?: { id: string; title?: string; message?: string; author_name?: string | null }[]; diffs?: { new_path: string; diff?: string; new_file?: boolean; deleted_file?: boolean; renamed_file?: boolean }[] }>(transport, `${projectPath(repository)}/repository/compare`, { query: { from, to } });
+    if (!reply) return null;
+    const commits = (reply.commits ?? []).map((commit) => ({ sha: commit.id, title: (commit.title ?? commit.message ?? '').split('\n')[0].slice(0, 200), author: commit.author_name ?? null }));
+    const files = (reply.diffs ?? []).map((diff) => {
+      const lines = (diff.diff ?? '').split('\n');
+      return {
+        filename: diff.new_path,
+        status: diff.new_file ? 'added' : diff.deleted_file ? 'removed' : diff.renamed_file ? 'renamed' : 'modified',
+        additions: lines.filter((line) => line.startsWith('+') && !line.startsWith('+++')).length,
+        deletions: lines.filter((line) => line.startsWith('-') && !line.startsWith('---')).length,
+        patch: diff.diff || null,
+      };
+    });
+    return { commits, files, totalCommits: commits.length, truncated: false };
+  },
+
   failure(error) {
     return remoteFailure('gitlab', error);
   },

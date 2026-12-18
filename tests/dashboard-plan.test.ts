@@ -46,6 +46,9 @@ function planned(patch: Partial<PlannedWidget>): PlannedWidget {
     columns: [],
     unit: null,
     refresh: null,
+    sources: [],
+    combine: null,
+    computed: [],
     ...patch,
   };
 }
@@ -228,5 +231,42 @@ describe('metric key stems', () => {
     expect(planQueryBlock([])).toBe('');
     expect(planInstruction('new', 8, 'en', true)).toContain('- query: the result of one read-only SQL SELECT');
     expect(planInstruction('new', 8, 'en')).toContain('- query: not available here');
+  });
+  it('plans a query that relates two databases and keeps it only when every source is readable', () => {
+    const shop = { dialect: 'postgres' as const, databases: ['shop'], database: 'shop', home: 'public', truncated: false, at: 0, tables: [{ schema: 'public', name: 'orders', kind: 'table' as const, rows: 9, columns: [{ name: 'id', type: 'bigint' }] }] };
+    const queries: PlanQuerySource[] = [
+      { id: 'db1', name: 'orders-db', dialect: 'postgres', schema: shop, error: null },
+      { id: 'ch1', name: 'events', dialect: 'clickhouse', schema: { ...shop, dialect: 'clickhouse' }, error: null },
+      { id: 'ch2', name: 'down', dialect: 'clickhouse', schema: null, error: 'refused' },
+    ];
+    const board = planWidgets(
+      plan([
+        planned({
+          kind: 'query',
+          title: 'Errors per order',
+          resourceId: 'db1',
+          sql: 'SELECT date_trunc(\'minute\', created_at) AS at, count(*) AS orders FROM orders GROUP BY 1',
+          view: 'line',
+          x: 'at',
+          y: ['orders', 'b.errors', 'error_rate'],
+          sources: [{ resourceId: 'events', sql: 'SELECT toStartOfMinute(ts) AS minute, count() AS errors FROM events GROUP BY minute;', database: null, join: 'full', keys: [{ left: 'at', right: 'b.minute' }], bucketSec: 45 }],
+          combine: 'join',
+          computed: [{ key: ' error_rate ', expr: ' {b.errors} / {orders} ' }, { key: '', expr: '{orders}' }],
+        }),
+        planned({ kind: 'query', title: 'Half readable', resourceId: 'db1', sql: 'SELECT 1 AS n', sources: [{ resourceId: 'ch2', sql: 'SELECT 1 AS n', database: null, join: null, keys: [], bucketSec: null }] }),
+      ]),
+      planCatalog(sources, queries),
+      [],
+      40,
+    );
+    expect(board.widgets).toHaveLength(1);
+    expect(board.widgets[0]).toMatchObject({
+      alias: 'a',
+      combine: 'join',
+      sources: [{ alias: 'b', resourceId: 'ch1', query: 'ch.sql', params: { sql: 'SELECT toStartOfMinute(ts) AS minute, count() AS errors FROM events GROUP BY minute' }, join: { type: 'full', keys: [{ left: 'at', right: 'minute' }], bucketSec: 60, caseSensitive: false }, rename: {} }],
+      computed: [{ key: 'error_rate', expr: '{b.errors} / {orders}' }],
+    });
+    expect(board.dropped).toEqual([{ title: 'Half readable', reason: 'resource', detail: 'ch2' }]);
+    expect(planInstruction('new', 8, 'en', true)).toContain('A query widget can also read up to 4 more databases');
   });
 });

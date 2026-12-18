@@ -27,6 +27,10 @@ Every collection merges the members that answered recently (within three of thei
 
 The cluster page shows the members with their role, version, client and internal rates, connections, CPU and the streams and consumers each one leads; health (members up, quorum, meta leader, peers the cluster reports that wizmoni does not watch, mixed versions); and the merged streams and consumers with the member each was read from. On a NATS cluster with JetStream the member table also shows each member's Published and Processed: the messages written to the streams it leads and acknowledged on the consumers it leads. A client may send through any member, but only the stream leader writes the message, so these columns add up to the cluster's Published and Processed, while Client in also carries acks, pulls and heartbeats.
 
+### Incoming messages
+
+Published counts every stream once, but one message from outside often lands in several streams: a service reads it from the stream it arrived on and publishes it again — to a work stream, an archive, a retry stream. Published counts each of those writes, so it is higher than what really came in. To see the real number, mark the streams messages from outside arrive on: the Streams table shows each stream's **Written/s**, and its **Entry** column has a **Mark** button (for people who may configure the cluster). The **Incoming** tile at the top adds up the write rates of the marked streams, and the Published and processed chart draws it next to them as `cluster.entry_rate`, which you can also put on a dashboard or forecast. Marking changes only how the numbers are read, never the streams themselves, and each change is audited. Until a stream is marked the tile stays empty and says where to mark one.
+
 Redis and ClickHouse clusters merge in the same spirit: Redis shows primaries, replicas with their link and lag, and operations, memory and keys across members; ClickHouse shows queries and inserted rows across members, the largest replica delay, read-only replicas and members that lost Keeper.
 
 ## A member wizmoni cannot read is not a member that is down

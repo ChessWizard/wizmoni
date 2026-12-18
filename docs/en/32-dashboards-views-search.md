@@ -55,6 +55,19 @@ A **Query** widget puts the answer of any [Server Query Explorer](22-explorer.md
 
 Designing a board with Claude can add query widgets as well.
 
+#### Combining several sources
+
+One query widget can read up to five sources at once — different databases, different kinds, even different resources: orders in PostgreSQL, events in ClickHouse, a counter in Redis, a stream on NATS. **Add a source** under the first one picks another resource and question; the first source is `a`, the next ones `b`, `c` and so on. Every source runs with your own rights and is written to the audit log as if you had run it alone, and each one keeps its answer until its refresh.
+
+- **Match rows** relates the sources the way a join does in SQL. For each source pick the column above and the column of this source whose values tie a row to a row — `id` and `customer_id`, a region, a time. Its columns come in with its letter, such as `b.total`. **Only rows that match** keeps the rows found on both sides, **Keep every row above** keeps the rows above and leaves the source's columns empty where nothing matched, **Keep every row of both** also adds the source's rows that matched nothing. Values compare as values: the number 5 matches the text `"5"`, text ignores case unless you tick **Case-sensitive text**, and times can be rounded to the minute, 5 or 15 minutes, the hour or the day, so readings taken a few seconds apart meet. A third source can match the columns the second one brought (`b.sku`).
+- **Looks related** appears after a run when a source has no matching columns yet: the column pairs whose names look alike and whose values overlap most, with the share of shared values. Clicking one sets it.
+- **Several databases on one chart.** Match on their time columns with **Keep every row of both** and a rounding, then pick the series from every source on a **Line** or **Bar** view.
+- **Stack rows** puts the sources' rows one under another, for example the same table from two regions. Columns with the same name line up — rename a source's columns under **Column names of this source** to line them up — and `_source` tells which source a row came from.
+- **Calculated columns** are worked out on every row after the sources are combined: write column names in braces with `+ - * /` and parentheses, such as `{b.errors} / {requests} * 100`. An empty value or a division by zero leaves the cell empty; a formula can use a calculated column defined before it.
+- **Limits.** A combined answer holds at most 5,000 rows; beyond that it is cut and marked as cut. A source that fails names itself in the error (*Source b: …*); the others are not shown until it is fixed.
+
+When Claude designs a board, it can plan such a widget too, but only across PostgreSQL and ClickHouse resources whose tables it read, and keeps it only if every source answers.
+
 ### Arranging a board
 
 The board is a grid of 12 columns. A widget is **1/4**, **1/3**, **1/2**, **2/3** or **Full** wide and **Short**, **Medium** or **Tall** (one, two or three rows of 140 pixels). On screens up to 860 pixels wide, widgets stack in one column.

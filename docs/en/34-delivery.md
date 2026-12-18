@@ -16,7 +16,8 @@ What you can do here:
 - approve deployments that wait for a reviewer;
 - review and merge pull requests with Claude's impact analysis, including the closed and merged ones;
 - resolve merge conflicts step by step, or let Claude propose the resolution;
-- watch every deploy for regressions.
+- watch every deploy for regressions;
+- ship a release across several repositories and servers as one [release flow](#release-flows), in order or in parallel, with tests, checks and approvals between the deploys.
 
 wizmoni does not build or deploy anything itself. It starts the GitHub Actions workflows you already have, and the secrets and deploy rights stay in GitHub.
 
@@ -495,6 +496,87 @@ The *Deploy regression* notification links to the check on the Pipelines tab. Th
 ### Acting on a regression
 
 Treat a regression as a signal to look, not as a verdict. A planned migration or a sudden change in user behaviour can look like one. When it is the code, **Roll back** on the server's link deploys the previous version; see [Rolling back](#rolling-back). To roll back without waiting for a person, create a flow with the trigger *On deploy regression* and the action *Roll back a deploy* set to *The deploy that caused the regression*; see [Flows](08-flows.md#rolling-back-a-deploy-that-regressed). Leave it in dry run until its recorded decisions look right.
+
+## Release flows
+
+The **Flow** tab ships a release that spans several repositories and servers as one run. A flow is a set of steps with an order you choose:
+
+| Step | What it does | It passes when |
+|---|---|---|
+| Deploy | Starts the deploy workflow of a linked repository, on a branch or tag you set | the pipeline finishes successfully |
+| Test | Runs one of the project's test scenarios | the test run passes |
+| Check | Watches a resource: either the regression watch for its deploy, or that no new critical finding opens | the watch ends clean, or the minutes you set pass without a critical finding |
+| Approval | Waits for a person to approve or reject | someone with the operator role approves |
+| Wait | Pauses for the minutes you set | the time is up |
+
+Each step lists the steps it **runs after**. Steps that don't depend on each other run at the same time, up to the flow's **steps at once** limit. The graph in the editor shows the result: one column for every stage, and arrows from each step to the steps that wait for it.
+
+wizmoni starts the existing pipelines and watches them; it never runs a deploy command itself. Rolling back uses the same rerun as the **Roll back** button on a deploy.
+
+### Viewing a flow
+
+Pick a flow from the list on the right of the Flow tab to see it: its graph (or the topology of the servers it deploys to), its steps and its runs. Click a step, in the graph or in the step list, to open its details: what it deploys, tests or watches, the steps it waits for and the steps waiting for it, whether a failure stops the flow, and its time limit. **Previous** and **Next** move through the steps, and **Edit this step** opens the editor on that step.
+
+### Designing a flow
+
+Open **Delivery → Flow → New flow**. Add steps with the buttons above the step list. Each step is one row with its kind, stage, target and the steps it runs after; click it, or its box in the graph, to change it in its own window, where you also tick the steps it runs after. Changes to a step are kept when you close its window and saved with the flow. For each step you can also choose:
+
+- **If it fails**: stop the flow (the default), or continue, for an optional step whose failure shouldn't stop the release;
+- **Time limit**: a step that runs longer fails.
+
+**On failure, roll back the deploys that already succeeded** rolls back every deploy step that finished before the step that stopped the flow.
+
+Instead of building the steps by hand you can describe the release to Claude, for example *"migrate the database first, deploy both APIs in parallel, run the checkout test, wait for approval, then the web app"*. Claude uses only this project's deploy targets, test scenarios and dependencies. Steps it could not tie to something real are left out and listed. With steps already on the page, Claude changes the current flow instead of starting over. Check the result and save it.
+
+### Checks before running
+
+While you edit, and again before every run, wizmoni checks the flow:
+
+- **Blocks the run**: a deploy target, scenario or resource that no longer exists, a link without a deploy workflow, a tag deploy with no tag set.
+- **Asks for confirmation**: a service that goes out before something it uses (from the topology's relations), two deploys of the same repository at the same time, the same resource deployed twice, a target with open incidents, critical findings or a regression in the last day, and a pipeline that is already running in the repository.
+- **Notes**: a deploy that nothing checks after it.
+
+### What ships, and Claude's breakage analysis
+
+The run dialog lists, for every deploy you selected, what it ships: the revision running now (from the last deploy wizmoni saw) and the one that goes out, the commits between them and the files they change. Files that usually need care are flagged: **Migration**, **API contract** (OpenAPI, protobuf, GraphQL), **Configuration**, **Dependencies**, **Infrastructure** and **Pipeline**. Comparing needs GitHub or GitLab; a service that was never deployed through wizmoni, or whose revision is already running, says so instead.
+
+**Analyse with Claude** sends these changes, with their diffs, the flow's steps and the topology's dependencies between the services, to Claude, which looks for what could break between them: a column one service drops while another still reads it, a contract change shipped before its callers, a migration that has to run first, configuration that has to change with the code. It answers with a verdict (**Looks safe**, **Go with care** or **Risky**), each risk with the steps it concerns, advice on the order and what to check before and after. A risky verdict has to be confirmed before the run starts. The analysis uses the Claude model chosen for release flows in the project's Claude settings, and is kept with the project's analyses.
+
+### Running and partial releases
+
+**Run** opens a dialog listing the steps. Untick steps for a **partial release**: they are skipped, and the steps after them go ahead without them. The dialog shows the checks for exactly the steps you chose; when there are warnings, confirm that you have read them.
+
+The run view updates live. The graph colours each step by its state, the arrows into a running step move, and the list below links each deploy to its pipeline and each test to its run. Approval steps show **Approve** and **Reject** to operators, and wizmoni sends a notification when one is waiting. **Cancel run** stops the steps that have not finished, and can also stop the deploy pipelines that are running at that moment. Deploys that already finished are not rolled back by a cancel. A deploy that was being sent at the moment of the cancel is not started, and one that got out anyway is stopped and noted in the audit log. When a step stops the run, approvals still waiting and waits still counting are closed with it, so the run ends at once.
+
+When a run ends, wizmoni records it in the audit log and notifies the project, as for a deploy.
+
+### Topology view and failure diagnosis
+
+**Steps | Topology** switches a flow, or a run, between the step graph and a topology view: one card per service the release touches, laid out like the project's topology map when every service has a saved position there, otherwise by dependency, with arrows for which service uses which. Each card shows the steps on that service and takes the colour of the most urgent one, so a running release can be followed service by service. Drag to move around, use Ctrl or ⌘ with the scroll wheel or the buttons to zoom, and click a card to open its step.
+
+When a run fails, **Why did it fail?** on the run asks Claude to read the evidence of every failed step: the deploy pipeline's failed job logs and what changed since the last green run, the test run's result, the regression check and the findings opened during the run. It answers with the step that stopped the release, what kind of failure it was and why, what to do next in order, whether running the flow again is safe, and what to roll back when some services already shipped.
+
+### Scheduled deploys
+
+The **Schedules** panel on the Flow tab runs releases by themselves, for example every night when traffic is low. A schedule runs one of two things:
+
+- **A release flow**, whole or only the steps you leave ticked (a partial release);
+- **A project release**: you tick the services to deploy, and wizmoni orders them by the topology's dependencies, so what a service uses goes out first and the rest go in parallel. With **Watch each service for regressions** on, every deploy is followed by a regression check before the services that depend on it go out. The editor shows the order and the checks before you save.
+
+For the time, choose **Repeat** with a cron expression (the presets cover every night at 02:00, weeknights at 22:00, Sundays at 03:00 and every hour) in a time zone, or **Once** at a date and time. The editor lists the next runs. When clocks change, a time that repeats as they go back runs once, and one that is skipped as they go forward runs right after the change. A flow that is still running is never started a second time: a schedule that fires meanwhile is recorded as skipped.
+
+A scheduled run accepts the checks' warnings on its own, because nobody is there to confirm them, but it does not run, and you are notified, when:
+
+- a check blocks it, such as a deploy target that no longer exists;
+- **Skip the run when a service it deploys has an open incident** is on and one has;
+- the schedule's previous run is still going;
+- it would start more than an hour late, for example because wizmoni was stopped at that time.
+
+A one-time schedule turns itself off after it fires. Each schedule shows its next run and the result of its last one, with a link to that run. When you describe a release to Claude with a time in it, such as *"every night at 2 Istanbul time"*, Claude proposes the schedule too, and saving the flow creates it unless you untick it.
+
+### Releases in the assistant and on Slack
+
+The assistant knows the project's release flows: their steps, recent runs with the steps that failed and why, the Claude diagnosis of a failed run, and the deploy schedules with their next run. Ask it what goes out tonight, why yesterday's release failed or which flows touch a service. Slack bots answer the same when **Automation** is among the bot's scopes.
 
 ## Safety
 

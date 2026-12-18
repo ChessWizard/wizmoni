@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { GitHubErrorKey } from '@/core/delivery/github';
 import { tailText } from '@/core/delivery/logs';
-import { contentPath, ghBranchSchema, ghCompareSchema, ghContentSchema, ghDispatchSchema, ghEnvironmentsSchema, ghGitCommitSchema, ghJobSchema, ghJobsSchema, ghPendingSchema, ghRepoSchema, ghRunSchema, ghRunsSchema, ghTagSchema, ghTreeSchema, ghUserSchema, ghWorkflowsSchema, githubErrorKey } from '@/core/delivery/github';
+import { contentPath, ghBranchSchema, ghCompareDetailSchema, ghCompareSchema, ghContentSchema, ghDispatchSchema, ghEnvironmentsSchema, ghGitCommitSchema, ghJobSchema, ghJobsSchema, ghPendingSchema, ghRepoSchema, ghRunSchema, ghRunsSchema, ghTagSchema, ghTreeSchema, ghUserSchema, ghWorkflowsSchema, githubErrorKey } from '@/core/delivery/github';
 import { BRANCH_PAGES, BRANCH_PAGE_SIZE, HOST_TRAITS, workflowFile } from '@/core/delivery/model';
 import type { InlineComment, MergeMethod, ReviewEvent } from '@/core/delivery/pulls';
 import { ghCheckRunsSchema, ghIssueCommentSchema, ghPullFileSchema, ghPullSchema, ghReviewCommentSchema, ghReviewSchema, ghStatusSchema } from '@/core/delivery/pulls';
@@ -357,6 +357,10 @@ export function gitHub(token: string, apiUrl?: string | null) {
     async compare(owner: string, name: string, base: string, head: string) {
       const reply = await call('GET', `${repo(owner, name)}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}`, { query: { per_page: 1 } });
       return parse(ghCompareSchema, reply.json);
+    },
+    async compareDetail(owner: string, name: string, base: string, head: string) {
+      const reply = await call('GET', `${repo(owner, name)}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}`, { query: { per_page: 100 } });
+      return parse(ghCompareDetailSchema, reply.json);
     },
     async gitCommit(owner: string, name: string, sha: string) {
       return parse(ghGitCommitSchema, (await call('GET', `${repo(owner, name)}/git/commits/${encodeURIComponent(sha)}`)).json);

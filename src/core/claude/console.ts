@@ -230,6 +230,118 @@ export const CONSOLE_TOOLS = [
     input_schema: { type: 'object' as const, properties: {} },
   },
   {
+    name: 'list_releases',
+    description:
+      "List this project's release flows (each flow's steps: deploys, regression gates, tests, approvals, waits and the order they run in), their recent runs (status, who or which schedule started them, how far they got, which steps failed and why, the Claude diagnosis of a failed run) and the deploy schedules (what they release, when, the next run and the last result). Use it whenever the user asks about releases, deploy flows, what is being deployed or scheduled, or why a release failed.",
+    eager_input_streaming: true,
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        flow: { type: 'string', description: 'Only this flow (its name or part of it).' },
+        limit: { type: 'integer', minimum: 1, maximum: CONSOLE_LIST_MAX, description: 'How many recent runs, 10 by default.' },
+        details: { type: 'boolean', description: 'Include every step of each run with its state.' },
+      },
+    },
+  },
+  {
+    name: 'list_pipelines',
+    description:
+      'List the CI/CD pipeline runs of this project\'s repositories (GitHub Actions, GitLab CI, Cloud Build, Argo CD) with their state, branch, commit, who started them, duration, which services they deployed and the Claude diagnosis of a failed run, plus the last seven days\' totals (success rate, deploys, failed deploys, waiting approvals). Use it for questions about builds, deploys, what is running or waiting for approval and why a pipeline failed.',
+    eager_input_streaming: true,
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        status: { type: 'string', enum: ['all', 'active', 'deploys', 'failed'], description: 'all by default.' },
+        repository: { type: 'string', description: 'Only this repository (owner/name or name).' },
+        resource: { type: 'string', description: 'Only runs that deploy this resource.' },
+        limit: { type: 'integer', minimum: 1, maximum: CONSOLE_LIST_MAX, description: '15 by default.' },
+      },
+    },
+  },
+  {
+    name: 'list_pull_requests',
+    description: "List the pull or merge requests of this project's repositories, read live from the code host: title, author, branches, labels, reviewers, which services they deploy to and the risk of Claude's impact analysis when there is one.",
+    eager_input_streaming: true,
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        state: { type: 'string', enum: ['open', 'merged', 'closed', 'all'], description: 'open by default.' },
+        repository: { type: 'string', description: 'Only this repository (owner/name or name).' },
+        limit: { type: 'integer', minimum: 1, maximum: CONSOLE_LIST_MAX, description: '20 by default.' },
+      },
+    },
+  },
+  {
+    name: 'list_deploy_checks',
+    description: 'Read the regression watch: for each recent deploy, whether the service got worse after it (latency, errors, load before and after), the checks still waiting, and the totals by outcome. Use it when asked whether a deploy broke or slowed something.',
+    eager_input_streaming: true,
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        days: { type: 'integer', minimum: 1, maximum: 30, description: '7 by default.' },
+        limit: { type: 'integer', minimum: 1, maximum: CONSOLE_LIST_MAX, description: '20 by default.' },
+      },
+    },
+  },
+  {
+    name: 'list_test_runs',
+    description: "List this project's test runs (HTTP scenarios, load tests, chaos tests): the ones running now, the recent ones with their verdict and summary, and the scheduled scenarios.",
+    eager_input_streaming: true,
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        scenario: { type: 'string', description: 'Only runs whose name contains this.' },
+        limit: { type: 'integer', minimum: 1, maximum: CONSOLE_LIST_MAX, description: '10 by default.' },
+      },
+    },
+  },
+  {
+    name: 'list_job_runs',
+    description: 'Read the executions of a batch job resource (Cloud Run jobs, Kubernetes Jobs and CronJobs), live from the platform: its schedules with the next and last run, and its recent executions with state, trigger and task counts. Without resource it lists the jobs.',
+    eager_input_streaming: true,
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        resource: { type: 'string', description: 'The job resource name.' },
+        limit: { type: 'integer', minimum: 1, maximum: CONSOLE_LIST_MAX, description: '10 by default.' },
+      },
+    },
+  },
+  {
+    name: 'get_costs',
+    description: "Read this project's cloud costs: the total for a period with the previous period and the change, the month to date with its forecast, the breakdown by resource, service or another grouping, unusual days, the budgets with how much of each is spent, and the cost sources' sync state.",
+    eager_input_streaming: true,
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        range: { type: 'string', enum: ['7d', '30d', '90d', 'mtd', 'lastMonth', '6m', '12m'], description: 'mtd (month to date) by default.' },
+        groupBy: { type: 'string', enum: ['resource', 'service', 'sku', 'kind', 'region', 'account', 'source', 'none'], description: 'resource by default.' },
+        service: { type: 'string', description: 'Only this cloud service.' },
+        limit: { type: 'integer', minimum: 1, maximum: CONSOLE_LIST_MAX, description: 'How many groups, 20 by default.' },
+      },
+    },
+  },
+  {
+    name: 'list_dashboards',
+    description: "List this project's dashboards with their widgets' kinds and time range.",
+    eager_input_streaming: true,
+    input_schema: { type: 'object' as const, properties: {} },
+  },
+  {
+    name: 'read_dashboard',
+    description: 'Read the current values of a dashboard\'s widgets: metric series (last, average, min, max), query tables (first 50 rows), findings, incidents, SLOs, checks and budgets, as the dashboard shows them. Query widgets run with the asking person\'s rights.',
+    eager_input_streaming: true,
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        dashboard: { type: 'string', description: 'The dashboard name.' },
+        widget: { type: 'string', description: 'Only widgets whose title contains this.' },
+        range: { type: 'string', enum: ['15m', '1h', '6h', '24h', '7d', '30d'], description: "The dashboard's own range by default." },
+      },
+      required: ['dashboard'],
+    },
+  },
+  {
     name: 'list_rules',
     description: 'List the rules that raise findings, with their default parameters and this project\'s override (enabled, parameters). Use it before proposing to change a threshold or to turn a rule off.',
     eager_input_streaming: true,
@@ -307,7 +419,7 @@ export const CONSOLE_TOOLS = [
 ];
 
 export const CONSOLE_INSTRUCTION = `wizmoni's own data is part of what you can work with: the findings its rules raise, the incidents it opens from them, its public status page (served by wizmoni itself at /status/<slug>, configured under Project settings → Status page), its rules and the settings of each resource. When a question is about an alert, an outage shown on the status page, a red component or a setting, look at that data first; do not assume an external status page or monitoring tool unless the context or the logs show one. A status page component turns red either from its live signals or from an incident shown on it, and an incident opened automatically keeps its severity until it is resolved, so read the incidents before blaming the system.
-When you have the console tools (list_findings, list_incidents, get_incident, get_status_page, list_rules, get_resource), read what you need with them. To change anything in wizmoni, propose it with propose_change: the user sees an approval card and the change runs only when they apply it. Propose only what the user asked for or clearly needs, one change per call, and never say a change was made.
+When you have the console tools (list_findings, list_incidents, get_incident, get_status_page, list_releases, list_pipelines, list_pull_requests, list_deploy_checks, list_test_runs, list_job_runs, get_costs, list_dashboards, read_dashboard, list_rules, get_resource), read what you need with them. To change anything in wizmoni, propose it with propose_change: the user sees an approval card and the change runs only when they apply it. Propose only what the user asked for or clearly needs, one change per call, and never say a change was made.
 When you do not have propose_change, write each proposal as a fenced block whose language is ${ACTION_BLOCK}, holding one JSON object with the same fields as propose_change takes (kind, reason and the fields of that kind; incident numbers as numbers, finding ids from the context). wizmoni removes the block from your answer and shows it as an approval card. Kinds: ${kindList}.`;
 
 export function stableJson(value: unknown): string {

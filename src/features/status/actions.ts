@@ -1,6 +1,6 @@
 'use server';
 
-import { revalidatePath } from 'next/cache';
+import { revalidatePath } from '@/services/panel/revalidate';
 import type { z } from 'zod';
 import { reportIncidentSchema, statusDisplaySchema, statusPageInputSchema, statusPreviewSchema, statusResolveSchema, statusUpdateSchema } from '@/core/status/model';
 import { audit } from '@/services/audit/log';

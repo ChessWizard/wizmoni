@@ -55,6 +55,19 @@ Grafikler widget'ın tamamını doldurur. Değer ekseni okunaklı adımlara yuva
 
 Panoyu Claude ile tasarlarken Claude sorgu widget'ları da ekleyebilir.
 
+#### Birden çok kaynağı birleştirmek
+
+Tek bir sorgu widget'ı aynı anda en fazla beş kaynağı okuyabilir — farklı veritabanları, farklı türler, hatta farklı kaynaklar: PostgreSQL'deki siparişler, ClickHouse'taki olaylar, Redis'teki bir sayaç, NATS'taki bir stream. İlk kaynağın altındaki **Kaynak ekle** başka bir kaynak ve soru seçer; ilk kaynak `a`, sonrakiler `b`, `c` diye adlanır. Her kaynak senin yetkinle çalışır ve tek başına çalıştırmışsın gibi denetim kaydına yazılır; her biri cevabını kendi yenilemesine kadar saklar.
+
+- **Satırları eşleştir**, kaynakları SQL'deki join gibi ilişkilendirir. Her kaynak için, değerleri bir satırı bir satıra bağlayan üstteki sütunu ve bu kaynağın sütununu seç — `id` ile `customer_id`, bir bölge, bir zaman. Kaynağın sütunları harfiyle gelir, örneğin `b.total`. **Yalnızca eşleşen satırlar** iki tarafta da bulunan satırları tutar; **Üstteki her satırı koru** üstteki satırları tutar ve eşleşme olmayan yerde kaynağın sütunlarını boş bırakır; **İkisinin de her satırını koru** hiçbir şeyle eşleşmeyen kaynak satırlarını da ekler. Değerler değer olarak karşılaştırılır: 5 sayısı `"5"` metniyle eşleşir, **Büyük/küçük harfe duyarlı metin** işaretlenmedikçe metinde büyük/küçük harf yok sayılır ve zamanlar dakikaya, 5 ya da 15 dakikaya, saate ya da güne yuvarlanabilir; böylece birkaç saniye arayla alınan ölçümler buluşur. Üçüncü bir kaynak, ikincinin getirdiği sütunlarla eşleşebilir (`b.sku`).
+- **İlişkili görünüyor**, bir kaynağın henüz eşleşen sütunu yokken çalıştırmadan sonra çıkar: adları birbirine benzeyen ve değerleri en çok örtüşen sütun çiftlerini, ortak değer oranıyla gösterir. Birine tıklamak onu ayarlar.
+- **Birden çok veritabanı tek grafikte.** Zaman sütunlarında **İkisinin de her satırını koru** ve bir yuvarlamayla eşleştir, sonra **Çizgi** ya da **Çubuk** görünümünde her kaynaktan serileri seç.
+- **Alt alta ekle**, kaynakların satırlarını alt alta koyar; örneğin iki bölgedeki aynı tablo. Aynı adlı sütunlar hizalanır — hizalamak için bir kaynağın sütunlarını **Bu kaynağın sütun adları** altında yeniden adlandır — ve `_source` satırın hangi kaynaktan geldiğini söyler.
+- **Hesaplanan sütunlar**, kaynaklar birleştikten sonra her satırda hesaplanır: sütun adlarını süslü parantezle, `+ - * /` ve parantezle yaz, örneğin `{b.errors} / {requests} * 100`. Boş bir değer ya da sıfıra bölme hücreyi boş bırakır; bir formül kendinden önce tanımlanan hesaplanan sütunu kullanabilir.
+- **Sınırlar.** Birleşik bir cevap en fazla 5.000 satır tutar; fazlası kesilir ve kesildiği belirtilir. Hata veren kaynak hatada adını söyler (*b kaynağı: …*); o düzelene kadar diğerleri de gösterilmez.
+
+Claude bir pano tasarlarken böyle bir widget da planlayabilir; ama yalnızca tablolarını okuyabildiği PostgreSQL ve ClickHouse kaynakları arasında ve ancak her kaynak cevap verirse tutar.
+
 ### Panoyu düzenlemek
 
 Pano 12 sütunlu bir ızgaradır. Bir widget **1/4**, **1/3**, **1/2**, **2/3** ya da **Tam** genişlikte, **Kısa**, **Orta** ya da **Uzun** (140 piksellik bir, iki ya da üç satır) yükseklikte olur. 860 piksele kadar genişlikteki ekranlarda widget'lar tek sütunda alt alta dizilir.

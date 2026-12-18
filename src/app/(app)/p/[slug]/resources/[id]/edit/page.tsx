@@ -1,9 +1,10 @@
 import { notFound } from 'next/navigation';
+import type { ResourceConfig } from '@/core/resources/kinds';
 import { requireUser } from '@/services/auth/guard';
 import { listCredentials } from '@/services/credentials/repo';
 import { serverTranslator } from '@/services/panel/translator';
-import { getResource, listResources } from '@/services/resources/repo';
-import { PageHead, Panel } from '@/shared/ui/primitives';
+import { getResourceDraft, listResources } from '@/services/resources/repo';
+import { Notice, PageHead, Panel } from '@/shared/ui/primitives';
 import { loadProject } from '@/features/projects/load';
 import { ResourceForm } from '@/features/resources/components/resource-form';
 import { DeleteResource } from '@/features/resources/components/delete-resource';
@@ -12,13 +13,22 @@ import { memberCandidates } from '@/features/resources/load';
 export default async function EditResourcePage({ params }: { params: Promise<{ slug: string; id: string }> }) {
   const { slug, id } = await params;
   await requireUser();
-  const [project, resource, t] = await Promise.all([loadProject(slug), getResource(id), serverTranslator()]);
+  const [project, resource, t] = await Promise.all([loadProject(slug), getResourceDraft(id), serverTranslator()]);
   if (!resource || resource.projectId !== project.id) notFound();
   const [credentials, resources] = await Promise.all([listCredentials(project.id), listResources(project.id)]);
   const candidates = memberCandidates(resources);
   return (
     <div className="page">
       <PageHead eyebrow={project.name} title={t('resources.edit', { name: resource.name })} actions={<DeleteResource id={resource.id} name={resource.name} slug={project.slug} />} />
+      {resource.configIssue ? (
+        <Notice tone="warn">
+          <div className="stack-xs">
+            <strong>{t('resources.invalid.one')}</strong>
+            <span className="small">{t('resources.invalid.editBody')}</span>
+            <span className="xs mono">{resource.configIssue}</span>
+          </div>
+        </Notice>
+      ) : null}
       <Panel>
         <ResourceForm
           projectId={project.id}
@@ -36,7 +46,7 @@ export default async function EditResourcePage({ params }: { params: Promise<{ s
             credentialId: resource.credentialId,
             hasSecret: resource.hasSecret,
             secretFields: resource.secretFields,
-            config: resource.config,
+            config: resource.config as ResourceConfig,
           }}
         />
       </Panel>

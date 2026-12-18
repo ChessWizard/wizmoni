@@ -16,7 +16,8 @@ Burada yapabileceklerin:
 - onay bekleyen deploy'ları onaylamak;
 - kapananlar ve birleştirilenler dahil pull request'leri Claude'un etki analiziyle inceleyip birleştirmek;
 - birleştirme çakışmalarını adım adım çözmek ya da çözümü Claude'a önermek;
-- her deploy'u regresyona karşı izlemek.
+- her deploy'u regresyona karşı izlemek;
+- birden çok depo ve sunucuya yayılan bir sürümü, sıralı ya da paralel, deploy'lar arasında testler, kontroller ve onaylarla tek bir [sürüm akışı](#sürüm-akışları) olarak yayına almak.
 
 wizmoni kendisi hiçbir şeyi derlemez ya da deploy etmez. Zaten var olan GitHub Actions workflow'larını başlatır; secret'lar ve deploy yetkileri GitHub'da kalır.
 
@@ -495,6 +496,87 @@ Regresyon izleme panelindeki **Ayarlar**, izlemeyi projenin tüm sunucuları iç
 ### Bir regresyon karşısında
 
 Regresyonu bir hüküm değil, bakılacak bir sinyal olarak gör. Planlı bir migration ya da kullanıcı davranışındaki ani bir değişim de regresyon gibi görünebilir. Sorun koddaysa sunucunun bağındaki **Geri al** önceki sürümü deploy eder; bkz. [Geri almak](#geri-almak). Birini beklemeden geri almak için tetikleyicisi *Deploy regresyonunda*, eylemi *Regresyona yol açan deploy* seçili *Deploy'u geri al* olan bir flow kur; bkz. [Flow'lar](08-flows.md#regresyona-yol-açan-deployu-geri-almak). Kaydettiği kararlar doğru görünene kadar kuru çalıştırmada bırak.
+
+## Sürüm akışları
+
+**Flow** sekmesi, birden çok depo ve sunucuya yayılan bir sürümü tek bir çalıştırma olarak yayına alır. Akış, sırasını sizin belirlediğiniz adımlardan oluşur:
+
+| Adım | Ne yapar | Ne zaman geçer |
+|---|---|---|
+| Deploy | Bağlı bir deponun deploy workflow'unu, verdiğiniz dal veya etiketle başlatır | pipeline başarıyla biter |
+| Test | Projenin test senaryolarından birini çalıştırır | test çalıştırması geçer |
+| Kontrol | Bir kaynağı izler: ya deploy'unun regresyon izlemesini ya da yeni kritik bulgu açılmadığını | izleme temiz biter ya da verdiğiniz süre kritik bulgu olmadan geçer |
+| Onay | Bir kişinin onaylamasını veya reddetmesini bekler | operatör rolündeki biri onaylar |
+| Bekleme | Verdiğiniz dakika kadar bekler | süre dolar |
+
+Her adım, **şunlardan sonra çalışır** listesinde hangi adımları beklediğini tutar. Birbirine bağlı olmayan adımlar, akışın **aynı anda adım** sınırına kadar aynı anda çalışır. Düzenleyicideki grafik sonucu gösterir: her aşama bir sütun, her adımdan onu bekleyen adımlara bir ok.
+
+wizmoni mevcut pipeline'ları başlatır ve izler; deploy komutunu hiçbir zaman kendisi çalıştırmaz. Geri alma, bir deploy'daki **Geri al** düğmesiyle aynı yeniden çalıştırmayı kullanır.
+
+### Akışı görüntülemek
+
+Bir akışı görmek için Flow sekmesinin sağındaki listeden seçin: grafiği (ya da deploy ettiği sunucuların topolojisi), adımları ve çalıştırmaları görünür. Grafikte ya da adım listesinde bir adıma tıklamak ayrıntısını açar: neyi deploy ettiği, test ettiği ya da izlediği, beklediği adımlar ve kendisini bekleyen adımlar, başarısız olursa akışı durdurup durdurmadığı ve süre sınırı. **Önceki** ve **Sonraki** adımlar arasında gezer, **Bu adımı düzenle** düzenleyiciyi o adımda açar.
+
+### Akış tasarlamak
+
+**Teslimat → Flow → Yeni akış**'ı açın. Adım listesinin üstündeki düğmelerle adım ekleyin. Her adım; türü, aşaması, hedefi ve hangi adımlardan sonra çalıştığıyla tek bir satırdır. Değiştirmek için satıra ya da grafikteki kutusuna tıklayın; adım kendi penceresinde açılır, hangi adımlardan sonra çalışacağını da orada işaretlersiniz. Bir adımdaki değişiklikler pencereyi kapattığınızda korunur ve akışla birlikte kaydedilir. Her adım için ayrıca şunları seçebilirsiniz:
+
+- **Başarısız olursa**: akışı durdur (varsayılan) ya da devam et; başarısızlığı sürümü durdurmaması gereken isteğe bağlı bir adım için;
+- **Süre sınırı**: daha uzun süren adım başarısız olur.
+
+**Hata olursa başarıyla tamamlanmış deploy'ları geri al**, akışı durduran adımdan önce biten her deploy adımını geri alır.
+
+Adımları elle kurmak yerine sürümü Claude'a anlatabilirsiniz, örneğin *"önce veritabanı migration'ı, sonra iki API'yi paralel deploy et, checkout testini çalıştır, onay bekle, ardından web uygulaması"*. Claude yalnızca bu projenin deploy hedeflerini, test senaryolarını ve bağımlılıklarını kullanır. Gerçek bir şeye bağlayamadığı adımları çıkarır ve listeler. Sayfada adımlar varken Claude baştan başlamaz, mevcut akışı değiştirir. Sonucu kontrol edip kaydedin.
+
+### Çalıştırmadan önce kontroller
+
+Düzenlerken ve her çalıştırmadan önce wizmoni akışı kontrol eder:
+
+- **Çalıştırmayı engeller**: artık var olmayan bir deploy hedefi, senaryo veya kaynak; deploy workflow'u olmayan bir bağlantı; etiketi yazılmamış bir etiket deploy'u.
+- **Onay ister**: kullandığı bir şeyden önce yayına çıkan servis (topolojideki ilişkilerden), aynı depodan aynı anda iki deploy, aynı kaynağın iki kez deploy edilmesi, açık olayı, kritik bulgusu veya son bir günde regresyonu olan hedef, depoda zaten çalışan bir pipeline.
+- **Not düşer**: ardından hiçbir şeyin kontrol etmediği deploy.
+
+### Neler çıkıyor ve Claude kırılma analizi
+
+Çalıştırma penceresi, seçtiğiniz her deploy için neyin çıktığını listeler: şu an çalışan sürüm (wizmoni'nin gördüğü son deploy'dan) ve yayına çıkacak sürüm, aralarındaki commit'ler ve değiştirdikleri dosyalar. Genellikle dikkat isteyen dosyalar işaretlenir: **Migration**, **API sözleşmesi** (OpenAPI, protobuf, GraphQL), **Yapılandırma**, **Bağımlılıklar**, **Altyapı** ve **Pipeline**. Karşılaştırma için GitHub veya GitLab gerekir; wizmoni üzerinden hiç deploy edilmemiş ya da sürümü zaten çalışan bir servis bunu belirtir.
+
+**Claude ile analiz et**, bu değişiklikleri diff'leriyle, akışın adımlarıyla ve topolojideki servisler arası bağımlılıklarla birlikte Claude'a gönderir; Claude aralarında neyin kırılabileceğine bakar: bir servisin kaldırdığı ama başka bir servisin hâlâ okuduğu bir sütun, çağıranlarından önce çıkan bir sözleşme değişikliği, önce çalışması gereken bir migration, kodla birlikte değişmesi gereken yapılandırma. Bir kararla (**Güvenli görünüyor**, **Dikkatli çıkın** veya **Riskli**), ilgili adımlarıyla her riskle, sıra önerisiyle ve öncesinde/sonrasında kontrol edilecek şeylerle yanıt verir. Riskli kararın, çalıştırma başlamadan önce onaylanması gerekir. Analiz, projenin Claude ayarlarında sürüm akışları için seçilen modeli kullanır ve projenin analizleriyle birlikte saklanır.
+
+### Çalıştırma ve kısmi sürümler
+
+**Çalıştır**, adımları listeleyen bir pencere açar. **Kısmi sürüm** için adımların işaretini kaldırın: atlanırlar ve sonraki adımlar onlarsız devam eder. Pencere, tam olarak seçtiğiniz adımların kontrollerini gösterir; uyarı varsa okuduğunuzu onaylayın.
+
+Çalıştırma görünümü canlı güncellenir. Grafik her adımı durumuna göre renklendirir, çalışan adıma giden oklar hareket eder, alttaki liste her deploy'u pipeline'ına, her testi çalıştırmasına bağlar. Onay adımları operatörlere **Onayla** ve **Reddet** gösterir; bir onay beklerken wizmoni bildirim gönderir. **Çalıştırmayı iptal et** bitmemiş adımları durdurur ve isterseniz o anda çalışan deploy pipeline'larını da durdurur. Tamamlanmış deploy'lar iptal ile geri alınmaz. İptal anında gönderilmekte olan bir deploy başlatılmaz; yine de çıkmış olan durdurulur ve denetim kaydına yazılır. Bir adım çalıştırmayı durdurduğunda hâlâ bekleyen onaylar ve süren beklemeler de kapanır, böylece çalıştırma hemen biter.
+
+Çalıştırma bitince wizmoni bunu denetim kaydına yazar ve bir deploy'da olduğu gibi projeye bildirim gönderir.
+
+### Topoloji görünümü ve hata teşhisi
+
+**Adımlar | Topoloji**, bir akışı ya da çalıştırmayı adım grafiği ile topoloji görünümü arasında değiştirir: sürümün dokunduğu her servis için bir kart; her servisin orada kayıtlı bir konumu varsa projenin topoloji haritasındaki gibi, yoksa bağımlılığa göre yerleştirilir ve oklar hangi servisin hangisini kullandığını gösterir. Her kart o servisteki adımları gösterir ve en acil olanın rengini alır; böylece süren bir sürüm servis servis izlenebilir. Gezinmek için sürükleyin, yakınlaştırmak için Ctrl veya ⌘ ile tekerleği ya da düğmeleri kullanın, adımını açmak için bir karta tıklayın.
+
+Bir çalıştırma başarısız olduğunda, çalıştırmadaki **Neden başarısız oldu?** Claude'dan başarısız her adımın kanıtını okumasını ister: deploy pipeline'ının başarısız iş logları ve son yeşil çalıştırmadan bu yana değişenler, test çalıştırmasının sonucu, regresyon kontrolü ve çalıştırma sırasında açılan bulgular. Sürümü durduran adımı, hatanın türünü ve nedenini, sırasıyla ne yapılacağını, akışı yeniden çalıştırmanın güvenli olup olmadığını ve bazı servisler zaten çıktıysa neyin geri alınacağını yanıtlar.
+
+### Zamanlanmış deploy'lar
+
+Flow sekmesindeki **Zamanlamalar** paneli sürümleri kendiliğinden çalıştırır; örneğin trafiğin düşük olduğu her gece. Bir zamanlama iki şeyden birini çalıştırır:
+
+- **Bir sürüm akışı**: tamamını ya da yalnızca işaretli bıraktığınız adımları (kısmi sürüm);
+- **Bir proje sürümü**: deploy edilecek servisleri işaretlersiniz, wizmoni bunları topolojideki bağımlılıklara göre sıralar; bir servisin kullandığı şey önce çıkar, geri kalanlar paralel gider. **Bir sonraki çıkmadan önce her servisi regresyona karşı izle** açıksa, ona bağlı servisler çıkmadan önce her deploy'un ardından bir regresyon kontrolü gelir. Düzenleyici, kaydetmeden önce sırayı ve kontrolleri gösterir.
+
+Zaman için bir saat diliminde cron ifadesiyle **Tekrarla**'yı (hazır seçenekler: her gece 02:00, hafta içi 22:00, Pazar 03:00 ve her saat) ya da bir tarih ve saatte **Bir kez**'i seçin. Düzenleyici sonraki çalışmaları listeler. Saatler değiştiğinde, geri alınırken tekrar eden bir saat bir kez çalışır; ileri alınırken atlanan bir saat de değişimden hemen sonra çalışır. Hâlâ çalışan bir akış ikinci kez başlatılmaz: bu sırada tetiklenen bir zamanlama atlandı olarak kaydedilir.
+
+Zamanlanmış bir çalıştırma, onaylayacak kimse olmadığı için kontrollerin uyarılarını kendiliğinden kabul eder; ancak şu durumlarda çalışmaz ve size bildirilir:
+
+- bir kontrol engelliyorsa, örneğin artık var olmayan bir deploy hedefi;
+- **Deploy ettiği bir serviste açık olay varsa çalıştırmayı atla** açıksa ve böyle bir olay varsa;
+- zamanlamanın önceki çalıştırması hâlâ sürüyorsa;
+- bir saatten fazla geç başlayacaksa, örneğin wizmoni o saatte durdurulmuş olduğu için.
+
+Bir kez çalışan zamanlama tetiklendikten sonra kendini kapatır. Her zamanlama sonraki çalışmasını ve son çalışmasının sonucunu, o çalıştırmaya bağlantıyla gösterir. Claude'a bir sürümü içinde zaman geçen bir şekilde anlattığınızda, örneğin *"her gece İstanbul saatiyle 2'de"*, Claude zamanlamayı da önerir; akışı kaydetmek, işaretini kaldırmadıkça zamanlamayı da oluşturur.
+
+### Asistanda ve Slack'te sürümler
+
+Asistan projenin sürüm akışlarını bilir: adımlarını, başarısız adımları ve nedenleriyle son çalıştırmaları, başarısız bir çalıştırmanın Claude teşhisini ve bir sonraki çalışma zamanıyla deploy zamanlamalarını. Bu gece neyin çıkacağını, dünkü sürümün neden başarısız olduğunu ya da hangi akışların bir servise dokunduğunu sorun. Slack botları, botun kapsamları arasında **Otomasyon** varsa aynı soruları yanıtlar.
 
 ## Güvenlik
 

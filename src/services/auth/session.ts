@@ -4,6 +4,7 @@ import { cache } from 'react';
 import type { Role } from '@/core/auth/roles';
 import { prisma } from '@/services/db/client';
 import { serverSecret } from './secret';
+import { actingUser } from './acting';
 
 const COOKIE = 'wizmoni_session';
 const DAYS = 14;
@@ -44,6 +45,8 @@ export async function destroySession(): Promise<void> {
 
 /** The signed-in user, or null. Cached per request: several components ask the same question. */
 export const currentUser = cache(async (): Promise<SignedInUser | null> => {
+  const acting = actingUser();
+  if (acting) return acting;
   const jar = await cookies();
   const token = jar.get(COOKIE)?.value;
   if (!token) return null;

@@ -1,5 +1,6 @@
 'use client';
 
+import { PRIMARY_ALIAS } from '@/core/dashboards/combine';
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { BoardPeriod, QueryDefinition, Widget, WidgetHeight, WidgetKind, WidgetWidth } from '@/core/dashboards/model';
@@ -73,6 +74,10 @@ function blank(kind: WidgetKind, id: string, sources: DashboardSources): Widget 
         query: DEFAULT_QUERY[preferred?.kind ?? ''] ?? '',
         params: {},
         member: null,
+        alias: PRIMARY_ALIAS,
+        sources: [],
+        combine: 'join',
+        computed: [],
         refresh: '5m',
         view: 'table',
         columns: [],

@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation';
 import { can } from '@/core/auth/roles';
-import type { ConsumesConfig, NatsConfig } from '@/core/resources/kinds';
+import type { ClusterConfig, ConsumesConfig, NatsConfig } from '@/core/resources/kinds';
 import { requireUser } from '@/services/auth/guard';
 import { resourceLive } from '@/services/live/views';
 import { listRelations } from '@/services/relations/repo';
@@ -47,7 +47,7 @@ export default async function ResourcePage({ params }: { params: Promise<{ slug:
       if (config.mode === 'durable') workerNames[`${config.stream}/${config.consumer}`] = nameOf[relation.fromId] ?? '';
     }
     const relationsOnMembers = relations.filter((relation) => memberIds.has(relation.toId) && !memberIds.has(relation.fromId)).length;
-    return <ClusterScreen {...shared} workerNames={workerNames} relationsOnMembers={relationsOnMembers} />;
+    return <ClusterScreen {...shared} workerNames={workerNames} relationsOnMembers={relationsOnMembers} entryStreams={(resource.config as ClusterConfig).entryStreams ?? []} />;
   }
   if (resource.kind === 'clickhouse') {
     const users = relations.filter((relation) => relation.toId === id && (relation.kind === 'uses' || relation.kind === 'depends')).map((relation) => nameOf[relation.fromId] ?? '');

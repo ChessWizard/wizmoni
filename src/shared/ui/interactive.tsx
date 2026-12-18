@@ -1,12 +1,14 @@
 'use client';
 
-import { useEffect, useState, useTransition } from 'react';
+import { useEffect, useState, useSyncExternalStore, useTransition } from 'react';
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslator } from '@/shared/i18n/provider';
 import { cn } from '@/shared/lib/cn';
 import type { IconName } from './icons';
 import { Icon } from './icons';
+
+const noopSubscribe = () => () => undefined;
 
 export function Modal({
   open,
@@ -33,7 +35,8 @@ export function Modal({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
-  if (!open || typeof document === 'undefined') return null;
+  const mounted = useSyncExternalStore(noopSubscribe, () => true, () => false);
+  if (!open || !mounted) return null;
   return createPortal(
     <div className="modal-backdrop" onClick={onClose}>
       <div className={cn('modal', size === 'lg' && 'modal-lg', size === 'xl' && 'modal-xl', className)} role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>

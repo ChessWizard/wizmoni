@@ -172,6 +172,7 @@ function sparkKeys(derived: ResourceDerived | null): string[] {
       'cluster.internal_out',
       'total.backlog',
       'total.pub_rate',
+      'cluster.entry_rate',
       ...derived.members.flatMap((member) => [`member.${member.id}.in`, `member.${member.id}.up`]),
       ...(derived.nats?.streams ?? []).map((stream) => `stream.${stream.name}.pub_rate`),
       ...(derived.nats?.consumers ?? []).flatMap((consumer) => [`consumer.${consumer.key}.backlog`, `consumer.${consumer.key}.ack_rate`]),

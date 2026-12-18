@@ -1,6 +1,6 @@
 'use server';
 
-import { revalidatePath } from 'next/cache';
+import { revalidatePath } from '@/services/panel/revalidate';
 import { z } from 'zod';
 import type { ActionInput, ActionView } from '@/core/claude/console';
 import { actionInputSchema, mergeConfig, stableJson } from '@/core/claude/console';

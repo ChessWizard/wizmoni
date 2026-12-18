@@ -5,14 +5,14 @@ import type { Effort, Engine } from './prompts';
 import { EFFORTS, OUTPUT_LANGUAGES } from './prompts';
 import type { AssistantSettings } from './scopes';
 
-export const CLAUDE_PROCESSES = ['chat', 'analysis', 'auto', 'review', 'postmortem', 'dashboards', 'pullImpact', 'runDiagnosis', 'workflows', 'conflicts', 'systemReview', 'forecastReview', 'whatifReview'] as const;
+export const CLAUDE_PROCESSES = ['chat', 'analysis', 'auto', 'review', 'postmortem', 'dashboards', 'pullImpact', 'runDiagnosis', 'workflows', 'conflicts', 'deployFlows', 'systemReview', 'forecastReview', 'whatifReview'] as const;
 export type ClaudeProcess = (typeof CLAUDE_PROCESSES)[number];
 
 export const PROCESS_GROUPS: readonly { key: 'assistant' | 'operations' | 'planning' | 'delivery'; processes: readonly ClaudeProcess[] }[] = [
   { key: 'assistant', processes: ['chat', 'analysis'] },
   { key: 'operations', processes: ['auto', 'review', 'postmortem', 'dashboards'] },
   { key: 'planning', processes: ['systemReview', 'forecastReview', 'whatifReview'] },
-  { key: 'delivery', processes: ['pullImpact', 'runDiagnosis', 'workflows', 'conflicts'] },
+  { key: 'delivery', processes: ['pullImpact', 'runDiagnosis', 'workflows', 'conflicts', 'deployFlows'] },
 ];
 
 export const PERIODIC_PROCESS: Record<PeriodicAnalysis, ClaudeProcess> = { system: 'systemReview', forecast: 'forecastReview', whatif: 'whatifReview' };

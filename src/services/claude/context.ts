@@ -1,3 +1,4 @@
+import type { SlackScope } from '@/core/slack/model';
 import type { ApiDerived } from '@/core/apis/derive';
 import type { PostgresDerived } from '@/core/postgres/derive';
 import type { ClickHouseDerived } from '@/core/clickhouse/derive';
@@ -12,6 +13,7 @@ import type { WorkerDerived } from '@/core/workers/derive';
 import { statusBoard } from '@/services/status/incidents';
 import { statusSettings } from '@/services/status/page';
 import { prisma } from '@/services/db/client';
+import { operationsDigest } from './operations-digest';
 import { peekLive } from '@/services/live/cache';
 import { listRelations } from '@/services/relations/repo';
 import { listResources } from '@/services/resources/repo';
@@ -379,10 +381,10 @@ async function consoleDigest(project: { id: string; name: string; slug: string }
   };
 }
 
-export async function buildContext(input: { projectId: string; resourceId?: string | null; findingId?: string | null; history?: boolean }): Promise<string> {
+export async function buildContext(input: { projectId: string; resourceId?: string | null; findingId?: string | null; history?: boolean; scopes?: ReadonlySet<SlackScope> | null }): Promise<string> {
   const project = await prisma.project.findUnique({ where: { id: input.projectId } });
   if (!project) return '';
-  const [resources, relations, findings, flowRuns, backupRuns] = await Promise.all([
+  const [resources, relations, findings, flowRuns, backupRuns, releaseRuns, releaseSchedules, operations] = await Promise.all([
     listResources(project.id),
     listRelations(project.id),
     prisma.finding.findMany({
@@ -392,6 +394,9 @@ export async function buildContext(input: { projectId: string; resourceId?: stri
     }),
     prisma.flowRun.findMany({ where: { projectId: project.id }, orderBy: { at: 'desc' }, take: 5, include: { flow: true } }),
     prisma.backupRun.findMany({ where: { projectId: project.id }, orderBy: { startedAt: 'desc' }, take: 5, include: { policy: true } }),
+    prisma.deployFlowRun.findMany({ where: { projectId: project.id }, orderBy: { startedAt: 'desc' }, take: 5, select: { name: true, status: true, trigger: true, startedAt: true, endedAt: true, error: true } }),
+    prisma.deploySchedule.findMany({ where: { projectId: project.id, enabled: true, nextRunAt: { not: null } }, orderBy: { nextRunAt: 'asc' }, take: 5, select: { name: true, nextRunAt: true } }),
+    operationsDigest(project.id),
   ]);
   const nameOf = new Map(resources.map((resource) => [resource.id, resource.name]));
 
@@ -441,6 +446,12 @@ export async function buildContext(input: { projectId: string; resourceId?: stri
       occurrences: finding.occurrences,
       evidence: finding.evidence,
     })),
+    delivery: operations.delivery,
+    tests: operations.tests,
+    costs: operations.costs,
+    dashboards: operations.dashboards,
+    recentReleases: releaseRuns.map((run) => ({ name: run.name, status: run.status, trigger: run.trigger, startedAt: run.startedAt.toISOString(), endedAt: run.endedAt?.toISOString() ?? null, error: run.error ? translateDynamic('en', run.error, {}, run.error) : null })),
+    nextScheduledReleases: releaseSchedules.map((schedule) => ({ name: schedule.name, at: schedule.nextRunAt?.toISOString() ?? null })),
     recentFlowRuns: flowRuns.map((run) => ({ flow: run.flow.name, outcome: run.outcome, reason: run.reasonKey, at: run.at.toISOString() })),
     recentBackups: backupRuns.map((run) => ({
       policy: run.policy.name,
@@ -456,5 +467,32 @@ export async function buildContext(input: { projectId: string; resourceId?: stri
     },
     ...(input.history ? { history: await historyDigest(project.id).catch((error: unknown) => ({ unavailable: describeError(error) })) } : {}),
   };
-  return JSON.stringify(doc, null, 1);
+  return JSON.stringify(input.scopes ? scopedDoc(doc, input.scopes) : doc, null, 1);
+}
+
+function scopedDoc<T extends { resources: { name: string; kind: string; status: unknown }[]; wizmoni: unknown }>(doc: T, scopes: ReadonlySet<SlackScope>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...doc };
+  if (!scopes.has('resources')) {
+    out.resources = doc.resources.map((resource) => ({ name: resource.name, kind: resource.kind, status: resource.status }));
+    delete out.relations;
+  }
+  if (!scopes.has('findings')) delete out.openFindings;
+  if (!scopes.has('automation')) {
+    delete out.recentFlowRuns;
+    delete out.recentReleases;
+    delete out.nextScheduledReleases;
+    delete out.recentBackups;
+  }
+  if (!scopes.has('metrics')) delete out.history;
+  if (!scopes.has('delivery')) delete out.delivery;
+  if (!scopes.has('tests')) delete out.tests;
+  if (!scopes.has('costs')) delete out.costs;
+  if (!scopes.has('dashboards')) delete out.dashboards;
+  const digest = doc.wizmoni && typeof doc.wizmoni === 'object' ? { ...(doc.wizmoni as Record<string, unknown>) } : null;
+  if (digest) {
+    if (!scopes.has('incidents')) delete digest.openIncidents;
+    if (!scopes.has('status')) delete digest.statusPage;
+    out.wizmoni = digest;
+  }
+  return out;
 }

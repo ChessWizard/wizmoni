@@ -103,4 +103,30 @@ describe('relations and secrets', () => {
     expect(mergeSecret({ token: 'old', password: 'p' }, { token: '', password: 'new' })).toEqual({ token: 'old', password: 'new' });
     expect(mergeSecret({ token: 'old', password: 'p' }, {}, ['token'])).toEqual({ password: 'p' });
   });
+
+  it('runs a fixed time once when clocks go back and right after the change when they skip it', () => {
+    const iso = (list: number[]) => list.map((at) => new Date(at).toISOString().slice(0, 16));
+    const nightly = parseCron('0 2 * * *') as NonNullable<ReturnType<typeof parseCron>>;
+    expect(iso(nextRuns(nightly, 'Europe/Berlin', Date.parse('2027-10-29T12:00:00Z'), 4))).toEqual(['2027-10-30T00:00', '2027-10-31T00:00', '2027-11-01T01:00', '2027-11-02T01:00']);
+    const halfPast = parseCron('30 2 * * *') as NonNullable<ReturnType<typeof parseCron>>;
+    expect(iso(nextRuns(halfPast, 'Europe/Berlin', Date.parse('2027-03-26T12:00:00Z'), 4))).toEqual(['2027-03-27T01:30', '2027-03-28T01:00', '2027-03-29T00:30', '2027-03-30T00:30']);
+    const monday = parseCron('0 0 * * 1') as NonNullable<ReturnType<typeof parseCron>>;
+    expect(iso(nextRuns(monday, 'Europe/Berlin', Date.parse('2027-03-27T12:00:00Z'), 2))).toEqual(['2027-03-28T22:00', '2027-04-04T22:00']);
+    const everyHalfHour = parseCron('*/30 * * * *') as NonNullable<ReturnType<typeof parseCron>>;
+    expect(iso(nextRuns(everyHalfHour, 'Europe/Berlin', Date.parse('2027-10-31T00:10:00Z'), 5))).toEqual(['2027-10-31T00:30', '2027-10-31T01:00', '2027-10-31T01:30', '2027-10-31T02:00', '2027-10-31T02:30']);
+    expect(iso(nextRuns(everyHalfHour, 'Europe/Berlin', Date.parse('2027-03-28T00:40:00Z'), 3))).toEqual(['2027-03-28T01:00', '2027-03-28T01:30', '2027-03-28T02:00']);
+    expect(iso(nextRuns(nightly, 'Europe/Istanbul', Date.parse('2027-10-29T12:00:00Z'), 3))).toEqual(['2027-10-29T23:00', '2027-10-30T23:00', '2027-10-31T23:00']);
+  });
+
+  it('fires an automation at a fixed time once when clocks go back and right after a skipped one', () => {
+    const nightly = parseCron('0 2 * * *') as NonNullable<ReturnType<typeof parseCron>>;
+    const at = (value: string) => Date.parse(value);
+    expect(cronDue(nightly, 'Europe/Berlin', at('2027-10-30T23:59:00Z'), at('2027-10-31T00:00:00Z'))).toBe(true);
+    expect(cronDue(nightly, 'Europe/Berlin', at('2027-10-31T00:59:00Z'), at('2027-10-31T01:00:00Z'))).toBe(false);
+    const halfPast = parseCron('30 2 * * *') as NonNullable<ReturnType<typeof parseCron>>;
+    expect(cronDue(halfPast, 'Europe/Berlin', at('2027-03-28T00:59:00Z'), at('2027-03-28T01:00:00Z'))).toBe(true);
+    expect(cronDue(halfPast, 'Europe/Berlin', at('2027-03-28T01:00:00Z'), at('2027-03-28T02:00:00Z'))).toBe(false);
+    const hourly = parseCron('0 * * * *') as NonNullable<ReturnType<typeof parseCron>>;
+    expect(cronDue(hourly, 'Europe/Berlin', at('2027-10-31T00:59:00Z'), at('2027-10-31T01:00:00Z'))).toBe(true);
+  });
 });

@@ -1,0 +1,58 @@
+'use client';
+
+import Link from 'next/link';
+import { useSelectedLayoutSegment } from 'next/navigation';
+import type { ReactNode } from 'react';
+import type { InvalidResource } from '@/services/resources/repo';
+import { useTranslator } from '@/shared/i18n/provider';
+import { ButtonLink, Notice, PageHead, Panel } from '@/shared/ui/primitives';
+
+export function InvalidResourcesNotice({ slug, resources, canConfigure }: { slug: string; resources: InvalidResource[]; canConfigure: boolean }) {
+  const t = useTranslator();
+  if (!resources.length) return null;
+  return (
+    <Notice tone="warn">
+      <div className="stack-xs">
+        <strong>{t('resources.invalid.title', { count: resources.length })}</strong>
+        <span className="small">{t(canConfigure ? 'resources.invalid.body' : 'resources.invalid.bodyViewer')}</span>
+        <ul className="invalid-resources">
+          {resources.map((resource) => (
+            <li key={resource.id}>
+              {canConfigure ? <Link href={`/p/${slug}/resources/${resource.id}/edit`}>{resource.name}</Link> : <strong>{resource.name}</strong>}
+              <span className="xs muted mono">{resource.issue}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </Notice>
+  );
+}
+
+export function InvalidResourceGate({ slug, resource, canConfigure, children }: { slug: string; resource: InvalidResource; canConfigure: boolean; children: ReactNode }) {
+  const t = useTranslator();
+  const segment = useSelectedLayoutSegment();
+  if (segment === 'edit' && canConfigure) return <>{children}</>;
+  return (
+    <div className="page">
+      <PageHead eyebrow={t('resources.invalid.eyebrow')} title={resource.name} />
+      <Panel>
+        <div className="stack">
+          <Notice tone="warn">
+            <div className="stack-xs">
+              <strong>{t('resources.invalid.one')}</strong>
+              <span className="xs mono">{resource.issue}</span>
+            </div>
+          </Notice>
+          <p className="small muted">{t(canConfigure ? 'resources.invalid.oneBody' : 'resources.invalid.bodyViewer')}</p>
+          {canConfigure ? (
+            <div className="row">
+              <ButtonLink href={`/p/${slug}/resources/${resource.id}/edit`} variant="primary" icon="settings">
+                {t('resources.invalid.fix')}
+              </ButtonLink>
+            </div>
+          ) : null}
+        </div>
+      </Panel>
+    </div>
+  );
+}

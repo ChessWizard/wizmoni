@@ -24,7 +24,7 @@ const FIXED: readonly { family: FixedFamily; prefix: string; measures: readonly 
   },
   { family: 'jetstream', prefix: 'js', measures: ['storage', 'storage_max', 'storage_pct', 'projected_storage', 'api_errors_rate'] },
   { family: 'total', prefix: 'total', measures: ['pub_rate', 'processed_rate', 'bytes_rate', 'backlog', 'messages', 'bytes'] },
-  { family: 'cluster', prefix: 'cluster', measures: ['size', 'up', 'quorum', 'load_in', 'load_out', 'internal_in', 'internal_out', 'followers_read', 'primaries', 'replica_delay', 'readonly_replicas'] },
+  { family: 'cluster', prefix: 'cluster', measures: ['size', 'up', 'quorum', 'load_in', 'load_out', 'internal_in', 'internal_out', 'entry_rate', 'followers_read', 'primaries', 'replica_delay', 'readonly_replicas'] },
   {
     family: 'redis',
     prefix: 'redis',

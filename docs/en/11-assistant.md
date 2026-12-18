@@ -110,7 +110,9 @@ The context is rebuilt for every question: the project's resources and their sta
 
 ## Working with wizmoni itself
 
-Claude also sees wizmoni's own state: the open incidents with how the status page shows each of them, and the status page's components with what each follows. With the API engine it can look further on its own while it answers — findings (active, resolved or archived, per resource), incidents with their findings and timeline, the status page with each component's current level and the reason for it, the rules with their defaults and this project's overrides, and a resource's settings with its secrets masked. These reads use your access to the project and are not written to the audit log.
+Claude also sees wizmoni's own state: the open incidents with how the status page shows each of them, and the status page's components with what each follows. With the API engine it can look further on its own while it answers — findings (active, resolved or archived, per resource), incidents with their findings and timeline, the status page with each component's current level and the reason for it, the rules with their defaults and this project's overrides, and a resource's settings with its secrets masked. The rest of the panel is in reach the same way: CI/CD pipeline runs with the Claude diagnosis of a failed one, pull requests read live from the code host, the regression watch after deploys, release flows and deploy schedules, test, load and chaos runs, the executions and schedules of batch jobs, cloud costs with the month's forecast and the budgets, and dashboards with their widgets' current values. Ask why last night's deploy failed, what an open pull request changes, whether yesterday's release slowed a service, what this month will cost or what a dashboard shows right now. A dashboard's query widgets run with your rights, as on the dashboard itself. These reads use your access to the project and are not written to the audit log.
+
+The Claude Code engines have no tools, so the context also carries a short summary for them: the last seven days of pipeline runs with the latest failures and their diagnoses, the latest test runs, the month's cost so far and the dashboards' names.
 
 When a change would help, Claude proposes it instead of making it. A proposal appears under its answer as a card: what it changes, the value now and the value it would become, and why. **Apply** runs exactly the action the screens run, with the rights of the person who clicks it, and records it in the audit log; **Reject** drops it. A proposal can:
 
@@ -121,6 +123,34 @@ When a change would help, Claude proposes it instead of making it. A proposal ap
 - change a resource's collection interval, turn it on or off, or change a setting other than headers, authentication, TLS and secrets.
 
 Applying needs the operator role, and the change itself needs the role the screen would ask for: rules, the status page and resources need an admin, so an operator's **Apply** on those fails and says so. A proposal is applied once; it expires after 24 hours; and if what it changes was edited in the meantime, applying it is refused so that nothing is overwritten unseen — ask again for a fresh one. The Claude Code engines have no tools: they read the same state from the context and write proposals as `wizmoni-action` blocks, which become the same cards.
+
+## Asking from Slack
+
+A Slack bot lets the team ask the assistant from Slack: in a direct message to the bot, or by mentioning it in a channel. Every follow-up in the same thread continues the same conversation, without mentioning the bot again, and the conversation also appears under **Assistant** in wizmoni. An admin sets bots up under **Settings → Slack**.
+
+**Setting up.** On [api.slack.com/apps](https://api.slack.com/apps) create an app from the manifest wizmoni shows on that tab, install it to the workspace and copy the Bot User OAuth Token (`xoxb-…`); under **Basic Information → App-Level Tokens** create a token with `connections:write` (`xapp-…`). Add the bot in wizmoni with both tokens; **Test connection** checks them. The bot uses Socket Mode: wizmoni opens the connection to Slack, so the panel needs no public address. Bots connect only where background jobs run, so not on a server started with `WIZMONI_JOBS=off`.
+
+**Who gets an answer.** Slack users are matched to wizmoni users by their email address. Someone without a wizmoni account, or with a disabled one, is told so and gets no answer; a bot can also be limited to chosen people. Each person answers with their own wizmoni role, so they see only the projects they could open in the panel. Log search and change proposals need the operate role, as in the panel: for someone with the view role the bot leaves them out even when it may otherwise use them. A changed role or a disabled account takes effect with the next message.
+
+**Which project.** A bot serves the projects you choose. The project of a question comes from, in order: `project <slug>` at the start of the message, the project the thread already talks about, the channel's own project (channel ID = project), the bot's default project, or the only project it serves; otherwise the bot asks. `project <slug>` alone moves the thread to that project.
+
+**What it may read.** Choose the information the bot may use — resources, findings and rules, incidents, the status page, metric history, logs, automation and backups (with release flows and deploy schedules), CI/CD (pipelines, pull requests and the regression watch), tests, jobs, costs and dashboards. Anything unchecked is left out of what Claude reads, and its tools are not offered.
+
+**How far it may act.**
+
+- **Read only** — the bot answers and never proposes a change.
+- **Propose** — proposals appear in the thread as cards with a link; they are applied in the wizmoni panel.
+- **Propose and apply** — the cards get **Apply** and **Reject** buttons. Only people with the operator role on the project can use them; the change runs exactly as from the panel, with that person's rights, and is recorded in the audit log together with the bot's name.
+
+**Limits.** A bot has a daily message limit and a per-person daily limit; once reached, it says so until the next day (UTC). Channels can be limited to a list, and direct messages turned off. Answers use the engine set for conversations; the machine engine is replaced by the API engine, since a Slack thread has no paired machine.
+
+**Several bots, each with its own job.** Add as many bots as the team needs, each as its own Slack app with its own tokens: for example a release bot in the deploy channel, an on-call bot for incidents and a read-only cost bot for finance. Each bot keeps its own projects, channels, people, information, permission, limits and language, and also:
+
+- **Role and instructions** — a short description of what the bot is for and how it should answer, such as "You are the payments team's release bot; answer in short bullet points". It shapes the answers; the information and permission settings still decide what the bot can read and do.
+- **Claude model and effort** — the model and effort this bot's answers use; left empty, the assistant's own settings apply.
+- **Templates** — a new bot can start from *General assistant*, *Release bot*, *On-call bot*, *Cost bot* or *Report bot*, which fill in the role, information and permission; change anything afterwards. **Duplicate** starts a new bot from an existing one's settings, without its tokens.
+
+Every bot's form can copy a manifest with that bot's name. One Slack app cannot serve two bots: wizmoni refuses tokens that another bot already uses.
 
 ## The collected history
 

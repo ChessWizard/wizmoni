@@ -1,6 +1,6 @@
 'use server';
 
-import { revalidatePath } from 'next/cache';
+import { revalidatePath } from '@/services/panel/revalidate';
 import { z } from 'zod';
 import { EFFORTS, OUTPUT_LANGUAGES } from '@/core/claude/prompts';
 import { escalationPolicySchema, escalationTargetSchema } from '@/core/incidents/escalation';

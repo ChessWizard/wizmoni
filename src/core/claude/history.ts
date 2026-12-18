@@ -14,7 +14,7 @@ export const DIGEST_KEYS: Record<ResourceKind, string[]> = {
   nats: ['total.pub_rate', 'total.processed_rate', 'server.client_in_rate', 'server.client_out_rate', 'server.route_in_rate', 'total.backlog', 'js.storage', 'server.cpu', 'server.mem'],
   postgres: ['pg.tps', 'pg.cache_hit_pct', 'pg.connections_pct', 'pg.lock_waits', 'pg.longest_query_sec', 'pg.replication_lag_bytes', 'pg.wraparound_pct'],
   clickhouse: ['ch.query_rate', 'ch.inserted_rows_rate', 'ch.failed_pct', 'ch.memory_pct', 'ch.max_parts', 'ch.replica_delay', 'ch.cpu'],
-  cluster: ['total.pub_rate', 'total.processed_rate', 'cluster.load_in', 'cluster.load_out', 'cluster.internal_in', 'cluster.up', 'total.backlog'],
+  cluster: ['cluster.entry_rate', 'total.pub_rate', 'total.processed_rate', 'cluster.load_in', 'cluster.load_out', 'cluster.internal_in', 'cluster.up', 'total.backlog'],
   worker: ['worker.arrival_rate', 'worker.ack_rate', 'worker.backlog', 'worker.instances', 'platform.cpu'],
   api: ['api.request_rate', 'api.error_pct', 'api.latency_p95', 'api.instances', 'platform.cpu'],
   redis: ['redis.ops_rate', 'redis.mem_pct', 'redis.hit_ratio', 'redis.latency_ms', 'redis.clients', 'redis.evicted_rate'],

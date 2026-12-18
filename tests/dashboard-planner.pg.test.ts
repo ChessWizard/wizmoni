@@ -90,6 +90,9 @@ function widget(patch: Partial<PlannedWidget>): PlannedWidget {
     columns: [],
     unit: null,
     refresh: null,
+    sources: [],
+    combine: null,
+    computed: [],
     ...patch,
   };
 }

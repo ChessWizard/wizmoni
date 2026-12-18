@@ -19,7 +19,7 @@ describe.skipIf(!url)('dashboard query widgets on PostgreSQL', () => {
   let viewer: { id: string; role: 'VIEWER' };
 
   const sql = 'SELECT n, to_timestamp({{to}} - n * 60) AS at, n * 2 AS value FROM generate_series(0, 4) AS n ORDER BY n';
-  const definition = (patch: Partial<QueryDefinition> = {}): QueryDefinition => ({ resourceId: resource.id, query: 'pg.sql', params: { sql }, member: null, refresh: '5m', ...patch });
+  const definition = (patch: Partial<QueryDefinition> = {}): QueryDefinition => ({ resourceId: resource.id, query: 'pg.sql', params: { sql }, member: null, refresh: '5m', alias: 'a', sources: [], combine: 'join', computed: [], ...patch });
   const reads = () => prisma.auditEvent.count({ where: { kind: 'explorer.read', projectId: project.id } });
 
   beforeAll(async () => {
@@ -93,5 +93,33 @@ describe.skipIf(!url)('dashboard query widgets on PostgreSQL', () => {
     const write = await query.runWidgetQuery({ projectId: project.id, definition: definition({ params: { sql: 'DELETE FROM "User"' } }), range: '1h', fresh: false, user: operator, now });
     expect('error' in write).toBe(true);
     expect(await prisma.user.count()).toBe(users);
+  });
+  it('runs every source with the reader’s rights, matches their rows and names the source that failed', async () => {
+    const other = 'SELECT n AS id, n * 100 AS budget FROM generate_series(1, 3) AS n';
+    const extra = (patch: Record<string, unknown> = {}) => ({ alias: 'b', resourceId: resource.id, query: 'pg.sql', params: { sql: other }, member: null, join: { type: 'left' as const, keys: [{ left: 'n', right: 'id' }], bucketSec: 0, caseSensitive: false }, rename: {}, ...patch });
+    const before = await reads();
+    const run = await query.runWidgetQuery({ projectId: project.id, definition: definition({ sources: [extra()], computed: [{ key: 'share', expr: '{value} / {b.budget} * 100' }] }), range: '1h', fresh: false, user: operator, now });
+    if ('error' in run) throw new Error(run.error);
+    expect(run.table.rows.map((row) => [row.n, row['b.budget'], row.share])).toEqual([
+      [0, null, null],
+      [1, 100, 2],
+      [2, 200, 2],
+      [3, 300, 2],
+      [4, null, null],
+    ]);
+    expect(run.parts?.map((part) => [part.alias, part.rows])).toEqual([
+      ['a', 5],
+      ['b', 3],
+    ]);
+    expect(run.parts?.[1].note).toMatchObject({ matched: 3, unmatched: 2 });
+    expect(await reads()).toBe(before + 2);
+
+    const unmatched = await query.runWidgetQuery({ projectId: project.id, definition: definition({ sources: [extra({ join: { type: 'left', keys: [], bucketSec: 0, caseSensitive: false } })] }), range: '1h', fresh: false, user: operator, now });
+    if ('error' in unmatched) throw new Error(unmatched.error);
+    expect(unmatched.parts?.[1].suggestions[0]).toMatchObject({ left: 'n', right: 'id' });
+
+    expect(await query.runWidgetQuery({ projectId: project.id, definition: definition({ sources: [extra({ resourceId: foreign.id })] }), range: '1h', fresh: false, user: operator, now })).toEqual({ error: 'explorer.error.missing', status: 404, source: 'b' });
+    expect(await query.runWidgetQuery({ projectId: project.id, definition: definition({ sources: [extra({ alias: 'a' })] }), range: '1h', fresh: false, user: operator, now })).toEqual({ error: 'dashboards.combine.error.aliasTaken', status: 400 });
+    expect(await query.runWidgetQuery({ projectId: project.id, definition: definition({ sources: [extra()] }), range: '1h', fresh: false, user: viewer, now })).toMatchObject({ error: 'explorer.error.permission', status: 403 });
   });
 });

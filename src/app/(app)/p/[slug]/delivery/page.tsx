@@ -14,15 +14,23 @@ import type { IconName } from '@/shared/ui/icons';
 import { PageHead } from '@/shared/ui/primitives';
 import { PipelinesView } from '@/features/delivery/components/pipelines-view';
 import { PullsView } from '@/features/delivery/components/pulls-view';
+import { SchedulesPanel } from '@/features/deployflow/components/flow-schedules';
+import { FlowsView } from '@/features/deployflow/components/flows-view';
+import { planCatalog } from '@/services/deployflow/facts';
+import { flowDetail, listFlows, listRuns } from '@/services/deployflow/flows';
+import { listSchedules } from '@/services/deployflow/schedules';
+import { parsePositions } from '@/core/topology/layout';
+import { flowDiagnoses } from '@/services/deployflow/diagnosis';
+import { runView } from '@/services/deployflow/view';
 import { RepositoriesView } from '@/features/delivery/components/repositories-view';
 import { loadProject } from '@/features/projects/load';
 import { TabNav } from '@/shared/ui/tab-nav';
 
-const TABS = ['pipelines', 'pulls', 'repositories'] as const;
+const TABS = ['pipelines', 'flows', 'pulls', 'repositories'] as const;
 type Tab = (typeof TABS)[number];
-const TAB_ICON: Record<Tab, IconName> = { pipelines: 'rocket', pulls: 'split', repositories: 'code' };
+const TAB_ICON: Record<Tab, IconName> = { pipelines: 'rocket', flows: 'flows', pulls: 'split', repositories: 'code' };
 
-export default async function DeliveryPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ tab?: string; filter?: string; repo?: string; resource?: string; run?: string; deploy?: string; state?: string; page?: string }> }) {
+export default async function DeliveryPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ tab?: string; filter?: string; repo?: string; resource?: string; run?: string; deploy?: string; state?: string; page?: string; flow?: string; edit?: string }> }) {
   const { slug } = await params;
   const query = await searchParams;
   const [, project, t] = await Promise.all([requireUser(), loadProject(slug), serverTranslator()]);
@@ -63,6 +71,36 @@ export default async function DeliveryPage({ params, searchParams }: { params: P
         openDeploy={query.deploy || null}
         canOperate={canOperate}
         canConfigure={canConfigure}
+      />
+    );
+  } else if (tab === 'flows') {
+    const [flows, runs, catalog, schedules] = await Promise.all([listFlows(project.id), listRuns(project.id, { take: 30 }), planCatalog(project.id), listSchedules(project.id)]);
+    const stored = await prisma.project.findUnique({ where: { id: project.id }, select: { topologyLayout: true } });
+    const flowCatalog = {
+      links: catalog.links,
+      scenarios: catalog.scenarios.map((scenario) => ({ id: scenario.id, name: scenario.name, resourceId: scenario.resourceId })),
+      resources: catalog.resources,
+      uses: catalog.uses,
+      layout: parsePositions(stored?.topologyLayout, new Set(catalog.resources.map((resource) => resource.id))),
+    };
+    const flow = query.flow ? await flowDetail(project.id, query.flow) : null;
+    const run = query.run && query.edit === undefined ? await runView(project.id, query.run) : null;
+    const diagnoses = run?.status === 'failure' ? await flowDiagnoses(project.id, run.id) : [];
+    const editing = query.edit === 'new' && canConfigure ? 'new' : query.edit && flow && canConfigure ? 'edit' : null;
+    active = runs.some((item) => item.status === 'running');
+    body = (
+      <FlowsView
+        project={ref}
+        flows={flows}
+        runs={runs}
+        catalog={flowCatalog}
+        flow={flow}
+        run={run}
+        editing={editing}
+        canOperate={canOperate}
+        canConfigure={canConfigure}
+        diagnoses={diagnoses}
+        schedules={<SchedulesPanel key="schedules" project={ref} schedules={schedules} flows={flows} catalog={flowCatalog} canConfigure={canConfigure} />}
       />
     );
   } else if (tab === 'pulls') {

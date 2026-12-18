@@ -418,7 +418,7 @@ function UploadDialog({ projectId, resources, replacing, onClose }: { projectId:
         </div>
         <div className="field">
           <label htmlFor="cert-kind">{t('certs.upload.kind')}</label>
-          <SelectBox id="cert-kind" className="input" value={kind} disabled={Boolean(replacing)} onChange={(event) => setKind(event.target.value as UploadKind)}>
+          <SelectBox id="cert-kind" className="select" value={kind} disabled={Boolean(replacing)} onChange={(event) => setKind(event.target.value as UploadKind)}>
             {KINDS.map((item) => (
               <option key={item} value={item}>
                 {t(`certs.kind.${item}` as MessageKey)}

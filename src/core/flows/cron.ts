@@ -113,11 +113,35 @@ export function cronMatches(spec: CronSpec, clock: WallClock): boolean {
 
 const MINUTE = 60_000;
 
+function minuteOfDay(clock: WallClock): number {
+  return clock.hour * 60 + clock.minute;
+}
+
+function sameWallClock(a: WallClock, b: WallClock): boolean {
+  return a.minute === b.minute && a.hour === b.hour && a.day === b.day && a.month === b.month;
+}
+
+function repeatedWallClock(at: number, clock: WallClock, timeZone: string): boolean {
+  return [30, 60].some((back) => sameWallClock(wallClock(at - back * MINUTE, timeZone), clock));
+}
+
+function skippedMatch(spec: CronSpec, at: number, clock: WallClock, timeZone: string): boolean {
+  if (!dayMatches(spec, clock)) return false;
+  const before = wallClock(at - MINUTE, timeZone);
+  const first = before.day === clock.day && before.month === clock.month ? minuteOfDay(before) + 1 : 0;
+  for (let minute = first; minute < minuteOfDay(clock); minute += 1) {
+    if (spec.hours.has(Math.floor(minute / 60)) && spec.minutes.has(minute % 60)) return true;
+  }
+  return false;
+}
+
 /** Whether a scheduled minute came after `since` and up to `now`. Looks back at most three hours, so a console that was down does not fire a backlog. */
 export function cronDue(spec: CronSpec, timeZone: string, since: number, now: number): boolean {
   let at = Math.max(Math.floor(since / MINUTE) * MINUTE + MINUTE, Math.floor(now / MINUTE) * MINUTE - 180 * MINUTE);
   for (; at <= now; at += MINUTE) {
-    if (cronMatches(spec, wallClock(at, timeZone))) return true;
+    const clock = wallClock(at, timeZone);
+    if (skippedMatch(spec, at, clock, timeZone)) return true;
+    if (cronMatches(spec, clock) && (spec.hours.size === 24 || !repeatedWallClock(at, clock, timeZone))) return true;
   }
   return false;
 }
@@ -129,10 +153,17 @@ export function nextRuns(spec: CronSpec, timeZone: string, from: number, count: 
   const limit = from + 366 * 86_400_000;
   while (out.length < count && at <= limit) {
     const clock = wallClock(at, timeZone);
-    if (!dayMatches(spec, clock)) at += (24 * 60 - (clock.hour * 60 + clock.minute)) * MINUTE;
-    else if (!spec.hours.has(clock.hour)) at += (60 - clock.minute) * MINUTE;
+    if (skippedMatch(spec, at, clock, timeZone)) {
+      out.push(at);
+      at += MINUTE;
+      continue;
+    }
+    if (!dayMatches(spec, clock)) {
+      const left = 24 * 60 - minuteOfDay(clock);
+      at += (left > 90 ? left - 60 : left) * MINUTE;
+    } else if (!spec.hours.has(clock.hour)) at += (60 - clock.minute) * MINUTE;
     else {
-      if (spec.minutes.has(clock.minute)) out.push(at);
+      if (spec.minutes.has(clock.minute) && (spec.hours.size === 24 || !repeatedWallClock(at, clock, timeZone))) out.push(at);
       at += MINUTE;
     }
   }

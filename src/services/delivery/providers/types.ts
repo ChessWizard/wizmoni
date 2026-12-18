@@ -8,6 +8,8 @@ import type { DeliveryError } from '../errors';
 
 export type ProviderRepository = CodeRepository & { credential: Credential };
 
+import type { ChangeSet } from '@/core/deployflow/changes';
+
 export type Wait = (ms: number) => Promise<void>;
 
 export interface RunListing {
@@ -105,5 +107,6 @@ export interface DeliveryProvider {
   rollback(repository: ProviderRepository, target: RollbackTarget): Promise<Restarted>;
   configFile?(repository: ProviderRepository, path: string, ref: string | null): Promise<{ path: string; text: string } | null>;
   compare?(repository: ProviderRepository, from: string, to: string): Promise<{ filename: string; status: string }[] | null>;
+  changes?(repository: ProviderRepository, from: string, to: string): Promise<ChangeSet | null>;
   failure(error: unknown, detailed?: boolean): DeliveryError;
 }

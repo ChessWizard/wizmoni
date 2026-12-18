@@ -108,7 +108,7 @@ const POSTGRES_DEFAULT: PostgresConfig = {
   ...SERVER_HOST_DEFAULT,
 };
 
-const CLUSTER_DEFAULT: ClusterConfig = { memberKind: 'nats', quorum: null, note: '' };
+const CLUSTER_DEFAULT: ClusterConfig = { memberKind: 'nats', quorum: null, note: '', entryStreams: [] };
 
 /** A resource that can be a cluster member, for the cluster's member list. */
 export interface MemberCandidate {
@@ -178,14 +178,14 @@ export function ResourceForm({
   const [intervalSec, setIntervalSec] = useState(initial?.intervalSec ?? DEFAULT_INTERVAL_SEC[kind]);
   const [enabled, setEnabled] = useState(initial?.enabled ?? true);
   const [credentialId, setCredentialId] = useState<string | null>(initial?.credentialId ?? null);
-  const [nats, setNats] = useState<NatsConfig>(initial?.kind === 'nats' ? (initial.config as NatsConfig) : NATS_DEFAULT);
-  const [worker, setWorker] = useState<WorkerConfig>(initial?.kind === 'worker' ? (initial.config as WorkerConfig) : WORKER_DEFAULT);
-  const [api, setApi] = useState<ApiConfig>(initial?.kind === 'api' ? (initial.config as ApiConfig) : API_DEFAULT);
-  const [redis, setRedis] = useState<RedisConfig>(initial?.kind === 'redis' ? (initial.config as RedisConfig) : REDIS_DEFAULT);
-  const [endpoint, setEndpoint] = useState<EndpointConfig>(initial?.kind === 'endpoint' ? (initial.config as EndpointConfig) : ENDPOINT_DEFAULT);
-  const [postgres, setPostgres] = useState<PostgresConfig>(initial?.kind === 'postgres' ? (initial.config as PostgresConfig) : POSTGRES_DEFAULT);
-  const [clickhouse, setClickHouse] = useState<ClickHouseConfig>(initial?.kind === 'clickhouse' ? (initial.config as ClickHouseConfig) : CLICKHOUSE_DEFAULT);
-  const [cluster, setCluster] = useState<ClusterConfig>(initial?.kind === 'cluster' ? (initial.config as ClusterConfig) : CLUSTER_DEFAULT);
+  const [nats, setNats] = useState<NatsConfig>(initial?.kind === 'nats' ? { ...NATS_DEFAULT, ...(initial.config as Partial<NatsConfig>) } : NATS_DEFAULT);
+  const [worker, setWorker] = useState<WorkerConfig>(initial?.kind === 'worker' ? { ...WORKER_DEFAULT, ...(initial.config as Partial<WorkerConfig>) } : WORKER_DEFAULT);
+  const [api, setApi] = useState<ApiConfig>(initial?.kind === 'api' ? { ...API_DEFAULT, ...(initial.config as Partial<ApiConfig>) } : API_DEFAULT);
+  const [redis, setRedis] = useState<RedisConfig>(initial?.kind === 'redis' ? { ...REDIS_DEFAULT, ...(initial.config as Partial<RedisConfig>) } : REDIS_DEFAULT);
+  const [endpoint, setEndpoint] = useState<EndpointConfig>(initial?.kind === 'endpoint' ? { ...ENDPOINT_DEFAULT, ...(initial.config as Partial<EndpointConfig>) } : ENDPOINT_DEFAULT);
+  const [postgres, setPostgres] = useState<PostgresConfig>(initial?.kind === 'postgres' ? { ...POSTGRES_DEFAULT, ...(initial.config as Partial<PostgresConfig>) } : POSTGRES_DEFAULT);
+  const [clickhouse, setClickHouse] = useState<ClickHouseConfig>(initial?.kind === 'clickhouse' ? { ...CLICKHOUSE_DEFAULT, ...(initial.config as Partial<ClickHouseConfig>) } : CLICKHOUSE_DEFAULT);
+  const [cluster, setCluster] = useState<ClusterConfig>(initial?.kind === 'cluster' ? { ...CLUSTER_DEFAULT, ...(initial.config as Partial<ClusterConfig>) } : CLUSTER_DEFAULT);
   const [members, setMembers] = useState<string[]>(initialMembers);
   const [headersText, setHeadersText] = useState(endpoint.headers.map((header) => `${header.name}: ${header.value}`).join('\n'));
   const [healthHeadersText, setHealthHeadersText] = useState(api.health.headers.map((header) => `${header.name}: ${header.value}`).join('\n'));

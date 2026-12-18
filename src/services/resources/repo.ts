@@ -3,6 +3,7 @@ import {
   apiSecretSchema,
   canSwitchKind,
   clickhouseSecretSchema,
+  configIssue,
   postgresSecretSchema,
   endpointSecretSchema,
   isResourceKind,
@@ -43,16 +44,34 @@ function storedSecret(secret: string | null | undefined): Record<string, string>
   return value && typeof value === 'object' ? (value as Record<string, string>) : {};
 }
 
-function toRecord(row: NonNullable<Row>): ResourceRecord {
-  const kind = isResourceKind(row.kind) ? row.kind : 'worker';
+export interface ResourceDraft extends Omit<ResourceRecord, 'config'> {
+  config: Record<string, unknown>;
+  configIssue: string | null;
+}
+
+export interface InvalidResource {
+  id: string;
+  name: string;
+  kind: ResourceKind;
+  issue: string;
+}
+
+function kindOf(row: NonNullable<Row>): ResourceKind {
+  return isResourceKind(row.kind) ? row.kind : 'worker';
+}
+
+function draftOf(row: NonNullable<Row>): ResourceDraft {
+  const kind = kindOf(row);
   const secret = storedSecret(row.secret);
+  const raw = row.config && typeof row.config === 'object' && !Array.isArray(row.config) ? (row.config as Record<string, unknown>) : {};
   return {
     id: row.id,
     projectId: row.projectId,
     kind,
     name: row.name,
     description: row.description,
-    config: parseConfig(kind, row.config),
+    config: raw,
+    configIssue: configIssue(kind, row.config),
     hasSecret: Boolean(row.secret),
     secretFields: Object.keys(secret).filter((key) => secret[key]),
     credentialId: row.credentialId,
@@ -62,14 +81,40 @@ function toRecord(row: NonNullable<Row>): ResourceRecord {
   };
 }
 
+function recordOf(row: NonNullable<Row>): ResourceRecord | null {
+  const { configIssue: issue, ...draft } = draftOf(row);
+  if (issue) return null;
+  return { ...draft, config: parseConfig(draft.kind, row.config) };
+}
+
+function toRecord(row: NonNullable<Row>): ResourceRecord {
+  const record = recordOf(row);
+  if (!record) throw new Error('resource.error.config');
+  return record;
+}
+
+function validRecords(rows: NonNullable<Row>[]): ResourceRecord[] {
+  return rows.map(recordOf).filter((record): record is ResourceRecord => record !== null);
+}
+
 export async function listResources(projectId: string): Promise<ResourceRecord[]> {
   const rows = await prisma.resource.findMany({ where: { projectId }, orderBy: [{ kind: 'asc' }, { name: 'asc' }] });
-  return rows.map(toRecord);
+  return validRecords(rows);
+}
+
+export async function invalidResources(projectId: string): Promise<InvalidResource[]> {
+  const rows = await prisma.resource.findMany({ where: { projectId }, orderBy: [{ kind: 'asc' }, { name: 'asc' }] });
+  return rows.map(draftOf).flatMap((draft) => (draft.configIssue ? [{ id: draft.id, name: draft.name, kind: draft.kind, issue: draft.configIssue }] : []));
 }
 
 export async function getResource(id: string): Promise<ResourceRecord | null> {
   const row = await prisma.resource.findUnique({ where: { id } });
-  return row ? toRecord(row) : null;
+  return row ? recordOf(row) : null;
+}
+
+export async function getResourceDraft(id: string): Promise<ResourceDraft | null> {
+  const row = await prisma.resource.findUnique({ where: { id } });
+  return row ? draftOf(row) : null;
 }
 
 async function secretRow(resourceId: string): Promise<Record<string, string>> {
@@ -113,7 +158,7 @@ export async function clickhouseSecretOf(resourceId: string): Promise<ClickHouse
 /** The members of a cluster resource. */
 export async function clusterMembers(clusterId: string): Promise<ResourceRecord[]> {
   const rows = await prisma.resource.findMany({ where: { clusterId }, orderBy: { name: 'asc' } });
-  return rows.map(toRecord);
+  return validRecords(rows);
 }
 
 /**
@@ -283,6 +328,14 @@ export async function updateResource(id: string, input: ResourceInput): Promise<
     forgetLive(id);
   }
   return toRecord(row);
+}
+
+export async function setClusterEntryStreams(id: string, streams: string[]): Promise<string[]> {
+  const row = await prisma.resource.findUnique({ where: { id }, select: { kind: true, config: true } });
+  if (!row || row.kind !== 'cluster') throw new Error('cluster.error.missing');
+  const config = parseConfig('cluster', { ...(row.config as object), entryStreams: streams }) as ClusterConfig;
+  await prisma.resource.update({ where: { id }, data: { config } });
+  return config.entryStreams;
 }
 
 export async function deleteResource(id: string): Promise<void> {

@@ -32,6 +32,8 @@ import { exportTick } from '@/services/audit/export';
 import { securityTick } from '@/services/security/scan';
 import { deliveryTick } from '@/services/delivery/pipelines';
 import { regressionTick } from '@/services/delivery/regression';
+import { deployFlowTick } from '@/services/deployflow/runner';
+import { deployScheduleTick } from '@/services/deployflow/schedules';
 import { reportTick } from '@/services/reports/schedules';
 import { periodicTick } from '@/services/claude/periodic';
 
@@ -165,6 +167,10 @@ export function startScheduler(): void {
   every(3_600_000, retentionTick, 120_000);
   every(10_000, () => chaosTick(), 20_000);
   every(15_000, () => testTick(), 35_000);
+  every(10_000, async () => {
+    await deployScheduleTick();
+    await deployFlowTick();
+  }, 30_000);
   every(3_600_000, () => forecastTick(), 300_000);
   every(600_000, () => costTick(), 180_000);
   every(3_600_000, () => costAlertTick(), 420_000);

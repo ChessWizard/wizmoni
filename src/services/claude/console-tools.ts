@@ -5,6 +5,7 @@ import { RULES } from '@/core/rules/catalog';
 import { statusPreviewSchema } from '@/core/status/model';
 import { ActionRejected, proposeAction } from '@/services/assistant/actions';
 import { prisma } from '@/services/db/client';
+import { consoleRead } from './console-reads';
 import { incidentDetail } from '@/services/incidents/read';
 import { peekLive } from '@/services/live/cache';
 import { listResources } from '@/services/resources/repo';
@@ -200,8 +201,10 @@ export function consoleTools(project: Project, sessionId: string, userId: string
           const action = await proposeAction({ project, sessionId, userId, change: input });
           return { content: JSON.stringify({ proposed: action.id, kind: action.kind, target: action.preview.target, changes: action.preview.changes, note: 'Shown to the user as an approval card. Nothing has changed yet; it runs only when they apply it.' }), action };
         }
+        const extra = await consoleRead(name, project, userId, input);
         const result =
-          name === 'list_findings'
+          extra ??
+          (name === 'list_findings'
             ? await listFindings(project, input)
             : name === 'list_incidents'
               ? await listIncidents(project, input)
@@ -213,7 +216,7 @@ export function consoleTools(project: Project, sessionId: string, userId: string
                     ? await listRules(project, input)
                     : name === 'get_resource'
                       ? await getResource(project, input)
-                      : { error: `Unknown tool ${name}.` };
+                      : { error: `Unknown tool ${name}.` });
         return 'error' in result && typeof result.error === 'string' ? { content: result.error, isError: true } : { content: JSON.stringify(result) };
       } catch (error) {
         if (error instanceof ActionRejected) return { content: error.message, isError: true };

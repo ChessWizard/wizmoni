@@ -288,6 +288,14 @@ export const gitHubProvider: DeliveryProvider = {
     return (compare.files ?? []).map((file) => ({ filename: file.filename, status: file.status }));
   },
 
+  async changes(repository, from, to) {
+    const detail = await clientOf(repository.credential).compareDetail(repository.owner, repository.name, from, to);
+    const commits = detail.commits.map((item) => ({ sha: item.sha, title: item.commit.message.split('\n')[0].slice(0, 200), author: item.author?.login ?? item.commit.author?.name ?? null }));
+    const files = (detail.files ?? []).map((file) => ({ filename: file.filename, status: file.status, additions: file.additions ?? 0, deletions: file.deletions ?? 0, patch: file.patch ?? null }));
+    const totalCommits = detail.total_commits ?? commits.length;
+    return { commits, files, totalCommits, truncated: totalCommits > commits.length || files.length >= 300 };
+  },
+
   failure(error, detailed = false) {
     return failure(error, detailed);
   },

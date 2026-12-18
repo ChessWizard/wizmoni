@@ -15,6 +15,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if ((body.from !== undefined || body.to !== undefined) && !custom) return Response.json({ error: 'dashboards.period.error' }, { status: 400 });
   const window = custom ? { from: Math.floor(custom.from / 1000), to: Math.ceil(custom.to / 1000) } : null;
   const outcome = await runWidgetQuery({ projectId: id, definition: definition.data, range: isDashboardRange(body.range) ? body.range : '6h', window, fresh: body.fresh === true, user });
-  if ('error' in outcome) return Response.json({ error: outcome.error }, { status: outcome.status });
+  if ('error' in outcome) return Response.json({ error: outcome.error, ...(outcome.source ? { source: outcome.source } : {}) }, { status: outcome.status });
   return Response.json(outcome);
 }

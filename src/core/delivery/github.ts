@@ -170,6 +170,21 @@ export const ghCompareSchema = z.object({
 });
 export type GhCompare = z.infer<typeof ghCompareSchema>;
 
+export const ghCompareDetailSchema = z.object({
+  total_commits: z.number().nullable().optional(),
+  commits: z
+    .array(
+      z.object({
+        sha: z.string(),
+        commit: z.object({ message: z.string().default(''), author: z.object({ name: z.string().nullable().optional() }).nullable().optional() }),
+        author: z.object({ login: z.string() }).nullable().optional(),
+      }),
+    )
+    .default([]),
+  files: z.array(ghCompareFileSchema.extend({ patch: z.string().nullable().optional() })).nullable().optional(),
+});
+export type GhCompareDetail = z.infer<typeof ghCompareDetailSchema>;
+
 export const ghGitCommitSchema = z.object({
   sha: z.string(),
   tree: z.object({ sha: z.string() }),

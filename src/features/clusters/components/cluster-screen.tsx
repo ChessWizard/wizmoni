@@ -2,8 +2,10 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useState, useTransition } from 'react';
 import useSWR from 'swr';
 import type { ClusterDerived, ReplicatedEntry } from '@/core/clusters/derive';
+import { entryRate } from '@/core/clusters/derive';
 import { explorerHref } from '@/core/explorer/catalog';
 import type { ResourceLive } from '@/services/live/views';
 import type { MessageKey } from '@/shared/i18n/translate';
@@ -20,15 +22,30 @@ import { AskClaudeButton } from '@/features/assistant/components/ask-claude';
 import type { ChartPreset } from '@/features/nats/components/history-chart';
 import { HistoryChart } from '@/features/nats/components/history-chart';
 import { PipelineView } from '@/features/nats/components/pipeline-view';
-import { collectNowAction, moveRelationsToClusterAction } from '@/features/resources/actions';
+import { collectNowAction, moveRelationsToClusterAction, setEntryStreamAction } from '@/features/resources/actions';
 
 /**
  * A cluster as one system: whether enough members are up, the real load clients put on it
  * apart from what the members tell each other, each member's share and role, and — for NATS —
  * every stream and consumer once, read from the member that leads it.
  */
-function ReplicatedTable({ entries, slug, clusterId, kind }: { entries: ReplicatedEntry[]; slug: string; clusterId: string; kind: 'stream' | 'consumer' }) {
+function ReplicatedTable({
+  entries,
+  slug,
+  clusterId,
+  kind,
+  rates,
+  marking,
+}: {
+  entries: ReplicatedEntry[];
+  slug: string;
+  clusterId: string;
+  kind: 'stream' | 'consumer';
+  rates?: Map<string, number | null>;
+  marking?: { streams: string[]; canConfigure: boolean; busy: string | null; toggle: (stream: string, on: boolean) => void };
+}) {
   const t = useTranslator();
+  const format = useFormat();
   if (!entries.length) return <Empty title={t(kind === 'stream' ? 'cluster.noStreams' : 'cluster.noConsumers')} />;
   return (
     <div className="table-wrap">
@@ -36,6 +53,8 @@ function ReplicatedTable({ entries, slug, clusterId, kind }: { entries: Replicat
         <thead>
           <tr>
             <th>{t(kind === 'stream' ? 'cluster.col.stream' : 'cluster.col.consumer')}</th>
+            {rates ? <th className="num">{t('cluster.col.rate')}</th> : null}
+            {marking ? <th>{t('cluster.col.entry')}</th> : null}
             <th>{t('cluster.col.leader')}</th>
             <th>{t('cluster.col.replicas')}</th>
             <th>{t('cluster.col.peers')}</th>
@@ -48,6 +67,25 @@ function ReplicatedTable({ entries, slug, clusterId, kind }: { entries: Replicat
             return (
               <tr key={entry.key}>
                 <td className="mono xs">{entry.key}</td>
+                {rates ? <td className="num">{format.rate(rates.get(entry.key) ?? null)}</td> : null}
+                {marking ? (
+                  <td>
+                    {marking.canConfigure ? (
+                      <button
+                        type="button"
+                        className={`btn btn-sm${marking.streams.includes(entry.key) ? ' btn-primary' : ''}`}
+                        aria-pressed={marking.streams.includes(entry.key)}
+                        disabled={marking.busy !== null}
+                        title={t(marking.streams.includes(entry.key) ? 'cluster.entry.unmark' : 'cluster.entry.mark')}
+                        onClick={() => marking.toggle(entry.key, !marking.streams.includes(entry.key))}
+                      >
+                        {t(marking.streams.includes(entry.key) ? 'cluster.entry.on' : 'cluster.entry.off')}
+                      </button>
+                    ) : marking.streams.includes(entry.key) ? (
+                      <Chip tone="accent">{t('cluster.entry.on')}</Chip>
+                    ) : null}
+                  </td>
+                ) : null}
                 <td>
                   <span className="row">
                     <span className="mono xs">{entry.leader ?? '—'}</span>
@@ -86,6 +124,7 @@ export function ClusterScreen({
   canConfigure,
   workerNames,
   relationsOnMembers,
+  entryStreams: savedEntry = [],
 }: {
   project: { id: string; slug: string; name: string };
   initial: ResourceLive;
@@ -93,12 +132,27 @@ export function ClusterScreen({
   canConfigure: boolean;
   workerNames: Record<string, string>;
   relationsOnMembers: number;
+  entryStreams?: string[];
 }) {
   const t = useTranslator();
   const format = useFormat();
   const router = useRouter();
   const { data } = useSWR<ResourceLive>(`/api/resources/${initial.id}/live`, fetchJson, { refreshInterval: 5000, fallbackData: initial });
   const live = data ?? initial;
+  const [entryStreams, setEntryStreams] = useState(savedEntry);
+  const [entryBusy, setEntryBusy] = useState<string | null>(null);
+  const [entryError, setEntryError] = useState<string | null>(null);
+  const [, startEntry] = useTransition();
+  const toggleEntry = (stream: string, on: boolean) => {
+    setEntryBusy(stream);
+    setEntryError(null);
+    startEntry(async () => {
+      const result = await setEntryStreamAction(live.id, { stream, entry: on });
+      if ('error' in result) setEntryError(result.error);
+      else setEntryStreams(result.entryStreams);
+      setEntryBusy(null);
+    });
+  };
   const derived = live.derived?.kind === 'cluster' ? (live.derived as ClusterDerived) : null;
   const unit = derived?.load.unit === 'ops' ? t('unit.opsPerSec') : derived?.load.unit === 'queries' ? t('unit.queriesPerSec') : t('unit.perSec');
 
@@ -141,12 +195,38 @@ export function ClusterScreen({
   }
 
   const { health, load } = derived;
+  const liveEntryRate = derived.nats ? entryRate(derived.nats.streams, entryStreams) : null;
+  const streamRates = new Map((derived.nats?.streams ?? []).map((stream) => [stream.name, stream.pubRate]));
+  const membersTile = (
+    <div className={`panel tile ${!health.hasQuorum ? 'crit' : health.up < health.size ? 'warn' : 'ok'}`}>
+      <span className="tile-label">
+        <Icon name="cluster" size={14} />
+        {t('cluster.kpi.members')}
+      </span>
+      <span className="tile-value">
+        {health.up}
+        <small>/ {health.size}</small>
+      </span>
+      <span className="tile-sub">{t('cluster.kpi.membersSub', { quorum: health.quorum })}</span>
+    </div>
+  );
   const total = (load.inRate ?? 0) + (load.internalInRate ?? 0);
   const realShare = total > 0 ? (load.inRate ?? 0) / total : null;
   const work = derived.nats !== null;
   const presets: ChartPreset[] = [
     ...(work
-      ? [{ id: 'work', label: 'chart.work' as const, unit: 'rate' as const, keys: [{ key: 'total.pub_rate', label: t('nats.kpi.published') }, { key: 'total.processed_rate', label: t('nats.kpi.processed') }] }]
+      ? [
+          {
+            id: 'work',
+            label: 'chart.work' as const,
+            unit: 'rate' as const,
+            keys: [
+              ...(entryStreams.length ? [{ key: 'cluster.entry_rate', label: t('cluster.kpi.entry') }] : []),
+              { key: 'total.pub_rate', label: t('nats.kpi.published') },
+              { key: 'total.processed_rate', label: t('nats.kpi.processed') },
+            ],
+          },
+        ]
       : []),
     { id: 'load', label: work ? 'chart.clientTraffic' : 'chart.clusterLoad', unit: 'rate', keys: [{ key: 'cluster.load_in', label: t('cluster.loadIn') }, { key: 'cluster.load_out', label: t('cluster.loadOut') }] },
     { id: 'internal', label: 'chart.clusterInternal', unit: 'rate', keys: [{ key: 'cluster.internal_in', label: t('cluster.internalIn') }, { key: 'cluster.internal_out', label: t('cluster.internalOut') }] },
@@ -176,17 +256,33 @@ export function ClusterScreen({
       {relationsOnMembers > 0 ? <Notice tone="warn">{t('cluster.notice.relations', { count: relationsOnMembers })}</Notice> : null}
 
       <div className="grid cols-4">
-        <div className={`panel tile ${!health.hasQuorum ? 'crit' : health.up < health.size ? 'warn' : 'ok'}`}>
-          <span className="tile-label">
-            <Icon name="cluster" size={14} />
-            {t('cluster.kpi.members')}
-          </span>
-          <span className="tile-value">
-            {health.up}
-            <small>/ {health.size}</small>
-          </span>
-          <span className="tile-sub">{t('cluster.kpi.membersSub', { quorum: health.quorum })}</span>
-        </div>
+        {work ? (
+          <div className="tile-pair">
+            <div className="panel tile accent" title={t('cluster.kpi.entryHint')}>
+              <span className="tile-label">
+                <Icon name="download" size={14} />
+                {t('cluster.kpi.entry')}
+              </span>
+              {entryStreams.length ? (
+                <>
+                  <span className="tile-value">
+                    {format.compact(liveEntryRate)}
+                    <small>{unit}</small>
+                  </span>
+                  <span className="tile-sub">{t('cluster.kpi.entrySub', { streams: entryStreams.join(', ') })}</span>
+                </>
+              ) : (
+                <>
+                  <span className="tile-value">—</span>
+                  <span className="tile-sub">{t(canConfigure ? 'cluster.kpi.entryNone' : 'cluster.kpi.entryNoneViewer')}</span>
+                </>
+              )}
+            </div>
+            {membersTile}
+          </div>
+        ) : (
+          membersTile
+        )}
         {work ? (
           <>
             <div className="panel tile">
@@ -331,7 +427,16 @@ export function ClusterScreen({
           <Panel title={t('cluster.streams')} icon="layers" actions={<ButtonLink small variant="ghost" icon="terminal" href={explorerHref(project.slug, live.id, 'nats.streams')}>{t('cluster.explore')}</ButtonLink>}>
             <div className="stack">
               <p className="muted small">{t('cluster.streamsAbout', { meta: derived.natsCluster.metaLeader ?? '—' })}</p>
-              <ReplicatedTable entries={derived.natsCluster.streams} slug={project.slug} clusterId={live.id} kind="stream" />
+              <p className="muted small">{t('cluster.entry.about')}</p>
+              {entryError ? <Notice tone="crit">{t(entryError as MessageKey)}</Notice> : null}
+              <ReplicatedTable
+                entries={derived.natsCluster.streams}
+                slug={project.slug}
+                clusterId={live.id}
+                kind="stream"
+                rates={streamRates}
+                marking={{ streams: entryStreams, canConfigure, busy: entryBusy, toggle: toggleEntry }}
+              />
             </div>
           </Panel>
           <Panel title={t('cluster.consumers')} icon="worker">

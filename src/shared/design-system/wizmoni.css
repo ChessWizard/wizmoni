@@ -208,6 +208,7 @@ p { margin: 0; }
 .tile .tile-spark { margin-top: 2px; }
 .tile.ok .tile-value { color: var(--ok); }
 .tile.warn .tile-value { color: var(--warn); }
+.tile.accent .tile-value { color: var(--accent); }
 .tile.crit .tile-value { color: var(--crit); }
 .tile-pair { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 .tile-pair .tile { flex: 1; padding: var(--space-3) var(--space-4); gap: 2px; }

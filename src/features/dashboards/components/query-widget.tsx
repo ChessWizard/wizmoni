@@ -26,12 +26,24 @@ import { useCell } from '@/features/explorer/components/cell';
 import type { WidgetProject } from './widget-content';
 import { sharedWidgetUrl, useWidgetSource } from './widget-source';
 
+import { PRIMARY_ALIAS } from '@/core/dashboards/combine';
+
 const TABLE_ROWS = 200;
 
-type QueryShape = Pick<WidgetOf<'query'>, 'resourceId' | 'query' | 'params' | 'member' | 'refresh'>;
+type QueryShape = Pick<WidgetOf<'query'>, 'resourceId' | 'query' | 'params' | 'member' | 'refresh'> & Partial<Pick<WidgetOf<'query'>, 'alias' | 'sources' | 'combine' | 'computed'>>;
 
 export function definitionOf(widget: QueryShape): QueryDefinition {
-  return { resourceId: widget.resourceId, query: widget.query, params: widget.params, member: widget.member, refresh: widget.refresh };
+  return {
+    resourceId: widget.resourceId,
+    query: widget.query,
+    params: widget.params,
+    member: widget.member,
+    refresh: widget.refresh,
+    alias: widget.alias ?? PRIMARY_ALIAS,
+    sources: (widget.sources ?? []).filter((source) => source.resourceId && source.query),
+    combine: widget.combine ?? 'join',
+    computed: (widget.computed ?? []).filter((item) => item.key && item.expr),
+  };
 }
 
 function periodText(range: BoardPeriod): string {
@@ -45,8 +57,9 @@ async function postQuery(projectId: string, definition: QueryDefinition, period:
     body: JSON.stringify({ definition, ...(JSON.parse(period) as object), fresh }),
     cache: 'no-store',
   });
-  const body = (await response.json().catch(() => null)) as (QueryRun & { error?: unknown }) | null;
-  if (!response.ok || !body) throw new FetchError(response.status, typeof body?.error === 'string' ? body.error : `HTTP ${response.status}`);
+  const body = (await response.json().catch(() => null)) as (QueryRun & { error?: unknown; source?: unknown }) | null;
+  const reason = typeof body?.error === 'string' ? body.error : `HTTP ${response.status}`;
+  if (!response.ok || !body) throw new FetchError(response.status, typeof body?.source === 'string' ? `${reason}@${body.source}` : reason);
   return body;
 }
 
@@ -77,7 +90,15 @@ export function useQueryRun(projectId: string, definition: QueryDefinition | nul
 
 export function useQueryError() {
   const t = useTranslator();
-  return useCallback((message: string) => (/^(explorer|dashboards)\.[A-Za-z.]+$/.test(message) && hasKey(message) ? t(message as MessageKey) : message), [t]);
+  return useCallback(
+    (message: string) => {
+      const sourced = /^(.+)@([a-z][a-z0-9_]{0,15})$/.exec(message);
+      const text = sourced ? sourced[1] : message;
+      const translated = /^(explorer|dashboards)\.[A-Za-z.]+$/.test(text) && hasKey(text) ? t(text as MessageKey) : text;
+      return sourced ? t('dashboards.combine.sourceError', { source: sourced[2], error: translated }) : translated;
+    },
+    [t],
+  );
 }
 
 export function useValueFormat() {

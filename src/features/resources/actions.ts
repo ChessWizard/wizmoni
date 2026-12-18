@@ -1,8 +1,8 @@
 'use server';
 
-import { revalidatePath } from 'next/cache';
+import { revalidatePath } from '@/services/panel/revalidate';
 import { z } from 'zod';
-import type { ApiConfig, ApiSecret, ClickHouseConfig, ClickHouseSecret, EndpointConfig, EndpointSecret, NatsConfig, NatsSecret, PostgresConfig, PostgresSecret, RedisConfig, RedisSecret, ResourceKind, WorkerConfig, WorkerSecret } from '@/core/resources/kinds';
+import type { ApiConfig, ApiSecret, ClickHouseConfig, ClusterConfig, ClickHouseSecret, EndpointConfig, EndpointSecret, NatsConfig, NatsSecret, PostgresConfig, PostgresSecret, RedisConfig, RedisSecret, ResourceKind, WorkerConfig, WorkerSecret } from '@/core/resources/kinds';
 import { healthEndpointConfig } from '@/core/apis/derive';
 import { configSchemaFor, mergeSecret, RESOURCE_KINDS, SECRET_FIELDS } from '@/core/resources/kinds';
 import { audit } from '@/services/audit/log';
@@ -12,7 +12,7 @@ import { probeEndpoint } from '@/services/endpoints/probe';
 import { probeClient } from '@/services/nats/client';
 import { probeMonitor } from '@/services/nats/monitor';
 import { platformInfo } from '@/services/platforms/workers';
-import { createResource, deleteResource, getResource, moveRelationsToCluster, rawSecretOf, setClusterMembers, updateResource } from '@/services/resources/repo';
+import { createResource, deleteResource, getResource, getResourceDraft, moveRelationsToCluster, rawSecretOf, setClusterEntryStreams, setClusterMembers, updateResource } from '@/services/resources/repo';
 import { chQuery, clickhouseAccess } from '@/services/clickhouse/client';
 import { forgetClickHouse } from '@/services/clickhouse/monitor';
 import { pgQuery, postgresAccess } from '@/services/postgres/client';
@@ -86,7 +86,7 @@ export async function saveResourceAction(
 
 export async function deleteResourceAction(resourceId: string): Promise<void> {
   const user = await requirePermission('configure', { resource: resourceId });
-  const resource = await getResource(resourceId);
+  const resource = await getResourceDraft(resourceId);
   if (!resource) return;
   await deleteResource(resourceId);
   await audit('resource.deleted', { name: resource.name }, { projectId: resource.projectId, userId: user.id });
@@ -123,6 +123,24 @@ export async function moveRelationsToClusterAction(clusterId: string): Promise<{
   await audit('cluster.relations.moved', { name: cluster.name, ...result }, { projectId: cluster.projectId, userId: user.id });
   revalidatePath('/p', 'layout');
   return result;
+}
+
+const entryInput = z.object({ stream: z.string().trim().min(1).max(255), entry: z.boolean() });
+
+export async function setEntryStreamAction(clusterId: string, input: z.input<typeof entryInput>): Promise<{ entryStreams: string[] } | { error: string }> {
+  const user = await requirePermission('configure', { resource: clusterId });
+  const parsed = entryInput.safeParse(input);
+  if (!parsed.success) return { error: 'form.error.invalid' };
+  const cluster = await getResource(clusterId);
+  if (!cluster || cluster.kind !== 'cluster' || (cluster.config as ClusterConfig).memberKind !== 'nats') return { error: 'cluster.error.missing' };
+  const current = (cluster.config as ClusterConfig).entryStreams;
+  const { stream, entry } = parsed.data;
+  if (entry && !current.includes(stream) && current.length >= 50) return { error: 'cluster.entry.error.tooMany' };
+  const next = entry ? [...new Set([...current, stream])] : current.filter((name) => name !== stream);
+  const saved = await setClusterEntryStreams(clusterId, next);
+  await audit('cluster.entryStreams.changed', { name: cluster.name, stream, entry, entryStreams: saved }, { projectId: cluster.projectId, userId: user.id });
+  revalidatePath('/p', 'layout');
+  return { entryStreams: saved };
 }
 
 function uptimeText(seconds: number): string {

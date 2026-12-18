@@ -1,6 +1,6 @@
 'use server';
 
-import { revalidatePath } from 'next/cache';
+import { revalidatePath } from '@/services/panel/revalidate';
 import { ruleByKey } from '@/core/rules/catalog';
 import type { RuleParams } from '@/core/rules/types';
 import { prisma } from '@/services/db/client';

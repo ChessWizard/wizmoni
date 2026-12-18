@@ -110,7 +110,9 @@ Bağlam her soru için yeniden kurulur: projenin kaynakları ve durumları, tür
 
 ## wizmoni'nin kendisiyle çalışmak
 
-Claude wizmoni'nin kendi durumunu da görür: açık olayları ve her birinin durum sayfasında nasıl göründüğünü, durum sayfasının bileşenlerini ve her birinin neyi izlediğini. API motoruyla yanıtlarken kendi başına daha derine de bakabilir: bulgular (kaynak başına aktif, çözülmüş ya da arşivlenmiş), bulguları ve zaman çizelgesiyle olaylar, her bileşenin şu anki seviyesi ve nedeniyle durum sayfası, varsayılanları ve bu projedeki değişiklikleriyle kurallar ve gizli bilgileri maskelenmiş olarak bir kaynağın ayarları. Bu okumalar senin projeye erişimini kullanır ve denetim kaydına yazılmaz.
+Claude wizmoni'nin kendi durumunu da görür: açık olayları ve her birinin durum sayfasında nasıl göründüğünü, durum sayfasının bileşenlerini ve her birinin neyi izlediğini. API motoruyla yanıtlarken kendi başına daha derine de bakabilir: bulgular (kaynak başına aktif, çözülmüş ya da arşivlenmiş), bulguları ve zaman çizelgesiyle olaylar, her bileşenin şu anki seviyesi ve nedeniyle durum sayfası, varsayılanları ve bu projedeki değişiklikleriyle kurallar ve gizli bilgileri maskelenmiş olarak bir kaynağın ayarları. Panelin geri kalanı da aynı şekilde erişilebilir: başarısız olanın Claude teşhisiyle CI/CD pipeline çalıştırmaları, kod barındırma hizmetinden canlı okunan pull request'ler, deploy'lardan sonraki regresyon izleme, sürüm akışları ve deploy zamanlamaları, test, yük ve kaos çalıştırmaları, batch job'ların çalıştırmaları ve zamanlamaları, ayın tahminiyle bulut maliyetleri ve bütçeler, bileşenlerinin güncel değerleriyle panolar. Dün geceki deploy'un neden başarısız olduğunu, açık bir pull request'in neyi değiştirdiğini, dünkü sürümün bir servisi yavaşlatıp yavaşlatmadığını, bu ayın ne kadar tutacağını ya da bir panonun şu an ne gösterdiğini sorun. Bir panonun sorgu bileşenleri, panonun kendisinde olduğu gibi senin yetkilerinle çalışır. Bu okumalar senin projeye erişimini kullanır ve denetim kaydına yazılmaz.
+
+Claude Code motorlarının araçları yoktur; bu yüzden bağlam onlar için kısa bir özet de taşır: son yedi günün pipeline çalıştırmaları ile son hatalar ve teşhisleri, son test çalıştırmaları, ayın şimdiye kadarki maliyeti ve panoların adları.
 
 Bir değişiklik işe yarayacaksa Claude onu yapmaz, önerir. Öneri yanıtının altında bir kart olarak görünür: neyi değiştirdiği, şu anki değer, olacağı değer ve nedeni. **Uygula**, ekranların çalıştırdığı aksiyonun aynısını tıklayan kişinin yetkileriyle çalıştırır ve denetim kaydına yazar; **Reddet** öneriyi bırakır. Bir öneri şunları yapabilir:
 
@@ -121,6 +123,34 @@ Bir değişiklik işe yarayacaksa Claude onu yapmaz, önerir. Öneri yanıtını
 - bir kaynağın toplama aralığını değiştirmek, açıp kapatmak ya da başlıklar, kimlik doğrulama, TLS ve gizli bilgiler dışındaki bir ayarını değiştirmek.
 
 Uygulamak operatör rolü ister; değişikliğin kendisi ise ekranın isteyeceği rolü ister: kurallar, durum sayfası ve kaynaklar yönetici ister, bu yüzden bir operatörün bunlardaki **Uygula**'sı başarısız olur ve nedenini söyler. Bir öneri bir kez uygulanır; 24 saat sonra geçersiz olur; değiştirdiği şey bu arada düzenlendiyse hiçbir şeyin fark edilmeden üzerine yazılmaması için uygulanması reddedilir; yenisi için yeniden sor. Claude Code motorlarının araçları yoktur: aynı durumu bağlamdan okur ve önerileri `wizmoni-action` blokları olarak yazar; bunlar da aynı kartlara dönüşür.
+
+## Slack'ten sormak
+
+Bir Slack botu, ekibin asistana Slack'ten soru sormasını sağlar: bota doğrudan mesajla ya da bir kanalda etiketleyerek. Aynı konudaki her yeni mesaj, botu yeniden etiketlemeye gerek kalmadan aynı sohbeti sürdürür; sohbet wizmoni'de **Asistan** altında da görünür. Botları bir yönetici **Ayarlar → Slack** altında kurar.
+
+**Kurulum.** [api.slack.com/apps](https://api.slack.com/apps) adresinde, wizmoni'nin o sekmede gösterdiği manifestten bir uygulama oluşturun, çalışma alanına kurun ve Bot User OAuth Token'ı (`xoxb-…`) kopyalayın; **Basic Information → App-Level Tokens** altında `connections:write` ile bir jeton oluşturun (`xapp-…`). Botu wizmoni'de iki jetonla ekleyin; **Bağlantıyı test et** jetonları denetler. Bot Socket Mode kullanır: bağlantıyı wizmoni Slack'e açar, bu yüzden panelin herkese açık bir adresi gerekmez. Botlar yalnızca arka plan işlerinin çalıştığı yerde bağlanır; `WIZMONI_JOBS=off` ile başlatılan bir sunucuda bağlanmaz.
+
+**Kim yanıt alır.** Slack kullanıcıları wizmoni kullanıcılarıyla e-posta adresinden eşleşir. wizmoni hesabı olmayan ya da hesabı kapatılmış kişiye bu söylenir ve yanıt verilmez; bot ayrıca seçilen kişilerle sınırlanabilir. Herkes kendi wizmoni rolüyle yanıt alır, yani yalnızca panelde açabileceği projeleri görür. Log araması ve değişiklik önerme, paneldeki gibi işletme (operate) rolü ister: görüntüleme (view) rolündeki birine bot, normalde kullanabilse bile bunları sunmaz. Değişen bir rol ya da kapatılan bir hesap bir sonraki mesajda geçerli olur.
+
+**Hangi proje.** Bot seçtiğiniz projelere hizmet eder. Bir sorunun projesi sırasıyla şuradan gelir: mesajın başındaki `project <slug>`, konunun zaten konuştuğu proje, kanalın kendi projesi (kanal ID = proje), botun varsayılan projesi ya da hizmet ettiği tek proje; hiçbiri yoksa bot sorar. Tek başına `project <slug>` konuyu o projeye geçirir.
+
+**Neleri okuyabilir.** Botun kullanabileceği bilgileri seçin: kaynaklar, bulgular ve kurallar, olaylar, durum sayfası, metrik geçmişi, loglar, otomasyon ve yedekler (sürüm akışları ve deploy zamanlamalarıyla), CI/CD (pipeline'lar, pull request'ler ve regresyon izleme), testler, job'lar, maliyetler ve panolar. İşaretlenmeyenler Claude'un okuduğu içerikten çıkarılır ve ilgili araçlar sunulmaz.
+
+**Ne kadar işlem yapabilir.**
+
+- **Yalnızca okuma** — bot yanıt verir, hiçbir zaman değişiklik önermez.
+- **Öner** — öneriler konuda bağlantılı kartlar olarak görünür; wizmoni panelinde uygulanır.
+- **Öner ve uygula** — kartlarda **Uygula** ve **Reddet** düğmeleri olur. Bunları yalnızca projede operatör rolü olanlar kullanabilir; değişiklik panelden yapılmış gibi, o kişinin yetkileriyle çalışır ve botun adıyla birlikte denetim kaydına yazılır.
+
+**Sınırlar.** Botun günlük mesaj sınırı ve kişi başı günlük sınırı vardır; dolunca ertesi güne (UTC) kadar bunu söyler. Kanallar bir listeyle sınırlanabilir, doğrudan mesajlar kapatılabilir. Yanıtlar sohbetler için seçilen motoru kullanır; Slack konusunun eşleşmiş bir makinesi olmadığı için makine motorunun yerine API motoru kullanılır.
+
+**Her biri kendi işine sahip birden fazla bot.** Ekibin ihtiyaç duyduğu kadar bot ekleyin; her biri kendi jetonlarıyla ayrı bir Slack uygulamasıdır: örneğin deploy kanalında bir sürüm botu, olaylar için bir nöbet botu ve finans için yalnızca okuyan bir maliyet botu. Her bot kendi projelerini, kanallarını, kişilerini, bilgilerini, yetkisini, sınırlarını ve dilini tutar; ayrıca:
+
+- **Rol ve talimatlar** — botun ne için olduğunu ve nasıl yanıt vermesi gerektiğini anlatan kısa bir açıklama, örneğin "Ödeme ekibinin sürüm botusun; kısa maddelerle yanıt ver". Yanıtları şekillendirir; botun neyi okuyup ne yapabileceğine yine bilgi ve yetki ayarları karar verir.
+- **Claude modeli ve effort** — bu botun yanıtlarında kullanılan model ve effort; boş bırakılırsa asistanın kendi ayarları geçerlidir.
+- **Şablonlar** — yeni bir bot *Genel asistan*, *Sürüm botu*, *Nöbet botu*, *Maliyet botu* ya da *Rapor botu* şablonuyla başlayabilir; şablon rolü, bilgileri ve yetkiyi doldurur, sonra istediğinizi değiştirirsiniz. **Kopyala**, var olan bir botun ayarlarıyla (jetonları hariç) yeni bir bot başlatır.
+
+Her botun formu, o botun adıyla bir manifest kopyalayabilir. Bir Slack uygulaması iki bota hizmet edemez: wizmoni başka bir botun kullandığı jetonları reddeder.
 
 ## Toplanan geçmiş
 

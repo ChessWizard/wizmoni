@@ -23,6 +23,8 @@ import type { MessageKey } from '@/shared/i18n/translate';
 import type { FormResult } from '../actions';
 import type { SettingsTab } from '../tabs';
 import type { SecuritySettingsData } from './security-panel';
+import type { SlackPanelData } from './slack-panel';
+import { SlackPanel } from './slack-panel';
 import { SecurityPanel } from './security-panel';
 import {
   addUserAction,
@@ -583,7 +585,7 @@ function AppearancePanel({ theme }: { theme: ThemeChoice }) {
   );
 }
 
-const TAB_ICON: Record<SettingsTab, IconName> = { general: 'settings', people: 'users', security: 'lock', assistant: 'assistant', mail: 'send', machines: 'server', data: 'layers', account: 'shield' };
+const TAB_ICON: Record<SettingsTab, IconName> = { general: 'settings', people: 'users', security: 'lock', assistant: 'assistant', slack: 'message', mail: 'send', machines: 'server', data: 'layers', account: 'shield' };
 
 export interface SettingsData {
   general?: { retention: { notificationDays: number }; console: { targetUtilization: number }; brand: BrandView & { faviconUrl: string | null }; storedBrand: { name: string; description: string } | null };
@@ -593,6 +595,7 @@ export interface SettingsData {
   data?: { retention: { rawDays: number; minuteDays: number; hourDays: number; notificationDays: number }; storage: StorageStatus };
   account?: { theme: ThemeChoice };
   mail?: { view: MailView };
+  slack?: SlackPanelData;
   security?: SecuritySettingsData;
 }
 
@@ -639,6 +642,7 @@ export function ConsoleSettingsScreen({
       {tab === 'security' && data.security ? <SecurityPanel data={data.security} /> : null}
       {tab === 'assistant' && data.assistant ? <AssistantPanel initial={data.assistant.assistant} ready={data.assistant.ready} canConfigure={canConfigure} /> : null}
       {tab === 'mail' && data.mail ? <MailPanel initial={data.mail.view} /> : null}
+      {tab === 'slack' && data.slack ? <SlackPanel data={data.slack} /> : null}
       {tab === 'machines' && data.machines ? <MachinesPanel machines={data.machines.machines} pending={data.machines.pendingPairing} panelUrl={panelUrl} canPair={canPair} /> : null}
       {tab === 'data' && data.data ? <StoragePanel status={data.data.storage} retention={data.data.retention} canConfigure={canConfigure} /> : null}
       {tab === 'account' && data.account ? (

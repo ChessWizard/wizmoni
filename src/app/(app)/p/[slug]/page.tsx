@@ -1,14 +1,17 @@
 import { prisma } from '@/services/db/client';
 import { parsePositions } from '@/core/topology/layout';
+import { can } from '@/core/auth/roles';
 import { projectLive } from '@/services/live/views';
+import { invalidResources } from '@/services/resources/repo';
 import { loadProject } from '@/features/projects/load';
 import { OverviewScreen } from '@/features/overview/components/overview-screen';
 
 export default async function ProjectOverviewPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const project = await loadProject(slug);
-  const [live, findings] = await Promise.all([
+  const [live, invalid, findings] = await Promise.all([
     projectLive(project.id),
+    invalidResources(project.id),
     prisma.finding.findMany({
       where: { projectId: project.id, status: { in: ['OPEN', 'ACKNOWLEDGED'] }, severity: { in: ['CRIT', 'WARN'] } },
       orderBy: [{ severity: 'desc' }, { lastSeenAt: 'desc' }],
@@ -21,6 +24,8 @@ export default async function ProjectOverviewPage({ params }: { params: Promise<
       project={{ id: project.id, slug: project.slug, name: project.name, description: project.description }}
       layout={parsePositions(project.topologyLayout, new Set(live.resources.map((resource) => resource.id)))}
       initial={live}
+      invalid={invalid}
+      canConfigure={can(project.role, 'configure')}
       findings={findings.map((finding) => ({
         id: finding.id,
         ruleKey: finding.ruleKey,

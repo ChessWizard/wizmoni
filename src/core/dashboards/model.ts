@@ -3,6 +3,7 @@ import { formatBytes, formatCompact, formatDuration, formatNumber, formatPercent
 import type { RangeKey } from '@/core/metrics/tiers';
 import type { ResourceKind } from '@/core/resources/kinds';
 import { MAX_QUERY_COLUMNS, QUERY_AGGREGATES, QUERY_REFRESH, QUERY_UNITS, QUERY_VIEWS } from './query';
+import { COMBINE_MODES, MAX_COMPUTED, MAX_EXTRA_SOURCES, PRIMARY_ALIAS, aliasSchema, computedSchema, extraSourceSchema } from './combine';
 
 export const PLANNED_KINDS = ['metric', 'stat', 'findings', 'incidents', 'slo', 'check', 'resources', 'budget', 'text'] as const;
 export const WIDGET_KINDS = [...PLANNED_KINDS, 'query'] as const;
@@ -100,6 +101,10 @@ const queryDefinition = {
   params: z.record(z.string().max(64), z.string().max(20_000, 'dashboards.error.sqlLength')).default({}),
   member: z.string().trim().max(64).nullable().default(null),
   refresh: z.enum(QUERY_REFRESH).default('5m'),
+  alias: aliasSchema.default(PRIMARY_ALIAS),
+  sources: z.array(extraSourceSchema).max(MAX_EXTRA_SOURCES).default([]),
+  combine: z.enum(COMBINE_MODES).default('join'),
+  computed: z.array(computedSchema).max(MAX_COMPUTED).default([]),
 };
 const queryWidget = z.object({
   ...base,
@@ -275,7 +280,7 @@ const BYTE_KEYS = new Set(['server.mem', 'ch.memory', 'js.storage', 'js.storage_
 const PCT_KEYS = new Set(['platform.memory', 'redis.hit_ratio']);
 const SEC_KEYS = new Set(['ch.replica_delay', 'cluster.replica_delay', 'redis.repl_lag']);
 const RATIO_KEYS = new Set(['server.up', 'health.up', 'endpoint.up', 'up']);
-const RATE_KEYS = new Set(['pg.tps', 'cluster.load_in', 'cluster.load_out', 'cluster.internal_in', 'cluster.internal_out']);
+const RATE_KEYS = new Set(['pg.tps', 'cluster.load_in', 'cluster.load_out', 'cluster.internal_in', 'cluster.internal_out', 'cluster.entry_rate']);
 
 export function metricUnit(key: string): MetricUnit {
   if (PCT_KEYS.has(key) || /_pct$/.test(key) || /\.cpu$/.test(key)) return 'pct';

@@ -246,7 +246,7 @@ async function collectClusterResource(resource: ResourceRecord) {
   const now = Date.now();
   let derived: ClusterDerived;
   if (config.memberKind === 'nats') {
-    derived = mergeNats({ name: resource.name, members: await memberReadings<NatsDerived>(members), now, quorum: config.quorum });
+    derived = mergeNats({ name: resource.name, members: await memberReadings<NatsDerived>(members), now, quorum: config.quorum, entryStreams: config.entryStreams });
   } else if (config.memberKind === 'redis') {
     derived = mergeRedis({ members: await memberReadings<RedisDerived>(members), now, quorum: config.quorum });
   } else {

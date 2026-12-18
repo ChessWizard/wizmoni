@@ -12,10 +12,13 @@ import { FormResultLine } from './form-result';
 import { PasswordInput } from '@/shared/ui/password-input';
 
 type Security = 'tls' | 'starttls' | 'none';
+type Provider = 'smtp' | 'brevo';
 const DEFAULT_PORT: Record<Security, number> = { tls: 465, starttls: 587, none: 25 };
 
 export function MailPanel({ initial }: { initial: MailView }) {
   const t = useTranslator();
+  const [provider, setProvider] = useState<Provider>(initial.provider);
+  const [apiKey, setApiKey] = useState('');
   const [host, setHost] = useState(initial.host);
   const [port, setPort] = useState(initial.port);
   const [security, setSecurity] = useState<Security>(initial.security);
@@ -31,11 +34,12 @@ export function MailPanel({ initial }: { initial: MailView }) {
   const save = () =>
     start(async () => {
       setTestResult(null);
-      setResult(await saveMailAction({ host, port, security, user, password: clearPassword ? '' : password ? password : null, from, fromName, rejectUnauthorized }));
+      setResult(await saveMailAction({ provider, apiKey: apiKey.trim() ? apiKey.trim() : null, host, port, security, user, password: clearPassword ? '' : password ? password : null, from, fromName, rejectUnauthorized }));
       setPassword('');
+      setApiKey('');
     });
   return (
-    <Panel title={t('mail.title')} icon="send" actions={<Chip tone={initial.configured ? 'ok' : 'muted'}>{initial.configured ? t('mail.ready') : t('mail.notReady')}</Chip>}>
+    <Panel title={t('mail.title')} icon="send" actions={<Chip tone={initial.configured ? 'ok' : 'muted'}>{initial.configured ? `${t('mail.ready')} · ${initial.provider === 'brevo' ? 'Brevo' : 'SMTP'}` : t('mail.notReady')}</Chip>}>
       <form
         className="form"
         onSubmit={(event) => {
@@ -44,6 +48,36 @@ export function MailPanel({ initial }: { initial: MailView }) {
         }}
       >
         <p className="small muted">{t('mail.lede')}</p>
+        <div className="field">
+          <span className="label">{t('mail.field.provider')}</span>
+          <Segmented<Provider>
+            value={provider}
+            onChange={setProvider}
+            options={[
+              { value: 'smtp', label: 'SMTP' },
+              { value: 'brevo', label: 'Brevo' },
+            ]}
+          />
+          <span className="hint">{t(`mail.provider.${provider}Hint`)}</span>
+        </div>
+        {provider === 'brevo' ? (
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor="mail-brevo-key">{t('mail.brevo.key')}</label>
+              <PasswordInput id="mail-brevo-key" className="input mono" value={apiKey} onChange={(event) => setApiKey(event.target.value)} autoComplete="off" placeholder={initial.hasApiKey ? `${t('channel.keepSecret')} (${initial.apiKeyHint ?? ''})` : 'xkeysib-…'} />
+              <span className="hint">{t('mail.brevo.keyHint')}</span>
+            </div>
+            <div className="field">
+              <label htmlFor="mail-brevo-from">{t('mail.field.from')}</label>
+              <input id="mail-brevo-from" className="input mono" type="email" value={from} onChange={(event) => setFrom(event.target.value)} placeholder="wizmoni@example.com" />
+              <span className="hint">{t('mail.brevo.fromHint')}</span>
+            </div>
+            <div className="field">
+              <label htmlFor="mail-brevo-from-name">{t('mail.field.fromName')}</label>
+              <input id="mail-brevo-from-name" className="input" value={fromName} onChange={(event) => setFromName(event.target.value)} maxLength={70} />
+            </div>
+          </div>
+        ) : (
         <div className="form-grid">
           <div className="field">
             <label htmlFor="mail-host">{t('mail.field.host')}</label>
@@ -100,6 +134,7 @@ export function MailPanel({ initial }: { initial: MailView }) {
             <span className="hint">{t('mail.field.verifyHint')}</span>
           </div>
         </div>
+        )}
         <div className="row wrap">
           <button type="submit" className="btn btn-primary" disabled={pending}>
             {pending ? <Icon name="refresh" size={14} className="spin" /> : <Icon name="check" size={14} />}
@@ -108,8 +143,8 @@ export function MailPanel({ initial }: { initial: MailView }) {
           <button
             type="button"
             className="btn"
-            disabled={pending || !initial.configured}
-            title={initial.configured ? undefined : t('mail.saveFirst')}
+            disabled={pending || !initial.configured || provider !== initial.provider}
+            title={initial.configured && provider === initial.provider ? undefined : t('mail.saveFirst')}
             onClick={() =>
               start(async () => {
                 setTestResult(null);

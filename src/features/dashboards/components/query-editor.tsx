@@ -1,70 +1,32 @@
 'use client';
 
-import { useEffect, useState } from 'react';
 import type { BoardPeriod, QueryDefinition, Widget, WidgetOf } from '@/core/dashboards/model';
 import { MAX_QUERY_SERIES, QUERY_AGGREGATES, QUERY_REFRESH, QUERY_UNITS, QUERY_VIEWS, columnLabel, numericKeys, resolveMapping, timeKeys } from '@/core/dashboards/query';
 import type { QueryView } from '@/core/dashboards/query';
-import { QUERY_GROUPS } from '@/core/explorer/catalog';
-import type { SqlDialect } from '@/core/sql/complete';
-import type { QueryOffer } from '@/services/explorer/run';
 import type { MessageKey } from '@/shared/i18n/translate';
-import { hasKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { cn } from '@/shared/lib/cn';
 import { FieldLabel } from '@/shared/ui/help-tip';
 import type { IconName } from '@/shared/ui/icons';
 import { Icon } from '@/shared/ui/icons';
-import { InlineMarkdown } from '@/shared/ui/markdown';
-import { InlineSkeleton } from '@/shared/ui/skeleton';
 import { SelectBox } from '@/shared/ui/select-box';
-import { queryOffersAction } from '@/features/dashboards/actions';
 import { ColumnSettings } from './column-settings';
-import { SqlEditor } from './sql-editor';
 import type { DashboardSources } from './labels';
 import type { WidgetProject } from './widget-content';
 import { definitionOf, useQueryError, useQueryRun } from './query-widget';
+import { CombineFields } from './combine-editor';
+import { DEFAULT_QUERY, SourcePicker } from './source-picker';
 
 const VIEW_ICON: Record<QueryView, IconName> = { table: 'columns', number: 'gauge', line: 'activity', bar: 'signal', pie: 'target' };
-const WORD_OPTIONS = new Set(['all', 'any', 'slow', 'failed']);
 
-export const DEFAULT_QUERY: Record<string, string> = { postgres: 'pg.sql', clickhouse: 'ch.sql', nats: 'nats.streams', redis: 'redis.info' };
+export { DEFAULT_QUERY };
 
 export function preferredResource(sources: DashboardSources): { id: string; kind: string } | null {
   return sources.resources.find((item) => item.kind === 'postgres' || item.kind === 'clickhouse') ?? sources.resources[0] ?? null;
 }
 
-interface Offer {
-  resourceId: string;
-  queries: QueryOffer[];
-  members: { id: string; name: string; host: string }[];
-  error: string | null;
-}
-
-function useOffer(projectId: string, resourceId: string): Offer | null {
-  const [offer, setOffer] = useState<Offer | null>(null);
-  useEffect(() => {
-    if (!resourceId) return;
-    let live = true;
-    queryOffersAction(projectId, resourceId)
-      .then((result) => {
-        if (live) setOffer('error' in result ? { resourceId, queries: [], members: [], error: result.error } : { resourceId, ...result, error: null });
-      })
-      .catch(() => {
-        if (live) setOffer({ resourceId, queries: [], members: [], error: 'dashboards.query.offersFailed' });
-      });
-    return () => {
-      live = false;
-    };
-  }, [projectId, resourceId]);
-  return offer?.resourceId === resourceId ? offer : null;
-}
-
 function same(draft: QueryDefinition, applied: QueryDefinition | null): boolean {
   return applied !== null && JSON.stringify(draft) === JSON.stringify(applied);
-}
-
-function needsInput(offer: QueryOffer | undefined): boolean {
-  return Boolean(offer?.params.some((param) => param.required && param.default === undefined));
 }
 
 function ColumnChecks({ id, label, help, helpLabel, options, chosen, max, name, onChange }: { id: string; label: string; help: string; helpLabel: string; options: string[]; chosen: string[]; max?: number; name: (key: string) => string; onChange: (next: string[]) => void }) {
@@ -130,9 +92,7 @@ export function QueryFields({
 }) {
   const t = useTranslator();
   const errorText = useQueryError();
-  const offer = useOffer(project.id, draft.resourceId);
   const { data, error, loading } = useQueryRun(project.id, applied, range);
-  const current = offer?.queries.find((item) => item.id === draft.query);
   const definition = definitionOf(draft);
   const changed = !same(definition, applied);
   const table = data?.table ?? null;
@@ -145,22 +105,7 @@ export function QueryFields({
     return label === key ? key : `${label} (${key})`;
   };
 
-  const pickResource = (resourceId: string) => {
-    const kind = sources.resources.find((item) => item.id === resourceId)?.kind ?? '';
-    const next = { resourceId, query: DEFAULT_QUERY[kind] ?? '', params: {}, member: null };
-    update({ ...next, x: null, y: [], split: null } as Partial<Widget>);
-    onRun(next.query ? { ...definition, ...next } : null);
-  };
-
-  const pickQuery = (query: string) => {
-    const next = { query, params: {} };
-    update({ ...next, x: null, y: [], split: null } as Partial<Widget>);
-    onRun(query && !needsInput(offer?.queries.find((item) => item.id === query)) ? { ...definition, ...next } : null);
-  };
-
   const run = () => onRun(draft.query ? definition : null);
-  const dialect: SqlDialect | null = draft.query === 'pg.sql' ? 'postgres' : draft.query === 'ch.sql' ? 'clickhouse' : null;
-  const setParam = (name: string, value: string) => update({ params: { ...draft.params, [name]: value } } as Partial<Widget>);
 
   let status: string;
   if (!applied) status = t('dashboards.query.notRun');
@@ -171,123 +116,22 @@ export function QueryFields({
 
   return (
     <>
-      <div className="field">
-        <FieldLabel htmlFor="widget-resource" help={help('queryResource')} helpLabel={helpLabel}>
-          {t('dashboards.editor.resource')}
-        </FieldLabel>
-        <SelectBox id="widget-resource" className="select" value={draft.resourceId} onChange={(event) => pickResource(event.target.value)}>
-          {sources.resources.map((resource) => (
-            <option key={resource.id} value={resource.id}>
-              {resource.name} · {t(`kind.${resource.kind}` as MessageKey)}
-            </option>
-          ))}
-        </SelectBox>
-      </div>
+      <SourcePicker
+        project={project}
+        sources={sources}
+        value={draft}
+        idPrefix="widget"
+        help={help}
+        helpLabel={helpLabel}
+        onChange={(patch, runnable) => {
+          const switched = 'resourceId' in patch || 'query' in patch;
+          update({ ...patch, ...(switched ? { x: null, y: [], split: null } : {}) } as Partial<Widget>);
+          if (switched) onRun(runnable ? { ...definition, ...patch } : null);
+        }}
+        onRun={(params) => onRun({ ...definition, params })}
+      />
 
-      <div className="field">
-        <FieldLabel htmlFor="widget-query" help={help('query')} helpLabel={helpLabel}>
-          {t('dashboards.query.query')}
-        </FieldLabel>
-        {!offer ? (
-          <InlineSkeleton lines={1} />
-        ) : offer.error ? (
-          <span className="error-text small">{errorText(offer.error)}</span>
-        ) : (
-          <SelectBox id="widget-query" className="select" value={current ? draft.query : ''} onChange={(event) => pickQuery(event.target.value)}>
-            {!current ? <option value="">{t('dashboards.query.pickQuery')}</option> : null}
-            {QUERY_GROUPS.filter((group) => offer.queries.some((item) => item.group === group)).map((group) => (
-              <optgroup key={group} label={t(`explorer.group.${group}` as MessageKey)}>
-                {offer.queries
-                  .filter((item) => item.group === group)
-                  .map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {t(`explorer.q.${item.id}.title` as MessageKey)}
-                    </option>
-                  ))}
-              </optgroup>
-            ))}
-          </SelectBox>
-        )}
-        {current && hasKey(`explorer.q.${current.id}.about`) ? <span className="hint">{t(`explorer.q.${current.id}.about` as MessageKey)}</span> : null}
-      </div>
-
-      {offer?.members.length ? (
-        <div className="field">
-          <FieldLabel htmlFor="widget-member" help={help('queryMember')} helpLabel={helpLabel}>
-            {t('dashboards.query.member')}
-          </FieldLabel>
-          <SelectBox id="widget-member" className="select" value={draft.member ?? ''} onChange={(event) => update({ member: event.target.value || null } as Partial<Widget>)}>
-            <option value="">{t('dashboards.query.allMembers')}</option>
-            {offer.members.map((member) => (
-              <option key={member.id} value={member.id}>
-                {member.name}
-              </option>
-            ))}
-          </SelectBox>
-        </div>
-      ) : null}
-
-      {current?.params.filter((param) => !(dialect === 'postgres' && param.name === 'database' && current.params.some((item) => item.type === 'sql'))).map((param) => (
-        <div key={param.name} className="field">
-          <label htmlFor={`widget-param-${param.name}`}>
-            {t(`explorer.param.${param.name}` as MessageKey)}
-            {param.required ? ' *' : ''}
-          </label>
-          {param.type === 'select' ? (
-            <SelectBox id={`widget-param-${param.name}`} className="select" value={draft.params[param.name] ?? param.default ?? ''} onChange={(event) => setParam(param.name, event.target.value)}>
-              {(param.options ?? []).map((option) => (
-                <option key={option} value={option}>
-                  {WORD_OPTIONS.has(option) ? t(`explorer.option.${option}` as MessageKey) : option}
-                </option>
-              ))}
-            </SelectBox>
-          ) : param.type === 'sql' && dialect ? (
-            <SqlEditor
-              id={`widget-param-${param.name}`}
-              projectId={project.id}
-              resourceId={draft.resourceId}
-              member={draft.member}
-              dialect={dialect}
-              value={draft.params[param.name] ?? param.default ?? ''}
-              database={draft.params.database?.trim() || null}
-              onChange={(sql) => setParam(param.name, sql)}
-              onDatabase={current?.params.some((item) => item.name === 'database') ? (database) => setParam('database', database) : null}
-              onRun={(sql) => onRun({ ...definition, params: { ...draft.params, [param.name]: sql } })}
-            />
-          ) : param.type === 'sql' ? (
-            <>
-              <textarea
-                id={`widget-param-${param.name}`}
-                className="textarea mono query-sql"
-                rows={8}
-                spellCheck={false}
-                value={draft.params[param.name] ?? param.default ?? ''}
-                onChange={(event) => setParam(param.name, event.target.value)}
-                onKeyDown={(event) => {
-                  if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
-                    event.preventDefault();
-                    onRun({ ...definition, params: { ...draft.params, [param.name]: event.currentTarget.value } });
-                  }
-                }}
-              />
-              <span className="hint">
-                <InlineMarkdown text={t('dashboards.query.variables')} />
-              </span>
-            </>
-          ) : (
-            <input
-              id={`widget-param-${param.name}`}
-              className={cn('input', param.type !== 'number' && 'mono')}
-              type={param.type === 'number' ? 'number' : 'text'}
-              min={param.min}
-              max={param.max}
-              value={draft.params[param.name] ?? ''}
-              placeholder={param.default ?? ''}
-              onChange={(event) => setParam(param.name, event.target.value)}
-            />
-          )}
-        </div>
-      ))}
+      <CombineFields project={project} sources={sources} draft={draft} definition={definition} parts={data?.parts ?? []} computedErrors={data?.computedErrors ?? []} help={help} helpLabel={helpLabel} update={update} onRun={onRun} />
 
       <div className="query-run">
         <button type="button" className="btn btn-sm btn-primary" onClick={run} disabled={!draft.query || loading}>

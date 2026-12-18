@@ -392,6 +392,7 @@ export const clusterConfigSchema = z.object({
   memberKind: z.enum(CLUSTERABLE_KINDS),
   quorum: z.number().int().min(1).max(64).nullable().default(null),
   note: z.string().trim().max(200).default(''),
+  entryStreams: z.array(z.string().trim().min(1).max(255)).max(50).default([]),
 });
 export type ClusterConfig = z.infer<typeof clusterConfigSchema>;
 
@@ -516,6 +517,14 @@ export function secretSchemaFor(kind: ResourceKind) {
 
 export function parseConfig(kind: ResourceKind, value: unknown): ResourceConfig {
   return configSchemaFor(kind).parse(value);
+}
+
+export function configIssue(kind: ResourceKind, value: unknown): string | null {
+  const result = configSchemaFor(kind).safeParse(value);
+  if (result.success) return null;
+  const issue = result.error.issues[0];
+  const path = issue?.path.map(String).join('.') ?? '';
+  return path ? `${path}: ${issue?.message ?? ''}` : (issue?.message ?? 'invalid');
 }
 
 /** Secret fields a kind accepts, so a form can send only what changed and keep the rest. */

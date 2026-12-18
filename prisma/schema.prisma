@@ -179,6 +179,9 @@ model Project {
   repoLinks        RepoLink[]
   pipelineRuns     PipelineRun[]
   deployChecks     DeployCheck[]
+  deployFlows      DeployFlow[]
+  deployFlowRuns   DeployFlowRun[]
+  deploySchedules  DeploySchedule[]
   testScenarios    TestScenario[]
   testRuns         TestRun[]
 }
@@ -564,22 +567,23 @@ model FlowRun {
 }
 
 model ChatSession {
-  id          String        @id @default(cuid())
-  projectId   String
-  resourceId  String?
-  findingId   String?
-  title       String
-  engine      String
-  externalId  String?
+  id           String            @id @default(cuid())
+  projectId    String
+  resourceId   String?
+  findingId    String?
+  title        String
+  engine       String
+  externalId   String?
   /// For the agent engine: the paired machine this conversation runs on, since a Claude Code session resumes only where it began.
-  agentId     String?
-  subject     Json?
-  createdById String?
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
-  project     Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  messages    ChatMessage[]
-  actions     AssistantAction[]
+  agentId      String?
+  subject      Json?
+  createdById  String?
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+  project      Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  messages     ChatMessage[]
+  actions      AssistantAction[]
+  slackThreads SlackThread[]
 
   @@index([projectId, updatedAt])
 }
@@ -1569,4 +1573,119 @@ model DeployCheck {
   @@index([projectId, checkedAt])
   @@index([resourceId, checkedAt])
   @@index([status, confirmAt])
+}
+
+model SlackBot {
+  id          String        @id @default(cuid())
+  name        String        @unique
+  enabled     Boolean       @default(true)
+  secret      String
+  config      Json
+  teamId      String?
+  teamName    String?
+  botUserId   String?
+  status      String        @default("idle")
+  lastError   String?
+  connectedAt DateTime?
+  createdById String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  threads     SlackThread[]
+  usage       SlackUsage[]
+}
+
+model SlackThread {
+  id        String      @id @default(cuid())
+  botId     String
+  channelId String
+  threadTs  String
+  sessionId String
+  projectId String
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+  bot       SlackBot    @relation(fields: [botId], references: [id], onDelete: Cascade)
+  session   ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([botId, channelId, threadTs])
+  @@index([sessionId])
+}
+
+model SlackUsage {
+  botId    String
+  day      String
+  userKey  String
+  messages Int      @default(0)
+  bot      SlackBot @relation(fields: [botId], references: [id], onDelete: Cascade)
+
+  @@id([botId, day, userKey])
+}
+
+model DeployFlow {
+  id          String           @id @default(cuid())
+  projectId   String
+  name        String
+  description String           @default("")
+  definition  Json
+  createdById String?
+  updatedById String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  project     Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  runs        DeployFlowRun[]
+  schedules   DeploySchedule[]
+
+  @@unique([projectId, name])
+}
+
+model DeployFlowRun {
+  id          String      @id @default(cuid())
+  projectId   String
+  flowId      String?
+  scheduleId  String?
+  name        String
+  definition  Json
+  selection   String[]    @default([])
+  status      String      @default("running")
+  trigger     String      @default("manual")
+  steps       Json
+  preflight   Json        @default("[]")
+  error       String?
+  version     Int         @default(0)
+  startedById String?
+  startedAt   DateTime    @default(now())
+  endedAt     DateTime?
+  updatedAt   DateTime    @updatedAt
+  project     Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  flow        DeployFlow? @relation(fields: [flowId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, startedAt])
+  @@index([flowId, startedAt])
+  @@index([status])
+}
+
+model DeploySchedule {
+  id             String      @id @default(cuid())
+  projectId      String
+  name           String
+  flowId         String?
+  linkIds        String[]    @default([])
+  selection      String[]    @default([])
+  verify         Boolean     @default(true)
+  cron           String?
+  runAt          DateTime?
+  timeZone       String      @default("UTC")
+  enabled        Boolean     @default(true)
+  skipIfIncident Boolean     @default(true)
+  nextRunAt      DateTime?
+  lastRunAt      DateTime?
+  lastRunId      String?
+  lastResult     String?
+  createdById    String?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+  project        Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  flow           DeployFlow? @relation(fields: [flowId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@index([enabled, nextRunAt])
 }
