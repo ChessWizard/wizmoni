@@ -319,5 +319,5 @@ Before a sales campaign, the stress proposal runs in a sandbox on a developer's 
 The load tests and chaos experiments of the workers behind it tell the rest. A k6 run from CI against two worker instances saturates at 230 messages a second (the backlog grew): a measured 115 per instance, applied to the worker. A chaos run scales the workers from 3 to 1 for 5 minutes with the guardrail `worker.backlog ≤ 50000`: the backlog peaks at 8,000 and drains 4 minutes after the rollback, so the hypothesis passes and **Planning → Dependencies** shows the workers as proved.
 
 <!-- foot -->
-← Previous: [CI/CD providers: GitLab CI, Cloud Build and Argo CD](36-ci-cd-providers.md) · [Documentation](README.md)
+← Previous: [CI/CD providers: GitLab CI, Cloud Build and Argo CD](36-ci-cd-providers.md) · [Documentation](README.md) · Next: [Bots](38-bots.md) →
 <!-- /foot -->

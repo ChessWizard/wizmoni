@@ -319,5 +319,5 @@ Bir satış kampanyasından önce stres önerisi bir geliştiricinin dizüstü b
 Arkasındaki worker'ların yük testleri ve kaos deneyleri gerisini anlatır. CI'dan iki worker instance'ına karşı çalıştırılan bir k6 testi saniyede 230 mesajda doyar (birikim büyüdü): instance başına ölçülen 115, worker'a uygulanır. Bir kaos çalıştırması `worker.backlog ≤ 50000` koruma sınırıyla worker'ları 5 dakikalığına 3'ten 1'e indirir: birikim 8.000'de zirve yapar ve geri almadan 4 dakika sonra erir; hipotez geçer ve **Planlama → Bağımlılıklar** worker'ları kanıtlanmış gösterir.
 
 <!-- foot -->
-← Önceki: [CI/CD sağlayıcıları: GitLab CI, Cloud Build ve Argo CD](36-ci-cd-providers.md) · [Dokümantasyon](README.md)
+← Önceki: [CI/CD sağlayıcıları: GitLab CI, Cloud Build ve Argo CD](36-ci-cd-providers.md) · [Dokümantasyon](README.md) · Sonraki: [Botlar](38-bots.md) →
 <!-- /foot -->

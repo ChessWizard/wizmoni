@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { SlackBot } from '@prisma/client';
+import type { Bot } from '@prisma/client';
 import { encryptJson } from '@/services/auth/crypto';
-import type { SocketLike } from '@/features/slack/runtime';
-import { botVersion, connectBot, retryDelay } from '@/features/slack/runtime';
+import type { ChannelWithBot } from '@/services/bots/channels';
+import type { SocketLike } from '@/features/bots/slack/runtime';
+import { channelVersion, connectSlack, retryDelay } from '@/features/bots/slack/runtime';
 import type { SlackIncoming } from '@/core/slack/events';
 
 class FakeSocket implements SocketLike {
@@ -29,22 +30,22 @@ class FakeSocket implements SocketLike {
   }
 }
 
-function row(over: Partial<SlackBot> = {}): SlackBot {
+function row(over: Partial<ChannelWithBot> = {}, bot: Partial<Bot> = {}): ChannelWithBot {
   return {
-    id: 'bot-1',
-    name: 'ops',
+    id: 'channel-1',
+    botId: 'bot-1',
+    provider: 'slack',
     enabled: true,
     secret: encryptJson({ botToken: 'xoxb-1111111111-abcdef', appToken: 'xapp-1-A111-222-abcdef' }),
-    config: { projectIds: ['p1'] },
-    teamId: 'T1',
-    teamName: 'Team',
-    botUserId: 'UBOT',
+    config: { teamId: 'T1', teamName: 'Team', botUserId: 'UBOT' },
+    externalId: 'T1:UBOT',
     status: 'idle',
     lastError: null,
     connectedAt: null,
-    createdById: null,
+    lastEventAt: null,
     createdAt: new Date(0),
     updatedAt: new Date(1_000),
+    bot: { id: 'bot-1', name: 'Ada', description: '', purpose: 'team', audience: 'internal', enabled: true, config: {}, createdById: null, createdAt: new Date(0), updatedAt: new Date(1_000), ...bot },
     ...over,
   };
 }
@@ -59,14 +60,14 @@ describe('slack socket connection', () => {
     const handled: SlackIncoming[] = [];
     const states: string[] = [];
     const openUrl = vi.fn(async () => `wss://socket.test/${sockets.length}`);
-    const connection = connectBot(row(), {
+    const connection = connectSlack(row(), {
       openUrl,
       socket: () => {
         const socket = new FakeSocket();
         sockets.push(socket);
         return socket;
       },
-      handle: async (_bot, incoming) => {
+      handle: async (_ctx, incoming) => {
         handled.push(incoming);
       },
       state: async (_id, state) => {
@@ -106,10 +107,10 @@ describe('slack socket connection', () => {
     const done: string[] = [];
     const socket = new FakeSocket();
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const connection = connectBot(row(), {
+    const connection = connectSlack(row(), {
       openUrl: async () => 'wss://socket.test',
       socket: () => socket,
-      handle: async (_bot, incoming) => {
+      handle: async (_ctx, incoming) => {
         running += 1;
         peak = Math.max(peak, running);
         await new Promise((resolve) => setTimeout(resolve, 5));
@@ -132,7 +133,7 @@ describe('slack socket connection', () => {
 
   it('reports unreadable tokens and backs off when Slack cannot be reached', async () => {
     const states: { status: string; lastError?: string | null }[] = [];
-    const broken = connectBot(row({ secret: 'garbage' }), { state: async (_id, state) => void states.push(state), openUrl: vi.fn() });
+    const broken = connectSlack(row({ secret: 'garbage' }), { state: async (_id, state) => void states.push(state), openUrl: vi.fn() });
     expect(states).toEqual([{ status: 'error', lastError: 'slack.error.secret' }]);
     broken.stop();
 
@@ -140,7 +141,7 @@ describe('slack socket connection', () => {
     const openUrl = vi.fn(async () => {
       throw new Error('unreachable');
     });
-    const failing = connectBot(row(), { openUrl, socket: () => new FakeSocket(), handle: async () => undefined, state: async () => undefined, retryMs: () => 1_000 });
+    const failing = connectSlack(row(), { openUrl, socket: () => new FakeSocket(), handle: async () => undefined, state: async () => undefined, retryMs: () => 1_000 });
     await vi.advanceTimersByTimeAsync(0);
     expect(openUrl).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1_000);
@@ -151,13 +152,14 @@ describe('slack socket connection', () => {
     expect([0, 1, 5, 6, 10].map(retryDelay)).toEqual([1_000, 2_000, 32_000, 60_000, 60_000]);
   });
 
-  it('reconnects only when the bot settings change, not when its status is written', () => {
+  it('reconnects only when the channel settings change, not when its status or the bot persona is written', () => {
     const base = row();
-    const same = (over: Partial<SlackBot>) => row({ secret: base.secret, ...over });
-    expect(botVersion(same({ status: 'connected', connectedAt: new Date(5_000), updatedAt: new Date(9_000), lastError: 'x' }))).toBe(botVersion(base));
-    expect(botVersion(same({ config: { projectIds: ['p2'] } }))).not.toBe(botVersion(base));
-    expect(botVersion(same({ name: 'release' }))).not.toBe(botVersion(base));
-    expect(botVersion(same({ enabled: false }))).not.toBe(botVersion(base));
-    expect(botVersion(row({ secret: encryptJson({ botToken: 'xoxb-2222222222-abcdef', appToken: 'xapp-1-A111-222-abcdef' }) }))).not.toBe(botVersion(base));
+    const same = (over: Partial<ChannelWithBot>, bot: Partial<Bot> = {}) => row({ secret: base.secret, ...over }, bot);
+    expect(channelVersion(same({ status: 'connected', connectedAt: new Date(5_000), lastEventAt: new Date(6_000), updatedAt: new Date(9_000), lastError: 'x' }))).toBe(channelVersion(base));
+    expect(channelVersion(same({}, { name: 'Lin', config: { persona: 'changed' }, updatedAt: new Date(9_000) }))).toBe(channelVersion(base));
+    expect(channelVersion(same({ config: { teamId: 'T1', teamName: 'Team', botUserId: 'UBOT', channels: ['C1'] } }))).not.toBe(channelVersion(base));
+    expect(channelVersion(same({ enabled: false }))).not.toBe(channelVersion(base));
+    expect(channelVersion(same({}, { enabled: false }))).not.toBe(channelVersion(base));
+    expect(channelVersion(row({ secret: encryptJson({ botToken: 'xoxb-2222222222-abcdef', appToken: 'xapp-1-A111-222-abcdef' }) }))).not.toBe(channelVersion(base));
   });
 });

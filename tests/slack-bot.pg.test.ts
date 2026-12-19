@@ -1,33 +1,43 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { prisma as Client } from '@/services/db/client';
-import type * as ChatModule from '@/services/claude/chat';
-import type { AssistantScope } from '@/core/slack/model';
-import type { ChatChunk } from '@/services/claude/engines';
+import type * as EnginesModule from '@/services/claude/engines';
+import type * as SettingsModule from '@/services/settings/settings';
+import type { ChatChunk, ChatTools, HistoryTurn } from '@/services/claude/engines';
 import type { SlackClient } from '@/services/slack/api';
-import type { BotContext } from '@/features/slack/handle';
+import type { SlackBotContext } from '@/features/bots/slack/handle';
 
 const url = process.env.WIZMONI_TEST_DATABASE_URL;
 
-const chat = vi.hoisted(() => ({ calls: [] as { sessionId: string; question: string; userId: string; scope: AssistantScope | undefined }[], propose: true }));
+interface Call {
+  system: string;
+  context: string;
+  question: string;
+  history: HistoryTurn[];
+  tools: string[];
+  results: { name: string; content: string; isError?: boolean }[];
+}
 
-vi.mock('@/services/claude/chat', async (importOriginal) => {
-  const original = await importOriginal<typeof ChatModule>();
-  return {
-    ...original,
-    replyStream: async function* (sessionId: string, question: string, userId: string, options: { scope?: AssistantScope } = {}): AsyncGenerator<ChatChunk> {
-      chat.calls.push({ sessionId, question, userId, scope: options.scope });
-      const { prisma } = await import('@/services/db/client');
-      const { consoleTools } = await import('@/services/claude/console-tools');
-      const session = await prisma.chatSession.findUniqueOrThrow({ where: { id: sessionId }, include: { project: true } });
-      yield { kind: 'delta', text: '## Orders\nLatency is **high**, see [incident](/p/x/incidents/1).' };
-      if (chat.propose) {
-        const result = await consoleTools(session.project, sessionId, userId).run('propose_change', { kind: 'rule.update', reason: 'quiet nights', rule: 'api.latency.high', params: { minRequests: 300 } });
-        if (result.action) yield { kind: 'action', action: result.action };
-      }
-      yield { kind: 'done', text: '## Orders\nLatency is **high**, see [incident](/p/x/incidents/1).', meta: {} };
-    },
-  };
-});
+const fake = vi.hoisted(() => ({ calls: [] as Call[], plan: [] as { name: string; input: Record<string, unknown> }[], reply: 'Orders look **fine**.' }));
+
+vi.mock('@/services/settings/settings', async (importOriginal) => ({
+  ...(await importOriginal<typeof SettingsModule>()),
+  anthropicKey: vi.fn(async () => ({ key: 'sk-ant-test', source: 'settings' as const })),
+}));
+
+vi.mock('@/services/claude/engines', async (importOriginal) => ({
+  ...(await importOriginal<typeof EnginesModule>()),
+  apiChat: async function* (input: { system?: string; context: string; question: string; history: HistoryTurn[]; tools?: ChatTools }): AsyncGenerator<ChatChunk> {
+    const call: Call = { system: input.system ?? '', context: input.context, question: input.question, history: input.history, tools: (input.tools?.definitions ?? []).map((tool) => tool.name), results: [] };
+    fake.calls.push(call);
+    for (const step of fake.plan) {
+      const result = input.tools ? await input.tools.run(step.name, step.input) : { content: 'no tools', isError: true };
+      call.results.push({ name: step.name, content: result.content, isError: result.isError });
+      if (result.action) yield { kind: 'action', action: result.action };
+    }
+    yield { kind: 'delta', text: fake.reply };
+    yield { kind: 'done', text: fake.reply, meta: { model: 'claude-test', inputTokens: 10, outputTokens: 5 } };
+  },
+}));
 
 type Post = { kind: 'post' | 'update' | 'ephemeral'; channel: string; ts?: string; threadTs?: string | null; text: string; blocks?: object[]; user?: string };
 
@@ -52,7 +62,7 @@ function fakeClient(emails: Record<string, string | null>) {
   return { client, posts };
 }
 
-describe.skipIf(!url)('slack bot answers on PostgreSQL', () => {
+describe.skipIf(!url)('slack bots on PostgreSQL', () => {
   let prisma: typeof Client;
   const projects: string[] = [];
   const users: string[] = [];
@@ -66,7 +76,7 @@ describe.skipIf(!url)('slack bot answers on PostgreSQL', () => {
 
   afterAll(async () => {
     if (!prisma) return;
-    if (bots.length) await prisma.slackBot.deleteMany({ where: { id: { in: bots } } });
+    if (bots.length) await prisma.bot.deleteMany({ where: { id: { in: bots } } });
     if (projects.length) await prisma.project.deleteMany({ where: { id: { in: projects } } });
     if (users.length) {
       await prisma.auditEvent.deleteMany({ where: { userId: { in: users } } });
@@ -75,12 +85,23 @@ describe.skipIf(!url)('slack bot answers on PostgreSQL', () => {
     await prisma.$disconnect();
   });
 
-  it('answers linked people in threads, keeps the conversation, and applies proposals with the presser’s own rights', async () => {
-    const { handleAction, handleMessage, forgetSlackIdentities } = await import('@/features/slack/handle');
-    const { saveBot } = await import('@/services/slack/bots');
-    const { slackConfigSchema } = await import('@/core/slack/model');
+  async function makeBot(input: { name: string; audience: 'internal' | 'external'; config: Record<string, unknown>; grants: { projectId: string; scopes: string[]; resources?: string[] }[]; settings: Record<string, unknown>; actorId: string }) {
+    const { botFormSchema, grantsSchema } = await import('@/core/bots/model');
+    const { slackStoredSchema } = await import('@/core/slack/model');
+    const { createBot } = await import('@/services/bots/repo');
+    const { saveChannel } = await import('@/services/bots/channels');
+    const bot = await createBot(botFormSchema.parse({ name: input.name, audience: input.audience, config: input.config }), grantsSchema.parse(input.grants), input.actorId);
+    bots.push(bot.id);
+    const settings = slackStoredSchema.parse({ ...input.settings, teamId: `T-${suffix}`, teamName: 'Team', botUserId: 'UBOT' });
+    const channel = await saveChannel({ id: null, botId: bot.id, provider: 'slack', enabled: true, config: settings, secret: { botToken: 'xoxb-1111111111-abcdef', appToken: 'xapp-1-A111-222-abcdef' }, externalId: `T-${suffix}:${bot.id}` });
+    return { bot, channel, settings };
+  }
+
+  it('answers linked people by its own name, logs the thread and lets operators decide its proposals', async () => {
+    const { handleSlackAction, handleSlackMessage, forgetSlackIdentities } = await import('@/features/bots/slack/handle');
     const { APPLY_ACTION, REJECT_ACTION } = await import('@/core/slack/events');
     forgetSlackIdentities();
+    fake.calls.length = 0;
 
     const project = await prisma.project.create({ data: { slug: `sb-${suffix}`, name: `Shop ${suffix}` } });
     const other = await prisma.project.create({ data: { slug: `sbo-${suffix}`, name: `Other ${suffix}` } });
@@ -92,138 +113,208 @@ describe.skipIf(!url)('slack bot answers on PostgreSQL', () => {
     };
     const operator = await make('sb-op', 'OPERATOR');
     const viewer = await make('sb-viewer', 'VIEWER');
-    const api = await prisma.resource.create({ data: { projectId: project.id, kind: 'api', name: 'orders-api', config: { url: 'https://orders.example.test' } } });
-    expect(api.id).toBeTruthy();
+    await prisma.resource.create({ data: { projectId: project.id, kind: 'api', name: 'orders-api', config: { url: 'https://orders.example.test' } } });
 
-    const config = slackConfigSchema.parse({ projectIds: [project.id, other.id], channelProjects: { C0SHOP: project.id }, access: 'apply', scopes: ['findings', 'incidents'], userDailyMessages: 3 });
-    const saved = await saveBot({ id: null, name: `ops-${suffix}`, enabled: true, config, botToken: 'xoxb-1111111111-abcdef', appToken: 'xapp-1-A111-222-abcdef', identity: { teamId: 'T1', teamName: 'Team', botUserId: 'UBOT' }, actorId: operator.id });
-    bots.push(saved.id);
+    const { bot, channel, settings } = await makeBot({
+      name: `Ada ${suffix}`,
+      audience: 'internal',
+      config: { actions: 'apply', contactDailyMessages: 4 },
+      grants: [
+        { projectId: project.id, scopes: ['findings', 'incidents', 'logs'] },
+        { projectId: other.id, scopes: ['status'] },
+      ],
+      settings: { channelProjects: { C0SHOP: project.id } },
+      actorId: operator.id,
+    });
     const { client, posts } = fakeClient({ UOP: operator.email.toUpperCase(), UVIEW: viewer.email, UNONE: 'nobody@example.test' });
-    const bot: BotContext = { id: saved.id, name: saved.name, config, botUserId: 'UBOT', client };
+    const ctx: SlackBotContext = { channelId: channel.id, botId: bot.id, settings, client };
     const message = (over: Record<string, unknown>) => ({ kind: 'message' as const, eventId: `e-${Math.random()}`, channel: 'C0SHOP', channelType: 'channel' as const, user: 'UOP', text: 'why is it slow?', ts: '1.0', threadTs: null, mention: true, ...over });
 
-    await handleMessage(bot, message({ user: 'UNONE' }));
+    await handleSlackMessage(ctx, message({ user: 'UNONE' }));
     expect(posts.at(-1)).toMatchObject({ kind: 'post', threadTs: '1.0', text: expect.stringContaining('could not match') });
+    expect(fake.calls).toHaveLength(0);
 
-    await handleMessage(bot, message({ channel: 'C0ELSE', ts: '2.0' }));
-    expect(posts.at(-1)?.text).toContain('Which project?');
-    expect(chat.calls).toHaveLength(0);
+    await handleSlackMessage(ctx, message({ channel: 'C0ELSE', ts: '2.0', text: 'anything broken?' }));
+    expect(fake.calls).toHaveLength(1);
+    expect(fake.calls[0].context).not.toContain('This conversation is about');
+    expect(fake.calls[0].context).not.toContain('<project_snapshot>');
 
-    await handleMessage(bot, message({}));
-    expect(chat.calls).toHaveLength(1);
-    expect(chat.calls[0]).toMatchObject({ question: 'why is it slow?', userId: operator.id });
-    expect([...(chat.calls[0].scope?.scopes ?? [])]).toEqual(['findings', 'incidents']);
-    expect(chat.calls[0].scope?.propose).toBe(true);
-    const thread = await prisma.slackThread.findFirstOrThrow({ where: { botId: saved.id, channelId: 'C0SHOP', threadTs: '1.0' } });
-    expect(thread.projectId).toBe(project.id);
-    const answer = posts.find((post) => post.kind === 'update');
-    expect(JSON.stringify(answer?.blocks)).toContain('*Orders*');
-    expect(answer?.text).toContain('Latency is *high*');
+    fake.plan = [{ name: 'propose_change', input: { project: project.slug, kind: 'rule.update', reason: 'quiet nights', rule: 'api.latency.high', params: { minRequests: 300 } } }];
+    await handleSlackMessage(ctx, message({}));
+    fake.plan = [];
+    const asked = fake.calls[1];
+    expect(asked.system.startsWith(`You are Ada ${suffix}.`)).toBe(true);
+    expect(asked.system).toContain('Never call yourself Claude');
+    expect(asked.question).toBe('why is it slow?');
+    expect(asked.context).toContain(`This conversation is about the project with the slug ${project.slug}`);
+    expect(asked.context).toContain('<project_snapshot>');
+    expect(asked.context).toContain(`Asked by: ${operator.name} (a signed-in member of the team)`);
+    expect(asked.context).toContain('Resources you can see: orders-api (api).');
+    expect(asked.tools.sort()).toEqual(['get_incident', 'get_public_status', 'get_status_page', 'list_findings', 'list_incidents', 'list_rules', 'propose_change', 'search_logs']);
+    expect(asked.results[0].isError).toBeFalsy();
+
+    const conversation = await prisma.botConversation.findFirstOrThrow({ where: { botId: bot.id, externalKey: 'C0SHOP:1.0' }, include: { messages: { orderBy: { createdAt: 'asc' } } } });
+    expect(conversation).toMatchObject({ provider: 'slack', projectId: project.id, contactName: operator.name, userId: operator.id, status: 'open', messageCount: 2 });
+    expect(conversation.messages.map((item) => [item.role, item.author])).toEqual([
+      ['user', operator.name],
+      ['bot', bot.name],
+    ]);
+    expect(conversation.messages[1].meta).toMatchObject({ model: 'claude-test', inputTokens: 10, tools: [{ tool: 'propose_change', project: project.slug, ok: true }] });
+    const answer = posts.find((post) => post.kind === 'update' && JSON.stringify(post.blocks).includes(project.name));
+    expect(answer?.text).toContain('Orders look *fine*');
+    expect(JSON.stringify(answer?.blocks)).toContain(`${bot.name} · ${project.name}`);
     const card = posts.filter((post) => post.kind === 'post').at(-1);
     expect(JSON.stringify(card?.blocks)).toContain(APPLY_ACTION);
-    const pending = await prisma.assistantAction.findFirstOrThrow({ where: { sessionId: thread.sessionId } });
+    const link = await prisma.botSession.findFirstOrThrow({ where: { conversationId: conversation.id, projectId: project.id } });
+    const pending = await prisma.assistantAction.findFirstOrThrow({ where: { sessionId: link.sessionId } });
     expect(pending.status).toBe('PENDING');
 
-    await handleMessage(bot, message({ ts: '1.5', threadTs: '1.0', mention: false, text: 'and now?' }));
-    expect(chat.calls).toHaveLength(2);
-    expect(chat.calls[1].sessionId).toBe(thread.sessionId);
+    await handleSlackMessage(ctx, message({ ts: '1.5', threadTs: '1.0', mention: false, text: 'and now?' }));
+    expect(fake.calls).toHaveLength(3);
+    expect(fake.calls[2].history.map((turn) => turn.role)).toEqual(['user', 'assistant']);
+    expect(fake.calls[2].history[0].content).toBe(`${operator.name}: why is it slow?`);
 
-    await handleMessage(bot, message({ ts: '1.6', threadTs: '1.0', mention: false, text: 'nobody mentioned me' , channel: 'C0OTHER' }));
-    expect(chat.calls).toHaveLength(2);
+    fake.plan = [
+      { name: 'search_logs', input: { project: project.slug, resource: 'orders-api', query: 'error' } },
+      { name: 'get_public_status', input: { project: 'not-mine' } },
+    ];
+    await handleSlackMessage(ctx, message({ channel: 'D-VIEW', channelType: 'im', user: 'UVIEW', ts: '5.0', mention: false, text: 'show api errors' }));
+    fake.plan = [];
+    const viewed = fake.calls[3];
+    expect(viewed.tools).not.toContain('search_logs');
+    expect(viewed.tools).not.toContain('propose_change');
+    expect(viewed.results.map((result) => [result.isError, result.content])).toEqual([
+      [true, 'The tool search_logs is not available to you.'],
+      [true, `You cannot read a project called "not-mine". Projects you can read: ${other.slug}, ${project.slug}.`],
+    ]);
 
-    const press = (user: string, actionId: typeof APPLY_ACTION | typeof REJECT_ACTION) => handleAction(bot, { kind: 'action', actionId, value: pending.id, user, channel: 'C0SHOP', messageTs: card?.ts ?? '' });
+    const press = (user: string, actionId: typeof APPLY_ACTION | typeof REJECT_ACTION) => handleSlackAction(ctx, { kind: 'action', actionId, value: pending.id, user, channel: 'C0SHOP', messageTs: card?.ts ?? '' });
     await press('UVIEW', APPLY_ACTION);
     expect(posts.at(-1)).toMatchObject({ kind: 'ephemeral', user: 'UVIEW', text: expect.stringContaining('operate role') });
     expect((await prisma.assistantAction.findUniqueOrThrow({ where: { id: pending.id } })).status).toBe('PENDING');
 
     await press('UOP', REJECT_ACTION);
-    const decided = await prisma.assistantAction.findUniqueOrThrow({ where: { id: pending.id } });
-    expect(decided).toMatchObject({ status: 'REJECTED', decidedById: operator.id });
+    expect(await prisma.assistantAction.findUniqueOrThrow({ where: { id: pending.id } })).toMatchObject({ status: 'REJECTED', decidedById: operator.id });
     const updated = posts.at(-1);
     expect(updated).toMatchObject({ kind: 'update', ts: card?.ts });
     expect(JSON.stringify(updated?.blocks)).not.toContain(APPLY_ACTION);
     expect(JSON.stringify(updated?.blocks)).toContain(`Decided by ${operator.name} in Slack`);
-    expect(await prisma.auditEvent.count({ where: { kind: 'slack.action.decided', userId: operator.id } })).toBe(1);
+    expect(await prisma.auditEvent.count({ where: { kind: 'bots.action.decided', userId: operator.id } })).toBe(1);
+    const note = await prisma.botMessage.findFirstOrThrow({ where: { conversationId: conversation.id, role: 'note' } });
+    expect(note.meta).toMatchObject({ event: 'action', decision: 'reject' });
 
-    await handleMessage(bot, message({ ts: '3.0', text: 'third' }));
-    expect(chat.calls).toHaveLength(3);
-    await handleMessage(bot, message({ ts: '4.0', text: 'fourth' }));
-    expect(chat.calls).toHaveLength(3);
+    await handleSlackMessage(ctx, message({ ts: '3.0', text: 'third' }));
+    expect(fake.calls).toHaveLength(5);
+    await handleSlackMessage(ctx, message({ ts: '4.0', text: 'fourth' }));
+    expect(fake.calls).toHaveLength(5);
     expect(posts.at(-1)?.text).toContain('daily message limit');
   });
 
-  it('keeps a read-only bot from proposing and moves a thread to another project on request', async () => {
-    const { handleMessage, forgetSlackIdentities } = await import('@/features/slack/handle');
-    const { botUsingApp, saveBot } = await import('@/services/slack/bots');
-    const { slackConfigSchema } = await import('@/core/slack/model');
+  it('hands a customer to the team, logs what they write meanwhile and answers again once handed back', async () => {
+    const { handleSlackMessage, forgetSlackIdentities } = await import('@/features/bots/slack/handle');
+    const { setConversationStatus } = await import('@/services/bots/conversations');
     forgetSlackIdentities();
-    chat.calls.length = 0;
-    chat.propose = false;
-    const [project, other] = await Promise.all([prisma.project.findUniqueOrThrow({ where: { slug: `sb-${suffix}` } }), prisma.project.findUniqueOrThrow({ where: { slug: `sbo-${suffix}` } })]);
+    fake.calls.length = 0;
+    const project = await prisma.project.findUniqueOrThrow({ where: { slug: `sb-${suffix}` } });
     const operator = await prisma.user.findFirstOrThrow({ where: { email: `sb-op-${suffix}@example.test` } });
-    const config = slackConfigSchema.parse({ projectIds: [project.id, other.id], defaultProjectId: project.id, access: 'read', allowDms: true });
-    const saved = await saveBot({ id: null, name: `ro-${suffix}`, enabled: true, config, botToken: 'xoxb-1111111111-abcdef', appToken: 'xapp-1-A111-222-abcdef', identity: null, actorId: operator.id });
-    bots.push(saved.id);
-    const releaseBot = await saveBot({ id: null, name: `release-${suffix}`, enabled: true, config: { ...config, purpose: 'Release bot' }, botToken: 'xoxb-2222222222-abcdef', appToken: 'xapp-1-A222-333-abcdef', identity: { teamId: `T-${suffix}`, teamName: 'Team', botUserId: `UREL-${suffix}` }, actorId: operator.id });
-    bots.push(releaseBot.id);
-    expect(releaseBot.config.purpose).toBe('Release bot');
-    expect(await botUsingApp({ teamId: `T-${suffix}`, botUserId: `UREL-${suffix}` }, null)).toBe(`release-${suffix}`);
-    expect(await botUsingApp({ teamId: `T-${suffix}`, botUserId: `UREL-${suffix}` }, releaseBot.id)).toBeNull();
-    expect(await botUsingApp({ teamId: `T-${suffix}`, botUserId: 'UOTHER' }, null)).toBeNull();
-    const { client, posts } = fakeClient({ UOP: operator.email });
-    const bot: BotContext = { id: saved.id, name: saved.name, config, botUserId: 'UBOT', client };
-    const dm = (over: Record<string, unknown>) => ({ kind: 'message' as const, eventId: 'x', channel: 'D1', channelType: 'im' as const, user: 'UOP', text: 'hello', ts: '7.0', threadTs: null, mention: false, ...over });
+    const { bot, channel, settings } = await makeBot({
+      name: `Help ${suffix}`,
+      audience: 'external',
+      config: { language: 'en', unknownPolicy: 'handoff', handoffMessage: 'A colleague will reply here soon.' },
+      grants: [{ projectId: project.id, scopes: ['status'] }],
+      settings: { askers: 'anyone', allowDms: true },
+      actorId: operator.id,
+    });
+    const { client, posts } = fakeClient({});
+    const ctx: SlackBotContext = { channelId: channel.id, botId: bot.id, settings, client };
+    const dm = (over: Record<string, unknown>) => ({ kind: 'message' as const, eventId: `g-${Math.random()}`, channel: 'D-GUEST', channelType: 'im' as const, user: 'UGUEST', text: 'is the shop down?', ts: '9.0', threadTs: null, mention: false, ...over });
 
-    await handleMessage(bot, dm({}));
-    expect(chat.calls[0].scope?.propose).toBe(false);
-    expect(posts.filter((post) => post.kind === 'post')).toHaveLength(1);
-    const thread = await prisma.slackThread.findFirstOrThrow({ where: { botId: saved.id } });
-    expect(thread.projectId).toBe(project.id);
+    fake.plan = [
+      { name: 'get_public_status', input: { project: project.slug } },
+      { name: 'list_incidents', input: { project: project.slug } },
+    ];
+    await handleSlackMessage(ctx, dm({}));
+    fake.plan = [];
+    const first = fake.calls[0];
+    expect(first.system).toContain('You talk with customers and other people outside the team.');
+    expect(first.system).toContain('A colleague will reply here soon.');
+    expect(first.tools.sort()).toEqual(['get_public_status', 'hand_off']);
+    expect(first.context).toContain('Do not include links to internal pages');
+    expect(first.context).toContain('Asked by: @UGUEST');
+    expect(first.context).not.toContain('signed-in member');
+    expect(first.context).not.toContain('<project_snapshot>');
+    expect(first.context).not.toContain('orders-api');
+    expect(first.results[0].isError).toBeFalsy();
+    expect(JSON.parse(first.results[0].content)).toMatchObject({ exists: false });
+    expect(first.results[1]).toMatchObject({ isError: true, content: 'The tool list_incidents is not available to you.' });
+    const reply = posts.find((post) => post.kind === 'update');
+    expect(JSON.stringify(reply?.blocks)).not.toContain('http');
 
-    await handleMessage(bot, dm({ ts: '7.1', threadTs: '7.0', text: `project sbo-${suffix}` }));
-    expect(posts.at(-1)?.text).toBe(`This thread now talks about ${other.name}.`);
-    expect((await prisma.slackThread.findUniqueOrThrow({ where: { id: thread.id } })).projectId).toBe(other.id);
+    fake.plan = [{ name: 'hand_off', input: { reason: 'wants a refund' } }];
+    fake.reply = 'Let me get someone.';
+    await handleSlackMessage(ctx, dm({ ts: '9.1', threadTs: '9.0', text: 'I want my money back' }));
+    fake.plan = [];
+    fake.reply = 'Orders look **fine**.';
+    expect(posts.at(-1)).toMatchObject({ kind: 'update', text: expect.stringContaining('A colleague will reply here soon.') });
+    const conversation = await prisma.botConversation.findFirstOrThrow({ where: { botId: bot.id } });
+    expect(conversation.status).toBe('handoff');
+    expect(await prisma.botMessage.findFirst({ where: { conversationId: conversation.id, role: 'note' } })).toMatchObject({ text: 'wants a refund', meta: { event: 'handoff' } });
 
-    await handleMessage(bot, dm({ ts: '7.2', threadTs: '7.0', text: 'project nope what?' }));
-    expect(posts.at(-1)?.text).toContain('I do not know the project nope');
+    const before = posts.length;
+    await handleSlackMessage(ctx, dm({ ts: '9.2', threadTs: '9.0', text: 'hello?' }));
+    await handleSlackMessage(ctx, dm({ ts: '9.2', threadTs: '9.0', text: 'hello?' }));
+    expect(fake.calls).toHaveLength(2);
+    expect(posts).toHaveLength(before);
+    const waiting = await prisma.botConversation.findUniqueOrThrow({ where: { id: conversation.id }, include: { messages: { orderBy: { createdAt: 'asc' } } } });
+    expect(waiting.messages.filter((item) => item.role === 'user').map((item) => item.text)).toEqual(['is the shop down?', 'I want my money back', 'hello?']);
 
-    await handleMessage(bot, dm({ ts: '7.3', threadTs: '7.0', text: 'and here?' }));
-    expect(chat.calls).toHaveLength(2);
-    expect(chat.calls[1].sessionId).not.toBe(thread.sessionId);
+    await setConversationStatus(conversation.id, 'closed');
+    await handleSlackMessage(ctx, dm({ ts: '9.3', threadTs: '9.0', text: 'thanks, all good now' }));
+    expect(fake.calls).toHaveLength(3);
+    expect((await prisma.botConversation.findUniqueOrThrow({ where: { id: conversation.id } })).status).toBe('open');
   });
 
-  it('gives log search only to askers who can operate, and sees role changes at once', async () => {
-    const { handleMessage, forgetSlackIdentities } = await import('@/features/slack/handle');
-    const { saveBot } = await import('@/services/slack/bots');
-    const { slackConfigSchema } = await import('@/core/slack/model');
+  it('keeps members to what their role shows and sees role changes at once', async () => {
+    const { handleSlackMessage, forgetSlackIdentities } = await import('@/features/bots/slack/handle');
     forgetSlackIdentities();
-    chat.calls.length = 0;
+    fake.calls.length = 0;
     const project = await prisma.project.findUniqueOrThrow({ where: { slug: `sb-${suffix}` } });
     const operator = await prisma.user.findFirstOrThrow({ where: { email: `sb-op-${suffix}@example.test` } });
     const viewer = await prisma.user.findFirstOrThrow({ where: { email: `sb-viewer-${suffix}@example.test` } });
-    const config = slackConfigSchema.parse({ projectIds: [project.id], defaultProjectId: project.id, access: 'propose', scopes: ['logs', 'incidents'], allowDms: true });
-    const saved = await saveBot({ id: null, name: `logs-${suffix}`, enabled: true, config, botToken: 'xoxb-1111111111-abcdef', appToken: 'xapp-1-A111-222-abcdef', identity: null, actorId: operator.id });
-    bots.push(saved.id);
-    const { client } = fakeClient({ UOP: operator.email, UVIEW: viewer.email });
-    const bot: BotContext = { id: saved.id, name: saved.name, config, botUserId: 'UBOT', client };
+    const { bot, channel, settings } = await makeBot({
+      name: `Logs ${suffix}`,
+      audience: 'internal',
+      config: { actions: 'propose' },
+      grants: [{ projectId: project.id, scopes: ['logs'] }],
+      settings: { userIds: [operator.id, viewer.id] },
+      actorId: operator.id,
+    });
+    const { client, posts } = fakeClient({ UOP: operator.email, UVIEW: viewer.email });
+    const ctx: SlackBotContext = { channelId: channel.id, botId: bot.id, settings, client };
     const dm = (user: string, ts: string) => ({ kind: 'message' as const, eventId: `l-${ts}`, channel: `D-${user}`, channelType: 'im' as const, user, text: 'show api errors', ts, threadTs: null, mention: false });
 
-    await handleMessage(bot, dm('UOP', '8.0'));
-    expect([...(chat.calls[0].scope?.scopes ?? [])].sort()).toEqual(['incidents', 'logs']);
-    expect(chat.calls[0].scope?.propose).toBe(true);
+    await handleSlackMessage(ctx, dm('UOP', '8.0'));
+    expect(fake.calls[0].tools.sort()).toEqual(['propose_change', 'search_logs']);
 
-    await handleMessage(bot, dm('UVIEW', '8.1'));
-    expect([...(chat.calls[1].scope?.scopes ?? [])]).toEqual(['incidents']);
-    expect(chat.calls[1].scope?.propose).toBe(false);
+    await handleSlackMessage(ctx, dm('UVIEW', '8.1'));
+    expect(fake.calls).toHaveLength(1);
+    expect(posts.at(-1)?.text).toBe(`Your role does not include any project ${bot.name} can read.`);
 
     await prisma.user.update({ where: { id: viewer.id }, data: { role: 'OPERATOR' } });
-    await handleMessage(bot, dm('UVIEW', '8.2'));
-    expect([...(chat.calls[2].scope?.scopes ?? [])].sort()).toEqual(['incidents', 'logs']);
+    await handleSlackMessage(ctx, dm('UVIEW', '8.2'));
+    expect(fake.calls[1].tools.sort()).toEqual(['propose_change', 'search_logs']);
 
     await prisma.user.update({ where: { id: viewer.id }, data: { role: 'VIEWER', disabled: true } });
-    await handleMessage(bot, dm('UVIEW', '8.3'));
-    expect(chat.calls).toHaveLength(3);
+    forgetSlackIdentities();
+    await handleSlackMessage(ctx, dm('UVIEW', '8.3'));
+    expect(fake.calls).toHaveLength(2);
+    expect(posts.at(-1)?.text).toContain('could not match');
     await prisma.user.update({ where: { id: viewer.id }, data: { disabled: false } });
+
+    await prisma.bot.update({ where: { id: bot.id }, data: { enabled: false } });
+    const quiet = posts.length;
+    await handleSlackMessage(ctx, dm('UOP', '8.4'));
+    expect(posts).toHaveLength(quiet);
   });
 
   it('leaves out of the live context what the bot may not read', async () => {

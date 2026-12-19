@@ -50,7 +50,8 @@ describe('pages', () => {
     ];
     const broken: string[] = [];
     for (const file of files) {
-      for (const match of readFileSync(file, 'utf8').matchAll(LINK)) {
+      const text = readFileSync(file, 'utf8').replace(/```[\s\S]*?```/g, '').replace(/`[^`\n]*`/g, '');
+      for (const match of text.matchAll(LINK)) {
         const target = match[1].split('#')[0];
         if (target && !target.startsWith('/') && !existsSync(join(file, '..', target))) broken.push(`${file} → ${target}`);
       }

@@ -2,66 +2,40 @@ import { describe, expect, it } from 'vitest';
 import type { ActionView } from '@/core/claude/console';
 import { APPLY_ACTION, REJECT_ACTION, SeenEvents, cleanText, gate, pickProject, readCommand, readEnvelope, threadKey } from '@/core/slack/events';
 import { actionBlocks, answerBlocks, chunks, toMrkdwn } from '@/core/slack/format';
-import { PRESET_SHAPES, SLACK_PRESETS, SLACK_SCOPES, allowedTools, scopeForAsker, scopeOf, slackConfigSchema, slackFormSchema, slackManifest } from '@/core/slack/model';
+import { slackManifest, slackSecretSchema, slackSettingsProblem, slackSettingsSchema, slackStoredSchema } from '@/core/slack/model';
 
-const config = slackConfigSchema.parse({ projectIds: ['p1', 'p2'], channelProjects: { c0pay: 'p2' } });
+const settings = slackSettingsSchema.parse({ channelProjects: { c0pay: 'p2' } });
+const allowed = ['p1', 'p2'];
 
 function event(body: Record<string, unknown>, id = 'Ev1') {
   return { envelope_id: 'env-1', type: 'events_api', payload: { event_id: id, event: body } };
 }
 
-describe('slack bot settings', () => {
-  it('fills safe defaults and rejects settings that point outside the chosen projects', () => {
-    expect(config).toMatchObject({ allowDms: true, access: 'propose', dailyMessages: 300, userDailyMessages: 60, language: 'auto', channels: [], channelProjects: { C0PAY: 'p2' } });
-    expect(config.scopes).toHaveLength(12);
-    expect(slackConfigSchema.safeParse({ projectIds: [] }).error?.issues[0]?.message).toBe('slack.error.projects');
-    expect(slackConfigSchema.safeParse({ projectIds: ['p1'], defaultProjectId: 'p9' }).error?.issues[0]?.message).toBe('slack.error.defaultProject');
-    expect(slackConfigSchema.safeParse({ projectIds: ['p1'], channelProjects: { C1: 'p9' } }).error?.issues[0]?.message).toBe('slack.error.channelProject');
-    expect(slackConfigSchema.safeParse({ projectIds: ['p1'], channels: ['not a channel'] }).success).toBe(false);
-    expect(slackFormSchema.safeParse({ name: '', config: { projectIds: ['p1'] } }).error?.issues[0]?.message).toBe('slack.error.name');
+describe('slack channel settings', () => {
+  it('fills safe defaults and rejects settings that point outside the granted projects', () => {
+    expect(settings).toMatchObject({ allowDms: true, askers: 'members', channels: [], userIds: [], defaultProjectId: null, channelProjects: { C0PAY: 'p2' } });
+    expect(slackSettingsSchema.safeParse({ channels: ['not a channel'] }).error?.issues[0]?.message).toBe('slack.error.channel');
+    expect(slackSettingsSchema.safeParse({ askers: 'everyone' }).success).toBe(false);
+    const granted = new Set(allowed);
+    expect(slackSettingsProblem(settings, granted)).toBeNull();
+    expect(slackSettingsProblem({ ...settings, defaultProjectId: 'p9' }, granted)).toBe('slack.error.defaultProject');
+    expect(slackSettingsProblem({ ...settings, channelProjects: { C1: 'p9' } }, granted)).toBe('slack.error.channelProject');
+    expect(slackStoredSchema.parse({ teamId: 'T1' })).toMatchObject({ teamId: 'T1', teamName: '', botUserId: '', allowDms: true, askers: 'members' });
+    expect(slackSecretSchema.safeParse({ botToken: 'xoxb-1111111111-abcdef', appToken: 'xapp-1-A111-222-abcdef' }).success).toBe(true);
+    expect(slackSecretSchema.safeParse({ botToken: 'xoxp-1111111111-abcdef', appToken: 'xapp-1-A111-222-abcdef' }).error?.issues[0]?.message).toBe('slack.error.botToken');
   });
 
-  it('offers only the tools of the chosen information, and proposals only above read-only', () => {
-    const readOnly = scopeOf({ scopes: ['incidents', 'logs'], access: 'read', language: 'tr' });
-    expect([...allowedTools(readOnly)].sort()).toEqual(['get_incident', 'list_incidents', 'search_logs']);
-    expect(readOnly).toMatchObject({ propose: false, language: 'tr', channel: 'slack' });
-    const proposing = scopeOf({ scopes: ['status'], access: 'apply', language: 'auto' });
-    expect([...allowedTools(proposing)].sort()).toEqual(['get_status_page', 'propose_change']);
-  });
-
-  it('keeps log search and change proposals for people who can operate the project', () => {
-    const scope = scopeOf(slackConfigSchema.parse({ projectIds: ['p1'], scopes: ['logs', 'incidents'], access: 'propose' }));
-    const operator = allowedTools(scopeForAsker(scope, true));
-    expect(operator.has('search_logs')).toBe(true);
-    expect(operator.has('propose_change')).toBe(true);
-    const viewer = scopeForAsker(scope, false);
-    expect(allowedTools(viewer).has('search_logs')).toBe(false);
-    expect(allowedTools(viewer).has('propose_change')).toBe(false);
-    expect(allowedTools(viewer).has('list_incidents')).toBe(true);
-    expect([...viewer.scopes]).toEqual(['incidents']);
-    expect(viewer.propose).toBe(false);
-    expect(scope.scopes.has('logs')).toBe(true);
-  });
-
-  it('keeps each bot role, model and effort, and offers templates with known information', () => {
-    const config = slackConfigSchema.parse({ projectIds: ['p1'], purpose: '  Release bot  ', model: 'claude-sonnet-5-5', effort: 'low' });
-    expect(config).toMatchObject({ purpose: 'Release bot', model: 'claude-sonnet-5-5', effort: 'low' });
-    expect(slackConfigSchema.parse({ projectIds: ['p1'] })).toMatchObject({ purpose: '', model: null, effort: null });
-    expect(slackConfigSchema.safeParse({ projectIds: ['p1'], model: 'not a model' }).error?.issues[0]?.message).toBe('slack.error.model');
-    expect(slackConfigSchema.safeParse({ projectIds: ['p1'], purpose: 'x'.repeat(2001) }).error?.issues[0]?.message).toBe('slack.error.purpose');
-    expect(scopeOf(config)).toMatchObject({ purpose: 'Release bot', model: 'claude-sonnet-5-5', effort: 'low' });
-    expect(SLACK_PRESETS.length).toBe(5);
-    for (const preset of SLACK_PRESETS) for (const scope of PRESET_SHAPES[preset].scopes) expect(SLACK_SCOPES).toContain(scope);
-    expect(PRESET_SHAPES.costs.access).toBe('read');
-  });
-
-  it('builds a Socket Mode manifest with the scopes and events the bot reads', () => {
-    const manifest = slackManifest('  wizmoni  ', 'Ask the assistant') as { settings: { socket_mode_enabled: boolean; event_subscriptions: { bot_events: string[] }; interactivity: { is_enabled: boolean } }; oauth_config: { scopes: { bot: string[] } }; display_information: { name: string } };
-    expect(manifest.display_information.name).toBe('wizmoni');
+  it('builds a Socket Mode manifest named after the bot, with the scopes and events it reads', () => {
+    type Manifest = { settings: { socket_mode_enabled: boolean; event_subscriptions: { bot_events: string[] }; interactivity: { is_enabled: boolean } }; oauth_config: { scopes: { bot: string[] } }; display_information: { name: string; description: string }; features: { bot_user: { display_name: string } } };
+    const manifest = slackManifest('  Ada  ', 'Answers payment questions') as Manifest;
+    expect(manifest.display_information).toEqual({ name: 'Ada', description: 'Answers payment questions' });
+    expect(manifest.features.bot_user.display_name).toBe('Ada');
     expect(manifest.settings.socket_mode_enabled).toBe(true);
     expect(manifest.settings.interactivity.is_enabled).toBe(true);
     expect(manifest.settings.event_subscriptions.bot_events).toEqual(['app_mention', 'message.im', 'message.channels', 'message.groups']);
     expect(manifest.oauth_config.scopes.bot).toContain('users:read.email');
+    expect((slackManifest(' ', 'x'.repeat(300)) as Manifest).display_information.name).toBe('Assistant');
+    expect((slackManifest('x'.repeat(50), 'x'.repeat(300)) as Manifest).display_information.description).toHaveLength(139);
   });
 });
 
@@ -89,12 +63,12 @@ describe('slack events', () => {
 
   it('answers in direct messages, mentions and threads it already joined, within the allowed channels', () => {
     const message = (over: Record<string, unknown>) => ({ kind: 'message' as const, eventId: 'e', channel: 'C1', channelType: 'channel' as const, user: 'U1', text: 'q', ts: '5', threadTs: null, mention: false, ...over });
-    expect(gate(message({ channelType: 'im', channel: 'D1' }), config, false)).toBe('answer');
-    expect(gate(message({ channelType: 'im', channel: 'D1' }), { ...config, allowDms: false }, false)).toBe('dmOff');
-    expect(gate(message({}), config, false)).toBe('ignore');
-    expect(gate(message({ threadTs: '4' }), config, true)).toBe('answer');
-    expect(gate(message({ mention: true }), { ...config, channels: ['C2'] }, false)).toBe('channelOff');
-    expect(gate(message({ threadTs: '4' }), { ...config, channels: ['C2'] }, true)).toBe('ignore');
+    expect(gate(message({ channelType: 'im', channel: 'D1' }), settings, false)).toBe('answer');
+    expect(gate(message({ channelType: 'im', channel: 'D1' }), { ...settings, allowDms: false }, false)).toBe('dmOff');
+    expect(gate(message({}), settings, false)).toBe('ignore');
+    expect(gate(message({ threadTs: '4' }), settings, true)).toBe('answer');
+    expect(gate(message({ mention: true }), { ...settings, channels: ['C2'] }, false)).toBe('channelOff');
+    expect(gate(message({ threadTs: '4' }), { ...settings, channels: ['C2'] }, true)).toBe('ignore');
     expect(threadKey(message({ threadTs: '4' }))).toBe('4');
     expect(threadKey(message({}))).toBe('5');
   });
@@ -103,13 +77,14 @@ describe('slack events', () => {
     expect(readCommand('project Payments why slow?')).toEqual({ project: 'payments', question: 'why slow?' });
     expect(readCommand('proje: api')).toEqual({ project: 'api', question: '' });
     expect(readCommand('what changed?')).toEqual({ project: null, question: 'what changed?' });
-    expect(pickProject({ config, channel: 'C0PAY', current: null, requested: 'p1' })).toBe('p1');
-    expect(pickProject({ config, channel: 'C0PAY', current: null, requested: 'p9' })).toBeNull();
-    expect(pickProject({ config, channel: 'C0PAY', current: 'p1', requested: null })).toBe('p1');
-    expect(pickProject({ config, channel: 'C0PAY', current: null, requested: null })).toBe('p2');
-    expect(pickProject({ config, channel: 'C9', current: null, requested: null })).toBeNull();
-    expect(pickProject({ config: { ...config, defaultProjectId: 'p1' }, channel: 'C9', current: null, requested: null })).toBe('p1');
-    expect(pickProject({ config: { ...config, projectIds: ['p1'], channelProjects: {} }, channel: 'C9', current: null, requested: null })).toBe('p1');
+    expect(pickProject({ allowed, settings, channel: 'C0PAY', current: null, requested: 'p1' })).toBe('p1');
+    expect(pickProject({ allowed, settings, channel: 'C0PAY', current: null, requested: 'p9' })).toBeNull();
+    expect(pickProject({ allowed, settings, channel: 'C0PAY', current: 'p1', requested: null })).toBe('p1');
+    expect(pickProject({ allowed, settings, channel: 'C0PAY', current: null, requested: null })).toBe('p2');
+    expect(pickProject({ allowed, settings, channel: 'C9', current: null, requested: null })).toBeNull();
+    expect(pickProject({ allowed, settings: { ...settings, defaultProjectId: 'p1' }, channel: 'C9', current: null, requested: null })).toBe('p1');
+    expect(pickProject({ allowed: ['p1'], settings, channel: 'C0PAY', current: null, requested: null })).toBe('p1');
+    expect(pickProject({ allowed: ['p1'], settings, channel: 'C0PAY', current: 'p2', requested: null })).toBe('p1');
   });
 
   it('remembers delivered events so Slack retries are answered once', () => {

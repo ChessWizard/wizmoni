@@ -48,7 +48,7 @@ wizmoni her isteği modelin aldığı biçime göre kurar: adaptif düşünme ya
 | Grup | Süreçler |
 |---|---|
 | Asistan | Sohbetler, İstek üzerine analiz |
-| İşletim | Otomatik analiz, Periyodik inceleme, Postmortem'ler, Gösterge paneli planlama |
+| İşletim | Otomatik analiz, Periyodik inceleme, Postmortem'ler, Gösterge paneli planlama, Yardım merkezi yazımı |
 | Planlama | Zamanlanmış sistem değerlendirmesi, Zamanlanmış tahmin değerlendirmesi, Zamanlanmış ya olursa değerlendirmesi |
 | Teslimat (CI/CD) | Pull request etki analizi, Pipeline hataları, Workflow yazma, Birleştirme çakışmaları |
 
@@ -126,31 +126,7 @@ Uygulamak operatör rolü ister; değişikliğin kendisi ise ekranın isteyeceğ
 
 ## Slack'ten sormak
 
-Bir Slack botu, ekibin asistana Slack'ten soru sormasını sağlar: bota doğrudan mesajla ya da bir kanalda etiketleyerek. Aynı konudaki her yeni mesaj, botu yeniden etiketlemeye gerek kalmadan aynı sohbeti sürdürür; sohbet wizmoni'de **Asistan** altında da görünür. Botları bir yönetici **Ayarlar → Slack** altında kurar.
-
-**Kurulum.** [api.slack.com/apps](https://api.slack.com/apps) adresinde, wizmoni'nin o sekmede gösterdiği manifestten bir uygulama oluşturun, çalışma alanına kurun ve Bot User OAuth Token'ı (`xoxb-…`) kopyalayın; **Basic Information → App-Level Tokens** altında `connections:write` ile bir jeton oluşturun (`xapp-…`). Botu wizmoni'de iki jetonla ekleyin; **Bağlantıyı test et** jetonları denetler. Bot Socket Mode kullanır: bağlantıyı wizmoni Slack'e açar, bu yüzden panelin herkese açık bir adresi gerekmez. Botlar yalnızca arka plan işlerinin çalıştığı yerde bağlanır; `WIZMONI_JOBS=off` ile başlatılan bir sunucuda bağlanmaz.
-
-**Kim yanıt alır.** Slack kullanıcıları wizmoni kullanıcılarıyla e-posta adresinden eşleşir. wizmoni hesabı olmayan ya da hesabı kapatılmış kişiye bu söylenir ve yanıt verilmez; bot ayrıca seçilen kişilerle sınırlanabilir. Herkes kendi wizmoni rolüyle yanıt alır, yani yalnızca panelde açabileceği projeleri görür. Log araması ve değişiklik önerme, paneldeki gibi işletme (operate) rolü ister: görüntüleme (view) rolündeki birine bot, normalde kullanabilse bile bunları sunmaz. Değişen bir rol ya da kapatılan bir hesap bir sonraki mesajda geçerli olur.
-
-**Hangi proje.** Bot seçtiğiniz projelere hizmet eder. Bir sorunun projesi sırasıyla şuradan gelir: mesajın başındaki `project <slug>`, konunun zaten konuştuğu proje, kanalın kendi projesi (kanal ID = proje), botun varsayılan projesi ya da hizmet ettiği tek proje; hiçbiri yoksa bot sorar. Tek başına `project <slug>` konuyu o projeye geçirir.
-
-**Neleri okuyabilir.** Botun kullanabileceği bilgileri seçin: kaynaklar, bulgular ve kurallar, olaylar, durum sayfası, metrik geçmişi, loglar, otomasyon ve yedekler (sürüm akışları ve deploy zamanlamalarıyla), CI/CD (pipeline'lar, pull request'ler ve regresyon izleme), testler, job'lar, maliyetler ve panolar. İşaretlenmeyenler Claude'un okuduğu içerikten çıkarılır ve ilgili araçlar sunulmaz.
-
-**Ne kadar işlem yapabilir.**
-
-- **Yalnızca okuma** — bot yanıt verir, hiçbir zaman değişiklik önermez.
-- **Öner** — öneriler konuda bağlantılı kartlar olarak görünür; wizmoni panelinde uygulanır.
-- **Öner ve uygula** — kartlarda **Uygula** ve **Reddet** düğmeleri olur. Bunları yalnızca projede operatör rolü olanlar kullanabilir; değişiklik panelden yapılmış gibi, o kişinin yetkileriyle çalışır ve botun adıyla birlikte denetim kaydına yazılır.
-
-**Sınırlar.** Botun günlük mesaj sınırı ve kişi başı günlük sınırı vardır; dolunca ertesi güne (UTC) kadar bunu söyler. Kanallar bir listeyle sınırlanabilir, doğrudan mesajlar kapatılabilir. Yanıtlar sohbetler için seçilen motoru kullanır; Slack konusunun eşleşmiş bir makinesi olmadığı için makine motorunun yerine API motoru kullanılır.
-
-**Her biri kendi işine sahip birden fazla bot.** Ekibin ihtiyaç duyduğu kadar bot ekleyin; her biri kendi jetonlarıyla ayrı bir Slack uygulamasıdır: örneğin deploy kanalında bir sürüm botu, olaylar için bir nöbet botu ve finans için yalnızca okuyan bir maliyet botu. Her bot kendi projelerini, kanallarını, kişilerini, bilgilerini, yetkisini, sınırlarını ve dilini tutar; ayrıca:
-
-- **Rol ve talimatlar** — botun ne için olduğunu ve nasıl yanıt vermesi gerektiğini anlatan kısa bir açıklama, örneğin "Ödeme ekibinin sürüm botusun; kısa maddelerle yanıt ver". Yanıtları şekillendirir; botun neyi okuyup ne yapabileceğine yine bilgi ve yetki ayarları karar verir.
-- **Claude modeli ve effort** — bu botun yanıtlarında kullanılan model ve effort; boş bırakılırsa asistanın kendi ayarları geçerlidir.
-- **Şablonlar** — yeni bir bot *Genel asistan*, *Sürüm botu*, *Nöbet botu*, *Maliyet botu* ya da *Rapor botu* şablonuyla başlayabilir; şablon rolü, bilgileri ve yetkiyi doldurur, sonra istediğinizi değiştirirsiniz. **Kopyala**, var olan bir botun ayarlarıyla (jetonları hariç) yeni bir bot başlatır.
-
-Her botun formu, o botun adıyla bir manifest kopyalayabilir. Bir Slack uygulaması iki bota hizmet edemez: wizmoni başka bir botun kullandığı jetonları reddeder.
+Ekip üyeleri Slack'ten bir bot aracılığıyla soru sorabilir: doğrudan mesajla ya da bir kanalda etiketleyerek; konudaki her yeni mesaj sohbeti sürdürür. Botlar **Botlar** altında, her biri kendi adı, rolü, bilgi bankası, projeleri ve sınırlarıyla kurulur; bkz. [Botlar](38-bots.md).
 
 ## Toplanan geçmiş
 

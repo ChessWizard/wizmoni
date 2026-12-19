@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto';
-import type { SlackBot } from '@prisma/client';
 import { describeError } from '@/core/format/errors';
 import type { SlackIncoming } from '@/core/slack/events';
 import { SeenEvents, readEnvelope } from '@/core/slack/events';
+import { slackSecretSchema, slackStoredSchema } from '@/core/slack/model';
+import type { ChannelState, ChannelWithBot } from '@/services/bots/channels';
+import { channelSecret, channelSettings, enabledChannels, setChannelState } from '@/services/bots/channels';
 import { openSocketUrl, slackClient } from '@/services/slack/api';
-import { botRecord, botSecret, enabledBots, setBotState } from '@/services/slack/bots';
-import type { BotContext } from './handle';
-import { handleAction, handleMessage } from './handle';
+import type { SlackBotContext } from './handle';
+import { handleSlackAction, handleSlackMessage } from './handle';
 
 export interface SocketLike {
   send(data: string): void;
@@ -18,8 +19,8 @@ export interface SocketLike {
 export interface SocketDeps {
   openUrl: (appToken: string) => Promise<string>;
   socket: (url: string) => SocketLike;
-  handle: (bot: BotContext, incoming: SlackIncoming) => Promise<void>;
-  state: (id: string, state: { status: string; lastError?: string | null; connectedAt?: Date | null }) => Promise<void>;
+  handle: (ctx: SlackBotContext, incoming: SlackIncoming) => Promise<void>;
+  state: (id: string, state: ChannelState) => Promise<void>;
   retryMs: (attempt: number) => number;
 }
 
@@ -30,9 +31,9 @@ export function retryDelay(attempt: number): number {
   return Math.min(60_000, 1_000 * 2 ** Math.min(attempt, 6));
 }
 
-async function route(bot: BotContext, incoming: SlackIncoming): Promise<void> {
-  if (incoming.kind === 'message') await handleMessage(bot, incoming);
-  else await handleAction(bot, incoming);
+async function route(ctx: SlackBotContext, incoming: SlackIncoming): Promise<void> {
+  if (incoming.kind === 'message') await handleSlackMessage(ctx, incoming);
+  else await handleSlackAction(ctx, incoming);
 }
 
 const defaults: SocketDeps = {
@@ -42,21 +43,25 @@ const defaults: SocketDeps = {
     return new WebSocket(url) as unknown as SocketLike;
   },
   handle: route,
-  state: setBotState,
+  state: setChannelState,
   retryMs: retryDelay,
 };
 
 export interface Connection {
-  botId: string;
+  channelId: string;
   version: string;
   stop(): void;
   idle(): Promise<void>;
 }
 
-export function connectBot(row: SlackBot, overrides: Partial<SocketDeps> = {}): Connection {
+export function channelVersion(row: Pick<ChannelWithBot, 'enabled' | 'secret' | 'config'> & { bot: Pick<ChannelWithBot['bot'], 'enabled'> }): string {
+  return createHash('sha256').update(JSON.stringify([row.enabled, row.bot.enabled, row.secret, row.config])).digest('hex');
+}
+
+export function connectSlack(row: ChannelWithBot, overrides: Partial<SocketDeps> = {}): Connection {
   const deps = { ...defaults, ...overrides };
-  const record = botRecord(row);
-  const secret = botSecret(row);
+  const settings = channelSettings(row, slackStoredSchema);
+  const secret = channelSecret(row, slackSecretSchema);
   const seen = new SeenEvents();
   let stopped = false;
   let socket: SocketLike | null = null;
@@ -67,8 +72,8 @@ export function connectBot(row: SlackBot, overrides: Partial<SocketDeps> = {}): 
   const pending = new Set<Promise<void>>();
 
   const connection: Connection = {
-    botId: row.id,
-    version: botVersion(row),
+    channelId: row.id,
+    version: channelVersion(row),
     stop() {
       stopped = true;
       if (timer) clearTimeout(timer);
@@ -80,20 +85,20 @@ export function connectBot(row: SlackBot, overrides: Partial<SocketDeps> = {}): 
     },
   };
 
-  if (!secret) {
+  if (!secret || !settings) {
     void deps.state(row.id, { status: 'error', lastError: 'slack.error.secret' });
     return connection;
   }
-  const bot: BotContext = { id: row.id, name: row.name, config: record.config, botUserId: row.botUserId, client: slackClient(secret.botToken) };
+  const ctx: SlackBotContext = { channelId: row.id, botId: row.botId, settings, client: slackClient(secret.botToken) };
 
   const pump = () => {
     while (running < MAX_PARALLEL && queue.length) {
       const next = queue.shift() as SlackIncoming;
       running += 1;
       const job = deps
-        .handle(bot, next)
+        .handle(ctx, next)
         .catch((error: unknown) => {
-          console.error(`[wizmoni] slack bot ${row.name}: ${describeError(error)}`);
+          console.error(`[wizmoni] slack bot ${row.bot.name}: ${describeError(error)}`);
         })
         .finally(() => {
           running -= 1;
@@ -118,7 +123,7 @@ export function connectBot(row: SlackBot, overrides: Partial<SocketDeps> = {}): 
     } catch {
       return;
     }
-    const envelope = readEnvelope(json, bot.botUserId);
+    const envelope = readEnvelope(json, settings.botUserId || null);
     if (envelope.envelopeId) socket?.send(JSON.stringify({ envelope_id: envelope.envelopeId }));
     if (envelope.type === 'hello') {
       attempt = 0;
@@ -171,39 +176,35 @@ export function connectBot(row: SlackBot, overrides: Partial<SocketDeps> = {}): 
   return connection;
 }
 
-export function botVersion(row: Pick<SlackBot, 'name' | 'enabled' | 'secret' | 'config'>): string {
-  return createHash('sha256').update(JSON.stringify([row.name, row.enabled, row.secret, row.config])).digest('hex');
-}
-
 interface RuntimeState {
   started: boolean;
   connections: Map<string, Connection>;
   timer: ReturnType<typeof setInterval> | null;
 }
 
-const holder = globalThis as unknown as { __wizmoniSlack?: RuntimeState };
+const holder = globalThis as unknown as { __wizmoniSlackBots?: RuntimeState };
 
 function runtime(): RuntimeState {
-  holder.__wizmoniSlack ??= { started: false, connections: new Map(), timer: null };
-  return holder.__wizmoniSlack;
+  holder.__wizmoniSlackBots ??= { started: false, connections: new Map(), timer: null };
+  return holder.__wizmoniSlackBots;
 }
 
-export async function syncSlackBots(connect: (row: SlackBot) => Connection = (row) => connectBot(row)): Promise<void> {
+export async function syncSlackChannels(connect: (row: ChannelWithBot) => Connection = (row) => connectSlack(row)): Promise<void> {
   const state = runtime();
-  const rows = await enabledBots();
+  const rows = await enabledChannels('slack');
   const wanted = new Map(rows.map((row) => [row.id, row]));
   for (const [id, connection] of state.connections) {
     const row = wanted.get(id);
-    if (!row || botVersion(row) !== connection.version) {
+    if (!row || channelVersion(row) !== connection.version) {
       connection.stop();
       state.connections.delete(id);
-      if (!row) await setBotState(id, { status: 'idle' });
+      if (!row) await setChannelState(id, { status: 'idle' });
     }
   }
   for (const row of rows) if (!state.connections.has(row.id)) state.connections.set(row.id, connect(row));
 }
 
-export function stopSlackBots(): void {
+export function stopSlackChannels(): void {
   const state = runtime();
   for (const connection of state.connections.values()) connection.stop();
   state.connections.clear();
@@ -212,11 +213,11 @@ export function stopSlackBots(): void {
   state.started = false;
 }
 
-export function startSlackBots(): void {
+export function startSlackChannels(): void {
   const state = runtime();
   if (state.started) return;
   state.started = true;
-  const tick = () => void syncSlackBots().catch((error: unknown) => console.error(`[wizmoni] slack bots: ${describeError(error)}`));
+  const tick = () => void syncSlackChannels().catch((error: unknown) => console.error(`[wizmoni] slack bots: ${describeError(error)}`));
   setTimeout(tick, 5_000);
   state.timer = setInterval(tick, SYNC_MS);
 }

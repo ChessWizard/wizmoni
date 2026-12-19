@@ -107,7 +107,7 @@ export function StartFlowDialog({ project, flow, open, onClose }: { project: { i
             </div>
           </div>
           <span className="hint">{t('deployflow.start.partialHint')}</span>
-          <div className="slack-checks">
+          <div className="check-grid">
             {flow.definition.steps.map((step) => (
               <label key={step.id} className="check">
                 <input type="checkbox" checked={chosen.includes(step.id)} onChange={(event) => toggle(step.id, event.target.checked)} />

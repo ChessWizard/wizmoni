@@ -16,8 +16,6 @@ import { actionBlocks } from '@/core/claude/console';
 import type { ActionView } from '@/core/claude/console';
 import { ActionRejected, linkActions, proposeAction } from '@/services/assistant/actions';
 import { describeError } from '@/core/format/errors';
-import type { AssistantScope } from '@/core/slack/model';
-import { allowedTools } from '@/core/slack/model';
 
 export class ChatUnavailable extends Error {
   constructor(message: string) {
@@ -95,37 +93,6 @@ export async function deleteChat(id: string): Promise<void> {
   await prisma.chatSession.delete({ where: { id } });
 }
 
-function restrictTools(tools: ChatTools | undefined, allowed: ReadonlySet<string> | null): ChatTools | undefined {
-  if (!tools || !allowed) return tools;
-  const definitions = tools.definitions.filter((definition) => allowed.has(definition.name));
-  if (!definitions.length) return undefined;
-  return {
-    definitions,
-    status: tools.status,
-    run: async (name, input) => (allowed.has(name) ? tools.run(name, input) : { content: `The tool ${name} is not available in this conversation.`, isError: true }),
-  };
-}
-
-const SLACK_NOTE: Record<AssistantScope['language'], string> = {
-  auto: 'Answer in the language of the question.',
-  en: 'Answer in English.',
-  tr: 'Answer in Turkish.',
-};
-
-function replyChannelBlock(scope: AssistantScope): string {
-  return [
-    '<reply_channel>',
-    'This conversation happens in a Slack thread, not in the wizmoni panel. Keep answers short and scannable: a direct answer first, then a few bullet points; no tables and no headings deeper than one level. Links to wizmoni pages may be relative; they are made absolute for Slack.',
-    SLACK_NOTE[scope.language],
-    scope.propose
-      ? 'Changes you propose appear as approval cards in the thread.'
-      : 'You cannot propose changes here; when a change would help, say what to change and where in wizmoni, and never write a wizmoni-action block.',
-    `You may use only these kinds of information: ${[...scope.scopes].join(', ') || 'none'}. When a question needs anything else, say that this bot is not allowed to read it.`,
-    '</reply_channel>',
-    ...(scope.purpose ? ['<bot_role>', 'The team set up this bot for a particular job. Follow this description of its role and focus, within the limits above:', scope.purpose, '</bot_role>'] : []),
-  ].join('\n');
-}
-
 /** Several tool sets offered as one: every definition, each call sent to the set that defines it. */
 function combineTools(...sets: (ChatTools | undefined)[]): ChatTools | undefined {
   const present = sets.filter((set): set is ChatTools => Boolean(set));
@@ -138,9 +105,7 @@ function combineTools(...sets: (ChatTools | undefined)[]): ChatTools | undefined
   };
 }
 
-export async function* replyStream(sessionId: string, question: string, userId: string, options: { scope?: AssistantScope } = {}): AsyncGenerator<ChatChunk> {
-  const scope = options.scope ?? null;
-  const allowed = scope ? allowedTools(scope) : null;
+export async function* replyStream(sessionId: string, question: string, userId: string): AsyncGenerator<ChatChunk> {
   const session = await prisma.chatSession.findUnique({
     where: { id: sessionId },
     include: { messages: { orderBy: { createdAt: 'asc' } } },
@@ -172,12 +137,11 @@ export async function* replyStream(sessionId: string, question: string, userId: 
   }
 
   const settings = await assistantSettings();
-  const choice = resolveChoice(settings, await projectClaude(session.projectId), 'chat', scope ? { model: scope.model, effort: scope.effort } : null);
+  const choice = resolveChoice(settings, await projectClaude(session.projectId), 'chat');
   const project = await prisma.project.findUnique({ where: { id: session.projectId }, select: { id: true, slug: true, name: true } });
   const subject = chatSubjectOf(session.subject);
-  const live = await buildContext({ projectId: session.projectId, resourceId: session.resourceId, findingId: session.findingId, history: settings.history && (!scope || scope.scopes.has('metrics')), scopes: scope?.scopes ?? null });
-  const base = subject ? `${live}\n\n${subjectBlock(subject)}` : live;
-  const context = scope ? `${base}\n\n${replyChannelBlock(scope)}` : base;
+  const live = await buildContext({ projectId: session.projectId, resourceId: session.resourceId, findingId: session.findingId, history: settings.history });
+  const context = subject ? `${live}\n\n${subjectBlock(subject)}` : live;
   const history: HistoryTurn[] = session.messages
     .filter((message) => message.role === 'user' || message.role === 'assistant')
     .slice(-20)
@@ -210,10 +174,7 @@ export async function* replyStream(sessionId: string, question: string, userId: 
       history,
       context,
       question,
-      tools: restrictTools(
-        combineTools(settings.history ? historyTools(session.projectId) : undefined, project ? logTools(project, userId) : undefined, project ? consoleTools(project, sessionId, userId) : undefined),
-        allowed,
-      ),
+      tools: combineTools(settings.history ? historyTools(session.projectId) : undefined, project ? logTools(project, userId) : undefined, project ? consoleTools(project, sessionId, userId) : undefined),
     });
   }
 
@@ -227,7 +188,7 @@ export async function* replyStream(sessionId: string, question: string, userId: 
     if (chunk.kind === 'delta') answer += chunk.text;
     if (chunk.kind === 'action') proposed.push(chunk.action.id);
     if (chunk.kind === 'done') {
-      const written = project && (!scope || scope.propose) ? await proposalsIn(chunk.text || answer, { project, sessionId, userId }) : { text: actionBlocks(chunk.text || answer).text, actions: [], errors: [] };
+      const written = project ? await proposalsIn(chunk.text || answer, { project, sessionId, userId }) : { text: actionBlocks(chunk.text || answer).text, actions: [], errors: [] };
       for (const action of written.actions) {
         proposed.push(action.id);
         yield { kind: 'action', action };

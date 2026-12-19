@@ -62,6 +62,7 @@ Demo bir sipariş akışıdır: geliştirme NATS'ında dört stream (`INTAKE`, `
 | `WIZMONI_METRICS_ENGINE` | `auto` (varsayılan) sunucuda varsa metrik geçmişi için TimescaleDB'yi, yoksa düz PostgreSQL'i kullanır; seçmek için `postgres` ya da `timescaledb`. Yalnızca metrik deposu kurulurken bir kez okunur. |
 | `WIZMONI_SECURE_COOKIES` | HTTPS üzerinden sunulurken `true`. |
 | `ANTHROPIC_API_KEY` | İsteğe bağlı; Ayarlar'da saklanan anahtar önceliklidir. |
+| `WIZMONI_GATEWAY_API_URL`, `WIZMONI_GATEWAY_API_VERSION` | İsteğe bağlı; Gateway üzerinden bağlanan WhatsApp numaralarının kullandığı Gateway API adresi ve sürümü. Varsayılanlar `https://api.gateway.connexease.com` ve `v1`. Gateway yeni bir adres ya da sürüm yayımladığında bunları ayarlayıp wizmoni'yi yeniden başlatın; numaraları yeniden bağlamak gerekmez. |
 | `CLAUDE_BIN`, `NATS_BIN`, `DOCKER_BIN`, `PG_DUMP_BIN`, `PG_DUMPALL_BIN` | `PATH` yanlış programı bulduğunda ya da kurulu istemciden yeni PostgreSQL sunucuları için daha yeni bir `pg_dump` ve `pg_dumpall` gerektiğinde isteğe bağlı tam yollar. |
 
 ## Üretim

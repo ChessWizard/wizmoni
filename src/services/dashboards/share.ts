@@ -83,8 +83,8 @@ export class ShareError extends Error {}
 
 export async function saveShare(dashboardId: string, input: ShareInput, userId: string): Promise<ShareView> {
   if (input.domain) {
-    const status = await prisma.statusPage.findFirst({ where: { domain: input.domain }, select: { id: true } });
-    if (status) throw new ShareError('dashboards.share.error.domainTaken');
+    const [status, help] = await Promise.all([prisma.statusPage.findFirst({ where: { domain: input.domain }, select: { id: true } }), prisma.helpCenter.findFirst({ where: { domain: input.domain }, select: { id: true } })]);
+    if (status || help) throw new ShareError('dashboards.share.error.domainTaken');
   }
   const data = {
     access: input.access,

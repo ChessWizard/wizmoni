@@ -1,0 +1,213 @@
+'use client';
+
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useState, useTransition } from 'react';
+import type { BotProvider, ConversationStatus } from '@/core/bots/model';
+import { BOT_PROVIDERS, CONVERSATION_STATUSES } from '@/core/bots/model';
+import { isDeliveryState } from '@/core/whatsapp/events';
+import type { AnswerMeta } from '@/services/bots/answer';
+import type { MessageView } from '@/services/bots/conversations';
+import { useTranslator } from '@/shared/i18n/provider';
+import { useFormat } from '@/shared/lib/format';
+import { AutoRefresh } from '@/shared/ui/auto-refresh';
+import { Icon } from '@/shared/ui/icons';
+import { ConfirmButton } from '@/shared/ui/interactive';
+import { Markdown } from '@/shared/ui/markdown';
+import { Chip, Kv, PageHead, Panel } from '@/shared/ui/primitives';
+import type { FormResult } from '@/features/settings/actions';
+import { FormResultLine } from '@/features/settings/components/form-result';
+import { deleteConversationAction, replyConversationAction, setConversationStatusAction } from '../actions';
+import { CONVERSATION_TONE, PROVIDER_ICON } from './bot-bits';
+import { AnswerMetaLine } from './bot-overview';
+
+export interface ConversationData {
+  bot: { id: string; name: string };
+  id: string;
+  provider: string;
+  title: string;
+  contactName: string;
+  contactKey: string;
+  project: { slug: string; name: string } | null;
+  status: string;
+  messageCount: number;
+  createdAt: number;
+  lastMessageAt: number;
+  messages: MessageView[];
+}
+
+function noteText(message: MessageView, t: ReturnType<typeof useTranslator>): string {
+  const event = typeof message.meta?.event === 'string' ? message.meta.event : '';
+  if (event === 'handoff') return t('bots.note.handoff', { reason: message.text });
+  if (event === 'status' && typeof message.meta?.to === 'string' && (CONVERSATION_STATUSES as readonly string[]).includes(message.meta.to)) return t('bots.note.status', { name: message.author, status: t(`bots.conversation.status.${message.meta.to as ConversationStatus}`) });
+  if (event === 'action') return t('bots.note.action', { name: message.author, text: message.text });
+  if (event === 'undelivered') return t('bots.note.undelivered', { reason: message.text });
+  return message.text;
+}
+
+function DeliveryLine({ meta }: { meta: Record<string, unknown> | null }) {
+  const t = useTranslator();
+  const format = useFormat();
+  const state = meta?.delivery;
+  if (!isDeliveryState(state)) return null;
+  const error = typeof meta?.deliveryError === 'string' ? meta.deliveryError : null;
+  const at = typeof meta?.deliveryAt === 'number' ? meta.deliveryAt : null;
+  return (
+    <div className={`bot-delivery is-${state}`}>
+      <Icon name={state === 'failed' ? 'alert' : 'check'} size={12} />
+      {state === 'failed' && error ? t('bots.delivery.failedDetail', { error }) : t(`bots.delivery.${state}`)}
+      {at ? <span className="faint">· {format.dateTime(at)}</span> : null}
+    </div>
+  );
+}
+
+function ReplyBox({ botId, conversationId, botName, status }: { botId: string; conversationId: string; botName: string; status: ConversationStatus }) {
+  const t = useTranslator();
+  const [text, setText] = useState('');
+  const [result, setResult] = useState<FormResult | null>(null);
+  const [pending, start] = useTransition();
+  return (
+    <form
+      className="form bot-reply"
+      onSubmit={(event) => {
+        event.preventDefault();
+        start(async () => {
+          const sent = await replyConversationAction(botId, conversationId, text);
+          setResult(sent);
+          if (sent && 'ok' in sent) setText('');
+        });
+      }}
+    >
+      <label htmlFor="bot-reply" className="label">
+        {t('bots.reply.title')}
+      </label>
+      <textarea id="bot-reply" className="input" rows={3} maxLength={4000} value={text} onChange={(event) => setText(event.target.value)} placeholder={t('bots.reply.placeholder')} />
+      <div className="row spread wrap">
+        <span className="hint">{status === 'handoff' ? t('bots.reply.hintHandoff', { name: botName }) : t('bots.reply.hint', { name: botName })}</span>
+        <button type="submit" className="btn btn-primary btn-sm" disabled={pending || !text.trim()}>
+          <Icon name="send" size={14} />
+          {t('bots.reply.send')}
+        </button>
+      </div>
+      <FormResultLine result={result} />
+    </form>
+  );
+}
+
+export function ConversationView({ data }: { data: ConversationData }) {
+  const t = useTranslator();
+  const format = useFormat();
+  const router = useRouter();
+  const [result, setResult] = useState<FormResult | null>(null);
+  const [pending, start] = useTransition();
+  const provider: BotProvider = (BOT_PROVIDERS as readonly string[]).includes(data.provider) ? (data.provider as BotProvider) : 'slack';
+  const status: ConversationStatus = (CONVERSATION_STATUSES as readonly string[]).includes(data.status) ? (data.status as ConversationStatus) : 'open';
+  const move = (to: ConversationStatus) => start(async () => setResult(await setConversationStatusAction(data.bot.id, data.id, to)));
+
+  return (
+    <div className="page">
+      <PageHead
+        eyebrow={
+          <Link href={`/bots/${data.bot.id}?tab=conversations`} className="muted">
+            {data.bot.name}
+          </Link>
+        }
+        title={data.title}
+        actions={
+          <>
+            {status === 'handoff' ? (
+              <button type="button" className="btn btn-sm btn-primary" disabled={pending} onClick={() => move('open')}>
+                {t('bots.conversation.handBack')}
+              </button>
+            ) : null}
+            {status === 'open' ? (
+              <button type="button" className="btn btn-sm" disabled={pending} onClick={() => move('handoff')}>
+                {t('bots.conversation.takeOver')}
+              </button>
+            ) : null}
+            {status !== 'closed' ? (
+              <button type="button" className="btn btn-sm" disabled={pending} onClick={() => move('closed')}>
+                {t('bots.conversation.close')}
+              </button>
+            ) : (
+              <button type="button" className="btn btn-sm" disabled={pending} onClick={() => move('open')}>
+                {t('bots.conversation.reopen')}
+              </button>
+            )}
+            <ConfirmButton
+              small
+              variant="danger"
+              icon="trash"
+              label={t('common.delete')}
+              title={t('bots.conversation.deleteTitle')}
+              body={t('bots.conversation.deleteBody')}
+              confirmLabel={t('common.delete')}
+              disabled={pending}
+              onConfirm={async () => {
+                const done = await deleteConversationAction(data.bot.id, data.id);
+                setResult(done);
+                if (done && 'ok' in done) router.push(`/bots/${data.bot.id}?tab=conversations`);
+              }}
+            />
+          </>
+        }
+      />
+      <FormResultLine result={result} />
+      <AutoRefresh when={provider === 'whatsapp' && status !== 'closed'} everyMs={10_000} />
+      <div className="bot-conversation">
+        <Panel title={t('bots.conversation.details')} icon="info">
+          <Kv
+            items={[
+              [
+                t('bots.conversation.provider'),
+                <span key="provider" className="row">
+                  <Icon name={PROVIDER_ICON[provider]} size={14} />
+                  {t(`bots.provider.${provider}`)}
+                </span>,
+              ],
+              [t('bots.conversation.statusLabel'), <Chip key="status" tone={CONVERSATION_TONE[status]}>{t(`bots.conversation.status.${status}`)}</Chip>],
+              [t('bots.conversation.contact'), data.contactName && data.contactKey && data.contactName !== data.contactKey ? `${data.contactName} (${data.contactKey})` : data.contactName || data.contactKey || '—'],
+              [t('bots.conversation.project'), data.project ? `${data.project.name} (${data.project.slug})` : '—'],
+              [t('bots.conversation.started'), format.dateTime(data.createdAt)],
+              [t('bots.conversation.last'), format.dateTime(data.lastMessageAt)],
+              [t('bots.conversation.count'), format.number(data.messageCount)],
+            ]}
+          />
+          {status === 'handoff' ? <p className="notice warn small">{t('bots.conversation.handoffNotice', { name: data.bot.name })}</p> : null}
+        </Panel>
+        <div style={{ minWidth: 0 }}>
+          <Panel title={t('bots.conversation.transcript')} icon="message">
+            <div className="bot-transcript">
+              {data.messages.map((message) =>
+                message.role === 'note' ? (
+                  <div key={message.id} className="bot-note">
+                    {noteText(message, t)} · {format.dateTime(message.createdAt)}
+                  </div>
+                ) : (
+                  <div key={message.id} className={`msg ${message.role === 'user' ? 'user' : 'assistant'}${message.role === 'agent' ? ' agent' : ''}`}>
+                    <div className="who">
+                      <Icon name={message.role === 'bot' ? 'bot' : 'users'} size={12} />
+                      {message.author || (message.role === 'bot' ? data.bot.name : t('bots.conversation.someone'))}
+                      {message.role === 'agent' ? <Chip tone="info">{t('bots.conversation.team')}</Chip> : null}
+                      <span className="faint">· {format.dateTime(message.createdAt)}</span>
+                    </div>
+                    {message.role !== 'user' ? (
+                      <Markdown text={message.text} />
+                    ) : typeof message.meta?.type === 'string' && message.meta.type !== 'text' && message.text === `[${message.meta.type}]` ? (
+                      <div className="body muted">{t('bots.conversation.media', { type: message.meta.type })}</div>
+                    ) : (
+                      <div className="body">{message.text}</div>
+                    )}
+                    {message.role !== 'user' ? <DeliveryLine meta={message.meta} /> : null}
+                    {message.role === 'bot' && message.meta ? <AnswerMetaLine meta={message.meta as Partial<AnswerMeta>} /> : null}
+                  </div>
+                ),
+              )}
+            </div>
+            {provider === 'whatsapp' && status !== 'closed' ? <ReplyBox botId={data.bot.id} conversationId={data.id} botName={data.bot.name} status={status} /> : null}
+          </Panel>
+        </div>
+      </div>
+    </div>
+  );
+}

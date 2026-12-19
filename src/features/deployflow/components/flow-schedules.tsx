@@ -220,7 +220,7 @@ function ScheduleEditor({ project, row, flows, catalog, open, onClose }: { proje
               {flow ? (
                 <>
                   <span className="hint">{t('deployflow.schedule.partialHint')}</span>
-                  <div className="slack-checks">
+                  <div className="check-grid">
                     {flow.outline.map((step) => {
                       const on = !draft.selection.length || draft.selection.includes(step.id);
                       return (
@@ -249,7 +249,7 @@ function ScheduleEditor({ project, row, flows, catalog, open, onClose }: { proje
           <div className="stack-xs">
             <span className="hint">{t('deployflow.schedule.projectHint')}</span>
             {catalog.links.length ? (
-              <div className="slack-checks">
+              <div className="check-grid">
                 {catalog.links.map((link) => (
                   <label key={link.id} className="check">
                     <input

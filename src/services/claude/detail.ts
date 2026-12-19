@@ -58,6 +58,7 @@ const PERIODIC_SOURCE: Record<PeriodicAnalysis, string> = { system: 'insights?ta
 function sourceOf(kind: string, slug: string, periodic: PeriodicAnalysis | null = null, input: StoredInput = {}): string | null {
   if (periodic) return `/p/${slug}/${PERIODIC_SOURCE[periodic]}`;
   if (kind === 'dashboard') return `/p/${slug}/dashboards`;
+  if (kind === 'help') return `/p/${slug}/help`;
   if ((kind === 'pull' || kind === 'pullReview') && typeof input.repositoryId === 'string' && typeof input.number === 'number') return `/p/${slug}/delivery/pull/${encodeURIComponent(input.repositoryId)}/${input.number}`;
   if (kind === 'pull' || kind === 'pullReview' || kind === 'run' || kind === 'workflow' || kind === 'conflict') return `/p/${slug}/delivery`;
   if (kind === 'postmortem') return `/p/${slug}/incidents`;

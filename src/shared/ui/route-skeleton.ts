@@ -21,6 +21,8 @@ const RULES: [RegExp, SkeletonLayout, number?, boolean?][] = [
   [new RegExp(`${P}/tests/(scenarios|runs)/`), 'detail'],
   [new RegExp(`${P}/((planning|tests)/loadtests|reliability/check|reliability/slo)/`), 'chart'],
   [new RegExp(`${P}/dashboards(/|$)`), 'cards'],
+  [new RegExp(`${P}/help/[^/]+$`), 'form', 0, false],
+  [new RegExp(`${P}/help$`), 'list', 3],
   [new RegExp(`${P}/(assistant|topology)$`), 'detail'],
   [new RegExp(`${P}/costs$`), 'chart', 5],
   [new RegExp(`${P}/planning$`), 'chart', 3],
@@ -34,6 +36,10 @@ const RULES: [RegExp, SkeletonLayout, number?, boolean?][] = [
   [/^\/projects\/new$/, 'form'],
   [/^\/projects$/, 'cards'],
   [/^\/settings$/, 'form', 6],
+  [/^\/bots\/new$/, 'form'],
+  [/^\/bots\/[^/]+\/conversations\/[^/]+$/, 'detail'],
+  [/^\/bots\/[^/]+$/, 'tiles', 6],
+  [/^\/bots$/, 'cards'],
 ];
 
 export function routeSkeleton(href: string): RouteShape {

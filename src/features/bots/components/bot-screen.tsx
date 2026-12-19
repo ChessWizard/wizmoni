@@ -1,0 +1,153 @@
+'use client';
+
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useState, useTransition } from 'react';
+import { BOT_NAME_MAX } from '@/core/bots/model';
+import type { ConversationListItem } from '@/services/bots/conversations';
+import type { MeetingListItem } from '@/services/bots/meetings';
+import type { BotDetail } from '@/services/bots/views';
+import { useTranslator } from '@/shared/i18n/provider';
+import { ConfirmButton, Modal } from '@/shared/ui/interactive';
+import { Chip, Notice, PageHead } from '@/shared/ui/primitives';
+import type { TabNavItem } from '@/shared/ui/tab-nav';
+import { TabNav } from '@/shared/ui/tab-nav';
+import type { FormResult } from '@/features/settings/actions';
+import { FormResultLine } from '@/features/settings/components/form-result';
+import { deleteBotAction, duplicateBotAction, setBotEnabledAction } from '../actions';
+import type { BotTab } from '../tabs';
+import { BotAccess } from './bot-access';
+import { BotChannels } from './bot-channels';
+import { BotClaude } from './bot-claude';
+import { BotConversations } from './bot-conversations';
+import { BotIdentity } from './bot-identity';
+import { BotKnowledge } from './bot-knowledge';
+import { BotMeetings } from './bot-meetings';
+import { BotOverview } from './bot-overview';
+
+const TAB_ICON = { overview: 'overview', identity: 'bot', claude: 'assistant', access: 'shield', knowledge: 'book', channels: 'link', conversations: 'message', meetings: 'video' } as const;
+
+function DuplicateButton({ botId, name }: { botId: string; name: string }) {
+  const t = useTranslator();
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState('');
+  const [result, setResult] = useState<FormResult | null>(null);
+  const [pending, start] = useTransition();
+  const submit = () =>
+    start(async () => {
+      const saved = await duplicateBotAction(botId, value);
+      setResult(saved);
+      if (saved && 'ok' in saved && saved.id) router.push(`/bots/${saved.id}`);
+    });
+  return (
+    <>
+      <button
+        type="button"
+        className="btn btn-sm"
+        onClick={() => {
+          setValue(t('bots.copyName', { name }).slice(0, BOT_NAME_MAX));
+          setResult(null);
+          setOpen(true);
+        }}
+      >
+        {t('bots.duplicate')}
+      </button>
+      <Modal
+        open={open}
+        onClose={() => setOpen(false)}
+        title={t('bots.duplicateTitle', { name })}
+        footer={
+          <div className="row">
+            <button type="button" className="btn btn-primary" disabled={pending || !value.trim()} onClick={submit}>
+              {t('bots.duplicate')}
+            </button>
+            <button type="button" className="btn btn-ghost" onClick={() => setOpen(false)}>
+              {t('common.cancel')}
+            </button>
+          </div>
+        }
+      >
+        <div className="stack">
+          <p className="small muted">{t('bots.duplicateBody')}</p>
+          <div className="field">
+            <label htmlFor="bot-copy-name">{t('bots.field.name')}</label>
+            <input id="bot-copy-name" className="input" value={value} maxLength={BOT_NAME_MAX} onChange={(event) => setValue(event.target.value)} />
+          </div>
+          <FormResultLine result={result} />
+        </div>
+      </Modal>
+    </>
+  );
+}
+
+export function BotScreen({ data, tab, conversations, meetings }: { data: BotDetail; tab: BotTab; conversations: { items: ConversationListItem[]; next: string | null } | null; meetings: MeetingListItem[] | null }) {
+  const t = useTranslator();
+  const router = useRouter();
+  const [result, setResult] = useState<FormResult | null>(null);
+  const [pending, start] = useTransition();
+  const { bot } = data;
+  const counts: Partial<Record<BotTab, number>> = { access: data.grants.length, knowledge: data.knowledge.length, channels: data.channels.length, conversations: data.stats.total, meetings: data.stats.meetings };
+  const items: TabNavItem[] = (Object.keys(TAB_ICON) as BotTab[]).map((value) => ({
+    href: value === 'overview' ? `/bots/${bot.id}` : `/bots/${bot.id}?tab=${value}`,
+    label: counts[value] !== undefined ? `${t(`bots.tab.${value}`)} · ${counts[value]}` : t(`bots.tab.${value}`),
+    icon: TAB_ICON[value],
+    on: tab === value,
+  }));
+
+  return (
+    <div className="page">
+      <PageHead
+        eyebrow={
+          <Link href="/bots" className="muted">
+            {t('bots.title')}
+          </Link>
+        }
+        title={
+          <span className="row wrap">
+            {bot.name}
+            <Chip tone={bot.enabled ? 'ok' : 'muted'}>{bot.enabled ? t('bots.on') : t('bots.off')}</Chip>
+            <Chip tone="accent">{t(`bots.purpose.${bot.purpose}`)}</Chip>
+            <Chip tone={bot.audience === 'external' ? 'warn' : 'info'}>{t(`bots.audience.${bot.audience}`)}</Chip>
+          </span>
+        }
+        lede={bot.description || t(`bots.purpose.${bot.purpose}Hint`)}
+        actions={
+          <>
+            <button type="button" className={bot.enabled ? 'btn btn-sm' : 'btn btn-sm btn-primary'} disabled={pending} onClick={() => start(async () => setResult(await setBotEnabledAction(bot.id, !bot.enabled)))}>
+              {bot.enabled ? t('bots.disable') : t('bots.enable')}
+            </button>
+            <DuplicateButton botId={bot.id} name={bot.name} />
+            <ConfirmButton
+              small
+              variant="danger"
+              icon="trash"
+              label={t('common.delete')}
+              title={t('bots.deleteTitle', { name: bot.name })}
+              body={t('bots.deleteBody')}
+              confirmLabel={t('common.delete')}
+              disabled={pending}
+              onConfirm={async () => {
+                const done = await deleteBotAction(bot.id);
+                setResult(done);
+                if (done && 'ok' in done) router.push('/bots');
+              }}
+            />
+          </>
+        }
+      />
+      <FormResultLine result={result} />
+      {!data.keyReady ? <Notice tone="warn">{t('bots.noKey')}</Notice> : null}
+      {!data.jobsOn ? <Notice tone="warn">{t('bots.jobsOff')}</Notice> : null}
+      <TabNav label={t('bots.tabs')} items={items} skeleton={tab === 'conversations' || tab === 'meetings' ? 'list' : 'form'} />
+      {tab === 'overview' ? <BotOverview data={data} /> : null}
+      {tab === 'identity' ? <BotIdentity bot={bot} /> : null}
+      {tab === 'claude' ? <BotClaude data={data} /> : null}
+      {tab === 'access' ? <BotAccess bot={bot} grants={data.grants} projects={data.projects} /> : null}
+      {tab === 'knowledge' ? <BotKnowledge botId={bot.id} entries={data.knowledge} /> : null}
+      {tab === 'channels' ? <BotChannels data={data} /> : null}
+      {tab === 'conversations' && conversations ? <BotConversations botId={bot.id} initial={conversations} /> : null}
+      {tab === 'meetings' && meetings ? <BotMeetings data={data} meetings={meetings} /> : null}
+    </div>
+  );
+}

@@ -4,6 +4,6 @@ export async function register(): Promise<void> {
   if ((process.env.WIZMONI_JOBS ?? 'on').toLowerCase() === 'off') return;
   const { startScheduler } = await import('./services/scheduler/runtime');
   startScheduler();
-  const { startSlackBots } = await import('./features/slack/runtime');
-  startSlackBots();
+  const { startBots } = await import('./features/bots/runtime');
+  startBots();
 }

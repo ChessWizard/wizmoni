@@ -576,7 +576,7 @@ Bir kez çalışan zamanlama tetiklendikten sonra kendini kapatır. Her zamanlam
 
 ### Asistanda ve Slack'te sürümler
 
-Asistan projenin sürüm akışlarını bilir: adımlarını, başarısız adımları ve nedenleriyle son çalıştırmaları, başarısız bir çalıştırmanın Claude teşhisini ve bir sonraki çalışma zamanıyla deploy zamanlamalarını. Bu gece neyin çıkacağını, dünkü sürümün neden başarısız olduğunu ya da hangi akışların bir servise dokunduğunu sorun. Slack botları, botun kapsamları arasında **Otomasyon** varsa aynı soruları yanıtlar.
+Asistan projenin sürüm akışlarını bilir: adımlarını, başarısız adımları ve nedenleriyle son çalıştırmaları, başarısız bir çalıştırmanın Claude teşhisini ve bir sonraki çalışma zamanıyla deploy zamanlamalarını. Bu gece neyin çıkacağını, dünkü sürümün neden başarısız olduğunu ya da hangi akışların bir servise dokunduğunu sorun. [Botlar](38-bots.md) projenin **Sürüm akışları** bilgisini okuyabiliyorsa aynı soruları yanıtlar.
 
 ## Güvenlik
 

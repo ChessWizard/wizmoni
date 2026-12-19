@@ -175,6 +175,7 @@ model Project {
   dashboards       Dashboard[]
   savedViews       SavedView[]
   statusPage       StatusPage?
+  helpCenter       HelpCenter?
   repositories     CodeRepository[]
   repoLinks        RepoLink[]
   pipelineRuns     PipelineRun[]
@@ -184,6 +185,7 @@ model Project {
   deploySchedules  DeploySchedule[]
   testScenarios    TestScenario[]
   testRuns         TestRun[]
+  botGrants        BotGrant[]
 }
 
 /// A reusable secret for a cloud API: a service account key, local ADC, or the metadata server.
@@ -567,23 +569,23 @@ model FlowRun {
 }
 
 model ChatSession {
-  id           String            @id @default(cuid())
-  projectId    String
-  resourceId   String?
-  findingId    String?
-  title        String
-  engine       String
-  externalId   String?
+  id          String            @id @default(cuid())
+  projectId   String
+  resourceId  String?
+  findingId   String?
+  title       String
+  engine      String
+  externalId  String?
   /// For the agent engine: the paired machine this conversation runs on, since a Claude Code session resumes only where it began.
-  agentId      String?
-  subject      Json?
-  createdById  String?
-  createdAt    DateTime          @default(now())
-  updatedAt    DateTime          @updatedAt
-  project      Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  messages     ChatMessage[]
-  actions      AssistantAction[]
-  slackThreads SlackThread[]
+  agentId     String?
+  subject     Json?
+  createdById String?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  project     Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  messages    ChatMessage[]
+  actions     AssistantAction[]
+  botSessions BotSession[]
 
   @@index([projectId, updatedAt])
 }
@@ -1441,6 +1443,87 @@ model SavedView {
   @@index([projectId, shared])
 }
 
+model HelpCenter {
+  id          String        @id @default(cuid())
+  projectId   String        @unique
+  slug        String        @unique
+  title       String
+  description String?
+  language    String        @default("tr")
+  languages   String[]      @default([])
+  enabled     Boolean       @default(false)
+  noindex     Boolean       @default(false)
+  domain      String?       @unique
+  accent      String?
+  config      Json          @default("{}")
+  texts       Json          @default("{}")
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  project     Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  sections    HelpSection[]
+  pages       HelpPage[]
+}
+
+model HelpSection {
+  id          String     @id @default(cuid())
+  centerId    String
+  slug        String
+  title       String
+  description String?
+  icon        String?
+  position    Int        @default(0)
+  texts       Json       @default("{}")
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  center      HelpCenter @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  pages       HelpPage[]
+
+  @@unique([centerId, slug])
+  @@index([centerId, position])
+}
+
+model HelpPage {
+  id           String                @id @default(cuid())
+  centerId     String
+  sectionId    String?
+  slug         String
+  title        String
+  summary      String?
+  kind         String                @default("guide")
+  body         String                @default("")
+  tags         String[]              @default([])
+  position     Int                   @default(0)
+  published    Json?
+  publishedAt  DateTime?
+  updatedById  String?
+  createdAt    DateTime              @default(now())
+  updatedAt    DateTime              @updatedAt
+  center       HelpCenter            @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  section      HelpSection?          @relation(fields: [sectionId], references: [id], onDelete: SetNull)
+  translations HelpPageTranslation[]
+
+  @@unique([centerId, slug])
+  @@index([sectionId, position])
+}
+
+model HelpPageTranslation {
+  id          String    @id @default(cuid())
+  pageId      String
+  language    String
+  title       String
+  summary     String?
+  body        String    @default("")
+  tags        String[]  @default([])
+  published   Json?
+  publishedAt DateTime?
+  updatedById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  page        HelpPage  @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  @@unique([pageId, language])
+}
+
 model StatusPage {
   id            String   @id @default(cuid())
   projectId     String   @unique
@@ -1575,49 +1658,197 @@ model DeployCheck {
   @@index([status, confirmAt])
 }
 
-model SlackBot {
-  id          String        @id @default(cuid())
-  name        String        @unique
-  enabled     Boolean       @default(true)
-  secret      String
-  config      Json
-  teamId      String?
-  teamName    String?
-  botUserId   String?
-  status      String        @default("idle")
-  lastError   String?
-  connectedAt DateTime?
-  createdById String?
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
-  threads     SlackThread[]
-  usage       SlackUsage[]
+model Bot {
+  id            String            @id @default(cuid())
+  name          String            @unique
+  description   String            @default("")
+  purpose       String            @default("custom")
+  audience      String            @default("internal")
+  enabled       Boolean           @default(true)
+  config        Json
+  createdById   String?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+  grants        BotGrant[]
+  channels      BotChannel[]
+  knowledge     BotKnowledge[]
+  conversations BotConversation[]
+  usage         BotUsage[]
+  meetings      BotMeeting[]
 }
 
-model SlackThread {
-  id        String      @id @default(cuid())
+model BotGrant {
   botId     String
-  channelId String
-  threadTs  String
-  sessionId String
   projectId String
-  createdAt DateTime    @default(now())
-  updatedAt DateTime    @updatedAt
-  bot       SlackBot    @relation(fields: [botId], references: [id], onDelete: Cascade)
-  session   ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  role      String   @default("custom")
+  scopes    String[]
+  resources String[]
+  bot       Bot      @relation(fields: [botId], references: [id], onDelete: Cascade)
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
-  @@unique([botId, channelId, threadTs])
-  @@index([sessionId])
+  @@id([botId, projectId])
+  @@index([projectId])
 }
 
-model SlackUsage {
+model BotChannel {
+  id            String            @id @default(cuid())
+  botId         String
+  provider      String
+  enabled       Boolean           @default(true)
+  secret        String
+  config        Json
+  externalId    String?
+  status        String            @default("idle")
+  lastError     String?
+  connectedAt   DateTime?
+  lastEventAt   DateTime?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+  bot           Bot               @relation(fields: [botId], references: [id], onDelete: Cascade)
+  conversations BotConversation[]
+  meetings      BotMeeting[]
+
+  @@unique([provider, externalId])
+  @@index([botId])
+}
+
+model BotKnowledge {
+  id        String   @id @default(cuid())
+  botId     String
+  title     String
+  content   String
+  enabled   Boolean  @default(true)
+  position  Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  bot       Bot      @relation(fields: [botId], references: [id], onDelete: Cascade)
+
+  @@index([botId, position])
+}
+
+model BotConversation {
+  id            String       @id @default(cuid())
+  botId         String
+  channelId     String?
+  provider      String
+  externalKey   String
+  title         String
+  contactName   String       @default("")
+  contactKey    String       @default("")
+  userId        String?
+  projectId     String?
+  status        String       @default("open")
+  messageCount  Int          @default(0)
+  meta          Json?
+  lastMessageAt DateTime     @default(now())
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  bot           Bot          @relation(fields: [botId], references: [id], onDelete: Cascade)
+  channel       BotChannel?  @relation(fields: [channelId], references: [id], onDelete: SetNull)
+  messages      BotMessage[]
+  sessions      BotSession[]
+
+  @@unique([botId, provider, externalKey])
+  @@index([botId, lastMessageAt])
+  @@index([status, lastMessageAt])
+}
+
+model BotMessage {
+  id             String          @id @default(cuid())
+  conversationId String
+  role           String
+  author         String          @default("")
+  text           String
+  externalId     String?
+  meta           Json?
+  createdAt      DateTime        @default(now())
+  conversation   BotConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, externalId])
+  @@index([conversationId, createdAt])
+  @@index([externalId])
+}
+
+model BotSession {
+  conversationId String
+  projectId      String
+  sessionId      String          @unique
+  conversation   BotConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  session        ChatSession     @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@id([conversationId, projectId])
+}
+
+model BotUsage {
   botId    String
   day      String
-  userKey  String
-  messages Int      @default(0)
-  bot      SlackBot @relation(fields: [botId], references: [id], onDelete: Cascade)
+  key      String
+  messages Int    @default(0)
+  bot      Bot    @relation(fields: [botId], references: [id], onDelete: Cascade)
 
-  @@id([botId, day, userKey])
+  @@id([botId, day, key])
+}
+
+model BotMeeting {
+  id           String          @id @default(cuid())
+  botId        String
+  channelId    String?
+  externalId   String?
+  meetingUrl   String
+  title        String
+  mode         String          @default("chat")
+  status       String          @default("joining")
+  projectId    String?
+  joinAt       DateTime?
+  startedAt    DateTime?
+  endedAt      DateTime?
+  lastError    String?
+  answers      Int             @default(0)
+  report       Json?
+  reportStatus String          @default("none")
+  reportError  String?
+  reportAt     DateTime?
+  createdById  String?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  bot          Bot             @relation(fields: [botId], references: [id], onDelete: Cascade)
+  channel      BotChannel?     @relation(fields: [channelId], references: [id], onDelete: SetNull)
+  utterances   BotUtterance[]
+  actionItems  BotActionItem[]
+
+  @@index([botId, createdAt])
+  @@index([channelId, externalId])
+  @@index([status])
+}
+
+model BotUtterance {
+  id         String     @id @default(cuid())
+  meetingId  String
+  kind       String
+  speaker    String     @default("")
+  text       String
+  externalId String?
+  meta       Json?
+  at         DateTime   @default(now())
+  meeting    BotMeeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  @@unique([meetingId, externalId])
+  @@index([meetingId, at])
+}
+
+model BotActionItem {
+  id        String     @id @default(cuid())
+  meetingId String
+  text      String
+  owner     String     @default("")
+  due       String     @default("")
+  done      Boolean    @default(false)
+  position  Int        @default(0)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  meeting   BotMeeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  @@index([meetingId, position])
 }
 
 model DeployFlow {

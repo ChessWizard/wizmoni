@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const state = vi.hoisted(() => ({ headers: new Headers(), pages: [] as { id: string; slug: string; domain: string | null }[], queries: 0 }));
+const state = vi.hoisted(() => ({ headers: new Headers(), pages: [] as { id: string; slug: string; domain: string | null }[], centers: [] as { id: string; slug: string; domain: string | null }[], queries: 0 }));
 
 vi.mock('next/headers', () => ({ headers: async () => state.headers }));
 vi.mock('next/navigation', () => ({
@@ -21,17 +21,22 @@ vi.mock('@/services/db/client', () => ({
         return state.pages.filter((page) => page.domain);
       },
     },
+    dashboardShare: { findMany: async () => [] },
+    helpCenter: { findMany: async () => state.centers.filter((center) => center.domain) },
   },
 }));
 
 import { config, proxy } from '@/proxy';
+import { forgetHelpDomains, helpDomainToken } from '@/services/help/domains';
 import { domainToken, forgetStatusDomains } from '@/services/status/domains';
 
 afterEach(() => {
   state.headers = new Headers();
   state.pages = [];
+  state.centers = [];
   state.queries = 0;
   forgetStatusDomains();
+  forgetHelpDomains();
 });
 
 describe('return path proxy', () => {
@@ -134,5 +139,54 @@ describe('sign-in redirect for screens', () => {
     expect(await signInPath()).toBe('/login');
     state.headers = new Headers({ 'x-wizmoni-return-path': '/' });
     expect(await signInPath()).toBe('/login');
+  });
+});
+
+describe('custom help center domains', () => {
+  const center = { id: 'center-1', slug: 'acme-help', domain: 'help.acme.io' };
+  const rewritten = (response: Response) => new URL(response.headers.get('x-middleware-rewrite') ?? 'http://none/');
+
+  it('serves the home page, the pages and the search on the domain', async () => {
+    state.centers = [center];
+    const home = await proxy(new NextRequest('http://help.acme.io/'));
+    expect(rewritten(home).pathname).toBe('/help/acme-help');
+    expect(home.headers.get('x-middleware-request-x-wizmoni-help-domain')).toBe('help.acme.io');
+    expect(rewritten(await proxy(new NextRequest('http://help.acme.io/send-messages'))).pathname).toBe('/help/acme-help/send-messages');
+    const search = rewritten(await proxy(new NextRequest('http://help.acme.io/search?q=AUTH_001')));
+    expect(search.pathname).toBe('/help/acme-help/search');
+    expect(search.searchParams.get('q')).toBe('AUTH_001');
+    expect(rewritten(await proxy(new NextRequest('http://help.acme.io/send-messages?utm=x'))).search).toBe('');
+  });
+
+  it('serves the other languages under their code', async () => {
+    state.centers = [center];
+    expect(rewritten(await proxy(new NextRequest('http://help.acme.io/de'))).pathname).toBe('/help/acme-help/de');
+    expect(rewritten(await proxy(new NextRequest('http://help.acme.io/de/send-messages'))).pathname).toBe('/help/acme-help/de/send-messages');
+    const search = rewritten(await proxy(new NextRequest('http://help.acme.io/ar/search?q=AUTH_001')));
+    expect(search.pathname).toBe('/help/acme-help/ar/search');
+    expect(search.searchParams.get('q')).toBe('AUTH_001');
+    for (const path of ['/xx/page', '/de/page/more', '/de/Upper']) expect((await proxy(new NextRequest(`http://help.acme.io${path}`))).status, path).toBe(404);
+  });
+
+  it('answers the verification file and keeps the console out', async () => {
+    state.centers = [center];
+    const token = await proxy(new NextRequest('http://help.acme.io/.well-known/wizmoni-status'));
+    expect(await token.text()).toBe(helpDomainToken('center-1'));
+    expect(rewritten(await proxy(new NextRequest('http://help.acme.io/login'))).pathname).toBe('/help/acme-help/login');
+    for (const path of ['/p/pay', '/a/b', '/Upper', '/settings/x', '/-x']) {
+      const response = await proxy(new NextRequest(`http://help.acme.io${path}`));
+      expect(response.status, path).toBe(404);
+    }
+  });
+
+  it('strips a help domain header the browser sent itself', async () => {
+    const response = await proxy(new NextRequest('http://localhost:3200/help/acme-help', { headers: { 'x-wizmoni-help-domain': 'help.acme.io' } }));
+    expect(response.headers.get('x-middleware-override-headers')?.split(',')).not.toContain('x-wizmoni-help-domain');
+  });
+
+  it('lets a status page keep its domain first', async () => {
+    state.pages = [{ id: 'page-1', slug: 'pay', domain: 'help.acme.io' }];
+    state.centers = [center];
+    expect(rewritten(await proxy(new NextRequest('http://help.acme.io/'))).pathname).toBe('/status/pay');
   });
 });

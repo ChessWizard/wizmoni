@@ -576,7 +576,7 @@ A one-time schedule turns itself off after it fires. Each schedule shows its nex
 
 ### Releases in the assistant and on Slack
 
-The assistant knows the project's release flows: their steps, recent runs with the steps that failed and why, the Claude diagnosis of a failed run, and the deploy schedules with their next run. Ask it what goes out tonight, why yesterday's release failed or which flows touch a service. Slack bots answer the same when **Automation** is among the bot's scopes.
+The assistant knows the project's release flows: their steps, recent runs with the steps that failed and why, the Claude diagnosis of a failed run, and the deploy schedules with their next run. Ask it what goes out tonight, why yesterday's release failed or which flows touch a service. [Bots](38-bots.md) answer the same when they may read **Release flows** of the project.
 
 ## Safety
 

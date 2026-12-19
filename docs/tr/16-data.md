@@ -30,6 +30,8 @@ Konsolun verisinin çoğu ilişkiseldir: projeler, kaynaklar, ilişkiler, bulgul
 | Flow'lar ve çalışmaları | `Flow`, `FlowRun` |
 | Yedek hedefleri, politikaları ve çalışmaları | `BackupTarget`, `BackupPolicy`, `BackupRun` |
 | Asistan konuşmaları | `ChatSession`, `ChatMessage` |
+| Botlar; erişimleri, bilgi bankaları ve kanalları (gizli bilgiler şifreli), konuşmaları ve mesajları, günlük kullanımları, toplantıları ve bunların dökümü, notları ve aksiyon planı | `Bot`, `BotGrant`, `BotKnowledge`, `BotChannel`, `BotSession`, `BotConversation`, `BotMessage`, `BotUsage`, `BotMeeting`, `BotUtterance`, `BotActionItem` (bkz. [Botlar](38-bots.md)) |
+| Her projenin yardım merkezi; ayarları, dilleri, bölümleri ve sayfaları, her sayfanın taslağı ve yayımlanmış kopyası, diğer dillerdeki sürümleri | `HelpCenter`, `HelpSection`, `HelpPage`, `HelpPageTranslation` (bkz. [Yardım merkezi](39-help-center.md)) |
 
 Sentetik kontroller, log sayaçları ve izlenen servisler serilerini kaynaklarla aynı metrik deposunda, `check:<id>`, `logm:<id>` ve `trace:<proje>:<servis>` kimlikleri altında tutar; böylece aynı katmanlara ve saklama sürelerine sahiptirler; kontrolü, sayacı ya da projeyi silmek onları da siler. Bir kontrolün sonuçları, doğrulamalarının gördüğünü her biri için en fazla 200 karakter olarak saklar.
 

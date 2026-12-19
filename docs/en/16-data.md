@@ -30,6 +30,8 @@ Most of the console's data is relational: projects, resources, relations, findin
 | Flows and their runs | `Flow`, `FlowRun` |
 | Backup targets, policies and runs | `BackupTarget`, `BackupPolicy`, `BackupRun` |
 | Assistant conversations | `ChatSession`, `ChatMessage` |
+| Bots with their access, knowledge and channels (secrets encrypted), conversations and messages, daily usage, and meetings with their transcript, notes and action plan | `Bot`, `BotGrant`, `BotKnowledge`, `BotChannel`, `BotSession`, `BotConversation`, `BotMessage`, `BotUsage`, `BotMeeting`, `BotUtterance`, `BotActionItem` (see [Bots](38-bots.md)) |
+| Each project's help center with its settings, languages, sections and pages, every page as a draft and as its published copy, and its versions in other languages | `HelpCenter`, `HelpSection`, `HelpPage`, `HelpPageTranslation` (see [Help center](39-help-center.md)) |
 
 Synthetic checks, log counters and traced services keep their series in the same metric store as resources, under the ids `check:<id>`, `logm:<id>` and `trace:<project>:<service>`, so they have the same tiers and retention; deleting the check, the counter or the project deletes them. A check's results keep what its assertions saw, up to 200 characters each.
 

@@ -14,7 +14,7 @@ const iso = (at: number) => new Date(at).toISOString();
  * same as the Logs Explorer, and every read is written to the audit log like one made on the
  * screen, marked as coming from the assistant.
  */
-export function logTools(project: { id: string; slug: string }, userId: string): ChatTools {
+export function logTools(project: { id: string; slug: string }, userId: string | null): ChatTools {
   return {
     definitions: LOG_TOOLS,
     status: (_name, input) => {

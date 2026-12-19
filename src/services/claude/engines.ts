@@ -103,6 +103,7 @@ export async function* apiChat(input: {
   context: string;
   question: string;
   tools?: ChatTools;
+  system?: string;
 }): AsyncGenerator<ChatChunk> {
   const client = new Anthropic({ apiKey: input.apiKey });
   const options = modelOptions(input.model, input.effort, input.fallbacks);
@@ -124,7 +125,7 @@ export async function* apiChat(input: {
       const messageStream = client.beta.messages.stream({
         model: input.model,
         max_tokens: Math.min(64_000, options.traits.maxOutput),
-        system: [{ type: 'text', text: CHAT_SYSTEM, cache_control: { type: 'ephemeral' } }],
+        system: [{ type: 'text', text: input.system ?? CHAT_SYSTEM, cache_control: { type: 'ephemeral' } }],
         messages,
         ...(input.tools ? { tools: input.tools.definitions } : {}),
         ...options.thinking,

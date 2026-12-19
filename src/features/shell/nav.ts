@@ -22,6 +22,7 @@ export const PROJECT_SECTIONS: { label: MessageKey; items: NavItem[] }[] = [
       { segment: 'incidents', icon: 'incident', label: 'nav.incidents' },
       { segment: 'notifications', icon: 'bell', label: 'nav.notifications' },
       { segment: 'assistant', icon: 'assistant', label: 'nav.assistant' },
+      { segment: 'help', icon: 'book', label: 'nav.help' },
     ],
   },
   {

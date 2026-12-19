@@ -1,4 +1,4 @@
-import type { SlackConfig } from './model';
+import type { SlackSettings } from './model';
 
 export type ChannelType = 'im' | 'channel' | 'group' | 'mpim';
 
@@ -115,7 +115,7 @@ export function cleanText(raw: string, botUserId: string | null): string {
 
 export type Gate = 'answer' | 'ignore' | 'dmOff' | 'channelOff';
 
-export function gate(message: SlackMessage, config: Pick<SlackConfig, 'allowDms' | 'channels'>, knownThread: boolean): Gate {
+export function gate(message: SlackMessage, config: Pick<SlackSettings, 'allowDms' | 'channels'>, knownThread: boolean): Gate {
   if (message.channelType === 'im') return config.allowDms ? 'answer' : 'dmOff';
   if (!message.mention && !knownThread) return 'ignore';
   if (config.channels.length && !config.channels.includes(message.channel)) return message.mention ? 'channelOff' : 'ignore';
@@ -139,14 +139,14 @@ export function readCommand(body: string): Command {
   return { project: match[1].toLowerCase(), question: match[2].trim() };
 }
 
-export function pickProject(input: { config: Pick<SlackConfig, 'projectIds' | 'defaultProjectId' | 'channelProjects'>; channel: string; current: string | null; requested: string | null }): string | null {
-  const allowed = new Set(input.config.projectIds);
+export function pickProject(input: { allowed: readonly string[]; settings: Pick<SlackSettings, 'defaultProjectId' | 'channelProjects'>; channel: string; current: string | null; requested: string | null }): string | null {
+  const allowed = new Set(input.allowed);
   if (input.requested) return allowed.has(input.requested) ? input.requested : null;
   if (input.current && allowed.has(input.current)) return input.current;
-  const mapped = input.config.channelProjects[input.channel];
+  const mapped = input.settings.channelProjects[input.channel];
   if (mapped && allowed.has(mapped)) return mapped;
-  if (input.config.defaultProjectId && allowed.has(input.config.defaultProjectId)) return input.config.defaultProjectId;
-  return input.config.projectIds.length === 1 ? input.config.projectIds[0] : null;
+  if (input.settings.defaultProjectId && allowed.has(input.settings.defaultProjectId)) return input.settings.defaultProjectId;
+  return input.allowed.length === 1 ? input.allowed[0] : null;
 }
 
 export class SeenEvents {

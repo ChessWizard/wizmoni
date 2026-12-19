@@ -12,7 +12,6 @@ import { prisma } from '@/services/db/client';
 import { storageStatus } from '@/services/metrics/maintenance';
 import { getTheme } from '@/services/panel/locale';
 import { mailView } from '@/services/mail/settings';
-import { listBotViews } from '@/services/slack/bots';
 import { publicUrl } from '@/services/paths';
 import { anthropicKey, assistantSettings, consoleSettings, maskedAnthropicKey, retentionSettings } from '@/services/settings/settings';
 import type { SettingsData } from '@/features/settings/components/console-settings-screen';
@@ -20,6 +19,7 @@ import { ConsoleSettingsScreen } from '@/features/settings/components/console-se
 import type { SettingsTab } from '@/features/settings/tabs';
 import { SETTINGS_TABS } from '@/features/settings/tabs';
 import { headers } from 'next/headers';
+import { redirect } from 'next/navigation';
 
 function checkedAt(): number {
   return Date.now();
@@ -30,8 +30,9 @@ export default async function ConsoleSettingsPage({ searchParams }: { searchPara
   const user = await requireUser();
   const canAdmin = can(user.role, 'admin');
   const canConfigure = can(user.role, 'configure');
-  const tabs = SETTINGS_TABS.filter((item) => (item === 'people' || item === 'mail' || item === 'security' || item === 'slack' ? canAdmin : item === 'data' || item === 'assistant' ? canConfigure : true));
-  const requested = (await searchParams).tab as SettingsTab | undefined;
+  const tabs = SETTINGS_TABS.filter((item) => (item === 'people' || item === 'mail' || item === 'security' ? canAdmin : item === 'data' || item === 'assistant' ? canConfigure : true));
+  const requested = (await searchParams).tab as SettingsTab | 'slack' | undefined;
+  if (requested === 'slack') redirect('/bots');
   const tab: SettingsTab = requested && tabs.includes(requested) ? requested : 'general';
   const data: SettingsData = {};
 
@@ -99,13 +100,6 @@ export default async function ConsoleSettingsPage({ searchParams }: { searchPara
     const origin = `${list.get('x-forwarded-proto') ?? 'http'}://${host}`;
     const [sso, exports, credentials] = await Promise.all([ssoView(), listAuditExports(), exportCredentials()]);
     data.security = { sso, redirectUri: redirectUri(origin), stable: Boolean(publicUrl()), exports, credentials };
-  } else if (tab === 'slack') {
-    const [bots, projects, users] = await Promise.all([
-      listBotViews(),
-      prisma.project.findMany({ select: { id: true, name: true, slug: true }, orderBy: { name: 'asc' } }),
-      prisma.user.findMany({ where: { disabled: false }, select: { id: true, name: true, email: true }, orderBy: { name: 'asc' } }),
-    ]);
-    data.slack = { bots, projects, users, jobsOn: (process.env.WIZMONI_JOBS ?? 'on').toLowerCase() !== 'off' };
   } else if (tab === 'mail') {
     data.mail = { view: await mailView() };
   } else if (tab === 'data') {

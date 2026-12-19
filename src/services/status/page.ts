@@ -229,6 +229,7 @@ async function checkSources(projectId: string, components: StatusComponent[]): P
 export async function saveStatusPage(projectId: string, input: StatusPageInput): Promise<StatusPage> {
   await checkSources(projectId, input.components);
   if (input.domain && sameHost(process.env.WIZMONI_URL, input.domain)) throw new StatusError('statusPage.error.domainConsole');
+  if (input.domain && (await prisma.helpCenter.findFirst({ where: { domain: input.domain }, select: { id: true } }))) throw new StatusError('statusPage.error.domainTaken');
   const previous = await prisma.statusPage.findUnique({ where: { projectId }, select: { slug: true } });
   const data = {
     slug: input.slug,

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, useTran
 import type { ReactNode } from 'react';
 import useSWR from 'swr';
 import type { Role } from '@/core/auth/roles';
+import { can } from '@/core/auth/roles';
 import { translateDynamic } from '@/shared/i18n/translate';
 import { useLocale, useTranslator } from '@/shared/i18n/provider';
 import { cn } from '@/shared/lib/cn';
@@ -254,6 +255,12 @@ export function AppShell({
           <Icon name="layers" />
           <span className="label">{t('nav.projects')}</span>
         </Link>
+        {can(user.role, 'admin') ? (
+          <Link href="/bots" className={cn('nav-item', pathname.startsWith('/bots') && 'is-on')} title={t('nav.bots')}>
+            <Icon name="bot" />
+            <span className="label">{t('nav.bots')}</span>
+          </Link>
+        ) : null}
         <Link href="/settings" className={cn('nav-item', pathname.startsWith('/settings') && 'is-on')} title={t('nav.settings')}>
           <Icon name="settings" />
           <span className="label">{t('nav.settings')}</span>

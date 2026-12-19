@@ -1,4 +1,4 @@
-import type { SlackScope } from '@/core/slack/model';
+import type { AccessScope } from '@/core/bots/model';
 import type { ApiDerived } from '@/core/apis/derive';
 import type { PostgresDerived } from '@/core/postgres/derive';
 import type { ClickHouseDerived } from '@/core/clickhouse/derive';
@@ -381,7 +381,7 @@ async function consoleDigest(project: { id: string; name: string; slug: string }
   };
 }
 
-export async function buildContext(input: { projectId: string; resourceId?: string | null; findingId?: string | null; history?: boolean; scopes?: ReadonlySet<SlackScope> | null }): Promise<string> {
+export async function buildContext(input: { projectId: string; resourceId?: string | null; findingId?: string | null; history?: boolean; scopes?: ReadonlySet<AccessScope> | null }): Promise<string> {
   const project = await prisma.project.findUnique({ where: { id: input.projectId } });
   if (!project) return '';
   const [resources, relations, findings, flowRuns, backupRuns, releaseRuns, releaseSchedules, operations] = await Promise.all([
@@ -470,7 +470,7 @@ export async function buildContext(input: { projectId: string; resourceId?: stri
   return JSON.stringify(input.scopes ? scopedDoc(doc, input.scopes) : doc, null, 1);
 }
 
-function scopedDoc<T extends { resources: { name: string; kind: string; status: unknown }[]; wizmoni: unknown }>(doc: T, scopes: ReadonlySet<SlackScope>): Record<string, unknown> {
+function scopedDoc<T extends { resources: { name: string; kind: string; status: unknown }[]; wizmoni: unknown }>(doc: T, scopes: ReadonlySet<AccessScope>): Record<string, unknown> {
   const out: Record<string, unknown> = { ...doc };
   if (!scopes.has('resources')) {
     out.resources = doc.resources.map((resource) => ({ name: resource.name, kind: resource.kind, status: resource.status }));

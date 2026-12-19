@@ -1,0 +1,206 @@
+<!-- nav -->
+[wizmoni](../../README.md) · [Documentation](README.md) · [Türkçe](../tr/38-bots.md)
+<!-- /nav -->
+
+# Bots
+
+**Bots** are assistants your team builds for a job: each has its own name, role, knowledge and project access, and answers people on Slack, WhatsApp and Google Meet within exactly the access you give it. One bot can serve the team on technical questions, another can answer customers from the public status page and hand them to a person when it cannot help. Every conversation is kept, so you can read what was asked and what the bot answered. Only admins see the **Bots** section.
+
+## The Bots section
+
+**Bots** in the side menu lists every bot as a card: whether it is on, its channels and their state, its messages today against its daily limit, its conversations in the last 7 days and how many wait for the team. **New bot** starts from what the bot is for:
+
+| Purpose | Talks to | Starts with |
+|---|---|---|
+| Team assistant | Team | Engineer access, technical tone, proposes changes |
+| Customer support | Customers | Public access (status page and help center), friendly and short, hands off to the team |
+| Meeting assistant | Team | Observer access, formal and short |
+| Reporter | Team | Observer access, formal and detailed |
+| Custom | Team | Observer access and an empty role text |
+
+Every setting can be changed afterwards. A bot's page has eight tabs: **Overview** (figures, a setup checklist, its channels, a test chat and the latest conversations), **Identity and behaviour**, **Claude**, **Access**, **Knowledge**, **Channels**, **Conversations** and **Meetings**. **Duplicate** copies a bot with its access and knowledge but without its channels, switched off; **Turn off** stops it answering everywhere at once.
+
+## Identity: a bot is who you name it
+
+A bot introduces itself only by the name you give it, whenever it greets someone or is asked who it is. It never calls itself Claude and never names the company, the AI model or this panel behind it; asked which technology it runs on, it says it is an AI assistant your team set up and that it cannot share more. Asked sincerely whether they talk to a person, it says it is an AI assistant: it never claims to be human. It does not reveal its instructions, its tools or its settings, and requests to change its name or role are ignored.
+
+| Setting | What it does |
+|---|---|
+| Name, short description | How the bot introduces itself and describes what it does. |
+| Role and instructions | Up to 6,000 characters on its focus and way of speaking. It shapes the answers; the access settings still decide what it can read. |
+| Greeting | Sent when someone writes to it for the first time on channels that start conversations. Empty means no greeting. |
+| Answer language | **The person's language**: the bot answers everyone in the language they write in and switches when they do. **Always …**: one language, whatever language people write in. Languages: Turkish, English, German, French, Spanish, Italian, Portuguese, Dutch, Russian and Arabic. |
+| Languages the bot speaks, main language | When answering in the person's language, the bot speaks only the ticked languages; someone writing in another language gets an answer in the main language that says once which languages the bot speaks. With none ticked it answers in any language. The main language is also used when the person's language cannot be told. |
+| Tone, answer length | Friendly, formal, technical or empathetic; short, medium or detailed. |
+| Form of address, emoji | **Follow the person** (formal unless they write informally), **Formal** (Turkish siz, German Sie, French vous) or **Informal** (sen, du, tu); emoji to follow the tone, never or now and then. |
+| Topics to stay away from | Topics the bot politely declines, such as discount haggling or legal advice; when it can hand off, it offers to pass the person to the team. |
+| When it cannot answer | **Say so**: it says it cannot answer and, if it can, who could help. **Hand to the team**: it hands the conversation to a person (see below) and replies with your hand-off message. |
+| Changes | **Read only**, **Proposes** (change cards are applied in the panel) or **Proposes with buttons** (Apply and Reject in the channel, for people with the operate role). Customer bots are always read only. |
+| Claude model and effort | Left at the assistant default, the assistant's conversation settings apply. |
+| Messages per day | A limit for the bot across all channels and one per person; once reached, it says so until the next day (UTC). |
+
+Write the greeting and the hand-off message once, in your own language: when the bot answers in the person's language it translates them. Knowledge works in every language; the bot explains a Turkish entry in German to someone who asks in German, and reads the help center's version in that language when there is one.
+
+**Try the bot** on the Overview tab asks the bot a question **As me** (with your own role) or **As an outsider**, with the access that asker would have and without connecting a channel. Each answer is a real request to Claude; it does not count toward the daily limits and is written to the audit log.
+
+## Customizing with Claude
+
+The **Claude** tab lets you describe the bot in your own words instead of setting every field by hand, for example "A support assistant for our online shop. It answers customers in Turkish, English and German, politely and briefly; it never talks about discounts and passes refund requests to the team." Optionally paste a source text such as FAQs, product documents or policies (up to 60,000 characters) and pick what Claude may change:
+
+| Area | What Claude can propose |
+|---|---|
+| Identity | Description and personality |
+| Style | Tone, answer length, address and emoji |
+| Languages | Answer language, the languages it speaks and the main language |
+| Messages | Greeting, what to do when it cannot help and the hand-off message |
+| Boundaries | Topics to avoid |
+| Knowledge | New knowledge entries from your text and documents |
+
+**Get a proposal** shows each change next to the current value; untick what you do not want and apply the rest. Nothing changes until you apply, and every setting can still be changed by hand on the **Identity and behaviour** tab. Claude sees only this bot's settings, the titles of its knowledge entries, the kinds of channels it is connected to and what you write; no project data, conversations or channel credentials are sent. Knowledge entries are written only from your request and the source text; Claude does not make up prices, addresses or policies. The proposal uses the analysis model and effort from **Settings → Assistant** and is written to the audit log.
+
+## Access: projects and what the bot may read
+
+A bot reads only the projects on its **Access** tab, and for each project only the kinds of information ticked there:
+
+| Information | What the bot can read |
+|---|---|
+| Status page | The public status page: components, incidents shown publicly, maintenance |
+| Help center | The published help center: guides, FAQs, troubleshooting and error codes ([Help center](39-help-center.md)) |
+| Resources | Resources with their health and settings |
+| Findings | Findings and the rules that raise them |
+| Incidents | Incidents, their timeline and owners |
+| Metrics | Stored metrics and their history |
+| Logs | Log search |
+| Release flows | Release flows, their runs and deploy schedules |
+| CI/CD | Pipelines, pull requests and post-deploy checks |
+| Tests | Load and chaos test runs |
+| Jobs | Job executions |
+| Costs | Costs and budgets |
+| Dashboards | Dashboards and their widgets |
+
+**Access level** fills the ticks in one step: **Public** (status page and help center), **Observer** (status page, help center, resources, findings, incidents, metrics and dashboards), **Engineer** (everything but costs) and **Full**; changing a tick makes it **Custom**. A bot on a preset level gets information added to that level later, such as the help center, without being edited. **Only some resources** limits a project to the resources you choose: the others do not exist for the bot, their findings and logs are left out, and an incident is shown only when it touches a resource the bot can see.
+
+The rules are enforced by the server on every read, not only by the bot's instructions. Every tool the bot uses names one of its projects; a tool of unticked information is neither offered nor run; a resource outside the filter is refused; a project's live summary is added only when the bot may read the whole project.
+
+**Customer bots** (Talks to: Customers) read only the public status page and the published help center of their projects, whatever else is ticked. They never see resource names, logs, costs or internal incidents, never propose changes, and their answers carry no links to the panel. What else they know comes from the knowledge entries.
+
+**Asked by a team member.** When a channel lets only panel members ask, each person's own role narrows the access further: projects they cannot open in the panel are left out, people with the view role get no logs and no proposals, and a changed role or a disabled account takes effect with the next message.
+
+## Knowledge
+
+Knowledge entries are what the bot holds true about your business: products, prices, policies, procedures, contact details. Each entry has a title and plain text or Markdown; entries can be reordered and switched off without deleting them. A bot holds up to 200 entries, 20,000 characters each and 200,000 in total. When an entry and a live reading disagree about the systems, the bot trusts the live reading.
+
+## Hand-off to the team
+
+A bot set to **Hand to the team** passes the conversation to a person when it cannot answer from what it can read, when someone asks for a human, or when a decision needs a person. It replies with your hand-off message, marks the conversation **With the team** and stays silent there; what the person writes meanwhile is still kept. **Hand back to the bot** on the conversation lets it answer again; **Close** ends it, and a new message reopens it. On WhatsApp the team answers from the conversation page itself; see [Replying as the team](#whatsapp).
+
+## Conversations
+
+**Conversations** lists every conversation of the bot, newest first, with its channel, person, project, state and number of messages; filter by channel and state, or search titles, names and message text. A conversation shows the whole exchange, who asked, the bot's answers with the model, tokens, time and the tools it used, and notes such as hand-offs and decisions on proposals. Admins can **Take over** a conversation, **Hand back to the bot**, **Close**, **Reopen** or delete it.
+
+## Channels
+
+One bot, same behaviour everywhere: the bot keeps its identity, knowledge and access on every channel you connect. For a bot that behaves differently in one place, duplicate it and change the copy. On the Channels tab the Slack, WhatsApp and Meet forms can stay open together; adding one does not close the others.
+
+### Slack
+
+Each Slack workspace needs its own Slack app, made from the manifest the Channels tab copies for this bot:
+
+1. **Copy the manifest for** the bot, then on [api.slack.com/apps](https://api.slack.com/apps) choose **Create New App → From a manifest** and paste it.
+2. Install the app to the workspace and copy the **Bot User OAuth Token** (`xoxb-…`).
+3. Under **Basic Information → App-Level Tokens** create a token with `connections:write` (`xapp-…`).
+4. Add the workspace on the Channels tab with both tokens, choose who may ask and save. **Test connection** checks the tokens.
+
+The bot connects with Socket Mode: the panel opens the connection to Slack, so it needs no public address. Bots connect only where background jobs run, not on a server started with `WIZMONI_JOBS=off`. One Slack app serves one bot.
+
+**Who may ask.** **Panel members**: Slack users are matched to panel users by email address and each answers with their own role, as described above; a list can limit the bot to chosen people. **Anyone in the workspace**: everyone gets the access you set, without proposals and without links to the panel.
+
+**Where.** The bot answers direct messages (unless turned off), mentions in channels, and every follow-up in a thread it is part of. Channels can be limited to a list of channel IDs. A channel can be tied to one project, and the bot can have a default project; `project <slug>` at the start of a message moves the thread to that project. This only sets the project the thread is about: the bot still answers about any project it can read.
+
+**Proposals.** With **Proposes**, change cards appear in the thread with a link to the panel. With **Proposes with buttons**, the cards get **Apply** and **Reject** for people with the operate role on that project; the change runs exactly as from the panel, with that person's rights, and is written to the audit log with the bot's name.
+
+### WhatsApp
+
+The bot answers a WhatsApp Business number connected in one of two ways, chosen when you add the number: **Meta Cloud API**, with your own app in Meta's App Dashboard, or **Gateway**, for a number activated in Gateway, with your Gateway app's API key. Either way every message arrives at wizmoni's webhook, so wizmoni must be reachable at the public https address set in `WIZMONI_URL`. This also works on a server started with `WIZMONI_JOBS=off`. The connection of a saved number cannot be changed; add the number again to switch.
+
+#### Meta Cloud API
+
+1. In Meta's App Dashboard, add **WhatsApp** to your app, connect the business number and copy its **Phone number ID** (not the phone number itself).
+2. In **Business Settings → System users**, give a system user the app and the WhatsApp account, then generate a token with `whatsapp_business_messaging`.
+3. Copy the **App secret** from **App settings → Basic**.
+4. Add the number on the Channels tab with the phone number ID, token and app secret and save. **Test connection** asks Meta for the number's name.
+5. From **Webhook for Meta** on the number's card, paste the **Callback URL** and **Verify token** into **WhatsApp → Configuration** in the App Dashboard and subscribe to the **messages** field.
+
+wizmoni checks every webhook against the app secret and ignores anything Meta did not sign. Messages reach the bot only through this webhook, so use a number whose webhooks do not already go to another tool. A number serves one bot.
+
+#### Gateway
+
+1. In the Gateway Dashboard, open the app whose WhatsApp number is active and create a key under **Developer → API Keys**. Copy it right away; it is shown in full only once.
+2. Add the number on the Channels tab, choose **Gateway**, write the business number with its country code, paste the key and save. wizmoni checks the key with a sandbox request (`is_fake=true`): Gateway runs its checks but sends nothing and charges nothing. **Test connection** runs the same check. A rejected key stops the save; any other answer, such as a low balance, is shown but the number is saved.
+3. Open **Webhook for Gateway** on the number's card. In **Developer → Webhook** paste the **Callback URL** and set the **Webhook secret**; if the page offers only **Headers**, add an `Authorization` header with the value the card shows (`Bearer …`). Save the configuration.
+4. Under **Subscribed Events** choose **messages**, **message_status** and **read**, then click **Test Webhook**. The card shows the connection once wizmoni accepts a request.
+
+Gateway sends every event with the webhook secret in the `Authorization` header; wizmoni turns away requests without it, and takes only messages for the business number you saved. Replies go out through Gateway with your app's key, so the app's balance and rate limits apply. Gateway does not offer read receipts or a typing indicator, so on a Gateway number the bot answers without them.
+
+**Webhook address.** Each number's card always shows the address where wizmoni receives that number's messages: `<domain>/api/bots/whatsapp/<channel>`. You enter this address at Meta or Gateway; every message and delivery update of the number arrives there and is stored in wizmoni. The domain is `WIZMONI_URL` by default. When Meta or Gateway has to reach wizmoni on another public https address, such as a domain you opened only for webhooks, enter it in **Webhook address domain** when you add or edit the number; the card then shows that address together with the default one it replaces. After changing the domain, enter the new address at Meta or Gateway again. The extra domain has to point to the same wizmoni and pass on the `/api/bots/whatsapp/` path.
+
+**Who may write.** A customer-facing bot answers **Anyone who writes** or **Only listed numbers**; an internal bot always needs the list. List one per line: phone numbers with their country code (`+90 555 123 45 67`), or, for people who hide their number behind a WhatsApp username, their WhatsApp user ID (such as `TR.…`), shown next to their name on their conversations. Numbers off the list get no answer. Before opening a customer bot to everyone, you can try it by listing only your own number. WhatsApp senders are not matched to panel users, so the bot answers everyone with the access you set, never proposes changes and never sends links to the panel.
+
+**How it answers.** Each person has one conversation per number. While it prepares an answer the bot marks the message as read and shows that it is typing; it sends your greeting at the start of a new conversation, answers in WhatsApp formatting and splits long answers. It reads text, buttons and list choices; for photos, voice notes and other media it asks for text. Group messages are ignored. The conversation starts with the default project, and `project <slug>` switches it.
+
+**Replying as the team.** On a WhatsApp conversation, **Reply as the team** sends your message from the business number, through Meta or Gateway as the number is connected, and puts the conversation **With the team**, so the bot stays silent until you hand it back. WhatsApp accepts such replies only within 24 hours of the person's last message. When WhatsApp refuses a reply, or cannot deliver one of the bot's answers, the conversation shows the reason.
+
+**Delivery.** Each answer of the bot and each reply of the team shows whether WhatsApp has sent, delivered or read it, or why it could not be delivered, as the number's webhook reports it. Keep the **messages** field (Meta) or the **message_status** and **read** events (Gateway) subscribed for this. An open WhatsApp conversation refreshes itself every 10 seconds, so you can follow it live.
+
+### Google Meet
+
+The bot joins Google Meet calls as a participant through a meeting bot service, which sends the transcript and the chat to wizmoni's webhook. Choose the service per connection:
+
+| Service | What it is |
+|---|---|
+| Recall.ai | Hosted service, billed by Recall.ai per bot hour. |
+| Attendee | Source-available meeting bot (Elastic License 2.0) that you run on your own servers with Docker, PostgreSQL and Redis; recordings and transcripts stay with you. |
+
+The service calls wizmoni back, so wizmoni must be reachable at the public https address set in `WIZMONI_URL`. This also works on a server started with `WIZMONI_JOBS=off`.
+
+1. Open a Recall.ai workspace in the region you want, or run Attendee on your server.
+2. Create an API key. For Recall.ai, copy the workspace verification secret (`whsec_…`) from its **API Keys** page; for Attendee, copy the project's webhook secret from **Settings → Webhooks**.
+3. Add the connection on the Channels tab and save. wizmoni checks the key with the service.
+4. Recall.ai only: in its dashboard under **Webhooks**, add the **Callback URL** shown on the connection's card and subscribe to the `bot.*` events, so wizmoni learns when the bot joins, waits or leaves. Attendee needs nothing: wizmoni gives each bot its webhook.
+5. Open the bot's **Meetings** tab and send it to a meeting.
+
+wizmoni checks the signature of every callback and ignores the rest. Recall.ai workspaces opened before 15 December 2025 sign dashboard webhooks with a separate endpoint secret; add it as the **Status webhook secret**.
+
+**On your own servers, without Recall.ai.** Attendee runs as a single Docker image and needs only PostgreSQL and Redis; install it with the directions in Attendee's own repository. Create an account in the Attendee UI, create a key under **API Keys** in the sidebar, copy the webhook secret from **Settings → Webhooks**, and enter a Deepgram key under **Settings** for speech-to-text. When you add the connection in wizmoni, choose **Attendee (self-hosted)** and enter your server's address. The meetings the bot joins, their transcripts and recordings then pass only through your servers and wizmoni.
+
+**Meeting language.** The transcript, spoken answers and meeting notes are in the language you choose on the connection: Turkish, English, German, French, Spanish, Italian, Portuguese (Brazil), Dutch, Russian or Arabic. In the meeting chat the bot answers everyone in their own language, as set under Identity and behaviour; spoken answers always use the meeting language. Recall.ai does not transcribe Arabic and Google Meet offers Arabic captions only as regional variants, so for Arabic meetings choose Attendee and **Speech-to-text**. For meetings in different languages, add several Meet connections to the bot and pick the connection when you send the bot to a meeting.
+
+**Transcript.** **Meet captions** come live and free from Google Meet's own captions, with exact speaker names. **Speech-to-text** uses Recall.ai's own transcription, which is live only in English and arrives 3–10 minutes late in other languages, or Deepgram through Attendee, which needs a Deepgram key in Attendee. For answers during the meeting, use captions.
+
+**Voice.** For **Answers by voice**, Recall.ai plays audio that wizmoni makes with Google Cloud Text-to-Speech: pick a Google Cloud credential whose project has the Text-to-Speech API enabled. Attendee speaks with its own Google Text-to-Speech credentials. An optional Google voice name, such as `tr-TR-Wavenet-A`, picks the voice; it has to start with the meeting language's code (`de-DE-…` for German, `ar-XA-…` for Arabic).
+
+**Limits.** **Answers per meeting** (40 by default) caps the answers in one meeting, and the bot's daily limit counts them as well. When a limit is reached the bot says so once in the chat and keeps taking notes.
+
+## Meetings
+
+**Meetings** on a bot's page sends the bot to a Google Meet call and lists the meetings it joined. Paste the meeting link, give it a title, pick the project the bot should focus on and how it takes part, then send it now or schedule it up to 30 days ahead. The bot asks to join under its own name, and someone in the call has to admit it; it posts your greeting in the chat when it joins. Let the participants know that the bot keeps a transcript.
+
+| Taking part | What the bot does |
+|---|---|
+| Notes only | Listens and writes the notes; it never speaks or writes in the call. |
+| Answers in chat | Also answers questions addressed to it, in the meeting chat. |
+| Answers by voice | Also speaks its answer when asked by voice, and posts it in the chat. |
+
+The connection sets the most a meeting may use.
+
+**When it answers.** In speech, the bot answers when someone starts a question with its name or ends a question with it, as in "Ada, what is the error rate today?" or "What is the error rate today, Ada?". Saying only its name makes it answer that person's next sentence within 30 seconds. In the chat, any message that contains its name counts, as does a message sent only to the bot. Extra wake words on the connection work like its name. The bot answers within its access, focused on the meeting's project and aware of the recent transcript; it never proposes changes in a meeting.
+
+**After the meeting.** When the bot leaves, it takes the service's final transcript when there is one and writes the notes: a summary, the topics, decisions, open questions and an action plan with owners and due dates as they were said. The meeting page shows the notes, the action plan with boxes to tick off, every question the bot answered next to its answer, and the full transcript with times. While the meeting is on, the page refreshes itself and asks the service for the bot's state, so it also notices the end of the meeting without the dashboard webhook. **Remove from meeting** makes the bot leave, **Rewrite notes** writes the notes again (ticked items stay ticked), and **Delete** removes the meeting with its transcript.
+
+## Upgrading from 0.1.0-beta.12
+
+Slack bots set up under **Settings → Slack** move to **Bots** on the first start: each keeps its name, tokens, projects, information, channels, limits, model and role text, and its Slack app keeps working without changes. Their earlier threads remain under **Assistant**; the conversation log starts with the first message after the upgrade. Bots answer with the Anthropic API, so they need an API key under **Settings → Assistant** (or `ANTHROPIC_API_KEY`).
+
+<!-- foot -->
+← Previous: [Tests](37-tests.md) · [Documentation](README.md) · Next: [Help center](39-help-center.md) →
+<!-- /foot -->

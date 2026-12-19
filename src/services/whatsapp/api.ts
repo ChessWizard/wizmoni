@@ -1,0 +1,99 @@
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+
+const BASE = 'https://graph.facebook.com/';
+const TIMEOUT_MS = 15_000;
+
+export class WhatsAppError extends Error {
+  constructor(
+    readonly code: string,
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'WhatsAppError';
+  }
+
+  get detail(): string {
+    return /^\d+$/.test(this.code) ? `#${this.code} ${this.message}` : this.message;
+  }
+}
+
+interface GraphFailure {
+  error?: { message?: string; code?: number | string; error_subcode?: number | string };
+}
+
+export async function graphCall<T>(token: string, version: string, path: string, init: { method?: 'GET' | 'POST'; body?: object } = {}): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${BASE}${version}/${path}`, {
+      method: init.method ?? 'GET',
+      headers: { authorization: `Bearer ${token}`, ...(init.body ? { 'content-type': 'application/json' } : {}) },
+      body: init.body ? JSON.stringify(init.body) : undefined,
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch (error) {
+    const timeout = error instanceof Error && error.name === 'TimeoutError';
+    throw new WhatsAppError(timeout ? 'timeout' : 'unreachable', 0, timeout ? 'graph.facebook.com did not answer in time' : 'graph.facebook.com is unreachable');
+  }
+  const json = (await response.json().catch(() => null)) as (T & GraphFailure) | null;
+  if (!response.ok || !json || json.error) {
+    const failure = json?.error;
+    throw new WhatsAppError(failure?.code !== undefined ? String(failure.code) : `http_${response.status}`, response.status, failure?.message?.slice(0, 300) || `HTTP ${response.status}`);
+  }
+  return json;
+}
+
+export interface WhatsAppNumber {
+  displayPhone: string;
+  verifiedName: string;
+}
+
+export interface WhatsAppClient {
+  sendText(input: { to: string | null; userId: string | null; text: string }): Promise<string>;
+  markRead(messageId: string, typing: boolean): Promise<void>;
+}
+
+export interface GraphClient extends WhatsAppClient {
+  phoneNumber(): Promise<WhatsAppNumber>;
+}
+
+export function whatsappClient(input: { token: string; version: string; phoneNumberId: string }): GraphClient {
+  const path = encodeURIComponent(input.phoneNumberId);
+  return {
+    async sendText({ to, userId, text }) {
+      const recipient = to ? { to } : { recipient: userId };
+      const result = await graphCall<{ messages?: { id?: string }[] }>(input.token, input.version, `${path}/messages`, {
+        method: 'POST',
+        body: { messaging_product: 'whatsapp', recipient_type: 'individual', ...recipient, type: 'text', text: { body: text, preview_url: false } },
+      });
+      return result.messages?.[0]?.id ?? '';
+    },
+    async markRead(messageId, typing) {
+      await graphCall(input.token, input.version, `${path}/messages`, {
+        method: 'POST',
+        body: { messaging_product: 'whatsapp', status: 'read', message_id: messageId, ...(typing ? { typing_indicator: { type: 'text' } } : {}) },
+      });
+    },
+    async phoneNumber() {
+      const result = await graphCall<{ display_phone_number?: string; verified_name?: string }>(input.token, input.version, `${path}?fields=display_phone_number,verified_name`);
+      return { displayPhone: result.display_phone_number ?? '', verifiedName: result.verified_name ?? '' };
+    },
+  };
+}
+
+export function validSignature(raw: Buffer, header: string | null, appSecret: string): boolean {
+  const match = /^sha256=([0-9a-f]{64})$/i.exec(header?.trim() ?? '');
+  if (!match) return false;
+  const expected = createHmac('sha256', appSecret).update(raw).digest();
+  return timingSafeEqual(Buffer.from(match[1], 'hex'), expected);
+}
+
+export function sameToken(expected: string, given: string): boolean {
+  const left = Buffer.from(expected);
+  const right = Buffer.from(given);
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+
+export function newVerifyToken(): string {
+  return randomBytes(24).toString('base64url');
+}

@@ -54,6 +54,8 @@ export const SECTIONS = [
   { slug: '35-executions', en: 'Job executions: Cloud Run jobs and Kubernetes CronJobs', tr: "Job çalıştırmaları: Cloud Run job'ları ve Kubernetes CronJob'ları" },
   { slug: '36-ci-cd-providers', en: 'CI/CD providers: GitLab CI, Cloud Build and Argo CD', tr: 'CI/CD sağlayıcıları: GitLab CI, Cloud Build ve Argo CD' },
   { slug: '37-tests', en: 'Tests', tr: 'Testler' },
+  { slug: '38-bots', en: 'Bots', tr: 'Botlar' },
+  { slug: '39-help-center', en: 'Help center', tr: 'Yardım merkezi' },
 ];
 
 const WORDS = {
