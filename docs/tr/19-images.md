@@ -59,9 +59,11 @@ Adım adım bir sürüm: `package.json`'da sürümü ayarla, `CHANGELOG.md` ve `
 
 | Olay | Ne olur |
 |---|---|
-| Pull request | İki platform derlenir ve atılır |
+| Pull request | Her platform derlenir ve atılır |
 | `main`'e push | `edge` ve `sha-<commit>` olarak yayınlanır |
 | `v<sürüm>` etiketi | Sürüm etiketleriyle yayınlanır; etiket `package.json`'daki sürümle aynı olmalı ve değişiklik dosyalarında o sürümün notları bulunmalı, bu hiçbir şey gönderilmeden önce kontrol edilir. İmaj çıktıktan sonra İngilizce notlarla ve Türkçe notlara bağlantıyla `wizmoni <sürüm>` adlı bir GitHub sürümü açılır; sürümde `-beta.3` gibi bir ek varsa ön sürüm olarak işaretlenir |
+
+Her platform kendi işlemcisi olan bir GitHub runner'ında yerel olarak derlenir: `linux/amd64` için `ubuntu-24.04`, `linux/arm64` için `ubuntu-24.04-arm`; böylece hiçbir adım emülasyonla çalışmaz. arm64 runner'ları herkese açık depolar için ücretsizdir. Her biri imajını yalnızca digest ile gönderir, son bir iş iki digest'i `node scripts/image.mjs merge` ile etiketler altında birleştirir; böylece hiçbir etiket tek bir platformu göstermez. Aynı iki adım elle de çalışır: her makinede `node scripts/image.mjs publish --platforms linux/arm64 --digest-dir digests`, sonra iki digest dosyası aynı klasördeyken `node scripts/image.mjs merge --digest-dir digests`.
 
 Sürüm çıkarmak için sürüm değişikliği `main`'e girdikten sonra: `git tag v0.2.0 && git push origin v0.2.0`.
 

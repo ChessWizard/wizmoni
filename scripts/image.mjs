@@ -12,7 +12,8 @@
  * instead. Pushed images carry provenance and an SBOM. See docs/en/19-images.md.
  */
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -21,6 +22,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const PLATFORMS = ['linux/amd64', 'linux/arm64'];
 export const LOCAL_IMAGE = 'wizmoni';
 const BUILDER = 'wizmoni-builder';
+const DIGEST = /^[a-f0-9]{64}$/;
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
 const IMAGE_NAME = /^(?:[a-z0-9]+(?:[.-][a-z0-9]+)*(?::\d+)?\/)?[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:\/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*$/;
 
@@ -53,20 +55,44 @@ export function tagsFor(version, { latest = 'auto', edge = false, sha = null, ex
 }
 
 /** The `docker buildx build` arguments for one run. */
-export function buildxArguments({ mode, image, tags, platforms, metadata, builder = null, buildArgs = [], cacheFrom = [], cacheTo = [], context = ROOT }) {
+export function buildxArguments({ mode, image, tags, platforms, metadata, builder = null, buildArgs = [], cacheFrom = [], cacheTo = [], context = ROOT, byDigest = false, metadataFile = null }) {
   const args = ['buildx', 'build'];
   if (builder) args.push('--builder', builder);
   args.push('--platform', platforms.join(','));
   for (const [key, value] of Object.entries(metadata)) args.push('--build-arg', `${key}=${value}`);
   for (const value of buildArgs) args.push('--build-arg', value);
-  for (const tag of tags) args.push('--tag', `${image}:${tag}`);
+  for (const tag of byDigest ? [] : tags) args.push('--tag', `${image}:${tag}`);
   for (const value of cacheFrom) args.push('--cache-from', value);
   for (const value of cacheTo) args.push('--cache-to', value);
-  if (mode === 'publish') args.push('--push', '--provenance=mode=max', '--sbom=true');
+  if (mode === 'publish' && byDigest) args.push('--output', `type=image,name=${image},push-by-digest=true,name-canonical=true,push=true`, '--provenance=mode=max', '--sbom=true');
+  else if (mode === 'publish') args.push('--push', '--provenance=mode=max', '--sbom=true');
   else if (mode === 'build') args.push('--load');
   else args.push('--output', 'type=cacheonly');
+  if (metadataFile) args.push('--metadata-file', metadataFile);
   args.push(context);
   return args;
+}
+
+export function imagetoolsArguments({ image, tags, digests }) {
+  if (tags.length === 0) throw new Error('there is no tag to publish');
+  if (digests.length === 0) throw new Error('there is no image digest to publish');
+  const bad = digests.find((digest) => !DIGEST.test(digest));
+  if (bad) throw new Error(`"${bad}" is not an image digest`);
+  const args = ['buildx', 'imagetools', 'create'];
+  for (const tag of tags) args.push('--tag', `${image}:${tag}`);
+  for (const digest of digests) args.push(`${image}@sha256:${digest}`);
+  return args;
+}
+
+export function digestsIn(dir) {
+  return readdirSync(dir).filter((name) => DIGEST.test(name)).sort();
+}
+
+export function digestOf(metadata) {
+  const value = metadata?.['containerimage.digest'];
+  const hex = typeof value === 'string' ? value.replace(/^sha256:/, '') : '';
+  if (!DIGEST.test(hex)) throw new Error('the build did not report an image digest');
+  return hex;
 }
 
 function run(command, args, { capture = false } = {}) {
@@ -124,11 +150,12 @@ function hostPlatform() {
   return `linux/${arch}`;
 }
 
-const HELP = `Usage: node scripts/image.mjs <build|publish|check> [options]
+const HELP = `Usage: node scripts/image.mjs <build|publish|check|merge> [options]
 
   build      this machine's platform, loaded into Docker (default image wizmoni, tag local)
   publish    linux/amd64 and linux/arm64, pushed with provenance and an SBOM
   check      linux/amd64 and linux/arm64, built and discarded
+  merge      join images pushed with publish --digest-dir under the version tags
 
   --image NAME          repository, e.g. docker.io/<namespace>/wizmoni (or set WIZMONI_IMAGE)
   --version VERSION     version to tag (default: package.json)
@@ -139,6 +166,8 @@ const HELP = `Usage: node scripts/image.mjs <build|publish|check> [options]
   --builder NAME        buildx builder to use
   --build-arg KEY=VALUE passed to the build (repeatable)
   --cache-from SPEC, --cache-to SPEC
+  --digest-dir DIR      publish: push by digest only and write the digest into DIR;
+                        merge: tag every digest in DIR (one per platform)
   --dry-run             print the docker command instead of running it`;
 
 export function main(argv) {
@@ -157,22 +186,26 @@ export function main(argv) {
       'build-arg': { type: 'string', multiple: true, default: [] },
       'cache-from': { type: 'string', multiple: true, default: [] },
       'cache-to': { type: 'string', multiple: true, default: [] },
+      'digest-dir': { type: 'string' },
       'dry-run': { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
     },
   });
   const mode = positionals[0];
-  if (values.help || !['build', 'publish', 'check'].includes(mode)) {
+  if (values.help || !['build', 'publish', 'check', 'merge'].includes(mode)) {
     console.log(HELP);
     return values.help ? 0 : 2;
   }
   if (values.latest && values['no-latest']) throw new Error('--latest and --no-latest contradict each other');
+  const digestDir = values['digest-dir'] ?? null;
+  if (digestDir && !['publish', 'merge'].includes(mode)) throw new Error('--digest-dir goes with publish or merge');
+  if (mode === 'merge' && !digestDir) throw new Error('merge needs --digest-dir with the digests that publish wrote');
 
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
   const version = values.version ?? pkg.version;
   if (!parseVersion(version)) throw new Error(`"${version}" is not a version such as 1.2.3 or 1.2.3-beta.1`);
 
-  const image = values.image ?? process.env.WIZMONI_IMAGE ?? (mode === 'publish' ? null : LOCAL_IMAGE);
+  const image = values.image ?? process.env.WIZMONI_IMAGE ?? (mode === 'publish' || mode === 'merge' ? null : LOCAL_IMAGE);
   if (!image) throw new Error('say where to publish: --image docker.io/<namespace>/wizmoni (or WIZMONI_IMAGE)');
   if (!isImageName(image)) throw new Error(`"${image}" is not an image name such as docker.io/<namespace>/wizmoni (lowercase, no tag)`);
 
@@ -186,10 +219,15 @@ export function main(argv) {
     tags = tagsFor(version, { latest, edge: values.edge, sha: revision || null, extra: values.tag });
   }
 
+  if (mode === 'merge') return merge({ image, tags, digestDir, expected: values.platforms ? values.platforms.split(',').filter((item) => item.trim()).length : PLATFORMS.length, dryRun: values['dry-run'] });
+
   const platforms = values.platforms ? values.platforms.split(',').map((item) => item.trim()).filter(Boolean) : mode === 'build' ? [] : PLATFORMS;
   const dryRun = values['dry-run'];
   const resolvedPlatforms = platforms.length > 0 ? platforms : dryRun ? ['linux/<this machine>'] : [hostPlatform()];
   const builder = dryRun ? (values.builder ?? null) : chooseBuilder(resolvedPlatforms, values.builder);
+  const byDigest = mode === 'publish' && Boolean(digestDir);
+  const scratch = byDigest && !dryRun ? mkdtempSync(join(tmpdir(), 'wizmoni-image-')) : null;
+  const metadataFile = scratch ? join(scratch, 'metadata.json') : null;
 
   const args = buildxArguments({
     mode,
@@ -201,6 +239,8 @@ export function main(argv) {
     buildArgs: values['build-arg'],
     cacheFrom: values['cache-from'],
     cacheTo: values['cache-to'],
+    byDigest,
+    metadataFile,
   });
 
   if (dryRun) {
@@ -208,10 +248,35 @@ export function main(argv) {
     return 0;
   }
   checkPlatforms(resolvedPlatforms, builder);
-  console.log(`image: ${mode} ${resolvedPlatforms.join(', ')}${tags.length ? ` as ${tags.map((tag) => `${image}:${tag}`).join(', ')}` : ''}`);
+  const target = byDigest ? ` as ${image} by digest` : tags.length ? ` as ${tags.map((tag) => `${image}:${tag}`).join(', ')}` : '';
+  console.log(`image: ${mode} ${resolvedPlatforms.join(', ')}${target}`);
   const result = run('docker', args);
   if (result.code !== 0 && mode === 'publish') console.error('image: the push failed; sign in first with `docker login` if you have not');
+  if (result.code === 0 && byDigest) {
+    const digest = digestOf(JSON.parse(readFileSync(metadataFile, 'utf8')));
+    mkdirSync(digestDir, { recursive: true });
+    writeFileSync(join(digestDir, digest), '');
+    console.log(`image: pushed ${image}@sha256:${digest}`);
+  }
+  if (scratch) rmSync(scratch, { recursive: true, force: true });
   return result.code;
+}
+
+function merge({ image, tags, digestDir, expected, dryRun }) {
+  const digests = digestsIn(digestDir);
+  if (digests.length !== expected) throw new Error(`expected ${expected} image digests in ${digestDir}, found ${digests.length}`);
+  const args = imagetoolsArguments({ image, tags, digests });
+  if (dryRun) {
+    console.log(['docker', ...args].join(' '));
+    return 0;
+  }
+  console.log(`image: merge ${digests.length} platforms as ${tags.map((tag) => `${image}:${tag}`).join(', ')}`);
+  const result = run('docker', args);
+  if (result.code !== 0) {
+    console.error('image: the push failed; sign in first with `docker login` if you have not');
+    return result.code;
+  }
+  return run('docker', ['buildx', 'imagetools', 'inspect', `${image}:${tags[0]}`]).code;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
