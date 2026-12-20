@@ -1,21 +1,52 @@
 # <img src="docs/assets/icon.png" alt="" width="34" align="top"> wizmoni
 
 **Her kaynağın içini gör, ne zaman harekete geçeceğini bil, aynı ekrandan harekete geç.**
+Ürününün arkasındaki sistemler için kendi sunucunda çalışan bir gözlem ve operasyon konsolu: Google Cloud, Kubernetes, Docker ya da düz sunucular üzerindeki NATS, Redis, ClickHouse, PostgreSQL, API'ler ve worker'lar; içinde Claude ile.
 
+[![CI](https://github.com/ChessWizard/wizmoni/actions/workflows/ci.yml/badge.svg)](https://github.com/ChessWizard/wizmoni/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/ChessWizard/wizmoni?include_prereleases&sort=semver&logo=github)](https://github.com/ChessWizard/wizmoni/releases)
 [![Docker pulls](https://img.shields.io/docker/pulls/chesswizard07/wizmoni?logo=docker&logoColor=white)](https://hub.docker.com/r/chesswizard07/wizmoni)
 [![Image version](https://img.shields.io/docker/v/chesswizard07/wizmoni?sort=semver&label=image&logo=docker&logoColor=white)](https://hub.docker.com/r/chesswizard07/wizmoni/tags)
+[![License](https://img.shields.io/github/license/ChessWizard/wizmoni)](LICENSE)
+
+[Dene](#bir-dakikada-dene) · [Dokümantasyon](docs/tr/README.md) · [Değişiklikler](CHANGELOG.tr.md) · [Discussions](https://github.com/ChessWizard/wizmoni/discussions) · [Katkı](CONTRIBUTING.md) · [English](README.md)
 
 <!-- tour -->
 ![wizmoni'de kısa bir tur: genel bakış, harita, kaynaklar, bulgular, sistem analizi, kapasite, asistan ve koyu tema](docs/assets/wizmoni-tr.gif)
 <!-- /tour -->
 
+## Bir dakikada dene
+
+```bash
+docker run -d --name wizmoni -p 3200:3200 -v wizmoni-data:/data chesswizard07/wizmoni:latest
+```
+
+http://localhost:3200 adresini aç ve ilk sahibi oluştur. Veritabanı içinde, tek bir container'dır; Linux (x86-64 ve ARM64), macOS ve Windows için. Bir sunucuda kalıcı çalıştırmak için [Sunucuda](#sunucuda) bölümüne bak.
+
+## Neden wizmoni
+
+- **Tek container, çalıştıracak başka bir şey yok.** Konsol, arka plan işleri ve veritabanı tek bir imajda gelir; güncelleme tek komuttur.
+- **Her kaynağın ne işe yaradığını bilir.** Her kaynağın bir rolü vardır (mesaj hub'ı, servis, depo ya da endpoint); canlı harita, kurallar, kapasite modeli ve Claude'un bağlamı bu rolden türer. Yeni bir teknoloji yeni bir türdür.
+- **Metrikten aksiyona aynı ekranda.** Bulgular kanıtı ve numaralı çözümleriyle gelir; flow'lar kendiliğinden ölçekler, boyutlandırır, yedekler ve bildirir; her aksiyon onaylanır ve denetim kaydına yazılır.
+- **Canlı ölçümlerinle Claude.** Herhangi bir bulgudan, kaynaktan ya da analizden sor; uygulayabileceği önceliklendirilmiş aksiyonlar al. Anthropic API, sunucudaki Claude Code ya da kendi makinendeki Claude Code ile.
+- **Senin.** Kendi sunucunda, telemetri yok, Apache 2.0, Türkçe ve İngilizce.
+
+## Bir bakışta
+
+| | |
+|---|---|
+| **Gözle** | Canlı metrikler ve bir yıllık geçmiş, kaynakların birbirini nasıl beslediğini ve çağırdığını gösteren canlı harita, Sorgu ve Log Gezginleri, OpenTelemetry izleri, panolar |
+| **Anla** | Kanıtlı bulgular, sistem analizi ve etki alanı, tahminler ve ya olursa kapasite, maliyetler ve tasarruf, güvenlik durumu |
+| **Harekete geç** | Ölçekleyen, boyutlandıran, yedekleyen ve bildiren flow'lar; şifreli yedekler; GitHub, GitLab, Cloud Build ve Argo CD üzerinden deploy flow'ları; testler, yük testleri ve kaos deneyleri |
+| **Müdahale et** | Olası kök nedeniyle olaylar, nöbet ve eskalasyon, SLO'lar ve sentetik kontroller, herkese açık durum sayfası, Claude'un taslağını yazdığı postmortem'ler |
+| **Yardım al** | Her ekranda Claude; ekibin için Slack ve Google Meet'te, müşterilerin için WhatsApp'ta aynı verilerden, durum sayfandan ve yardım merkezinden cevap veren botlar |
+
+<details>
+<summary><b>Neler yapar, ayrıntılı</b></summary>
+
 wizmoni, sistemlerinin üzerinde çalıştığı kaynakları izlemek ve yönetmek için kendi sunucunda çalışan bir konsoldur. Metriklerini toplar, gördüğünü açıklar, ölçümlere göre kurallar ve flow'larla aksiyon alır ve istediğin an Claude'a sistem hakkında soru sorup yanıtıyla aynı ekrandan harekete geçmeni sağlar.
 
 Tek bir teknolojiye bağlı değildir: her kaynak rolü olan bir türdür (mesaj hub'ı, servis, depo ya da endpoint) ve harita, kurallar, kapasite modeli ve Claude'un bağlamı bu rolden türer. Bugünkü türler NATS sunucuları, worker'lar, API'ler, Redis, ClickHouse, PostgreSQL, HTTP/TCP endpoint'leri ve sunucu cluster'larıdır; Google Cloud, Kubernetes, Docker ya da düz adresler üzerinde. Yeni bir teknoloji yeni bir türdür.
-
-[English](README.md) · [Dokümantasyon](docs/tr/README.md) · [Değişiklikler](CHANGELOG.tr.md)
-
-## Neler yapar
 
 - **Her türden kaynak** — NATS sunucuları (stream'ler, consumer'lar, bağlantılar, JetStream depolaması), Cloud Run, Kubernetes ya da Docker üzerindeki worker'lar ve API'ler (instance'lar, kullanım, istek hızı, p50/p95/p99 gecikme, hata oranı), kendi kurduğun ya da Memorystore Redis (bellek, isabet oranı, komutlar, kalıcılık, replikasyon), ClickHouse (sorgular, insert'ler, part'lar, merge'ler, replikasyon, diskler), PostgreSQL (transaction'lar, önbellek isabeti, bağlantılar, kilitler, wraparound, replikasyon ve slot'lar, en ağır tablolar ve sorgular) ve HTTP/TCP endpoint'leri (gecikme, durum, gövde, sertifika süresi). NATS, Redis ya da ClickHouse sunucularından oluşan bir cluster tek bir kaynaktır; üyelerin birlikte tuttuğu bir kez sayılır.
 - **Canlı izleme ve geçmiş** — her kaynağın değişen metrikleri, kaynakların birbirini nasıl beslediğini ve çağırdığını gösteren hareketli bir harita ve ham, dakikalık ve saatlik katmanlarda 15 dakikadan bir yıla geçmiş.
@@ -35,8 +66,13 @@ Tek bir teknolojiye bağlı değildir: her kaynak rolü olan bir türdür (mesaj
 - **Bildirimler** — uygulama içi gelen kutusu ve Slack'e, imzalı webhook'lara, PagerDuty'ye, Opsgenie'ye ve e-postaya giden, önem derecesi ve tür filtreli kanallar; düzeltme ya da Claude'un planı mesajın içinde.
 - **Bulut ve şirket içi** — Google Cloud, Docker ve Kubernetes sağlayıcıları; özel CA'lar ve karşılıklı TLS, token'lar, NKey'ler ve `.creds`, izlemenin önünde vekiller, TLS üzerinden Docker.
 - **Türkçe ve İngilizce**, koyu ve açık tema, kendi markan, roller, davetler ve denetim, saklanırken şifrelenen gizli bilgiler. Telemetri yok.
+- **Teslimat** — GitHub Actions, GitLab CI, Cloud Build ve Argo CD tek yerde: pull request'ler, canlı çalıştırma logları, ulaştıkları sunuculara bağlı deploy'lar ve geri almalar; adım adım, zamanlanmış ya da filonun bir kısmına çalışan deploy flow'ları ve bir sürümün neyi değiştirdiğine dair Claude incelemesi.
+- **İşler ve testler** — her Cloud Run job ya da Kubernetes CronJob çalıştırması logları ile; hemen çalıştır, durdur ya da duraklat. Kod yazmadan kurulan testler: smoke, API regresyon, sözleşme, yük ve protokol kontrolleri ve kaos deneyleri, varsayılan olarak sandbox'ta.
+- **Botlar ve yardım merkezi** — kendi adı, rolü, bilgi bankası ve proje erişimi olan, Slack'te, WhatsApp'ta ve Google Meet'te (toplantı notları ve aksiyon planlarıyla) insanların yazdığı dilde cevap veren asistanlar; ve müşteri botlarının cevap verdiği, kendi alan adında çalışabilen çok dilli herkese açık bir yardım merkezi.
 
-## Hızlı başlangıç
+</details>
+
+## Kaynaktan çalıştırmak
 
 ```bash
 docker compose -f docker-compose.dev.yml up -d
@@ -85,6 +121,16 @@ sudo sh install.sh --version 0.1.0-beta.13 --owner-email sen@ornek.com
 ## Dokümantasyon
 
 [Genel bakış](docs/tr/01-overview.md) ile başla; [dokümantasyon dizini](docs/tr/README.md) her bölümü listeler. Kod üzerinde çalışmak için: [Kodun düzeni](docs/tr/13-architecture.md) ve [wizmoni üzerinde çalışmak](docs/tr/14-development.md).
+
+## Topluluk
+
+- Sorular, fikirler ve kullanım örnekleri: [Discussions](https://github.com/ChessWizard/wizmoni/discussions).
+- Hatalar ve özellik istekleri: [Issues](https://github.com/ChessWizard/wizmoni/issues/new/choose).
+- Katkı vermek mi istiyorsun? [CONTRIBUTING.md](CONTRIBUTING.md)'yi oku; `good first issue` etiketli işler iyi bir başlangıçtır.
+- Güvenlik açıkları: [SECURITY.md](SECURITY.md)'de anlatıldığı gibi gizli olarak.
+- Herkesten [davranış kurallarına](CODE_OF_CONDUCT.md) uyması beklenir.
+
+wizmoni işine yarıyorsa bir ⭐ başkalarının da onu bulmasına yardım eder.
 
 ## Lisans
 

@@ -1,0 +1,56 @@
+name: Bug report
+description: Something in wizmoni does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for taking the time. Please remove secrets, hostnames and personal data from anything you paste.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The image tag or the version shown in Settings.
+      placeholder: 0.1.0-beta.13
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How do you run it?
+      options:
+        - Docker with the install script
+        - docker run
+        - Docker Compose by hand
+        - Kubernetes
+        - From source (npm run dev)
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open a project
+        2. Add a Redis resource
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Output of `docker compose logs --tail 100 wizmoni`, or the browser console.
+      render: text
+  - type: textarea
+    id: context
+    attributes:
+      label: Anything else
+      description: Resource kinds involved (NATS, Redis, ClickHouse, PostgreSQL...), browser, screenshots.
