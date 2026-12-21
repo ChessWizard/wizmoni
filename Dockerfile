@@ -51,8 +51,10 @@ ARG POSTGRES_MAJOR=17
 ARG PGVECTOR_VERSION=0.8.1
 RUN apk add --no-cache build-base git "postgresql${POSTGRES_MAJOR}-dev" \
  && git clone --depth 1 --branch "v${PGVECTOR_VERSION}" https://github.com/pgvector/pgvector.git /tmp/pgvector \
- && make -C /tmp/pgvector OPTFLAGS="" with_llvm=no \
- && make -C /tmp/pgvector install OPTFLAGS="" with_llvm=no DESTDIR=/opt/pgvector \
+ && test -x "/usr/libexec/postgresql${POSTGRES_MAJOR}/pg_config" \
+ && make -C /tmp/pgvector PG_CONFIG="/usr/libexec/postgresql${POSTGRES_MAJOR}/pg_config" OPTFLAGS="" with_llvm=no \
+ && make -C /tmp/pgvector install PG_CONFIG="/usr/libexec/postgresql${POSTGRES_MAJOR}/pg_config" OPTFLAGS="" with_llvm=no DESTDIR=/opt/pgvector \
+ && test -f "/opt/pgvector/usr/lib/postgresql${POSTGRES_MAJOR}/vector.so" \
  && rm -rf /tmp/pgvector
 
 FROM ${NODE_IMAGE} AS runtime
