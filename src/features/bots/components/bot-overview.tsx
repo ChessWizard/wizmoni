@@ -2,10 +2,12 @@
 
 import Link from 'next/link';
 import { useState, useTransition } from 'react';
+import type { ReactNode } from 'react';
 import type { BotProvider } from '@/core/bots/model';
 import { BOT_PROVIDERS } from '@/core/bots/model';
 import type { BotDetail } from '@/services/bots/views';
-import type { AnswerMeta } from '@/services/bots/answer';
+import type { AnswerMeta, SourceUse } from '@/services/bots/answer';
+import { SOURCE_USE_KINDS } from '@/core/bots/sources';
 import { useLocale, useTranslator } from '@/shared/i18n/provider';
 import { translateDynamic } from '@/shared/i18n/translate';
 import { useFormat } from '@/shared/lib/format';
@@ -33,6 +35,7 @@ export function AnswerMetaLine({ meta }: { meta: Partial<AnswerMeta> }) {
     <div className="bot-meta">
       {meta.model ? <span className="mono">{meta.model}</span> : null}
       {meta.inputTokens || meta.outputTokens ? <span>{t('bots.meta.tokens', { input: format.number(meta.inputTokens ?? 0), output: format.number(meta.outputTokens ?? 0) })}</span> : null}
+      {meta.cacheReadTokens || meta.cacheWriteTokens ? <span>{t('bots.meta.cache', { read: format.number(meta.cacheReadTokens ?? 0), written: format.number(meta.cacheWriteTokens ?? 0) })}</span> : null}
       {typeof meta.ms === 'number' && meta.ms > 0 ? <span>{t('bots.meta.seconds', { seconds: format.number(meta.ms / 1000, 1) })}</span> : null}
       {meta.error ? (
         <Chip tone="crit" title={meta.error}>
@@ -46,6 +49,51 @@ export function AnswerMetaLine({ meta }: { meta: Partial<AnswerMeta> }) {
         </Chip>
       ))}
     </div>
+  );
+}
+
+export const SOURCE_USE_TONE = { help: 'info', source: 'accent', live: 'ok', mcp: 'warn' } as const;
+
+export function sourceUses(meta: Partial<AnswerMeta> | null | undefined): SourceUse[] {
+  const list = Array.isArray(meta?.sources) ? meta.sources : [];
+  return list.filter((item): item is SourceUse => Boolean(item) && typeof item === 'object' && (SOURCE_USE_KINDS as readonly string[]).includes(item.kind));
+}
+
+export function SourceUseRow({ use, children }: { use: SourceUse; children?: ReactNode }) {
+  const t = useTranslator();
+  return (
+    <li className="bot-src-use">
+      <div className="row wrap" style={{ minWidth: 0 }}>
+        <Chip tone={SOURCE_USE_TONE[use.kind]}>{t(`bots.sources.use.${use.kind}`)}</Chip>
+        {use.url ? (
+          <a href={use.url} target="_blank" rel="noreferrer noopener" className="trunc small">
+            {use.title || use.url}
+          </a>
+        ) : (
+          <span className="trunc small">{use.title || '—'}</span>
+        )}
+        {use.project ? <span className="xs muted">{use.project}</span> : null}
+        {use.tool ? <span className="mono xs muted">{use.tool}</span> : null}
+      </div>
+      {use.excerpt ? <p className="xs muted bot-src-excerpt">{use.excerpt}</p> : null}
+      {children}
+    </li>
+  );
+}
+
+export function SourcesUsed({ meta }: { meta: Partial<AnswerMeta> | null | undefined }) {
+  const t = useTranslator();
+  const uses = sourceUses(meta);
+  if (!uses.length) return null;
+  return (
+    <details className="bot-src-used">
+      <summary>{t('bots.sources.used', { count: uses.length })}</summary>
+      <ul className="bot-src-uses">
+        {uses.map((use, index) => (
+          <SourceUseRow key={`${use.kind}-${use.url}-${use.tool}-${index}`} use={use} />
+        ))}
+      </ul>
+    </details>
   );
 }
 
@@ -115,6 +163,7 @@ function TryPanel({ data }: { data: BotDetail }) {
                     {turn.content ? <Markdown text={turn.content} /> : null}
                     {turn.error ? <div className="notice crit small">{translateDynamic(locale, turn.error, undefined, turn.error)}</div> : null}
                     {turn.meta ? <AnswerMetaLine meta={turn.meta} /> : null}
+                    {turn.meta ? <SourcesUsed meta={turn.meta} /> : null}
                   </>
                 ) : (
                   <div className="body">{turn.content}</div>

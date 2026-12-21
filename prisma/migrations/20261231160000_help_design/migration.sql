@@ -1,0 +1,1 @@
+ALTER TABLE "HelpCenter" ADD COLUMN "design" JSONB NOT NULL DEFAULT '{}';

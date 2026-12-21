@@ -1,5 +1,5 @@
 import { isClaudeProcess, processEngine, resolveChoice } from '@/core/claude/processes';
-import { apiUser } from '@/services/auth/guard';
+import { apiAccess } from '@/services/auth/guard';
 import { modelOptions } from '@/services/claude/models';
 import { projectClaude } from '@/services/settings/project-claude';
 import { assistantSettings } from '@/services/settings/settings';
@@ -12,7 +12,7 @@ export async function GET(request: Request) {
   const projectId = query.get('project');
   const asked = query.get('process');
   const process = isClaudeProcess(asked) ? asked : 'analysis';
-  if (!(await apiUser('view', projectId || undefined))) return new Response('unauthorized', { status: 401 });
+  if (!(await apiAccess('assistant', 'view', projectId || undefined))) return new Response('unauthorized', { status: 401 });
   const [settings, models, project] = await Promise.all([assistantSettings(), modelOptions(), projectId ? projectClaude(projectId) : Promise.resolve(null)]);
   const choice = resolveChoice(settings, project, process);
   const options = [...models.models];

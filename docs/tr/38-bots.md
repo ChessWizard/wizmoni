@@ -18,7 +18,7 @@ Yan menüdeki **Botlar** her botu bir kart olarak listeler: açık olup olmadı�
 | Raporlayıcı | Ekip | Gözlemci erişimi, resmi ve ayrıntılı |
 | Özel | Ekip | Gözlemci erişimi ve boş bir rol metni |
 
-Her ayar sonradan değiştirilebilir. Bir botun sayfasında sekiz sekme vardır: **Genel bakış** (rakamlar, kurulum listesi, kanalları, bir deneme sohbeti ve son konuşmalar), **Kimlik ve davranış**, **Claude**, **Erişim**, **Bilgi bankası**, **Kanallar**, **Konuşmalar** ve **Toplantılar**. **Kopyala**, botu erişimi ve bilgi bankasıyla, kanalları olmadan ve kapalı olarak çoğaltır; **Kapat** botun her yerde cevap vermesini bir anda durdurur.
+Her ayar sonradan değiştirilebilir. Bir botun sayfasında dokuz sekme vardır: **Genel bakış** (rakamlar, kurulum listesi, kanalları, bir deneme sohbeti ve son konuşmalar), **Kimlik ve davranış**, **Claude**, **Erişim**, **Bilgi bankası**, **Kaynaklar**, **Kanallar**, **Konuşmalar** ve **Toplantılar**. **Kopyala**, botu erişimi ve bilgi bankasıyla, kanalları olmadan ve kapalı olarak çoğaltır; **Kapat** botun her yerde cevap vermesini bir anda durdurur.
 
 ## Kimlik: bot, ona verdiğiniz addır
 
@@ -89,6 +89,38 @@ Kurallar yalnızca botun talimatlarıyla değil, her okumada sunucu tarafından 
 ## Bilgi bankası
 
 Bilgi girişleri, botun işiniz hakkında doğru kabul ettiği bilgilerdir: ürünler, fiyatlar, politikalar, prosedürler, iletişim bilgileri. Her girişin bir başlığı ve düz metin ya da Markdown içeriği vardır; girişler yeniden sıralanabilir ve silinmeden kapatılabilir. Bir bot en fazla 200 giriş, her biri 20.000 ve toplamda 200.000 karakter tutar. Bir giriş sistemler hakkında canlı bir okumayla çelişirse bot canlı okumaya güvenir.
+
+## Dış kaynaklar
+
+**Kaynaklar** sekmesi botu wizmoni dışındaki dokümantasyona ve uzak MCP sunucularına bağlar. Botu açabilen herkes kaynakları, durumlarını ve kaynak kaydını görür; eklemek, düzenlemek, eşitlemek, kapatmak ve silmek botlarda yapılandırma iznini gerektirir. Bir bot en fazla 30 kaynak tutar.
+
+| Tür | Okuduğu |
+|---|---|
+| Sayfalar | Her satıra bir tane olmak üzere sayfa adresleri listesi (en fazla 500); her sayfa bir belgedir. |
+| Web sitesi | Bir başlangıç adresi. Önce sitenin `robots.txt` dosyası okunur ve kurallarına uyulur (`wizmoni` için yazılmış grup `*` grubunun önüne geçer, en uzun kural kazanır, eşitlikte Allow kazanır), ardından site haritaları (`Sitemap:` satırları ve `/sitemap.xml`, site haritası dizinleri dahil), ardından aynı sunucu ve şemadaki bağlantılar genişlik öncelikli izlenir. **Yalnızca şununla başlayan yollar** ve **Şununla başlayan yolları atla** taramayı yol öneklerine sınırlar; **En fazla sayfa** (varsayılan 100, en fazla 1.000) ve **Bağlantı derinliği** (varsayılan 3, en fazla 10) sınır koyar. Sayfalar `wizmoni-knowledge/1.0` adıyla, tek tek ve yaklaşık 300 ms arayla alınır. `noindex` işaretli sayfa dizinlenmez, `nofollow` işaretli sayfanın bağlantıları izlenmez; aynı sitedeyse sayfanın kanonik adresi kullanılır. |
+| MCP sunucusu | Uzak bir MCP sunucusu; bkz. [MCP sunucuları](#mcp-sunucuları). |
+
+Sayfalar metne dönüştürülür: sayfanın `<main>` ya da `<article>` kısmı tercih edilir; gezinme menüleri, alt bilgiler, yan sütunlar, formlar, betikler ve gizli kısımlar atılır; başlıklar, listeler, kod blokları ve tablolar Markdown olarak korunur. Düz metin, Markdown ve JSON olduğu gibi okunur; PDF'ler ve görseller atlanır. Metin bölümlere ayrılır, wizmoni'nin veritabanında saklanır ve kelimeye göre, bir gömme modeli kuruluysa anlama göre de aranmak üzere dizinlenir; değişmeyen bir bölüm yeniden gömülmez.
+
+**Şimdi eşitle** bir kaynağı yeniden okur; her kaynak ayrıca **Yenileme sıklığı (saat)** değerine göre kendiliğinden yenilenir (varsayılan 24, `0` yalnızca elle); arka plan işleri çalışırken bu her on dakikada bir kontrol edilir. Eşitleme sırasında **Eşitleniyor**, ardından **Hazır**, **Kısmen eşitlendi** (bazı sayfalar alınamadı ya da gömülemedi; neden ve adresler kaynağın altında listelenir) ya da **Başarısız** (hiçbir şey okunamadı; son başarılı eşitlemenin bölümleri korunur) görünür. Artık bulunamayan sayfalar kaldırılır; yalnızca zaman aşımına uğrayan bir sayfa bir sonraki eşitlemeye kadar bölümlerini korur. Bir kaynağın aynı anda yalnızca bir eşitlemesi çalışır.
+
+Bot, etkin sayfa ve web sitesi kaynakları üzerinde bir `search_sources` aracı alır ve döndürdüğü bölümlerden cevap verir. Talimatları, ürün sorularında önce yardım merkezinde aramasını, yardım merkezinin kapsamadığı konular için kaynakları kullanmasını ve bir kaynakta yazmayanı asla söylememesini ister. Kaynakların altındaki **Arama denemesi** aynı aramayı çalıştırır ve her bölümü nasıl bulunduğuyla (kelime, anlam ya da ikisi) ve puanıyla gösterir.
+
+### Canlı okuma
+
+**Bot bu kaynağın sayfalarını canlı okuyabilsin** açıkken (varsayılan) bot `read_source_page` aracını da alır: örneğin bir bölüm yetmediğinde ya da sayfa son eşitlemeden beri değişmiş olabileceğinde tek bir sayfayı tamamen getirir. Yalnızca bir kaynağın sunucusundaki sayfalar okunabilir: web sitesinde başlangıç adresinin sunucusu, sayfalarda listelenen adreslerin sunucuları. Başka bir sunucuya yönlendirme reddedilir ve sayfa 20.000 karakterde kesilir.
+
+### MCP sunucuları
+
+Bir MCP kaynağı, Streamable HTTP taşımasını konuşan bir sunucunun adresidir (yerel stdio sunucuları desteklenmez). Kimlik doğrulama için **Yok**, **Bearer belirteci** ya da **Özel başlık** (başlık adı ve değeri) seçin; belirteç ya da değer şifreli saklanır, bir daha gösterilmez ve düzenlerken alanı boş bırakırsanız korunur. **Bağlan ve araçları listele** bir oturum açar ve sunucunun araçlarını listeler; botun çağırabileceklerini işaretleyip kaydedin. Claude'a yalnızca işaretli araçlar sunulur; adları `mcp_<n>_<araç>` biçimindedir, `<n>` kaynağa sabitlenmiş kısa bir sayıdır ve her açıklamanın başında kaynağın adı yer alır; botun istediği başka her şey reddedilir. **Araçları yenile** araç listesini yeniden okur; sunucunun artık sunmadığı bir araç izin listesinden düşer. Bir aracın sonucu metin olarak okunur (diğer parçalar özetlenir) ve 20.000 karakterde kesilir. Bot o hizmette değişiklik yapmayacaksa yalnızca okuma yapan araçlara izin verin.
+
+### Özel ağlar
+
+Kaynaklar yalnızca http ve https üzerinden alınır ve her adres bağlantı kurulurken, her yönlendirmeden sonra da (en fazla beş) kontrol edilir; böylece sonradan iç bir adrese çözümlenen bir ad da reddedilir. Özel (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`), geliştirici NAT'ı (`100.64.0.0/10`), loopback, link-local, multicast, belirtilmemiş ve ayrılmış adresler, IPv6 içine gömülü IPv4 adresleri dahil reddedilir. İç ağınızdaki dokümantasyonu okumak için sunucuda `WIZMONI_SOURCES_ALLOW_PRIVATE=true` ayarlayın: özel ve geliştirici NAT'ı aralıklarına izin verilir; loopback, link-local ve `169.254.169.254` gibi bulut metadata adresleri reddedilmeye devam eder. Her isteğin 15 saniyesi ve en fazla 4 MB'ı vardır.
+
+### Kaynak kaydı
+
+Her cevap hangi kaynakları kullandığını kaydeder: bir aramanın döndürdüğü ya da botun okuduğu yardım merkezi sayfaları (projesiyle birlikte), `search_sources` aracının döndürdüğü en iyi bölümler, canlı okunan sayfalar ve sonucun kısa bir alıntısıyla MCP araç çağrıları. Botun konuştuğu kişiler bunu hiçbir zaman görmez. Bir konuşmada her cevabın bilgi satırının altında bir **Kullanılan kaynaklar** listesi vardır (bilgi satırı istem önbelleğinden okunan ve önbelleğe yazılan token'ları da gösterir); **Kaynaklar** sekmesinde botun tamamı için türe ve kaynağa göre süzülebilen, her konuşmaya bağlantı veren **Son kaynak kullanımı** bulunur. Bir kaynağı silmek geçmiş kayıt girişlerini korur.
 
 ## Ekibe devretmek
 

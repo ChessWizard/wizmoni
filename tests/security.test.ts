@@ -20,6 +20,7 @@ import {
   webhookPayload,
 } from '@/core/audit/export';
 import { canChangeMember, canGrant, effectiveRole } from '@/core/auth/access';
+import { CONSOLE_AREAS } from '@/core/auth/claims';
 import type { IdClaims } from '@/core/auth/sso';
 import { claimsProblem, identityProblem, parseDomains, parseRoleMap, passwordAllowed, roleFromClaims, roleMapText, signInRole, ssoInputSchema, syncedRole } from '@/core/auth/sso';
 import { bearerOf, credsJwt, isAccepted, jwtClaims, maskKeyId, securityHits, stateOf } from '@/core/security/inventory';
@@ -169,20 +170,20 @@ describe('project roles', () => {
   it('combines the console role, the project role and the restricted flag', () => {
     expect(effectiveRole('OWNER', 'NONE', true)).toBe('OWNER');
     expect(effectiveRole('ADMIN', 'NONE', false)).toBeNull();
-    expect(effectiveRole('VIEWER', 'OPERATOR', false)).toBe('OPERATOR');
+    expect(effectiveRole('VIEWER', 'DEVELOPER', false)).toBe('DEVELOPER');
     expect(effectiveRole('ADMIN', 'VIEWER', false)).toBe('VIEWER');
-    expect(effectiveRole('OPERATOR', null, false)).toBe('OPERATOR');
-    expect(effectiveRole('OPERATOR', null, true)).toBeNull();
+    expect(effectiveRole('DEVELOPER', null, false)).toBe('DEVELOPER');
+    expect(effectiveRole('DEVELOPER', null, true)).toBeNull();
   });
 
   it('lets admins grant up to their own rank and never touch owners or themselves', () => {
     expect(canGrant('ADMIN', 'ADMIN')).toBe(true);
-    expect(canGrant('OPERATOR', 'VIEWER')).toBe(false);
+    expect(canGrant('DEVELOPER', 'VIEWER')).toBe(false);
     expect(canGrant('ADMIN', 'NONE')).toBe(true);
     expect(canChangeMember('ADMIN', 'me', { userId: 'me', globalRole: 'ADMIN', effective: 'ADMIN' })).toBe(false);
     expect(canChangeMember('ADMIN', 'me', { userId: 'o', globalRole: 'OWNER', effective: 'OWNER' })).toBe(false);
     expect(canChangeMember('ADMIN', 'me', { userId: 'v', globalRole: 'VIEWER', effective: 'VIEWER' })).toBe(true);
-    expect(canChangeMember('OPERATOR', 'me', { userId: 'v', globalRole: 'VIEWER', effective: 'VIEWER' })).toBe(false);
+    expect(canChangeMember('DEVELOPER', 'me', { userId: 'v', globalRole: 'VIEWER', effective: 'VIEWER' })).toBe(false);
   });
 });
 
@@ -193,9 +194,9 @@ describe('single sign-on rules', () => {
   it('parses domains and role maps', () => {
     expect(parseDomains('Example.com, @ops.example.com.tr;example.com')).toEqual(['example.com', 'ops.example.com.tr']);
     expect(parseDomains('not a domain!')).toBeNull();
-    expect(parseRoleMap('ops-admins=admin\n\nops = OPERATOR')).toEqual([
+    expect(parseRoleMap('ops-admins=admin\n\nops = DEVELOPER')).toEqual([
       { value: 'ops-admins', role: 'ADMIN' },
-      { value: 'ops', role: 'OPERATOR' },
+      { value: 'ops', role: 'DEVELOPER' },
     ]);
     expect(parseRoleMap('owners=OWNER')).toBeNull();
     expect(roleMapText([{ value: 'a', role: 'VIEWER' }])).toBe('a=VIEWER');
@@ -223,11 +224,11 @@ describe('single sign-on rules', () => {
   });
 
   it('maps groups to the highest role and never touches owners', () => {
-    const mapping = { roleClaim: 'realm_access.roles', roleMap: [{ value: 'ops', role: 'OPERATOR' as const }, { value: 'admins', role: 'ADMIN' as const }], defaultRole: 'VIEWER' as const, syncRoles: true };
+    const mapping = { roleClaim: 'realm_access.roles', roleMap: [{ value: 'ops', role: 'DEVELOPER' as const }, { value: 'admins', role: 'ADMIN' as const }], defaultRole: 'VIEWER' as const, syncRoles: true };
     const claims = { ...good, realm_access: { roles: ['ops', 'admins'] } };
     expect(roleFromClaims(claims, mapping)).toBe('ADMIN');
     expect(signInRole(good, mapping)).toBe('VIEWER');
-    expect(syncedRole('OPERATOR', claims, mapping)).toBe('ADMIN');
+    expect(syncedRole('DEVELOPER', claims, mapping)).toBe('ADMIN');
     expect(syncedRole('OWNER', good, mapping)).toBe('OWNER');
     expect(syncedRole('ADMIN', good, { ...mapping, syncRoles: false })).toBe('ADMIN');
     expect(passwordAllowed({ enabled: true, passwordLogin: 'owner' }, 'ADMIN')).toBe(false);
@@ -409,6 +410,18 @@ describe('access checks', () => {
     'src/features/settings/security-actions.ts:toggleAuditExportAction',
     'src/features/settings/security-actions.ts:runAuditExportAction',
     'src/features/settings/security-actions.ts:testAuditExportAction',
+    'src/features/settings/role-actions.ts:saveRoleTemplateAction',
+    'src/features/settings/role-actions.ts:resetRoleTemplateAction',
+    'src/features/settings/role-actions.ts:saveUserAccessAction',
+    'src/features/settings/role-actions.ts:adviseAccessAction',
+    'src/features/settings/role-actions.ts:saveAssistantTemplateAction',
+    'src/features/settings/role-actions.ts:resetAssistantTemplateAction',
+    'src/features/settings/search-actions.ts:saveSearchAction',
+    'src/features/settings/search-actions.ts:searchViewAction',
+    'src/features/settings/search-actions.ts:downloadModelAction',
+    'src/features/settings/search-actions.ts:removeModelAction',
+    'src/features/settings/search-actions.ts:reindexAction',
+    'src/features/settings/search-actions.ts:testSearchAction',
   ]);
 
   it('check the project role everywhere except console-wide actions', () => {
@@ -423,5 +436,20 @@ describe('access checks', () => {
     }
     expect(found.length).toBeGreaterThan(20);
     expect(found.filter((entry) => !CONSOLE_WIDE.has(entry))).toEqual([]);
+  });
+
+  it('name a project for every area check except console-wide areas', () => {
+    const loose: string[] = [];
+    let checked = 0;
+    for (const file of [...files('src/features'), ...files('src/app/api')]) {
+      for (const line of readFileSync(file, 'utf8').split('\n')) {
+        for (const match of line.matchAll(/\b(?:requireAccess|apiAccess)\(\s*'(\w+)',\s*'[a-z]+'\s*(\))?/g)) {
+          checked += 1;
+          if (match[2] && !(CONSOLE_AREAS as readonly string[]).includes(match[1])) loose.push(`${file}: ${match[0]}`);
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(300);
+    expect(loose).toEqual([]);
   });
 });

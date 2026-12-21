@@ -12,6 +12,7 @@ import { answerAsBot } from '@/services/bots/answer';
 import { markChannelLive, setChannelState } from '@/services/bots/channels';
 import { countUsage } from '@/services/bots/conversations';
 import { buildMeetingReport } from '@/services/bots/meeting-report';
+import { recordSourceUses } from '@/services/bots/source-log';
 import { appendUtterance, bumpAnswers, claimReport, hasUtterance, meetingById, meetingForEvent, meetingUtterances, recentUtterances, replaceSpeech, updateMeetingState } from '@/services/bots/meetings';
 import type { BotRecord } from '@/services/bots/repo';
 import { botById, botGrants, botKnowledge } from '@/services/bots/repo';
@@ -134,10 +135,11 @@ async function answerInMeeting(ctx: MeetBotContext, bot: BotRecord, meeting: Bot
     actions: [],
     handedOff: null,
     error: describeError(error),
-    meta: { model: null, inputTokens: 0, outputTokens: 0, tools: [], ms: 0, error: describeError(error) },
+    meta: { model: null, inputTokens: 0, outputTokens: 0, tools: [], sources: [], ms: 0, error: describeError(error) },
   }));
   const answer = finalReply(bot.config, result);
   await deliver(ctx, meeting, bot, answer || say('meet.reply.failed'), reply, { ...result.meta, question, asker, reply });
+  await recordSourceUses({ botId: bot.id, sources: result.meta.sources });
   await bumpAnswers(meeting.id);
 }
 

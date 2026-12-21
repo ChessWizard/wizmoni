@@ -1,10 +1,13 @@
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { loginPathFor, RETURN_PATH_HEADER } from '@/core/auth/return-path';
+import type { Access, Area, AreaPermission } from '@/core/auth/claims';
+import { permits } from '@/core/auth/claims';
 import type { Permission } from '@/core/auth/roles';
 import { can } from '@/core/auth/roles';
 import { prisma } from '@/services/db/client';
 import { projectRoleOf } from './access';
+import { accessFor } from './claims';
 import type { SignedInUser } from './session';
 import { currentUser } from './session';
 
@@ -54,6 +57,8 @@ const OWNERS = {
   repository: (id: string): Promise<Owner> => prisma.codeRepository.findUnique({ where: { id }, select: { projectId: true } }),
   repoLink: (id: string): Promise<Owner> => prisma.repoLink.findUnique({ where: { id }, select: { projectId: true } }),
   pipelineRun: (id: string): Promise<Owner> => prisma.pipelineRun.findUnique({ where: { id }, select: { projectId: true } }),
+  helpCenter: (id: string): Promise<Owner> => prisma.helpCenter.findUnique({ where: { id }, select: { projectId: true } }),
+  helpPage: async (id: string): Promise<Owner> => (await prisma.helpPage.findUnique({ where: { id }, select: { center: { select: { projectId: true } } } }))?.center ?? null,
 };
 
 type OwnerKind = keyof typeof OWNERS;
@@ -67,17 +72,18 @@ export async function projectOfTarget(target: AccessTarget): Promise<string | nu
   return (await lookup(id))?.projectId ?? null;
 }
 
-async function scoped(user: SignedInUser, permission: Permission, target: AccessTarget | undefined, belongs: AccessTarget | null | undefined): Promise<SignedInUser | null> {
-  if (target === undefined) return can(user.role, permission) ? user : null;
-  const projectId = await projectOfTarget(target);
-  if (!projectId) return can(user.role, permission) ? user : null;
-  if (belongs) {
+async function scopedArea(user: SignedInUser, area: Area, permission: AreaPermission, target: AccessTarget | undefined, belongs: AccessTarget | null | undefined): Promise<(SignedInUser & { access: Access }) | null> {
+  const projectId = target === undefined ? null : await projectOfTarget(target);
+  if (target !== undefined && !projectId) return null;
+  if (projectId && belongs) {
     const owner = await projectOfTarget(belongs);
     if (owner && owner !== projectId) return null;
   }
-  const role = await projectRoleOf(user, projectId);
-  if (!role || !can(role, permission)) return null;
-  return { ...user, role };
+  const role = projectId ? await projectRoleOf(user, projectId) : user.role;
+  if (!role) return null;
+  const access = await accessFor(user, role);
+  if (!permits(access, area, permission)) return null;
+  return { ...user, role, access };
 }
 
 export async function signInPath(): Promise<string> {
@@ -92,16 +98,28 @@ export async function requireUser(): Promise<SignedInUser> {
 }
 
 /** For server actions and route handlers: the user if they hold the permission, else it throws. */
-export async function requirePermission(permission: Permission, target?: AccessTarget, belongs?: AccessTarget | null): Promise<SignedInUser> {
+export async function requirePermission(permission: Permission): Promise<SignedInUser> {
+  const user = await currentUser();
+  if (!user || !can(user.role, permission)) throw new Forbidden();
+  return user;
+}
+
+export async function requireAccess(area: Area, permission: AreaPermission, target?: AccessTarget, belongs?: AccessTarget | null): Promise<SignedInUser & { access: Access }> {
   const user = await currentUser();
   if (!user) throw new Forbidden();
-  const allowed = await scoped(user, permission, target, belongs);
+  const allowed = await scopedArea(user, area, permission, target, belongs);
   if (!allowed) throw new Forbidden();
   return allowed;
 }
 
-export async function apiUser(permission: Permission = 'view', target?: AccessTarget): Promise<SignedInUser | null> {
+export async function apiAccess(area: Area, permission: AreaPermission, target?: AccessTarget): Promise<(SignedInUser & { access: Access }) | null> {
   const user = await currentUser();
   if (!user) return null;
-  return scoped(user, permission, target, undefined);
+  return scopedArea(user, area, permission, target, undefined);
+}
+
+export async function apiUser(permission: Permission = 'view'): Promise<SignedInUser | null> {
+  const user = await currentUser();
+  if (!user || !can(user.role, permission)) return null;
+  return user;
 }

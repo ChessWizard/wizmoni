@@ -1,11 +1,11 @@
+import { permits } from '@/core/auth/claims';
 import { notFound } from 'next/navigation';
-import { can } from '@/core/auth/roles';
 import type { ClusterConfig, ConsumesConfig, NatsConfig } from '@/core/resources/kinds';
 import { requireUser } from '@/services/auth/guard';
 import { resourceLive } from '@/services/live/views';
 import { listRelations } from '@/services/relations/repo';
 import { getResource, listResources } from '@/services/resources/repo';
-import { loadProject } from '@/features/projects/load';
+import { loadProjectArea } from '@/features/projects/load';
 import { ApiScreen } from '@/features/apis/components/api-screen';
 import { EndpointScreen } from '@/features/endpoints/components/endpoint-screen';
 import { NatsScreen } from '@/features/nats/components/nats-screen';
@@ -17,7 +17,7 @@ import { ClusterScreen } from '@/features/clusters/components/cluster-screen';
 
 export default async function ResourcePage({ params }: { params: Promise<{ slug: string; id: string }> }) {
   const { slug, id } = await params;
-  const [, project, resource] = await Promise.all([requireUser(), loadProject(slug), getResource(id)]);
+  const [, project, resource] = await Promise.all([requireUser(), loadProjectArea(slug, 'resources'), getResource(id)]);
   if (!resource || resource.projectId !== project.id) notFound();
   const [live, relations, resources] = await Promise.all([resourceLive(id), listRelations(project.id), listResources(project.id)]);
   if (!live) notFound();
@@ -25,8 +25,8 @@ export default async function ResourcePage({ params }: { params: Promise<{ slug:
   const shared = {
     project: { id: project.id, slug: project.slug, name: project.name },
     initial: live,
-    canOperate: can(project.role, 'operate'),
-    canConfigure: can(project.role, 'configure'),
+    canOperate: permits(project.access, 'resources', 'operate'),
+    canConfigure: permits(project.access, 'resources', 'configure'),
   };
 
   if (resource.kind === 'nats') {

@@ -110,7 +110,7 @@ The context is rebuilt for every question: the project's resources and their sta
 
 ## Working with wizmoni itself
 
-Claude also sees wizmoni's own state: the open incidents with how the status page shows each of them, and the status page's components with what each follows. With the API engine it can look further on its own while it answers — findings (active, resolved or archived, per resource), incidents with their findings and timeline, the status page with each component's current level and the reason for it, the rules with their defaults and this project's overrides, and a resource's settings with its secrets masked. The rest of the panel is in reach the same way: CI/CD pipeline runs with the Claude diagnosis of a failed one, pull requests read live from the code host, the regression watch after deploys, release flows and deploy schedules, test, load and chaos runs, the executions and schedules of batch jobs, cloud costs with the month's forecast and the budgets, and dashboards with their widgets' current values. Ask why last night's deploy failed, what an open pull request changes, whether yesterday's release slowed a service, what this month will cost or what a dashboard shows right now. A dashboard's query widgets run with your rights, as on the dashboard itself. These reads use your access to the project and are not written to the audit log.
+Claude also sees wizmoni's own state: the open incidents with how the status page shows each of them, and the status page's components with what each follows. With the API engine it can look further on its own while it answers — findings (active, resolved or archived, per resource), incidents with their findings and timeline, the status page with each component's current level and the reason for it, the rules with their defaults and this project's overrides, and a resource's settings with its secrets masked. The rest of the panel is in reach the same way: CI/CD pipeline runs with the Claude diagnosis of a failed one, pull requests read live from the code host, the regression watch after deploys, release flows and deploy schedules, test, load and chaos runs, the executions and schedules of batch jobs, cloud costs with the month's forecast and the budgets, and dashboards with their widgets' current values. Ask why last night's deploy failed, what an open pull request changes, whether yesterday's release slowed a service, what this month will cost or what a dashboard shows right now. A dashboard's query widgets run with your rights, as on the dashboard itself. These reads use your access to the project; what the assistant may read at all follows [Assistant access](#assistant-access).
 
 The Claude Code engines have no tools, so the context also carries a short summary for them: the last seven days of pipeline runs with the latest failures and their diagnoses, the latest test runs, the month's cost so far and the dashboards' names.
 
@@ -122,7 +122,31 @@ When a change would help, Claude proposes it instead of making it. A proposal ap
 - set which automatic incidents the status page shows, and a component's live signals and timings;
 - change a resource's collection interval, turn it on or off, or change a setting other than headers, authentication, TLS and secrets.
 
-Applying needs the operator role, and the change itself needs the role the screen would ask for: rules, the status page and resources need an admin, so an operator's **Apply** on those fails and says so. A proposal is applied once; it expires after 24 hours; and if what it changes was edited in the meantime, applying it is refused so that nothing is overwritten unseen — ask again for a fresh one. The Claude Code engines have no tools: they read the same state from the context and write proposals as `wizmoni-action` blocks, which become the same cards.
+Applying needs the developer role, and the change itself needs the role the screen would ask for: rules, the status page and resources need an admin, so a developer's **Apply** on those fails and says so. A proposal is applied once; it expires after 24 hours; and if what it changes was edited in the meantime, applying it is refused so that nothing is overwritten unseen — ask again for a fresh one. The Claude Code engines have no tools: they read the same state from the context and write proposals as `wizmoni-action` blocks, which become the same cards.
+
+## Reading any data: SQL, payloads, traces and the audit log
+
+With the API engine Claude fetches what it needs itself instead of sending you to another screen:
+
+- **Stored data and full request or response bodies.** `sql_schema` lists a ClickHouse or PostgreSQL resource's databases, tables and columns; `explorer_query` runs any Explorer query, read-only SQL included (`ch.sql`, `pg.sql` with an optional database). The SQL runs read-only, with the same time and row limits as the Explorer. Redis values (`redis.scan`, `redis.key`) and NATS message contents (`nats.messages`, `nats.message`) come the same way.
+- **Logs with their payloads.** `search_logs` with `detail: full` returns whole lines with their structured fields: JSON payloads, request and response bodies, labels. Each line keeps up to 20,000 characters and an answer up to 150,000; narrow the window or the text filter for more.
+- **Traces.** The services that sent traces, a search by service, operation, duration, errors, attribute or trace id, and every span of one trace with its attributes and events.
+- **The audit log, notifications, the security inventory, flows and backups with their runs, and bot conversations** with the sources each answer used.
+
+Claude is told never to say it cannot reach something one of these tools can fetch; when a query fails it says what failed and tries another way. Secret values stay masked. Every Explorer read and every one of these reads is written to the audit log with `via: assistant`, so you can see what the assistant read for whom.
+
+## Assistant access
+
+What the assistant may read depends on who asks. **Owners and admins always have full access.** The other roles start from defaults — a developer has everything except the audit log and bot conversations; an editor has dashboards, the help center, findings, incidents, the status page, metrics and change proposals; support has the help center, incidents, the status page, findings, notifications, dashboards, bot conversations, logs and traces; a viewer has everything read-only except stored data and SQL, logs, traces, security, the audit log and bot conversations.
+
+There are twenty kinds of data: metrics, resources and settings, logs with full payloads, traces, Explorer diagnostics, stored data and SQL, findings, incidents, the status page, notifications, delivery and CI/CD, tests, costs, dashboards, flows and backups, the security inventory, the help center, bot conversations, the audit log, and change proposals. Explorer diagnostics are the read-only views (tables, parts, streams, consumers); stored data and SQL are the queries that read rows and message contents.
+
+Owners and admins change these in two places:
+
+- **Settings → Roles → Assistant access by role**: tick what each editable role gets; **Reset** returns a role to its defaults.
+- **Settings → People → Access** on a person: the **Assistant access** boxes start from the role, and every box you change is that person's exception. **Grant everything** gives one person full access without changing their role.
+
+The assistant is told which kinds this person has. Tools outside them are not offered at all, and if a question needs one, Claude says which access an owner or admin can grant. The Claude Code engines have no tools; they see only the context, which follows the same grants.
 
 ## Asking from Slack
 
@@ -162,7 +186,7 @@ Every answer format wizmoni asks for stays within what the API accepts for struc
 
 ## Asking Claude about a finding
 
-**Ask Claude** on a finding (operators and above) asks Claude about that finding right where it is shown, with its evidence, its resource and the project's current state as context, and the answer opens under the finding's buttons:
+**Ask Claude** on a finding (developers and above) asks Claude about that finding right where it is shown, with its evidence, its resource and the project's current state as context, and the answer opens under the finding's buttons:
 
 1. If a saved [playbook](#playbooks-answering-the-same-problem-once) answers the finding in the chosen language, it answers at once, with no Claude call.
 2. Otherwise a finding analysis starts with the model, effort and language picked for analyses (the project's choice, or Settings). While it runs, the panel shows its progress; you can leave the page, and it stays on **Insights → Analyses**.
@@ -190,7 +214,7 @@ Every five minutes wizmoni checks which projects are due, starting at most one a
 
 With **Skip when nothing changed** on (the default), a run whose computed figures, incidents, deploys and open findings are the same as at the last run does not call Claude and does not count against the limit. Claude answers with an **assessment**: a summary, an overall risk and its confidence, what it expects for each item it names (an expected date, whether it agrees with the computed estimate, comes sooner or later, or is unlikely, and a confidence), the assumptions it made, the actions and what to watch.
 
-The assessment appears next to the computed numbers on each page, with when it was produced, the model and the data window. **Run now** (operators and above) runs it at once; a run started by hand does not count against the daily limit and never notifies. Every run, scheduled or by hand, is kept on **Insights → Analyses**, marked *Scheduled*.
+The assessment appears next to the computed numbers on each page, with when it was produced, the model and the data window. **Run now** (developers and above) runs it at once; a run started by hand does not count against the daily limit and never notifies. Every run, scheduled or by hand, is kept on **Insights → Analyses**, marked *Scheduled*.
 
 Each figure on these pages says where it comes from:
 

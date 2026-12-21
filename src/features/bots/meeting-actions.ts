@@ -6,7 +6,7 @@ import { describeError } from '@/core/format/errors';
 import type { MeetingFormInput } from '@/core/meet/model';
 import { joinProblem, meetingFormSchema, meetingOpen, meetingUrl, modeAllowed } from '@/core/meet/model';
 import { audit } from '@/services/audit/log';
-import { requirePermission } from '@/services/auth/guard';
+import { requireAccess } from '@/services/auth/guard';
 import { channelById, markChannelLive, setChannelState } from '@/services/bots/channels';
 import { buildMeetingReport } from '@/services/bots/meeting-report';
 import { appendUtterance, attachExternal, botMeeting, createMeeting, deleteMeeting, removeMeetingRow, setActionItemDone } from '@/services/bots/meetings';
@@ -34,7 +34,7 @@ function finishLater(meetingId: string): void {
 }
 
 export async function sendToMeetingAction(botId: string, input: MeetingFormInput): Promise<Saved> {
-  const user = await requirePermission('admin');
+  const user = await requireAccess('bots', 'operate');
   const bot = await botById(botId);
   if (!bot) return { error: 'bots.error.missing' };
   if (!bot.enabled) return { error: 'meet.error.botOff' };
@@ -86,7 +86,7 @@ export async function sendToMeetingAction(botId: string, input: MeetingFormInput
 }
 
 export async function leaveMeetingAction(botId: string, meetingId: string): Promise<FormResult> {
-  const user = await requirePermission('admin');
+  const user = await requireAccess('bots', 'operate');
   const meeting = await botMeeting(botId, meetingId);
   if (!meeting) return { error: 'meet.error.missing' };
   if (!meetingOpen(meeting.status)) return { error: 'meet.error.notLive' };
@@ -107,7 +107,7 @@ export async function leaveMeetingAction(botId: string, meetingId: string): Prom
 }
 
 export async function refreshMeetingAction(botId: string, meetingId: string): Promise<FormResult> {
-  await requirePermission('admin');
+  await requireAccess('bots', 'operate');
   const meeting = await botMeeting(botId, meetingId);
   if (!meeting) return { error: 'meet.error.missing' };
   if (!meetingOpen(meeting.status) && meeting.reportStatus !== 'none') return { ok: 'meet.refreshed' };
@@ -126,7 +126,7 @@ export async function refreshMeetingAction(botId: string, meetingId: string): Pr
 }
 
 export async function reportMeetingAction(botId: string, meetingId: string): Promise<FormResult> {
-  const user = await requirePermission('admin');
+  const user = await requireAccess('bots', 'operate');
   const meeting = await botMeeting(botId, meetingId);
   if (!meeting) return { error: 'meet.error.missing' };
   const result = await buildMeetingReport(meeting.id);
@@ -137,7 +137,7 @@ export async function reportMeetingAction(botId: string, meetingId: string): Pro
 }
 
 export async function setActionItemAction(botId: string, itemId: string, done: boolean): Promise<FormResult> {
-  await requirePermission('admin');
+  await requireAccess('bots', 'operate');
   const meetingId = await setActionItemDone(botId, itemId, done);
   if (!meetingId) return { error: 'meet.error.item' };
   refresh(botId, meetingId);
@@ -145,7 +145,7 @@ export async function setActionItemAction(botId: string, itemId: string, done: b
 }
 
 export async function deleteMeetingAction(botId: string, meetingId: string): Promise<FormResult> {
-  const user = await requirePermission('admin');
+  const user = await requireAccess('bots', 'configure');
   const meeting = await botMeeting(botId, meetingId);
   if (!meeting) return { error: 'meet.error.missing' };
   if (meetingOpen(meeting.status)) return { error: 'meet.error.stillLive' };

@@ -3,12 +3,12 @@ import { serverTranslator } from '@/services/panel/translator';
 import { PageHead } from '@/shared/ui/primitives';
 import { FlowEditor } from '@/features/flows/components/flow-editor';
 import { flowEditorOptions } from '@/features/flows/load';
-import { loadProject } from '@/features/projects/load';
+import { loadProjectArea } from '@/features/projects/load';
 
 export default async function NewFlowPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   await requireUser();
-  const [project, t] = await Promise.all([loadProject(slug), serverTranslator()]);
+  const [project, t] = await Promise.all([loadProjectArea(slug, 'flows'), serverTranslator()]);
   return (
     <div className="page">
       <PageHead eyebrow={t('nav.flows')} title={t('flow.create')} lede={t('flow.createLede')} />

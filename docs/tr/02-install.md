@@ -63,6 +63,8 @@ Demo bir sipariş akışıdır: geliştirme NATS'ında dört stream (`INTAKE`, `
 | `WIZMONI_SECURE_COOKIES` | HTTPS üzerinden sunulurken `true`. |
 | `ANTHROPIC_API_KEY` | İsteğe bağlı; Ayarlar'da saklanan anahtar önceliklidir. |
 | `WIZMONI_GATEWAY_API_URL`, `WIZMONI_GATEWAY_API_VERSION` | İsteğe bağlı; Gateway üzerinden bağlanan WhatsApp numaralarının kullandığı Gateway API adresi ve sürümü. Varsayılanlar `https://api.gateway.connexease.com` ve `v1`. Gateway yeni bir adres ya da sürüm yayımladığında bunları ayarlayıp wizmoni'yi yeniden başlatın; numaraları yeniden bağlamak gerekmez. |
+| `WIZMONI_EMBED_AUTO_DOWNLOAD`, `WIZMONI_MODELS_DIR`, `WIZMONI_EMBED_MODEL_URL` | İsteğe bağlı; [anlamsal arama](40-semantic-search.md)nın yerel embedding modeli. `true` modeli açılışta indirir (aksi halde yalnızca ayarlardan), tutulduğu klasör (varsayılan `WIZMONI_HOME` altında `models`) ve indirileceği ayna. |
+| `WIZMONI_SOURCES_ALLOW_PRIVATE` | İsteğe bağlı; `true` botların özel ağlardaki dış kaynakları okumasına izin verir ([Dış kaynaklar](38-bots.md)). Loopback, link-local ve bulut metadata adresleri yine reddedilir. |
 | `CLAUDE_BIN`, `NATS_BIN`, `DOCKER_BIN`, `PG_DUMP_BIN`, `PG_DUMPALL_BIN` | `PATH` yanlış programı bulduğunda ya da kurulu istemciden yeni PostgreSQL sunucuları için daha yeni bir `pg_dump` ve `pg_dumpall` gerektiğinde isteğe bağlı tam yollar. |
 
 ## Üretim

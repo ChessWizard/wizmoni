@@ -1,6 +1,6 @@
+import { permits } from '@/core/auth/claims';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { can } from '@/core/auth/roles';
 import { blankScenario } from '@/core/tests/generate';
 import type { ScenarioType } from '@/core/tests/model';
 import { SCENARIO_TYPES } from '@/core/tests/model';
@@ -11,16 +11,16 @@ import { baseUrlOf } from '@/services/tests/facts';
 import { runRows } from '@/services/tests/runs';
 import { scenarioDetail } from '@/services/tests/scenarios';
 import { PageHead } from '@/shared/ui/primitives';
-import { loadProject } from '@/features/projects/load';
+import { loadProjectArea } from '@/features/projects/load';
 import { ScenarioEditor } from '@/features/tests/components/scenario-editor';
 
 export default async function ScenarioPage({ params, searchParams }: { params: Promise<{ slug: string; id: string }>; searchParams: Promise<{ type?: string; resource?: string; run?: string }> }) {
   const { slug, id } = await params;
   const query = await searchParams;
-  const [, project, t] = await Promise.all([requireUser(), loadProject(slug), serverTranslator()]);
+  const [, project, t] = await Promise.all([requireUser(), loadProjectArea(slug, 'tests'), serverTranslator()]);
   const resources = await prisma.resource.findMany({ where: { projectId: project.id, enabled: true }, select: { id: true, name: true, kind: true }, orderBy: { name: 'asc' } });
-  const canOperate = can(project.role, 'operate');
-  const canConfigure = can(project.role, 'configure');
+  const canOperate = permits(project.access, 'tests', 'operate');
+  const canConfigure = permits(project.access, 'tests', 'configure');
   const ref = { id: project.id, slug: project.slug };
   const eyebrow = <Link href={`/p/${project.slug}/tests?tab=scenarios`}>{t('tests.tab.scenarios')}</Link>;
 

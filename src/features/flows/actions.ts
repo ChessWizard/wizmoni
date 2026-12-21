@@ -9,7 +9,7 @@ import { ROLLBACK_FROM_TRIGGER, actionSchema, conditionSchema, isSloCondition, t
 import { readIndicator } from '@/core/slo/model';
 import { prisma } from '@/services/db/client';
 import { audit } from '@/services/audit/log';
-import { requirePermission } from '@/services/auth/guard';
+import { requireAccess } from '@/services/auth/guard';
 import type { FlowRunView } from '@/services/flows/history';
 import { flowRunsPage } from '@/services/flows/history';
 import { runFlow } from '@/services/flows/runner';
@@ -56,7 +56,7 @@ async function ownsTarget(projectId: string, action: FlowAction, trigger: FlowTr
 }
 
 export async function saveFlowAction(projectId: string, flowId: string | null, input: FlowInput): Promise<{ id: string } | { error: string }> {
-  const user = await requirePermission('configure', projectId, flowId ? { flow: flowId } : null);
+  const user = await requireAccess('flows', 'configure', projectId, flowId ? { flow: flowId } : null);
   const parsed = flowSchema.safeParse(input);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? 'form.error.invalid' };
   const owned = await ownsTarget(projectId, parsed.data.action, parsed.data.trigger, parsed.data.condition);
@@ -79,14 +79,14 @@ export async function saveFlowAction(projectId: string, flowId: string | null, i
 }
 
 export async function setFlowFlagAction(flowId: string, field: 'enabled' | 'dryRun', value: boolean): Promise<void> {
-  const user = await requirePermission('configure', { flow: flowId });
+  const user = await requireAccess('flows', 'configure', { flow: flowId });
   const flow = await prisma.flow.update({ where: { id: flowId }, data: { [field]: value } });
   await audit('flow.flag', { name: flow.name, field, value }, { projectId: flow.projectId, userId: user.id });
   revalidatePath('/p', 'layout');
 }
 
 export async function runFlowNowAction(flowId: string): Promise<{ outcome: string; reasonKey: string; params: Record<string, string | number> } | null> {
-  const user = await requirePermission('operate', { flow: flowId });
+  const user = await requireAccess('flows', 'operate', { flow: flowId });
   const result = await runFlow(flowId, { type: 'manual', userId: user.id });
   revalidatePath('/p', 'layout');
   if (!result) return null;
@@ -94,14 +94,14 @@ export async function runFlowNowAction(flowId: string): Promise<{ outcome: strin
 }
 
 export async function deleteFlowAction(flowId: string): Promise<void> {
-  const user = await requirePermission('configure', { flow: flowId });
+  const user = await requireAccess('flows', 'configure', { flow: flowId });
   const flow = await prisma.flow.delete({ where: { id: flowId } });
   await audit('flow.deleted', { name: flow.name }, { projectId: flow.projectId, userId: user.id });
   revalidatePath('/p', 'layout');
 }
 
 export async function rotateFlowTokenAction(flowId: string): Promise<void> {
-  const user = await requirePermission('configure', { flow: flowId });
+  const user = await requireAccess('flows', 'configure', { flow: flowId });
   const flow = await prisma.flow.update({ where: { id: flowId }, data: { token: randomBytes(24).toString('base64url') } });
   await audit('flow.token_rotated', { name: flow.name }, { projectId: flow.projectId, userId: user.id });
   revalidatePath('/p', 'layout');
@@ -111,6 +111,6 @@ const runsQuery = z.object({ flowId: z.string().min(1).max(64).nullable().defaul
 
 export async function flowRunsAction(projectId: string, input: { flowId?: string | null; cursor: string }): Promise<{ items: FlowRunView[]; next: string | null }> {
   const parsed = runsQuery.parse(input);
-  await requirePermission('view', projectId, parsed.flowId ? { flow: parsed.flowId } : null);
+  await requireAccess('flows', 'view', projectId, parsed.flowId ? { flow: parsed.flowId } : null);
   return flowRunsPage(projectId, { flowId: parsed.flowId, cursor: parsed.cursor });
 }

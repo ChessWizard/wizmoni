@@ -4,6 +4,27 @@ What each release brings, newest first. The image for every version is on Docker
 
 [Türkçe](CHANGELOG.tr.md)
 
+## 0.1.0-beta.14
+
+### New
+
+- **Several help centers per project** — a project can run up to twenty help centers, each for one purpose (customers, API developers, partners), with its own pages, languages and design. Create one blank or let Claude build it from a description, duplicate, reorder or delete it ([Help centers of a project](docs/en/39-help-center.md#help-centers-of-a-project)).
+- **Domains and your own address layout** — each help center can have up to ten domains, each optionally bound to a language, and none has to live under `/help`: choose how languages appear (a prefix, a prefix for every language, or a domain per language), whether pages sit flat or under their section, the search address, a base path and your own redirects. Claude can set up the routing from a description too ([Domains and routing](docs/en/39-help-center.md#domains-and-routing)).
+- **Multilingual content, translated by Claude** — each page has a status per language (missing, draft, published, outdated when the source changed after translating), a side-by-side view of the source, and its own address per language. The **Languages** tab shows every page × language, and Claude translates many pages into many languages at once, as drafts or published, following your glossary ([Languages](docs/en/39-help-center.md#languages)).
+- **Semantic search** — help centers and bot sources are searched by meaning as well as by words, so a question finds the right page even when it shares no word with it, across languages. Embeddings come from a local multilingual model (default, nothing leaves the server), Voyage AI or OpenAI, and are kept in PostgreSQL, with `pgvector` when available ([Semantic search](docs/en/40-semantic-search.md)).
+- **External sources and MCP for bots** — besides the help center, a bot can answer from documentation pages and whole sites you add (indexed and kept in sync, and read live when needed) and from remote MCP servers. Every answer records which help pages, passages and MCP tools it used, shown under each answer and in the **Sources** tab ([External sources](docs/en/38-bots.md#external-sources)).
+- **Prompt caching for bots and the assistant** — the stable parts of every request (instructions, tools and the conversation so far) are cached at Anthropic, so follow-up questions cost less and answer faster; cache reads and writes are shown with each answer's tokens.
+- **Editor and Support roles with editable permissions** — permissions are now set per area (resources, logs, dashboards, help center, bots and more) on four levels: none, view, operate and configure. Developer (which replaces Operator), Editor, Support and Viewer start from defaults that owners and admins can change, every person can get their own exceptions, and Claude can suggest a person's role and permissions from a description of what they do ([Roles](docs/en/12-settings-security.md#roles)).
+- **An assistant that reads everything it is allowed to** — the assistant now runs read-only SQL on ClickHouse and PostgreSQL, reads Redis values and NATS message contents, reads logs with their full payloads and request and response bodies, traces, the audit log, notifications, the security inventory, flows and backups and bot conversations, instead of saying it cannot reach them. Every read is recorded in the audit log ([Reading any data](docs/en/11-assistant.md#reading-any-data-sql-payloads-traces-and-the-audit-log)).
+- **Assistant access per role and per person** — owners and admins always have full access; for everyone else owners and admins choose which of twenty kinds of data the assistant may read, per role and per person ([Assistant access](docs/en/11-assistant.md#assistant-access)).
+
+### Upgrade notes
+
+- Six database migrations (`20261231120000_roles_claims`, `20261231130000_help_centers`, `20261231140000_knowledge`, `20261231150000_assistant_access`, `20261231160000_help_design`, `20261231170000_developer_role`), applied when the container starts. Each help center's domain moves to the new domains table and keeps working.
+- **The Operator role is now Developer.** Every operator, invitation, project role and SSO role mapping becomes developer; `OPERATOR` is still accepted in SSO role maps. Developers can also set up resources, flows and tests. A customized operator role is not carried over ([Roles](docs/en/12-settings-security.md#roles)).
+- The image now ships `pgvector` for its embedded PostgreSQL. With your own PostgreSQL, install `pgvector` for fast semantic search on large help centers; without it search still works.
+- The local embedding model (about 135 MB) is downloaded only from **Settings → Assistant → Semantic search**, or at start with `WIZMONI_EMBED_AUTO_DOWNLOAD=true`; until then search works by words ([Install](docs/en/02-install.md)).
+
 ## 0.1.0-beta.13
 
 ### New

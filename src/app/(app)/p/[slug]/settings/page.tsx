@@ -1,8 +1,8 @@
-import { can } from '@/core/auth/roles';
+import { permits } from '@/core/auth/claims';
 import { requireUser } from '@/services/auth/guard';
 import { listCredentials } from '@/services/credentials/repo';
 import { prisma } from '@/services/db/client';
-import { loadProject } from '@/features/projects/load';
+import { loadProjectArea } from '@/features/projects/load';
 import { ProjectSettingsScreen } from '@/features/settings/components/project-settings-screen';
 import type { ProjectTab } from '@/features/settings/project-tabs';
 import { PROJECT_TABS } from '@/features/settings/project-tabs';
@@ -23,7 +23,7 @@ export default async function ProjectSettingsPage({ params, searchParams }: { pa
   const { slug } = await params;
   const requested = (await searchParams).tab;
   const tab: ProjectTab = (PROJECT_TABS as readonly string[]).includes(requested ?? '') ? (requested as ProjectTab) : 'general';
-  const [, project] = await Promise.all([requireUser(), loadProject(slug)]);
+  const [, project] = await Promise.all([requireUser(), loadProjectArea(slug, 'settings')]);
   const [credentials, resourceUse, targetUse, resources, flows, policies] = await Promise.all([
     listCredentials(project.id),
     prisma.resource.groupBy({ by: ['credentialId'], where: { projectId: project.id, credentialId: { not: null } }, _count: true }),
@@ -54,7 +54,7 @@ export default async function ProjectSettingsPage({ params, searchParams }: { pa
           settings,
           sources,
           board,
-          canOperate: can(project.role, 'operate'),
+          canOperate: permits(project.access, 'settings', 'operate'),
         }))
       : null;
   const claude =
@@ -74,7 +74,7 @@ export default async function ProjectSettingsPage({ params, searchParams }: { pa
       project={{ id: project.id, slug: project.slug, name: project.name, description: project.description, environment: project.environment }}
       credentials={credentials.map((credential) => ({ ...credential, createdAt: credential.createdAt.getTime(), usedBy: usedBy.get(credential.id) ?? 0 }))}
       counts={{ resources, flows, policies }}
-      canConfigure={can(project.role, 'configure')}
+      canConfigure={permits(project.access, 'settings', 'configure')}
       tab={tab}
       incidents={incidents}
       ingest={ingest}

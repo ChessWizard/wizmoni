@@ -1,7 +1,9 @@
 import { cookies } from 'next/headers';
 import type { ReactNode } from 'react';
 import { ensureOwner } from '@/services/auth/bootstrap';
-import { visibleProjectIds } from '@/services/auth/access';
+import { CONSOLE_AREAS, visibleAreas } from '@/core/auth/claims';
+import { projectRoles } from '@/services/auth/access';
+import { accessFor } from '@/services/auth/claims';
 import { requireUser } from '@/services/auth/guard';
 import { branding } from '@/services/branding/branding';
 import { prisma } from '@/services/db/client';
@@ -16,19 +18,21 @@ function renderedAt(): number {
 export default async function AppLayout({ children }: { children: ReactNode }) {
   await ensureOwner();
   const user = await requireUser();
-  const visible = await visibleProjectIds(user);
-  const [locale, theme, projects, jar, brand] = await Promise.all([
+  const roles = await projectRoles(user);
+  const [locale, theme, rows, jar, brand, own] = await Promise.all([
     getLocale(),
     getTheme(),
-    prisma.project.findMany({ where: { id: { in: visible } }, orderBy: { name: 'asc' }, select: { id: true, slug: true, name: true, environment: true } }),
+    prisma.project.findMany({ where: { id: { in: [...roles.keys()] } }, orderBy: { name: 'asc' }, select: { id: true, slug: true, name: true, environment: true } }),
     cookies(),
     branding(),
+    accessFor(user, user.role),
   ]);
+  const projects = await Promise.all(rows.map(async (row) => ({ ...row, areas: visibleAreas(await accessFor(user, roles.get(row.id) ?? user.role)) })));
   return (
     <I18nProvider locale={locale} renderedAt={renderedAt()}>
       <AppShell
         projects={projects}
-        user={{ name: user.name, email: user.email, role: user.role }}
+        user={{ name: user.name, email: user.email, role: user.role, consoleAreas: visibleAreas(own, CONSOLE_AREAS) }}
         railClosed={jar.get('wizmoni_rail')?.value === 'closed'}
         theme={theme}
         brand={{ name: brand.name, description: brand.description, logoUrl: brand.logoUrl }}

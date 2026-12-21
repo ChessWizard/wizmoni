@@ -1,4 +1,4 @@
-import { can } from '@/core/auth/roles';
+import { permits } from '@/core/auth/claims';
 import { requireUser } from '@/services/auth/guard';
 import { prisma } from '@/services/db/client';
 import { serverTranslator } from '@/services/panel/translator';
@@ -14,7 +14,7 @@ import { PageHead } from '@/shared/ui/primitives';
 import { TabNav } from '@/shared/ui/tab-nav';
 import { ActiveRunBanner, ChaosView } from '@/features/planning/components/chaos-view';
 import { LoadTestsView } from '@/features/planning/components/loadtests-view';
-import { loadProject } from '@/features/projects/load';
+import { loadProjectArea } from '@/features/projects/load';
 import { RunsView } from '@/features/tests/components/run-view';
 import { ScenariosView } from '@/features/tests/components/scenarios-view';
 import { TestsOverviewView } from '@/features/tests/components/tests-overview';
@@ -26,12 +26,12 @@ const TAB_ICON: Record<Tab, IconName> = { overview: 'overview', scenarios: 'flas
 export default async function TestsPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ tab?: string; target?: string }> }) {
   const { slug } = await params;
   const query = await searchParams;
-  const [, project, t] = await Promise.all([requireUser(), loadProject(slug), serverTranslator()]);
+  const [, project, t] = await Promise.all([requireUser(), loadProjectArea(slug, 'tests'), serverTranslator()]);
   const tab: Tab = (TABS as readonly string[]).includes(query.tab ?? '') ? (query.tab as Tab) : 'overview';
   const base = `/p/${project.slug}/tests`;
   const ref = { id: project.id, slug: project.slug };
-  const canOperate = can(project.role, 'operate');
-  const canConfigure = can(project.role, 'configure');
+  const canOperate = permits(project.access, 'tests', 'operate');
+  const canConfigure = permits(project.access, 'tests', 'configure');
   const active = await activeRun(project.id);
 
   let body: React.ReactNode = null;

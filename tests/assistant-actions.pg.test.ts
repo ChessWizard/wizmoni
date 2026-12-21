@@ -5,7 +5,7 @@ import type * as SessionModule from '@/services/auth/session';
 
 const url = process.env.WIZMONI_TEST_DATABASE_URL;
 
-type Role = 'OWNER' | 'ADMIN' | 'OPERATOR' | 'VIEWER';
+type Role = 'OWNER' | 'ADMIN' | 'DEVELOPER' | 'VIEWER';
 
 const fake = vi.hoisted(() => ({ user: null as null | { id: string; email: string; name: string; role: Role; locale: string | null } }));
 
@@ -47,7 +47,7 @@ describe.skipIf(!url)('assistant reads wizmoni and proposes changes on PostgreSQ
     const project = await prisma.project.create({ data: { slug: `aa-${suffix}`, name: `assistant actions ${suffix}` } });
     projects.push(project.id);
     const admin = await user('aa-admin', 'ADMIN');
-    const op = await user('aa-op', 'OPERATOR');
+    const op = await user('aa-op', 'DEVELOPER');
     const viewer = await user('aa-viewer', 'VIEWER');
     const api = await prisma.resource.create({ data: { projectId: project.id, kind: 'api', name: 'orders-api', config: { url: 'https://orders.example.test', password: 'hunter2' } } });
     const incident = await prisma.incident.create({ data: { projectId: project.id, number: 7, severity: 'WARN', title: 'slow orders', resourceIds: [api.id], startedAt: new Date(Date.now() - 600_000) } });

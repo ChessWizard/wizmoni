@@ -7,7 +7,7 @@ const HOOK = 'https://hooks.slack.test/services/T000/B000/reporttest';
 const DAY = 86_400_000;
 
 const fake = vi.hoisted(() => ({
-  user: null as null | { id: string; email: string; name: string; role: 'OWNER' | 'ADMIN' | 'OPERATOR' | 'VIEWER'; locale: string | null },
+  user: null as null | { id: string; email: string; name: string; role: 'OWNER' | 'ADMIN' | 'DEVELOPER' | 'VIEWER'; locale: string | null },
   posts: [] as { url: string; body: { text?: string; blocks?: unknown[] } }[],
   status: 200,
 }));

@@ -7,6 +7,7 @@ import { CONVERSATION_STATUSES, HISTORY_TURNS, dayKey } from '@/core/bots/model'
 import { authoredTurn } from '@/core/bots/prompt';
 import type { HistoryTurn } from '@/services/claude/engines';
 import { prisma } from '@/services/db/client';
+import { recordSourceUses, sourcesOf } from './source-log';
 
 export const MESSAGE_ROLES = ['user', 'bot', 'agent', 'note'] as const;
 export type MessageRole = (typeof MESSAGE_ROLES)[number];
@@ -47,6 +48,12 @@ export async function appendMessage(conversationId: string, input: { role: Messa
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return null;
     throw error;
   }
+}
+
+export async function appendAnswer(botId: string, conversationId: string, input: { author: string; text: string; externalId?: string | null; meta: object }): Promise<BotMessage | null> {
+  const message = await appendMessage(conversationId, { role: 'bot', author: input.author, text: input.text, externalId: input.externalId ?? null, meta: input.meta });
+  if (message) await recordSourceUses({ botId, conversationId, messageId: message.id, sources: sourcesOf(input.meta), at: message.createdAt });
+  return message;
 }
 
 export async function recordDelivery(channelId: string, update: WhatsAppDelivery): Promise<boolean> {

@@ -125,7 +125,7 @@ Project settings → **Incidents**:
 
 ## Who can do what
 
-Viewers see incidents, schedules and policies. Operators acknowledge, resolve, reopen, merge, page, silence, post updates, tick runbook steps, add overrides, end a maintenance window and write postmortems. Admins and owners also create and change runbooks, maintenance windows, schedules, escalation policies and the incident settings. Those changes, and declaring, resolving, reopening, merging and silencing, are written to the audit log; everything done on an incident is on its timeline with who did it.
+Viewers see incidents, schedules and policies. Developers acknowledge, resolve, reopen, merge, page, silence, post updates, tick runbook steps, add overrides, end a maintenance window and write postmortems. Admins and owners also create and change runbooks, maintenance windows, schedules, escalation policies and the incident settings. Those changes, and declaring, resolving, reopening, merging and silencing, are written to the audit log; everything done on an incident is on its timeline with who did it.
 
 <!-- foot -->
 ← Previous: [Watching PostgreSQL](25-postgres.md) · [Documentation](README.md) · Next: [Reliability](27-reliability.md) →

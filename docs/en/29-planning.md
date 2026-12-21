@@ -50,7 +50,7 @@ With **Open findings for limits forecast to be reached** on (the default), the h
 
 ### Claude's forecast assessment
 
-The forecast is a formula: it extends the history it is given. Once you turn it on, every 12 hours by default (see [Scheduled Claude analyses](11-assistant.md#scheduled-claude-analyses)), Claude reviews it with what a formula does not see — the incidents and deploys of the last 30 days and the project's history digest — and writes **Claude's forecast assessment** at the end of the tab. For each metric it names, Claude gives the date it expects, whether it agrees with the computed date, expects it sooner or later or thinks it unlikely, and how sure it is. That note sits in the metric's row under the computed dates, which stay as they are, and in its chart's details with Claude's reasoning. The assessment adds the assumptions Claude made, the actions it suggests and what to watch, with when it was produced and the window of data it read. **Run now** (operators and above) runs it at once, and every run is kept on **Insights → Analyses**. Below the table, **Sources** says when the figures were *Measured*, when the *Computed estimate* was made and when the *Claude assessment* was produced.
+The forecast is a formula: it extends the history it is given. Once you turn it on, every 12 hours by default (see [Scheduled Claude analyses](11-assistant.md#scheduled-claude-analyses)), Claude reviews it with what a formula does not see — the incidents and deploys of the last 30 days and the project's history digest — and writes **Claude's forecast assessment** at the end of the tab. For each metric it names, Claude gives the date it expects, whether it agrees with the computed date, expects it sooner or later or thinks it unlikely, and how sure it is. That note sits in the metric's row under the computed dates, which stay as they are, and in its chart's details with Claude's reasoning. The assessment adds the assumptions Claude made, the actions it suggests and what to watch, with when it was produced and the window of data it read. **Run now** (developers and above) runs it at once, and every run is kept on **Insights → Analyses**. Below the table, **Sources** says when the figures were *Measured*, when the *Computed estimate* was made and when the *Claude assessment* was produced.
 
 ## What-if
 
@@ -75,7 +75,7 @@ Dates assume the growth of the last weeks continues in a straight line. Check th
 
 ### Claude's what-if assessment
 
-Once you turn it on, every 24 hours by default, Claude reviews the whole system at ×1.5, ×2, ×3 and ×5 and the growth of each entry point, with the incidents and deploys of the last 30 days and the history digest, and writes **Claude's what-if assessment** at the end of the tab: which limit it expects to be reached first and when, whether the computed dates look right to it, the assumptions it made and the order of changes. A scenario for the whole system at one of those factors shows Claude's note for that step under the results, and an entry point's growth timeline shows Claude's note about that entry point. The scenario you run is always computed on the spot from the latest measurements; Claude's assessment says when it was produced and from which window of data, so an older reading is not taken for today's. **Run now** (operators and above) runs it at once, and every run is kept on **Insights → Analyses**.
+Once you turn it on, every 24 hours by default, Claude reviews the whole system at ×1.5, ×2, ×3 and ×5 and the growth of each entry point, with the incidents and deploys of the last 30 days and the history digest, and writes **Claude's what-if assessment** at the end of the tab: which limit it expects to be reached first and when, whether the computed dates look right to it, the assumptions it made and the order of changes. A scenario for the whole system at one of those factors shows Claude's note for that step under the results, and an entry point's growth timeline shows Claude's note about that entry point. The scenario you run is always computed on the spot from the latest measurements; Claude's assessment says when it was produced and from which window of data, so an older reading is not taken for today's. **Run now** (developers and above) runs it at once, and every run is kept on **Insights → Analyses**.
 
 ## Load tests
 
@@ -104,7 +104,7 @@ For each resource the tab answers *if this goes down, what happens?* It lists th
 | Action | Role |
 |---|---|
 | Read every tab | Viewer |
-| Run Claude's forecast or what-if assessment now | Operator |
+| Run Claude's forecast or what-if assessment now | Developer |
 | Forecast alert settings; declare dependency behaviour | Admin |
 
 The audit log records forecast settings and declared dependency behaviour. Load tests and chaos experiments are audited as described under [Tests](37-tests.md#roles-and-audit).

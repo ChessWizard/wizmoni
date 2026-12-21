@@ -6,7 +6,7 @@ const url = process.env.WIZMONI_TEST_DATABASE_URL;
 const MINUTE = 60_000;
 
 const fake = vi.hoisted(() => ({
-  user: null as null | { id: string; email: string; name: string; role: 'OWNER' | 'ADMIN' | 'OPERATOR' | 'VIEWER'; locale: string | null },
+  user: null as null | { id: string; email: string; name: string; role: 'OWNER' | 'ADMIN' | 'DEVELOPER' | 'VIEWER'; locale: string | null },
 }));
 
 vi.mock('@/services/auth/session', async (importOriginal) => ({

@@ -5,7 +5,7 @@ import type * as SessionModule from '@/services/auth/session';
 
 const url = process.env.WIZMONI_TEST_DATABASE_URL;
 
-type Role = 'OWNER' | 'ADMIN' | 'OPERATOR' | 'VIEWER';
+type Role = 'OWNER' | 'ADMIN' | 'DEVELOPER' | 'VIEWER';
 
 const fake = vi.hoisted(() => ({ user: null as null | { id: string; email: string; name: string; role: Role; locale: string | null } }));
 

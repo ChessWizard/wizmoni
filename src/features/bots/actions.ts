@@ -17,10 +17,12 @@ import type { WhatsAppSettingsInput, WhatsAppVia } from '@/core/whatsapp/model';
 import { DEFAULT_GRAPH_VERSION, contactId, gatewaySecretSchema, phoneDigits, whatsappSecretSchema, whatsappSettingsProblem, whatsappSettingsSchema, whatsappStoredSchema } from '@/core/whatsapp/model';
 import { audit } from '@/services/audit/log';
 import { projectRoles } from '@/services/auth/access';
-import { requirePermission } from '@/services/auth/guard';
+import { can } from '@/core/auth/roles';
+import { requireAccess, requirePermission } from '@/services/auth/guard';
 import type { AnswerMeta } from '@/services/bots/answer';
 import { answerAsBot } from '@/services/bots/answer';
 import { designBot } from '@/services/bots/designer';
+import { recordSourceUses } from '@/services/bots/source-log';
 import { channelById, channelSecret, channelSettings, channelTaken, deleteChannel, markChannelLive, saveChannel, setChannelEnabled, setChannelState } from '@/services/bots/channels';
 import { appendMessage, deleteConversation, listConversations, setConversationStatus } from '@/services/bots/conversations';
 import type { ConversationListItem } from '@/services/bots/conversations';
@@ -65,7 +67,7 @@ async function checkGrants(audience: 'internal' | 'external', grants: readonly G
 }
 
 export async function saveBotAction(id: string | null, input: BotForm, grants: Grant[] = []): Promise<Saved> {
-  const user = await requirePermission('admin');
+  const user = await requireAccess('bots', 'configure');
   const parsed = botFormSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error, 'bots.', 'bots.error.invalid') };
   const form = parsed.data;
@@ -85,6 +87,7 @@ export async function saveBotAction(id: string | null, input: BotForm, grants: G
     }
     const checked = grantsSchema.safeParse(grants);
     if (!checked.success) return { error: firstIssue(checked.error, 'bots.', 'bots.error.invalid') };
+    if (checked.data.length && !can(user.role, 'admin')) return { error: 'bots.error.grantsAdmin' };
     const problem = await checkGrants(form.audience, checked.data);
     if (problem) return { error: problem };
     const saved = await createBot(form, checked.data, user.id);
@@ -98,7 +101,7 @@ export async function saveBotAction(id: string | null, input: BotForm, grants: G
 }
 
 export async function setBotEnabledAction(id: string, enabled: boolean): Promise<FormResult> {
-  const user = await requirePermission('admin');
+  const user = await requireAccess('bots', 'configure');
   const bot = await botById(id);
   if (!bot) return { error: 'bots.error.missing' };
   await setBotEnabled(id, enabled);
@@ -108,7 +111,7 @@ export async function setBotEnabledAction(id: string, enabled: boolean): Promise
 }
 
 export async function duplicateBotAction(id: string, name: string): Promise<Saved> {
-  const user = await requirePermission('admin');
+  const user = await requireAccess('bots', 'configure');
   const wanted = name.trim().slice(0, BOT_NAME_MAX);
   if (!wanted) return { error: 'bots.error.name' };
   if (await botNameTaken(wanted, null)) return { error: 'bots.error.nameTaken' };
@@ -125,7 +128,7 @@ export async function duplicateBotAction(id: string, name: string): Promise<Save
 }
 
 export async function deleteBotAction(id: string): Promise<FormResult> {
-  const user = await requirePermission('admin');
+  const user = await requireAccess('bots', 'configure');
   const bot = await botById(id);
   if (!bot) return { error: 'bots.error.missing' };
   await deleteBot(id);
@@ -166,7 +169,7 @@ const designRequestSchema = z.object({
 });
 
 export async function designBotAction(botId: string, input: unknown): Promise<{ design: BotDesign; model: string } | { error: string }> {
-  const user = await requirePermission('admin');
+  const user = await requireAccess('bots', 'configure');
   const parsed = designRequestSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error, 'bots.', 'bots.error.invalid') };
   if (!parsed.data.prompt && !parsed.data.reference.trim()) return { error: 'bots.design.error.empty' };
@@ -184,7 +187,7 @@ const applyDesignSchema = z.object({
 });
 
 export async function applyBotDesignAction(botId: string, input: unknown): Promise<FormResult & { fields?: number; knowledge?: number }> {
-  const user = await requirePermission('admin');
+  const user = await requireAccess('bots', 'configure');
   const parsed = applyDesignSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error, 'bots.', 'bots.error.invalid') };
   const bot = await botById(botId);
@@ -220,7 +223,7 @@ export async function applyBotDesignAction(botId: string, input: unknown): Promi
 }
 
 export async function saveKnowledgeAction(botId: string, id: string | null, input: KnowledgeInput): Promise<Saved> {
-  const user = await requirePermission('admin');
+  const user = await requireAccess('bots', 'configure');
   const bot = await botById(botId);
   if (!bot) return { error: 'bots.error.missing' };
   const parsed = knowledgeSchema.safeParse(input);
@@ -237,7 +240,7 @@ export async function saveKnowledgeAction(botId: string, id: string | null, inpu
 }
 
 export async function deleteKnowledgeAction(botId: string, id: string): Promise<FormResult> {
-  const user = await requirePermission('admin');
+  const user = await requireAccess('bots', 'configure');
   const bot = await botById(botId);
   if (!bot) return { error: 'bots.error.missing' };
   if (!(await deleteKnowledge(botId, id))) return { error: 'bots.error.knowledgeMissing' };
@@ -247,7 +250,7 @@ export async function deleteKnowledgeAction(botId: string, id: string): Promise<
 }
 
 export async function moveKnowledgeAction(botId: string, id: string, direction: -1 | 1): Promise<FormResult> {
-  await requirePermission('admin');
+  await requireAccess('bots', 'configure');
   await moveKnowledge(botId, id, direction === -1 ? -1 : 1);
   refresh(botId);
   return { ok: 'form.saved' };
@@ -266,7 +269,7 @@ async function slackTokens(channelId: string | null, botId: string, input: { bot
 }
 
 export async function saveSlackChannelAction(botId: string, channelId: string | null, input: { enabled: boolean; settings: SlackSettingsInput; botToken: string; appToken: string }): Promise<Saved> {
-  const user = await requirePermission('admin');
+  const user = await requireAccess('bots', 'configure');
   const bot = await botById(botId);
   if (!bot) return { error: 'bots.error.missing' };
   const stored = channelId ? await channelById(channelId) : null;
@@ -308,7 +311,7 @@ export async function saveSlackChannelAction(botId: string, channelId: string | 
 }
 
 export async function testSlackChannelAction(botId: string, channelId: string | null, input: { botToken: string; appToken: string }): Promise<FormResult> {
-  await requirePermission('admin');
+  await requireAccess('bots', 'configure');
   const tokens = await slackTokens(channelId, botId, input);
   if (!tokens) return { error: 'slack.error.tokens' };
   const secret = slackSecretSchema.safeParse(tokens);
@@ -354,7 +357,7 @@ export interface WhatsAppChannelInput {
 }
 
 export async function saveWhatsAppChannelAction(botId: string, channelId: string | null, input: WhatsAppChannelInput): Promise<Saved> {
-  const user = await requirePermission('admin');
+  const user = await requireAccess('bots', 'configure');
   const bot = await botById(botId);
   if (!bot) return { error: 'bots.error.missing' };
   const stored = channelId ? await channelById(channelId) : null;
@@ -424,7 +427,7 @@ export async function saveWhatsAppChannelAction(botId: string, channelId: string
 }
 
 export async function testWhatsAppChannelAction(botId: string, channelId: string | null, input: { via?: WhatsAppVia; phoneNumberId?: string; graphVersion?: string; accessToken?: string; phone?: string; apiKey?: string }): Promise<FormResult> {
-  await requirePermission('admin');
+  await requireAccess('bots', 'configure');
   if (input.via === 'gateway') {
     const phone = phoneDigits(input.phone ?? '');
     if (!/^[1-9]\d{7,14}$/.test(phone)) return { error: 'whatsapp.error.phone' };
@@ -468,7 +471,7 @@ function readMeetSettings(input: MeetSettingsInput) {
 }
 
 export async function saveMeetChannelAction(botId: string, channelId: string | null, input: { enabled: boolean; settings: MeetSettingsInput; apiKey: string; webhookSecret: string; statusSecret: string }): Promise<Saved> {
-  const user = await requirePermission('admin');
+  const user = await requireAccess('bots', 'configure');
   const bot = await botById(botId);
   if (!bot) return { error: 'bots.error.missing' };
   const stored = channelId ? await channelById(channelId) : null;
@@ -509,7 +512,7 @@ export async function saveMeetChannelAction(botId: string, channelId: string | n
 }
 
 export async function testMeetChannelAction(botId: string, channelId: string | null, input: { settings: MeetSettingsInput; apiKey: string }): Promise<FormResult> {
-  await requirePermission('admin');
+  await requireAccess('bots', 'configure');
   const parsed = readMeetSettings(input.settings);
   if (!parsed.success) return { error: firstIssue(parsed.error, 'meet.', 'meet.error.invalid') };
   if (parsed.data.backend === 'attendee' && !attendeeBase(parsed.data.baseUrl)) return { error: 'meet.error.baseUrl' };
@@ -524,7 +527,7 @@ export async function testMeetChannelAction(botId: string, channelId: string | n
 }
 
 export async function replyConversationAction(botId: string, conversationId: string, text: string): Promise<FormResult> {
-  const user = await requirePermission('admin');
+  const user = await requireAccess('bots', 'operate');
   const body = text.trim();
   if (!body) return { error: 'bots.reply.empty' };
   if (body.length > 4000) return { error: 'bots.reply.tooLong' };
@@ -560,7 +563,7 @@ export async function replyConversationAction(botId: string, conversationId: str
 }
 
 export async function setChannelEnabledAction(botId: string, channelId: string, enabled: boolean): Promise<FormResult> {
-  const user = await requirePermission('admin');
+  const user = await requireAccess('bots', 'configure');
   const channel = await channelById(channelId);
   if (!channel || channel.botId !== botId) return { error: 'bots.error.channelMissing' };
   await setChannelEnabled(channelId, enabled);
@@ -570,7 +573,7 @@ export async function setChannelEnabledAction(botId: string, channelId: string, 
 }
 
 export async function deleteChannelAction(botId: string, channelId: string): Promise<FormResult> {
-  const user = await requirePermission('admin');
+  const user = await requireAccess('bots', 'configure');
   const channel = await channelById(channelId);
   if (!channel || channel.botId !== botId) return { error: 'bots.error.channelMissing' };
   await deleteChannel(botId, channelId);
@@ -580,7 +583,7 @@ export async function deleteChannelAction(botId: string, channelId: string): Pro
 }
 
 export async function setConversationStatusAction(botId: string, conversationId: string, status: ConversationStatus): Promise<FormResult> {
-  const user = await requirePermission('admin');
+  const user = await requireAccess('bots', 'operate');
   if (!(CONVERSATION_STATUSES as readonly string[]).includes(status)) return { error: 'bots.error.invalid' };
   const conversation = await prisma.botConversation.findFirst({ where: { id: conversationId, botId }, select: { id: true, status: true } });
   if (!conversation) return { error: 'bots.error.conversationMissing' };
@@ -594,7 +597,7 @@ export async function setConversationStatusAction(botId: string, conversationId:
 }
 
 export async function deleteConversationAction(botId: string, conversationId: string): Promise<FormResult> {
-  const user = await requirePermission('admin');
+  const user = await requireAccess('bots', 'configure');
   if (!(await deleteConversation(botId, conversationId))) return { error: 'bots.error.conversationMissing' };
   await audit('bots.conversation.deleted', { botId, conversationId }, { userId: user.id });
   refresh(botId);
@@ -609,7 +612,7 @@ const conversationFilter = z.object({
 });
 
 export async function listConversationsAction(botId: string, filter: { provider?: BotProvider | null; status?: ConversationStatus | null; query?: string | null; cursor?: string | null }): Promise<{ items: ConversationListItem[]; next: string | null } | { error: string }> {
-  await requirePermission('admin');
+  await requireAccess('bots', 'view');
   const parsed = conversationFilter.safeParse(filter);
   if (!parsed.success) return { error: 'bots.error.invalid' };
   return listConversations(botId, { ...parsed.data, take: 30 });
@@ -633,7 +636,7 @@ export interface TryResult {
 }
 
 export async function tryBotAction(botId: string, input: z.input<typeof trySchema>): Promise<TryResult | { error: string }> {
-  const user = await requirePermission('admin');
+  const user = await requireAccess('bots', 'operate');
   const parsed = trySchema.safeParse(input);
   if (!parsed.success) return { error: 'bots.error.invalid' };
   const bot = await botById(botId);
@@ -652,6 +655,7 @@ export async function tryBotAction(botId: string, input: z.input<typeof trySchem
     history: parsed.data.history,
     question: parsed.data.question,
   });
+  await recordSourceUses({ botId: bot.id, sources: result.meta.sources });
   await audit('bots.tried', { bot: bot.name, asker: parsed.data.asker, provider: parsed.data.provider, tools: result.meta.tools.length, error: result.error }, { userId: user.id });
   return { text: finalReply(bot.config, result), handedOff: result.handedOff, error: result.error, meta: result.meta };
 }

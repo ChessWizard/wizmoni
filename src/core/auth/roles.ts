@@ -1,4 +1,4 @@
-export const ROLES = ['OWNER', 'ADMIN', 'OPERATOR', 'VIEWER'] as const;
+export const ROLES = ['OWNER', 'ADMIN', 'DEVELOPER', 'EDITOR', 'SUPPORT', 'VIEWER'] as const;
 export type Role = (typeof ROLES)[number];
 
 /**
@@ -11,7 +11,7 @@ export type Role = (typeof ROLES)[number];
  */
 export type Permission = 'view' | 'operate' | 'configure' | 'admin';
 
-const RANK: Record<Role, number> = { VIEWER: 0, OPERATOR: 1, ADMIN: 2, OWNER: 3 };
+const RANK: Record<Role, number> = { VIEWER: 0, EDITOR: 0, SUPPORT: 0, DEVELOPER: 1, ADMIN: 2, OWNER: 3 };
 const NEEDS: Record<Permission, number> = { view: 0, operate: 1, configure: 2, admin: 2 };
 
 export function can(role: Role, permission: Permission): boolean {

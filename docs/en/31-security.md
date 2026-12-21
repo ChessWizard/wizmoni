@@ -139,7 +139,7 @@ This page covers the certificates and keys that wizmoni holds and reads. How the
 
 By default, everyone who signs in uses every project with their console role. **Access** changes that for one project:
 
-- **A project role.** Viewer, Operator, Admin or No access replaces the console role in this project only, in either direction. An operator can be an admin of their own team's project, and an admin can be kept out of a project with **No access**.
+- **A project role.** Viewer, Developer, Admin or No access replaces the console role in this project only, in either direction. A developer can be an admin of their own team's project, and an admin can be kept out of a project with **No access**.
 - **Restrict this project to its members.** This hides the project from everyone without a project role. Owners always see every project, with full rights.
 
 A few rules apply:
@@ -181,7 +181,7 @@ Some providers put the person's groups or roles in the ID token. If yours does, 
 
 ```text
 wizmoni-admins=ADMIN
-sre=OPERATOR
+sre=DEVELOPER
 everyone=VIEWER
 ```
 

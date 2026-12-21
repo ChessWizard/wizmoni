@@ -1,6 +1,8 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { cookies } from 'next/headers';
 import { cache } from 'react';
+import type { ClaimOverrides } from '@/core/auth/claims';
+import { parseClaims } from '@/core/auth/claims';
 import type { Role } from '@/core/auth/roles';
 import { prisma } from '@/services/db/client';
 import { serverSecret } from './secret';
@@ -19,6 +21,7 @@ export interface SignedInUser {
   name: string;
   role: Role;
   locale: string | null;
+  claims?: ClaimOverrides | null;
 }
 
 export async function createSession(userId: string, userAgent?: string): Promise<void> {
@@ -62,5 +65,6 @@ export const currentUser = cache(async (): Promise<SignedInUser | null> => {
     name: session.user.name,
     role: session.user.role,
     locale: session.user.locale,
+    claims: parseClaims(session.user.claims),
   };
 });

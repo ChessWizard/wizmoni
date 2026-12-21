@@ -1,16 +1,16 @@
-import { can } from '@/core/auth/roles';
+import { permits } from '@/core/auth/claims';
 import { actionSchema, conditionSchema, triggerSchema } from '@/core/flows/types';
 import { requireUser } from '@/services/auth/guard';
 import { prisma } from '@/services/db/client';
 import { flowRunsPage } from '@/services/flows/history';
 import { publicUrl } from '@/services/paths';
 import { listResources } from '@/services/resources/repo';
-import { loadProject } from '@/features/projects/load';
+import { loadProjectArea } from '@/features/projects/load';
 import { FlowsScreen } from '@/features/flows/components/flows-screen';
 
 export default async function FlowsPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ flow?: string }> }) {
   const [{ slug }, query] = await Promise.all([params, searchParams]);
-  const [, project] = await Promise.all([requireUser(), loadProject(slug)]);
+  const [, project] = await Promise.all([requireUser(), loadProjectArea(slug, 'flows')]);
   const [flows, resources, policies, repositories, links, slos] = await Promise.all([
     prisma.flow.findMany({ where: { projectId: project.id }, orderBy: { createdAt: 'asc' } }),
     listResources(project.id),
@@ -27,13 +27,13 @@ export default async function FlowsPage({ params, searchParams }: { params: Prom
   for (const repository of repositories) names[repository.id] = `${repository.owner}/${repository.name}`;
   for (const link of links) names[link.id] = link.resource.name;
   for (const slo of slos) names[slo.id] = slo.name;
-  const canConfigure = can(project.role, 'configure');
+  const canConfigure = permits(project.access, 'flows', 'configure');
   return (
     <FlowsScreen
       key={runFilter ?? 'all'}
       project={{ id: project.id, slug: project.slug }}
       names={names}
-      canOperate={can(project.role, 'operate')}
+      canOperate={permits(project.access, 'flows', 'operate')}
       canConfigure={canConfigure}
       publicBase={publicUrl() ?? 'http://localhost:3200'}
       flows={flows.map((flow) => ({

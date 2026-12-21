@@ -3,6 +3,7 @@ import type { Language } from '../languages/model';
 import { LANGUAGES, orderedLanguages } from '../languages/model';
 import { slugify } from '../projects/slug';
 import { isValidDomain, normalizeDomain } from '../status/design';
+import { helpPagePathSchema } from './routing';
 
 export const HELP_KINDS = ['guide', 'faq', 'troubleshooting', 'errors'] as const;
 export type HelpKind = (typeof HELP_KINDS)[number];
@@ -23,6 +24,9 @@ export const MAX_PAGES = 400;
 export const MAX_BODY = 60_000;
 export const MAX_TAGS = 12;
 export const MAX_LINKS = 4;
+export const MAX_CENTERS = 20;
+export const MAX_DOMAINS = 10;
+export const MAX_PURPOSE = 600;
 export const HELP_DOMAIN_HEADER = 'x-wizmoni-help-domain';
 
 export const KIND_ICON: Record<HelpKind, HelpIcon> = { guide: 'book', faq: 'message', troubleshooting: 'wrench', errors: 'alert' };
@@ -54,12 +58,14 @@ export const centerTextSchema = z.object({
   description: z.string().trim().max(400, 'help.error.description').catch('').default(''),
   links: z.array(z.string().trim().max(40, 'help.error.link')).max(MAX_LINKS).catch([]).default([]),
   contact: z.string().trim().max(40, 'help.error.link').catch('').default(''),
+  source: z.string().max(32).catch('').default(''),
 });
 export type CenterText = z.infer<typeof centerTextSchema>;
 
 export const sectionTextSchema = z.object({
   title: z.string().trim().max(80, 'help.error.sectionTitle').catch('').default(''),
   description: z.string().trim().max(240, 'help.error.description').catch('').default(''),
+  source: z.string().max(32).catch('').default(''),
 });
 export type SectionText = z.infer<typeof sectionTextSchema>;
 
@@ -101,16 +107,15 @@ export const helpCenterInputSchema = z.object({
     .default('')
     .transform((value) => value || null),
   slug: slugSchema,
+  purpose: z
+    .string()
+    .trim()
+    .max(MAX_PURPOSE, 'help.error.purpose')
+    .default('')
+    .transform((value) => value || null),
   language: z.enum(HELP_LANGUAGES).default('tr'),
   enabled: z.boolean().default(false),
   noindex: z.boolean().default(false),
-  domain: z
-    .string()
-    .max(300, 'help.error.domain')
-    .nullable()
-    .default(null)
-    .transform((value) => (value ? normalizeDomain(value) : null) || null)
-    .refine((value) => value === null || isValidDomain(value), { message: 'help.error.domain' }),
   accent: z
     .string()
     .trim()
@@ -156,17 +161,30 @@ export const helpPageInputSchema = z.object({
     .default([])
     .transform((tags) => [...new Set(tags.map((tag) => tag.toLowerCase()))]),
   body: z.string().max(MAX_BODY, 'help.error.body').default(''),
+  path: helpPagePathSchema,
 });
 export type HelpPageInput = z.infer<typeof helpPageInputSchema>;
 export type HelpPageDraft = z.input<typeof helpPageInputSchema>;
 
-export const helpTranslationInputSchema = helpPageInputSchema.pick({ title: true, summary: true, tags: true, body: true });
+export const helpTranslationInputSchema = helpPageInputSchema.pick({ title: true, summary: true, tags: true, body: true, path: true }).extend({ synced: z.boolean().default(false) });
 export type HelpTranslationInput = z.infer<typeof helpTranslationInputSchema>;
 export type HelpTranslationDraft = z.input<typeof helpTranslationInputSchema>;
 
-export function pagePath(base: string, slug: string): string {
-  return `${base.replace(/\/+$/, '')}/${slug}`;
-}
+export const helpDomainInputSchema = z.object({
+  host: z
+    .string()
+    .max(300, 'help.error.domain')
+    .transform((value) => normalizeDomain(value))
+    .refine((value) => isValidDomain(value), { message: 'help.error.domain' }),
+  language: z.enum(HELP_LANGUAGES).nullable().default(null),
+  primary: z.boolean().default(false),
+});
+export type HelpDomainInput = z.infer<typeof helpDomainInputSchema>;
+
+export const helpDuplicateInputSchema = z.object({
+  title: z.string().trim().min(2, 'help.error.title').max(120, 'help.error.title'),
+  slug: slugSchema,
+});
 
 export const publishedSchema = z.object({
   title: z.string(),

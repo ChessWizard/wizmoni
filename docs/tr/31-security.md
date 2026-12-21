@@ -139,7 +139,7 @@ Bu sayfa wizmoni'nin tuttuğu ve okuduğu sertifikaları ve anahtarları kapsar.
 
 Varsayılan olarak giriş yapan herkes her projeyi kendi konsol rolüyle kullanır. **Erişim** bunu tek bir proje için değiştirir:
 
-- **Proje rolü.** İzleyici, Operatör, Yönetici ya da Erişim yok, konsol rolünün yerini yalnızca bu projede alır; rol yükselebilir de düşebilir de. Bir operatör kendi ekibinin projesinde yönetici olabilir; bir yönetici de **Erişim yok** ile bir projenin dışında tutulabilir.
+- **Proje rolü.** İzleyici, Geliştirici, Yönetici ya da Erişim yok, konsol rolünün yerini yalnızca bu projede alır; rol yükselebilir de düşebilir de. Bir geliştirici kendi ekibinin projesinde yönetici olabilir; bir yönetici de **Erişim yok** ile bir projenin dışında tutulabilir.
 - **Bu projeyi yalnızca üyelerine aç.** Proje rolü olmayan herkesten projeyi gizler. Sahipler her projeyi her zaman tam yetkiyle görür.
 
 Birkaç kural geçerlidir:
@@ -181,7 +181,7 @@ Bazı sağlayıcılar kişinin gruplarını ya da rollerini ID token'a koyar. Se
 
 ```text
 wizmoni-admins=ADMIN
-sre=OPERATOR
+sre=DEVELOPER
 everyone=VIEWER
 ```
 

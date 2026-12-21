@@ -8,16 +8,41 @@ Who can do what, what the console-wide settings hold, and how secrets, sessions 
 
 ## Roles
 
-| Role | Can |
+wizmoni splits the console into **areas** and gives every person a **level** in each area.
+
+| Level | Means |
 |---|---|
-| Viewer | Read every screen |
-| Operator | Also acknowledge findings, run flows and backups, scale workers, ask Claude, read logs and contents in the Explorer (messages, keys, SQL, query texts), change traffic splits and rollouts, renew certificates, run synthetic checks and log counters on demand, add deploy notes, import and re-analyse load tests, stop chaos runs or judge them at once, sync cost exports, scan for savings and dismiss or restore suggestions, scan for open ports and old keys, accept or reopen security risks, create dashboards and change their own, and share saved views with the project |
-| Admin | Also change projects, resources and clusters, relations (moving them to a cluster too), the saved map layout, rules, flows, backups, channels, credentials, SLOs, synthetic checks, log counters, ingest tokens and trace settings, forecast alerts, load test results applied to capacity, chaos experiments (turning them on, writing, starting, confirming a manual restore), declared dependency behaviour, billing exports, entered prices and cost assignments, budgets and cost settings, security settings, ingest token rotation and service account key replacement, project roles and restricted projects, the public status page, anyone's dashboards and shared views, pinning shared views for everyone, settings (single sign-on and audit log export too) — and people |
+| No access | The area's screens, search results and assistant answers are hidden |
+| View | Reads the area |
+| Operate | Also acts on what exists: acknowledges, runs, replies, writes and publishes |
+| Configure | Also changes how the area is set up |
+
+The areas are resources (overview, map, traces, revisions, certificates, jobs and the explorers), dashboards (with saved views, reports and shared links), insights, reliability (SLOs, synthetic checks, the status page), incidents (with on-call, runbooks and postmortems), notifications, the assistant, help centers, delivery, planning, costs, flows, backups, tests, security and access, project settings, and — console-wide — bots.
+
+A **role** is a starting set of levels:
+
+| Role | Starts with |
+|---|---|
+| Viewer | View in every project area |
+| Editor | Configure dashboards and help centers, operate the assistant, view insights, reliability and incidents; nothing else |
+| Support | Operate help centers, incidents and bot conversations, view reliability, notifications, dashboards and insights; nothing else |
+| Developer | Builds and runs the system: configure resources, flows and tests; operate every other area (deploys, pipelines, dashboards, incidents, backups); view help centers, costs, security and project settings; no bots |
+| Admin | Configure everything, people and console settings too |
 | Owner | Like admin; cannot be removed or demoted |
+
+Owners and admins change the levels of the viewer, editor, support and developer roles under **Settings → Roles and permissions**; everyone with that role follows, and **Back to defaults** restores the shipped set. Owner and admin always have every permission.
+
+Developer replaces the former Operator role: people, invitations, project roles and SSO role mappings that said operator became developer on upgrade, and `OPERATOR` is still accepted in an SSO role map. A customized operator role is not carried over; Developer starts from its own defaults.
+
+On top of the role, each person can have **their own exceptions**: under **Settings → People → Access**, an admin raises or lowers single areas for that person, changes their console role and sets their role in each project (default, no access, or another role). **Set up with Claude** takes a plain description — "support lead, writes help articles in every language, answers WhatsApp, must not see costs" — and suggests a role, area exceptions and project access with a reason for each; nothing changes until you save.
+
+The assistant follows the same levels: it only reads the areas the person can see, and its tools are offered accordingly. Console administration — people, roles, single sign-on, mail, giving bots access to projects — stays with admins and owners.
 
 Admins add people under **Settings → People** with a role and an initial password, give roles up to their own (never owner), disable accounts (which ends their sessions) and set new passwords. Everyone can change their own password under **My account**. Passwords are at least 10 characters and stored with scrypt.
 
 **Project roles.** A person can have a different role in one project than in the console: higher, lower or no access at all. A project can also be restricted to its members. Owners always keep full access. Both are set under the project's **Security → Access**; see [Security](31-security.md#project-access).
+
+**Assistant access** is set beside the areas: the role matrix has an **Assistant access by role** table, and a person's **Access** dialog has their own boxes. Owners and admins always have full assistant access. See [Assistant access](11-assistant.md#assistant-access).
 
 ## Console settings
 

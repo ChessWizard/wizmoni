@@ -305,7 +305,7 @@ Open a pull request to work on it. A merged or closed pull request opens read-on
 | **Files changed** | A tab with the diff of every file, a file tree, chips for the servers each file reaches and the review threads. Click a line number, or the **+** beside a line, to comment on it. |
 | **Code review** | A tab with Claude's review of the change for correctness (see *Claude's code review*) |
 
-Viewers can see everything. Operators and above can comment, review, analyze and merge. Every comment, review and merge is written to the audit log.
+Viewers can see everything. Developers and above can comment, review, analyze and merge. Every comment, review and merge is written to the audit log.
 
 ### Claude's impact analysis
 
@@ -401,7 +401,7 @@ Style, naming and formatting are never reported.
 - Nothing is posted until you send the review.
 - When new commits arrive, the review is marked as made for an older commit, and its markers leave the diff; **Review again** covers the new commits. If a try cannot finish, wizmoni retries on its own with a lower effort or a shorter context, and says so.
 
-The review runs on the engine chosen in **Settings → Assistant**. Every review is kept under **Insights → Analyses** as *Pull request code review*. Viewers can read the reviews; operators and above can run them.
+The review runs on the engine chosen in **Settings → Assistant**. Every review is kept under **Insights → Analyses** as *Pull request code review*. Viewers can read the reviews; developers and above can run them.
 
 ### Merging
 
@@ -506,7 +506,7 @@ The **Flow** tab ships a release that spans several repositories and servers as 
 | Deploy | Starts the deploy workflow of a linked repository, on a branch or tag you set | the pipeline finishes successfully |
 | Test | Runs one of the project's test scenarios | the test run passes |
 | Check | Watches a resource: either the regression watch for its deploy, or that no new critical finding opens | the watch ends clean, or the minutes you set pass without a critical finding |
-| Approval | Waits for a person to approve or reject | someone with the operator role approves |
+| Approval | Waits for a person to approve or reject | someone with the developer role approves |
 | Wait | Pauses for the minutes you set | the time is up |
 
 Each step lists the steps it **runs after**. Steps that don't depend on each other run at the same time, up to the flow's **steps at once** limit. The graph in the editor shows the result: one column for every stage, and arrows from each step to the steps that wait for it.
@@ -546,7 +546,7 @@ The run dialog lists, for every deploy you selected, what it ships: the revision
 
 **Run** opens a dialog listing the steps. Untick steps for a **partial release**: they are skipped, and the steps after them go ahead without them. The dialog shows the checks for exactly the steps you chose; when there are warnings, confirm that you have read them.
 
-The run view updates live. The graph colours each step by its state, the arrows into a running step move, and the list below links each deploy to its pipeline and each test to its run. Approval steps show **Approve** and **Reject** to operators, and wizmoni sends a notification when one is waiting. **Cancel run** stops the steps that have not finished, and can also stop the deploy pipelines that are running at that moment. Deploys that already finished are not rolled back by a cancel. A deploy that was being sent at the moment of the cancel is not started, and one that got out anyway is stopped and noted in the audit log. When a step stops the run, approvals still waiting and waits still counting are closed with it, so the run ends at once.
+The run view updates live. The graph colours each step by its state, the arrows into a running step move, and the list below links each deploy to its pipeline and each test to its run. Approval steps show **Approve** and **Reject** to developers, and wizmoni sends a notification when one is waiting. **Cancel run** stops the steps that have not finished, and can also stop the deploy pipelines that are running at that moment. Deploys that already finished are not rolled back by a cancel. A deploy that was being sent at the moment of the cancel is not started, and one that got out anyway is stopped and noted in the audit log. When a step stops the run, approvals still waiting and waits still counting are closed with it, so the run ends at once.
 
 When a run ends, wizmoni records it in the audit log and notifies the project, as for a deploy.
 
@@ -587,7 +587,7 @@ The assistant knows the project's release flows: their steps, recent runs with t
 - **The token:** it is encrypted at rest. If `AUTH_SECRET` changes, the token can no longer be read; replace it.
 - **Roles:**
   - Viewers only read.
-  - Operators also start workflows, deploy, roll back, approve, review, analyze, merge, resolve conflicts and ask Claude about failed runs.
+  - Developers also start workflows, deploy, roll back, approve, review, analyze, merge, resolve conflicts and ask Claude about failed runs.
   - Admins also manage connections, repositories and links, send workflows to GitHub and change the regression watch settings.
 
 ## Limits

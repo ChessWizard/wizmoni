@@ -16,7 +16,7 @@ import type * as SettingsModule from '@/services/settings/settings';
 const url = process.env.WIZMONI_TEST_DATABASE_URL;
 
 const fake = vi.hoisted(() => ({
-  user: null as null | { id: string; email: string; name: string; role: 'OWNER' | 'ADMIN' | 'OPERATOR' | 'VIEWER'; locale: string | null },
+  user: null as null | { id: string; email: string; name: string; role: 'OWNER' | 'ADMIN' | 'DEVELOPER' | 'VIEWER'; locale: string | null },
   apiKey: 'sk-ant-test' as string | null,
   gate: null as null | Promise<void>,
   failWith: null as null | string,
@@ -140,7 +140,7 @@ describe.skipIf(!url)('Claude on findings and scheduled assessments on PostgreSQ
   const users: string[] = [];
   const suffix = Math.random().toString(36).slice(2, 8);
 
-  async function user(name: string, role: 'ADMIN' | 'OPERATOR' | 'VIEWER') {
+  async function user(name: string, role: 'ADMIN' | 'DEVELOPER' | 'VIEWER') {
     const created = await prisma.user.create({ data: { email: `${name}-${suffix}@example.test`, name: `${name} ${suffix}`, passwordHash: 'x', role } });
     users.push(created.id);
     return { id: created.id, email: created.email, name: created.name, role, locale: null };
@@ -186,7 +186,7 @@ describe.skipIf(!url)('Claude on findings and scheduled assessments on PostgreSQ
     const finding = await prisma.finding.create({
       data: { projectId: project.id, resourceId: resource.id, ruleKey: 'consumer.redelivery', fingerprint: `fp-${suffix}`, subject: 'ORDERS/fulfiller', severity: 'CRIT', params: { consumer: 'fulfiller', stream: 'ORDERS' }, evidence: {} },
     });
-    const operator = await user('ask-operator', 'OPERATOR');
+    const operator = await user('ask-operator', 'DEVELOPER');
     const viewer = await user('ask-viewer', 'VIEWER');
 
     fake.user = viewer;
@@ -267,7 +267,7 @@ describe.skipIf(!url)('Claude on findings and scheduled assessments on PostgreSQ
     projects.push(project.id, quiet.id);
     const database = await prisma.resource.create({ data: { projectId: project.id, kind: 'postgres', name: 'orders-db', config: {} } });
     await prisma.resource.create({ data: { projectId: quiet.id, kind: 'postgres', name: 'quiet-db', config: {} } });
-    const operator = await user('assess-operator', 'OPERATOR');
+    const operator = await user('assess-operator', 'DEVELOPER');
     const viewer = await user('assess-viewer', 'VIEWER');
     const limitAt = Date.UTC(2027, 3, 5);
     fake.forecasts.set(project.id, report([forecastRow(database.id, limitAt)]));
@@ -353,7 +353,7 @@ describe.skipIf(!url)('Claude on findings and scheduled assessments on PostgreSQ
     const mine = await prisma.resource.create({ data: { projectId: project.id, kind: 'api', name: 'orders-api', config: {} } });
     const foreign = await prisma.resource.create({ data: { projectId: other.id, kind: 'api', name: 'payments', config: {} } });
     const admin = await user('scope-admin', 'ADMIN');
-    const operator = await user('scope-operator', 'OPERATOR');
+    const operator = await user('scope-operator', 'DEVELOPER');
     const original = await periodicSettings();
     const edit = (patch: Partial<PeriodicSettings['system']>) => ({ ...original, system: { ...original.system, ...patch } });
 

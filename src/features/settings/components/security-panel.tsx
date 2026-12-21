@@ -157,7 +157,7 @@ function SsoPanel({ view, redirectUri, stable }: { view: SsoView; redirectUri: s
           </div>
           <div className="field">
             <label htmlFor="sso-map">{t('sso.roleMap')}</label>
-            <textarea id="sso-map" className="input mono" rows={4} value={form.roleMap} placeholder={'ops-admins=ADMIN\nops-oncall=OPERATOR'} onChange={(event) => set('roleMap', event.target.value)} />
+            <textarea id="sso-map" className="input mono" rows={4} value={form.roleMap} placeholder={'ops-admins=ADMIN\nops-oncall=DEVELOPER'} onChange={(event) => set('roleMap', event.target.value)} />
             <span className="hint">{t('sso.roleMapHint')}</span>
           </div>
           <Check checked={form.syncRoles} onChange={(value) => set('syncRoles', value)} label={t('sso.syncRoles')} hint={t('sso.syncRolesHint')} />

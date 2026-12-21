@@ -37,7 +37,7 @@ const SOURCES: Record<string, string> = {
 };
 
 const fake = vi.hoisted(() => ({
-  user: null as null | { id: string; email: string; name: string; role: 'OWNER' | 'ADMIN' | 'OPERATOR' | 'VIEWER'; locale: string | null },
+  user: null as null | { id: string; email: string; name: string; role: 'OWNER' | 'ADMIN' | 'DEVELOPER' | 'VIEWER'; locale: string | null },
   apiKey: 'sk-ant-test' as string | null,
   reply: null as null | (() => unknown),
   calls: [] as { context: string; instruction: string }[],
@@ -178,7 +178,7 @@ describe.skipIf(!url)('Inline pull request review and the Claude code review on 
   const suffix = Math.random().toString(36).slice(2, 8);
   const originalSecret = process.env.AUTH_SECRET;
 
-  async function user(name: string, role: 'ADMIN' | 'OPERATOR' | 'VIEWER') {
+  async function user(name: string, role: 'ADMIN' | 'DEVELOPER' | 'VIEWER') {
     const made = await prisma.user.create({ data: { email: `${name}-${suffix}@example.test`, name: `${name} ${suffix}`, passwordHash: 'x', role } });
     users.push(made.id);
     return { id: made.id, email: made.email, name: made.name, role, locale: null };
@@ -217,7 +217,7 @@ describe.skipIf(!url)('Inline pull request review and the Claude code review on 
     const other = await prisma.project.create({ data: { slug: `review-other-${suffix}`, name: `review other ${suffix}` } });
     projects.push(project.id, other.id);
     const admin = await user('review-admin', 'ADMIN');
-    const operator = await user('review-operator', 'OPERATOR');
+    const operator = await user('review-operator', 'DEVELOPER');
     const viewer = await user('review-viewer', 'VIEWER');
     gh.threads = {
       PRRT_a: { root: 101, resolved: true, canResolve: false, canUnresolve: true },
@@ -336,7 +336,7 @@ describe.skipIf(!url)('Inline pull request review and the Claude code review on 
     const project = await prisma.project.create({ data: { slug: `review-claude-${suffix}`, name: `review claude ${suffix}` } });
     projects.push(project.id);
     const admin = await user('review-claude-admin', 'ADMIN');
-    const operator = await user('review-claude-operator', 'OPERATOR');
+    const operator = await user('review-claude-operator', 'DEVELOPER');
     gh.head = HEAD;
     gh.threads = {};
 

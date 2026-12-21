@@ -63,6 +63,8 @@ The demo is an order pipeline: it creates four streams (`INTAKE`, `ORDERS`, `AUD
 | `WIZMONI_SECURE_COOKIES` | `true` when served over HTTPS. |
 | `ANTHROPIC_API_KEY` | Optional; a key stored in Settings takes precedence. |
 | `WIZMONI_GATEWAY_API_URL`, `WIZMONI_GATEWAY_API_VERSION` | Optional; the Gateway API address and version that WhatsApp numbers connected through Gateway use. Default `https://api.gateway.connexease.com` and `v1`. Set them when Gateway publishes a new address or version and restart wizmoni; no number has to be connected again. |
+| `WIZMONI_EMBED_AUTO_DOWNLOAD`, `WIZMONI_MODELS_DIR`, `WIZMONI_EMBED_MODEL_URL` | Optional; the local embedding model of [semantic search](40-semantic-search.md). `true` downloads it at start (otherwise only from the settings), the folder it is kept in (default `models` under `WIZMONI_HOME`) and a mirror to download it from. |
+| `WIZMONI_SOURCES_ALLOW_PRIVATE` | Optional; `true` lets bots read external sources on private networks ([External sources](38-bots.md)). Loopback, link-local and cloud metadata addresses stay refused. |
 | `CLAUDE_BIN`, `NATS_BIN`, `DOCKER_BIN`, `PG_DUMP_BIN`, `PG_DUMPALL_BIN` | Optional full paths when `PATH` finds the wrong program, or a newer `pg_dump` and `pg_dumpall` for PostgreSQL servers newer than the client installed. |
 
 ## Production

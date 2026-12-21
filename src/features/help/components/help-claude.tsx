@@ -12,8 +12,11 @@ import { useFormat } from '@/shared/lib/format';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { hasKey } from '@/shared/i18n/translate';
 import { Icon } from '@/shared/ui/icons';
+import { Segmented } from '@/shared/ui/interactive';
 import { Chip, Notice, Panel } from '@/shared/ui/primitives';
 import { applyHelpPlanAction, planHelpAction } from '../actions';
+import { centerPath } from '../tabs';
+import { HelpBlueprintPanel } from './help-blueprint';
 import { HelpArticle } from './help-content';
 
 const MAX_PROMPT = 4000;
@@ -29,7 +32,43 @@ function Draft({ body }: { body: string }) {
   );
 }
 
-export function HelpClaude({ project, center, canOperate }: { project: { id: string; slug: string }; center: HelpCenterView; canOperate: boolean }) {
+export function HelpClaude({ project, center, canOperate, canConfigure }: { project: { id: string; slug: string }; center: HelpCenterView; canOperate: boolean; canConfigure: boolean }) {
+  const t = useTranslator();
+  const router = useRouter();
+  const [mode, setMode] = useState<'pages' | 'setup'>('pages');
+  const [done, setDone] = useState<string | null>(null);
+  if (!canConfigure) return <HelpPlanner project={project} center={center} canOperate={canOperate} />;
+  return (
+    <div className="stack">
+      <Segmented<'pages' | 'setup'>
+        value={mode}
+        onChange={(value) => {
+          setMode(value);
+          setDone(null);
+        }}
+        options={[
+          { value: 'pages', label: t('help.claude.modePages') },
+          { value: 'setup', label: t('help.claude.modeSetup') },
+        ]}
+      />
+      {done ? <Notice tone="ok">{done}</Notice> : null}
+      {mode === 'pages' ? (
+        <HelpPlanner project={project} center={center} canOperate={canOperate} />
+      ) : (
+        <HelpBlueprintPanel
+          projectId={project.id}
+          center={{ id: center.id, title: center.title, slug: center.slug, purpose: center.purpose, description: center.description, language: center.language, languages: center.languages }}
+          onApplied={(result) => {
+            setDone([t('help.blueprint.applied', { pages: result.pages, domains: result.domains }), result.skipped.length ? t('help.blueprint.skipped', { hosts: result.skipped.join(', ') }) : ''].filter(Boolean).join(' '));
+            router.refresh();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function HelpPlanner({ project, center, canOperate }: { project: { id: string; slug: string }; center: HelpCenterView; canOperate: boolean }) {
   const t = useTranslator();
   const format = useFormat();
   const router = useRouter();
@@ -49,7 +88,7 @@ export function HelpClaude({ project, center, canOperate }: { project: { id: str
     startPlan(async () => {
       setError(null);
       setAdded(null);
-      const result = await planHelpAction(project.id, { prompt, reference });
+      const result = await planHelpAction(center.id, { prompt, reference });
       if ('error' in result) {
         setError(result.error);
         setPlan(null);
@@ -63,8 +102,8 @@ export function HelpClaude({ project, center, canOperate }: { project: { id: str
     startApply(async () => {
       setError(null);
       const result = await applyHelpPlanAction(
-        project.id,
-        chosen.map((section) => ({ title: section.title, slug: section.slug, description: section.description, icon: section.icon, pages: section.pages.map((page) => ({ title: page.title, slug: page.slug, kind: page.kind, summary: page.summary, tags: page.tags, body: page.body })) })),
+        center.id,
+        chosen.map((section) => ({ title: section.title, slug: section.slug, description: section.description, icon: section.icon, pages: section.pages.map((page) => ({ title: page.title, slug: page.slug, kind: page.kind, summary: page.summary, tags: page.tags, body: page.body, path: page.path ?? null })) })),
       );
       if ('error' in result) setError(result.error);
       else {
@@ -110,7 +149,7 @@ export function HelpClaude({ project, center, canOperate }: { project: { id: str
           {added ? (
             <Notice tone="ok">
               {t('help.claude.added', { pages: added.pages, sections: added.sections })}{' '}
-              <Link href={`/p/${project.slug}/help`}>{t('help.claude.review')}</Link>
+              <Link href={centerPath(project.slug, center.id)}>{t('help.claude.review')}</Link>
             </Notice>
           ) : null}
         </div>
@@ -150,7 +189,7 @@ export function HelpClaude({ project, center, canOperate }: { project: { id: str
                         <Icon name={KIND_ICON[page.kind]} size={14} className="faint" />
                         <b>{page.title}</b>
                         <Chip tone="muted">{t(`help.kind.${page.kind}`)}</Chip>
-                        <span className="xs faint mono">/{page.slug}</span>
+                        <span className="xs faint mono">/{page.path ?? page.slug}</span>
                       </label>
                       {page.summary ? <div className="small muted hc-plan-summary">{page.summary}</div> : null}
                       {page.body ? (

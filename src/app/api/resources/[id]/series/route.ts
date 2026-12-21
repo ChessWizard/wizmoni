@@ -1,6 +1,6 @@
 import { WINDOW_POINTS, readDashboardWindow } from '@/core/dashboards/model';
 import { retainedPlan } from '@/core/metrics/tiers';
-import { apiUser } from '@/services/auth/guard';
+import { apiAccess } from '@/services/auth/guard';
 import { isRange, readWindow, series } from '@/services/metrics/store';
 import { retentionSettings } from '@/services/settings/settings';
 
@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  if (!(await apiUser('view', { resource: id }))) return new Response('unauthorized', { status: 401 });
+  if (!(await apiAccess('resources', 'view', { resource: id }))) return new Response('unauthorized', { status: 401 });
   const url = new URL(request.url);
   const range = url.searchParams.get('range');
   const keys = [...new Set(url.searchParams.getAll('key'))].slice(0, 8);

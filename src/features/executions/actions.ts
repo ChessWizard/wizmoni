@@ -5,7 +5,7 @@ import { describeError } from '@/core/format/errors';
 import type { ExecutionAction, ExecutionTask, RunOverrides } from '@/core/executions/model';
 import { EXECUTION_ACTIONS, checkOverrides, hasOverrides, runOverridesSchema } from '@/core/executions/model';
 import { audit } from '@/services/audit/log';
-import { requirePermission } from '@/services/auth/guard';
+import { requireAccess } from '@/services/auth/guard';
 import type { LogLine } from '@/services/executions/read';
 import { changeExecution, executionLogs, executionTasks, jobHandle, runJob, setSchedulePaused } from '@/services/executions/read';
 import type { Reachable } from '@/services/hosts/access';
@@ -44,7 +44,7 @@ function nowMs(): number {
 }
 
 export async function runJobAction(resourceId: string, input: RunOverrides, dryRun: boolean): Promise<Done> {
-  const user = await requirePermission('operate', { resource: resourceId });
+  const user = await requireAccess('resources', 'operate', { resource: resourceId });
   const parsed = runOverridesSchema.safeParse(input);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message?.startsWith('executions.') ? parsed.error.issues[0].message : 'executions.error.overrides' };
   const invalid = checkOverrides(parsed.data);
@@ -64,7 +64,7 @@ export async function runJobAction(resourceId: string, input: RunOverrides, dryR
 }
 
 export async function executionAction(resourceId: string, action: ExecutionAction, execution: string, dryRun: boolean): Promise<Done> {
-  const user = await requirePermission('operate', { resource: resourceId });
+  const user = await requireAccess('resources', 'operate', { resource: resourceId });
   if (!(EXECUTION_ACTIONS as readonly string[]).includes(action) || !execution) return { error: 'executions.error.action' };
   const loaded = await load(resourceId);
   if ('error' in loaded) return loaded;
@@ -78,7 +78,7 @@ export async function executionAction(resourceId: string, action: ExecutionActio
 }
 
 export async function scheduleAction(resourceId: string, schedule: string, paused: boolean, dryRun: boolean): Promise<Done> {
-  const user = await requirePermission('operate', { resource: resourceId });
+  const user = await requireAccess('resources', 'operate', { resource: resourceId });
   const loaded = await load(resourceId);
   if ('error' in loaded) return loaded;
   try {
@@ -91,7 +91,7 @@ export async function scheduleAction(resourceId: string, schedule: string, pause
 }
 
 export async function executionTasksAction(resourceId: string, execution: string): Promise<{ tasks: ExecutionTask[] } | { error: string }> {
-  await requirePermission('view', { resource: resourceId });
+  await requireAccess('resources', 'view', { resource: resourceId });
   const loaded = await load(resourceId);
   if ('error' in loaded) return loaded;
   try {
@@ -102,7 +102,7 @@ export async function executionTasksAction(resourceId: string, execution: string
 }
 
 export async function executionLogsAction(resourceId: string, execution: string, task: string | null, previous: boolean): Promise<{ lines: LogLine[] } | { error: string }> {
-  await requirePermission('operate', { resource: resourceId });
+  await requireAccess('resources', 'operate', { resource: resourceId });
   const loaded = await load(resourceId);
   if ('error' in loaded) return loaded;
   try {

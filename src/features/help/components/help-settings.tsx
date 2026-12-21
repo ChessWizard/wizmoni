@@ -5,25 +5,25 @@ import { useState, useTransition } from 'react';
 import type { CenterText, HelpLanguage, HelpLink, LanguageTexts } from '@/core/help/model';
 import { HELP_LANGUAGES, MAX_LINKS } from '@/core/help/model';
 import { LANGUAGE_INFO } from '@/core/languages/model';
+import type { HelpTextStatus } from '@/core/help/status';
 import type { HelpCenterView } from '@/services/help/centers';
-import type { DomainCheck } from '@/services/status/domains';
 import { useTranslator } from '@/shared/i18n/provider';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { Icon } from '@/shared/ui/icons';
 import { ConfirmButton, CopyButton } from '@/shared/ui/interactive';
 import { Chip, Notice, Panel } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
-import { DomainResult } from '@/features/status/components/status-settings';
-import { checkHelpDomainAction, deleteHelpCenterAction, saveHelpCenterAction } from '../actions';
+import { deleteHelpCenterAction, saveHelpCenterAction } from '../actions';
+import { STATUS_KEY, STATUS_TONE } from '../state';
 import type { HelpScreenData } from './help-screen';
 
 const ACCENT = /^#[0-9a-f]{6}$/;
 
 function emptyText(): CenterText {
-  return { title: '', description: '', links: [], contact: '' };
+  return { title: '', description: '', links: [], contact: '', source: '' };
 }
 
-function LanguageTextFields({ code, text, links, contact, readOnly, onChange }: { code: HelpLanguage; text: CenterText; links: HelpLink[]; contact: HelpLink; readOnly: boolean; onChange: (text: CenterText) => void }) {
+function LanguageTextFields({ code, text, links, contact, status, readOnly, onChange }: { code: HelpLanguage; text: CenterText; links: HelpLink[]; contact: HelpLink; status: HelpTextStatus | null; readOnly: boolean; onChange: (text: CenterText) => void }) {
   const t = useTranslator();
   const info = LANGUAGE_INFO[code];
   const dir = info.rtl ? 'rtl' : 'ltr';
@@ -33,7 +33,7 @@ function LanguageTextFields({ code, text, links, contact, readOnly, onChange }: 
     <details className="hc-lang-texts">
       <summary>
         <span lang={code}>{info.native}</span>
-        <Chip tone={filled ? 'ok' : 'muted'}>{filled ? t('help.settings.textsFilled') : t('help.settings.textsDefault')}</Chip>
+        {status && status !== 'missing' ? <Chip tone={STATUS_TONE[status]}>{t(STATUS_KEY[status])}</Chip> : <Chip tone={filled ? 'ok' : 'muted'}>{filled ? t('help.settings.textsFilled') : t('help.settings.textsDefault')}</Chip>}
       </summary>
       <div className="form-grid">
         <div className="field">
@@ -83,34 +83,32 @@ export function HelpSettings({ data, center }: { data: HelpScreenData; center: H
   const [title, setTitle] = useState(center.title);
   const [slug, setSlug] = useState(center.slug);
   const [description, setDescription] = useState(center.description ?? '');
+  const [purpose, setPurpose] = useState(center.purpose ?? '');
   const [language, setLanguage] = useState<HelpLanguage>(center.language);
   const [languages, setLanguages] = useState<HelpLanguage[]>(center.languages);
   const [texts, setTexts] = useState<LanguageTexts<CenterText>>(center.texts);
   const [noindex, setNoindex] = useState(center.noindex);
   const [accent, setAccent] = useState(center.accent ?? '');
-  const [domain, setDomain] = useState(center.domain ?? '');
   const [links, setLinks] = useState<HelpLink[]>(center.config.links);
   const [contact, setContact] = useState<HelpLink>(center.config.contact ?? { label: '', url: '' });
   const [result, setResult] = useState<{ tone: 'ok' | 'crit'; text: string } | null>(null);
-  const [check, setCheck] = useState<DomainCheck | { error: string } | null>(null);
   const [pending, start] = useTransition();
-  const [checking, startCheck] = useTransition();
   const readOnly = !data.canConfigure;
   const previewAccent = ACCENT.test(accent) ? accent : null;
 
   const save = () =>
     start(async () => {
       const filled = links.filter((link) => link.label.trim() || link.url.trim());
-      const saved = await saveHelpCenterAction(data.project.id, {
+      const saved = await saveHelpCenterAction(center.id, {
         title,
         slug,
         description,
+        purpose,
         language,
         languages,
         texts,
         enabled,
         noindex,
-        domain: domain.trim() || null,
         accent: accent || null,
         links: filled,
         contact: contact.label.trim() || contact.url.trim() ? contact : null,
@@ -135,7 +133,7 @@ export function HelpSettings({ data, center }: { data: HelpScreenData; center: H
       return;
     }
     const incoming = texts[next] ?? emptyText();
-    const outgoing: CenterText = { title, description, links: links.map((link) => link.label), contact: contact.label };
+    const outgoing: CenterText = { title, description, links: links.map((link) => link.label), contact: contact.label, source: '' };
     setTitle(incoming.title || title);
     setDescription(incoming.description || description);
     setLinks((current) => current.map((link, at) => ({ ...link, label: incoming.links[at] || link.label })));
@@ -178,6 +176,11 @@ export function HelpSettings({ data, center }: { data: HelpScreenData; center: H
               <textarea id="help-description" className="textarea" rows={2} maxLength={400} value={description} disabled={readOnly} onChange={(event) => setDescription(event.target.value)} />
               <span className="hint">{t('help.field.descriptionHint')}</span>
             </div>
+            <div className="field full">
+              <label htmlFor="help-purpose">{t('help.field.purpose')}</label>
+              <textarea id="help-purpose" className="textarea" rows={2} maxLength={600} value={purpose} disabled={readOnly} onChange={(event) => setPurpose(event.target.value)} />
+              <span className="hint">{t('help.field.purposeHint')}</span>
+            </div>
             <div className="field">
               <label htmlFor="help-accent">{t('help.field.accent')}</label>
               <div className="row wrap">
@@ -189,6 +192,7 @@ export function HelpSettings({ data, center }: { data: HelpScreenData; center: H
                   </button>
                 ) : null}
               </div>
+              <span className="hint">{t('help.field.accentDesignHint')}</span>
             </div>
           </div>
           <div className="field">
@@ -239,7 +243,7 @@ export function HelpSettings({ data, center }: { data: HelpScreenData; center: H
             <span className="hint">{t('help.settings.extraLanguagesHint')}</span>
           </div>
           {languages.map((code) => (
-            <LanguageTextFields key={code} code={code} text={texts[code] ?? emptyText()} links={links} contact={contact} readOnly={readOnly} onChange={(text) => setTexts((current) => ({ ...current, [code]: text }))} />
+            <LanguageTextFields key={code} code={code} text={texts[code] ?? emptyText()} links={links} contact={contact} status={center.textStatuses[code] ?? null} readOnly={readOnly} onChange={(text) => setTexts((current) => ({ ...current, [code]: text }))} />
           ))}
         </div>
       </Panel>
@@ -275,47 +279,6 @@ export function HelpSettings({ data, center }: { data: HelpScreenData; center: H
         </div>
       </Panel>
 
-      <Panel title={t('help.domain.title')} icon="globe">
-        <div className="stack">
-          <div className="small muted">{t('help.domain.lede')}</div>
-          <div className="field">
-            <label htmlFor="help-domain">{t('statusPage.domain.field')}</label>
-            <input id="help-domain" className="input mono" value={domain} maxLength={253} placeholder="help.example.com" disabled={readOnly} onChange={(event) => setDomain(event.target.value)} />
-            <span className="hint">{t('help.domain.hint')}</span>
-          </div>
-          {center.domain ? (
-            <>
-              <ol className="small">
-                <li>{t('statusPage.domain.step1', { domain: center.domain })}</li>
-                <li>{t('statusPage.domain.step2', { domain: center.domain, target: data.consoleUrl ? new URL(data.consoleUrl).host : t('statusPage.domain.consoleHost') })}</li>
-                <li>{t('help.domain.step3')}</li>
-              </ol>
-              <div className="row wrap">
-                <code className="small">{`https://${center.domain}/`}</code>
-                <CopyButton text={`https://${center.domain}/`} />
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  disabled={checking || domain.trim() !== center.domain || !center.enabled}
-                  onClick={() =>
-                    startCheck(async () => {
-                      setCheck(await checkHelpDomainAction(data.project.id));
-                    })
-                  }
-                >
-                  <Icon name={checking ? 'refresh' : 'check'} size={14} className={checking ? 'spin' : undefined} />
-                  {t('statusPage.domain.check')}
-                </button>
-              </div>
-              {!center.enabled ? <span className="hint">{t('help.domain.enableFirst')}</span> : null}
-              {check ? <DomainResult check={check} /> : null}
-            </>
-          ) : (
-            <span className="hint">{t('statusPage.domain.saveFirst')}</span>
-          )}
-        </div>
-      </Panel>
-
       {data.canConfigure ? (
         <div className="row wrap">
           <button type="button" className="btn btn-primary" disabled={pending} onClick={save}>
@@ -332,7 +295,7 @@ export function HelpSettings({ data, center }: { data: HelpScreenData; center: H
             variant="danger"
             icon="trash"
             onConfirm={async () => {
-              await deleteHelpCenterAction(data.project.id);
+              await deleteHelpCenterAction(center.id);
               router.push(`/p/${data.project.slug}/help`);
               router.refresh();
             }}

@@ -1,11 +1,11 @@
-import { apiUser } from '@/services/auth/guard';
+import { apiAccess } from '@/services/auth/guard';
 import { resourceDeploys } from '@/services/deploys/record';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  if (!(await apiUser('view', { resource: id }))) return new Response('unauthorized', { status: 401 });
+  if (!(await apiAccess('resources', 'view', { resource: id }))) return new Response('unauthorized', { status: 401 });
   const url = new URL(request.url);
   const from = Number(url.searchParams.get('from'));
   const to = Number(url.searchParams.get('to'));

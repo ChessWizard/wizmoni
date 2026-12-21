@@ -5,7 +5,7 @@ import { claudePickSchema } from '@/core/claude/processes';
 import type { ThreadComment } from '@/core/delivery/review';
 import { reviewSubmitSchema, singleCommentSchema, threadReplySchema, threadResolveSchema } from '@/core/delivery/review';
 import { audit } from '@/services/audit/log';
-import { requirePermission } from '@/services/auth/guard';
+import { requireAccess } from '@/services/auth/guard';
 import type { PullThread } from '@/services/delivery/pulls';
 import { commentOnLine, replyOnThread, resolveThread, submitPullReview } from '@/services/delivery/pulls';
 import { DeliveryError } from '@/services/delivery/repos';
@@ -35,7 +35,7 @@ async function guarded<T extends object>(work: () => Promise<T>): Promise<T | Fa
 }
 
 export async function commentLineAction(projectId: string, input: unknown): Promise<{ ok: true; thread: PullThread } | Failed> {
-  const user = await requirePermission('operate', projectId, { repository: field(input, 'repositoryId') });
+  const user = await requireAccess('delivery', 'operate', projectId, { repository: field(input, 'repositoryId') });
   const parsed = singleCommentSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   return guarded(async () => {
@@ -51,7 +51,7 @@ export async function commentLineAction(projectId: string, input: unknown): Prom
 }
 
 export async function replyThreadAction(projectId: string, input: unknown): Promise<{ ok: true; comment: ThreadComment } | Failed> {
-  const user = await requirePermission('operate', projectId, { repository: field(input, 'repositoryId') });
+  const user = await requireAccess('delivery', 'operate', projectId, { repository: field(input, 'repositoryId') });
   const parsed = threadReplySchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   return guarded(async () => {
@@ -62,7 +62,7 @@ export async function replyThreadAction(projectId: string, input: unknown): Prom
 }
 
 export async function resolveThreadAction(projectId: string, input: unknown): Promise<{ ok: true; resolved: boolean } | Failed> {
-  const user = await requirePermission('operate', projectId, { repository: field(input, 'repositoryId') });
+  const user = await requireAccess('delivery', 'operate', projectId, { repository: field(input, 'repositoryId') });
   const parsed = threadResolveSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   return guarded(async () => {
@@ -73,7 +73,7 @@ export async function resolveThreadAction(projectId: string, input: unknown): Pr
 }
 
 export async function submitReviewAction(projectId: string, input: unknown): Promise<{ ok: true; comments: number; dropped: number; url: string | null } | Failed> {
-  const user = await requirePermission('operate', projectId, { repository: field(input, 'repositoryId') });
+  const user = await requireAccess('delivery', 'operate', projectId, { repository: field(input, 'repositoryId') });
   const parsed = reviewSubmitSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   return guarded(async () => {
@@ -88,7 +88,7 @@ export async function submitReviewAction(projectId: string, input: unknown): Pro
 }
 
 export async function reviewCodeAction(projectId: string, repositoryId: string, number: number, pick?: unknown): Promise<Deferred<{ ok: true; analysisId: string } | Failed>> {
-  const user = await requirePermission('operate', projectId, { repository: repositoryId });
+  const user = await requireAccess('delivery', 'operate', projectId, { repository: repositoryId });
   if (!Number.isInteger(number) || number <= 0 || number >= 10_000_000) return { error: 'delivery.pull.error.number' };
   const chosen = claudePickSchema.safeParse(pick ?? {});
   const language = (chosen.success ? chosen.data.language : null) ?? (await getLocale());

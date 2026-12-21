@@ -1,30 +1,21 @@
-import { can } from '@/core/auth/roles';
+import { permits } from '@/core/auth/claims';
 import { requireUser } from '@/services/auth/guard';
-import { helpCenterOf } from '@/services/help/centers';
-import { helpUrl } from '@/services/help/public';
-import { publicUrl } from '@/services/paths';
-import { loadProject } from '@/features/projects/load';
-import type { HelpTab } from '@/features/help/components/help-screen';
-import { HelpScreen } from '@/features/help/components/help-screen';
+import { helpCentersOf } from '@/services/help/centers';
+import { loadProjectArea } from '@/features/projects/load';
+import { HelpCenters } from '@/features/help/components/help-centers';
 
-const TABS: readonly HelpTab[] = ['pages', 'claude', 'settings'];
-
-export default async function HelpPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ tab?: string }> }) {
+export default async function HelpCentersPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const [, project, query] = await Promise.all([requireUser(), loadProject(slug), searchParams]);
-  const center = await helpCenterOf(project.id);
-  const tab = TABS.find((value) => value === query.tab) ?? 'pages';
+  const [, project] = await Promise.all([requireUser(), loadProjectArea(slug, 'help')]);
+  const centers = await helpCentersOf(project.id);
   return (
-    <HelpScreen
+    <HelpCenters
       data={{
         project: { id: project.id, slug: project.slug, name: project.name },
-        center,
-        siteUrl: center ? helpUrl(center) : null,
-        consoleUrl: center ? (publicUrl(`/help/${center.slug}`) ?? null) : null,
-        canOperate: can(project.role, 'operate'),
-        canConfigure: can(project.role, 'configure'),
+        centers,
+        canOperate: permits(project.access, 'help', 'operate'),
+        canConfigure: permits(project.access, 'help', 'configure'),
       }}
-      tab={tab}
     />
   );
 }

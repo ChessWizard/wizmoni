@@ -21,14 +21,14 @@ function providerOf(value: string): BotProvider {
   return (BOT_PROVIDERS as readonly string[]).includes(value) ? (value as BotProvider) : 'slack';
 }
 
-export function BotsScreen({ data }: { data: BotsScreenData }) {
+export function BotsScreen({ data, canConfigure = true }: { data: BotsScreenData; canConfigure?: boolean }) {
   const t = useTranslator();
   const format = useFormat();
-  const create = (
+  const create = canConfigure ? (
     <ButtonLink href="/bots/new" variant="primary" icon="plus">
       {t('bots.new')}
     </ButtonLink>
-  );
+  ) : null;
   return (
     <div className="page">
       <PageHead eyebrow={t('nav.console')} title={t('bots.title')} lede={t('bots.lede')} actions={create} />

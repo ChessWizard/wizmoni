@@ -1,16 +1,17 @@
 'use server';
 
+import type { Access } from '@/core/auth/claims';
+import { permits } from '@/core/auth/claims';
 import { revalidatePath } from 'next/cache';
 import { headers } from 'next/headers';
 import type { z } from 'zod';
-import { can } from '@/core/auth/roles';
 import { dashboardInputSchema, readWidgets } from '@/core/dashboards/model';
 import type { PlanMode, PlannedBoard } from '@/core/dashboards/plan';
 import { PLAN_MODES, PLAN_PROMPT_MAX } from '@/core/dashboards/plan';
 import { createTranslator } from '@/shared/i18n/translate';
 import { audit } from '@/services/audit/log';
 import type { SignedInUser } from '@/services/auth/session';
-import { requirePermission } from '@/services/auth/guard';
+import { requireAccess } from '@/services/auth/guard';
 import { DashboardError, createDashboard, dashboardOf, dashboardOwner, deleteDashboard, duplicateDashboard, starterFor, updateDashboard } from '@/services/dashboards/manage';
 import { planDashboard } from '@/services/dashboards/planner';
 import type { QueryOffer } from '@/services/explorer/run';
@@ -37,15 +38,15 @@ function firstIssue(error: z.ZodError): string {
   return /^[a-z]+(\.[a-zA-Z0-9]+)+$/.test(message) ? message : 'form.error.invalid';
 }
 
-async function mayChange(user: SignedInUser, id: string): Promise<string | null> {
+async function mayChange(user: SignedInUser & { access: Access }, id: string): Promise<string | null> {
   const owner = await dashboardOwner(id);
   if (owner === undefined) return 'dashboards.error.missing';
-  if (owner !== user.id && !can(user.role, 'configure')) return 'dashboards.error.notYours';
+  if (owner !== user.id && !permits(user.access, 'dashboards', 'configure')) return 'dashboards.error.notYours';
   return null;
 }
 
 export async function createDashboardAction(projectId: string, input: unknown, starter: boolean): Promise<Result> {
-  const user = await requirePermission('operate', projectId);
+  const user = await requireAccess('dashboards', 'operate', projectId);
   const parsed = dashboardInputSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   const value = starter && !parsed.data.widgets.length ? { ...parsed.data, widgets: await starterFor(projectId) } : parsed.data;
@@ -61,7 +62,7 @@ export async function createDashboardAction(projectId: string, input: unknown, s
 }
 
 export async function saveDashboardAction(projectId: string, id: string, input: unknown): Promise<Result> {
-  const user = await requirePermission('operate', projectId, { dashboard: id });
+  const user = await requireAccess('dashboards', 'operate', projectId, { dashboard: id });
   const denied = await mayChange(user, id);
   if (denied) return { error: denied };
   const parsed = dashboardInputSchema.safeParse(input);
@@ -78,7 +79,7 @@ export async function saveDashboardAction(projectId: string, id: string, input: 
 }
 
 export async function duplicateDashboardAction(projectId: string, id: string): Promise<Result> {
-  const user = await requirePermission('operate', projectId, { dashboard: id });
+  const user = await requireAccess('dashboards', 'operate', projectId, { dashboard: id });
   const t = createTranslator(await getLocale());
   try {
     const saved = await duplicateDashboard(projectId, id, user.id, (name, n) => (n === 1 ? t('dashboards.copyName', { name }) : t('dashboards.copyNameN', { name, n })));
@@ -92,7 +93,7 @@ export async function duplicateDashboardAction(projectId: string, id: string): P
 }
 
 export async function deleteDashboardAction(projectId: string, id: string): Promise<Result> {
-  const user = await requirePermission('operate', projectId, { dashboard: id });
+  const user = await requireAccess('dashboards', 'operate', projectId, { dashboard: id });
   const denied = await mayChange(user, id);
   if (denied) return { error: denied };
   const removed = await deleteDashboard(projectId, id);
@@ -103,7 +104,7 @@ export async function deleteDashboardAction(projectId: string, id: string): Prom
 }
 
 export async function planDashboardAction(projectId: string, input: { prompt: string; mode: PlanMode; widgets?: unknown }): Promise<Deferred<{ plan: PlannedBoard; model: string } | { error: string; dropped?: PlannedBoard['dropped']; gaps?: string[] }>> {
-  const user = await requirePermission('operate', projectId);
+  const user = await requireAccess('dashboards', 'operate', projectId);
   const prompt = typeof input.prompt === 'string' ? input.prompt.trim() : '';
   if (!prompt) return { error: 'dashboards.plan.error.prompt' };
   if (prompt.length > PLAN_PROMPT_MAX) return { error: 'dashboards.plan.error.long' };
@@ -118,29 +119,29 @@ export async function planDashboardAction(projectId: string, input: { prompt: st
 }
 
 export async function queryOffersAction(projectId: string, resourceId: string): Promise<{ queries: QueryOffer[]; members: { id: string; name: string; host: string }[] } | { error: string }> {
-  const user = await requirePermission('operate', projectId);
+  const user = await requireAccess('dashboards', 'operate', projectId);
   const resource = await getResource(resourceId);
   if (!resource || resource.projectId !== projectId) return { error: 'explorer.error.missing' };
   const offer = await explorerOffer(resourceId);
   if (!offer) return { error: 'explorer.error.missing' };
-  return { queries: offer.queries.filter((query) => can(user.role, query.permission)), members: offer.members };
+  return { queries: offer.queries.filter((query) => permits(user.access, 'resources', query.permission)), members: offer.members };
 }
 
 export async function querySchemaAction(projectId: string, resourceId: string, input: { database: string | null; member: string | null; fresh: boolean }): Promise<QuerySchema | { error: string }> {
-  await requirePermission('operate', projectId);
+  await requireAccess('dashboards', 'operate', projectId);
   const resource = await getResource(resourceId);
   if (!resource || resource.projectId !== projectId) return { error: 'explorer.error.missing' };
   return querySchema(resourceId, { database: input.database, member: input.member, fresh: input.fresh === true });
 }
 
 export async function dashboardShareAction(projectId: string, dashboardId: string): Promise<{ share: ShareView | null; yourIp: string | null } | { error: string }> {
-  await requirePermission('configure', projectId);
+  await requireAccess('dashboards', 'configure', projectId);
   if (!(await dashboardOf(projectId, dashboardId))) return { error: 'dashboards.error.missing' };
   return { share: await shareOf(dashboardId), yourIp: clientIp(await headers()) };
 }
 
 export async function saveDashboardShareAction(projectId: string, dashboardId: string, input: unknown): Promise<{ share: ShareView } | { error: string }> {
-  const user = await requirePermission('configure', projectId);
+  const user = await requireAccess('dashboards', 'configure', projectId);
   const dashboard = await dashboardOf(projectId, dashboardId);
   if (!dashboard) return { error: 'dashboards.error.missing' };
   const parsed = shareInputSchema.safeParse(input);
@@ -157,7 +158,7 @@ export async function saveDashboardShareAction(projectId: string, dashboardId: s
 }
 
 export async function rotateDashboardShareAction(projectId: string, dashboardId: string): Promise<{ share: ShareView } | { error: string }> {
-  const user = await requirePermission('configure', projectId);
+  const user = await requireAccess('dashboards', 'configure', projectId);
   const dashboard = await dashboardOf(projectId, dashboardId);
   if (!dashboard) return { error: 'dashboards.error.missing' };
   const share = await rotateShare(dashboardId);
@@ -168,7 +169,7 @@ export async function rotateDashboardShareAction(projectId: string, dashboardId:
 }
 
 export async function removeDashboardShareAction(projectId: string, dashboardId: string): Promise<{ ok: true } | { error: string }> {
-  const user = await requirePermission('configure', projectId);
+  const user = await requireAccess('dashboards', 'configure', projectId);
   const dashboard = await dashboardOf(projectId, dashboardId);
   if (!dashboard) return { error: 'dashboards.error.missing' };
   await removeShare(dashboardId);
@@ -178,7 +179,7 @@ export async function removeDashboardShareAction(projectId: string, dashboardId:
 }
 
 export async function checkDashboardShareDomainAction(projectId: string, dashboardId: string): Promise<{ check: DomainCheck | null } | { error: string }> {
-  await requirePermission('configure', projectId);
+  await requireAccess('dashboards', 'configure', projectId);
   if (!(await dashboardOf(projectId, dashboardId))) return { error: 'dashboards.error.missing' };
   return { check: await checkShareDomain(dashboardId) };
 }

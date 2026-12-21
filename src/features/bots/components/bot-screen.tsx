@@ -6,6 +6,8 @@ import { useState, useTransition } from 'react';
 import { BOT_NAME_MAX } from '@/core/bots/model';
 import type { ConversationListItem } from '@/services/bots/conversations';
 import type { MeetingListItem } from '@/services/bots/meetings';
+import type { SourceUseView } from '@/services/bots/source-log';
+import type { SourceView } from '@/services/bots/sources';
 import type { BotDetail } from '@/services/bots/views';
 import { useTranslator } from '@/shared/i18n/provider';
 import { ConfirmButton, Modal } from '@/shared/ui/interactive';
@@ -24,8 +26,9 @@ import { BotIdentity } from './bot-identity';
 import { BotKnowledge } from './bot-knowledge';
 import { BotMeetings } from './bot-meetings';
 import { BotOverview } from './bot-overview';
+import { BotSources } from './bot-sources';
 
-const TAB_ICON = { overview: 'overview', identity: 'bot', claude: 'assistant', access: 'shield', knowledge: 'book', channels: 'link', conversations: 'message', meetings: 'video' } as const;
+const TAB_ICON = { overview: 'overview', identity: 'bot', claude: 'assistant', access: 'shield', knowledge: 'book', sources: 'globe', channels: 'link', conversations: 'message', meetings: 'video' } as const;
 
 function DuplicateButton({ botId, name }: { botId: string; name: string }) {
   const t = useTranslator();
@@ -81,14 +84,21 @@ function DuplicateButton({ botId, name }: { botId: string; name: string }) {
   );
 }
 
-export function BotScreen({ data, tab, conversations, meetings }: { data: BotDetail; tab: BotTab; conversations: { items: ConversationListItem[]; next: string | null } | null; meetings: MeetingListItem[] | null }) {
+const READ_TABS: readonly BotTab[] = ['overview', 'sources', 'conversations', 'meetings'];
+
+export interface SourcesData {
+  sources: SourceView[];
+  uses: { items: SourceUseView[]; next: string | null };
+}
+
+export function BotScreen({ data, tab, conversations, meetings, sources = null, canConfigure = true }: { data: BotDetail; tab: BotTab; conversations: { items: ConversationListItem[]; next: string | null } | null; meetings: MeetingListItem[] | null; sources?: SourcesData | null; canConfigure?: boolean }) {
   const t = useTranslator();
   const router = useRouter();
   const [result, setResult] = useState<FormResult | null>(null);
   const [pending, start] = useTransition();
   const { bot } = data;
-  const counts: Partial<Record<BotTab, number>> = { access: data.grants.length, knowledge: data.knowledge.length, channels: data.channels.length, conversations: data.stats.total, meetings: data.stats.meetings };
-  const items: TabNavItem[] = (Object.keys(TAB_ICON) as BotTab[]).map((value) => ({
+  const counts: Partial<Record<BotTab, number>> = { access: data.grants.length, knowledge: data.knowledge.length, sources: data.sourceCount, channels: data.channels.length, conversations: data.stats.total, meetings: data.stats.meetings };
+  const items: TabNavItem[] = (Object.keys(TAB_ICON) as BotTab[]).filter((value) => canConfigure || READ_TABS.includes(value)).map((value) => ({
     href: value === 'overview' ? `/bots/${bot.id}` : `/bots/${bot.id}?tab=${value}`,
     label: counts[value] !== undefined ? `${t(`bots.tab.${value}`)} · ${counts[value]}` : t(`bots.tab.${value}`),
     icon: TAB_ICON[value],
@@ -113,6 +123,7 @@ export function BotScreen({ data, tab, conversations, meetings }: { data: BotDet
         }
         lede={bot.description || t(`bots.purpose.${bot.purpose}Hint`)}
         actions={
+          canConfigure ? (
           <>
             <button type="button" className={bot.enabled ? 'btn btn-sm' : 'btn btn-sm btn-primary'} disabled={pending} onClick={() => start(async () => setResult(await setBotEnabledAction(bot.id, !bot.enabled)))}>
               {bot.enabled ? t('bots.disable') : t('bots.enable')}
@@ -134,6 +145,7 @@ export function BotScreen({ data, tab, conversations, meetings }: { data: BotDet
               }}
             />
           </>
+          ) : null
         }
       />
       <FormResultLine result={result} />
@@ -145,6 +157,7 @@ export function BotScreen({ data, tab, conversations, meetings }: { data: BotDet
       {tab === 'claude' ? <BotClaude data={data} /> : null}
       {tab === 'access' ? <BotAccess bot={bot} grants={data.grants} projects={data.projects} /> : null}
       {tab === 'knowledge' ? <BotKnowledge botId={bot.id} entries={data.knowledge} /> : null}
+      {tab === 'sources' && sources ? <BotSources botId={bot.id} sources={sources.sources} uses={sources.uses} canConfigure={canConfigure} /> : null}
       {tab === 'channels' ? <BotChannels data={data} /> : null}
       {tab === 'conversations' && conversations ? <BotConversations botId={bot.id} initial={conversations} /> : null}
       {tab === 'meetings' && meetings ? <BotMeetings data={data} meetings={meetings} /> : null}

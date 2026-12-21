@@ -2,6 +2,8 @@ import { z } from 'zod';
 import type { PeriodicInput, PeriodicSettings } from '@/core/claude/periodic';
 import type { AssistantSettings, ScopesInput } from '@/core/claude/scopes';
 import { assistantSettingsSchema } from '@/core/claude/scopes';
+import type { EmbeddingSettings } from '@/core/knowledge/embeddings';
+import { embeddingSettingsSchema } from '@/core/knowledge/embeddings';
 import { DEFAULT_RETENTION, RETENTION_LIMITS, normalizeRetention } from '@/core/metrics/tiers';
 import { prisma } from '@/services/db/client';
 import { decryptSecret, encryptSecret, maskSecret } from '@/services/auth/crypto';
@@ -109,4 +111,25 @@ export async function consoleSettings(): Promise<ConsoleSettings> {
 export async function saveConsoleSettings(value: Partial<ConsoleSettings>): Promise<void> {
   const current = await consoleSettings();
   await write('console', consoleSchema.parse({ ...current, ...value }));
+}
+
+export async function embeddingSettings(): Promise<EmbeddingSettings> {
+  return read('embeddings', embeddingSettingsSchema);
+}
+
+export async function embeddingKey(): Promise<string | null> {
+  return decryptSecret((await embeddingSettings()).apiKey);
+}
+
+export async function saveEmbeddingSettings(patch: Partial<Omit<EmbeddingSettings, 'apiKey'>> & { apiKey?: string | null }): Promise<EmbeddingSettings> {
+  const current = await embeddingSettings();
+  const apiKey = patch.apiKey === undefined ? current.apiKey : patch.apiKey ? encryptSecret(patch.apiKey) : null;
+  const next = embeddingSettingsSchema.parse({ ...current, ...patch, apiKey });
+  await write('embeddings', next);
+  return next;
+}
+
+export function maskedEmbeddingKey(settings: EmbeddingSettings): string | null {
+  const plain = decryptSecret(settings.apiKey);
+  return plain ? maskSecret(plain) : null;
 }

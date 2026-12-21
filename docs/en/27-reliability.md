@@ -147,7 +147,7 @@ Every report is written to the audit log with the token's prefix. The token may 
 | Role | Can |
 |---|---|
 | Viewer | Read every tab, chart, result and timeline |
-| Operator | Also **Run now** a check, **Count now** a counter and **Add deploy note** |
+| Developer | Also **Run now** a check, **Count now** a counter and **Add deploy note** |
 | Admin | Also create, change, switch off and delete SLOs, checks and counters, **Test** unsaved checks and counters, delete deploy markers and manage ingest tokens |
 
 Every change is written to the audit log. Deleting a check or a counter removes its history and its open findings; one that an SLO uses cannot be deleted until the SLO stops using it.

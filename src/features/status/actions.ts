@@ -4,7 +4,7 @@ import { revalidatePath } from '@/services/panel/revalidate';
 import type { z } from 'zod';
 import { reportIncidentSchema, statusDisplaySchema, statusPageInputSchema, statusPreviewSchema, statusResolveSchema, statusUpdateSchema } from '@/core/status/model';
 import { audit } from '@/services/audit/log';
-import { requirePermission } from '@/services/auth/guard';
+import { requireAccess } from '@/services/auth/guard';
 import { prisma } from '@/services/db/client';
 import type { DomainCheck } from '@/services/status/domains';
 import { checkStatusDomain } from '@/services/status/domains';
@@ -36,7 +36,7 @@ async function guarded(run: () => Promise<void>): Promise<Result> {
 }
 
 export async function saveStatusPageAction(projectId: string, input: unknown): Promise<Result> {
-  const user = await requirePermission('configure', projectId);
+  const user = await requireAccess('reliability', 'configure', projectId);
   const parsed = statusPageInputSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   return guarded(async () => {
@@ -58,7 +58,7 @@ export async function saveStatusPageAction(projectId: string, input: unknown): P
 }
 
 export async function explainStatusAction(projectId: string, input: unknown): Promise<StatusPreview | { error: string }> {
-  await requirePermission('view', projectId);
+  await requireAccess('reliability', 'view', projectId);
   const parsed = statusPreviewSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   const project = await prisma.project.findUnique({ where: { id: projectId }, select: { id: true, name: true, slug: true } });
@@ -67,14 +67,14 @@ export async function explainStatusAction(projectId: string, input: unknown): Pr
 }
 
 export async function checkStatusDomainAction(projectId: string): Promise<DomainCheck | { error: string }> {
-  await requirePermission('configure', projectId);
+  await requireAccess('reliability', 'configure', projectId);
   const page = await prisma.statusPage.findUnique({ where: { projectId }, select: { id: true, domain: true } });
   if (!page?.domain) return { error: 'statusPage.error.noDomain' };
   return checkStatusDomain(page.id, page.domain);
 }
 
 export async function reportStatusIncidentAction(projectId: string, input: unknown): Promise<{ number: number } | { error: string }> {
-  const user = await requirePermission('operate', projectId);
+  const user = await requireAccess('reliability', 'operate', projectId);
   const parsed = reportIncidentSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   try {
@@ -93,14 +93,14 @@ export async function reportStatusIncidentAction(projectId: string, input: unkno
 }
 
 export async function postStatusUpdateAction(projectId: string, incidentId: string, input: unknown): Promise<Result> {
-  const user = await requirePermission('operate', projectId);
+  const user = await requireAccess('reliability', 'operate', projectId);
   const parsed = statusUpdateSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   return guarded(() => postStatusUpdate(projectId, incidentId, parsed.data, user.id));
 }
 
 export async function resolveStatusIncidentAction(projectId: string, incidentId: string, input: unknown): Promise<Result> {
-  const user = await requirePermission('operate', projectId);
+  const user = await requireAccess('reliability', 'operate', projectId);
   const parsed = statusResolveSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   return guarded(async () => {
@@ -110,7 +110,7 @@ export async function resolveStatusIncidentAction(projectId: string, incidentId:
 }
 
 export async function setStatusDisplayAction(projectId: string, incidentId: string, input: unknown): Promise<Result> {
-  const user = await requirePermission('operate', projectId);
+  const user = await requireAccess('reliability', 'operate', projectId);
   const parsed = statusDisplaySchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   return guarded(() => setStatusDisplay(projectId, incidentId, parsed.data, user.id));

@@ -54,7 +54,7 @@ describe('effective access', () => {
     expect(viewer.map((item) => item.slug)).toEqual(['shop']);
     expect([...viewer[0].scopes]).toEqual(['status', 'incidents', 'costs']);
     expect(viewer[0].propose).toBe(false);
-    const operator = effectiveAccess({ audience: 'internal', actions: 'propose', grants, roles: roles([['p1', 'OPERATOR'], ['p2', 'OPERATOR']]), membersOnly: true });
+    const operator = effectiveAccess({ audience: 'internal', actions: 'propose', grants, roles: roles([['p1', 'DEVELOPER'], ['p2', 'DEVELOPER']]), membersOnly: true });
     expect(operator.map((item) => [item.slug, [...item.scopes], item.propose])).toEqual([
       ['shop', ['status', 'incidents', 'logs', 'costs'], true],
       ['pay', ['findings', 'metrics'], true],
@@ -128,7 +128,7 @@ describe('bot persona', () => {
 });
 
 describe('bot tools', () => {
-  const access = effectiveAccess({ audience: 'internal', actions: 'propose', grants, roles: new Map<string, Role>([['p1', 'OPERATOR'], ['p2', 'VIEWER']]), membersOnly: true });
+  const access = effectiveAccess({ audience: 'internal', actions: 'propose', grants, roles: new Map<string, Role>([['p1', 'DEVELOPER'], ['p2', 'VIEWER']]), membersOnly: true });
 
   it('offers each project only the tools of its information, and customers only the public status', () => {
     const shop = toolNames(access[0], 'internal');

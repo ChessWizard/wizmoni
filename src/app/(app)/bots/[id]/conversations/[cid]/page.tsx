@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation';
-import { can } from '@/core/auth/roles';
+import { permits } from '@/core/auth/claims';
+import { accessFor } from '@/services/auth/claims';
 import { requireUser } from '@/services/auth/guard';
 import { conversationDetail } from '@/services/bots/conversations';
 import { botById } from '@/services/bots/repo';
@@ -8,7 +9,8 @@ import { ConversationView } from '@/features/bots/components/conversation-view';
 
 export default async function BotConversationPage({ params }: { params: Promise<{ id: string; cid: string }> }) {
   const user = await requireUser();
-  if (!can(user.role, 'admin')) notFound();
+  const access = await accessFor(user, user.role);
+  if (!permits(access, 'bots', 'view')) notFound();
   const { id, cid } = await params;
   const [bot, detail] = await Promise.all([botById(id), conversationDetail(id, cid)]);
   if (!bot || !detail) notFound();

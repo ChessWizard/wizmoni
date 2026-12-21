@@ -1,6 +1,8 @@
 import type { BetaTool } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import type { Audience, ProjectAccess } from '@/core/bots/model';
-import { HAND_OFF_DEFINITION, HAND_OFF_TOOL, HELP_READ_DEFINITION, HELP_READ_TOOL, HELP_SEARCH_DEFINITION, HELP_SEARCH_TOOL, PROJECT_PARAM, PROPOSE_TOOL, PUBLIC_STATUS_DEFINITION, PUBLIC_STATUS_TOOL, RESOURCE_INPUT_TOOLS, keepFindings, keepIncident, namedResource, resourceKey, toolNames, withProject } from '@/core/bots/tools';
+import type { McpToolInfo, SourceUse } from '@/core/bots/sources';
+import { READ_SOURCE_TOOL, SEARCH_SOURCES_TOOL, allowedTools, mcpToolName, shortExcerpt, toolSchema } from '@/core/bots/sources';
+import { HAND_OFF_DEFINITION, HAND_OFF_TOOL, HELP_READ_DEFINITION, HELP_READ_TOOL, HELP_SEARCH_DEFINITION, HELP_SEARCH_TOOL, PROJECT_PARAM, PROPOSE_TOOL, PUBLIC_STATUS_DEFINITION, PUBLIC_STATUS_TOOL, READ_SOURCE_DEFINITION, RESOURCE_INPUT_TOOLS, SEARCH_SOURCES_DEFINITION, keepFindings, keepIncident, namedResource, resourceKey, toolNames, withProject } from '@/core/bots/tools';
 import { CONSOLE_TOOLS } from '@/core/claude/console';
 import { HISTORY_TOOLS } from '@/core/claude/history';
 import { LOG_TOOLS } from '@/core/claude/logs';
@@ -13,6 +15,9 @@ import { prisma } from '@/services/db/client';
 import { helpReadFor, helpSearchFor } from '@/services/help/public';
 import { listResources } from '@/services/resources/repo';
 import { publicStatus } from '@/services/status/page';
+import { mcpCallTool, mcpTarget } from './mcp';
+import type { ToolSource } from './sources';
+import { SourceError, readLivePage, searchSources } from './sources';
 
 const PROJECT_TOOLS: BetaTool[] = [...CONSOLE_TOOLS, ...LOG_TOOLS, ...HISTORY_TOOLS, PUBLIC_STATUS_DEFINITION, HELP_SEARCH_DEFINITION, HELP_READ_DEFINITION] as BetaTool[];
 const LOG_NAMES = new Set(LOG_TOOLS.map((tool) => tool.name));
@@ -32,6 +37,7 @@ export interface BotToolInput {
   handoff: boolean;
   sessionFor: ((access: ProjectAccess) => Promise<string>) | null;
   onHandOff: (reason: string) => Promise<void>;
+  sources?: readonly ToolSource[] | null;
 }
 
 type Result = { content: string; isError?: boolean; action?: Awaited<ReturnType<ChatTools['run']>>['action'] };
@@ -103,13 +109,67 @@ async function narrow(name: string, access: ProjectAccess, content: string, visi
   return { content };
 }
 
-export function botTools(input: BotToolInput, uses: ToolUse[]): ChatTools | undefined {
+const CITED_PER_SEARCH = 3;
+const DESCRIPTION_MAX = 1024;
+
+function citeKey(use: SourceUse): string {
+  return [use.kind, use.tool, use.sourceId ?? '', use.project ?? '', use.url, use.title].join('|');
+}
+
+function helpCitations(name: string, project: string, value: object): SourceUse[] {
+  const result = value as { results?: unknown; title?: unknown; url?: unknown; summary?: unknown; content?: unknown };
+  if (name === HELP_SEARCH_TOOL) {
+    const results = Array.isArray(result.results) ? (result.results as { title?: unknown; url?: unknown; excerpt?: unknown; summary?: unknown }[]) : [];
+    return results.slice(0, CITED_PER_SEARCH).map((item) => ({
+      kind: 'help' as const,
+      sourceId: null,
+      project,
+      title: typeof item.title === 'string' ? item.title : '',
+      url: typeof item.url === 'string' ? item.url : '',
+      tool: name,
+      excerpt: shortExcerpt(typeof item.excerpt === 'string' && item.excerpt ? item.excerpt : typeof item.summary === 'string' ? item.summary : ''),
+      score: null,
+    }));
+  }
+  if (typeof result.title !== 'string') return [];
+  const body = typeof result.summary === 'string' && result.summary ? result.summary : typeof result.content === 'string' ? result.content : '';
+  return [{ kind: 'help', sourceId: null, project, title: result.title, url: typeof result.url === 'string' ? result.url : '', tool: name, excerpt: shortExcerpt(body), score: null }];
+}
+
+interface McpEntry {
+  source: ToolSource;
+  tool: McpToolInfo;
+}
+
+function mcpEntries(sources: readonly ToolSource[], taken: ReadonlySet<string>): Map<string, McpEntry> {
+  const out = new Map<string, McpEntry>();
+  for (const source of sources) {
+    if (source.kind !== 'mcp' || !source.config.slot) continue;
+    for (const tool of allowedTools(source.config)) {
+      const name = mcpToolName(source.config.slot, tool.name);
+      if (!out.has(name) && !taken.has(name)) out.set(name, { source, tool });
+    }
+  }
+  return out;
+}
+
+export function botTools(input: BotToolInput, uses: ToolUse[], cited: SourceUse[] = []): ChatTools | undefined {
   const bySlug = new Map(input.access.map((item) => [item.slug, item]));
   const namesOf = new Map(input.access.map((item) => [item.slug, toolNames(item, input.audience)]));
   const definitions: BetaTool[] = [];
   for (const definition of PROJECT_TOOLS) {
     const slugs = input.access.filter((item) => namesOf.get(item.slug)?.has(definition.name)).map((item) => item.slug);
     if (slugs.length) definitions.push(withProject(definition, slugs));
+  }
+  const sources = (input.sources ?? []).filter((source) => source.enabled);
+  const searchable = sources.filter((source) => source.kind !== 'mcp');
+  const live = searchable.filter((source) => source.config.liveRead);
+  if (searchable.length) definitions.push(SEARCH_SOURCES_DEFINITION as BetaTool);
+  if (live.length) definitions.push(READ_SOURCE_DEFINITION as BetaTool);
+  const mcp = mcpEntries(sources, new Set([...definitions.map((definition) => definition.name), HAND_OFF_TOOL]));
+  for (const [name, entry] of mcp) {
+    const description = `${entry.source.name}: ${entry.tool.description || entry.tool.name}`;
+    definitions.push({ name, description: description.length > DESCRIPTION_MAX ? `${description.slice(0, DESCRIPTION_MAX - 1)}…` : description, input_schema: toolSchema(entry.tool.inputSchema) } as BetaTool);
   }
   if (input.handoff) definitions.push(HAND_OFF_DEFINITION as BetaTool);
   if (!definitions.length) return undefined;
@@ -118,6 +178,46 @@ export function botTools(input: BotToolInput, uses: ToolUse[]): ChatTools | unde
   const record = (tool: string, project: string | null, result: Result, refused = false): Result => {
     uses.push({ tool, project, ok: !result.isError, ...(refused ? { denied: true } : {}) });
     return result;
+  };
+  const seen = new Set(cited.map(citeKey));
+  const cite = (items: readonly SourceUse[]) => {
+    for (const item of items) {
+      const key = citeKey(item);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      cited.push(item);
+    }
+  };
+
+  const runSource = async (name: string, args: Record<string, unknown>): Promise<Result> => {
+    try {
+      if (name === SEARCH_SOURCES_TOOL) {
+        const query = typeof args.query === 'string' ? args.query.trim() : '';
+        if (!query) return record(name, null, denied('Search with at least one word.'));
+        const hits = await searchSources(searchable, query, typeof args.language === 'string' && args.language.trim() ? args.language.trim().toLowerCase() : null);
+        cite(hits.slice(0, CITED_PER_SEARCH).map((hit) => ({ kind: 'source', sourceId: hit.sourceId, project: null, title: hit.title, url: hit.url, tool: name, excerpt: shortExcerpt(hit.excerpt), score: hit.score })));
+        return record(name, null, {
+          content: JSON.stringify({
+            results: hits.map((hit) => ({ source: hit.source, title: hit.title, url: hit.url, text: hit.text })),
+            ...(hits.length ? {} : { note: 'No passage matched. Try other words, a shorter query or an error code.' }),
+          }),
+        });
+      }
+      if (name === READ_SOURCE_TOOL) {
+        const page = await readLivePage(live, typeof args.url === 'string' ? args.url : '');
+        cite([{ kind: 'live', sourceId: page.source.id, project: null, title: page.title, url: page.url, tool: name, excerpt: shortExcerpt(page.content), score: null }]);
+        return record(name, null, { content: JSON.stringify({ source: page.source.name, title: page.title, url: page.url, truncated: page.truncated, content: page.content }) });
+      }
+      const entry = mcp.get(name);
+      if (!entry) return record(name, null, denied(`The tool ${name} is not available to you.`), true);
+      const outcome = await mcpCallTool(mcpTarget(entry.source), entry.tool.name, args);
+      cite([{ kind: 'mcp', sourceId: entry.source.id, project: null, title: entry.source.name, url: '', tool: entry.tool.name, excerpt: shortExcerpt(outcome.text), score: null }]);
+      const text = outcome.text || (outcome.isError ? 'The tool failed without saying why.' : 'The tool returned nothing.');
+      return record(name, null, { content: outcome.truncated ? `${text}\n\n[The result was cut to 20,000 characters.]` : text, ...(outcome.isError ? { isError: true } : {}) });
+    } catch (error) {
+      if (error instanceof SourceError && error.key === 'bots.sources.error.notLive') return record(name, null, denied(error.detail ?? 'This address cannot be read.'), true);
+      return record(name, null, denied(`This could not be read: ${error instanceof SourceError ? (error.detail ?? error.key) : describeError(error)}`));
+    }
   };
 
   return {
@@ -131,6 +231,7 @@ export function botTools(input: BotToolInput, uses: ToolUse[]): ChatTools | unde
         return record(name, null, { content: 'The conversation is handed to the team. Now reply with the hand-off message only.' });
       }
       if (!offered.has(name)) return record(name, null, denied(`The tool ${name} is not available to you.`), true);
+      if (name === SEARCH_SOURCES_TOOL || name === READ_SOURCE_TOOL || mcp.has(name)) return runSource(name, args);
       const slug = typeof args[PROJECT_PARAM] === 'string' ? (args[PROJECT_PARAM] as string).trim() : '';
       const access = bySlug.get(slug);
       if (!access) return record(name, slug || null, denied(`You cannot read a project called "${slug}". Projects you can read: ${[...bySlug.keys()].join(', ') || 'none'}.`), true);
@@ -146,8 +247,11 @@ export function botTools(input: BotToolInput, uses: ToolUse[]): ChatTools | unde
         }
         let result: Result;
         if (name === PUBLIC_STATUS_TOOL) result = await publicStatusOf(access.projectId);
-        else if (name === HELP_SEARCH_TOOL) result = { content: JSON.stringify(await helpSearchFor(access.projectId, typeof args.query === 'string' ? args.query : '', typeof args.language === 'string' ? args.language : null)) };
-        else if (name === HELP_READ_TOOL) result = { content: JSON.stringify(await helpReadFor(access.projectId, typeof args.page === 'string' ? args.page : '', typeof args.language === 'string' ? args.language : null)) };
+        else if (name === HELP_SEARCH_TOOL || name === HELP_READ_TOOL) {
+          const found = name === HELP_SEARCH_TOOL ? await helpSearchFor(access.projectId, typeof args.query === 'string' ? args.query : '', typeof args.language === 'string' ? args.language : null) : await helpReadFor(access.projectId, typeof args.page === 'string' ? args.page : '', typeof args.language === 'string' ? args.language : null);
+          cite(helpCitations(name, slug, found));
+          result = { content: JSON.stringify(found) };
+        }
         else if (LOG_NAMES.has(name)) result = await logTools(project, input.userId).run(name, args);
         else if (HISTORY_NAMES.has(name)) result = await historyTools(access.projectId).run(name, args);
         else if (name === PROPOSE_TOOL) {

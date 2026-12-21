@@ -12,7 +12,7 @@ import { scopesInputSchema } from '@/core/claude/scopes';
 import { RETENTION_LIMITS, retentionProblem } from '@/core/metrics/tiers';
 import { dockerConnectionSchema, kubernetesConnectionSchema } from '@/core/providers/registry';
 import { audit } from '@/services/audit/log';
-import { requirePermission } from '@/services/auth/guard';
+import { requirePermission, requireAccess } from '@/services/auth/guard';
 import { createInvitation, revokeInvitation } from '@/services/auth/invitations';
 import { hashPassword, verifyPassword } from '@/services/auth/password';
 import { removeBrandImages, saveBrandImage, saveStoredBranding, storedBranding } from '@/services/branding/branding';
@@ -40,7 +40,7 @@ const credentialSchema = z.object({
 });
 
 export async function saveCredentialAction(projectId: string, input: z.input<typeof credentialSchema>): Promise<FormResult> {
-  const user = await requirePermission('configure', projectId);
+  const user = await requireAccess('settings', 'configure', projectId);
   const parsed = credentialSchema.safeParse(input);
   if (!parsed.success) return { error: 'form.error.invalid' };
   if (parsed.data.source === 'key' && !parsed.data.keyText?.trim()) return { error: 'credential.error.key' };
@@ -57,7 +57,7 @@ export async function saveCredentialAction(projectId: string, input: z.input<typ
 
 /** Prove a connection works without changing anything: a Google token, an engine's or a cluster's version. */
 export async function testCredentialAction(id: string): Promise<FormResult> {
-  await requirePermission('configure', { credential: id });
+  await requireAccess('settings', 'configure', { credential: id });
   const result = await testConnection(id);
   return result.ok ? { ok: result.google ? 'credential.test.ok' : 'connection.test.ok', detail: result.detail || undefined } : { error: 'credential.test.fail', detail: result.detail };
 }
@@ -69,7 +69,7 @@ const connectionSchema = z.discriminatedUnion('kind', [
 
 /** Add a Docker engine or a Kubernetes cluster that this project's services can name. */
 export async function saveConnectionAction(projectId: string, input: z.input<typeof connectionSchema>): Promise<FormResult> {
-  const user = await requirePermission('configure', projectId);
+  const user = await requireAccess('settings', 'configure', projectId);
   const parsed = connectionSchema.safeParse(input);
   if (!parsed.success) {
     const message = parsed.error.issues[0]?.message ?? '';
@@ -87,7 +87,7 @@ export async function saveConnectionAction(projectId: string, input: z.input<typ
 }
 
 export async function deleteCredentialAction(id: string): Promise<void> {
-  const user = await requirePermission('configure', { credential: id });
+  const user = await requireAccess('settings', 'configure', { credential: id });
   const credential = await prisma.credential.findUniqueOrThrow({ where: { id } });
   await deleteCredential(id);
   await audit('credential.deleted', { name: credential.name }, { projectId: credential.projectId, userId: user.id });
@@ -108,7 +108,7 @@ export async function saveAssistantAction(input: ScopesInput): Promise<FormResul
 
 /** Store a new key (encrypted), or clear the stored one with null; the env key stays a fallback. */
 export async function saveProjectClaudeAction(projectId: string, input: ProjectClaudeInput): Promise<FormResult> {
-  const user = await requirePermission('configure', projectId);
+  const user = await requireAccess('settings', 'configure', projectId);
   const parsed = projectClaudeInputSchema.safeParse(input);
   if (!parsed.success) return { error: 'claudeProcess.error.model' };
   const saved = await saveProjectClaude(projectId, parsed.data);

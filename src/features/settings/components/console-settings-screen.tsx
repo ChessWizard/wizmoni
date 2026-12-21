@@ -40,11 +40,18 @@ import type { MachineRow } from '@/features/agents/components/machines-panel';
 import { MachinesPanel } from '@/features/agents/components/machines-panel';
 import type { AssistantReadiness } from './assistant-panel';
 import { AssistantPanel } from './assistant-panel';
+import { SearchPanel } from './search-panel';
+import type { SearchView } from '@/services/knowledge/view';
 import { FormResultLine } from './form-result';
 import { StoragePanel } from './storage-panel';
 import type { MailView } from '@/services/mail/settings';
 import { MailPanel } from './mail-panel';
 import { TabNav } from '@/shared/ui/tab-nav';
+import type { ProjectRole } from '@/core/auth/access';
+import type { ClaimOverrides } from '@/core/auth/claims';
+import type { AssistantOverrides } from '@/core/claude/access';
+import type { AccessCatalog } from './roles-panel';
+import { AssistantRolesPanel, RolesPanel, UserAccessDialog } from './roles-panel';
 import { PasswordInput } from '@/shared/ui/password-input';
 import { SelectBox } from '@/shared/ui/select-box';
 
@@ -55,6 +62,9 @@ export interface UserRow {
   role: Role;
   disabled: boolean;
   lastLoginAt: number | null;
+  claims: ClaimOverrides;
+  assistant: AssistantOverrides;
+  projects: { slug: string; role: ProjectRole }[];
 }
 
 function useForm() {
@@ -209,13 +219,15 @@ function BrandingPanel({ brand, stored }: { brand: BrandView & { faviconUrl: str
   );
 }
 
-function UserLine({ user, me }: { user: UserRow; me: { id: string; role: Role } }) {
+function UserLine({ user, me, catalog }: { user: UserRow; me: { id: string; role: Role }; catalog: AccessCatalog }) {
   const t = useTranslator();
   const format = useFormat();
   const form = useForm();
   const [password, setPassword] = useState('');
   const [resetting, setResetting] = useState(false);
+  const [access, setAccess] = useState(false);
   const editable = user.id !== me.id && user.role !== 'OWNER' && canAssign(me.role, user.role);
+  const overrides = Object.keys(user.claims).length + Object.keys(user.assistant).length;
   return (
     <tr>
       <td>
@@ -234,6 +246,7 @@ function UserLine({ user, me }: { user: UserRow; me: { id: string; role: Role } 
         ) : (
           <Chip tone={user.role === 'OWNER' ? 'accent' : 'muted'}>{t(`role.${user.role}`)}</Chip>
         )}
+        {overrides ? <div className="xs faint">{t('claims.user.overrides', { count: overrides })}</div> : null}
       </td>
       <td className="small muted">{user.lastLoginAt ? format.ago(user.lastLoginAt) : t('users.never')}</td>
       <td>
@@ -247,7 +260,12 @@ function UserLine({ user, me }: { user: UserRow; me: { id: string; role: Role } 
                 <Icon name="key" size={14} />
                 {t('users.resetPassword')}
               </button>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => setAccess(true)}>
+                <Icon name="shield" size={14} />
+                {t('claims.user.open')}
+              </button>
             </div>
+            {access ? <UserAccessDialog user={user} catalog={catalog} me={me} open={access} onClose={() => setAccess(false)} /> : null}
             {resetting ? (
               <form
                 className="row"
@@ -279,7 +297,7 @@ function UserLine({ user, me }: { user: UserRow; me: { id: string; role: Role } 
   );
 }
 
-function UsersPanel({ users, me }: { users: UserRow[]; me: { id: string; role: Role } }) {
+function UsersPanel({ users, me, catalog }: { users: UserRow[]; me: { id: string; role: Role }; catalog: AccessCatalog }) {
   const t = useTranslator();
   const assignable = ROLES.filter((role) => canAssign(me.role, role));
   const [email, setEmail] = useState('');
@@ -302,7 +320,7 @@ function UsersPanel({ users, me }: { users: UserRow[]; me: { id: string; role: R
             </thead>
             <tbody>
               {users.map((user) => (
-                <UserLine key={user.id} user={user} me={me} />
+                <UserLine key={user.id} user={user} me={me} catalog={catalog} />
               ))}
             </tbody>
           </table>
@@ -583,12 +601,13 @@ function AppearancePanel({ theme }: { theme: ThemeChoice }) {
   );
 }
 
-const TAB_ICON: Record<SettingsTab, IconName> = { general: 'settings', people: 'users', security: 'lock', assistant: 'assistant', mail: 'send', machines: 'server', data: 'layers', account: 'shield' };
+const TAB_ICON: Record<SettingsTab, IconName> = { general: 'settings', people: 'users', roles: 'key', security: 'lock', assistant: 'assistant', mail: 'send', machines: 'server', data: 'layers', account: 'shield' };
 
 export interface SettingsData {
   general?: { retention: { notificationDays: number }; console: { targetUtilization: number }; brand: BrandView & { faviconUrl: string | null }; storedBrand: { name: string; description: string } | null };
-  people?: { users: UserRow[]; invitations: InvitationRow[] };
-  assistant?: { assistant: ScopesInput; ready: AssistantReadiness };
+  people?: { users: UserRow[]; invitations: InvitationRow[]; catalog: AccessCatalog };
+  roles?: { catalog: AccessCatalog };
+  assistant?: { assistant: ScopesInput; ready: AssistantReadiness; search?: SearchView };
   machines?: { machines: MachineRow[]; pendingPairing: { expiresAt: number } | null };
   data?: { retention: { rawDays: number; minuteDays: number; hourDays: number; notificationDays: number }; storage: StorageStatus };
   account?: { theme: ThemeChoice };
@@ -633,11 +652,18 @@ export function ConsoleSettingsScreen({
       {tab === 'people' && data.people ? (
         <div className="stack-lg">
           <InvitationsPanel invitations={data.people.invitations} me={me} origin={panelUrl} />
-          <UsersPanel users={data.people.users} me={me} />
+          <UsersPanel users={data.people.users} me={me} catalog={data.people.catalog} />
         </div>
+      ) : null}
+      {tab === 'roles' && data.roles ? (
+        <>
+          <RolesPanel catalog={data.roles.catalog} me={me} />
+          <AssistantRolesPanel catalog={data.roles.catalog} me={me} />
+        </>
       ) : null}
       {tab === 'security' && data.security ? <SecurityPanel data={data.security} /> : null}
       {tab === 'assistant' && data.assistant ? <AssistantPanel initial={data.assistant.assistant} ready={data.assistant.ready} canConfigure={canConfigure} /> : null}
+      {tab === 'assistant' && data.assistant?.search ? <SearchPanel initial={data.assistant.search} /> : null}
       {tab === 'mail' && data.mail ? <MailPanel initial={data.mail.view} /> : null}
       {tab === 'machines' && data.machines ? <MachinesPanel machines={data.machines.machines} pending={data.machines.pendingPairing} panelUrl={panelUrl} canPair={canPair} /> : null}
       {tab === 'data' && data.data ? <StoragePanel status={data.data.storage} retention={data.data.retention} canConfigure={canConfigure} /> : null}

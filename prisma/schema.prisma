@@ -19,7 +19,9 @@ datasource db {
 enum UserRole {
   OWNER
   ADMIN
-  OPERATOR
+  DEVELOPER
+  EDITOR
+  SUPPORT
   VIEWER
 }
 
@@ -84,6 +86,8 @@ model User {
   passwordHash String
   role         UserRole        @default(VIEWER)
   locale       String?
+  claims       Json?
+  assistant    Json?
   disabled     Boolean         @default(false)
   createdAt    DateTime        @default(now())
   lastLoginAt  DateTime?
@@ -175,7 +179,7 @@ model Project {
   dashboards       Dashboard[]
   savedViews       SavedView[]
   statusPage       StatusPage?
-  helpCenter       HelpCenter?
+  helpCenters      HelpCenter[]
   repositories     CodeRepository[]
   repoLinks        RepoLink[]
   pipelineRuns     PipelineRun[]
@@ -1303,6 +1307,14 @@ model Certificate {
   @@index([resourceId])
 }
 
+model RoleTemplate {
+  role        String   @id
+  claims      Json
+  assistant   Json?
+  updatedAt   DateTime @updatedAt
+  updatedById String?
+}
+
 model ProjectMember {
   id        String   @id @default(cuid())
   projectId String
@@ -1445,23 +1457,43 @@ model SavedView {
 
 model HelpCenter {
   id          String        @id @default(cuid())
-  projectId   String        @unique
+  projectId   String
   slug        String        @unique
   title       String
   description String?
+  purpose     String?
+  position    Int           @default(0)
   language    String        @default("tr")
   languages   String[]      @default([])
   enabled     Boolean       @default(false)
   noindex     Boolean       @default(false)
-  domain      String?       @unique
   accent      String?
   config      Json          @default("{}")
   texts       Json          @default("{}")
+  routing     Json          @default("{}")
+  glossary    Json          @default("{}")
+  design      Json          @default("{}")
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
   project     Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
   sections    HelpSection[]
   pages       HelpPage[]
+  domains     HelpDomain[]
+
+  @@index([projectId, position])
+}
+
+model HelpDomain {
+  id         String     @id @default(cuid())
+  centerId   String
+  host       String     @unique
+  language   String?
+  primary    Boolean    @default(false)
+  verifiedAt DateTime?
+  createdAt  DateTime   @default(now())
+  center     HelpCenter @relation(fields: [centerId], references: [id], onDelete: Cascade)
+
+  @@index([centerId])
 }
 
 model HelpSection {
@@ -1492,6 +1524,7 @@ model HelpPage {
   kind         String                @default("guide")
   body         String                @default("")
   tags         String[]              @default([])
+  path         String?
   position     Int                   @default(0)
   published    Json?
   publishedAt  DateTime?
@@ -1503,6 +1536,7 @@ model HelpPage {
   translations HelpPageTranslation[]
 
   @@unique([centerId, slug])
+  @@unique([centerId, path])
   @@index([sectionId, position])
 }
 
@@ -1514,6 +1548,8 @@ model HelpPageTranslation {
   summary     String?
   body        String    @default("")
   tags        String[]  @default([])
+  path        String?
+  sourceHash  String?
   published   Json?
   publishedAt DateTime?
   updatedById String?
@@ -1672,6 +1708,8 @@ model Bot {
   grants        BotGrant[]
   channels      BotChannel[]
   knowledge     BotKnowledge[]
+  sources       BotSource[]
+  sourceUses    BotSourceUse[]
   conversations BotConversation[]
   usage         BotUsage[]
   meetings      BotMeeting[]
@@ -1710,6 +1748,69 @@ model BotChannel {
 
   @@unique([provider, externalId])
   @@index([botId])
+}
+
+model BotSource {
+  id           String           @id @default(cuid())
+  botId        String
+  kind         String
+  name         String
+  url          String
+  config       Json             @default("{}")
+  secret       String?
+  enabled      Boolean          @default(true)
+  status       String           @default("pending")
+  error        String?
+  documents    Int              @default(0)
+  chunks       Int              @default(0)
+  lastSyncedAt DateTime?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  bot          Bot              @relation(fields: [botId], references: [id], onDelete: Cascade)
+  pieces       KnowledgeChunk[]
+
+  @@index([botId])
+}
+
+model BotSourceUse {
+  id             String   @id @default(cuid())
+  botId          String
+  conversationId String?
+  messageId      String?
+  kind           String
+  sourceId       String?
+  project        String?
+  title          String   @default("")
+  url            String   @default("")
+  tool           String   @default("")
+  excerpt        String   @default("")
+  score          Float?
+  createdAt      DateTime @default(now())
+  bot            Bot      @relation(fields: [botId], references: [id], onDelete: Cascade)
+
+  @@index([botId, createdAt])
+  @@index([messageId])
+}
+
+model KnowledgeChunk {
+  id        String     @id @default(cuid())
+  owner     String
+  sourceId  String?
+  docKey    String
+  url       String     @default("")
+  title     String     @default("")
+  language  String?
+  position  Int
+  text      String
+  hash      String
+  embedding Float[]    @db.Real
+  model     String?
+  updatedAt DateTime   @updatedAt
+  source    BotSource? @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@unique([owner, docKey, position])
+  @@index([owner, model])
+  @@index([sourceId])
 }
 
 model BotKnowledge {

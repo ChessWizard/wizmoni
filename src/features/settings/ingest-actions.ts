@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { ingestTokenInputSchema } from '@/core/ingest/tokens';
 import { traceSettingsSchema } from '@/core/traces/model';
 import { audit } from '@/services/audit/log';
-import { requirePermission } from '@/services/auth/guard';
+import { requireAccess } from '@/services/auth/guard';
 import { prisma } from '@/services/db/client';
 import { createIngestToken, revokeIngestToken } from '@/services/ingest/tokens';
 import { saveTraceSettings } from '@/services/traces/settings';
@@ -19,7 +19,7 @@ function issue(messages: string[]): string {
 }
 
 export async function createIngestTokenAction(projectId: string, input: unknown): Promise<{ token: string } | { error: string }> {
-  const user = await requirePermission('configure', projectId);
+  const user = await requireAccess('settings', 'configure', projectId);
   const parsed = ingestTokenInputSchema.safeParse(input);
   if (!parsed.success) return { error: issue(parsed.error.issues.map((item) => item.message)) };
   if (!(await projectExists(projectId))) return { error: 'form.error.invalid' };
@@ -30,7 +30,7 @@ export async function createIngestTokenAction(projectId: string, input: unknown)
 }
 
 export async function revokeIngestTokenAction(projectId: string, id: string): Promise<{ ok: true } | { error: string }> {
-  const user = await requirePermission('configure', projectId, id ? { ingestToken: id } : null);
+  const user = await requireAccess('settings', 'configure', projectId, id ? { ingestToken: id } : null);
   const row = await revokeIngestToken(projectId, id);
   if (!row) return { error: 'ingest.error.missing' };
   await audit('ingestToken.revoked', { id: row.id, name: row.name, prefix: row.prefix }, { projectId, userId: user.id });
@@ -39,7 +39,7 @@ export async function revokeIngestTokenAction(projectId: string, id: string): Pr
 }
 
 export async function saveTraceSettingsAction(projectId: string, input: unknown): Promise<{ ok: true } | { error: string }> {
-  const user = await requirePermission('configure', projectId);
+  const user = await requireAccess('settings', 'configure', projectId);
   const parsed = traceSettingsSchema.safeParse(input);
   if (!parsed.success) return { error: issue(parsed.error.issues.map((item) => item.message)) };
   if (!(await projectExists(projectId))) return { error: 'form.error.invalid' };

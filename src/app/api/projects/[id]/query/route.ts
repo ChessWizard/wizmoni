@@ -1,12 +1,12 @@
 import { isDashboardRange, queryDefinitionSchema, readDashboardWindow } from '@/core/dashboards/model';
-import { apiUser } from '@/services/auth/guard';
+import { apiAccess } from '@/services/auth/guard';
 import { runWidgetQuery } from '@/services/dashboards/query';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const user = await apiUser('view', id);
+  const user = await apiAccess('resources', 'view', id);
   if (!user) return new Response('unauthorized', { status: 401 });
   const body = (await request.json().catch(() => ({}))) as { definition?: unknown; range?: unknown; from?: unknown; to?: unknown; fresh?: unknown };
   const definition = queryDefinitionSchema.safeParse(body.definition);

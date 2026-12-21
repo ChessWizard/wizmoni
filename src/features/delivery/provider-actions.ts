@@ -7,7 +7,7 @@ import { argoConnectionSchema, argoTokenSchema } from '@/core/delivery/providers
 import { cloudBuildConnectionSchema } from '@/core/delivery/providers/cloudbuild';
 import { gitlabConnectionSchema } from '@/core/delivery/providers/gitlab';
 import { audit } from '@/services/audit/log';
-import { requirePermission } from '@/services/auth/guard';
+import { requireAccess } from '@/services/auth/guard';
 import { prisma } from '@/services/db/client';
 import type { GcpCredentialChoice } from '@/services/delivery/repos';
 import { DeliveryError, connectArgo, connectCloudBuild, connectGitLab, gcpCredentialChoices, replaceToken } from '@/services/delivery/repos';
@@ -38,7 +38,7 @@ function refresh(): void {
 }
 
 export async function connectGitLabAction(projectId: string, input: unknown): Promise<Connected> {
-  const user = await requirePermission('configure', projectId);
+  const user = await requireAccess('delivery', 'configure', projectId);
   const parsed = gitlabConnectionSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   return guarded(async () => {
@@ -50,7 +50,7 @@ export async function connectGitLabAction(projectId: string, input: unknown): Pr
 }
 
 export async function connectCloudBuildAction(projectId: string, input: unknown): Promise<Connected> {
-  const user = await requirePermission('configure', projectId, { credential: field(input, 'credentialId') });
+  const user = await requireAccess('delivery', 'configure', projectId, { credential: field(input, 'credentialId') });
   const parsed = cloudBuildConnectionSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   return guarded(async () => {
@@ -62,7 +62,7 @@ export async function connectCloudBuildAction(projectId: string, input: unknown)
 }
 
 export async function connectArgoAction(projectId: string, input: unknown): Promise<Connected> {
-  const user = await requirePermission('configure', projectId);
+  const user = await requireAccess('delivery', 'configure', projectId);
   const parsed = argoConnectionSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   return guarded(async () => {
@@ -74,12 +74,12 @@ export async function connectArgoAction(projectId: string, input: unknown): Prom
 }
 
 export async function gcpCredentialsAction(projectId: string): Promise<{ items: GcpCredentialChoice[] }> {
-  await requirePermission('configure', projectId);
+  await requireAccess('delivery', 'configure', projectId);
   return { items: await gcpCredentialChoices(projectId) };
 }
 
 export async function replaceConnectionTokenAction(projectId: string, credentialId: string, input: unknown): Promise<Connected> {
-  const user = await requirePermission('configure', projectId, { credential: credentialId });
+  const user = await requireAccess('delivery', 'configure', projectId, { credential: credentialId });
   const credential = await prisma.credential.findUnique({ where: { id: credentialId }, select: { kind: true } });
   if (!credential || !['github', 'gitlab', 'argocd'].includes(credential.kind)) return { error: 'delivery.error.connection' };
   const parsed = (credential.kind === 'argocd' ? argoTokenSchema : tokenSchema).safeParse(input);
