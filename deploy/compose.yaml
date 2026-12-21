@@ -30,6 +30,8 @@ services:
       WIZMONI_JOBS: ${WIZMONI_JOBS:-on}
       WIZMONI_METRICS_ENGINE: ${WIZMONI_METRICS_ENGINE:-auto}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      WIZMONI_GATEWAY_API_URL: ${WIZMONI_GATEWAY_API_URL:-}
+      WIZMONI_GATEWAY_API_VERSION: ${WIZMONI_GATEWAY_API_VERSION:-}
     volumes:
       - data:/data
     # Long enough for the built-in database to shut down cleanly.

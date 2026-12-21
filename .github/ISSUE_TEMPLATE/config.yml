@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and ideas
+    url: https://github.com/ChessWizard/wizmoni/discussions
+    about: Ask how to do something, share how you use wizmoni or discuss an idea before it becomes an issue.
+  - name: Report a vulnerability
+    url: https://github.com/ChessWizard/wizmoni/security/advisories/new
+    about: Report security issues privately, never in a public issue.
+  - name: Documentation
+    url: https://github.com/ChessWizard/wizmoni/blob/main/docs/en/README.md
+    about: Installation, every feature and troubleshooting.

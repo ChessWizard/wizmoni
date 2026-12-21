@@ -20,7 +20,17 @@ concurrency:
 
 jobs:
   image:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - platform: linux/amd64
+            arch: amd64
+            runner: ubuntu-24.04
+          - platform: linux/arm64
+            arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     env:
       IMAGE: docker.io/${{ vars.DOCKERHUB_NAMESPACE }}/wizmoni
@@ -31,13 +41,11 @@ jobs:
         with:
           node-version: 22
 
-      - uses: docker/setup-qemu-action@v3
-
       - uses: docker/setup-buildx-action@v3
 
-      - name: Build both platforms
+      - name: Build ${{ matrix.platform }}
         if: github.event_name == 'pull_request'
-        run: node scripts/image.mjs check
+        run: node scripts/image.mjs check --platforms "${{ matrix.platform }}"
 
       - name: Check the publishing settings
         if: github.event_name != 'pull_request'
@@ -49,9 +57,13 @@ jobs:
           test -n "$NAMESPACE" || { echo "::error::set the repository variable DOCKERHUB_NAMESPACE"; exit 1; }
           test -n "$USERNAME" && test -n "$TOKEN" || { echo "::error::set the secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN"; exit 1; }
 
-      - name: Check the release notes
+      - name: Check the release
         if: github.event_name != 'pull_request' && startsWith(github.ref, 'refs/tags/v')
-        run: node scripts/release-notes.mjs "${GITHUB_REF_NAME#v}" > /dev/null
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          expected="$(node -p "require('./package.json').version")"
+          test "$version" = "$expected" || { echo "::error::tag v$version does not match package.json ($expected)"; exit 1; }
+          node scripts/release-notes.mjs "$version" > /dev/null
 
       - name: Sign in to Docker Hub
         if: github.event_name != 'pull_request'
@@ -60,20 +72,58 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
+      - name: Push ${{ matrix.platform }} by digest
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        run: |
+          edge=""
+          if [ "$GITHUB_REF" = "refs/heads/main" ]; then edge="--edge"; else edge="--version ${GITHUB_REF_NAME#v}"; fi
+          node scripts/image.mjs publish $edge --image "$IMAGE" --platforms "${{ matrix.platform }}" --digest-dir "$RUNNER_TEMP/digests"
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        with:
+          name: digest-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: image
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-24.04
+    env:
+      IMAGE: docker.io/${{ vars.DOCKERHUB_NAMESPACE }}/wizmoni
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digest-*
+          merge-multiple: true
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Sign in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
       - name: Publish edge
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        run: node scripts/image.mjs publish --edge --image "$IMAGE"
+        if: github.ref == 'refs/heads/main'
+        run: node scripts/image.mjs merge --edge --image "$IMAGE" --digest-dir "$RUNNER_TEMP/digests"
 
       - name: Publish the release
-        if: github.event_name != 'pull_request' && startsWith(github.ref, 'refs/tags/v')
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          expected="$(node -p "require('./package.json').version")"
-          test "$version" = "$expected" || { echo "::error::tag v$version does not match package.json ($expected)"; exit 1; }
-          node scripts/image.mjs publish --image "$IMAGE" --version "$version"
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: node scripts/image.mjs merge --image "$IMAGE" --version "${GITHUB_REF_NAME#v}" --digest-dir "$RUNNER_TEMP/digests"
 
       - name: Update the Docker Hub overview
-        if: github.event_name != 'pull_request' && startsWith(github.ref, 'refs/tags/v') && vars.DOCKERHUB_OVERVIEW == 'true'
+        if: startsWith(github.ref, 'refs/tags/v') && vars.DOCKERHUB_OVERVIEW == 'true'
         uses: peter-evans/dockerhub-description@v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -83,7 +133,7 @@ jobs:
           short-description: Self-hosted console to monitor and operate your resources, act on metrics and ask Claude.
 
   release:
-    needs: image
+    needs: publish
     if: github.event_name != 'pull_request' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:

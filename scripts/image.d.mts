@@ -26,5 +26,10 @@ export declare function buildxArguments(options: {
   cacheFrom?: string[];
   cacheTo?: string[];
   context?: string;
+  byDigest?: boolean;
+  metadataFile?: string | null;
 }): string[];
+export declare function imagetoolsArguments(options: { image: string; tags: string[]; digests: string[] }): string[];
+export declare function digestsIn(dir: string): string[];
+export declare function digestOf(metadata: Record<string, unknown> | null | undefined): string;
 export declare function main(argv: string[]): number;

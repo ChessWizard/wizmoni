@@ -87,6 +87,7 @@ describe.skipIf(!url)('planning on PostgreSQL', () => {
   const suffix = Math.random().toString(36).slice(2, 8);
   const slug = `planning-pg-${suffix}`;
   const originalSecret = process.env.AUTH_SECRET;
+  const originalUrl = process.env.WIZMONI_URL;
   const anchor = Math.floor(Date.now() / MIN) * MIN - 90 * MIN;
 
   const frames = async (resourceId: string, from: number, to: number, values: (at: number) => Record<string, number>) => {
@@ -99,6 +100,7 @@ describe.skipIf(!url)('planning on PostgreSQL', () => {
     process.env.DATABASE_URL = url;
     process.env.ANTHROPIC_API_KEY = '';
     process.env.AUTH_SECRET = 'planning-test-secret-long-enough-for-wizmoni';
+    process.env.WIZMONI_URL = 'https://wizmoni.example.com';
     ({ prisma } = await import('@/services/db/client'));
     chaos = await import('@/services/planning/chaos');
     forecast = await import('@/services/planning/forecast');
@@ -132,6 +134,8 @@ describe.skipIf(!url)('planning on PostgreSQL', () => {
     }
     if (originalSecret === undefined) delete process.env.AUTH_SECRET;
     else process.env.AUTH_SECRET = originalSecret;
+    if (originalUrl === undefined) delete process.env.WIZMONI_URL;
+    else process.env.WIZMONI_URL = originalUrl;
   });
 
   beforeEach(() => {
@@ -367,7 +371,7 @@ describe.skipIf(!url)('planning on PostgreSQL', () => {
     expect(created.status).toBe(201);
     const body = (await created.json()) as { id: string; url: string; startedAt: string; endedAt: string; requestRate: number; saturated: boolean; signals: string[]; perInstanceRate: number; capacityKind: string };
     expect(body).toMatchObject({ requestRate: 200, saturated: true, signals: ['thresholds'], perInstanceRate: 100, capacityKind: 'measured' });
-    expect(body.url.endsWith(`/p/${slug}/tests/loadtests/${body.id}`)).toBe(true);
+    expect(body.url).toBe(`https://wizmoni.example.com/p/${slug}/tests/loadtests/${body.id}`);
     expect(Date.parse(body.endedAt) - Date.parse(body.startedAt)).toBe(300_000);
     expect(await prisma.auditEvent.count({ where: { projectId, kind: 'loadtest.imported' } })).toBe(1);
 

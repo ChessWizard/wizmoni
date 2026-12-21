@@ -59,9 +59,11 @@ A release, step by step: set the version in `package.json`, add its section to `
 
 | Event | What happens |
 |---|---|
-| Pull request | Both platforms are built and discarded |
+| Pull request | Each platform is built and discarded |
 | Push to `main` | Published as `edge` and `sha-<commit>` |
 | Tag `v<version>` | Published under the release tags; the tag must equal the version in `package.json` and the changelogs must have its notes, checked before anything is pushed. Once the image is out, a GitHub release `wizmoni <version>` is opened with the English notes and a link to the Turkish ones, marked pre-release when the version has a suffix such as `-beta.3` |
+
+Each platform is built natively on a GitHub runner with its own processor, `ubuntu-24.04` for `linux/amd64` and `ubuntu-24.04-arm` for `linux/arm64`, so nothing runs under emulation; arm64 runners are free for public repositories. Each pushes its image by digest only, and a last job joins the two digests under the tags with `node scripts/image.mjs merge`, so no tag ever points at one platform alone. The same two steps work by hand: `node scripts/image.mjs publish --platforms linux/arm64 --digest-dir digests` on each machine, then `node scripts/image.mjs merge --digest-dir digests` with both digest files in one folder.
 
 To release: `git tag v0.2.0 && git push origin v0.2.0` after the version change is on `main`.
 

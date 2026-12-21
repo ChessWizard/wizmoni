@@ -1,21 +1,52 @@
 # <img src="docs/assets/icon.png" alt="" width="34" align="top"> wizmoni
 
 **See inside every resource, know when to act, act from the same screen.**
+A self-hosted observability and operations console for the systems behind your product: NATS, Redis, ClickHouse, PostgreSQL, APIs and workers on Google Cloud, Kubernetes, Docker or plain servers, with Claude built in.
 
+[![CI](https://github.com/ChessWizard/wizmoni/actions/workflows/ci.yml/badge.svg)](https://github.com/ChessWizard/wizmoni/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/ChessWizard/wizmoni?include_prereleases&sort=semver&logo=github)](https://github.com/ChessWizard/wizmoni/releases)
 [![Docker pulls](https://img.shields.io/docker/pulls/chesswizard07/wizmoni?logo=docker&logoColor=white)](https://hub.docker.com/r/chesswizard07/wizmoni)
 [![Image version](https://img.shields.io/docker/v/chesswizard07/wizmoni?sort=semver&label=image&logo=docker&logoColor=white)](https://hub.docker.com/r/chesswizard07/wizmoni/tags)
+[![License](https://img.shields.io/github/license/ChessWizard/wizmoni)](LICENSE)
+
+[Try it](#try-it-in-one-minute) · [Documentation](docs/en/README.md) · [Changelog](CHANGELOG.md) · [Discussions](https://github.com/ChessWizard/wizmoni/discussions) · [Contributing](CONTRIBUTING.md) · [Türkçe](README.tr.md)
 
 <!-- tour -->
 ![A short tour of wizmoni: the overview, the map, resources, findings, system analysis, capacity, the assistant and the dark theme](docs/assets/wizmoni-en.gif)
 <!-- /tour -->
 
+## Try it in one minute
+
+```bash
+docker run -d --name wizmoni -p 3200:3200 -v wizmoni-data:/data chesswizard07/wizmoni:latest
+```
+
+Open http://localhost:3200 and create the first owner. It is one container with its own database inside, for Linux (x86-64 and ARM64), macOS and Windows. To keep it on a server, see [On a server](#on-a-server).
+
+## Why wizmoni
+
+- **One container, nothing else to run.** The console, its background jobs and its database ship as one image; upgrades are one command.
+- **It knows what each resource is for.** Every resource has a role (a message hub, a service, a store or an endpoint), and the live map, the rules, the capacity model and Claude's context follow from it. A new technology is a new kind.
+- **From a metric to an action on the same screen.** Findings come with evidence and numbered fixes; flows scale, resize, back up and notify on their own; every action is confirmed and audited.
+- **Claude with your live measurements.** Ask from any finding, resource or analysis and get prioritised actions it can carry out, through the Anthropic API or Claude Code on the server or on your own machine.
+- **Yours.** Self-hosted, no telemetry, Apache 2.0, in English and Turkish.
+
+## At a glance
+
+| | |
+|---|---|
+| **Observe** | Live metrics and a year of history, a moving map of how resources feed and call each other, the Query and Logs Explorers, OpenTelemetry traces, dashboards |
+| **Understand** | Findings with evidence, system analysis and blast radius, forecasts and what-if capacity, costs and savings, security posture |
+| **Act** | Flows that scale, resize, back up and notify; encrypted backups; deploy flows across GitHub, GitLab, Cloud Build and Argo CD; tests, load tests and chaos experiments |
+| **Respond** | Incidents with a probable root, on-call and escalation, SLOs and synthetic checks, a public status page, postmortems drafted by Claude |
+| **Assist** | Claude on every screen; bots for your team on Slack and Google Meet and for your customers on WhatsApp, answering from the same data, your status page and your help center |
+
+<details>
+<summary><b>Everything it does</b></summary>
+
 wizmoni is a self-hosted console for monitoring and operating the resources your systems run on. It collects their metrics, explains what it sees, acts on the measurements through rules and flows, and lets you ask Claude about the system at any moment and act on the answer from the same screen.
 
 It is not tied to one technology: every resource is a kind with a role (a message hub, a service, a store or an endpoint), and the map, rules, capacity model and Claude's context follow from that role. Today's kinds are NATS servers, workers, APIs, Redis, ClickHouse, PostgreSQL, HTTP/TCP endpoints and clusters of servers, on Google Cloud, Kubernetes, Docker or plain addresses; a new technology is a new kind.
-
-[Türkçe](README.tr.md) · [Documentation](docs/en/README.md) · [Changelog](CHANGELOG.md)
-
-## What it does
 
 - **Resources of every kind** — NATS servers (streams, consumers, connections, JetStream storage), workers and APIs on Cloud Run, Kubernetes or Docker (instances, utilisation, request rate, p50/p95/p99 latency, error share), Redis self-managed or on Memorystore (memory, hit ratio, commands, persistence, replication), ClickHouse (queries, inserts, parts, merges, replication, disks), PostgreSQL (transactions, cache hit, connections, locks, wraparound, replication and slots, the heaviest tables and statements) and HTTP/TCP endpoints (latency, status, body, certificate expiry). A cluster of NATS, Redis or ClickHouse servers is one resource, so what its members hold together is counted once.
 - **Live monitoring and history** — each resource's metrics as they change, a moving map of how resources feed and call one another, and history from 15 minutes to a year in tiers of raw, minute and hourly data.
@@ -35,8 +66,13 @@ It is not tied to one technology: every resource is a kind with a role (a messag
 - **Notifications** — an in-app inbox and channels to Slack, signed webhooks, PagerDuty, Opsgenie and email, with severity and kind filters and the fix or Claude's plan written into the message.
 - **Cloud and on-premises** — providers for Google Cloud, Docker and Kubernetes; private CAs and mutual TLS, tokens, NKeys and `.creds`, proxies in front of monitoring, Docker over TLS.
 - **English and Turkish**, dark and light, your own branding, roles, invitations and audit, secrets encrypted at rest. No telemetry.
+- **Delivery** — GitHub Actions, GitLab CI, Cloud Build and Argo CD in one place: pull requests, live run logs, deploys and rollbacks tied to the servers they reach, and deploy flows that run step by step, on a schedule or for part of the fleet, with Claude's review of what a release changes.
+- **Jobs and tests** — every run of a Cloud Run job or Kubernetes CronJob with its logs, to run now, stop or pause; and tests built without code: smoke, API regression, contract, load and protocol checks and chaos experiments, in a sandbox by default.
+- **Bots and help center** — assistants with their own name, role, knowledge and project access that answer on Slack, WhatsApp and Google Meet (with meeting notes and action plans) in the language people write in; and a multilingual public help center, on your own domain, that customer bots answer from.
 
-## Quick start
+</details>
+
+## Run from source
 
 ```bash
 docker compose -f docker-compose.dev.yml up -d
@@ -85,6 +121,16 @@ Step-by-step guides for [Debian or Ubuntu](docs/en/15-docker.md#debian-or-ubuntu
 ## Documentation
 
 Start with the [overview](docs/en/01-overview.md); the [documentation index](docs/en/README.md) lists every section. Working on the code: [How the code is organised](docs/en/13-architecture.md) and [Working on wizmoni](docs/en/14-development.md).
+
+## Community
+
+- Questions, ideas and show-and-tell: [Discussions](https://github.com/ChessWizard/wizmoni/discussions).
+- Bugs and feature requests: [Issues](https://github.com/ChessWizard/wizmoni/issues/new/choose).
+- Want to help? Read [CONTRIBUTING.md](CONTRIBUTING.md); issues labelled `good first issue` are a good start.
+- Security issues: privately, as described in [SECURITY.md](SECURITY.md).
+- Everyone is expected to follow the [code of conduct](CODE_OF_CONDUCT.md).
+
+If wizmoni is useful to you, a ⭐ helps other people find it.
 
 ## License
 

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { buildxArguments, isImageName, parseVersion, tagsFor } from '../scripts/image.mjs';
+import { buildxArguments, digestOf, imagetoolsArguments, isImageName, parseVersion, tagsFor } from '../scripts/image.mjs';
 
 /**
  * The published image and the server kit around it: the tags a version gets, the command
@@ -72,6 +72,38 @@ describe('the buildx command', () => {
     const check = buildxArguments({ ...base, mode: 'check', tags: [] });
     expect(check[check.indexOf('--output') + 1]).toBe('type=cacheonly');
     expect(check).not.toContain('--push');
+  });
+
+  it('pushes one platform by digest, without tags, and reports the digest', () => {
+    const args = buildxArguments({ ...base, mode: 'publish', platforms: ['linux/arm64'], byDigest: true, metadataFile: '/tmp/m.json' });
+    expect(args[args.indexOf('--output') + 1]).toBe('type=image,name=docker.io/someone/wizmoni,push-by-digest=true,name-canonical=true,push=true');
+    expect(args).not.toContain('--push');
+    expect(args).not.toContain('--tag');
+    expect(args).toContain('--sbom=true');
+    expect(args[args.indexOf('--metadata-file') + 1]).toBe('/tmp/m.json');
+    const hex = 'a'.repeat(64);
+    expect(digestOf({ 'containerimage.digest': `sha256:${hex}` })).toBe(hex);
+    expect(() => digestOf({})).toThrow(/digest/);
+  });
+
+  it('joins the platform digests under every tag', () => {
+    const amd = 'a'.repeat(64);
+    const arm = 'b'.repeat(64);
+    expect(imagetoolsArguments({ image: 'docker.io/someone/wizmoni', tags: ['1.0.0', 'latest'], digests: [amd, arm] })).toEqual([
+      'buildx', 'imagetools', 'create',
+      '--tag', 'docker.io/someone/wizmoni:1.0.0', '--tag', 'docker.io/someone/wizmoni:latest',
+      `docker.io/someone/wizmoni@sha256:${amd}`, `docker.io/someone/wizmoni@sha256:${arm}`,
+    ]);
+    expect(() => imagetoolsArguments({ image: 'x', tags: [], digests: [amd] })).toThrow(/tag/);
+    expect(() => imagetoolsArguments({ image: 'x', tags: ['edge'], digests: ['nope'] })).toThrow(/digest/);
+  });
+
+  it('builds every platform on its own processor in CI, never under emulation', () => {
+    const workflow = read('.github/workflows/image.yml');
+    expect(workflow).not.toContain('setup-qemu-action');
+    expect(workflow).toContain('runner: ubuntu-24.04-arm');
+    expect(workflow).toContain('--digest-dir');
+    expect(workflow).toContain('scripts/image.mjs merge');
   });
 });
 
