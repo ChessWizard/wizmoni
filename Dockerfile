@@ -49,7 +49,7 @@ RUN --mount=type=cache,target=/root/.npm,sharing=locked \
 FROM ${NODE_IMAGE} AS pgvector
 ARG POSTGRES_MAJOR=17
 ARG PGVECTOR_VERSION=0.8.1
-RUN apk add --no-cache build-base git "postgresql${POSTGRES_MAJOR}-dev" \
+RUN apk add --no-cache build-base git "postgresql${POSTGRES_MAJOR}" "postgresql${POSTGRES_MAJOR}-dev" \
  && git clone --depth 1 --branch "v${PGVECTOR_VERSION}" https://github.com/pgvector/pgvector.git /tmp/pgvector \
  && test -x "/usr/libexec/postgresql${POSTGRES_MAJOR}/pg_config" \
  && make -C /tmp/pgvector PG_CONFIG="/usr/libexec/postgresql${POSTGRES_MAJOR}/pg_config" OPTFLAGS="" with_llvm=no \
