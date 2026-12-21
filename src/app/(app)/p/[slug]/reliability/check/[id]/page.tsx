@@ -1,6 +1,6 @@
+import { permits } from '@/core/auth/claims';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { can } from '@/core/auth/roles';
 import { deployLabel } from '@/core/deploys/model';
 import { requireUser } from '@/services/auth/guard';
 import { checkDetail } from '@/services/checks/manage';
@@ -11,14 +11,14 @@ import { AutoRefresh } from '@/shared/ui/auto-refresh';
 import { Icon } from '@/shared/ui/icons';
 import { PageHead } from '@/shared/ui/primitives';
 import { CheckDetailView } from '@/features/reliability/components/check-detail';
-import { loadProject } from '@/features/projects/load';
+import { loadProjectArea } from '@/features/projects/load';
 
 const RANGES = [6, 24, 72, 168] as const;
 
 export default async function CheckPage({ params, searchParams }: { params: Promise<{ slug: string; id: string }>; searchParams: Promise<{ hours?: string }> }) {
   const { slug, id } = await params;
   const query = await searchParams;
-  const [, project, t] = await Promise.all([requireUser(), loadProject(slug), serverTranslator()]);
+  const [, project, t] = await Promise.all([requireUser(), loadProjectArea(slug, 'reliability'), serverTranslator()]);
   const hours = RANGES.find((value) => String(value) === query.hours) ?? 24;
   const [detail, resources] = await Promise.all([checkDetail(project.id, id, hours), prisma.resource.findMany({ where: { projectId: project.id }, select: { id: true, name: true }, orderBy: { name: 'asc' } })]);
   if (!detail) notFound();
@@ -48,7 +48,7 @@ export default async function CheckPage({ params, searchParams }: { params: Prom
           </div>
         }
       />
-      <CheckDetailView project={{ id: project.id }} detail={detail} resources={resources} markers={markers} canOperate={can(project.role, 'operate')} canConfigure={can(project.role, 'configure')} />
+      <CheckDetailView project={{ id: project.id }} detail={detail} resources={resources} markers={markers} canOperate={permits(project.access, 'reliability', 'operate')} canConfigure={permits(project.access, 'reliability', 'configure')} />
     </div>
   );
 }

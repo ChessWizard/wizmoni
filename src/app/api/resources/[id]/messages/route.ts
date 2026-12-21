@@ -1,5 +1,5 @@
 import type { NatsConfig } from '@/core/resources/kinds';
-import { apiUser } from '@/services/auth/guard';
+import { apiAccess } from '@/services/auth/guard';
 import { peekMessages } from '@/services/nats/client';
 import { getResource, natsSecretOf } from '@/services/resources/repo';
 import { describeError } from '@/core/format/errors';
@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  if (!(await apiUser('operate', { resource: id }))) return new Response('unauthorized', { status: 401 });
+  if (!(await apiAccess('resources', 'operate', { resource: id }))) return new Response('unauthorized', { status: 401 });
   const url = new URL(request.url);
   const stream = url.searchParams.get('stream');
   const count = Math.min(25, Math.max(1, Number(url.searchParams.get('count') ?? 10)));

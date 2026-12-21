@@ -1,5 +1,5 @@
+import { permits } from '@/core/auth/claims';
 import { notFound } from 'next/navigation';
-import { can } from '@/core/auth/roles';
 import { requireUser } from '@/services/auth/guard';
 import type { ConflictView } from '@/services/delivery/conflicts';
 import { conflictView } from '@/services/delivery/conflicts';
@@ -8,11 +8,11 @@ import { serverTranslator } from '@/services/panel/translator';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { ButtonLink, Notice, PageHead } from '@/shared/ui/primitives';
 import { ConflictResolver } from '@/features/delivery/components/conflict-resolver';
-import { loadProject } from '@/features/projects/load';
+import { loadProjectArea } from '@/features/projects/load';
 
 export default async function ConflictsPage({ params }: { params: Promise<{ slug: string; repositoryId: string; number: string }> }) {
   const { slug, repositoryId, number } = await params;
-  const [, project, t] = await Promise.all([requireUser(), loadProject(slug), serverTranslator()]);
+  const [, project, t] = await Promise.all([requireUser(), loadProjectArea(slug, 'delivery'), serverTranslator()]);
   const parsed = Number(number);
   if (!Number.isInteger(parsed) || parsed <= 0) notFound();
   const pullHref = `/p/${project.slug}/delivery/pull/${repositoryId}/${parsed}`;
@@ -40,7 +40,7 @@ export default async function ConflictsPage({ params }: { params: Promise<{ slug
         view.blocker ? (
           <Notice tone="warn">{t(`delivery.conflict.blocker.${view.blocker}` as MessageKey)}</Notice>
         ) : (
-          <ConflictResolver project={{ id: project.id, slug: project.slug }} view={view} canOperate={can(project.role, 'operate')} />
+          <ConflictResolver project={{ id: project.id, slug: project.slug }} view={view} canOperate={permits(project.access, 'delivery', 'operate')} />
         )
       ) : (
         <Notice tone="crit">{error ?? t('delivery.error.notFound')}</Notice>

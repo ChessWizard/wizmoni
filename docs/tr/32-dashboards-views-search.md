@@ -110,7 +110,7 @@ Pano kendi varsayılan aralığıyla açılır: 15 dakika, 1, 6 ya da 24 saat, 7
 
 ### Panoyu kim değiştirebilir
 
-Projeyi açabilen herkes panolarını görür. Operatörler pano oluşturur ve kendi kurdukları panoları değiştirip silebilir. Yöneticiler her panoyu değiştirip silebilir.
+Projeyi açabilen herkes panolarını görür. Geliştiriciler pano oluşturur ve kendi kurdukları panoları değiştirip silebilir. Yöneticiler her panoyu değiştirip silebilir.
 
 Bir widget yalnızca bu projenin kaynaklarını, SLO'larını, kontrollerini ve bütçelerini gösterebilir. wizmoni bunu pano kaydedilirken denetler; widget veri API'si de yalnızca panonun ait olduğu projeyi okur. Bir widget'ın kaynağı silinirse widget eski rakamlar göstermek yerine bunu söyler.
 
@@ -184,7 +184,7 @@ Sayfayı aç, istediğin gibi ayarla, sonra **Kayıtlı görünümler** (üst ç
 
 | Seçenek | Etkisi | Gereken rol |
 |---|---|---|
-| **Bu projedeki herkesle paylaş** | Projeyi açabilen herkes görünümü **Projeyle paylaşılanlar** altında görür | Operatör |
+| **Bu projedeki herkesle paylaş** | Projeyi açabilen herkes görünümü **Projeyle paylaşılanlar** altında görür | Geliştirici |
 | **Kenar çubuğuma sabitle** | Özel bir görünüm yalnızca senin kenar çubuğunda görünür | Herkes |
 | **Herkesin kenar çubuğuna sabitle** | Paylaşılan bir görünüm herkesin kenar çubuğunda görünür | Yönetici |
 
@@ -250,7 +250,7 @@ Palet `GET /api/search?q=<metin>&project=<proje id>` adresini okur; bu adres yal
 
 Ödeme ekibi sabah kontrolü için tek bir ekran ve olay sırasında daha az tıklama istiyor:
 
-1. **Bir pano.** Bir operatör hazır panodan *Siparişlere genel bakış* panosunu oluşturur. Kaynak sağlığı widget'ını **Tam** genişliğe çeker, worker kuyruk birikimi için **Uyarı eşiği** 1.000 ve **Kritik eşik** 10.000 olan bir **Tek değer** ekler, runbook bağlantısını içeren bir not ekler ve kaydeder. Ekip panonun `?range=24h` ekli bağlantısını yer imlerine ekler. Sonra **Claude ile tasarla**'da *ORDERS ve EVENTS tüketicileri ve onları ne yavaşlatıyor* diye sorup **Panoya ekle**'yi seçince panonun altına bir sıra birikim değeri ve iki hız grafiği eklenir.
+1. **Bir pano.** Bir geliştirici hazır panodan *Siparişlere genel bakış* panosunu oluşturur. Kaynak sağlığı widget'ını **Tam** genişliğe çeker, worker kuyruk birikimi için **Uyarı eşiği** 1.000 ve **Kritik eşik** 10.000 olan bir **Tek değer** ekler, runbook bağlantısını içeren bir not ekler ve kaydeder. Ekip panonun `?range=24h` ekli bağlantısını yer imlerine ekler. Sonra **Claude ile tasarla**'da *ORDERS ve EVENTS tüketicileri ve onları ne yavaşlatıyor* diye sorup **Panoya ekle**'yi seçince panonun altına bir sıra birikim değeri ve iki hız grafiği eklenir.
 2. **Bir görünüm.** **İçgörüler**'de sipariş kaynaklarının kritik bulgularına süzer, sayfayı *Sipariş kritik* adıyla kaydeder, projeyle paylaşır; bir yönetici de görünümü herkesin kenar çubuğuna sabitler.
 3. **Arama.** Bir sonraki olayda biri ⌘K'ye basar, `#118` yazar ve olaya gider. Sonra `redis` ile Redis kaynağını bulur; olay listesinde **Bu görünümü kaydet** ile postmortem için gereken filtreleri saklar.
 

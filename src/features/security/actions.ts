@@ -8,7 +8,7 @@ import { describeError } from '@/core/format/errors';
 import { securitySettingsInputSchema } from '@/core/security/settings';
 import { audit } from '@/services/audit/log';
 import { setProjectRestricted, setProjectRole } from '@/services/auth/access';
-import { requirePermission } from '@/services/auth/guard';
+import { requireAccess } from '@/services/auth/guard';
 import { prisma } from '@/services/db/client';
 import { replaceServiceAccountKey, rotateIngestToken } from '@/services/security/rotate';
 import { acceptSecurityItem, evaluateSecurity, isScanning, refreshInventory, reopenSecurityItem, saveSecuritySettings, scanSecurity, setSecurityItemAlert } from '@/services/security/scan';
@@ -23,7 +23,7 @@ function refresh(): void {
 }
 
 export async function scanSecurityAction(projectId: string): Promise<SecurityResult> {
-  const user = await requirePermission('operate', projectId);
+  const user = await requireAccess('security', 'operate', projectId);
   if (isScanning(projectId)) return { error: 'security.busy' };
   try {
     const outcome = await scanSecurity(projectId);
@@ -37,7 +37,7 @@ export async function scanSecurityAction(projectId: string): Promise<SecurityRes
 }
 
 export async function acceptSecurityItemAction(projectId: string, id: string, input: { note: string; days: number | null }): Promise<SecurityResult> {
-  const user = await requirePermission('operate', projectId, id ? { securityItem: id } : null);
+  const user = await requireAccess('security', 'operate', projectId, id ? { securityItem: id } : null);
   const note = (input.note ?? '').trim();
   if (note.length < 3 || note.length > 500) return { error: 'security.accept.error.note' };
   if (input.days !== null && !(ACCEPT_DAYS as readonly number[]).includes(input.days)) return { error: 'security.accept.error.days' };
@@ -51,7 +51,7 @@ export async function acceptSecurityItemAction(projectId: string, id: string, in
 }
 
 export async function reopenSecurityItemAction(projectId: string, id: string): Promise<SecurityResult> {
-  const user = await requirePermission('operate', projectId, id ? { securityItem: id } : null);
+  const user = await requireAccess('security', 'operate', projectId, id ? { securityItem: id } : null);
   const row = await reopenSecurityItem(projectId, id);
   if (!row) return { error: 'security.error.missing' };
   await audit('security.reopen', { id, name: row.name }, { projectId, userId: user.id });
@@ -60,7 +60,7 @@ export async function reopenSecurityItemAction(projectId: string, id: string): P
 }
 
 export async function saveSecuritySettingsAction(projectId: string, input: unknown): Promise<SecurityResult> {
-  const user = await requirePermission('configure', projectId);
+  const user = await requireAccess('security', 'configure', projectId);
   const parsed = securitySettingsInputSchema.safeParse(input);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? 'form.error.invalid' };
   const saved = await saveSecuritySettings(projectId, parsed.data);
@@ -70,7 +70,7 @@ export async function saveSecuritySettingsAction(projectId: string, input: unkno
 }
 
 export async function rotateIngestTokenAction(projectId: string, id: string): Promise<{ token: string; graceUntil: number } | { error: string }> {
-  const user = await requirePermission('configure', projectId, id ? { ingestToken: id } : null);
+  const user = await requireAccess('security', 'configure', projectId, id ? { ingestToken: id } : null);
   const rotated = await rotateIngestToken(projectId, id, user.id);
   if (!rotated) return { error: 'ingest.error.missing' };
   await audit('ingestToken.rotated', { id: rotated.previous.id, newId: rotated.row.id, name: rotated.row.name, prefix: rotated.row.prefix, graceUntil: new Date(rotated.graceUntil).toISOString() }, { projectId, userId: user.id });
@@ -81,7 +81,7 @@ export async function rotateIngestTokenAction(projectId: string, id: string): Pr
 }
 
 export async function replaceKeyAction(projectId: string, credentialId: string, keyText: string): Promise<SecurityResult> {
-  const user = await requirePermission('configure', projectId, credentialId ? { credential: credentialId } : null);
+  const user = await requireAccess('security', 'configure', projectId, credentialId ? { credential: credentialId } : null);
   if (!keyText.trim() || keyText.length > 20_000) return { error: 'security.rotate.error.file' };
   const result = await replaceServiceAccountKey(projectId, credentialId, keyText);
   if ('error' in result) return { error: result.error };
@@ -93,7 +93,7 @@ export async function replaceKeyAction(projectId: string, credentialId: string, 
 }
 
 export async function setMemberRoleAction(projectId: string, userId: string, role: ProjectRole | null): Promise<SecurityResult> {
-  const actor = await requirePermission('configure', projectId);
+  const actor = await requireAccess('security', 'configure', projectId);
   if (role !== null && !isProjectRole(role)) return { error: 'form.error.invalid' };
   const [project, target, member] = await Promise.all([
     prisma.project.findUnique({ where: { id: projectId }, select: { restricted: true } }),
@@ -111,7 +111,7 @@ export async function setMemberRoleAction(projectId: string, userId: string, rol
 }
 
 export async function setRestrictedAction(projectId: string, restricted: boolean): Promise<SecurityResult> {
-  const actor = await requirePermission('configure', projectId);
+  const actor = await requireAccess('security', 'configure', projectId);
   const self = await prisma.user.findUnique({ where: { id: actor.id }, select: { role: true } });
   let added = false;
   if (restricted && self && self.role !== 'OWNER') {
@@ -128,7 +128,7 @@ export async function setRestrictedAction(projectId: string, restricted: boolean
 }
 
 export async function setSecurityItemAlertAction(projectId: string, id: string, input: unknown): Promise<SecurityResult> {
-  const user = await requirePermission('configure', projectId, id ? { securityItem: id } : null);
+  const user = await requireAccess('security', 'configure', projectId, id ? { securityItem: id } : null);
   const alert = parseAlert(input);
   if (alert && 'error' in alert) return { error: alert.error };
   const saved = await setSecurityItemAlert(projectId, id, alert);

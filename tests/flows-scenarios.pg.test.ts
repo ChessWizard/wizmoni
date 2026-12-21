@@ -9,7 +9,7 @@ const MINUTE = 60_000;
 const RATE_KEY = 'consumer.EVENTS/sender-group.ack_rate';
 
 const fake = vi.hoisted(() => ({
-  user: null as null | { id: string; email: string; name: string; role: 'OWNER' | 'ADMIN' | 'OPERATOR' | 'VIEWER'; locale: string | null },
+  user: null as null | { id: string; email: string; name: string; role: 'OWNER' | 'ADMIN' | 'DEVELOPER' | 'VIEWER'; locale: string | null },
   notices: [] as { projectId: string; kind: string; params?: Record<string, unknown> }[],
 }));
 

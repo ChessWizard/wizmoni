@@ -106,12 +106,12 @@ describe.skipIf(!url)('slack bots on PostgreSQL', () => {
     const project = await prisma.project.create({ data: { slug: `sb-${suffix}`, name: `Shop ${suffix}` } });
     const other = await prisma.project.create({ data: { slug: `sbo-${suffix}`, name: `Other ${suffix}` } });
     projects.push(project.id, other.id);
-    const make = async (name: string, role: 'OPERATOR' | 'VIEWER') => {
+    const make = async (name: string, role: 'DEVELOPER' | 'VIEWER') => {
       const created = await prisma.user.create({ data: { email: `${name}-${suffix}@example.test`, name: `${name} ${suffix}`, passwordHash: 'x', role } });
       users.push(created.id);
       return created;
     };
-    const operator = await make('sb-op', 'OPERATOR');
+    const operator = await make('sb-op', 'DEVELOPER');
     const viewer = await make('sb-viewer', 'VIEWER');
     await prisma.resource.create({ data: { projectId: project.id, kind: 'api', name: 'orders-api', config: { url: 'https://orders.example.test' } } });
 
@@ -300,7 +300,7 @@ describe.skipIf(!url)('slack bots on PostgreSQL', () => {
     expect(fake.calls).toHaveLength(1);
     expect(posts.at(-1)?.text).toBe(`Your role does not include any project ${bot.name} can read.`);
 
-    await prisma.user.update({ where: { id: viewer.id }, data: { role: 'OPERATOR' } });
+    await prisma.user.update({ where: { id: viewer.id }, data: { role: 'DEVELOPER' } });
     await handleSlackMessage(ctx, dm('UVIEW', '8.2'));
     expect(fake.calls[1].tools.sort()).toEqual(['propose_change', 'search_logs']);
 

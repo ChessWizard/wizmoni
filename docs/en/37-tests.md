@@ -213,7 +213,7 @@ A k6 run says what its clients saw; wizmoni adds what the service did in the sam
 
 ### Importing a summary
 
-**Import k6 summary** (operator role) takes a file or pasted JSON of up to 2 MB in any of the three forms k6 writes: the file of `k6 run --summary-export=summary.json`, the `data` object `handleSummary()` receives, or the machine-readable summary of newer k6 versions. Name the test and link the **resource under test**, the API or worker the load reached. wizmoni places the test window from the summary: the end time it carries, or the import time, minus the test's duration. When you import later than the test ran, give the start and end yourself. Enter the instance count only when wizmoni does not measure it (an API or worker without a platform).
+**Import k6 summary** (developer role) takes a file or pasted JSON of up to 2 MB in any of the three forms k6 writes: the file of `k6 run --summary-export=summary.json`, the `data` object `handleSummary()` receives, or the machine-readable summary of newer k6 versions. Name the test and link the **resource under test**, the API or worker the load reached. wizmoni places the test window from the summary: the end time it carries, or the import time, minus the test's duration. When you import later than the test ran, give the start and end yourself. Enter the instance count only when wizmoni does not measure it (an API or worker without a platform).
 
 ### From CI
 
@@ -305,7 +305,7 @@ A run in recovery is judged as soon as everything has recovered, or at the end o
 | Action | Role |
 |---|---|
 | Read every tab, scenario and run | Viewer |
-| Scan a resource; create, change, schedule and delete scenarios; run a read-only scenario, or any scenario in a sandbox; stop a run; accept or clear a baseline; import or re-analyse a load test; stop a chaos run or judge it now | Operator |
+| Scan a resource; create, change, schedule and delete scenarios; run a read-only scenario, or any scenario in a sandbox; stop a run; accept or clear a baseline; import or re-analyse a load test; stop a chaos run or judge it now | Developer |
 | Run a scenario that writes or puts load on the existing system; apply or delete a load test; turn chaos on or off; write, delete and start experiments; confirm a manual restore | Admin |
 
 The audit log records scenarios created, changed, deleted and scheduled, every run started by hand with its target, runs stopped by hand, baselines accepted and cleared; and load tests imported (with the token that sent them), applied and deleted, chaos switched on and off, experiments created, updated and deleted, and each chaos run's start, failed start, end, rollback, manual restore and verdict.

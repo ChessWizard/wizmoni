@@ -1,5 +1,5 @@
+import { permits } from '@/core/auth/claims';
 import { redirect } from 'next/navigation';
-import { can } from '@/core/auth/roles';
 import { claudeOf, readyAgentFor } from '@/services/agent/registry';
 import { sessionActions } from '@/services/assistant/actions';
 import { conversationScope, conversationsPage } from '@/services/assistant/conversations';
@@ -9,7 +9,7 @@ import { claudeCodeStatus } from '@/services/claude/engines';
 import { prisma } from '@/services/db/client';
 import { anthropicKey, assistantSettings } from '@/services/settings/settings';
 import { AssistantScreen } from '@/features/assistant/components/assistant-screen';
-import { loadProject } from '@/features/projects/load';
+import { loadProjectArea } from '@/features/projects/load';
 import type { AssistantQuery } from '@/features/assistant/draft';
 import { draftFromQuery } from '@/features/assistant/draft';
 
@@ -18,7 +18,7 @@ export default async function AssistantPage({ params, searchParams }: { params: 
   const query = await searchParams;
   const s = typeof query.s === 'string' ? query.s : undefined;
   const analysis = typeof query.analysis === 'string' ? query.analysis : undefined;
-  const [user, project] = await Promise.all([requireUser(), loadProject(slug)]);
+  const [user, project] = await Promise.all([requireUser(), loadProjectArea(slug, 'assistant')]);
   await pruneEmptyChats(project.id).catch(() => 0);
   const [chats, settings, key, cli, resources, agent, background] = await Promise.all([
     conversationsPage(project.id),
@@ -78,7 +78,7 @@ export default async function AssistantPage({ params, searchParams }: { params: 
         agent: agent ? { name: agent.name, email: claudeOf(agent).email ?? null } : null,
         model: settings.chat.model,
       }}
-      canOperate={can(project.role, 'operate')}
+      canOperate={permits(project.access, 'assistant', 'operate')}
       background={background.map((row) => ({
         id: row.id,
         trigger: row.trigger === 'review' ? 'review' : 'auto',

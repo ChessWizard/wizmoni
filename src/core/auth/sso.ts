@@ -3,15 +3,25 @@ import type { Role } from './roles';
 
 export const SSO_PROVIDERS = ['google', 'oidc'] as const;
 export type SsoProvider = (typeof SSO_PROVIDERS)[number];
-export const SSO_ROLES = ['VIEWER', 'OPERATOR', 'ADMIN'] as const;
+export const SSO_ROLES = ['VIEWER', 'DEVELOPER', 'ADMIN'] as const;
 export type SsoRole = (typeof SSO_ROLES)[number];
 export const PASSWORD_MODES = ['all', 'owner'] as const;
 export type PasswordMode = (typeof PASSWORD_MODES)[number];
 export const GOOGLE_ISSUER = 'https://accounts.google.com';
 
-const RANK: Record<SsoRole, number> = { VIEWER: 0, OPERATOR: 1, ADMIN: 2 };
+const RANK: Record<SsoRole, number> = { VIEWER: 0, DEVELOPER: 1, ADMIN: 2 };
 
-export const roleMapEntrySchema = z.object({ value: z.string().min(1).max(200), role: z.enum(SSO_ROLES) });
+const LEGACY_ROLES: Record<string, SsoRole> = { OPERATOR: 'DEVELOPER' };
+
+export function ssoRoleOf(value: string): SsoRole | null {
+  const upper = value.trim().toUpperCase();
+  const role = LEGACY_ROLES[upper] ?? upper;
+  return (SSO_ROLES as readonly string[]).includes(role) ? (role as SsoRole) : null;
+}
+
+const ssoRole = z.preprocess((value) => (typeof value === 'string' ? (ssoRoleOf(value) ?? value) : value), z.enum(SSO_ROLES));
+
+export const roleMapEntrySchema = z.object({ value: z.string().min(1).max(200), role: ssoRole });
 export type RoleMapEntry = z.infer<typeof roleMapEntrySchema>;
 
 export const ssoSettingsSchema = z.object({
@@ -22,7 +32,7 @@ export const ssoSettingsSchema = z.object({
   clientSecret: z.string().nullable().default(null),
   domains: z.array(z.string()).default([]),
   autoCreate: z.boolean().default(false),
-  defaultRole: z.enum(SSO_ROLES).default('VIEWER'),
+  defaultRole: ssoRole.default('VIEWER'),
   roleClaim: z.string().default(''),
   roleMap: z.array(roleMapEntrySchema).default([]),
   syncRoles: z.boolean().default(false),
@@ -50,9 +60,9 @@ export function parseRoleMap(text: string): RoleMapEntry[] | null {
     const index = line.lastIndexOf('=');
     if (index <= 0) return null;
     const value = line.slice(0, index).trim();
-    const role = line.slice(index + 1).trim().toUpperCase();
-    if (!value || value.length > 200 || !(SSO_ROLES as readonly string[]).includes(role)) return null;
-    out.push({ value, role: role as SsoRole });
+    const role = ssoRoleOf(line.slice(index + 1));
+    if (!value || value.length > 200 || !role) return null;
+    out.push({ value, role });
   }
   return out.slice(0, 50);
 }
@@ -70,7 +80,7 @@ export const ssoInputSchema = z
     clientSecret: z.string().max(1000).default(''),
     domains: z.string().max(2000).default(''),
     autoCreate: z.boolean(),
-    defaultRole: z.enum(SSO_ROLES),
+    defaultRole: ssoRole,
     roleClaim: z.string().trim().max(100).regex(/^[A-Za-z0-9_.:/-]*$/, 'sso.error.roleClaim').default(''),
     roleMap: z.string().max(8000).default(''),
     syncRoles: z.boolean(),

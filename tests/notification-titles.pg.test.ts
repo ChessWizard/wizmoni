@@ -6,7 +6,7 @@ import { translateDynamic } from '@/shared/i18n/translate';
 const url = process.env.WIZMONI_TEST_DATABASE_URL;
 
 const fake = vi.hoisted(() => ({
-  user: null as null | { id: string; email: string; name: string; role: 'OWNER' | 'ADMIN' | 'OPERATOR' | 'VIEWER'; locale: string | null },
+  user: null as null | { id: string; email: string; name: string; role: 'OWNER' | 'ADMIN' | 'DEVELOPER' | 'VIEWER'; locale: string | null },
   locale: 'tr' as 'tr' | 'en',
 }));
 

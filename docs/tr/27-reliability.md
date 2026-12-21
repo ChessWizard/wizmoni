@@ -147,7 +147,7 @@ Her bildirim token'ın önekiyle denetim kaydına yazılır. Token `Authorizatio
 | Rol | Yapabilir |
 |---|---|
 | İzleyici | Her sekmeyi, grafiği, sonucu ve zaman çizelgesini okur |
-| Operatör | Ayrıca bir kontrolü **Şimdi çalıştır**, bir sayacı **Şimdi say** ve **Deploy notu ekle** |
+| Geliştirici | Ayrıca bir kontrolü **Şimdi çalıştır**, bir sayacı **Şimdi say** ve **Deploy notu ekle** |
 | Yönetici | Ayrıca SLO, kontrol ve sayaç oluşturur, değiştirir, kapatır ve siler, kaydedilmemiş kontrol ve sayaçları **Test et** ile dener, deploy işaretlerini siler ve veri alım token'larını yönetir |
 
 Her değişiklik denetim kaydına yazılır. Bir kontrolü ya da sayacı silmek geçmişini ve açık bulgularını kaldırır; bir SLO'nun kullandığı kontrol ya da sayaç, SLO onu kullanmayı bırakana kadar silinemez.

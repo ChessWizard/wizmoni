@@ -1,5 +1,6 @@
 import type { AccessScope, Audience, ProjectAccess } from './model';
 import { ACCESS_SCOPES } from './model';
+import { READ_SOURCE_TOOL, SEARCH_SOURCES_TOOL } from './sources';
 
 export const SCOPE_TOOLS: Record<AccessScope, readonly string[]> = {
   status: ['get_status_page'],
@@ -105,6 +106,33 @@ export const HELP_READ_DEFINITION = {
       language: { type: 'string', description: 'Optional two-letter code of the language to read the page in, as for search_help_center. A page not yet written in that language comes back in the default language; answer in the language of the conversation all the same.' },
     },
     required: ['page'],
+  },
+};
+
+export const SEARCH_SOURCES_DEFINITION = {
+  name: SEARCH_SOURCES_TOOL,
+  description:
+    "Search the team's external sources: documentation sites and pages the team connected to you, indexed ahead of time. Returns the best matching passages with the source name, page title, address and text. Use it for questions the help center and your knowledge entries do not answer, and search again with other words when nothing fits. Answer only from what the passages say.",
+  eager_input_streaming: true,
+  input_schema: {
+    type: 'object' as const,
+    properties: {
+      query: { type: 'string', description: 'Words to look for, such as the question in a few words, a product term or an error code.' },
+      language: { type: 'string', description: 'Optional two-letter code of the language of the conversation, such as en or de; passages in that language rank higher.' },
+    },
+    required: ['query'],
+  },
+};
+
+export const READ_SOURCE_DEFINITION = {
+  name: READ_SOURCE_TOOL,
+  description:
+    'Read one page of an external source live, in full, by its address: a page search_sources returned, or another page on the same site. Only addresses that belong to a source you may read live work. Use it when a passage is not enough or the page may have changed.',
+  eager_input_streaming: true,
+  input_schema: {
+    type: 'object' as const,
+    properties: { url: { type: 'string', description: 'The full http or https address of the page.' } },
+    required: ['url'],
   },
 };
 

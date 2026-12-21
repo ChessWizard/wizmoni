@@ -1,4 +1,4 @@
-import { apiUser } from '@/services/auth/guard';
+import { apiAccess } from '@/services/auth/guard';
 import { replyStream } from '@/services/claude/chat';
 import { describeError } from '@/core/format/errors';
 
@@ -9,7 +9,7 @@ const CHAT_HEARTBEAT_MS = 15_000;
 /** One assistant turn, streamed back as server-sent events. */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const user = await apiUser('operate', { chat: id });
+  const user = await apiAccess('assistant', 'operate', { chat: id });
   if (!user) return new Response('unauthorized', { status: 401 });
   const body = (await request.json().catch(() => ({}))) as { message?: string };
   const message = body.message?.trim();

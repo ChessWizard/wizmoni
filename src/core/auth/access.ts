@@ -1,10 +1,10 @@
 import type { Role } from './roles';
 import { can } from './roles';
 
-export const PROJECT_ROLES = ['NONE', 'VIEWER', 'OPERATOR', 'ADMIN'] as const;
+export const PROJECT_ROLES = ['NONE', 'VIEWER', 'EDITOR', 'SUPPORT', 'DEVELOPER', 'ADMIN'] as const;
 export type ProjectRole = (typeof PROJECT_ROLES)[number];
 
-const RANK: Record<ProjectRole | 'OWNER', number> = { NONE: -1, VIEWER: 0, OPERATOR: 1, ADMIN: 2, OWNER: 3 };
+const RANK: Record<ProjectRole | 'OWNER', number> = { NONE: -1, VIEWER: 0, EDITOR: 0, SUPPORT: 0, DEVELOPER: 1, ADMIN: 2, OWNER: 3 };
 
 export function isProjectRole(value: unknown): value is ProjectRole {
   return typeof value === 'string' && (PROJECT_ROLES as readonly string[]).includes(value);

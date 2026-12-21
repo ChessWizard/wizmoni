@@ -9,7 +9,7 @@ const NOV = { startDate: '2026-11-01', endDate: '2026-11-30' };
 const NOV_WINDOW = { from: Date.UTC(2026, 10, 1), to: Date.UTC(2026, 11, 1) };
 
 const fake = vi.hoisted(() => ({
-  user: null as null | { id: string; email: string; name: string; role: 'OWNER' | 'ADMIN' | 'OPERATOR' | 'VIEWER'; locale: string | null },
+  user: null as null | { id: string; email: string; name: string; role: 'OWNER' | 'ADMIN' | 'DEVELOPER' | 'VIEWER'; locale: string | null },
   posts: [] as { url: string; body: { text?: string; blocks?: unknown[] } }[],
 }));
 

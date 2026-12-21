@@ -16,6 +16,12 @@ import { actionBlocks } from '@/core/claude/console';
 import type { ActionView } from '@/core/claude/console';
 import { ActionRejected, linkActions, proposeAction } from '@/services/assistant/actions';
 import { describeError } from '@/core/format/errors';
+import type { AssistantGrants } from '@/core/claude/access';
+import { ASSISTANT_GRANTS, grantedList, isFullAccess, scopesOfGrants, toolAllowed } from '@/core/claude/access';
+import { can } from '@/core/auth/roles';
+import type { Role } from '@/core/auth/roles';
+import { projectAssistantGrants } from '@/services/auth/assistant-access';
+import { exploreTools } from './explore-tools';
 
 export class ChatUnavailable extends Error {
   constructor(message: string) {
@@ -105,6 +111,24 @@ function combineTools(...sets: (ChatTools | undefined)[]): ChatTools | undefined
   };
 }
 
+function grantedTools(tools: ChatTools | undefined, grants: AssistantGrants): ChatTools | undefined {
+  if (!tools || isFullAccess(grants)) return tools;
+  const allowed = (name: string) => toolAllowed(name, grants);
+  const definitions = tools.definitions.filter((definition) => allowed(definition.name));
+  if (!definitions.length) return undefined;
+  return {
+    definitions,
+    status: tools.status,
+    run: async (name, input) => (allowed(name) ? tools.run(name, input) : { content: `The tool ${name} is outside this person's assistant access.`, isError: true }),
+  };
+}
+
+export function accessBlock(role: Role, grants: AssistantGrants): string {
+  if (isFullAccess(grants)) return `<assistant_access role="${role}">full: every kind of data in this project, stored data and read-only SQL included</assistant_access>`;
+  const missing = ASSISTANT_GRANTS.filter((grant) => !grants[grant]);
+  return `<assistant_access role="${role}">granted: ${grantedList(grants).join(', ') || 'none'}; not granted: ${missing.join(', ')}</assistant_access>`;
+}
+
 export async function* replyStream(sessionId: string, question: string, userId: string): AsyncGenerator<ChatChunk> {
   const session = await prisma.chatSession.findUnique({
     where: { id: sessionId },
@@ -140,8 +164,15 @@ export async function* replyStream(sessionId: string, question: string, userId: 
   const choice = resolveChoice(settings, await projectClaude(session.projectId), 'chat');
   const project = await prisma.project.findUnique({ where: { id: session.projectId }, select: { id: true, slug: true, name: true } });
   const subject = chatSubjectOf(session.subject);
-  const live = await buildContext({ projectId: session.projectId, resourceId: session.resourceId, findingId: session.findingId, history: settings.history });
-  const context = subject ? `${live}\n\n${subjectBlock(subject)}` : live;
+  const access = await projectAssistantGrants(userId, session.projectId);
+  if (!access) {
+    yield { kind: 'error', message: 'You have no access to this project.' };
+    return;
+  }
+  const grants = access.grants;
+  const full = isFullAccess(grants);
+  const live = await buildContext({ projectId: session.projectId, resourceId: session.resourceId, findingId: session.findingId, history: settings.history && grants.metrics, scopes: full ? null : scopesOfGrants(grants) });
+  const context = `${subject ? `${live}\n\n${subjectBlock(subject)}` : live}\n\n${accessBlock(access.role, grants)}`;
   const history: HistoryTurn[] = session.messages
     .filter((message) => message.role === 'user' || message.role === 'assistant')
     .slice(-20)
@@ -174,7 +205,15 @@ export async function* replyStream(sessionId: string, question: string, userId: 
       history,
       context,
       question,
-      tools: combineTools(settings.history ? historyTools(session.projectId) : undefined, project ? logTools(project, userId) : undefined, project ? consoleTools(project, sessionId, userId) : undefined),
+      tools: grantedTools(
+        combineTools(
+          settings.history ? historyTools(session.projectId) : undefined,
+          project ? logTools(project, userId) : undefined,
+          project ? consoleTools(project, sessionId, userId) : undefined,
+          project ? exploreTools({ project, user: { id: userId, role: access.role }, grants, consoleAdmin: can(access.role, 'admin') }) : undefined,
+        ),
+        grants,
+      ),
     });
   }
 

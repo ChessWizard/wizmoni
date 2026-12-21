@@ -10,7 +10,7 @@ import type * as StoreModule from '@/services/metrics/store';
 const url = process.env.WIZMONI_TEST_DATABASE_URL;
 
 const fake = vi.hoisted(() => ({
-  user: null as null | { id: string; email: string; name: string; role: 'OWNER' | 'ADMIN' | 'OPERATOR' | 'VIEWER'; locale: string | null },
+  user: null as null | { id: string; email: string; name: string; role: 'OWNER' | 'ADMIN' | 'DEVELOPER' | 'VIEWER'; locale: string | null },
   keys: new Map<string, string[]>(),
   apiKey: 'sk-ant-test' as string | null,
   reply: null as null | (() => unknown),
@@ -103,7 +103,7 @@ describe.skipIf(!url)('Claude dashboard planner on PostgreSQL', () => {
   const users: string[] = [];
   const suffix = Math.random().toString(36).slice(2, 8);
 
-  async function user(name: string, role: 'OPERATOR' | 'VIEWER') {
+  async function user(name: string, role: 'DEVELOPER' | 'VIEWER') {
     const created = await prisma.user.create({ data: { email: `${name}-${suffix}@example.test`, name: `${name} ${suffix}`, passwordHash: 'x', role } });
     users.push(created.id);
     return { id: created.id, email: created.email, name: created.name, role, locale: null };
@@ -131,7 +131,7 @@ describe.skipIf(!url)('Claude dashboard planner on PostgreSQL', () => {
     const foreign = await prisma.resource.create({ data: { projectId: elsewhere.id, kind: 'nats', name: 'nats-other', config: {} } });
     fake.keys.set(nats.id, ['consumer.ORDERS/fulfiller.backlog', 'consumer.ORDERS/fulfiller.ack_rate', 'js.storage_pct']);
     fake.keys.set(foreign.id, ['js.storage_pct']);
-    const operator = await user('plan-operator', 'OPERATOR');
+    const operator = await user('plan-operator', 'DEVELOPER');
     const viewer = await user('plan-viewer', 'VIEWER');
 
     fake.user = viewer;
@@ -216,7 +216,7 @@ describe.skipIf(!url)('Claude dashboard planner on PostgreSQL', () => {
     const config = postgresConfigSchema.parse({ address: target.hostname, port: Number(target.port || 5432), database: target.pathname.slice(1), username: decodeURIComponent(target.username), sslMode: 'disable' });
     const pg = await prisma.resource.create({ data: { projectId: project.id, kind: 'postgres', name: `pg-plan-${suffix}`, config, secret: encryptJson({ password: decodeURIComponent(target.password) }) } });
     const nats = await prisma.resource.create({ data: { projectId: project.id, kind: 'nats', name: `nats-plan-${suffix}`, config: {} } });
-    fake.user = await user('plan-sql', 'OPERATOR');
+    fake.user = await user('plan-sql', 'DEVELOPER');
     fake.calls.length = 0;
     fake.reply = (): DashboardPlan => ({
       name: 'Siparişler',

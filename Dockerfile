@@ -46,6 +46,17 @@ RUN --mount=type=cache,target=/root/.npm,sharing=locked \
  && node node_modules/prisma/build/index.js generate --schema prisma/schema.prisma \
  && rm /tmp/package-lock.json
 
+FROM ${NODE_IMAGE} AS pgvector
+ARG POSTGRES_MAJOR=17
+ARG PGVECTOR_VERSION=0.8.1
+RUN apk add --no-cache build-base git "postgresql${POSTGRES_MAJOR}" "postgresql${POSTGRES_MAJOR}-dev" \
+ && git clone --depth 1 --branch "v${PGVECTOR_VERSION}" https://github.com/pgvector/pgvector.git /tmp/pgvector \
+ && test -x "/usr/libexec/postgresql${POSTGRES_MAJOR}/pg_config" \
+ && make -C /tmp/pgvector PG_CONFIG="/usr/libexec/postgresql${POSTGRES_MAJOR}/pg_config" OPTFLAGS="" with_llvm=no \
+ && make -C /tmp/pgvector install PG_CONFIG="/usr/libexec/postgresql${POSTGRES_MAJOR}/pg_config" OPTFLAGS="" with_llvm=no DESTDIR=/opt/pgvector \
+ && test -f "/opt/pgvector/usr/lib/postgresql${POSTGRES_MAJOR}/vector.so" \
+ && rm -rf /tmp/pgvector
+
 FROM ${NODE_IMAGE} AS runtime
 
 # The built-in database's major version is fixed: a data folder opens only with the major
@@ -68,6 +79,7 @@ RUN if [ "$INSTALL_CLAUDE_CODE" = "true" ]; then \
     fi
 
 COPY --from=natsbox /usr/local/bin/nats /usr/local/bin/nats
+COPY --from=pgvector /opt/pgvector/ /
 COPY --from=native /opt/wizmoni/native /opt/wizmoni/native
 
 WORKDIR /app

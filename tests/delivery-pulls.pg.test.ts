@@ -15,7 +15,7 @@ const MERGE = 'c'.repeat(40);
 const PATCH = ['@@ -1,3 +1,4 @@', ' package main', '+import "time"', ' func main() {', ' }'].join('\n');
 
 const fake = vi.hoisted(() => ({
-  user: null as null | { id: string; email: string; name: string; role: 'OWNER' | 'ADMIN' | 'OPERATOR' | 'VIEWER'; locale: string | null },
+  user: null as null | { id: string; email: string; name: string; role: 'OWNER' | 'ADMIN' | 'DEVELOPER' | 'VIEWER'; locale: string | null },
   apiKey: 'sk-ant-test' as string | null,
   reply: null as null | (() => unknown),
   calls: [] as { context: string; instruction: string }[],
@@ -129,7 +129,7 @@ describe.skipIf(!url)('Pull requests, impact analysis and the regression watch o
   const suffix = Math.random().toString(36).slice(2, 8);
   const originalSecret = process.env.AUTH_SECRET;
 
-  async function user(name: string, role: 'ADMIN' | 'OPERATOR' | 'VIEWER') {
+  async function user(name: string, role: 'ADMIN' | 'DEVELOPER' | 'VIEWER') {
     const created = await prisma.user.create({ data: { email: `${name}-${suffix}@example.test`, name: `${name} ${suffix}`, passwordHash: 'x', role } });
     users.push(created.id);
     return { id: created.id, email: created.email, name: created.name, role, locale: null };
@@ -175,7 +175,7 @@ describe.skipIf(!url)('Pull requests, impact analysis and the regression watch o
     const worker = await prisma.resource.create({ data: { projectId: project.id, kind: 'service', name: 'worker-prod', config: {} } });
     resources.push(api.id, worker.id);
     const admin = await user('pulls-admin', 'ADMIN');
-    const operator = await user('pulls-operator', 'OPERATOR');
+    const operator = await user('pulls-operator', 'DEVELOPER');
     const viewer = await user('pulls-viewer', 'VIEWER');
 
     gh.pull = { number: 7, title: 'Add a timeout', body: 'Adds a timeout.', state: 'open', draft: false, merged: false, mergeable: true, mergeable_state: 'clean', user: { login: 'ana' }, head: { ref: 'fix/timeout', sha: HEAD }, base: { ref: 'main' }, html_url: 'https://github.com/acme/shop/pull/7', additions: 3, deletions: 1, changed_files: 2, commits: 1, created_at: '2026-12-10T08:00:00Z', updated_at: '2026-12-10T10:00:00Z', requested_reviewers: [{ login: 'dee' }], labels: [{ name: 'backend' }] };

@@ -1,7 +1,10 @@
 import { z } from 'zod';
-import { languageName } from '../languages/model';
+import { LANGUAGES, languageName, orderedLanguages } from '../languages/model';
+import { isValidDomain, normalizeDomain } from '../status/design';
 import type { HelpLanguage } from './model';
-import { HELP_ICONS, HELP_KINDS, MAX_BODY, RESERVED_PAGE_SLUGS, helpSlug } from './model';
+import { HELP_ICONS, HELP_KINDS, MAX_BODY, MAX_DOMAINS, MAX_PURPOSE, RESERVED_PAGE_SLUGS, helpSlug } from './model';
+import type { HelpRouting } from './routing';
+import { HELP_LANGUAGE_STYLES, HELP_PAGE_STYLES, PATH_SEGMENT, cleanPagePath, routingOf, validPagePath } from './routing';
 
 export const MAX_PLANNED_SECTIONS = 10;
 export const MAX_PLANNED_PAGES = 24;
@@ -91,14 +94,33 @@ export function draftInstruction(language: HelpLanguage, mode: 'write' | 'improv
   ].join('\n\n');
 }
 
-export function translateInstruction(from: HelpLanguage, to: HelpLanguage): string {
+export function translateInstruction(from: HelpLanguage, to: HelpLanguage, glossary = ''): string {
   return [
     `Translate the help page in <page> from ${languageName(from)} into ${languageName(to)} for the customers who read the help center in ${languageName(to)}.`,
     'Translate the meaning faithfully and naturally, the way a native technical writer would write the page; do not add, drop or reorder content and do not summarise.',
     'Keep the page syntax exactly: the same headings, ":::" blocks with their keywords (note, tip, info, warning, danger, steps, faq, tabs, cards, error), "@tab" lines, lists, tables and code blocks. Translate the titles and text inside them, but never the block keywords.',
     'Keep unchanged: code and commands, values in `inline code`, error codes, URLs, page slugs in links such as [text](page-slug) or [text](page-slug#heading), product and brand names, and placeholders in square brackets apart from their wording.',
     HELP_SYNTAX,
+    ...(glossary ? [`Follow the glossary in <glossary> exactly; it overrides your own word choice.`] : []),
     `Write the title, summary, tags and body in ${languageName(to)}. In notes, list in one or two lines any terms a person should check, or leave it empty.`,
+  ].join('\n\n');
+}
+
+export const helpTextsTranslationSchema = z.object({
+  items: z.array(z.object({ id: z.string(), title: z.string(), description: z.string(), labels: z.array(z.string()) })),
+});
+export type HelpTextsTranslation = z.infer<typeof helpTextsTranslationSchema>;
+
+export const HELP_TEXTS_JSON_SCHEMA = JSON.stringify(z.toJSONSchema(helpTextsTranslationSchema));
+
+export const HELP_TEXTS_JSON_SHAPE = 'Reply with one JSON object and nothing else, in this shape:\n{"items": [{"id": string, "title": string, "description": string, "labels": string[]}]}';
+
+export function textsInstruction(from: HelpLanguage, to: HelpLanguage, glossary = ''): string {
+  return [
+    `Translate the short help center texts in <texts> from ${languageName(from)} into ${languageName(to)}: the help center's title and description, its section titles and descriptions, and the labels of its links and contact button.`,
+    'Keep each text short and natural, as a native writer would name it on a website. Keep product and brand names, error codes and URLs unchanged.',
+    'Return every item with the same id, and the labels in the same order and number as given. Leave a text empty only when the source is empty.',
+    ...(glossary ? ['Follow the glossary in <glossary> exactly; it overrides your own word choice.'] : []),
   ].join('\n\n');
 }
 
@@ -109,6 +131,7 @@ export interface PlannedPage {
   summary: string;
   tags: string[];
   body: string;
+  path?: string | null;
 }
 
 export interface PlannedSection {
@@ -144,7 +167,10 @@ export function cleanDraft(draft: HelpDraft, fallbackTitle: string): HelpDraft {
   };
 }
 
-export function cleanPlan(plan: HelpPlan, taken: { sections: ReadonlySet<string>; pages: ReadonlySet<string> }): PlannedSection[] {
+type PlanLike = { summary?: string; sections: { title: string; slug: string; description: string; icon: (typeof HELP_ICONS)[number] | null; pages: (HelpPlan['sections'][number]['pages'][number] & { path?: string })[] }[] };
+
+export function cleanPlan(plan: PlanLike, taken: { sections: ReadonlySet<string>; pages: ReadonlySet<string>; searchPath?: string }): PlannedSection[] {
+  const paths = new Set<string>();
   const pages = new Set(taken.pages);
   const sections = new Map<string, PlannedSection>();
   let total = 0;
@@ -161,11 +187,100 @@ export function cleanPlan(plan: HelpPlan, taken: { sections: ReadonlySet<string>
       let pageSlug = base;
       for (let suffix = 2; pages.has(pageSlug); suffix += 1) pageSlug = `${base.slice(0, 60)}-${suffix}`;
       pages.add(pageSlug);
-      target.pages.push({ title: pageTitle, slug: pageSlug, kind: page.kind, summary: clip(page.summary, 300), tags: cleanTags(page.tags, 8), body: page.body.trim().slice(0, MAX_BODY) });
+      const path = cleanPagePath(page.path ?? null);
+      const usable = path && validPagePath(path) && !RESERVED_PAGE_SLUGS.includes(path.split('/')[0]) && path.split('/')[0] !== (taken.searchPath ?? 'search') && !paths.has(path) ? path : null;
+      if (usable) paths.add(usable);
+      target.pages.push({ title: pageTitle, slug: pageSlug, kind: page.kind, summary: clip(page.summary, 300), tags: cleanTags(page.tags, 8), body: page.body.trim().slice(0, MAX_BODY), ...(page.path !== undefined ? { path: usable } : {}) });
       total += 1;
     }
     if (target.pages.length) sections.set(slug, target);
     if (sections.size >= MAX_PLANNED_SECTIONS) break;
   }
   return [...sections.values()];
+}
+
+const blueprintPageSchema = plannedPageSchema.extend({ path: z.string() });
+
+export const helpBlueprintSchema = z.object({
+  summary: z.string(),
+  title: z.string(),
+  slug: z.string(),
+  purpose: z.string(),
+  description: z.string(),
+  language: z.enum(LANGUAGES),
+  languages: z.array(z.enum(LANGUAGES)),
+  routing: z.object({ languageStyle: z.enum(HELP_LANGUAGE_STYLES), pageStyle: z.enum(HELP_PAGE_STYLES), searchPath: z.string() }),
+  domains: z.array(z.object({ host: z.string(), language: z.enum(LANGUAGES).nullable() })),
+  sections: z.array(
+    z.object({
+      title: z.string(),
+      slug: z.string(),
+      description: z.string(),
+      icon: z.enum(HELP_ICONS).nullable(),
+      pages: z.array(blueprintPageSchema),
+    }),
+  ),
+});
+export type HelpBlueprintRaw = z.infer<typeof helpBlueprintSchema>;
+
+export const HELP_BLUEPRINT_JSON_SCHEMA = JSON.stringify(z.toJSONSchema(helpBlueprintSchema));
+
+export const HELP_BLUEPRINT_JSON_SHAPE = `Reply with one JSON object and nothing else, in this shape:
+{"summary": string, "title": string, "slug": string, "purpose": string, "description": string, "language": ${LANGUAGES.map((code) => `"${code}"`).join('|')}, "languages": string[], "routing": {"languageStyle": ${HELP_LANGUAGE_STYLES.map((style) => `"${style}"`).join('|')}, "pageStyle": ${HELP_PAGE_STYLES.map((style) => `"${style}"`).join('|')}, "searchPath": string}, "domains": [{"host": string, "language": string|null}], "sections": [{"title": string, "slug": string, "description": string, "icon": ${HELP_ICONS.map((icon) => `"${icon}"`).join('|')}|null, "pages": [{"title": string, "slug": string, "path": string, "kind": ${HELP_KINDS.map((kind) => `"${kind}"`).join('|')}, "summary": string, "tags": string[], "body": string}]}]}`;
+
+export interface HelpBlueprint {
+  summary: string;
+  title: string;
+  slug: string;
+  purpose: string | null;
+  description: string | null;
+  language: HelpLanguage;
+  languages: HelpLanguage[];
+  routing: Pick<HelpRouting, 'languageStyle' | 'pageStyle' | 'searchPath'>;
+  domains: { host: string; language: HelpLanguage | null }[];
+  sections: PlannedSection[];
+}
+
+export function blueprintInstruction(mode: 'new' | 'existing', language: HelpLanguage): string {
+  return [
+    ...RULES,
+    'You set up a help center from the description in <request>: who it is for and what it is for. A project can have several help centers, each with its own purpose, such as one for customers and one for partners or developers.',
+    mode === 'existing'
+      ? 'The help center in <current_help_center> already exists. Keep its title, slug and languages unless the request asks to change them, and propose only new sections and pages that fill gaps; to add pages to an existing section, repeat that section with the same slug and list only the new pages.'
+      : 'Propose a new help center: a title, a short lowercase slug for its address, its purpose in one or two sentences, and a one-line description for its home page.',
+    `Choose the default language ("language") and any other languages ("languages") from: ${LANGUAGES.map((code) => `${code} (${languageName(code)})`).join(', ')}. Offer other languages only when the request asks for them or names readers who need them.`,
+    'Choose the addresses: languageStyle "prefix" serves the default language without a prefix and others under /<code>/, "prefix-all" puts every language under its code, "domain" serves each language on its own domain. pageStyle "flat" gives pages addresses like /<page>, "section" like /<section>/<page>. searchPath is one lowercase word for the search page, usually "search" or its translation.',
+    'Suggest custom domains only when the request names them; never invent a domain. For the domain style, set each domain\'s language.',
+    'A page "path" is its address when it should differ from the slug, in lowercase words joined by hyphens with "/" between parts; leave it empty to use the slug.',
+    `Plan at most ${MAX_PLANNED_SECTIONS} sections and ${MAX_PLANNED_PAGES} pages in total, ordered as a reader would read them. For each page write a first draft of about 150 to 400 words in the syntax below.`,
+    HELP_SYNTAX,
+    `Write the title, purpose, description, section and page texts in ${mode === 'existing' ? languageName(language) : 'the default language you chose'}. The summary explains in two or three lines what you set up and why.`,
+  ].join('\n\n');
+}
+
+export function cleanBlueprint(raw: HelpBlueprintRaw, taken: { sections: ReadonlySet<string>; pages: ReadonlySet<string> }, fixed: { language: HelpLanguage } | null = null): HelpBlueprint {
+  const language = fixed?.language ?? raw.language;
+  const languages = orderedLanguages(raw.languages).filter((code) => code !== language);
+  const routing = routingOf({ languageStyle: raw.routing.languageStyle, pageStyle: raw.routing.pageStyle, searchPath: raw.routing.searchPath });
+  const title = clip(raw.title, 120);
+  const domains: HelpBlueprint['domains'] = [];
+  for (const item of raw.domains) {
+    const host = normalizeDomain(item.host);
+    if (!isValidDomain(host) || domains.some((domain) => domain.host === host)) continue;
+    domains.push({ host, language: item.language && (item.language === language || languages.includes(item.language)) ? item.language : null });
+    if (domains.length >= MAX_DOMAINS) break;
+  }
+  const slug = helpSlug(raw.slug || title) || helpSlug(title);
+  return {
+    summary: raw.summary.trim().slice(0, 2000),
+    title: title.length >= 2 ? title : 'Help center',
+    slug: slug && PATH_SEGMENT.test(slug) ? slug : 'help',
+    purpose: clip(raw.purpose, MAX_PURPOSE) || null,
+    description: clip(raw.description, 400) || null,
+    language,
+    languages,
+    routing: { languageStyle: routing.languageStyle, pageStyle: routing.pageStyle, searchPath: routing.searchPath },
+    domains,
+    sections: cleanPlan(raw, { ...taken, searchPath: routing.searchPath }),
+  };
 }

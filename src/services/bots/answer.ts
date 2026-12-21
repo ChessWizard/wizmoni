@@ -1,4 +1,5 @@
 import type { BotProvider, ProjectAccess } from '@/core/bots/model';
+import type { SourceUse } from '@/core/bots/sources';
 import { RESOURCE_SCOPES } from '@/core/bots/model';
 import type { ReplyMode } from '@/core/bots/prompt';
 import { botSystemPrompt, botTurnContext } from '@/core/bots/prompt';
@@ -14,11 +15,15 @@ import { listResources } from '@/services/resources/repo';
 import { projectClaude } from '@/services/settings/project-claude';
 import { anthropicKey, assistantSettings } from '@/services/settings/settings';
 import type { BotRecord } from './repo';
+import type { ToolSource } from './sources';
+import { botToolSources } from './sources';
 import type { ToolUse } from './tools';
 import { botTools } from './tools';
 
+export type { SourceUse } from '@/core/bots/sources';
+
 export interface AnswerInput {
-  bot: Pick<BotRecord, 'name' | 'description' | 'audience' | 'config'>;
+  bot: Pick<BotRecord, 'name' | 'description' | 'audience' | 'config'> & Partial<Pick<BotRecord, 'id'>>;
   knowledge: readonly { title: string; content: string }[];
   access: readonly ProjectAccess[];
   provider: BotProvider;
@@ -38,7 +43,10 @@ export interface AnswerMeta {
   model: string | null;
   inputTokens: number;
   outputTokens: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
   tools: ToolUse[];
+  sources: SourceUse[];
   ms: number;
   error?: string;
 }
@@ -89,7 +97,8 @@ export async function answerAsBot(request: AnswerInput): Promise<AnswerResult> {
   const input: AnswerInput = { ...request, access, focus };
   const started = input.now ?? Date.now();
   const uses: ToolUse[] = [];
-  const meta = (extra: Partial<AnswerMeta> = {}): AnswerMeta => ({ model: null, inputTokens: 0, outputTokens: 0, tools: uses, ms: Date.now() - started, ...extra });
+  const cited: SourceUse[] = [];
+  const meta = (extra: Partial<AnswerMeta> = {}): AnswerMeta => ({ model: null, inputTokens: 0, outputTokens: 0, tools: uses, sources: cited, ms: Date.now() - started, ...extra });
   const { key } = await anthropicKey();
   if (!key) return { text: '', actions: [], handedOff: null, error: 'bots.error.noKey', meta: meta({ error: 'bots.error.noKey' }) };
 
@@ -101,6 +110,7 @@ export async function answerAsBot(request: AnswerInput): Promise<AnswerResult> {
     live = await buildContext({ projectId: input.focus.projectId, history: settings.history && input.focus.scopes.has('metrics'), scopes: input.focus.scopes }).catch(() => null);
   }
   const resources = internal ? await visibleResources(input.access) : new Map<string, string[]>();
+  const sources: ToolSource[] = input.bot.id ? await botToolSources(input.bot.id).catch(() => []) : [];
   let handedOff: string | null = null;
   const tools = botTools(
     {
@@ -112,10 +122,12 @@ export async function answerAsBot(request: AnswerInput): Promise<AnswerResult> {
       onHandOff: async (reason) => {
         handedOff = reason || 'hand-off';
       },
+      sources,
     },
     uses,
+    cited,
   );
-  const system = botSystemPrompt({ name: input.bot.name, description: input.bot.description, audience: input.bot.audience, config: input.bot.config, knowledge: input.knowledge });
+  const system = botSystemPrompt({ name: input.bot.name, description: input.bot.description, audience: input.bot.audience, config: input.bot.config, knowledge: input.knowledge, sources: sources.map((source) => ({ name: source.name, kind: source.kind, live: source.config.liveRead })) });
   const context = botTurnContext({
     now: new Date(started).toISOString(),
     provider: input.provider,
@@ -129,6 +141,7 @@ export async function answerAsBot(request: AnswerInput): Promise<AnswerResult> {
     resources,
     greeted: input.greeted ?? null,
     openWith: input.openWith ?? null,
+    sources: sources.length > 0,
   });
 
   let text = '';
@@ -137,6 +150,8 @@ export async function answerAsBot(request: AnswerInput): Promise<AnswerResult> {
   let model: string | null = null;
   let inputTokens = 0;
   let outputTokens = 0;
+  let cacheReadTokens = 0;
+  let cacheWriteTokens = 0;
   const actions: ActionView[] = [];
   try {
     for await (const chunk of apiChat({ apiKey: key, model: choice.model, effort: choice.effort, fallbacks: settings.fallbacks, history: input.history, context, question: input.question, tools, system })) {
@@ -148,11 +163,13 @@ export async function answerAsBot(request: AnswerInput): Promise<AnswerResult> {
         model = typeof chunk.meta.model === 'string' ? chunk.meta.model : null;
         inputTokens = typeof chunk.meta.inputTokens === 'number' ? chunk.meta.inputTokens : 0;
         outputTokens = typeof chunk.meta.outputTokens === 'number' ? chunk.meta.outputTokens : 0;
+        cacheReadTokens = typeof chunk.meta.cacheReadTokens === 'number' ? chunk.meta.cacheReadTokens : 0;
+        cacheWriteTokens = typeof chunk.meta.cacheWriteTokens === 'number' ? chunk.meta.cacheWriteTokens : 0;
       }
     }
   } catch (caught) {
     error = describeError(caught);
   }
   const answer = (text || streamed).trim();
-  return { text: answer, actions, handedOff, error, meta: meta({ model, inputTokens, outputTokens, ...(error ? { error } : {}) }) };
+  return { text: answer, actions, handedOff, error, meta: meta({ model, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, ...(error ? { error } : {}) }) };
 }

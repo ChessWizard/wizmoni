@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ACCESS_SCOPES, PUBLIC_SCOPES, ROLE_SCOPES, grantProblem } from '@/core/bots/model';
 import { HELP_READ_TOOL, HELP_SEARCH_TOOL, scopeOfTool, toolNames } from '@/core/bots/tools';
 import { errorId, helpErrorCodes, helpText, helpToc, pageReference, parseHelp, safeHref, stripInline } from '@/core/help/content';
-import { centerTextsSchema, extraLanguages, helpCenterInputSchema, helpLanguagesOf, helpPageInputSchema, helpSectionInputSchema, publishedSchema } from '@/core/help/model';
+import { centerTextsSchema, extraLanguages, helpCenterInputSchema, helpDomainInputSchema, helpLanguagesOf, helpPageInputSchema, helpSectionInputSchema, publishedSchema } from '@/core/help/model';
 import { HELP_SITE_KEYS, HELP_SITE_TEXT } from '@/core/help/site-text';
 import { LANGUAGES } from '@/core/languages/model';
 import { siteTranslator } from '@/features/help/site-text';
@@ -160,10 +160,13 @@ describe('help center search', () => {
 
 describe('help center input', () => {
   it('normalizes the center settings', () => {
-    const parsed = helpCenterInputSchema.parse({ title: 'Destek', slug: 'Destek-Merkezi', domain: 'HTTPS://Help.Example.com/', accent: '#AABBCC', links: [{ label: 'Durum', url: 'https://status.example.com' }], contact: { label: 'Bize yazın', url: 'mailto:destek@example.com' } });
-    expect(parsed).toMatchObject({ slug: 'destek-merkezi', domain: 'help.example.com', accent: '#aabbcc', language: 'tr', enabled: false, description: null });
+    const parsed = helpCenterInputSchema.parse({ title: 'Destek', slug: 'Destek-Merkezi', purpose: '  API müşterileri  ', accent: '#AABBCC', links: [{ label: 'Durum', url: 'https://status.example.com' }], contact: { label: 'Bize yazın', url: 'mailto:destek@example.com' } });
+    expect(parsed).toMatchObject({ slug: 'destek-merkezi', purpose: 'API müşterileri', accent: '#aabbcc', language: 'tr', enabled: false, description: null });
+    expect(helpCenterInputSchema.parse({ title: 'Destek', slug: 'destek', purpose: '   ' }).purpose).toBeNull();
+    expect(helpCenterInputSchema.safeParse({ title: 'Destek', slug: 'destek', purpose: 'x'.repeat(601) }).error?.issues[0]?.message).toBe('help.error.purpose');
     expect(helpCenterInputSchema.safeParse({ title: 'Destek', slug: 'destek', links: [{ label: 'x', url: 'javascript:alert(1)' }] }).error?.issues[0]?.message).toBe('help.error.link');
-    expect(helpCenterInputSchema.safeParse({ title: 'Destek', slug: 'destek', domain: 'not a domain' }).error?.issues[0]?.message).toBe('help.error.domain');
+    expect(helpDomainInputSchema.parse({ host: 'HTTPS://Help.Example.com/', language: 'de' })).toEqual({ host: 'help.example.com', language: 'de', primary: false });
+    expect(helpDomainInputSchema.safeParse({ host: 'not a domain' }).error?.issues[0]?.message).toBe('help.error.domain');
     expect(helpCenterInputSchema.safeParse({ title: 'D', slug: 'destek' }).error?.issues[0]?.message).toBe('help.error.title');
   });
 
@@ -204,8 +207,8 @@ describe('help center languages', () => {
   it('keeps the default language first and drops unknown ones', () => {
     expect(extraLanguages('tr', ['de', 'tr', 'xx', 'en', 'de'])).toEqual(['en', 'de']);
     expect(helpLanguagesOf({ language: 'de', languages: ['tr', 'en'] })).toEqual(['de', 'tr', 'en']);
-    expect(centerTextsSchema.parse({ en: { title: 'Support', links: ['Product', 5] }, xx: { title: 'No' }, de: 'broken' })).toEqual({ en: { title: 'Support', description: '', links: [], contact: '' } });
-    expect(helpCenterInputSchema.parse({ title: 'Destek', slug: 'destek', languages: ['en'], texts: { en: { title: 'Support' } } })).toMatchObject({ languages: ['en'], texts: { en: { title: 'Support', description: '', links: [], contact: '' } } });
+    expect(centerTextsSchema.parse({ en: { title: 'Support', links: ['Product', 5] }, xx: { title: 'No' }, de: 'broken' })).toEqual({ en: { title: 'Support', description: '', links: [], contact: '', source: '' } });
+    expect(helpCenterInputSchema.parse({ title: 'Destek', slug: 'destek', languages: ['en'], texts: { en: { title: 'Support' } } })).toMatchObject({ languages: ['en'], texts: { en: { title: 'Support', description: '', links: [], contact: '', source: '' } } });
     expect(helpCenterInputSchema.safeParse({ title: 'Destek', slug: 'destek', languages: ['xx'] }).success).toBe(false);
   });
 });

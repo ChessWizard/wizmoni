@@ -1,4 +1,4 @@
-import { can } from '@/core/auth/roles';
+import { permits } from '@/core/auth/claims';
 import type { BackupStrategy, RetentionRule, TargetKind } from '@/core/backups/types';
 import { backupOverdue, backupSubject, gcsTargetSchema, localTargetSchema, sftpTargetSchema, strategiesFor } from '@/core/backups/types';
 import type { ClickHouseConfig, PostgresConfig, NatsConfig } from '@/core/resources/kinds';
@@ -9,7 +9,7 @@ import { prisma } from '@/services/db/client';
 import type { ResourceRecord } from '@/services/resources/repo';
 import { listResources } from '@/services/resources/repo';
 import { BackupsScreen } from '@/features/backups/components/backups-screen';
-import { loadProject } from '@/features/projects/load';
+import { loadProjectArea } from '@/features/projects/load';
 
 function checkedAt(): number {
   return Date.now();
@@ -17,7 +17,7 @@ function checkedAt(): number {
 
 export default async function BackupsPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ policy?: string }> }) {
   const [{ slug }, query] = await Promise.all([params, searchParams]);
-  const [, project] = await Promise.all([requireUser(), loadProject(slug)]);
+  const [, project] = await Promise.all([requireUser(), loadProjectArea(slug, 'backups')]);
   const [targets, policies, resources, credentials] = await Promise.all([
     prisma.backupTarget.findMany({ where: { projectId: project.id }, orderBy: { createdAt: 'asc' } }),
     prisma.backupPolicy.findMany({
@@ -45,8 +45,8 @@ export default async function BackupsPage({ params, searchParams }: { params: Pr
     <BackupsScreen
       key={runFilter ?? 'all'}
       project={{ id: project.id, slug: project.slug }}
-      canOperate={can(project.role, 'operate')}
-      canConfigure={can(project.role, 'configure')}
+      canOperate={permits(project.access, 'backups', 'operate')}
+      canConfigure={permits(project.access, 'backups', 'configure')}
       credentials={credentials.map((item) => ({ id: item.id, name: item.name }))}
       targets={targets.map((target) => {
         const kind = target.kind as TargetKind;

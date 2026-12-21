@@ -4,6 +4,27 @@ Her sürümün getirdikleri, en yenisi önce. Her sürümün imajı Docker Hub'd
 
 [English](CHANGELOG.md)
 
+## 0.1.0-beta.14
+
+### Yeni
+
+- **Proje başına birden fazla yardım merkezi** — bir proje her biri tek bir amaca (müşteriler, API geliştiricileri, iş ortakları) yönelik, kendi sayfaları, dilleri ve tasarımı olan en fazla yirmi yardım merkezi çalıştırabilir. Boş oluşturun ya da Claude'un bir açıklamadan kurmasına izin verin; çoğaltın, sıralayın ya da silin ([Projenin yardım merkezleri](docs/tr/39-help-center.md#projenin-yardım-merkezleri)).
+- **Alan adları ve kendi adres düzeniniz** — her yardım merkezine, isteğe bağlı olarak bir dile bağlanan en fazla on alan adı eklenebilir ve hiçbirinin `/help` altında olması gerekmez: dillerin nasıl görüneceğini (önek, her dil için önek ya da dil başına alan adı), sayfaların düz mü yoksa bölümlerinin altında mı duracağını, arama adresini, bir taban yolu ve kendi yönlendirmelerinizi seçin. Yönlendirmeyi Claude da bir açıklamadan kurabilir ([Alan adları ve yönlendirme](docs/tr/39-help-center.md#alan-adları-ve-yönlendirme)).
+- **Claude ile çevrilen çok dilli içerik** — her sayfanın dil başına bir durumu vardır (eksik, taslak, yayımlanmış, çeviriden sonra kaynak değiştiyse güncel değil), kaynakla yan yana bir görünümü ve dil başına kendi adresi. **Diller** sekmesi her sayfayı × her dili gösterir; Claude terim sözlüğünüze uyarak pek çok sayfayı aynı anda pek çok dile taslak ya da yayımlanmış olarak çevirir ([Diller](docs/tr/39-help-center.md#diller)).
+- **Anlamsal arama** — yardım merkezleri ve bot kaynakları kelimelere olduğu kadar anlama göre de aranır; bir soru, ortak tek bir kelimesi olmasa da diller arasında bile doğru sayfayı bulur. Embedding'ler yerel çok dilli bir modelden (varsayılan, hiçbir şey sunucudan çıkmaz), Voyage AI'dan ya da OpenAI'dan gelir ve PostgreSQL'de, varsa `pgvector` ile tutulur ([Anlamsal arama](docs/tr/40-semantic-search.md)).
+- **Botlar için dış kaynaklar ve MCP** — yardım merkezinin yanında bir bot, eklediğiniz doküman sayfalarından ve sitelerin tamamından (indekslenir, eşitlenir, gerektiğinde canlı okunur) ve uzak MCP sunucularından yanıt verebilir. Her yanıt hangi yardım sayfalarını, pasajları ve MCP araçlarını kullandığını kaydeder; bunlar her yanıtın altında ve **Kaynaklar** sekmesinde görünür ([Dış kaynaklar](docs/tr/38-bots.md#dış-kaynaklar)).
+- **Botlar ve asistan için prompt önbelleği** — her isteğin değişmeyen kısımları (talimatlar, araçlar ve o ana kadarki konuşma) Anthropic'te önbelleğe alınır; devam soruları daha ucuz ve hızlı yanıtlanır. Önbellek okuma ve yazmaları her yanıtın token'larıyla gösterilir.
+- **Düzenlenebilir izinlerle Editör ve Destek rolleri** — izinler artık alan başına (kaynaklar, loglar, panolar, yardım merkezi, botlar ve daha fazlası) dört seviyede ayarlanır: yok, görüntüle, işlem yap ve yapılandır. Geliştirici (Operatör'ün yerine), Editör, Destek ve İzleyici, sahip ve yöneticilerin değiştirebildiği varsayılanlarla başlar; her kişiye özel istisnalar verilebilir ve Claude, kişinin ne yaptığının anlatımından rol ve izin önerebilir ([Roller](docs/tr/12-settings-security.md#roller)).
+- **İzin verilen her şeyi okuyan asistan** — asistan artık erişemediğini söylemek yerine ClickHouse ve PostgreSQL'de salt-okunur SQL çalıştırır; Redis değerlerini ve NATS mesaj içeriklerini, tam içerikleri ve istek/yanıt gövdeleriyle logları, izleri, denetim kaydını, bildirimleri, güvenlik envanterini, akış ve yedekleri ve bot konuşmalarını okur. Her okuma denetim kaydına yazılır ([Her veriyi okumak](docs/tr/11-assistant.md#her-veriyi-okumak-sql-içerikler-izler-ve-denetim-kaydı)).
+- **Rol ve kişi bazlı asistan erişimi** — sahipler ve yöneticiler her zaman tam erişime sahiptir; diğer herkes için asistanın yirmi veri türünden hangilerini okuyabileceğini sahip ve yöneticiler rol ve kişi bazında seçer ([Asistan erişimi](docs/tr/11-assistant.md#asistan-erişimi)).
+
+### Yükseltme notları
+
+- Altı veritabanı migration'ı (`20261231120000_roles_claims`, `20261231130000_help_centers`, `20261231140000_knowledge`, `20261231150000_assistant_access`, `20261231160000_help_design`, `20261231170000_developer_role`) konteyner açılırken uygulanır. Her yardım merkezinin alan adı yeni alan adları tablosuna taşınır ve çalışmaya devam eder.
+- **Operatör rolü artık Geliştirici.** Her operatör, davet, proje rolü ve SSO rol eşlemesi geliştirici olur; SSO rol eşlemelerinde `OPERATOR` hâlâ kabul edilir. Geliştiriciler ayrıca kaynakları, akışları ve testleri yapılandırabilir. Özelleştirilmiş operatör rolü taşınmaz ([Roller](docs/tr/12-settings-security.md#roller)).
+- İmaj artık gömülü PostgreSQL'i için `pgvector` ile gelir. Kendi PostgreSQL'inizi kullanıyorsanız büyük yardım merkezlerinde hızlı anlamsal arama için `pgvector` kurun; kurmasanız da arama çalışır.
+- Yerel embedding modeli (yaklaşık 135 MB) yalnızca **Ayarlar → Asistan → Anlamsal arama**'dan ya da `WIZMONI_EMBED_AUTO_DOWNLOAD=true` ile açılışta indirilir; o zamana kadar arama kelimeyle çalışır ([Kurulum](docs/tr/02-install.md)).
+
 ## 0.1.0-beta.13
 
 ### Yeni

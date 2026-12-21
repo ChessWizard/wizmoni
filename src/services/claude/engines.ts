@@ -94,6 +94,34 @@ function modelOptions(model: string, effort: Effort, fallbacks: boolean) {
   };
 }
 
+type CacheControl = { type: 'ephemeral' };
+const EPHEMERAL: CacheControl = { type: 'ephemeral' };
+
+function markLast(message: BetaMessageParam): BetaMessageParam {
+  if (typeof message.content === 'string') return { ...message, content: [{ type: 'text', text: message.content, cache_control: EPHEMERAL }] } as BetaMessageParam;
+  if (!Array.isArray(message.content)) return message;
+  const blocks = [...message.content];
+  for (let index = blocks.length - 1; index >= 0; index -= 1) {
+    const block = blocks[index];
+    if (block.type === 'text' || block.type === 'tool_result' || block.type === 'tool_use') {
+      blocks[index] = { ...block, cache_control: EPHEMERAL } as typeof block;
+      return { ...message, content: blocks } as BetaMessageParam;
+    }
+  }
+  return message;
+}
+
+export function cacheMarked(messages: readonly BetaMessageParam[], historyEnd: number): BetaMessageParam[] {
+  const marks = new Set<number>();
+  if (historyEnd > 0) marks.add(historyEnd - 1);
+  if (messages.length) marks.add(messages.length - 1);
+  return messages.map((message, index) => (marks.has(index) ? markLast(message) : message));
+}
+
+export function cachedTools<T extends { name: string }>(definitions: readonly T[]): (T & { cache_control?: CacheControl })[] {
+  return definitions.map((definition, index) => (index === definitions.length - 1 ? { ...definition, cache_control: EPHEMERAL } : definition));
+}
+
 export async function* apiChat(input: {
   apiKey: string;
   model: string;
@@ -111,7 +139,8 @@ export async function* apiChat(input: {
     ...input.history.map((turn) => ({ role: turn.role, content: turn.content })),
     { role: 'user' as const, content: userTurn(input.context, input.question) },
   ];
-  const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 };
+  const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+  const historyEnd = input.history.length;
   let text = '';
   let toolCalls = 0;
   let rounds = 0;
@@ -125,9 +154,9 @@ export async function* apiChat(input: {
       const messageStream = client.beta.messages.stream({
         model: input.model,
         max_tokens: Math.min(64_000, options.traits.maxOutput),
-        system: [{ type: 'text', text: input.system ?? CHAT_SYSTEM, cache_control: { type: 'ephemeral' } }],
-        messages,
-        ...(input.tools ? { tools: input.tools.definitions } : {}),
+        system: [{ type: 'text', text: input.system ?? CHAT_SYSTEM, cache_control: EPHEMERAL }],
+        messages: cacheMarked(messages, historyEnd),
+        ...(input.tools ? { tools: cachedTools(input.tools.definitions) } : {}),
         ...options.thinking,
         ...(options.effort ? { output_config: { effort: options.effort } } : {}),
         ...options.fallbacks,
@@ -154,6 +183,7 @@ export async function* apiChat(input: {
       usage.inputTokens += final.usage.input_tokens;
       usage.outputTokens += final.usage.output_tokens;
       usage.cacheReadTokens += final.usage.cache_read_input_tokens ?? 0;
+      usage.cacheWriteTokens += final.usage.cache_creation_input_tokens ?? 0;
       if (final.stop_reason === 'refusal') {
         yield { kind: 'error', message: final.stop_details?.explanation ?? 'The model declined this request.' };
         return;

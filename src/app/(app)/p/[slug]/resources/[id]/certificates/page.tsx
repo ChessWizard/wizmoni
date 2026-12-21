@@ -1,5 +1,5 @@
+import { permits } from '@/core/auth/claims';
 import { notFound } from 'next/navigation';
-import { can } from '@/core/auth/roles';
 import { requireUser } from '@/services/auth/guard';
 import { DEFAULT_EXPIRY_STEPS } from '@/core/certs/types';
 import { managedCertificates } from '@/services/certs/cert-manager';
@@ -8,12 +8,12 @@ import { reachableTargets } from '@/services/hosts/access';
 import { renewalViews } from '@/services/certs/store';
 import { getResource } from '@/services/resources/repo';
 import { certExpirySteps } from '@/services/security/scan';
-import { loadProject } from '@/features/projects/load';
+import { loadProjectArea } from '@/features/projects/load';
 import { CertificatesScreen } from '@/features/certificates/components/certificates-screen';
 
 export default async function CertificatesPage({ params }: { params: Promise<{ slug: string; id: string }> }) {
   const { slug, id } = await params;
-  const [, project, resource] = await Promise.all([requireUser(), loadProject(slug), getResource(id)]);
+  const [, project, resource] = await Promise.all([requireUser(), loadProjectArea(slug, 'resources'), getResource(id)]);
   if (!resource || resource.projectId !== project.id) notFound();
   const targets = await reachableTargets(resource);
   const groups = await Promise.all(
@@ -36,7 +36,7 @@ export default async function CertificatesPage({ params }: { params: Promise<{ s
       renewals={renewals}
       steps={steps ?? DEFAULT_EXPIRY_STEPS}
       hostType={targets[0]?.host.type ?? 'none'}
-      canOperate={can(project.role, 'operate')}
+      canOperate={permits(project.access, 'resources', 'operate')}
     />
   );
 }

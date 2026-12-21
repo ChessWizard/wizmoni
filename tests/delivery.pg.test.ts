@@ -8,7 +8,7 @@ const SECRET = 'delivery-test-secret-0123456789abcdef';
 const TOKEN = 'github_pat_11TEST000000000000_abcdefghijklmnopqrstuvwxyz0123';
 
 const fake = vi.hoisted(() => ({
-  user: null as null | { id: string; email: string; name: string; role: 'OWNER' | 'ADMIN' | 'OPERATOR' | 'VIEWER'; locale: string | null },
+  user: null as null | { id: string; email: string; name: string; role: 'OWNER' | 'ADMIN' | 'DEVELOPER' | 'VIEWER'; locale: string | null },
 }));
 
 vi.mock('@/services/auth/session', async (importOriginal) => ({
@@ -60,7 +60,7 @@ describe.skipIf(!url)('Delivery on PostgreSQL with a fake GitHub', () => {
   const suffix = Math.random().toString(36).slice(2, 8);
   const originalSecret = process.env.AUTH_SECRET;
 
-  async function user(name: string, role: 'ADMIN' | 'OPERATOR' | 'VIEWER') {
+  async function user(name: string, role: 'ADMIN' | 'DEVELOPER' | 'VIEWER') {
     const created = await prisma.user.create({ data: { email: `${name}-${suffix}@example.test`, name: `${name} ${suffix}`, passwordHash: 'x', role } });
     users.push(created.id);
     return { id: created.id, email: created.email, name: created.name, role, locale: null };
@@ -100,7 +100,7 @@ describe.skipIf(!url)('Delivery on PostgreSQL with a fake GitHub', () => {
     const api = await prisma.resource.create({ data: { projectId: project.id, kind: 'service', name: 'api-prod', config: {} } });
     const foreign = await prisma.resource.create({ data: { projectId: other.id, kind: 'service', name: 'foreign', config: {} } });
     const admin = await user('delivery-admin', 'ADMIN');
-    const operator = await user('delivery-operator', 'OPERATOR');
+    const operator = await user('delivery-operator', 'DEVELOPER');
     const viewer = await user('delivery-viewer', 'VIEWER');
 
     fake.user = operator;

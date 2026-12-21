@@ -5,8 +5,9 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, useTransition } from 'react';
 import type { ReactNode } from 'react';
 import useSWR from 'swr';
+import type { Area } from '@/core/auth/claims';
+import { areaOfSegment } from '@/core/auth/claims';
 import type { Role } from '@/core/auth/roles';
-import { can } from '@/core/auth/roles';
 import { translateDynamic } from '@/shared/i18n/translate';
 import { useLocale, useTranslator } from '@/shared/i18n/provider';
 import { cn } from '@/shared/lib/cn';
@@ -58,6 +59,7 @@ export interface ShellProject {
   slug: string;
   name: string;
   environment?: string;
+  areas?: Area[];
 }
 
 interface NotificationsPayload {
@@ -160,7 +162,7 @@ export function AppShell({
   children,
 }: {
   projects: ShellProject[];
-  user: { name: string; email: string; role: Role };
+  user: { name: string; email: string; role: Role; consoleAreas?: Area[] };
   railClosed: boolean;
   theme: 'dark' | 'light' | 'system';
   brand: BrandView;
@@ -229,7 +231,9 @@ export function AppShell({
         {project ? (
           <>
             <div className="rail-section eyebrow">{project.name}</div>
-            {PROJECT_SECTIONS.map((section) => (
+            {PROJECT_SECTIONS.map((section) => ({ ...section, items: section.items.filter((item) => !project.areas || project.areas.includes(areaOfSegment(item.segment))) }))
+              .filter((section) => section.items.length > 0)
+              .map((section) => (
               <div key={section.label} className="rail-group" role="group" aria-label={t(section.label)}>
                 <div className="rail-group-label">{t(section.label)}</div>
                 {section.items.map((item) => (
@@ -255,7 +259,7 @@ export function AppShell({
           <Icon name="layers" />
           <span className="label">{t('nav.projects')}</span>
         </Link>
-        {can(user.role, 'admin') ? (
+        {user.consoleAreas?.includes('bots') ? (
           <Link href="/bots" className={cn('nav-item', pathname.startsWith('/bots') && 'is-on')} title={t('nav.bots')}>
             <Icon name="bot" />
             <span className="label">{t('nav.bots')}</span>
@@ -306,7 +310,7 @@ export function AppShell({
           </div>
           <SearchButton onOpen={openPalette} />
           {project ? <ViewsMenu project={project} onSave={saveView} onEdit={editView} /> : null}
-          {project ? <Bell project={project} /> : null}
+          {project && (!project.areas || project.areas.includes('notifications')) ? <Bell project={project} /> : null}
           <LanguageSwitch />
           <UserMenu user={user} theme={theme} />
         </header>

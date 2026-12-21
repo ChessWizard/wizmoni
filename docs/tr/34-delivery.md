@@ -224,7 +224,7 @@ Pencere şu sırayla çalışır:
 
 wizmoni girdileri GitHub'ı çağırmadan önce sunucuda yeniden denetler. GitHub hangi çalıştırmayı başlattığını söylerse çalıştırma canlı logu ve pipeline grafiğiyle hemen açılır. Söylemezse wizmoni yeni çalıştırmayı workflow'un son çalıştırmaları arasında arar; görünene kadar **Devam eden** süzgeci onu birkaç saniye içinde gösterir.
 
-Workflow başlatmak operatör rolü ister ve her başlatma girdileriyle birlikte denetim kaydına girer.
+Workflow başlatmak geliştirici rolü ister ve her başlatma girdileriyle birlikte denetim kaydına girer.
 
 ### Geri almak
 
@@ -232,7 +232,7 @@ Workflow başlatmak operatör rolü ister ve her başlatma girdileriyle birlikte
 
 - GitHub bir çalıştırmayı yalnızca başladıktan sonraki 30 gün içinde yeniden çalıştırır. Daha eski bir deploy için pencere bunu söyler; o zaman o sürümün tag'i ya da branch'i üzerinde **Deploy** ile workflow'u başlat.
 - Önceki çalıştırma hâlâ sürüyorsa bitmesini bekle.
-- Geri alma operatör rolü ister ve denetim kaydına girer.
+- Geri alma geliştirici rolü ister ve denetim kaydına girer.
 - Regresyon izleme bir regresyonu doğruladığında bir flow kendiliğinden geri alabilir; bkz. [Flow'lar](08-flows.md#regresyona-yol-açan-deployu-geri-almak).
 
 ### Tag'le deploy edilen sürümler
@@ -305,7 +305,7 @@ Workflow göndermek için yapılandırma (configure) yetkisi gerekir; token'da d
 | **Değişen dosyalar** | Her dosyanın diff'i, bir dosya ağacı, her dosyanın ulaştığı sunucuların etiketleri ve inceleme konuşmaları olan bir sekme. Bir satıra yorum yazmak için satır numarasına ya da satırın yanındaki **+**'ya tıkla. |
 | **Kod incelemesi** | Claude'un değişikliği doğruluk açısından incelediği sekme (*Claude'un kod incelemesi* bölümüne bak) |
 
-İzleyiciler her şeyi görebilir. Operatörler ve üstü yorum yapabilir, inceleyebilir, analiz edebilir ve birleştirebilir. Her yorum, inceleme ve birleştirme denetim kaydına yazılır.
+İzleyiciler her şeyi görebilir. Geliştiriciler ve üstü yorum yapabilir, inceleyebilir, analiz edebilir ve birleştirebilir. Her yorum, inceleme ve birleştirme denetim kaydına yazılır.
 
 ### Claude'un etki analizi
 
@@ -401,7 +401,7 @@ Stil, adlandırma ve biçim asla bildirilmez.
 - İncelemeyi gönderene kadar hiçbir şey gönderilmez.
 - Yeni commit'ler gelince inceleme eski bir commit için yapılmış diye işaretlenir ve işaretleri diff'ten kalkar; **Yeniden incele** yeni commit'leri de kapsar. Bir deneme bitemezse wizmoni daha düşük eforla ya da daha kısa bir bağlamla kendiliğinden yeniden dener ve bunu belirtir.
 
-İnceleme **Ayarlar → Asistan**'da seçili motorla çalışır. Her inceleme **İçgörüler → Analizler** altında *Pull request kod incelemesi* olarak saklanır. İzleyiciler incelemeleri okuyabilir; operatörler ve üstü başlatabilir.
+İnceleme **Ayarlar → Asistan**'da seçili motorla çalışır. Her inceleme **İçgörüler → Analizler** altında *Pull request kod incelemesi* olarak saklanır. İzleyiciler incelemeleri okuyabilir; geliştiriciler ve üstü başlatabilir.
 
 ### Birleştirme
 
@@ -506,7 +506,7 @@ Regresyonu bir hüküm değil, bakılacak bir sinyal olarak gör. Planlı bir mi
 | Deploy | Bağlı bir deponun deploy workflow'unu, verdiğiniz dal veya etiketle başlatır | pipeline başarıyla biter |
 | Test | Projenin test senaryolarından birini çalıştırır | test çalıştırması geçer |
 | Kontrol | Bir kaynağı izler: ya deploy'unun regresyon izlemesini ya da yeni kritik bulgu açılmadığını | izleme temiz biter ya da verdiğiniz süre kritik bulgu olmadan geçer |
-| Onay | Bir kişinin onaylamasını veya reddetmesini bekler | operatör rolündeki biri onaylar |
+| Onay | Bir kişinin onaylamasını veya reddetmesini bekler | geliştirici rolündeki biri onaylar |
 | Bekleme | Verdiğiniz dakika kadar bekler | süre dolar |
 
 Her adım, **şunlardan sonra çalışır** listesinde hangi adımları beklediğini tutar. Birbirine bağlı olmayan adımlar, akışın **aynı anda adım** sınırına kadar aynı anda çalışır. Düzenleyicideki grafik sonucu gösterir: her aşama bir sütun, her adımdan onu bekleyen adımlara bir ok.
@@ -546,7 +546,7 @@ Düzenlerken ve her çalıştırmadan önce wizmoni akışı kontrol eder:
 
 **Çalıştır**, adımları listeleyen bir pencere açar. **Kısmi sürüm** için adımların işaretini kaldırın: atlanırlar ve sonraki adımlar onlarsız devam eder. Pencere, tam olarak seçtiğiniz adımların kontrollerini gösterir; uyarı varsa okuduğunuzu onaylayın.
 
-Çalıştırma görünümü canlı güncellenir. Grafik her adımı durumuna göre renklendirir, çalışan adıma giden oklar hareket eder, alttaki liste her deploy'u pipeline'ına, her testi çalıştırmasına bağlar. Onay adımları operatörlere **Onayla** ve **Reddet** gösterir; bir onay beklerken wizmoni bildirim gönderir. **Çalıştırmayı iptal et** bitmemiş adımları durdurur ve isterseniz o anda çalışan deploy pipeline'larını da durdurur. Tamamlanmış deploy'lar iptal ile geri alınmaz. İptal anında gönderilmekte olan bir deploy başlatılmaz; yine de çıkmış olan durdurulur ve denetim kaydına yazılır. Bir adım çalıştırmayı durdurduğunda hâlâ bekleyen onaylar ve süren beklemeler de kapanır, böylece çalıştırma hemen biter.
+Çalıştırma görünümü canlı güncellenir. Grafik her adımı durumuna göre renklendirir, çalışan adıma giden oklar hareket eder, alttaki liste her deploy'u pipeline'ına, her testi çalıştırmasına bağlar. Onay adımları geliştiricilere **Onayla** ve **Reddet** gösterir; bir onay beklerken wizmoni bildirim gönderir. **Çalıştırmayı iptal et** bitmemiş adımları durdurur ve isterseniz o anda çalışan deploy pipeline'larını da durdurur. Tamamlanmış deploy'lar iptal ile geri alınmaz. İptal anında gönderilmekte olan bir deploy başlatılmaz; yine de çıkmış olan durdurulur ve denetim kaydına yazılır. Bir adım çalıştırmayı durdurduğunda hâlâ bekleyen onaylar ve süren beklemeler de kapanır, böylece çalıştırma hemen biter.
 
 Çalıştırma bitince wizmoni bunu denetim kaydına yazar ve bir deploy'da olduğu gibi projeye bildirim gönderir.
 
@@ -587,7 +587,7 @@ Asistan projenin sürüm akışlarını bilir: adımlarını, başarısız adım
 - **Token:** diskte şifreli durur. `AUTH_SECRET` değişirse token okunamaz hale gelir; token'ı değiştir.
 - **Roller:**
   - İzleyiciler yalnızca okur.
-  - Operatörler ayrıca workflow başlatır, deploy eder, geri alır, onaylar, inceler, analiz eder, birleştirir, conflict çözer ve başarısız çalıştırmaları Claude'a sorar.
+  - Geliştiriciler ayrıca workflow başlatır, deploy eder, geri alır, onaylar, inceler, analiz eder, birleştirir, conflict çözer ve başarısız çalıştırmaları Claude'a sorar.
   - Yöneticiler ayrıca bağlantıları, repoları ve bağları yönetir, workflow'ları GitHub'a gönderir ve regresyon izleme ayarlarını değiştirir.
 
 ## Sınırlar

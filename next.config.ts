@@ -19,7 +19,8 @@ const nextConfig: NextConfig = {
   ...(basePath ? { basePath } : {}),
   env: { NEXT_PUBLIC_WIZMONI_BASE_PATH: basePath },
   distDir: process.env.WIZMONI_DIST || '.next',
-  serverExternalPackages: ['@nats-io/transport-node', '@nats-io/jetstream'],
+  serverExternalPackages: ['@nats-io/transport-node', '@nats-io/jetstream', 'onnxruntime-web', '@huggingface/tokenizers'],
+  outputFileTracingIncludes: { '/**': ['./node_modules/onnxruntime-web/dist/ort.node.min.mjs', './node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm', './node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs'] },
   logging: { serverFunctions: false },
   experimental: {
     serverActions: { bodySizeLimit: '4mb' },

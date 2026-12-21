@@ -1,5 +1,5 @@
+import { permits } from '@/core/auth/claims';
 import { redirect } from 'next/navigation';
-import { can } from '@/core/auth/roles';
 import { requireUser } from '@/services/auth/guard';
 import { serverTranslator } from '@/services/panel/translator';
 import { activeRun } from '@/services/planning/chaos';
@@ -13,7 +13,7 @@ import { CapacityView } from '@/features/insights/components/capacity-view';
 import { ActiveRunBanner } from '@/features/planning/components/chaos-view';
 import { DependenciesView } from '@/features/planning/components/dependencies-view';
 import { ForecastView } from '@/features/planning/components/forecast-view';
-import { loadProject } from '@/features/projects/load';
+import { loadProjectArea } from '@/features/projects/load';
 import { TabNav } from '@/shared/ui/tab-nav';
 
 const TABS = ['forecast', 'whatif', 'dependencies'] as const;
@@ -24,13 +24,13 @@ const TAB_ICON: Record<Tab, IconName> = { forecast: 'activity', whatif: 'layers'
 export default async function PlanningPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ tab?: string; target?: string }> }) {
   const { slug } = await params;
   const query = await searchParams;
-  const [, project, t] = await Promise.all([requireUser(), loadProject(slug), serverTranslator()]);
+  const [, project, t] = await Promise.all([requireUser(), loadProjectArea(slug, 'planning'), serverTranslator()]);
   if (query.tab && MOVED.includes(query.tab)) redirect(`/p/${project.slug}/tests?tab=${query.tab}${query.target ? `&target=${encodeURIComponent(query.target)}` : ''}`);
   const tab: Tab = (TABS as readonly string[]).includes(query.tab ?? '') ? (query.tab as Tab) : 'forecast';
   const base = `/p/${project.slug}/planning`;
   const ref = { id: project.id, slug: project.slug };
-  const canOperate = can(project.role, 'operate');
-  const canConfigure = can(project.role, 'configure');
+  const canOperate = permits(project.access, 'planning', 'operate');
+  const canConfigure = permits(project.access, 'planning', 'configure');
   const active = await activeRun(project.id);
 
   let body: React.ReactNode = null;

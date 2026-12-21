@@ -110,7 +110,7 @@ A board opens at its own default range: 15 minutes, 1, 6 or 24 hours, 7 or 30 da
 
 ### Who can change a board
 
-Anyone who can open the project sees its boards. Operators create boards and change or delete the boards they made. Admins change and delete any board.
+Anyone who can open the project sees its boards. Developers create boards and change or delete the boards they made. Admins change and delete any board.
 
 A widget can only point at this project's resources, SLOs, checks and budgets. wizmoni checks this when a board is saved, and the widget data API reads only the project the board belongs to. When a widget's source is deleted, the widget says so instead of showing stale numbers.
 
@@ -184,7 +184,7 @@ Open the page, set it up, then choose **Saved views** (the bookmark in the top b
 
 | Option | Effect | Needs |
 |---|---|---|
-| **Share with everyone in this project** | Everyone who can open the project sees the view under **Shared with the project** | Operator |
+| **Share with everyone in this project** | Everyone who can open the project sees the view under **Shared with the project** | Developer |
 | **Pin to my sidebar** | A private view appears in your own sidebar | Anyone |
 | **Pin to everyone's sidebar** | A shared view appears in everyone's sidebar | Admin |
 
@@ -250,7 +250,7 @@ These actions are written to the audit log: `dashboard.created`, `dashboard.upda
 
 The payments team wants one screen for the morning check and fewer clicks during an incident:
 
-1. **A board.** An operator creates *Orders at a glance* from the ready-made board. They widen the resource health widget to **Full**, add a **Single value** for the worker backlog with **Warning at** 1,000 and **Critical at** 10,000, add a note with the runbook link, and save. The team bookmarks the board's link with `?range=24h`. Later, **Design with Claude** with *the ORDERS and EVENTS consumers and what slows them down* and **Add to the board** puts a row of backlog values and two rate charts under it.
+1. **A board.** A developer creates *Orders at a glance* from the ready-made board. They widen the resource health widget to **Full**, add a **Single value** for the worker backlog with **Warning at** 1,000 and **Critical at** 10,000, add a note with the runbook link, and save. The team bookmarks the board's link with `?range=24h`. Later, **Design with Claude** with *the ORDERS and EVENTS consumers and what slows them down* and **Add to the board** puts a row of backlog values and two rate charts under it.
 2. **A view.** On **Insights**, they filter to critical findings of the order resources, save the page as *Orders critical*, share it with the project, and an admin pins it to everyone's sidebar.
 3. **Search.** During the next incident, someone presses ⌘K, types `#118` and lands on the incident. Then `redis` finds the Redis resource, and on the incident list **Save this view** keeps the filters they need for the postmortem.
 

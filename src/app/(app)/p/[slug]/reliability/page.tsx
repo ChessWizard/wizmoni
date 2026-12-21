@@ -1,4 +1,4 @@
-import { can } from '@/core/auth/roles';
+import { permits } from '@/core/auth/claims';
 import { requireUser } from '@/services/auth/guard';
 import { checkRows } from '@/services/checks/manage';
 import { prisma } from '@/services/db/client';
@@ -16,7 +16,7 @@ import { ChecksView } from '@/features/reliability/components/checks-view';
 import { DeploysView } from '@/features/reliability/components/deploys-view';
 import { LogMetricsView } from '@/features/reliability/components/logmetrics-view';
 import { SlosView } from '@/features/reliability/components/slos-view';
-import { loadProject } from '@/features/projects/load';
+import { loadProjectArea } from '@/features/projects/load';
 import { TabNav } from '@/shared/ui/tab-nav';
 
 const TABS = ['slos', 'checks', 'logs', 'deploys'] as const;
@@ -26,11 +26,11 @@ const TAB_ICON: Record<Tab, IconName> = { slos: 'target', checks: 'pulse', logs:
 export default async function ReliabilityPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ tab?: string }> }) {
   const { slug } = await params;
   const query = await searchParams;
-  const [, project, t] = await Promise.all([requireUser(), loadProject(slug), serverTranslator()]);
+  const [, project, t] = await Promise.all([requireUser(), loadProjectArea(slug, 'reliability'), serverTranslator()]);
   const tab: Tab = (TABS as readonly string[]).includes(query.tab ?? '') ? (query.tab as Tab) : 'slos';
   const base = `/p/${project.slug}/reliability`;
-  const canOperate = can(project.role, 'operate');
-  const canConfigure = can(project.role, 'configure');
+  const canOperate = permits(project.access, 'reliability', 'operate');
+  const canConfigure = permits(project.access, 'reliability', 'configure');
   const ref = { id: project.id, slug: project.slug };
   const resources = () => prisma.resource.findMany({ where: { projectId: project.id }, select: { id: true, name: true }, orderBy: { name: 'asc' } });
 

@@ -213,7 +213,7 @@ Bir k6 çalıştırması istemcilerinin gördüğünü söyler; wizmoni aynı da
 
 ### Özeti içe aktarmak
 
-**k6 özetini içe aktar** (operatör rolü) k6'nın yazdığı üç biçimin herhangi birinde, en fazla 2 MB'lık bir dosyayı ya da yapıştırılmış JSON'u alır: `k6 run --summary-export=summary.json` dosyası, `handleSummary()` fonksiyonunun aldığı `data` nesnesi ya da yeni k6 sürümlerinin makine tarafından okunabilir özeti. Teste bir ad ver ve **Test edilen kaynak**ı, yükün ulaştığı API'yi ya da worker'ı bağla. wizmoni test penceresini özetten yerleştirir: taşıdığı bitiş zamanı ya da içe aktarma zamanı eksi testin süresi. Testten sonra içe aktarıyorsan başlangıcı ve bitişi kendin gir. Instance sayısını yalnızca wizmoni onu ölçmüyorsa (platformu olmayan bir API ya da worker) gir.
+**k6 özetini içe aktar** (geliştirici rolü) k6'nın yazdığı üç biçimin herhangi birinde, en fazla 2 MB'lık bir dosyayı ya da yapıştırılmış JSON'u alır: `k6 run --summary-export=summary.json` dosyası, `handleSummary()` fonksiyonunun aldığı `data` nesnesi ya da yeni k6 sürümlerinin makine tarafından okunabilir özeti. Teste bir ad ver ve **Test edilen kaynak**ı, yükün ulaştığı API'yi ya da worker'ı bağla. wizmoni test penceresini özetten yerleştirir: taşıdığı bitiş zamanı ya da içe aktarma zamanı eksi testin süresi. Testten sonra içe aktarıyorsan başlangıcı ve bitişi kendin gir. Instance sayısını yalnızca wizmoni onu ölçmüyorsa (platformu olmayan bir API ya da worker) gir.
 
 ### CI'dan
 
@@ -305,7 +305,7 @@ Toparlanmadaki bir çalıştırma her şey toparlanır toparlanmaz ya da pencere
 | Aksiyon | Rol |
 |---|---|
 | Her sekmeyi, senaryoyu ve çalıştırmayı okumak | İzleyici |
-| Bir kaynağı taramak; senaryo oluşturmak, değiştirmek, zamanlamak ve silmek; salt okunur bir senaryoyu ya da herhangi bir senaryoyu sandbox'ta çalıştırmak; bir çalıştırmayı durdurmak; bir temel çizgiyi kabul etmek ya da temizlemek; bir yük testini içe aktarmak ya da yeniden analiz etmek; bir kaos çalıştırmasını durdurmak ya da hemen değerlendirmek | Operatör |
+| Bir kaynağı taramak; senaryo oluşturmak, değiştirmek, zamanlamak ve silmek; salt okunur bir senaryoyu ya da herhangi bir senaryoyu sandbox'ta çalıştırmak; bir çalıştırmayı durdurmak; bir temel çizgiyi kabul etmek ya da temizlemek; bir yük testini içe aktarmak ya da yeniden analiz etmek; bir kaos çalıştırmasını durdurmak ya da hemen değerlendirmek | Geliştirici |
 | Mevcut sistemde yazan ya da yük bindiren bir senaryoyu çalıştırmak; bir yük testini uygulamak ya da silmek; kaosu açıp kapatmak; deney yazmak, silmek ve başlatmak; elle geri döndürmeyi onaylamak | Yönetici |
 
 Denetim kaydı oluşturulan, değiştirilen, silinen ve zamanlanan senaryoları, elle başlatılan her çalıştırmayı çalıştığı yerle birlikte, elle durdurulan çalıştırmaları, kabul edilen ve temizlenen temel çizgileri; ayrıca içe aktarılan (gönderen token'la birlikte), uygulanan ve silinen yük testlerini, kaosun açılıp kapanmasını, oluşturulan, güncellenen ve silinen deneyleri ve her kaos çalıştırmasının başlangıcını, başlayamamasını, bitişini, geri alınmasını, elle geri döndürülmesini ve kararını yazar.

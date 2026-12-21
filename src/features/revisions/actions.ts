@@ -5,7 +5,7 @@ import type { SplitEntry } from '@/core/revisions/split';
 import { checkSplit } from '@/core/revisions/split';
 import { describeError } from '@/core/format/errors';
 import { audit } from '@/services/audit/log';
-import { requirePermission } from '@/services/auth/guard';
+import { requireAccess } from '@/services/auth/guard';
 import { reachable } from '@/services/hosts/access';
 import type { RolloutAction } from '@/services/revisions/read';
 import { applyRollout, applySplit } from '@/services/revisions/read';
@@ -22,7 +22,7 @@ import type { Reachable } from '@/services/hosts/access';
  * log with the split it replaced.
  */
 export async function setTrafficAction(resourceId: string, split: SplitEntry[], dryRun: boolean): Promise<{ ok: true; dryRun: boolean } | { error: string }> {
-  const user = await requirePermission('operate', { resource: resourceId });
+  const user = await requireAccess('resources', 'operate', { resource: resourceId });
   const resource = await getResource(resourceId);
   if (!resource) return { error: 'revisions.error.missing' };
   const invalid = checkSplit(split);
@@ -50,7 +50,7 @@ export async function setTrafficAction(resourceId: string, split: SplitEntry[], 
 
 /** Restart, pause, resume or roll back a Kubernetes workload; a dry run has the API server check it first. */
 export async function rolloutAction(resourceId: string, action: RolloutAction, revision: string | null, dryRun: boolean): Promise<{ ok: true; dryRun: boolean } | { error: string }> {
-  const user = await requirePermission('operate', { resource: resourceId });
+  const user = await requireAccess('resources', 'operate', { resource: resourceId });
   const resource = await getResource(resourceId);
   if (!resource) return { error: 'revisions.error.missing' };
   try {
@@ -106,7 +106,7 @@ export type DeployResult = { ok: true; dryRun: boolean; changes: TemplateChange[
  * and answers with what would change; a real deploy is written to the audit log.
  */
 export async function deployRevisionAction(resourceId: string, plan: DeployPlan, dryRun: boolean): Promise<DeployResult> {
-  const user = await requirePermission('operate', { resource: resourceId });
+  const user = await requireAccess('resources', 'operate', { resource: resourceId });
   const loaded = await loadRun(resourceId);
   if ('error' in loaded) return loaded;
   const invalid = checkPlan(plan, runHandle(loaded.target)!.kind);
@@ -130,7 +130,7 @@ export async function deployRevisionAction(resourceId: string, plan: DeployPlan,
 }
 
 export async function compareRevisionAction(resourceId: string, revision: string): Promise<{ ok: true; changes: TemplateChange[] } | { error: string }> {
-  await requirePermission('view', { resource: resourceId });
+  await requireAccess('resources', 'view', { resource: resourceId });
   const loaded = await loadRun(resourceId);
   if ('error' in loaded) return loaded;
   try {
@@ -141,7 +141,7 @@ export async function compareRevisionAction(resourceId: string, revision: string
 }
 
 export async function deleteRevisionAction(resourceId: string, revision: string, dryRun: boolean): Promise<{ ok: true; dryRun: boolean } | { error: string }> {
-  const user = await requirePermission('operate', { resource: resourceId });
+  const user = await requireAccess('resources', 'operate', { resource: resourceId });
   const loaded = await loadRun(resourceId);
   if ('error' in loaded) return loaded;
   try {
@@ -154,7 +154,7 @@ export async function deleteRevisionAction(resourceId: string, revision: string,
 }
 
 export async function tagRevisionAction(resourceId: string, revision: string, tag: string | null, dryRun: boolean): Promise<{ ok: true; dryRun: boolean } | { error: string }> {
-  const user = await requirePermission('operate', { resource: resourceId });
+  const user = await requireAccess('resources', 'operate', { resource: resourceId });
   if (tag !== null && !TRAFFIC_TAG.test(tag)) return { error: 'revisions.deploy.error.tag' };
   const loaded = await loadRun(resourceId);
   if ('error' in loaded) return loaded;

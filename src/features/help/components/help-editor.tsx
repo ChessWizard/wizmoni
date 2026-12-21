@@ -20,14 +20,15 @@ import { Icon } from '@/shared/ui/icons';
 import { ConfirmButton, Segmented } from '@/shared/ui/interactive';
 import { Chip, Notice, PageHead, Panel } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
-import { deleteHelpPageAction, deleteHelpTranslationAction, draftHelpPageAction, publishHelpPageAction, publishHelpTranslationAction, saveHelpPageAction, saveHelpTranslationAction, translateHelpPageAction } from '../actions';
+import { deleteHelpPageAction, deleteHelpTranslationAction, draftHelpPageAction, markHelpTranslationsSyncedAction, publishHelpPageAction, publishHelpTranslationAction, saveHelpPageAction, saveHelpTranslationAction, translateHelpPageAction } from '../actions';
 import { siteTranslator } from '../site-text';
 import { HelpArticle } from './help-content';
-import { pageState } from '../state';
+import { STATUS_KEY, STATUS_TONE, pageState } from '../state';
+import { centerPath, pagePath } from '../tabs';
 
 export interface HelpEditorData {
   project: { id: string; slug: string };
-  center: { title: string; enabled: boolean; language: HelpLanguage; languages: HelpLanguage[] };
+  center: { id: string; title: string; enabled: boolean; language: HelpLanguage; languages: HelpLanguage[] };
   language: HelpLanguage;
   sections: HelpSectionView[];
   pages: { id: string; slug: string; title: string }[];
@@ -46,11 +47,12 @@ interface Form {
   summary: string;
   tags: string;
   body: string;
+  path: string;
 }
 
 function formOf(page: HelpPageDetail, translation: HelpTranslationDetail | null, base: boolean): Form {
   const text = base ? page : translation;
-  return { title: text?.title ?? '', slug: page.slug, sectionId: page.sectionId ?? '', kind: page.kind, summary: text?.summary ?? '', tags: text?.tags.join(', ') ?? '', body: text?.body ?? '' };
+  return { title: text?.title ?? '', slug: page.slug, sectionId: page.sectionId ?? '', kind: page.kind, summary: text?.summary ?? '', tags: text?.tags.join(', ') ?? '', body: text?.body ?? '', path: (base ? page.path : translation?.path) ?? '' };
 }
 
 function LanguageTabs({ data }: { data: HelpEditorData }) {
@@ -61,12 +63,13 @@ function LanguageTabs({ data }: { data: HelpEditorData }) {
       {codes.map((code) => {
         const base = code === data.center.language;
         const translation = data.page.translations.find((item) => item.language === code) ?? null;
-        const state = base ? pageState(data.page) : translation ? pageState(translation) : null;
+        const state = base ? pageState(data.page) : null;
+        const status = translation?.status ?? 'missing';
         return (
-          <Link key={code} href={`/p/${data.project.slug}/help/${data.page.id}${base ? '' : `?lang=${code}`}`} className={cn('hc-lang-tab', code === data.language && 'is-on')} aria-current={code === data.language ? 'page' : undefined}>
+          <Link key={code} href={pagePath(data.project.slug, data.center.id, data.page.id, base ? null : code)} className={cn('hc-lang-tab', code === data.language && 'is-on')} aria-current={code === data.language ? 'page' : undefined}>
             <span lang={code}>{LANGUAGE_INFO[code].native}</span>
             {base ? <span className="xs faint">{t('help.editor.defaultLanguage')}</span> : null}
-            {state ? <Chip tone={state.tone}>{t(state.key)}</Chip> : <Chip tone="muted">{t('help.state.missing')}</Chip>}
+            {state ? <Chip tone={state.tone}>{t(state.key)}</Chip> : <Chip tone={STATUS_TONE[status]}>{t(STATUS_KEY[status])}</Chip>}
           </Link>
         );
       })}
@@ -103,7 +106,7 @@ function Preview({ form, data, t }: { form: Form; data: HelpEditorData; t: Trans
     page: (slug: string, anchor: string) => {
       if (slug === form.slug) return anchor ? `#${anchor}` : '#';
       const id = ids.get(slug);
-      return id ? withBasePath(`/p/${data.project.slug}/help/${id}${anchor ? `#${anchor}` : ''}`) : null;
+      return id ? withBasePath(`${pagePath(data.project.slug, data.center.id, id)}${anchor ? `#${anchor}` : ''}`) : null;
     },
     brokenTitle: t('help.editor.broken'),
   };
@@ -134,7 +137,7 @@ function ClaudeAssist({ data, form, onApply }: { data: HelpEditorData; form: For
   const run = () =>
     start(async () => {
       setError(null);
-      const result = await draftHelpPageAction(data.project.id, data.page.id, { mode, language: data.language, prompt, reference, current: { title: form.title || data.page.title, summary: form.summary, kind: form.kind, tags: tagsOf(form.tags), body: form.body } });
+      const result = await draftHelpPageAction(data.center.id, data.page.id, { mode, language: data.language, prompt, reference, current: { title: form.title || data.page.title, summary: form.summary, kind: form.kind, tags: tagsOf(form.tags), body: form.body } });
       if ('error' in result) {
         setError(result.error);
         setDraft(null);
@@ -196,16 +199,20 @@ function ClaudeAssist({ data, form, onApply }: { data: HelpEditorData; form: For
   );
 }
 
+function sourceForm(data: HelpEditorData): Form {
+  return { title: data.page.title, slug: data.page.slug, sectionId: data.page.sectionId ?? '', kind: data.page.kind, summary: data.page.summary ?? '', tags: data.page.tags.join(', '), body: data.page.body, path: '' };
+}
+
 function TranslationHelp({ data, onFill, disabled }: { data: HelpEditorData; onFill: (form: Pick<Form, 'title' | 'summary' | 'tags' | 'body'>, notes: string | null) => void; disabled: boolean }) {
   const t = useTranslator();
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const ct = useMemo(() => siteTranslator(data.center.language), [data.center.language]);
-  const original = { title: data.page.title, slug: data.page.slug, sectionId: data.page.sectionId ?? '', kind: data.page.kind, summary: data.page.summary ?? '', tags: data.page.tags.join(', '), body: data.page.body };
+  const original = sourceForm(data);
   const translate = () =>
     start(async () => {
       setError(null);
-      const result = await translateHelpPageAction(data.project.id, data.page.id, data.language);
+      const result = await translateHelpPageAction(data.center.id, data.page.id, data.language);
       if ('error' in result) setError(result.error);
       else onFill({ title: result.draft.title, summary: result.draft.summary, tags: result.draft.tags.join(', '), body: result.draft.body }, result.draft.notes || null);
     });
@@ -247,12 +254,14 @@ export function HelpEditor({ data }: { data: HelpEditorData }) {
   const [saved, setSaved] = useState<Form>(() => formOf(data.page, translation, base));
   const [form, setForm] = useState<Form>(() => formOf(data.page, translation, base));
   const [view, setView] = useState<View>('split');
+  const [compare, setCompare] = useState(false);
+  const [synced, setSynced] = useState(false);
   const [message, setMessage] = useState<{ tone: 'ok' | 'crit' | 'warn'; text: string } | null>(null);
   const [pending, start] = useTransition();
   const area = useRef<HTMLTextAreaElement>(null);
   const dirty = JSON.stringify(form) !== JSON.stringify(saved);
   const readOnly = !data.canOperate;
-  const back = `/p/${data.project.slug}/help`;
+  const back = centerPath(data.project.slug, data.center.id);
   const status = base ? data.page : translation;
   const state = status ? pageState({ live: status.live, changed: status.changed }) : { tone: 'muted' as const, key: 'help.state.missing' as MessageKey };
   const otherPages = data.pages.filter((page) => page.id !== data.page.id);
@@ -269,13 +278,14 @@ export function HelpEditor({ data }: { data: HelpEditorData }) {
 
   const persist = async (): Promise<boolean> => {
     const result = base
-      ? await saveHelpPageAction(data.project.id, data.page.id, { title: form.title, slug: form.slug, sectionId: form.sectionId || null, kind: form.kind, summary: form.summary, tags: tagsOf(form.tags), body: form.body })
-      : await saveHelpTranslationAction(data.project.id, data.page.id, data.language, { title: form.title, summary: form.summary, tags: tagsOf(form.tags), body: form.body });
+      ? await saveHelpPageAction(data.center.id, data.page.id, { title: form.title, slug: form.slug, sectionId: form.sectionId || null, kind: form.kind, summary: form.summary, tags: tagsOf(form.tags), body: form.body, path: form.path.trim() || null })
+      : await saveHelpTranslationAction(data.center.id, data.page.id, data.language, { title: form.title, summary: form.summary, tags: tagsOf(form.tags), body: form.body, path: form.path.trim() || null, synced });
     if ('error' in result) {
       setMessage({ tone: 'crit', text: t(result.error as MessageKey) });
       return false;
     }
     setSaved(form);
+    setSynced(false);
     return true;
   };
 
@@ -290,10 +300,20 @@ export function HelpEditor({ data }: { data: HelpEditorData }) {
   const publish = (live: boolean) =>
     start(async () => {
       if (live && (dirty || (!base && !translation)) && !(await persist())) return;
-      const result = base ? await publishHelpPageAction(data.project.id, data.page.id, live) : await publishHelpTranslationAction(data.project.id, data.page.id, data.language, live);
+      const result = base ? await publishHelpPageAction(data.center.id, data.page.id, live) : await publishHelpTranslationAction(data.center.id, data.page.id, data.language, live);
       if ('error' in result) setMessage({ tone: 'crit', text: t(result.error as MessageKey) });
       else {
         setMessage({ tone: 'ok', text: t(live ? 'help.editor.published' : 'help.editor.unpublished') });
+        router.refresh();
+      }
+    });
+
+  const markSynced = () =>
+    start(async () => {
+      const result = await markHelpTranslationsSyncedAction(data.center.id, [{ pageId: data.page.id, language: data.language }]);
+      if ('error' in result) setMessage({ tone: 'crit', text: t(result.error as MessageKey) });
+      else {
+        setMessage({ tone: 'ok', text: t('help.editor.markedSynced') });
         router.refresh();
       }
     });
@@ -326,6 +346,7 @@ export function HelpEditor({ data }: { data: HelpEditorData }) {
           <span className="row wrap">
             {form.title || data.page.title || t('help.editor.untitled')}
             <Chip tone={state.tone}>{t(state.key)}</Chip>
+            {translation?.status === 'outdated' ? <Chip tone="warn">{t('help.status.outdated')}</Chip> : null}
             {dirty ? <Chip tone="warn">{t('help.editor.unsaved')}</Chip> : null}
           </span>
         }
@@ -358,12 +379,26 @@ export function HelpEditor({ data }: { data: HelpEditorData }) {
       {!data.center.enabled ? <Notice tone="warn">{t('help.editor.centerOff')}</Notice> : null}
       {data.center.languages.length ? <LanguageTabs data={data} /> : null}
       {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
+      {translation?.status === 'outdated' ? (
+        <Notice tone="warn">
+          <span className="row wrap">
+            <span className="grow">{t('help.editor.outdated', { original: t(`language.${data.center.language}`) })}</span>
+            {data.canOperate ? (
+              <button type="button" className="btn btn-sm" disabled={pending || dirty} onClick={markSynced}>
+                <Icon name="check" size={14} />
+                {t('help.editor.markSynced')}
+              </button>
+            ) : null}
+          </span>
+        </Notice>
+      ) : null}
       {!base && data.canOperate ? (
         <TranslationHelp
           data={data}
           disabled={pending}
           onFill={(text, notes) => {
             setForm((current) => ({ ...current, ...text }));
+            setSynced(true);
             setMessage(notes ? { tone: 'warn', text: notes } : null);
           }}
         />
@@ -406,6 +441,11 @@ export function HelpEditor({ data }: { data: HelpEditorData }) {
             <input id="help-edit-summary" className="input" value={form.summary} maxLength={300} disabled={readOnly} lang={data.language} dir={direction} placeholder={t('help.field.summaryPlaceholder')} onChange={(event) => set('summary', event.target.value)} />
           </div>
           <div className="field full">
+            <label htmlFor="help-edit-path">{base ? t('help.field.path') : t('help.field.localPath', { language: t(`language.${data.language}`) })}</label>
+            <input id="help-edit-path" className="input mono" value={form.path} maxLength={200} disabled={readOnly} placeholder={base ? form.slug : data.page.path || data.page.slug} onChange={(event) => set('path', event.target.value.toLowerCase().replace(/[^a-z0-9/-]/g, '-'))} />
+            <span className="hint">{base ? t('help.field.pathHint') : t('help.field.localPathHint')}</span>
+          </div>
+          <div className="field full">
             <label htmlFor="help-edit-tags">{t('help.field.tags')}</label>
             <input id="help-edit-tags" className="input" value={form.tags} maxLength={400} disabled={readOnly} placeholder={t('help.field.tagsPlaceholder')} onChange={(event) => set('tags', event.target.value)} />
             <span className="hint">{t('help.field.tagsHint')}</span>
@@ -422,11 +462,26 @@ export function HelpEditor({ data }: { data: HelpEditorData }) {
             { value: 'preview', label: t('help.editor.view.preview') },
           ]}
         />
+        {!base ? (
+          <label className="check small">
+            <input type="checkbox" checked={compare} onChange={(event) => setCompare(event.target.checked)} />
+            {t('help.editor.compare', { original: t(`language.${data.center.language}`) })}
+          </label>
+        ) : null}
         <span className="xs faint">
           {format.number(form.body.length)} / {format.number(MAX_BODY)}
         </span>
       </div>
-      <div className={`hc-editor is-${view}`}>
+      <div className={cn('hc-editor', `is-${view}`, compare && !base && 'is-compare')}>
+        {compare && !base ? (
+          <div lang={data.center.language} dir={LANGUAGE_INFO[data.center.language].rtl ? 'rtl' : 'ltr'} className="hc-preview-wrap hc-compare">
+            <div className="hc-compare-head xs faint">
+              <Icon name="globe" size={12} />
+              {t('help.editor.sourceSide', { original: t(`language.${data.center.language}`) })}
+            </div>
+            <Preview form={sourceForm(data)} data={data} t={siteTranslator(data.center.language)} />
+          </div>
+        ) : null}
         {view !== 'preview' ? (
           <div className="hc-editor-source">
             {!readOnly ? (
@@ -478,7 +533,7 @@ export function HelpEditor({ data }: { data: HelpEditorData }) {
             />
           </div>
         ) : null}
-        {view !== 'edit' ? (
+        {view !== 'edit' && !(compare && !base && view === 'split') ? (
           <div lang={data.language} dir={direction} className="hc-preview-wrap">
             <Preview form={form} data={data} t={ct} />
           </div>
@@ -507,7 +562,7 @@ export function HelpEditor({ data }: { data: HelpEditorData }) {
               variant="danger"
               icon="trash"
               onConfirm={async () => {
-                const result = await deleteHelpPageAction(data.project.id, data.page.id);
+                const result = await deleteHelpPageAction(data.center.id, data.page.id);
                 if ('error' in result) setMessage({ tone: 'crit', text: t(result.error as MessageKey) });
                 else {
                   router.push(back);
@@ -524,10 +579,10 @@ export function HelpEditor({ data }: { data: HelpEditorData }) {
               variant="danger"
               icon="trash"
               onConfirm={async () => {
-                const result = await deleteHelpTranslationAction(data.project.id, data.page.id, data.language);
+                const result = await deleteHelpTranslationAction(data.center.id, data.page.id, data.language);
                 if ('error' in result) setMessage({ tone: 'crit', text: t(result.error as MessageKey) });
                 else {
-                  router.push(`/p/${data.project.slug}/help/${data.page.id}`);
+                  router.push(pagePath(data.project.slug, data.center.id, data.page.id));
                   router.refresh();
                 }
               }}

@@ -1,5 +1,5 @@
+import { permits } from '@/core/auth/claims';
 import Link from 'next/link';
-import { can } from '@/core/auth/roles';
 import { traceSearchSchema } from '@/core/traces/model';
 import { requireUser } from '@/services/auth/guard';
 import { prisma } from '@/services/db/client';
@@ -10,7 +10,7 @@ import { traceSettings } from '@/services/traces/settings';
 import { Icon } from '@/shared/ui/icons';
 import { PageHead } from '@/shared/ui/primitives';
 import { TracesView } from '@/features/traces/components/traces-view';
-import { loadProject } from '@/features/projects/load';
+import { loadProjectArea } from '@/features/projects/load';
 
 type Query = { service?: string; op?: string; minMs?: string; errors?: string; attr?: string; trace?: string; window?: string };
 
@@ -23,7 +23,7 @@ function numberOr(value: string | undefined, fallback: number | null): number | 
 export default async function TracesPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Query> }) {
   const { slug } = await params;
   const query = await searchParams;
-  const [, project, t] = await Promise.all([requireUser(), loadProject(slug), serverTranslator()]);
+  const [, project, t] = await Promise.all([requireUser(), loadProjectArea(slug, 'resources'), serverTranslator()]);
   const parsed = traceSearchSchema.safeParse({
     service: query.service ?? '',
     operation: query.op ?? '',
@@ -47,7 +47,7 @@ export default async function TracesPage({ params, searchParams }: { params: Pro
         title={t('traces.title')}
         lede={t('traces.lede')}
         actions={
-          can(project.role, 'configure') ? (
+          permits(project.access, 'resources', 'configure') ? (
             <Link className="btn btn-ghost" href={`/p/${project.slug}/settings?tab=ingest`}>
               <Icon name="settings" size={14} />
               {t('traces.settings')}

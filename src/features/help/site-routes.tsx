@@ -1,108 +1,127 @@
 import type { Metadata } from 'next';
-import { notFound, permanentRedirect } from 'next/navigation';
+import { notFound, permanentRedirect, redirect } from 'next/navigation';
 import { helpToc, parseHelp } from '@/core/help/content';
 import type { HelpLanguage } from '@/core/help/model';
 import { HELP_SLUG } from '@/core/help/model';
-import { isLanguage } from '@/core/languages/model';
+import type { HelpResolution, HelpTarget, RouteCenter, RouteHost } from '@/core/help/routing';
+import { helpHref, resolveHelpPath } from '@/core/help/routing';
 import type { PublicHelp } from '@/services/help/public';
-import { helpUrl, publicHelp, publicHelpPage, searchHelp } from '@/services/help/public';
+import { helpUrl, publicHelp, publicHelpPage, routeOfHelp, searchHelp } from '@/services/help/public';
 import { I18nProvider } from '@/shared/i18n/provider';
-import { HelpFrame, HelpHome, HelpPageView, HelpSearchView } from './components/help-site';
-import { renderedAt, siteOf } from './site-data';
+import { HelpFrame, HelpHome, HelpPageView, HelpSearchView, HelpSectionView } from './components/help-site';
+import { renderedAt, requestHost, siteOf } from './site-data';
 import { appLocaleOf, siteTranslator } from './site-text';
 
 const HIDDEN: Metadata = { robots: { index: false, follow: false } };
+
+type Search = Record<string, string | string[] | undefined>;
 
 function robots(help: PublicHelp): Metadata['robots'] {
   return help.noindex ? { index: false, follow: false } : { index: true, follow: true };
 }
 
-function urlIn(help: PublicHelp, code: HelpLanguage, page?: string): string | null {
-  return helpUrl(help, page, code === help.defaultLanguage ? null : code);
-}
-
-function alternates(help: PublicHelp, languages: readonly HelpLanguage[], page?: string): NonNullable<Metadata['alternates']> {
-  const canonical = urlIn(help, help.language, page) ?? undefined;
+function alternates(help: PublicHelp, languages: readonly HelpLanguage[], target: HelpTarget, canonicalLanguage: HelpLanguage = help.language): NonNullable<Metadata['alternates']> {
+  const canonical = helpUrl(help.route, target, canonicalLanguage) ?? undefined;
   if (languages.length < 2) return { canonical };
   const entries = languages.flatMap((code) => {
-    const url = urlIn(help, code, page);
+    const url = helpUrl(help.route, target, code);
     return url ? [[code, url] as const] : [];
   });
-  const fallback = urlIn(help, help.defaultLanguage, page);
+  const fallback = helpUrl(help.route, target, help.defaultLanguage);
   return { canonical, languages: { ...Object.fromEntries(entries), ...(fallback ? { 'x-default': fallback } : {}) } };
 }
 
-async function findPage(slug: string, page: string, language: HelpLanguage | null) {
-  return HELP_SLUG.test(slug) && HELP_SLUG.test(page) ? publicHelpPage(slug, page, language).catch(() => null) : null;
+function decoded(segments: readonly string[]): string[] {
+  return segments.map((segment) => {
+    try {
+      return decodeURIComponent(segment);
+    } catch {
+      return segment;
+    }
+  });
 }
 
-export async function homeMetadata(slug: string, language: HelpLanguage | null): Promise<Metadata> {
-  const help = HELP_SLUG.test(slug) ? await publicHelp(slug, language).catch(() => null) : null;
-  if (!help) return HIDDEN;
-  return { title: { absolute: help.title }, description: help.description ?? undefined, robots: robots(help), alternates: alternates(help, help.languages) };
-}
-
-export async function pageMetadata(slug: string, page: string, language: HelpLanguage | null): Promise<Metadata> {
-  const found = await findPage(slug, page, language);
-  if (!found) return HIDDEN;
-  const { help } = found;
-  const links = alternates(help, found.page.languages, found.page.slug);
-  if (found.page.language !== help.language) links.canonical = urlIn(help, found.page.language, found.page.slug) ?? undefined;
-  return { title: { absolute: `${found.page.title} · ${help.title}` }, description: found.page.summary ?? help.description ?? undefined, robots: robots(help), alternates: links };
-}
-
-export async function searchMetadata(slug: string, language: HelpLanguage | null): Promise<Metadata> {
-  const help = HELP_SLUG.test(slug) ? await publicHelp(slug, language).catch(() => null) : null;
-  const t = siteTranslator(help?.language ?? 'en');
-  return { title: { absolute: help ? `${t('help.site.searchTitle')} · ${help.title}` : t('help.site.searchTitle') }, robots: { index: false, follow: true } };
-}
-
-export async function languageOfSegment(slug: string, segment: string, rest: string | null = null): Promise<HelpLanguage | null> {
-  if (!isLanguage(segment) || !HELP_SLUG.test(slug)) return null;
-  if (await publicHelp(slug, segment).catch(() => null)) return segment;
-  const base = await siteOf(slug).catch(() => null);
-  if (base?.help.defaultLanguage === segment) permanentRedirect(rest === 'search' ? base.paths.search : rest && HELP_SLUG.test(rest) ? base.paths.page(rest) : base.paths.home);
-  return null;
-}
-
-export async function HelpHomeRoute({ slug, language }: { slug: string; language: HelpLanguage | null }) {
-  const site = await siteOf(slug, language);
-  if (!site) notFound();
-  return (
-    <I18nProvider locale={appLocaleOf(site.help.language)} renderedAt={renderedAt()}>
-      <HelpFrame help={site.help} paths={site.paths} t={site.t} current={null}>
-        <HelpHome help={site.help} paths={site.paths} t={site.t} />
-      </HelpFrame>
-    </I18nProvider>
-  );
-}
-
-export async function HelpPageRoute({ slug, page, language }: { slug: string; page: string; language: HelpLanguage | null }) {
-  const [site, found] = await Promise.all([siteOf(slug, language), findPage(slug, page, language)]);
-  if (!site || !found) notFound();
-  const blocks = parseHelp(found.body);
-  return (
-    <I18nProvider locale={appLocaleOf(site.help.language)} renderedAt={renderedAt()}>
-      <HelpFrame help={site.help} paths={site.paths} t={site.t} current={found.page.slug}>
-        <HelpPageView help={site.help} page={found.page} blocks={blocks} toc={helpToc(blocks)} section={found.section} previous={found.previous} next={found.next} paths={site.paths} t={site.t} />
-      </HelpFrame>
-    </I18nProvider>
-  );
-}
-
-export async function HelpSearchRoute({ slug, language, query }: { slug: string; language: HelpLanguage | null; query: string }) {
-  const site = await siteOf(slug, language);
-  if (!site) notFound();
-  const found = await searchHelp(site.help.slug, query, 20, language);
-  return (
-    <I18nProvider locale={appLocaleOf(site.help.language)} renderedAt={renderedAt()}>
-      <HelpFrame help={site.help} paths={site.paths} t={site.t} current={null}>
-        <HelpSearchView help={site.help} query={query} terms={found?.terms ?? []} hits={found?.hits ?? []} paths={site.paths} t={site.t} />
-      </HelpFrame>
-    </I18nProvider>
-  );
+async function resolved(slug: string, segments: readonly string[]): Promise<{ route: RouteCenter; host: RouteHost; resolution: HelpResolution } | null> {
+  if (!HELP_SLUG.test(slug)) return null;
+  const route = await routeOfHelp(slug).catch(() => null);
+  if (!route) return null;
+  const host = await requestHost();
+  return { route, host, resolution: resolveHelpPath(decoded(segments), route, host) };
 }
 
 export function queryOf(search: { q?: string | string[] }): string {
   return (Array.isArray(search.q) ? search.q[0] : search.q)?.slice(0, 200).trim() ?? '';
+}
+
+function redirectTo(route: RouteCenter, host: RouteHost, resolution: Extract<HelpResolution, { kind: 'redirect' }>, search: Search): string {
+  const to = resolution.to;
+  if ('url' in to) return to.url;
+  const query = queryOf(search);
+  if ('path' in to) {
+    const base = host.host === null ? `/help/${route.slug}` : route.routing.basePath;
+    const path = `${base}${to.path === '/' ? '' : to.path}` || '/';
+    return query && to.path.replace(/\/+$/, '').endsWith(`/${route.routing.searchPath}`) ? `${path}?q=${encodeURIComponent(query)}` : path;
+  }
+  const target = to.target.kind === 'search' && query ? { ...to.target, query } : to.target;
+  return helpHref(route, target, to.language, host);
+}
+
+export async function helpMetadata(slug: string, segments: readonly string[]): Promise<Metadata> {
+  const found = await resolved(slug, segments);
+  if (!found) return HIDDEN;
+  const { resolution } = found;
+  if (resolution.kind === 'notFound' || resolution.kind === 'redirect') return HIDDEN;
+  const help = await publicHelp(slug, resolution.language).catch(() => null);
+  if (!help) return HIDDEN;
+  if (resolution.kind === 'home') return { title: { absolute: help.title }, description: help.description ?? undefined, robots: robots(help), alternates: alternates(help, help.languages, { kind: 'home' }) };
+  if (resolution.kind === 'search') {
+    const t = siteTranslator(help.language);
+    return { title: { absolute: `${t('help.site.searchTitle')} · ${help.title}` }, robots: { index: false, follow: true } };
+  }
+  if (resolution.kind === 'section') {
+    const section = help.sections.find((item) => item.slug === resolution.section);
+    if (!section) return HIDDEN;
+    return { title: { absolute: `${section.title} · ${help.title}` }, description: section.description ?? help.description ?? undefined, robots: robots(help), alternates: alternates(help, help.languages, { kind: 'section', section: section.slug }) };
+  }
+  const page = await publicHelpPage(slug, resolution.page, resolution.language).catch(() => null);
+  if (!page) return HIDDEN;
+  const target: HelpTarget = { kind: 'page', page: page.page.slug };
+  return { title: { absolute: `${page.page.title} · ${help.title}` }, description: page.page.summary ?? help.description ?? undefined, robots: robots(help), alternates: alternates(help, page.page.languages, target, page.page.language !== help.language ? page.page.language : help.language) };
+}
+
+export async function HelpRoute({ slug, segments, search }: { slug: string; segments: readonly string[]; search: Search }) {
+  const found = await resolved(slug, segments);
+  if (!found) notFound();
+  const { resolution, route, host } = found;
+  if (resolution.kind === 'notFound') notFound();
+  if (resolution.kind === 'redirect') {
+    const to = redirectTo(route, host, resolution, search);
+    if (resolution.permanent) permanentRedirect(to);
+    redirect(to);
+  }
+  const site = await siteOf(slug, resolution.language, host);
+  if (!site) notFound();
+  const { help, links, t } = site;
+  const wrap = (current: HelpTarget, body: React.ReactNode) => (
+    <I18nProvider locale={appLocaleOf(help.language)} renderedAt={renderedAt()}>
+      <HelpFrame help={help} links={links} t={t} current={current}>
+        {body}
+      </HelpFrame>
+    </I18nProvider>
+  );
+  if (resolution.kind === 'home') return wrap({ kind: 'home' }, <HelpHome help={help} links={links} t={t} />);
+  if (resolution.kind === 'search') {
+    const query = queryOf(search);
+    const result = await searchHelp(help.slug, query, 20, resolution.language);
+    return wrap({ kind: 'search' }, <HelpSearchView help={help} query={query} terms={result?.terms ?? []} hits={result?.hits ?? []} links={links} t={t} />);
+  }
+  if (resolution.kind === 'section') {
+    const section = help.sections.find((item) => item.slug === resolution.section);
+    if (!section) notFound();
+    return wrap({ kind: 'section', section: section.slug }, <HelpSectionView help={help} section={section} links={links} t={t} />);
+  }
+  const page = await publicHelpPage(slug, resolution.page, resolution.language).catch(() => null);
+  if (!page) notFound();
+  const blocks = parseHelp(page.body);
+  return wrap({ kind: 'page', page: page.page.slug }, <HelpPageView help={help} page={page.page} blocks={blocks} toc={helpToc(blocks)} section={page.section} previous={page.previous} next={page.next} links={links} t={t} />);
 }

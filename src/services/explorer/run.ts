@@ -99,19 +99,21 @@ export async function runExplorer(input: {
   member: string | null;
   user: { id: string; role: Role };
   audit?: boolean;
+  allow?: (permission: QueryDef['permission']) => boolean;
+  via?: string;
 }): Promise<ExplorerRun | { error: string; status: number }> {
   const resource = await getResource(input.resourceId);
   if (!resource) return { error: 'explorer.error.missing', status: 404 };
   const query = explorerQuery(input.query);
   if (!query) return { error: 'explorer.error.unknown', status: 400 };
-  if (!can(input.user.role, query.permission)) return { error: 'explorer.error.permission', status: 403 };
+  if (!(input.allow ? input.allow(query.permission) : can(input.user.role, query.permission))) return { error: 'explorer.error.permission', status: 403 };
   const targets = await reachableTargets(resource);
   if (!query.when(explorerContext(resource, targets))) return { error: 'explorer.error.unavailable', status: 400 };
   const checked = checkParams(query, input.params);
   if (!checked.ok) return { error: checked.error, status: 400 };
   const started = Date.now();
   if (query.audit && input.audit !== false) {
-    await audit('explorer.read', { resource: resource.name, query: query.id, params: checked.params, member: input.member }, { projectId: resource.projectId, userId: input.user.id });
+    await audit('explorer.read', { resource: resource.name, query: query.id, params: checked.params, member: input.member, ...(input.via ? { via: input.via } : {}) }, { projectId: resource.projectId, userId: input.user.id });
   }
   try {
     if (query.scope === 'shared') {

@@ -19,7 +19,7 @@ import type { FormResult } from '@/features/settings/actions';
 import { FormResultLine } from '@/features/settings/components/form-result';
 import { deleteConversationAction, replyConversationAction, setConversationStatusAction } from '../actions';
 import { CONVERSATION_TONE, PROVIDER_ICON } from './bot-bits';
-import { AnswerMetaLine } from './bot-overview';
+import { AnswerMetaLine, SourcesUsed } from './bot-overview';
 
 export interface ConversationData {
   bot: { id: string; name: string };
@@ -200,6 +200,7 @@ export function ConversationView({ data }: { data: ConversationData }) {
                     )}
                     {message.role !== 'user' ? <DeliveryLine meta={message.meta} /> : null}
                     {message.role === 'bot' && message.meta ? <AnswerMetaLine meta={message.meta as Partial<AnswerMeta>} /> : null}
+                    {message.role === 'bot' && message.meta ? <SourcesUsed meta={message.meta as Partial<AnswerMeta>} /> : null}
                   </div>
                 ),
               )}

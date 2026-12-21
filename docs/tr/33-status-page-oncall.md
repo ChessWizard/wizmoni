@@ -231,7 +231,7 @@ Kendi alan adında sayfa `/` adresinde, akış `/feed` adresinde, JSON da `/stat
 
 ### Sayfadaki olaylar ve duyurular
 
-**Proje ayarları → Durum sayfası**, **Durum sayfasındaki olaylar** ile başlar. Operatörler olay sırasında sayfayı, her olayı tek tek açmadan buradan yönetir:
+**Proje ayarları → Durum sayfası**, **Durum sayfasındaki olaylar** ile başlar. Geliştiriciler olay sırasında sayfayı, her olayı tek tek açmadan buradan yönetir:
 
 - **Olay bildir** bir form açar: herkese açık başlık, **etki**, etkilenen bileşenler, ilk mesaj ve durumu (İnceleniyor, Sebep bulundu ya da İzleniyor). Konsolda bu başlıkla bir olay açar, olayı hemen sayfaya koyar ve mesajı ilk herkese açık güncelleme olarak yayınlar. **Nöbetçiye de çağrı gönder** projenin varsayılan eskalasyon politikasını başlatır; kapalıysa kimseye çağrı gitmez, ama olay yine de projenin bildirim kanallarında duyurulur.
 - **Etki**, olayın önem düzeyinden bağımsız olarak bileşenlerine vereceği rengi belirler:
@@ -279,7 +279,7 @@ Ekran 20 saniyede bir ve ona her döndüğünde yenilenir. Bağlantı yoksa son 
 
 ### Telefondan müdahale
 
-Bu işlemler, olayın projesinde operatör rolü gerektirir. Konsoldaki işlemlerin aynısıdır ve denetim kaydına aynı şekilde yazılır.
+Bu işlemler, olayın projesinde geliştirici rolü gerektirir. Konsoldaki işlemlerin aynısıdır ve denetim kaydına aynı şekilde yazılır.
 
 - **Olay:**
   - **Üstlen**.

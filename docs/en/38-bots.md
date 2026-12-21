@@ -18,7 +18,7 @@
 | Reporter | Team | Observer access, formal and detailed |
 | Custom | Team | Observer access and an empty role text |
 
-Every setting can be changed afterwards. A bot's page has eight tabs: **Overview** (figures, a setup checklist, its channels, a test chat and the latest conversations), **Identity and behaviour**, **Claude**, **Access**, **Knowledge**, **Channels**, **Conversations** and **Meetings**. **Duplicate** copies a bot with its access and knowledge but without its channels, switched off; **Turn off** stops it answering everywhere at once.
+Every setting can be changed afterwards. A bot's page has nine tabs: **Overview** (figures, a setup checklist, its channels, a test chat and the latest conversations), **Identity and behaviour**, **Claude**, **Access**, **Knowledge**, **Sources**, **Channels**, **Conversations** and **Meetings**. **Duplicate** copies a bot with its access and knowledge but without its channels, switched off; **Turn off** stops it answering everywhere at once.
 
 ## Identity: a bot is who you name it
 
@@ -89,6 +89,38 @@ The rules are enforced by the server on every read, not only by the bot's instru
 ## Knowledge
 
 Knowledge entries are what the bot holds true about your business: products, prices, policies, procedures, contact details. Each entry has a title and plain text or Markdown; entries can be reordered and switched off without deleting them. A bot holds up to 200 entries, 20,000 characters each and 200,000 in total. When an entry and a live reading disagree about the systems, the bot trusts the live reading.
+
+## External sources
+
+The **Sources** tab connects the bot to documentation outside wizmoni and to remote MCP servers. Everyone who can open the bot sees the sources, their state and the source log; adding, editing, syncing, switching off and deleting need the configure permission on bots. A bot holds up to 30 sources.
+
+| Kind | What it reads |
+|---|---|
+| Pages | A list of page addresses, one per line (up to 500); each page is one document. |
+| Website | A start address. The site's `robots.txt` is read first and respected (a group for `wizmoni` wins over `*`, the longest rule wins and Allow wins a tie), then its sitemaps (`Sitemap:` lines and `/sitemap.xml`, including sitemap indexes), then links breadth-first on the same host and scheme. **Only paths starting with** and **Skip paths starting with** limit it to path prefixes; **Most pages** (100 by default, up to 1,000) and **Link depth** (3 by default, up to 10) bound it. Pages are fetched one at a time, about 300 ms apart, as `wizmoni-knowledge/1.0`. A page marked `noindex` is not indexed and one marked `nofollow` is not followed; a page's canonical address is used when it is on the same site. |
+| MCP server | A remote MCP server; see [MCP servers](#mcp-servers). |
+
+Pages are converted to text: the `<main>` or `<article>` part of a page is preferred, navigation, footers, side bars, forms, scripts and hidden parts are dropped, and headings, lists, code blocks and tables are kept as Markdown. Plain text, Markdown and JSON are read as they are; PDFs and images are skipped. The text is split into passages, stored in wizmoni's database and indexed for search by words and, when an embedding model is set up, by meaning; a passage that has not changed is not embedded again.
+
+**Sync now** reads a source again; each source also refreshes on its own every **Refresh every (hours)** (24 by default, `0` only by hand), checked every ten minutes while background jobs run. A sync shows **Syncing**, then **Ready**, **Partly synced** (some pages failed or could not be embedded; the reason and the addresses are listed under the source) or **Failed** (nothing could be read; the passages from the last good sync are kept). Pages that are no longer found are removed; a page that only timed out keeps its passages until the next sync. Only one sync of a source runs at a time.
+
+The bot gets a `search_sources` tool over the enabled pages and website sources and answers from the passages it returns. Its instructions tell it to search the help center first for product questions, to use the sources for what the help center does not cover, and never to state what a source does not say. The **Search tester** under the sources runs the same search and shows each passage with how it was found (words, meaning or both) and its score.
+
+### Live reading
+
+With **Let the bot read pages of this source live** on (the default), the bot also gets `read_source_page`: it fetches one page in full, for example when a passage is not enough or the page may have changed since the last sync. Only pages on a source's host can be read: the start address's host for a website, the hosts of the listed addresses for pages. A redirect to another host is refused, and the page is cut to 20,000 characters.
+
+### MCP servers
+
+An MCP source is the address of a server that speaks the Streamable HTTP transport (local stdio servers are not supported). Choose **None**, **Bearer token** or **Custom header** (a header name and value) for authentication; the token or value is stored encrypted, never shown again, and kept when you leave the field empty while editing. **Connect & list tools** starts a session and lists the server's tools; tick the ones the bot may call and save. Only ticked tools are offered to Claude, as `mcp_<n>_<tool>` where `<n>` is a short number fixed for the source, with the source name in front of each description; anything else the bot asks for is refused. **Refresh tools** reads the tool list again; a tool the server no longer offers drops out of the allowed list. A tool's result is read as text (other parts are summarised) and cut to 20,000 characters. Allow only tools that read, unless the bot should change things in that service.
+
+### Private networks
+
+Sources are fetched only over http and https, and every address is checked when the connection is made, after every redirect (at most five), so a name that later resolves to an internal address is refused as well. Private (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`), carrier-grade NAT (`100.64.0.0/10`), loopback, link-local, multicast, unspecified and reserved addresses are refused, including IPv4 addresses inside IPv6 ones. Set `WIZMONI_SOURCES_ALLOW_PRIVATE=true` on the server to read documentation on your intranet: private and carrier-grade NAT ranges are then allowed, while loopback, link-local and cloud metadata addresses such as `169.254.169.254` stay refused. Each request has 15 seconds and at most 4 MB.
+
+### Source log
+
+Every answer records which sources it used: the help center pages a search returned or the bot read (with the project), the top passages `search_sources` returned, pages read live and MCP tool calls with a short excerpt of the result. The people the bot talks to never see this. In a conversation each answer has a **Sources used** list under its meta line (the meta line also shows the tokens read from and written to the prompt cache); the **Sources** tab has **Recent source use** for the whole bot, filtered by kind and source, with a link to each conversation. Deleting a source keeps its past log entries.
 
 ## Hand-off to the team
 

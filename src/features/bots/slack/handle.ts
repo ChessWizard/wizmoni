@@ -15,7 +15,7 @@ import { actAs } from '@/services/auth/acting';
 import type { SignedInUser } from '@/services/auth/session';
 import { answerAsBot } from '@/services/bots/answer';
 import { touchChannel } from '@/services/bots/channels';
-import { appendMessage, conversationOfSession, countUsage, findConversation, openConversation, recentTurns, sessionFor, setConversationProject, setConversationStatus } from '@/services/bots/conversations';
+import { appendAnswer, appendMessage, conversationOfSession, countUsage, findConversation, openConversation, recentTurns, sessionFor, setConversationProject, setConversationStatus } from '@/services/bots/conversations';
 import type { BotRecord } from '@/services/bots/repo';
 import { botById, botGrants, botKnowledge } from '@/services/bots/repo';
 import { prisma } from '@/services/db/client';
@@ -167,7 +167,7 @@ export async function handleSlackMessage(ctx: SlackBotContext, message: SlackMes
   try {
     result = user ? await actAs(user, ask) : await ask();
   } catch (error) {
-    result = { text: '', actions: [], handedOff: null, error: describeError(error), meta: { model: null, inputTokens: 0, outputTokens: 0, tools: [], ms: 0, error: describeError(error) } };
+    result = { text: '', actions: [], handedOff: null, error: describeError(error), meta: { model: null, inputTokens: 0, outputTokens: 0, tools: [], sources: [], ms: 0, error: describeError(error) } };
   }
   const failure = result.error ? translateDynamic(locale, result.error, undefined, result.error) : null;
   const answer = finalReply(bot.config, result);
@@ -178,7 +178,7 @@ export async function handleSlackMessage(ctx: SlackBotContext, message: SlackMes
   const internalLinks = bot.audience === 'internal' && membersOnly;
   const { text: plain, blocks } = answerBlocks(body, internalLinks ? (publicUrl('') ?? null) : null, footer);
   await ctx.client.updateMessage({ channel: message.channel, ts: placeholder.ts, text: plain, blocks });
-  await appendMessage(conversation.id, { role: 'bot', author: bot.name, text: body, meta: { ...result.meta, ...(result.actions.length ? { actions: result.actions.map((action) => action.id) } : {}) } });
+  await appendAnswer(bot.id, conversation.id, { author: bot.name, text: body, meta: { ...result.meta, ...(result.actions.length ? { actions: result.actions.map((action) => action.id) } : {}) } });
   if (result.handedOff) {
     await setConversationStatus(conversation.id, 'handoff');
     await appendMessage(conversation.id, { role: 'note', author: bot.name, text: result.handedOff, meta: { event: 'handoff' } });

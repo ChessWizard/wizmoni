@@ -9,7 +9,7 @@ import { ruleByKey } from '@/core/rules/catalog';
 import type { ActionRefs } from '@/services/assistant/actions';
 import { actionSnapshot, actionView, patchComponent } from '@/services/assistant/actions';
 import { audit } from '@/services/audit/log';
-import { Forbidden, requirePermission } from '@/services/auth/guard';
+import { Forbidden, requireAccess } from '@/services/auth/guard';
 import { prisma } from '@/services/db/client';
 import { getResource } from '@/services/resources/repo';
 import { statusSettings } from '@/services/status/page';
@@ -114,7 +114,7 @@ export async function decideAssistantActionAction(actionId: string, decision: 'a
   if (!choice.success) return { error: 'form.error.invalid' };
   const row = await prisma.assistantAction.findUnique({ where: { id: actionId } });
   if (!row) return { error: 'assistant.action.error.gone' };
-  const user = await requirePermission('operate', row.projectId);
+  const user = await requireAccess('assistant', 'operate', row.projectId);
   const view = actionView(row);
   if (view.status !== 'PENDING') return { error: view.status === 'EXPIRED' ? 'assistant.action.error.expired' : 'assistant.action.error.decided' };
   const project = await prisma.project.findUnique({ where: { id: row.projectId }, select: { id: true, name: true, slug: true } });

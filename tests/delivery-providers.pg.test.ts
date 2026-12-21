@@ -11,7 +11,7 @@ const SHA_A = 'a'.repeat(40);
 const SHA_B = 'b'.repeat(40);
 
 const fake = vi.hoisted(() => ({
-  user: null as null | { id: string; email: string; name: string; role: 'OWNER' | 'ADMIN' | 'OPERATOR' | 'VIEWER'; locale: string | null },
+  user: null as null | { id: string; email: string; name: string; role: 'OWNER' | 'ADMIN' | 'DEVELOPER' | 'VIEWER'; locale: string | null },
 }));
 
 vi.mock('@/services/auth/session', async (importOriginal) => ({
@@ -182,7 +182,7 @@ describe.skipIf(!url)('Delivery providers on PostgreSQL with fake GitLab and Arg
   const suffix = Math.random().toString(36).slice(2, 8);
   const originalSecret = process.env.AUTH_SECRET;
 
-  async function user(name: string, role: 'ADMIN' | 'OPERATOR' | 'VIEWER') {
+  async function user(name: string, role: 'ADMIN' | 'DEVELOPER' | 'VIEWER') {
     const created = await prisma.user.create({ data: { email: `${name}-${suffix}@example.test`, name: `${name} ${suffix}`, passwordHash: 'x', role } });
     users.push(created.id);
     return { id: created.id, email: created.email, name: created.name, role, locale: null };
@@ -228,7 +228,7 @@ describe.skipIf(!url)('Delivery providers on PostgreSQL with fake GitLab and Arg
     projects.push(project.id);
     const payments = await prisma.resource.create({ data: { projectId: project.id, kind: 'service', name: 'payments-prod', config: {} } });
     const admin = await user('providers-gl-admin', 'ADMIN');
-    const operator = await user('providers-gl-operator', 'OPERATOR');
+    const operator = await user('providers-gl-operator', 'DEVELOPER');
 
     fake.user = operator;
     await expect(providerActions.connectGitLabAction(project.id, { name: 'GitLab', token: GL_TOKEN, baseUrl: 'https://gitlab.example.com' })).rejects.toThrow('forbidden');
@@ -339,7 +339,7 @@ describe.skipIf(!url)('Delivery providers on PostgreSQL with fake GitLab and Arg
     projects.push(project.id);
     const orders = await prisma.resource.create({ data: { projectId: project.id, kind: 'service', name: 'orders-prod', config: {} } });
     const admin = await user('providers-argo-admin', 'ADMIN');
-    const operator = await user('providers-argo-operator', 'OPERATOR');
+    const operator = await user('providers-argo-operator', 'DEVELOPER');
     argo.app = argoApp();
 
     fake.user = admin;

@@ -5,7 +5,7 @@ import { listCredentials } from '@/services/credentials/repo';
 import { serverTranslator } from '@/services/panel/translator';
 import { getResourceDraft, listResources } from '@/services/resources/repo';
 import { Notice, PageHead, Panel } from '@/shared/ui/primitives';
-import { loadProject } from '@/features/projects/load';
+import { loadProjectArea } from '@/features/projects/load';
 import { ResourceForm } from '@/features/resources/components/resource-form';
 import { DeleteResource } from '@/features/resources/components/delete-resource';
 import { memberCandidates } from '@/features/resources/load';
@@ -13,7 +13,7 @@ import { memberCandidates } from '@/features/resources/load';
 export default async function EditResourcePage({ params }: { params: Promise<{ slug: string; id: string }> }) {
   const { slug, id } = await params;
   await requireUser();
-  const [project, resource, t] = await Promise.all([loadProject(slug), getResourceDraft(id), serverTranslator()]);
+  const [project, resource, t] = await Promise.all([loadProjectArea(slug, 'resources'), getResourceDraft(id), serverTranslator()]);
   if (!resource || resource.projectId !== project.id) notFound();
   const [credentials, resources] = await Promise.all([listCredentials(project.id), listResources(project.id)]);
   const candidates = memberCandidates(resources);

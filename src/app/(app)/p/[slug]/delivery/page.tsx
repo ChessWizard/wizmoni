@@ -1,4 +1,4 @@
-import { can } from '@/core/auth/roles';
+import { permits } from '@/core/auth/claims';
 import { codeHostOf } from '@/core/delivery/model';
 import { requireUser } from '@/services/auth/guard';
 import { prisma } from '@/services/db/client';
@@ -23,7 +23,7 @@ import { parsePositions } from '@/core/topology/layout';
 import { flowDiagnoses } from '@/services/deployflow/diagnosis';
 import { runView } from '@/services/deployflow/view';
 import { RepositoriesView } from '@/features/delivery/components/repositories-view';
-import { loadProject } from '@/features/projects/load';
+import { loadProjectArea } from '@/features/projects/load';
 import { TabNav } from '@/shared/ui/tab-nav';
 
 const TABS = ['pipelines', 'flows', 'pulls', 'repositories'] as const;
@@ -33,11 +33,11 @@ const TAB_ICON: Record<Tab, IconName> = { pipelines: 'rocket', flows: 'flows', p
 export default async function DeliveryPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ tab?: string; filter?: string; repo?: string; resource?: string; run?: string; deploy?: string; state?: string; page?: string; flow?: string; edit?: string }> }) {
   const { slug } = await params;
   const query = await searchParams;
-  const [, project, t] = await Promise.all([requireUser(), loadProject(slug), serverTranslator()]);
+  const [, project, t] = await Promise.all([requireUser(), loadProjectArea(slug, 'delivery'), serverTranslator()]);
   const tab: Tab = (TABS as readonly string[]).includes(query.tab ?? '') ? (query.tab as Tab) : 'pipelines';
   const base = `/p/${project.slug}/delivery`;
-  const canOperate = can(project.role, 'operate');
-  const canConfigure = can(project.role, 'configure');
+  const canOperate = permits(project.access, 'delivery', 'operate');
+  const canConfigure = permits(project.access, 'delivery', 'configure');
   const ref = { id: project.id, slug: project.slug };
 
   let body: React.ReactNode = null;

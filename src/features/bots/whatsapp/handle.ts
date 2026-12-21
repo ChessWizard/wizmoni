@@ -8,7 +8,7 @@ import type { WhatsAppStored } from '@/core/whatsapp/model';
 import { contactAllowed, contactLocale, numberKey } from '@/core/whatsapp/model';
 import { answerAsBot } from '@/services/bots/answer';
 import { markChannelLive, setChannelState } from '@/services/bots/channels';
-import { appendMessage, countUsage, findConversation, messageSeen, openConversation, recentTurns, setConversationProject, setConversationStatus } from '@/services/bots/conversations';
+import { appendAnswer, appendMessage, countUsage, findConversation, messageSeen, openConversation, recentTurns, setConversationProject, setConversationStatus } from '@/services/bots/conversations';
 import { botById, botGrants, botKnowledge } from '@/services/bots/repo';
 import type { WhatsAppClient } from '@/services/whatsapp/api';
 import { WhatsAppError } from '@/services/whatsapp/api';
@@ -112,7 +112,7 @@ export async function handleWhatsAppMessage(ctx: WhatsAppBotContext, message: Wh
     actions: [],
     handedOff: null,
     error: describeError(error),
-    meta: { model: null, inputTokens: 0, outputTokens: 0, tools: [], ms: 0, error: describeError(error) },
+    meta: { model: null, inputTokens: 0, outputTokens: 0, tools: [], sources: [], ms: 0, error: describeError(error) },
   }));
   const answer = finalReply(bot.config, result);
   const body = answer || translateDynamic(locale, 'whatsapp.reply.failed');
@@ -123,7 +123,7 @@ export async function handleWhatsAppMessage(ctx: WhatsAppBotContext, message: Wh
   } catch (error) {
     undelivered = failureDetail(error);
   }
-  await appendMessage(conversation.id, { role: 'bot', author: bot.name, text: body, externalId: sent, meta: result.meta });
+  await appendAnswer(bot.id, conversation.id, { author: bot.name, text: body, externalId: sent, meta: result.meta });
   if (undelivered) await appendMessage(conversation.id, { role: 'note', author: bot.name, text: undelivered, meta: { event: 'undelivered' } });
   if (result.handedOff) {
     await setConversationStatus(conversation.id, 'handoff');

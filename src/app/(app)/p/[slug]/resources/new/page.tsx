@@ -4,14 +4,14 @@ import { listResources } from '@/services/resources/repo';
 import { isResourceKind } from '@/core/resources/kinds';
 import { serverTranslator } from '@/services/panel/translator';
 import { PageHead, Panel } from '@/shared/ui/primitives';
-import { loadProject } from '@/features/projects/load';
+import { loadProjectArea } from '@/features/projects/load';
 import { ResourceForm } from '@/features/resources/components/resource-form';
 import { memberCandidates } from '@/features/resources/load';
 
 export default async function NewResourcePage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ kind?: string; members?: string }> }) {
   const [{ slug }, query] = await Promise.all([params, searchParams]);
   await requireUser();
-  const [project, t] = await Promise.all([loadProject(slug), serverTranslator()]);
+  const [project, t] = await Promise.all([loadProjectArea(slug, 'resources'), serverTranslator()]);
   const [credentials, resources] = await Promise.all([listCredentials(project.id), listResources(project.id)]);
   const initialKind = query.kind && isResourceKind(query.kind) ? query.kind : undefined;
   const candidates = memberCandidates(resources);

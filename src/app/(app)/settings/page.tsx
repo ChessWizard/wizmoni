@@ -3,6 +3,12 @@ import { isAgentOnline } from '@/core/agent/protocol';
 import { claudeOf, listAgents, pendingPairing } from '@/services/agent/registry';
 import { exportCredentials, listAuditExports } from '@/services/audit/export';
 import { requireUser } from '@/services/auth/guard';
+import { isProjectRole } from '@/core/auth/access';
+import { DEFAULT_CLAIMS, parseClaims } from '@/core/auth/claims';
+import { templateClaims } from '@/services/auth/claims';
+import { roleAssistantDefaults } from '@/services/auth/assistant-access';
+import { DEFAULT_ASSISTANT, parseAssistant } from '@/core/claude/access';
+import type { AccessCatalog } from '@/features/settings/components/roles-panel';
 import { invitationState, listInvitations } from '@/services/auth/invitations';
 import { redirectUri, ssoView } from '@/services/auth/sso';
 import { branding, storedBranding } from '@/services/branding/branding';
@@ -20,6 +26,12 @@ import type { SettingsTab } from '@/features/settings/tabs';
 import { SETTINGS_TABS } from '@/features/settings/tabs';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
+import { searchView } from '@/services/knowledge/view';
+
+async function accessCatalog(): Promise<AccessCatalog> {
+  const [roles, assistant, projects] = await Promise.all([templateClaims(), roleAssistantDefaults(), prisma.project.findMany({ orderBy: { name: 'asc' }, select: { slug: true, name: true, restricted: true } })]);
+  return { roles, defaults: DEFAULT_CLAIMS, assistant, assistantDefaults: DEFAULT_ASSISTANT, projects };
+}
 
 function checkedAt(): number {
   return Date.now();
@@ -30,7 +42,7 @@ export default async function ConsoleSettingsPage({ searchParams }: { searchPara
   const user = await requireUser();
   const canAdmin = can(user.role, 'admin');
   const canConfigure = can(user.role, 'configure');
-  const tabs = SETTINGS_TABS.filter((item) => (item === 'people' || item === 'mail' || item === 'security' ? canAdmin : item === 'data' || item === 'assistant' ? canConfigure : true));
+  const tabs = SETTINGS_TABS.filter((item) => (item === 'people' || item === 'roles' || item === 'mail' || item === 'security' ? canAdmin : item === 'data' || item === 'assistant' ? canConfigure : true));
   const requested = (await searchParams).tab as SettingsTab | 'slack' | undefined;
   if (requested === 'slack') redirect('/bots');
   const tab: SettingsTab = requested && tabs.includes(requested) ? requested : 'general';
@@ -44,10 +56,23 @@ export default async function ConsoleSettingsPage({ searchParams }: { searchPara
       brand: { name: brand.name, description: brand.description, logoUrl: brand.logoUrl, faviconUrl: brand.faviconUrl },
       storedBrand: stored ? { name: stored.name, description: stored.description } : null,
     };
+  } else if (tab === 'roles') {
+    data.roles = { catalog: await accessCatalog() };
   } else if (tab === 'people') {
-    const [users, invitations] = await Promise.all([prisma.user.findMany({ orderBy: { createdAt: 'asc' } }), listInvitations()]);
+    const [users, invitations, catalog] = await Promise.all([prisma.user.findMany({ orderBy: { createdAt: 'asc' }, include: { memberships: { include: { project: { select: { slug: true } } } } } }), listInvitations(), accessCatalog()]);
     data.people = {
-      users: users.map((row) => ({ id: row.id, email: row.email, name: row.name, role: row.role, disabled: row.disabled, lastLoginAt: row.lastLoginAt?.getTime() ?? null })),
+      catalog,
+      users: users.map((row) => ({
+        id: row.id,
+        email: row.email,
+        name: row.name,
+        role: row.role,
+        disabled: row.disabled,
+        lastLoginAt: row.lastLoginAt?.getTime() ?? null,
+        claims: parseClaims(row.claims),
+        assistant: parseAssistant(row.assistant),
+        projects: row.memberships.flatMap((member) => (isProjectRole(member.role) ? [{ slug: member.project.slug, role: member.role }] : [])),
+      })),
       invitations: invitations.map((row) => ({
         id: row.id,
         email: row.email,
@@ -75,6 +100,7 @@ export default async function ConsoleSettingsPage({ searchParams }: { searchPara
         },
         models,
       },
+      ...(can(user.role, 'admin') ? { search: await searchView() } : {}),
     };
   } else if (tab === 'machines') {
     const [agents, pairing] = await Promise.all([listAgents(user.id), pendingPairing(user.id)]);

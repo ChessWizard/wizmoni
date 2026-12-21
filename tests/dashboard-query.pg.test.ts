@@ -15,7 +15,7 @@ describe.skipIf(!url)('dashboard query widgets on PostgreSQL', () => {
   let project: { id: string };
   let resource: { id: string };
   let foreign: { id: string };
-  let operator: { id: string; role: 'OPERATOR' };
+  let operator: { id: string; role: 'DEVELOPER' };
   let viewer: { id: string; role: 'VIEWER' };
 
   const sql = 'SELECT n, to_timestamp({{to}} - n * 60) AS at, n * 2 AS value FROM generate_series(0, 4) AS n ORDER BY n';
@@ -36,10 +36,10 @@ describe.skipIf(!url)('dashboard query widgets on PostgreSQL', () => {
     const secret = encryptJson({ password: decodeURIComponent(target.password) });
     resource = await prisma.resource.create({ data: { projectId: project.id, kind: 'postgres', name: `pg-${suffix}`, config, secret } });
     foreign = await prisma.resource.create({ data: { projectId: elsewhere.id, kind: 'postgres', name: `pg-other-${suffix}`, config, secret } });
-    const op = await prisma.user.create({ data: { email: `query-op-${suffix}@example.test`, name: `op ${suffix}`, passwordHash: 'x', role: 'OPERATOR' } });
+    const op = await prisma.user.create({ data: { email: `query-op-${suffix}@example.test`, name: `op ${suffix}`, passwordHash: 'x', role: 'DEVELOPER' } });
     const view = await prisma.user.create({ data: { email: `query-view-${suffix}@example.test`, name: `view ${suffix}`, passwordHash: 'x', role: 'VIEWER' } });
     users.push(op.id, view.id);
-    operator = { id: op.id, role: 'OPERATOR' };
+    operator = { id: op.id, role: 'DEVELOPER' };
     viewer = { id: view.id, role: 'VIEWER' };
   });
 

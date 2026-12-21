@@ -22,7 +22,7 @@ const RUN_SH = sha('c');
 const STRANGER = sha('d');
 
 const fake = vi.hoisted(() => ({
-  user: null as null | { id: string; email: string; name: string; role: 'OWNER' | 'ADMIN' | 'OPERATOR' | 'VIEWER'; locale: string | null },
+  user: null as null | { id: string; email: string; name: string; role: 'OWNER' | 'ADMIN' | 'DEVELOPER' | 'VIEWER'; locale: string | null },
   apiKey: 'sk-ant-test' as string | null,
   reply: null as null | (() => unknown),
   calls: [] as { context: string; instruction: string; model: string; effort: string | null }[],
@@ -167,7 +167,7 @@ describe.skipIf(!url)('Pull history, workflow authoring and conflict resolution 
   const suffix = Math.random().toString(36).slice(2, 8);
   const originalSecret = process.env.AUTH_SECRET;
 
-  async function user(name: string, role: 'ADMIN' | 'OPERATOR' | 'VIEWER') {
+  async function user(name: string, role: 'ADMIN' | 'DEVELOPER' | 'VIEWER') {
     const created = await prisma.user.create({ data: { email: `${name}-${suffix}@example.test`, name: `${name} ${suffix}`, passwordHash: 'x', role } });
     users.push(created.id);
     return { id: created.id, email: created.email, name: created.name, role, locale: null };
@@ -206,7 +206,7 @@ describe.skipIf(!url)('Pull history, workflow authoring and conflict resolution 
     projects.push(project.id);
     const api = await prisma.resource.create({ data: { projectId: project.id, kind: 'service', name: 'api-prod', config: {} } });
     const admin = await user('cicd-admin', 'ADMIN');
-    const operator = await user('cicd-operator', 'OPERATOR');
+    const operator = await user('cicd-operator', 'DEVELOPER');
     const viewer = await user('cicd-viewer', 'VIEWER');
 
     gh.pull = { number: 9, title: 'Login page', body: 'Adds the login page.', state: 'open', draft: false, merged: false, mergeable: false, mergeable_state: 'dirty', user: { login: 'ana' }, head: { ref: 'feature/login', sha: HEAD, repo: { full_name: 'acme/shop' } }, base: { ref: 'main', sha: sha('9') }, html_url: 'https://github.com/acme/shop/pull/9', additions: 3, deletions: 1, changed_files: 3, commits: 2, created_at: '2026-12-10T08:00:00Z', updated_at: '2026-12-13T10:00:00Z' };

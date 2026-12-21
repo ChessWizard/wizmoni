@@ -6,12 +6,12 @@ import { serverTranslator } from '@/services/panel/translator';
 import { PageHead } from '@/shared/ui/primitives';
 import { FlowEditor } from '@/features/flows/components/flow-editor';
 import { flowEditorOptions } from '@/features/flows/load';
-import { loadProject } from '@/features/projects/load';
+import { loadProjectArea } from '@/features/projects/load';
 
 export default async function EditFlowPage({ params }: { params: Promise<{ slug: string; id: string }> }) {
   const { slug, id } = await params;
   await requireUser();
-  const [project, t, flow] = await Promise.all([loadProject(slug), serverTranslator(), prisma.flow.findUnique({ where: { id } })]);
+  const [project, t, flow] = await Promise.all([loadProjectArea(slug, 'flows'), serverTranslator(), prisma.flow.findUnique({ where: { id } })]);
   if (!flow || flow.projectId !== project.id) notFound();
   const trigger = triggerSchema.safeParse(flow.trigger);
   const action = actionSchema.safeParse(flow.action);

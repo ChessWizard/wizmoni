@@ -231,7 +231,7 @@ On its domain the page answers at `/`, the feed at `/feed` and the JSON at `/sta
 
 ### Incidents and announcements on the page
 
-**Project settings → Status page** starts with **Incidents on the status page**, where operators run the page during an incident without opening each incident:
+**Project settings → Status page** starts with **Incidents on the status page**, where developers run the page during an incident without opening each incident:
 
 - **Report incident** opens a form: a public title, the **impact**, the affected components, a first message and its status (Investigating, Identified or Monitoring). It declares an incident in the console with that title, puts it on the page at once and posts the message as its first public update. **Also page the on-call** starts the project's default escalation policy; left off, nobody is paged, but the incident is still announced on the project's notification channels.
 - **Impact** sets the colour the incident gives its components, whatever its severity:
@@ -279,7 +279,7 @@ The screen refreshes every 20 seconds and whenever you come back to it. Without 
 
 ### Acting from the phone
 
-These actions need the operator role in the incident's project. They are the same actions as in the console and are written to the audit log the same way.
+These actions need the developer role in the incident's project. They are the same actions as in the console and are written to the audit log the same way.
 
 - **Incident:**
   - **Acknowledge**.

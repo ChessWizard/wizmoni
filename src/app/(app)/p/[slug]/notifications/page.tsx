@@ -1,4 +1,4 @@
-import { can } from '@/core/auth/roles';
+import { permits } from '@/core/auth/claims';
 import { decryptSecret } from '@/services/auth/crypto';
 import { channelEditView, channelTarget, readChannelConfig } from '@/core/notifications/channels';
 import type { ChannelEditView } from '@/core/notifications/channels';
@@ -9,13 +9,13 @@ import { unreadCount } from '@/services/notifications/notify';
 import { mailConfigured } from '@/services/mail/settings';
 import { getLocale } from '@/services/panel/locale';
 import { NotificationsScreen } from '@/features/notifications/components/notifications-screen';
-import { loadProject } from '@/features/projects/load';
+import { loadProjectArea } from '@/features/projects/load';
 
 /** The inbox's first page and every channel; the webhook address is sent only to people who may change it. */
 export default async function NotificationsPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const [, project] = await Promise.all([requireUser(), loadProject(slug)]);
-  const canConfigure = can(project.role, 'configure');
+  const [, project] = await Promise.all([requireUser(), loadProjectArea(slug, 'notifications')]);
+  const canConfigure = permits(project.access, 'notifications', 'configure');
   const [first, unread, channels, mailReady] = await Promise.all([
     getLocale().then((locale) => notificationsPage(project.id, null, undefined, locale)),
     unreadCount(project.id),

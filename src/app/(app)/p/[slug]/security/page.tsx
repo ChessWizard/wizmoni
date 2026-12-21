@@ -1,4 +1,4 @@
-import { can } from '@/core/auth/roles';
+import { permits } from '@/core/auth/claims';
 import { DEFAULT_EXPIRY_STEPS } from '@/core/certs/types';
 import { projectMembers } from '@/services/auth/access';
 import { requireUser } from '@/services/auth/guard';
@@ -9,7 +9,7 @@ import { serverTranslator } from '@/services/panel/translator';
 import { certExpirySteps, securityRows, securitySettings } from '@/services/security/scan';
 import type { IconName } from '@/shared/ui/icons';
 import { PageHead } from '@/shared/ui/primitives';
-import { loadProject } from '@/features/projects/load';
+import { loadProjectArea } from '@/features/projects/load';
 import { CertificatesArea } from '@/features/certificates/components/certificates-area';
 import { AccessView } from '@/features/security/components/access-view';
 import { ExposureView } from '@/features/security/components/exposure-view';
@@ -23,12 +23,12 @@ const TAB_ICON: Record<Tab, IconName> = { overview: 'shield', exposure: 'globe',
 
 export default async function SecurityPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const [{ slug }, search] = await Promise.all([params, searchParams]);
-  const [user, project, t] = await Promise.all([requireUser(), loadProject(slug), serverTranslator()]);
+  const [user, project, t] = await Promise.all([requireUser(), loadProjectArea(slug, 'security'), serverTranslator()]);
   const requested = typeof search.tab === 'string' ? search.tab : '';
   const tab: Tab = (TABS as readonly string[]).includes(requested) ? (requested as Tab) : 'overview';
   const base = `/p/${project.slug}/security`;
-  const canOperate = can(project.role, 'operate');
-  const canConfigure = can(project.role, 'configure');
+  const canOperate = permits(project.access, 'security', 'operate');
+  const canConfigure = permits(project.access, 'security', 'configure');
 
   let body: React.ReactNode = null;
   if (tab === 'overview') {

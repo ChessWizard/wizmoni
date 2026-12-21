@@ -1,5 +1,5 @@
+import { permits } from '@/core/auth/claims';
 import Link from 'next/link';
-import { can } from '@/core/auth/roles';
 import { allRuleKeys } from '@/core/rules/catalog';
 import { requireUser } from '@/services/auth/guard';
 import type { IncidentFilter } from '@/services/incidents/read';
@@ -14,7 +14,7 @@ import { IncidentsList } from '@/features/incidents/components/incidents-list';
 import { OnCallView } from '@/features/incidents/components/oncall-view';
 import { RunbooksView } from '@/features/incidents/components/runbooks-view';
 import { SilencesView } from '@/features/incidents/components/silences-view';
-import { loadProject } from '@/features/projects/load';
+import { loadProjectArea } from '@/features/projects/load';
 import { TabNav } from '@/shared/ui/tab-nav';
 
 const TABS = ['incidents', 'runbooks', 'silences', 'oncall', 'escalation'] as const;
@@ -24,11 +24,11 @@ const TAB_ICON: Record<Tab, IconName> = { incidents: 'incident', runbooks: 'book
 export default async function IncidentsPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ tab?: string; filter?: string }> }) {
   const { slug } = await params;
   const query = await searchParams;
-  const [, project, t] = await Promise.all([requireUser(), loadProject(slug), serverTranslator()]);
+  const [, project, t] = await Promise.all([requireUser(), loadProjectArea(slug, 'incidents'), serverTranslator()]);
   const tab: Tab = (TABS as readonly string[]).includes(query.tab ?? '') ? (query.tab as Tab) : 'incidents';
   const base = `/p/${project.slug}/incidents`;
-  const canOperate = can(project.role, 'operate');
-  const canConfigure = can(project.role, 'configure');
+  const canOperate = permits(project.access, 'incidents', 'operate');
+  const canConfigure = permits(project.access, 'incidents', 'configure');
   const ruleKeys = allRuleKeys();
   const ref = { id: project.id, slug: project.slug };
 

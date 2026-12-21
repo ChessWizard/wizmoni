@@ -16,6 +16,7 @@ import { channelSecret, channelSettings } from './channels';
 import type { ConversationListItem } from './conversations';
 import { listConversations } from './conversations';
 import { meetingCounts } from './meetings';
+import { sourceCount } from './sources';
 import type { BotRecord, BotSummary, GrantView, KnowledgeView } from './repo';
 import { botById, botGrants, botKnowledge, listBotSummaries } from './repo';
 
@@ -91,6 +92,7 @@ export interface BotDetail {
   keyReady: boolean;
   jobsOn: boolean;
   webhookBase: string | null;
+  sourceCount: number;
 }
 
 export function jobsOn(): boolean {
@@ -173,7 +175,7 @@ async function botStats(botId: string, now: number): Promise<BotStats> {
 export async function botDetail(id: string, now = Date.now()): Promise<BotDetail | null> {
   const bot = await botById(id);
   if (!bot) return null;
-  const [grants, knowledge, channels, stats, recent, projects, users, key, credentials] = await Promise.all([
+  const [grants, knowledge, channels, stats, recent, projects, users, key, credentials, sources] = await Promise.all([
     botGrants(id),
     botKnowledge(id),
     prisma.botChannel.findMany({ where: { botId: id }, orderBy: { createdAt: 'asc' } }),
@@ -183,6 +185,7 @@ export async function botDetail(id: string, now = Date.now()): Promise<BotDetail
     prisma.user.findMany({ where: { disabled: false }, orderBy: { name: 'asc' }, select: { id: true, name: true, email: true } }),
     anthropicKey(),
     prisma.credential.findMany({ where: { kind: { in: [...GCP_CREDENTIAL_KINDS] } }, orderBy: { name: 'asc' }, select: { id: true, name: true, project: { select: { name: true } } } }),
+    sourceCount(id),
   ]);
   return {
     bot,
@@ -197,5 +200,6 @@ export async function botDetail(id: string, now = Date.now()): Promise<BotDetail
     keyReady: Boolean(key.key),
     jobsOn: jobsOn(),
     webhookBase: publicUrl('') ?? null,
+    sourceCount: sources,
   };
 }

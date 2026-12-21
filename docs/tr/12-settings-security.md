@@ -8,16 +8,41 @@ Kim neyi yapabilir, konsol çapındaki ayarlar neleri tutar ve gizli bilgiler, o
 
 ## Roller
 
-| Rol | Yapabilir |
+wizmoni konsolu **alanlara** ayırır ve her kişiye her alanda bir **seviye** verir.
+
+| Seviye | Anlamı |
 |---|---|
-| İzleyici | Her ekranı okur |
-| Operatör | Ayrıca bulguları onaylar, flow ve yedek çalıştırır, worker ölçekler, Claude'a sorar, logları ve Explorer'daki içerikleri (mesajlar, anahtarlar, SQL, sorgu metinleri) okur, trafik dağılımlarını ve rollout'ları değiştirir, sertifika yeniler, sentetik kontrolleri ve log sayaçlarını anında çalıştırır, deploy notu ekler, yük testlerini içe aktarır ve yeniden analiz eder, kaos çalıştırmalarını durdurur ya da hemen değerlendirir, maliyet dışa aktarımlarını senkronlar, tasarruf taraması yapar ve önerileri yok sayar ya da geri alır, açık port ve eski anahtar taraması yapar, güvenlik risklerini kabul eder ya da yeniden açar, pano oluşturur ve kendi panolarını değiştirir, kayıtlı görünümleri projeyle paylaşır |
-| Yönetici | Ayrıca projeleri, kaynakları ve cluster'ları, ilişkileri (bir cluster'a taşımayı da), kaydedilen harita yerleşimini, kuralları, flow'ları, yedekleri, kanalları, kimlik bilgilerini, SLO'ları, sentetik kontrolleri, log sayaçlarını, veri alım token'larını ve iz ayarlarını, tahmin uyarılarını, kapasiteye uygulanan yük testi sonuçlarını, kaos deneylerini (açmak, yazmak, başlatmak, elle geri döndürmeyi onaylamak), bildirilen bağımlılık davranışlarını, fatura dışa aktarımlarını, girilen fiyatları ve maliyet atamalarını, bütçeleri ve maliyet ayarlarını, güvenlik ayarlarını, veri alım token'larının yenilenmesini ve servis hesabı anahtarlarının değiştirilmesini, proje rollerini ve kısıtlı projeleri, herkese açık durum sayfasını, herkesin panolarını ve paylaşılan görünümlerini, paylaşılan görünümlerin herkes için sabitlenmesini, ayarları (tek oturum açma ve denetim kaydı dışa aktarımı dahil) — ve kişileri değiştirir |
+| Erişim yok | Alanın ekranları, arama sonuçları ve asistan cevapları gizlenir |
+| Görüntüle | Alanı okur |
+| İşlem yap | Ayrıca var olan üzerinde işlem yapar: onaylar, çalıştırır, cevaplar, yazar ve yayınlar |
+| Yapılandır | Ayrıca alanın kurulumunu değiştirir |
+
+Alanlar şunlardır: kaynaklar (genel bakış, harita, izler, revizyonlar, sertifikalar, işler ve gezginler), panolar (kayıtlı görünümler, raporlar ve paylaşım linkleriyle), içgörüler, güvenilirlik (SLO'lar, sentetik kontroller, durum sayfası), olaylar (nöbet, runbook'lar ve postmortem'lerle), bildirimler, asistan, yardım merkezleri, teslimat, planlama, maliyetler, flow'lar, yedekler, testler, güvenlik ve erişim, proje ayarları ve — konsol genelinde — botlar.
+
+Bir **rol**, başlangıç seviyelerinden oluşan bir settir:
+
+| Rol | Başlangıçta |
+|---|---|
+| İzleyici | Her proje alanında görüntüler |
+| Editör | Panoları ve yardım merkezlerini yapılandırır, asistanda işlem yapar, içgörüleri, güvenilirliği ve olayları görüntüler; başka bir şey değil |
+| Destek | Yardım merkezlerinde, olaylarda ve bot konuşmalarında işlem yapar; güvenilirliği, bildirimleri, panoları ve içgörüleri görüntüler; başka bir şey değil |
+| Geliştirici | Sistemi kurar ve işletir: kaynakları, akışları ve testleri yapılandırır; diğer her alanda işlem yapar (deploy'lar, pipeline'lar, panolar, olaylar, yedekler); yardım merkezlerini, maliyetleri, güvenliği ve proje ayarlarını görüntüler; botlar yok |
+| Yönetici | Her şeyi yapılandırır; kişileri ve konsol ayarlarını da |
 | Sahip | Yönetici gibidir; kaldırılamaz ve rolü düşürülemez |
+
+Sahipler ve yöneticiler izleyici, editör, destek ve geliştirici rollerinin seviyelerini **Ayarlar → Roller ve izinler** altında değiştirir; o role sahip herkes buna uyar, **Varsayılana dön** ilk seti geri getirir. Sahip ve yönetici her zaman tüm izinlere sahiptir.
+
+Geliştirici, eski Operatör rolünün yerini alır: operatör olan kişiler, davetler, proje rolleri ve SSO rol eşlemeleri yükseltmede geliştirici olur; SSO rol eşlemesinde `OPERATOR` hâlâ kabul edilir. Özelleştirilmiş operatör rolü taşınmaz; Geliştirici kendi varsayılanlarıyla başlar.
+
+Rolün üstüne her kişinin **kendine özel istisnaları** olabilir: **Ayarlar → Kişiler → Erişim** altında bir yönetici o kişi için tek tek alanları yükseltir ya da düşürür, konsol rolünü değiştirir ve her projedeki rolünü belirler (varsayılan, erişim yok ya da başka bir rol). **Claude ile belirle** düz bir anlatımı — "destek lideri, yardım makalelerini tüm dillerde yazar, WhatsApp'a cevap verir, maliyetleri görmemeli" — alır ve her biri gerekçeli bir rol, alan istisnaları ve proje erişimi önerir; sen kaydedene kadar hiçbir şey değişmez.
+
+Asistan da aynı seviyelere uyar: yalnızca kişinin görebildiği alanları okur ve araçlarını buna göre sunar. Konsol yönetimi — kişiler, roller, tek oturum açma, e-posta, botlara proje erişimi vermek — yöneticilerde ve sahiplerde kalır.
 
 Yöneticiler **Ayarlar → Kişiler** altında bir rol ve ilk şifreyle kişi ekler, kendi rollerine kadar rol verir (asla sahip değil), hesapları devre dışı bırakır (bu oturumlarını kapatır) ve yeni şifre belirler. Herkes kendi şifresini **Hesabım** altında değiştirebilir. Şifreler en az 10 karakterdir ve scrypt ile saklanır.
 
 **Proje rolleri.** Bir kişinin bir projedeki rolü konsoldaki rolünden farklı olabilir: daha yüksek, daha düşük ya da hiç erişim yok. Bir proje ayrıca yalnızca üyelerine açılabilir. Sahipler her zaman tam erişimi korur. İkisi de projenin **Güvenlik → Erişim** sekmesinden ayarlanır; bkz. [Güvenlik](31-security.md#proje-erişimi).
+
+**Asistan erişimi** alanların yanında ayarlanır: rol matrisinde **Rollere göre asistan erişimi** tablosu, bir kişinin **Erişim** penceresinde de kendi kutuları vardır. Sahipler ve yöneticiler her zaman tam asistan erişimine sahiptir. Bkz. [Asistan erişimi](11-assistant.md#asistan-erişimi).
 
 ## Konsol ayarları
 

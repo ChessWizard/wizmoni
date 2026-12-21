@@ -50,7 +50,7 @@ Tablo her metrik için şimdiki değeri, sınırını ve sınırın nereden geld
 
 ### Claude'un tahmin değerlendirmesi
 
-Tahmin bir formüldür: kendisine verilen geçmişi uzatır. Açtığında varsayılan olarak 12 saatte bir (bkz. [Zamanlanmış Claude analizleri](11-assistant.md#zamanlanmış-claude-analizleri)) Claude onu bir formülün görmedikleriyle — son 30 günün olayları ve deploy'ları ile projenin geçmiş özetiyle — gözden geçirir ve sekmenin sonuna **Claude'un tahmin değerlendirmesi**ni yazar. Adını verdiği her metrik için beklediği tarihi, bunun hesaplanan tarihle uyuşup uyuşmadığını, daha önce mi daha sonra mı beklediğini ya da olası görmediğini ve ne kadar emin olduğunu söyler. Bu not metriğin satırında, olduğu gibi kalan hesaplanan tarihlerin altında; gerekçesiyle birlikte de grafiğinin ayrıntılarında durur. Değerlendirme, Claude'un yaptığı varsayımları, önerdiği aksiyonları ve izlenecekleri; ne zaman oluşturulduğu ve okuduğu veri penceresiyle birlikte ekler. **Şimdi çalıştır** (operatör ve üstü) onu hemen çalıştırır; her çalışma **İçgörüler → Analizler**'de saklanır. Tablonun altındaki **Veri kaynakları**, değerlerin ne zaman *Ölçülen* olduğunu, *Hesaplanan tahmin*in ne zaman yapıldığını ve *Claude değerlendirmesi*nin ne zaman oluşturulduğunu söyler.
+Tahmin bir formüldür: kendisine verilen geçmişi uzatır. Açtığında varsayılan olarak 12 saatte bir (bkz. [Zamanlanmış Claude analizleri](11-assistant.md#zamanlanmış-claude-analizleri)) Claude onu bir formülün görmedikleriyle — son 30 günün olayları ve deploy'ları ile projenin geçmiş özetiyle — gözden geçirir ve sekmenin sonuna **Claude'un tahmin değerlendirmesi**ni yazar. Adını verdiği her metrik için beklediği tarihi, bunun hesaplanan tarihle uyuşup uyuşmadığını, daha önce mi daha sonra mı beklediğini ya da olası görmediğini ve ne kadar emin olduğunu söyler. Bu not metriğin satırında, olduğu gibi kalan hesaplanan tarihlerin altında; gerekçesiyle birlikte de grafiğinin ayrıntılarında durur. Değerlendirme, Claude'un yaptığı varsayımları, önerdiği aksiyonları ve izlenecekleri; ne zaman oluşturulduğu ve okuduğu veri penceresiyle birlikte ekler. **Şimdi çalıştır** (geliştirici ve üstü) onu hemen çalıştırır; her çalışma **İçgörüler → Analizler**'de saklanır. Tablonun altındaki **Veri kaynakları**, değerlerin ne zaman *Ölçülen* olduğunu, *Hesaplanan tahmin*in ne zaman yapıldığını ve *Claude değerlendirmesi*nin ne zaman oluşturulduğunu söyler.
 
 ## Ya olursa
 
@@ -75,7 +75,7 @@ Tarihler son haftaların büyümesinin düz bir çizgide sürdüğünü varsayar
 
 ### Claude'un ya olursa değerlendirmesi
 
-Açtığında varsayılan olarak 24 saatte bir Claude tüm sistemi ×1,5, ×2, ×3 ve ×5'te ve her giriş noktasının büyümesini, son 30 günün olayları ve deploy'ları ile geçmiş özetiyle birlikte gözden geçirir ve sekmenin sonuna **Claude'un ya olursa değerlendirmesi**ni yazar: önce hangi sınıra ve ne zaman ulaşılmasını beklediğini, hesaplanan tarihlerin ona doğru görünüp görünmediğini, yaptığı varsayımları ve değişikliklerin sırasını. Bu çarpanlardan birinde tüm sistem için çalıştırılan bir senaryo, o adım için Claude'un notunu sonuçların altında gösterir; bir giriş noktasının büyüme takvimi de Claude'un o giriş noktası hakkındaki notunu gösterir. Çalıştırdığın senaryo her zaman son ölçümlerden o anda hesaplanır; Claude'un değerlendirmesi ne zaman ve hangi veri penceresinden oluşturulduğunu söyler, böylece daha eski bir okuma bugünün sanılmaz. **Şimdi çalıştır** (operatör ve üstü) onu hemen çalıştırır; her çalışma **İçgörüler → Analizler**'de saklanır.
+Açtığında varsayılan olarak 24 saatte bir Claude tüm sistemi ×1,5, ×2, ×3 ve ×5'te ve her giriş noktasının büyümesini, son 30 günün olayları ve deploy'ları ile geçmiş özetiyle birlikte gözden geçirir ve sekmenin sonuna **Claude'un ya olursa değerlendirmesi**ni yazar: önce hangi sınıra ve ne zaman ulaşılmasını beklediğini, hesaplanan tarihlerin ona doğru görünüp görünmediğini, yaptığı varsayımları ve değişikliklerin sırasını. Bu çarpanlardan birinde tüm sistem için çalıştırılan bir senaryo, o adım için Claude'un notunu sonuçların altında gösterir; bir giriş noktasının büyüme takvimi de Claude'un o giriş noktası hakkındaki notunu gösterir. Çalıştırdığın senaryo her zaman son ölçümlerden o anda hesaplanır; Claude'un değerlendirmesi ne zaman ve hangi veri penceresinden oluşturulduğunu söyler, böylece daha eski bir okuma bugünün sanılmaz. **Şimdi çalıştır** (geliştirici ve üstü) onu hemen çalıştırır; her çalışma **İçgörüler → Analizler**'de saklanır.
 
 ## Yük testleri
 
@@ -104,7 +104,7 @@ Sekme her kaynak için *bu çökerse ne olur?* sorusunu yanıtlar. Doğrudan ya 
 | Aksiyon | Rol |
 |---|---|
 | Her sekmeyi okumak | İzleyici |
-| Claude'un tahmin ya da ya olursa değerlendirmesini hemen çalıştırmak | Operatör |
+| Claude'un tahmin ya da ya olursa değerlendirmesini hemen çalıştırmak | Geliştirici |
 | Tahmin uyarı ayarları; bağımlılık davranışı bildirmek | Yönetici |
 
 Denetim kaydı tahmin ayarlarını ve bildirilen bağımlılık davranışlarını yazar. Yük testleri ve kaos deneyleri [Testler](37-tests.md#roller-ve-denetim) bölümünde anlatıldığı gibi denetlenir.

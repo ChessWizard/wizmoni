@@ -5,10 +5,10 @@ import type * as SessionModule from '@/services/auth/session';
 
 const url = process.env.WIZMONI_TEST_DATABASE_URL;
 
-type Role = 'OWNER' | 'ADMIN' | 'OPERATOR' | 'VIEWER';
+type Role = 'OWNER' | 'ADMIN' | 'DEVELOPER' | 'VIEWER';
 
 const fake = vi.hoisted(() => ({
-  user: null as null | { id: string; email: string; name: string; role: 'OWNER' | 'ADMIN' | 'OPERATOR' | 'VIEWER'; locale: string | null },
+  user: null as null | { id: string; email: string; name: string; role: 'OWNER' | 'ADMIN' | 'DEVELOPER' | 'VIEWER'; locale: string | null },
 }));
 
 vi.mock('@/services/auth/session', async (importOriginal) => ({
@@ -69,8 +69,8 @@ describe.skipIf(!url)('dashboards, saved views, search, status page and on-call 
     const b = await project('dash-b');
     const ra = await prisma.resource.create({ data: { projectId: a.id, kind: 'redis', name: 'cache', config: {} } });
     const rb = await prisma.resource.create({ data: { projectId: b.id, kind: 'redis', name: 'cache', config: {} } });
-    const author = await user('dash-author', 'OPERATOR');
-    const other = await user('dash-other', 'OPERATOR');
+    const author = await user('dash-author', 'DEVELOPER');
+    const other = await user('dash-other', 'DEVELOPER');
     const admin = await user('dash-admin', 'ADMIN');
     const viewer = await user('dash-viewer', 'VIEWER');
     const board = (widgets: unknown[], name = 'Orders') => ({ name, description: '', range: '24h', widgets });
@@ -117,8 +117,8 @@ describe.skipIf(!url)('dashboards, saved views, search, status page and on-call 
     const { MAX_VIEWS_PER_USER } = await import('@/core/views/model');
     const a = await project('views-a');
     const viewer = await user('views-viewer', 'VIEWER');
-    const op = await user('views-op', 'OPERATOR');
-    const other = await user('views-other', 'OPERATOR');
+    const op = await user('views-op', 'DEVELOPER');
+    const other = await user('views-other', 'DEVELOPER');
     const admin = await user('views-admin', 'ADMIN');
     const view = (patch: Record<string, unknown> = {}) => ({ name: 'Critical', path: '/insights', search: '?severity=CRIT&tab=findings', ...patch });
 
@@ -164,8 +164,8 @@ describe.skipIf(!url)('dashboards, saved views, search, status page and on-call 
     const { searchConsole } = await import('@/services/search/search');
     const open = await project('search-open');
     const hidden = await project('search-hidden', true);
-    const me = await user('search-me', 'OPERATOR');
-    const someone = await user('search-someone', 'OPERATOR');
+    const me = await user('search-me', 'DEVELOPER');
+    const someone = await user('search-someone', 'DEVELOPER');
     const token = `zephyr${suffix}`;
     await prisma.resource.create({ data: { projectId: open.id, kind: 'redis', name: `${token} cache`, config: {} } });
     await prisma.resource.create({ data: { projectId: hidden.id, kind: 'redis', name: `${token} vault`, config: {} } });
@@ -197,7 +197,7 @@ describe.skipIf(!url)('dashboards, saved views, search, status page and on-call 
     const { forgetStatus, publicStatus, statusFeed, statusSettings } = await import('@/services/status/page');
     const a = await project('status-a');
     const b = await project('status-b');
-    const op = await user('status-op', 'OPERATOR');
+    const op = await user('status-op', 'DEVELOPER');
     const admin = await user('status-admin', 'ADMIN');
     const now = Date.now();
     const db = await prisma.resource.create({ data: { projectId: a.id, kind: 'redis', name: 'api-db', config: {} } });
@@ -291,8 +291,8 @@ describe.skipIf(!url)('dashboards, saved views, search, status page and on-call 
     const { onCallPayload } = await import('@/services/oncall/mobile');
     const a = await project('oncall-a');
     const hidden = await project('oncall-hidden', true);
-    const me = await user('oncall-me', 'OPERATOR');
-    const mate = await user('oncall-mate', 'OPERATOR');
+    const me = await user('oncall-me', 'DEVELOPER');
+    const mate = await user('oncall-mate', 'DEVELOPER');
     const viewer = await user('oncall-viewer', 'VIEWER');
     const now = Date.now();
     const today = new Date(now).toISOString().slice(0, 10);

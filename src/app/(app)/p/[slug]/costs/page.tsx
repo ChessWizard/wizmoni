@@ -1,4 +1,4 @@
-import { can } from '@/core/auth/roles';
+import { permits } from '@/core/auth/claims';
 import { unitRange } from '@/core/costs/unit';
 import { requireUser } from '@/services/auth/guard';
 import { budgetRows, budgetServices, mainCurrency } from '@/services/costs/budgets';
@@ -15,7 +15,7 @@ import { SavingsView } from '@/features/costs/components/savings-view';
 import { SourcesTab } from '@/features/costs/components/sources-tab';
 import { UnitView } from '@/features/costs/components/unit-view';
 import { costResources, costsInitial, costsManage } from '@/features/costs/load';
-import { loadProject } from '@/features/projects/load';
+import { loadProjectArea } from '@/features/projects/load';
 import { TabNav } from '@/shared/ui/tab-nav';
 
 const TABS = ['overview', 'budgets', 'unit', 'savings', 'sources'] as const;
@@ -24,12 +24,12 @@ const TAB_ICON: Record<Tab, IconName> = { overview: 'activity', budgets: 'target
 
 export default async function CostsPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const [{ slug }, search] = await Promise.all([params, searchParams]);
-  const [, project, t] = await Promise.all([requireUser(), loadProject(slug), serverTranslator()]);
+  const [, project, t] = await Promise.all([requireUser(), loadProjectArea(slug, 'costs'), serverTranslator()]);
   const requested = typeof search.tab === 'string' ? search.tab : '';
   const tab: Tab = (TABS as readonly string[]).includes(requested) ? (requested as Tab) : 'overview';
   const base = `/p/${project.slug}/costs`;
-  const canOperate = can(project.role, 'operate');
-  const canConfigure = can(project.role, 'configure');
+  const canOperate = permits(project.access, 'costs', 'operate');
+  const canConfigure = permits(project.access, 'costs', 'configure');
 
   let body: React.ReactNode = null;
   if (tab === 'overview') {

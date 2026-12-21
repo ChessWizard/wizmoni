@@ -110,7 +110,7 @@ Bağlam her soru için yeniden kurulur: projenin kaynakları ve durumları, tür
 
 ## wizmoni'nin kendisiyle çalışmak
 
-Claude wizmoni'nin kendi durumunu da görür: açık olayları ve her birinin durum sayfasında nasıl göründüğünü, durum sayfasının bileşenlerini ve her birinin neyi izlediğini. API motoruyla yanıtlarken kendi başına daha derine de bakabilir: bulgular (kaynak başına aktif, çözülmüş ya da arşivlenmiş), bulguları ve zaman çizelgesiyle olaylar, her bileşenin şu anki seviyesi ve nedeniyle durum sayfası, varsayılanları ve bu projedeki değişiklikleriyle kurallar ve gizli bilgileri maskelenmiş olarak bir kaynağın ayarları. Panelin geri kalanı da aynı şekilde erişilebilir: başarısız olanın Claude teşhisiyle CI/CD pipeline çalıştırmaları, kod barındırma hizmetinden canlı okunan pull request'ler, deploy'lardan sonraki regresyon izleme, sürüm akışları ve deploy zamanlamaları, test, yük ve kaos çalıştırmaları, batch job'ların çalıştırmaları ve zamanlamaları, ayın tahminiyle bulut maliyetleri ve bütçeler, bileşenlerinin güncel değerleriyle panolar. Dün geceki deploy'un neden başarısız olduğunu, açık bir pull request'in neyi değiştirdiğini, dünkü sürümün bir servisi yavaşlatıp yavaşlatmadığını, bu ayın ne kadar tutacağını ya da bir panonun şu an ne gösterdiğini sorun. Bir panonun sorgu bileşenleri, panonun kendisinde olduğu gibi senin yetkilerinle çalışır. Bu okumalar senin projeye erişimini kullanır ve denetim kaydına yazılmaz.
+Claude wizmoni'nin kendi durumunu da görür: açık olayları ve her birinin durum sayfasında nasıl göründüğünü, durum sayfasının bileşenlerini ve her birinin neyi izlediğini. API motoruyla yanıtlarken kendi başına daha derine de bakabilir: bulgular (kaynak başına aktif, çözülmüş ya da arşivlenmiş), bulguları ve zaman çizelgesiyle olaylar, her bileşenin şu anki seviyesi ve nedeniyle durum sayfası, varsayılanları ve bu projedeki değişiklikleriyle kurallar ve gizli bilgileri maskelenmiş olarak bir kaynağın ayarları. Panelin geri kalanı da aynı şekilde erişilebilir: başarısız olanın Claude teşhisiyle CI/CD pipeline çalıştırmaları, kod barındırma hizmetinden canlı okunan pull request'ler, deploy'lardan sonraki regresyon izleme, sürüm akışları ve deploy zamanlamaları, test, yük ve kaos çalıştırmaları, batch job'ların çalıştırmaları ve zamanlamaları, ayın tahminiyle bulut maliyetleri ve bütçeler, bileşenlerinin güncel değerleriyle panolar. Dün geceki deploy'un neden başarısız olduğunu, açık bir pull request'in neyi değiştirdiğini, dünkü sürümün bir servisi yavaşlatıp yavaşlatmadığını, bu ayın ne kadar tutacağını ya da bir panonun şu an ne gösterdiğini sorun. Bir panonun sorgu bileşenleri, panonun kendisinde olduğu gibi senin yetkilerinle çalışır. Bu okumalar senin projeye erişimini kullanır; asistanın neleri okuyabileceği [Asistan erişimi](#asistan-erişimi) bölümüne göre belirlenir.
 
 Claude Code motorlarının araçları yoktur; bu yüzden bağlam onlar için kısa bir özet de taşır: son yedi günün pipeline çalıştırmaları ile son hatalar ve teşhisleri, son test çalıştırmaları, ayın şimdiye kadarki maliyeti ve panoların adları.
 
@@ -122,7 +122,31 @@ Bir değişiklik işe yarayacaksa Claude onu yapmaz, önerir. Öneri yanıtını
 - durum sayfasının hangi otomatik olayları göstereceğini ve bir bileşenin canlı sinyallerini ve sürelerini ayarlamak;
 - bir kaynağın toplama aralığını değiştirmek, açıp kapatmak ya da başlıklar, kimlik doğrulama, TLS ve gizli bilgiler dışındaki bir ayarını değiştirmek.
 
-Uygulamak operatör rolü ister; değişikliğin kendisi ise ekranın isteyeceği rolü ister: kurallar, durum sayfası ve kaynaklar yönetici ister, bu yüzden bir operatörün bunlardaki **Uygula**'sı başarısız olur ve nedenini söyler. Bir öneri bir kez uygulanır; 24 saat sonra geçersiz olur; değiştirdiği şey bu arada düzenlendiyse hiçbir şeyin fark edilmeden üzerine yazılmaması için uygulanması reddedilir; yenisi için yeniden sor. Claude Code motorlarının araçları yoktur: aynı durumu bağlamdan okur ve önerileri `wizmoni-action` blokları olarak yazar; bunlar da aynı kartlara dönüşür.
+Uygulamak geliştirici rolü ister; değişikliğin kendisi ise ekranın isteyeceği rolü ister: kurallar, durum sayfası ve kaynaklar yönetici ister, bu yüzden bir geliştiricinin bunlardaki **Uygula**'sı başarısız olur ve nedenini söyler. Bir öneri bir kez uygulanır; 24 saat sonra geçersiz olur; değiştirdiği şey bu arada düzenlendiyse hiçbir şeyin fark edilmeden üzerine yazılmaması için uygulanması reddedilir; yenisi için yeniden sor. Claude Code motorlarının araçları yoktur: aynı durumu bağlamdan okur ve önerileri `wizmoni-action` blokları olarak yazar; bunlar da aynı kartlara dönüşür.
+
+## Her veriyi okumak: SQL, içerikler, izler ve denetim kaydı
+
+API motoruyla Claude ihtiyaç duyduğunu seni başka bir ekrana göndermek yerine kendisi çeker:
+
+- **Saklanan veri ve tam istek ya da yanıt gövdeleri.** `sql_schema` bir ClickHouse ya da PostgreSQL kaynağının veritabanlarını, tablolarını ve kolonlarını listeler; `explorer_query` salt-okunur SQL dahil (`ch.sql`, isteğe bağlı veritabanıyla `pg.sql`) her Explorer sorgusunu çalıştırır. SQL, Explorer'daki zaman ve satır sınırlarıyla salt-okunur çalışır. Redis değerleri (`redis.scan`, `redis.key`) ve NATS mesaj içerikleri (`nats.messages`, `nats.message`) de aynı yoldan gelir.
+- **İçerikleriyle loglar.** `detail: full` ile `search_logs` satırların tamamını yapısal alanlarıyla döndürür: JSON içerikler, istek ve yanıt gövdeleri, etiketler. Her satır en çok 20.000, bir yanıt en çok 150.000 karakter taşır; fazlası için zaman aralığını ya da metin filtresini daralt.
+- **İzler (trace).** İz gönderen servisler; servis, işlem, süre, hata, öznitelik ya da trace id ile arama; ve bir izin tüm span'ları öznitelik ve olaylarıyla.
+- **Denetim kaydı, bildirimler, güvenlik envanteri, çalışmalarıyla akışlar ve yedekler, ve bot konuşmaları** (her yanıtın kullandığı kaynaklarla).
+
+Claude'a bu araçlardan biriyle çekilebilen bir şey için asla "erişemiyorum" dememesi söylenir; bir sorgu başarısız olursa neyin başarısız olduğunu söyler ve başka bir yol dener. Gizli değerler maskeli kalır. Her Explorer okuması ve bu okumaların her biri denetim kaydına `via: assistant` ile yazılır; asistanın kimin için neyi okuduğunu görebilirsin.
+
+## Asistan erişimi
+
+Asistanın neyi okuyabileceği soranın kim olduğuna bağlıdır. **Sahipler ve yöneticiler her zaman tam erişime sahiptir.** Diğer roller varsayılanlarla başlar — geliştirici denetim kaydı ve bot konuşmaları dışında her şeye; editör panolara, yardım merkezine, bulgulara, olaylara, durum sayfasına, metriklere ve değişiklik önerilerine; destek yardım merkezine, olaylara, durum sayfasına, bulgulara, bildirimlere, panolara, bot konuşmalarına, loglara ve izlere; izleyici ise saklanan veri ve SQL, loglar, izler, güvenlik, denetim kaydı ve bot konuşmaları dışında her şeye salt-okunur erişir.
+
+Yirmi veri türü vardır: metrikler, kaynaklar ve ayarlar, tam içerikli loglar, izler, Explorer tanılama, saklanan veri ve SQL, bulgular, olaylar, durum sayfası, bildirimler, teslimat ve CI/CD, testler, maliyetler, panolar, akışlar ve yedekler, güvenlik envanteri, yardım merkezi, bot konuşmaları, denetim kaydı ve değişiklik önerileri. Explorer tanılama salt-okunur görünümlerdir (tablolar, part'lar, stream'ler, consumer'lar); saklanan veri ve SQL ise satırları ve mesaj içeriklerini okuyan sorgulardır.
+
+Sahipler ve yöneticiler bunları iki yerden değiştirir:
+
+- **Ayarlar → Roller → Rollere göre asistan erişimi**: düzenlenebilir her rolün alacaklarını işaretle; **Sıfırla** rolü varsayılanlarına döndürür.
+- Bir kişide **Ayarlar → Kişiler → Erişim**: **Asistan erişimi** kutuları rolden başlar ve değiştirdiğin her kutu o kişiye özel istisnadır. **Hepsini ver**, rolünü değiştirmeden bir kişiye tam erişim verir.
+
+Asistana bu kişinin hangi türlere sahip olduğu söylenir. Bunların dışındaki araçlar hiç sunulmaz; bir soru birine ihtiyaç duyarsa Claude, sahip ya da yöneticinin hangi erişimi verebileceğini söyler. Claude Code motorlarının araçları yoktur; yalnızca aynı izinlere uyan bağlamı görürler.
 
 ## Slack'ten sormak
 
@@ -162,7 +186,7 @@ wizmoni'nin istediği her yanıt biçimi, API'nin yapılandırılmış yanıtlar
 
 ## Bir bulgu hakkında Claude'a sormak
 
-Bir bulguda **Claude'a sor** (operatör ve üstü) Claude'a o bulguyu, gösterildiği yerde sorar; bağlam olarak bulgunun kanıtı, kaynağı ve projenin güncel durumu gider ve yanıt bulgunun düğmelerinin altında açılır:
+Bir bulguda **Claude'a sor** (geliştirici ve üstü) Claude'a o bulguyu, gösterildiği yerde sorar; bağlam olarak bulgunun kanıtı, kaynağı ve projenin güncel durumu gider ve yanıt bulgunun düğmelerinin altında açılır:
 
 1. Bulguyu seçilen dilde yanıtlayan bir [kayıtlı çözüm](#kayıtlı-çözümler-aynı-sorunu-bir-kez-yanıtlamak) varsa hemen, Claude çağrısı yapmadan yanıtlar.
 2. Yoksa analizler için seçilen model, efor ve dille (projenin seçimi ya da Ayarlar) bir bulgu analizi başlar. Çalışırken panel ilerlemesini gösterir; sayfadan ayrılabilirsin, analiz **İçgörüler → Analizler**'de kalır.
@@ -190,7 +214,7 @@ wizmoni her beş dakikada bir hangi projelerin sırasının geldiğine bakar; he
 
 **Değişiklik yoksa atla** açıkken (varsayılan), hesaplanan değerleri, olayları, deploy'ları ve açık bulguları son çalışmadakiyle aynı olan bir çalışma Claude'u çağırmaz ve sınırdan düşmez. Claude bir **değerlendirmeyle** yanıt verir: bir özet, genel risk ve güven düzeyi, adını verdiği her kalem için beklentisi (beklenen bir tarih, hesaplanan tahminle uyuşup uyuşmadığı, daha önce mi daha sonra mı geleceği ya da olası olmadığı ve bir güven düzeyi), yaptığı varsayımlar, aksiyonlar ve izlenecekler.
 
-Değerlendirme her sayfada hesaplanan sayıların yanında; oluşturulma zamanı, model ve veri penceresiyle görünür. **Şimdi çalıştır** (operatör ve üstü) onu hemen çalıştırır; elle başlatılan bir çalışma günlük sınırdan düşmez ve hiçbir zaman bildirim göndermez. Zamanlanmış ya da elle başlatılmış her çalışma **İçgörüler → Analizler**'de *Zamanlanmış* işaretiyle saklanır.
+Değerlendirme her sayfada hesaplanan sayıların yanında; oluşturulma zamanı, model ve veri penceresiyle görünür. **Şimdi çalıştır** (geliştirici ve üstü) onu hemen çalıştırır; elle başlatılan bir çalışma günlük sınırdan düşmez ve hiçbir zaman bildirim göndermez. Zamanlanmış ya da elle başlatılmış her çalışma **İçgörüler → Analizler**'de *Zamanlanmış* işaretiyle saklanır.
 
 Bu sayfalardaki her değer nereden geldiğini söyler:
 

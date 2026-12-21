@@ -19,7 +19,7 @@ import { FormResultLine } from '@/features/settings/components/form-result';
 import { deleteMeetingAction, leaveMeetingAction, refreshMeetingAction, reportMeetingAction, setActionItemAction } from '../meeting-actions';
 import { MEETING_TONE, REPORT_TONE } from './bot-bits';
 import { meetingModeOf, meetingStatusOf } from './bot-meetings';
-import { AnswerMetaLine } from './bot-overview';
+import { AnswerMetaLine, SourcesUsed } from './bot-overview';
 
 export interface MeetingData {
   bot: { id: string; name: string };
@@ -172,6 +172,7 @@ function Answers({ data }: { data: MeetingData }) {
               </div>
               <Markdown text={line.text} />
               {line.meta && typeof line.meta.event !== 'string' ? <AnswerMetaLine meta={line.meta as Partial<AnswerMeta>} /> : null}
+              {line.meta && typeof line.meta.event !== 'string' ? <SourcesUsed meta={line.meta as Partial<AnswerMeta>} /> : null}
             </div>
           </div>
         );

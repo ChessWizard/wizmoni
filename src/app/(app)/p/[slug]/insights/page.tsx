@@ -1,5 +1,5 @@
+import { permits } from '@/core/auth/claims';
 import { redirect } from 'next/navigation';
-import { can } from '@/core/auth/roles';
 import { signatureOf } from '@/core/claude/playbook';
 import { OUTPUT_LANGUAGES } from '@/core/claude/prompts';
 import { effectiveParams, RULES } from '@/core/rules/catalog';
@@ -12,7 +12,7 @@ import { serverTranslator } from '@/services/panel/translator';
 import { systemModel } from '@/services/system/model';
 import { PageHead } from '@/shared/ui/primitives';
 import type { IconName } from '@/shared/ui/icons';
-import { loadProject } from '@/features/projects/load';
+import { loadProjectArea } from '@/features/projects/load';
 import { AnalysesView } from '@/features/insights/components/analyses-view';
 import { FindingsView } from '@/features/insights/components/findings-view';
 import { RulesView } from '@/features/insights/components/rules-view';
@@ -33,11 +33,11 @@ export default async function InsightsPage({
 }) {
   const { slug } = await params;
   const query = await searchParams;
-  const [, project, t] = await Promise.all([requireUser(), loadProject(slug), serverTranslator()]);
+  const [, project, t] = await Promise.all([requireUser(), loadProjectArea(slug, 'insights'), serverTranslator()]);
   if (query.tab === 'capacity') redirect(`/p/${project.slug}/planning?tab=whatif`);
   const tab: Tab = (TABS as readonly string[]).includes(query.tab ?? '') ? (query.tab as Tab) : 'findings';
   const base = `/p/${project.slug}/insights`;
-  const canOperate = can(project.role, 'operate');
+  const canOperate = permits(project.access, 'insights', 'operate');
 
   let body: React.ReactNode = null;
   if (tab === 'findings') {
@@ -105,7 +105,7 @@ export default async function InsightsPage({
     body = (
       <RulesView
         projectId={project.id}
-        canConfigure={can(project.role, 'configure')}
+        canConfigure={permits(project.access, 'insights', 'configure')}
         rules={RULES.map((rule) => {
           const override = byKey.get(rule.key);
           return {

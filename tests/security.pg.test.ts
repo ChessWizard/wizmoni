@@ -10,7 +10,7 @@ import type * as StorageModule from '@/services/gcp/storage';
 const url = process.env.WIZMONI_TEST_DATABASE_URL;
 
 const fake = vi.hoisted(() => ({
-  user: null as null | { id: string; email: string; name: string; role: 'OWNER' | 'ADMIN' | 'OPERATOR' | 'VIEWER'; locale: string | null },
+  user: null as null | { id: string; email: string; name: string; role: 'OWNER' | 'ADMIN' | 'DEVELOPER' | 'EDITOR' | 'SUPPORT' | 'VIEWER'; locale: string | null; claims?: Record<string, string> | null },
   sessions: [] as string[],
   firewalls: new Map<string, unknown[] | string>(),
   instances: new Map<string, unknown[]>(),
@@ -82,7 +82,7 @@ describe.skipIf(!url)('security on PostgreSQL', () => {
     return { id: created.id, slug: created.slug };
   }
 
-  async function user(name: string, role: 'OWNER' | 'ADMIN' | 'OPERATOR' | 'VIEWER') {
+  async function user(name: string, role: 'OWNER' | 'ADMIN' | 'DEVELOPER' | 'EDITOR' | 'SUPPORT' | 'VIEWER') {
     const created = await prisma.user.create({ data: { email: `${name}-${suffix}@example.test`, name, passwordHash: 'x', role } });
     users.push(created.id);
     return { id: created.id, email: created.email, name: created.name, role, locale: null };
@@ -110,8 +110,50 @@ describe.skipIf(!url)('security on PostgreSQL', () => {
     await prisma.$disconnect();
   });
 
+  it('limits editors and support to their areas, follows role templates and personal exceptions', async () => {
+    const { requireAccess } = await import('@/services/auth/guard');
+    const { saveRoleTemplate, resetRoleTemplate, saveUserClaims, forgetRoleTemplates } = await import('@/services/auth/claims');
+    const { DEFAULT_CLAIMS } = await import('@/core/auth/claims');
+    const { setProjectRole } = await import('@/services/auth/access');
+    const a = await project('claims');
+    const editor = await user('editor', 'EDITOR');
+    const support = await user('support', 'SUPPORT');
+    try {
+      fake.user = editor;
+      await expect(requireAccess('help', 'configure', a.id)).resolves.toMatchObject({ role: 'EDITOR' });
+      await expect(requireAccess('dashboards', 'configure', a.id)).resolves.toBeTruthy();
+      await expect(requireAccess('resources', 'view', a.id)).rejects.toThrow();
+      await expect(requireAccess('bots', 'view')).rejects.toThrow();
+
+      fake.user = support;
+      await expect(requireAccess('incidents', 'operate', a.id)).resolves.toBeTruthy();
+      await expect(requireAccess('help', 'configure', a.id)).rejects.toThrow();
+      await expect(requireAccess('bots', 'operate')).resolves.toBeTruthy();
+      await expect(requireAccess('bots', 'configure')).rejects.toThrow();
+
+      await saveRoleTemplate('EDITOR', { ...DEFAULT_CLAIMS.EDITOR, resources: 'view' }, null);
+      fake.user = editor;
+      await expect(requireAccess('resources', 'view', a.id)).resolves.toBeTruthy();
+      await expect(requireAccess('resources', 'operate', a.id)).rejects.toThrow();
+
+      const overrides = await saveUserClaims(editor.id, 'EDITOR', { ...DEFAULT_CLAIMS.EDITOR, resources: 'view', help: 'view' });
+      expect(overrides).toEqual({ help: 'view' });
+      fake.user = { ...editor, claims: overrides };
+      await expect(requireAccess('help', 'operate', a.id)).rejects.toThrow();
+      await expect(requireAccess('help', 'view', a.id)).resolves.toBeTruthy();
+
+      await setProjectRole(a.id, editor.id, 'DEVELOPER', 'owner');
+      await expect(requireAccess('resources', 'operate', a.id)).resolves.toMatchObject({ role: 'DEVELOPER' });
+      await setProjectRole(a.id, editor.id, 'NONE', 'owner');
+      await expect(requireAccess('help', 'view', a.id)).rejects.toThrow();
+    } finally {
+      await resetRoleTemplate('EDITOR');
+      forgetRoleTemplates();
+    }
+  });
+
   it('enforces project roles, restricted projects and cross-project ownership', async () => {
-    const { requirePermission } = await import('@/services/auth/guard');
+    const { requireAccess } = await import('@/services/auth/guard');
     const { setProjectRole, setProjectRestricted, visibleProjectIds, projectMembers, projectRoleOf } = await import('@/services/auth/access');
     const a = await project('a');
     const b = await project('b');
@@ -119,22 +161,22 @@ describe.skipIf(!url)('security on PostgreSQL', () => {
     const credB = await prisma.credential.create({ data: { projectId: b.id, kind: 'gcp-adc', name: 'b' } });
     const owner = await user('owner', 'OWNER');
     const admin = await user('admin', 'ADMIN');
-    const op = await user('op', 'OPERATOR');
+    const op = await user('op', 'DEVELOPER');
     const viewer = await user('viewer', 'VIEWER');
 
     fake.user = op;
-    await expect(requirePermission('configure', a.id)).rejects.toThrow();
-    await expect(requirePermission('operate', a.id)).resolves.toMatchObject({ id: op.id, role: 'OPERATOR' });
+    await expect(requireAccess('settings', 'configure', a.id)).rejects.toThrow();
+    await expect(requireAccess('resources', 'operate', a.id)).resolves.toMatchObject({ id: op.id, role: 'DEVELOPER' });
     await setProjectRole(a.id, op.id, 'ADMIN', 'owner');
-    await expect(requirePermission('configure', a.id)).resolves.toMatchObject({ role: 'ADMIN' });
-    await expect(requirePermission('configure', { credential: credA.id })).resolves.toMatchObject({ role: 'ADMIN' });
-    await expect(requirePermission('configure', b.id)).rejects.toThrow();
-    await expect(requirePermission('configure', a.id, { credential: credB.id })).rejects.toThrow();
-    await expect(requirePermission('configure', a.id, { credential: credA.id })).resolves.toBeTruthy();
+    await expect(requireAccess('settings', 'configure', a.id)).resolves.toMatchObject({ role: 'ADMIN' });
+    await expect(requireAccess('settings', 'configure', { credential: credA.id })).resolves.toMatchObject({ role: 'ADMIN' });
+    await expect(requireAccess('settings', 'configure', b.id)).rejects.toThrow();
+    await expect(requireAccess('settings', 'configure', a.id, { credential: credB.id })).rejects.toThrow();
+    await expect(requireAccess('settings', 'configure', a.id, { credential: credA.id })).resolves.toBeTruthy();
 
     fake.user = admin;
     await setProjectRole(a.id, admin.id, 'NONE', 'owner');
-    await expect(requirePermission('view', a.id)).rejects.toThrow();
+    await expect(requireAccess('settings', 'view', a.id)).rejects.toThrow();
     expect(await projectRoleOf(admin, a.id)).toBeNull();
     const adminSees = await visibleProjectIds(admin);
     expect(adminSees).toContain(b.id);
@@ -147,7 +189,7 @@ describe.skipIf(!url)('security on PostgreSQL', () => {
     const ownerSees = await visibleProjectIds(owner);
     expect(ownerSees).toEqual(expect.arrayContaining([a.id, b.id]));
     fake.user = owner;
-    await expect(requirePermission('admin', b.id)).resolves.toMatchObject({ role: 'OWNER' });
+    await expect(requireAccess('settings', 'configure', b.id)).resolves.toMatchObject({ role: 'OWNER' });
 
     const members = await projectMembers(a.id);
     const byId = new Map(members.members.map((row) => [row.userId, row]));
@@ -155,7 +197,7 @@ describe.skipIf(!url)('security on PostgreSQL', () => {
     expect(byId.get(admin.id)).toMatchObject({ projectRole: 'NONE', effective: null });
     expect(byId.get(owner.id)).toMatchObject({ effective: 'OWNER' });
     await setProjectRole(a.id, op.id, null, 'owner');
-    expect(await projectRoleOf(op, a.id)).toBe('OPERATOR');
+    expect(await projectRoleOf(op, a.id)).toBe('DEVELOPER');
     fake.user = null;
   });
 

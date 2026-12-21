@@ -125,7 +125,7 @@ Proje ayarları → **Olaylar**:
 
 ## Kim ne yapabilir
 
-İzleyiciler olayları, çizelgeleri ve politikaları görür. Operatörler olayları üstlenir, çözer, yeniden açar, birleştirir, birini çağırır, susturur, güncelleme paylaşır, runbook adımlarını işaretler, nöbet değişikliği ekler, bir bakım penceresini bitirir ve postmortem yazar. Yöneticiler ve sahipler bunlara ek olarak runbook'ları, bakım pencerelerini, çizelgeleri, eskalasyon politikalarını ve olay ayarlarını oluşturur ve değiştirir. Bu değişiklikler ve olay bildirme, çözme, yeniden açma, birleştirme ve susturma denetim kaydına yazılır; bir olayda yapılan her şey, kimin yaptığıyla birlikte olayın zaman çizelgesindedir.
+İzleyiciler olayları, çizelgeleri ve politikaları görür. Geliştiriciler olayları üstlenir, çözer, yeniden açar, birleştirir, birini çağırır, susturur, güncelleme paylaşır, runbook adımlarını işaretler, nöbet değişikliği ekler, bir bakım penceresini bitirir ve postmortem yazar. Yöneticiler ve sahipler bunlara ek olarak runbook'ları, bakım pencerelerini, çizelgeleri, eskalasyon politikalarını ve olay ayarlarını oluşturur ve değiştirir. Bu değişiklikler ve olay bildirme, çözme, yeniden açma, birleştirme ve susturma denetim kaydına yazılır; bir olayda yapılan her şey, kimin yaptığıyla birlikte olayın zaman çizelgesindedir.
 
 <!-- foot -->
 ← Önceki: [PostgreSQL'i izlemek](25-postgres.md) · [Dokümantasyon](README.md) · Sonraki: [Güvenilirlik](27-reliability.md) →
