@@ -62,6 +62,9 @@ Daha güvenli seçenek fine-grained token'dır. Oluştururken yalnızca deploy e
 | Pull requests | Okuma ve yazma | Pull request'leri ve incelemelerini listelemek; incelemek ve yorum yapmak |
 | Checks | Okuma | Pull request'in son commit'indeki kontrol çalıştırmaları |
 | Commit statuses | Okuma | Diğer CI sistemlerinin pull request'e bildirdiği durumlar |
+| Environments | Bir GitHub environment'ına değer göndereceksen okuma ve yazma | GitHub environment'ının secret'ları ve değişkenleri ([Ortamlar ve gizli değerler](41-environments-secrets.md)) |
+| Secrets, Variables | Reponun tamamına değer göndereceksen okuma ve yazma | Reponun secret'ları ve değişkenleri |
+| Administration | wizmoni GitHub environment'ı oluşturacak ya da koruma kurallarını değiştirecekse okuma ve yazma | Environment oluşturmak ve kurallarını kaydetmek |
 | Metadata | Okuma | GitHub kendisi ekler |
 
 Classic token da `repo` kapsamıyla, workflow dosyası kaydetmek için ayrıca `workflow` kapsamıyla çalışır; ama hesabın bütün repolarına erişir.

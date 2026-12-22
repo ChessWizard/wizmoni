@@ -532,7 +532,7 @@ export function AssistantScreen({
 
   return (
     <div className="page">
-      <PageHead eyebrow={t('nav.assistant')} title={t('assistant.title')} lede={t('assistant.lede')} />
+      <PageHead eyebrow={t('nav.section.respond')} title={t('assistant.title')} lede={t('assistant.lede')} />
       <div ref={shell} className={cn('convo-shell', listOpen && 'is-list-open')}>
         <aside className="convo-side" aria-label={t('assistant.list.title')}>
           <div className="convo-side-head">
@@ -619,7 +619,7 @@ export function AssistantScreen({
             </>
           ) : (
             <>
-              <div className="convo-main-head">{toggle}</div>
+              <div className="convo-main-head is-bare">{toggle}</div>
               <div className="panel convo-blank">
                 <Empty title={t('assistant.empty.title')} body={t('assistant.empty.body')} />
               </div>

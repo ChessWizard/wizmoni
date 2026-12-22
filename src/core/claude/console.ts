@@ -342,6 +342,15 @@ export const CONSOLE_TOOLS = [
     },
   },
   {
+    name: 'list_environments',
+    description: "List this project's environments (production, staging and so on): the names of their variables and secrets, what needs attention (expired, due for a new value, weak, a test key in production), which names other environments have and this one lacks, and the targets the values are sent to (GitHub, GitLab, Cloud Run, Kubernetes, Docker, a server) with what is waiting or was changed outside wizmoni. It never returns a value, not even a plain one: say so when asked for one, and point to the page.",
+    eager_input_streaming: true,
+    input_schema: {
+      type: 'object' as const,
+      properties: { environment: { type: 'string', description: 'Only this environment, by name.' } },
+    },
+  },
+  {
     name: 'list_rules',
     description: 'List the rules that raise findings, with their default parameters and this project\'s override (enabled, parameters). Use it before proposing to change a threshold or to turn a rule off.',
     eager_input_streaming: true,
@@ -419,7 +428,7 @@ export const CONSOLE_TOOLS = [
 ];
 
 export const CONSOLE_INSTRUCTION = `wizmoni's own data is part of what you can work with: the findings its rules raise, the incidents it opens from them, its public status page (served by wizmoni itself at /status/<slug>, configured under Project settings → Status page), its rules and the settings of each resource. When a question is about an alert, an outage shown on the status page, a red component or a setting, look at that data first; do not assume an external status page or monitoring tool unless the context or the logs show one. A status page component turns red either from its live signals or from an incident shown on it, and an incident opened automatically keeps its severity until it is resolved, so read the incidents before blaming the system.
-When you have the console tools (list_findings, list_incidents, get_incident, get_status_page, list_releases, list_pipelines, list_pull_requests, list_deploy_checks, list_test_runs, list_job_runs, get_costs, list_dashboards, read_dashboard, list_rules, get_resource), read what you need with them. To change anything in wizmoni, propose it with propose_change: the user sees an approval card and the change runs only when they apply it. Propose only what the user asked for or clearly needs, one change per call, and never say a change was made.
+When you have the console tools (list_findings, list_incidents, get_incident, get_status_page, list_releases, list_pipelines, list_pull_requests, list_deploy_checks, list_test_runs, list_job_runs, get_costs, list_dashboards, read_dashboard, list_environments, list_rules, get_resource), read what you need with them. To change anything in wizmoni, propose it with propose_change: the user sees an approval card and the change runs only when they apply it. Propose only what the user asked for or clearly needs, one change per call, and never say a change was made.
 When you do not have propose_change, write each proposal as a fenced block whose language is ${ACTION_BLOCK}, holding one JSON object with the same fields as propose_change takes (kind, reason and the fields of that kind; incident numbers as numbers, finding ids from the context). wizmoni removes the block from your answer and shows it as an approval card. Kinds: ${kindList}.`;
 
 export function stableJson(value: unknown): string {

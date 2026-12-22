@@ -26,6 +26,10 @@ export type GhWorkflow = z.infer<typeof ghWorkflowSchema>;
 
 export const ghDispatchSchema = z.object({ workflow_run_id: z.number(), run_url: text, html_url: text });
 export const ghEnvironmentsSchema = z.object({ environments: z.array(z.object({ id: z.number(), name: z.string() })).default([]) });
+export const ghEnvironmentSchema = z.object({ id: z.number(), name: z.string(), protection_rules: z.unknown().optional(), deployment_branch_policy: z.unknown().optional() });
+export const ghSecretListSchema = z.object({ secrets: z.array(z.object({ name: z.string(), updated_at: text.optional() })).default([]) });
+export const ghVariableListSchema = z.object({ variables: z.array(z.object({ name: z.string(), value: z.string(), updated_at: text.optional() })).default([]) });
+export const ghPublicKeySchema = z.object({ key_id: z.string(), key: z.string() });
 
 export const ghRunSchema = z.object({
   id: z.number(),

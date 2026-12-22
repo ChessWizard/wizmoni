@@ -15,7 +15,7 @@ import { useFormat } from '@/shared/lib/format';
 import { AnimatedNumber, Meter, Sparkline } from '@/shared/ui/charts';
 import { Icon } from '@/shared/ui/icons';
 import { ActionButton, ConfirmButton } from '@/shared/ui/interactive';
-import { ButtonLink, Chip, Empty, Notice, PageHead, Panel } from '@/shared/ui/primitives';
+import { ButtonLink, Chip, Empty, Notice, PageHead, Panel, Trail } from '@/shared/ui/primitives';
 import { StatusChip, StatusDot } from '@/shared/ui/status';
 import { ResourceMark } from '@/shared/ui/tech-logos';
 import { AskClaudeButton } from '@/features/assistant/components/ask-claude';
@@ -185,7 +185,7 @@ export function ClusterScreen({
   if (!derived) {
     return (
       <div className="page">
-        <PageHead eyebrow={t('kind.cluster')} title={live.name} actions={actions} />
+        <PageHead eyebrow={<Trail steps={[{ label: t('nav.resources'), href: `/p/${project.slug}/resources` }]} />} title={live.name} actions={actions} />
         {live.error ? <Notice tone="crit">{t('resources.lastError', { error: live.error })}</Notice> : null}
         <div className="panel">
           <Empty title={t('cluster.waiting.title')} body={t('cluster.waiting.body')} />
@@ -238,7 +238,7 @@ export function ClusterScreen({
   return (
     <div className="page">
       <PageHead
-        eyebrow={t('cluster.eyebrow', { kind: t(`kind.${derived.memberKind}` as MessageKey) })}
+        eyebrow={<Trail steps={[{ label: t('nav.resources'), href: `/p/${project.slug}/resources` }]} />}
         title={
           <span className="row" style={{ gap: 12 }}>
             <ResourceMark kind="cluster" memberKind={derived.memberKind} size={26} />

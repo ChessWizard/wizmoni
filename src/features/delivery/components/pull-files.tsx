@@ -103,7 +103,7 @@ export const fileDomId = (path: string) => `pr-f-${textHash(path)}`;
 export const lineDomId = (path: string, side: ReviewSide, line: number) => `pr-l-${textHash(path)}-${side === 'LEFT' ? 'l' : 'r'}${line}`;
 
 function stickyOffset(): number {
-  const value = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--topbar-h'));
+  const value = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--chrome-h'));
   return (Number.isFinite(value) ? value : 60) + 52;
 }
 

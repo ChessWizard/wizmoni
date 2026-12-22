@@ -1,6 +1,7 @@
 import { z } from 'zod';
-import type { Role } from '@/core/auth/roles';
-import { can } from '@/core/auth/roles';
+import type { Access } from '@/core/auth/claims';
+import { permits } from '@/core/auth/claims';
+import { scopesOfAccess } from '@/core/auth/scopes';
 import { MODEL_PATTERN } from '@/core/claude/models';
 import { EFFORTS } from '@/core/claude/prompts';
 import { LANGUAGES, orderedLanguages } from '@/core/languages/model';
@@ -9,7 +10,6 @@ export const ACCESS_SCOPES = ['status', 'help', 'resources', 'findings', 'incide
 export type AccessScope = (typeof ACCESS_SCOPES)[number];
 
 export const PUBLIC_SCOPES: readonly AccessScope[] = ['status', 'help'];
-export const OPERATOR_SCOPES: readonly AccessScope[] = ['logs'];
 export const SENSITIVE_SCOPES: readonly AccessScope[] = ['logs', 'costs'];
 export const RESOURCE_SCOPES: readonly AccessScope[] = ['resources', 'findings', 'incidents', 'metrics', 'logs'];
 
@@ -201,13 +201,16 @@ export interface ProjectAccess {
   propose: boolean;
 }
 
-export function effectiveAccess(input: { audience: Audience; actions: BotActions; grants: readonly GrantInput[]; roles: ReadonlyMap<string, Role> | null; membersOnly: boolean }): ProjectAccess[] {
+export function effectiveAccess(input: { audience: Audience; actions: BotActions; grants: readonly GrantInput[]; member: ReadonlyMap<string, Access> | null; membersOnly: boolean }): ProjectAccess[] {
   const out: ProjectAccess[] = [];
   for (const grant of input.grants) {
-    const role = input.roles?.get(grant.projectId) ?? null;
-    if (input.membersOnly && (!role || !can(role, 'view'))) continue;
+    const own = input.member?.get(grant.projectId) ?? null;
+    if (input.membersOnly && !own) continue;
     let scopes = grant.scopes.filter((scope) => input.audience === 'internal' || PUBLIC_SCOPES.includes(scope));
-    if (input.membersOnly && role && !can(role, 'operate')) scopes = scopes.filter((scope) => !OPERATOR_SCOPES.includes(scope));
+    if (input.membersOnly && own) {
+      const allowed = scopesOfAccess(own);
+      scopes = scopes.filter((scope) => allowed.has(scope));
+    }
     if (!scopes.length) continue;
     out.push({
       projectId: grant.projectId,
@@ -215,7 +218,7 @@ export function effectiveAccess(input: { audience: Audience; actions: BotActions
       name: grant.name,
       scopes: new Set(scopes),
       resources: grant.resources.length ? new Set(grant.resources) : null,
-      propose: input.audience === 'internal' && input.actions !== 'none' && Boolean(role && can(role, 'operate')),
+      propose: input.audience === 'internal' && input.actions !== 'none' && Boolean(own && permits(own, 'assistant', 'operate') && permits(own, 'resources', 'operate')),
     });
   }
   return out;

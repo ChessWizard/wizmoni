@@ -1,5 +1,6 @@
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
+import { SURFACE_HEADER, isConsolePage } from '@/core/appearance/looks';
 import { RETURN_PATH_HEADER, returnPathOf } from '@/core/auth/return-path';
 import { hostOf } from '@/core/status/design';
 import { SHARE_DOMAIN_HEADER } from '@/core/dashboards/share';
@@ -37,6 +38,7 @@ function onStatusDomain(request: NextRequest, host: string, route: DomainRoute):
   headers.delete(HELP_DOMAIN_HEADER);
   headers.delete(HELP_LANGUAGE_HEADER);
   headers.delete(RETURN_PATH_HEADER);
+  headers.delete(SURFACE_HEADER);
   return NextResponse.rewrite(url, { request: { headers } });
 }
 
@@ -53,6 +55,7 @@ function onShareDomain(request: NextRequest, host: string, route: ShareDomainRou
   headers.delete(HELP_DOMAIN_HEADER);
   headers.delete(HELP_LANGUAGE_HEADER);
   headers.delete(RETURN_PATH_HEADER);
+  headers.delete(SURFACE_HEADER);
   return NextResponse.rewrite(url, { request: { headers } });
 }
 
@@ -82,6 +85,7 @@ function onHelpDomain(request: NextRequest, host: string, route: HelpDomainRoute
   headers.delete(STATUS_DOMAIN_HEADER);
   headers.delete(SHARE_DOMAIN_HEADER);
   headers.delete(RETURN_PATH_HEADER);
+  headers.delete(SURFACE_HEADER);
   return NextResponse.rewrite(url, { request: { headers } });
 }
 
@@ -103,6 +107,8 @@ export async function proxy(request: NextRequest) {
   const path = returnPathOf(request.nextUrl);
   if (path) headers.set(RETURN_PATH_HEADER, path);
   else headers.delete(RETURN_PATH_HEADER);
+  if (isConsolePage(request.nextUrl.pathname)) headers.set(SURFACE_HEADER, 'console');
+  else headers.delete(SURFACE_HEADER);
   return NextResponse.next({ request: { headers } });
 }
 

@@ -45,5 +45,5 @@ Embeddings are stored in PostgreSQL next to their passages. When the database ha
 - the assistant, through the help center tools.
 
 <!-- foot -->
-← Previous: [Help center](39-help-center.md) · [Documentation](README.md)
+← Previous: [Help center](39-help-center.md) · [Documentation](README.md) · Next: [Environments and secrets](41-environments-secrets.md) →
 <!-- /foot -->

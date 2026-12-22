@@ -4,12 +4,12 @@ import { revalidatePath } from 'next/cache';
 import type { AuditExportInput } from '@/core/audit/export';
 import { destinationOf } from '@/core/audit/export';
 import type { SsoInput } from '@/core/auth/sso';
-import { normalizeIssuer, ssoInputSchema } from '@/core/auth/sso';
+import { normalizeIssuer, ssoInputSchema, ssoNeedsOwner } from '@/core/auth/sso';
 import { describeError } from '@/core/format/errors';
 import { AuditExportError, deleteAuditExport, runAuditExport, saveAuditExport, setAuditExportEnabled, testAuditExport } from '@/services/audit/export';
 import { audit } from '@/services/audit/log';
 import { requirePermission } from '@/services/auth/guard';
-import { saveSsoSettings, SsoError, testSso } from '@/services/auth/sso';
+import { saveSsoSettings, SsoError, ssoSettings, testSso } from '@/services/auth/sso';
 
 export type SecurityActionResult = { ok: string; detail?: string; count?: number } | { error: string; detail?: string };
 
@@ -25,6 +25,8 @@ export async function saveSsoAction(input: SsoInput): Promise<SecurityActionResu
   const user = await requirePermission('admin');
   const parsed = ssoInputSchema.safeParse(input);
   if (!parsed.success) return { error: issueKey(parsed.error, 'sso.error.invalid') };
+  const blocked = user.role === 'OWNER' ? null : ssoNeedsOwner(await ssoSettings(), parsed.data);
+  if (blocked) return { error: blocked };
   try {
     const saved = await saveSsoSettings(parsed.data);
     await audit('sso.saved', { enabled: saved.enabled, provider: saved.provider, issuer: saved.issuer, domains: saved.domains, autoCreate: saved.autoCreate, defaultRole: saved.defaultRole, syncRoles: saved.syncRoles, passwordLogin: saved.passwordLogin, secretChanged: Boolean(parsed.data.clientSecret.trim()) }, { userId: user.id });

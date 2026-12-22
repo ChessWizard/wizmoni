@@ -18,7 +18,7 @@ import { cn } from '@/shared/lib/cn';
 import type { IconName } from '@/shared/ui/icons';
 import { Icon } from '@/shared/ui/icons';
 import { ConfirmButton, Segmented } from '@/shared/ui/interactive';
-import { Chip, Notice, PageHead, Panel } from '@/shared/ui/primitives';
+import { Chip, Notice, PageHead, Panel, Trail } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
 import { deleteHelpPageAction, deleteHelpTranslationAction, draftHelpPageAction, markHelpTranslationsSyncedAction, publishHelpPageAction, publishHelpTranslationAction, saveHelpPageAction, saveHelpTranslationAction, translateHelpPageAction } from '../actions';
 import { siteTranslator } from '../site-text';
@@ -337,11 +337,7 @@ export function HelpEditor({ data }: { data: HelpEditorData }) {
   return (
     <div className="page">
       <PageHead
-        eyebrow={
-          <Link href={back} className="muted">
-            {data.center.title}
-          </Link>
-        }
+        eyebrow={<Trail steps={[{ label: t('nav.help'), href: `/p/${data.project.slug}/help` }, { label: data.center.title, href: back }]} />}
         title={
           <span className="row wrap">
             {form.title || data.page.title || t('help.editor.untitled')}

@@ -13,10 +13,18 @@ export function setPreferenceCookie(name: 'wizmoni_theme' | 'wizmoni_locale', va
   document.cookie = `${name}=${encodeURIComponent(value)}; path=/; max-age=${YEAR}; samesite=lax`;
 }
 
-/** Apply a theme at once, without a reload; `system` follows the operating system. */
-export function applyTheme(choice: ThemeChoice): void {
+export function showTheme(choice: ThemeChoice): void {
   const root = document.documentElement;
   root.dataset.themeChoice = choice;
   root.dataset.theme = choice === 'system' ? (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : choice;
+}
+
+/** Apply a theme at once, without a reload; `system` follows the operating system. */
+export function applyTheme(choice: ThemeChoice): void {
+  showTheme(choice);
   setPreferenceCookie('wizmoni_theme', choice);
+}
+
+export function hasOwnTheme(): boolean {
+  return /(?:^|;\s*)wizmoni_theme=(?:dark|light|system)(?:;|$)/.test(document.cookie);
 }

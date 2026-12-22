@@ -84,10 +84,11 @@ function botData(form: BotFormData): Omit<Prisma.BotCreateInput, 'createdById'> 
   return { name: form.name, description: form.description, purpose: form.purpose, audience: form.audience, enabled: form.enabled, config: form.config as object };
 }
 
-export async function createBot(form: BotFormData, grants: readonly Grant[], actorId: string): Promise<BotRecord> {
+export async function createBot(form: BotFormData, grants: readonly Grant[], actorId: string, knowledge: readonly { title: string; content: string }[] = []): Promise<BotRecord> {
   const row = await prisma.$transaction(async (tx) => {
     const bot = await tx.bot.create({ data: { ...botData(form), createdById: actorId } });
     if (grants.length) await tx.botGrant.createMany({ data: grants.map((grant) => ({ botId: bot.id, projectId: grant.projectId, role: roleOfScopes(grant.scopes), scopes: orderedScopes(grant.scopes), resources: grant.resources })) });
+    if (knowledge.length) await tx.botKnowledge.createMany({ data: knowledge.map((entry, position) => ({ botId: bot.id, title: entry.title, content: entry.content, enabled: true, position })) });
     return bot;
   });
   return botRecord(row);

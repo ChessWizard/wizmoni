@@ -134,7 +134,7 @@ export default async function DeliveryPage({ params, searchParams }: { params: P
   return (
     <div className="page">
       <AutoRefresh when={active} everyMs={15000} />
-      <PageHead eyebrow={t('nav.delivery')} title={t('delivery.title')} lede={t('delivery.lede')} />
+      <PageHead eyebrow={t('nav.section.operate')} title={t('delivery.title')} lede={t('delivery.lede')} />
       <TabNav label={t('delivery.title')} skeleton="tiles" items={TABS.map((item) => ({ href: item === 'pipelines' ? base : `${base}?tab=${item}`, label: t(`delivery.tab.${item}`), icon: TAB_ICON[item], on: tab === item }))} />
       {body}
     </div>

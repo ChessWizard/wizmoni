@@ -5,6 +5,8 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import type { BotDesign } from '@/core/bots/design';
 import { DESIGN_AREAS, MAX_DESIGNED_ENTRIES, MAX_DESIGN_PROMPT, MAX_DESIGN_REFERENCE, botDesignSchema } from '@/core/bots/design';
+import type { BotDraft } from '@/core/bots/draft';
+import { MAX_DRAFT_TURNS, botDraftSchema } from '@/core/bots/draft';
 import type { BotForm, BotProvider, ConversationStatus, Grant, KnowledgeInput } from '@/core/bots/model';
 import { BOT_NAME_MAX, BOT_PROVIDERS, CONVERSATION_STATUSES, botFormSchema, effectiveAccess, finalReply, grantProblem, grantsSchema, knowledgeKey, knowledgeSchema } from '@/core/bots/model';
 import { describeError } from '@/core/format/errors';
@@ -16,12 +18,11 @@ import { toWhatsApp, whatsappParts } from '@/core/whatsapp/format';
 import type { WhatsAppSettingsInput, WhatsAppVia } from '@/core/whatsapp/model';
 import { DEFAULT_GRAPH_VERSION, contactId, gatewaySecretSchema, phoneDigits, whatsappSecretSchema, whatsappSettingsProblem, whatsappSettingsSchema, whatsappStoredSchema } from '@/core/whatsapp/model';
 import { audit } from '@/services/audit/log';
-import { projectRoles } from '@/services/auth/access';
-import { can } from '@/core/auth/roles';
+import { holdsPermission, projectAccesses } from '@/services/auth/claims';
 import { requireAccess, requirePermission } from '@/services/auth/guard';
 import type { AnswerMeta } from '@/services/bots/answer';
 import { answerAsBot } from '@/services/bots/answer';
-import { designBot } from '@/services/bots/designer';
+import { designBot, draftBot } from '@/services/bots/designer';
 import { recordSourceUses } from '@/services/bots/source-log';
 import { channelById, channelSecret, channelSettings, channelTaken, deleteChannel, markChannelLive, saveChannel, setChannelEnabled, setChannelState } from '@/services/bots/channels';
 import { appendMessage, deleteConversation, listConversations, setConversationStatus } from '@/services/bots/conversations';
@@ -66,7 +67,9 @@ async function checkGrants(audience: 'internal' | 'external', grants: readonly G
   return null;
 }
 
-export async function saveBotAction(id: string | null, input: BotForm, grants: Grant[] = []): Promise<Saved> {
+const newKnowledgeSchema = z.array(knowledgeSchema.omit({ enabled: true })).max(MAX_DESIGNED_ENTRIES);
+
+export async function saveBotAction(id: string | null, input: BotForm, grants: Grant[] = [], knowledge: { title: string; content: string }[] = []): Promise<Saved> {
   const user = await requireAccess('bots', 'configure');
   const parsed = botFormSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error, 'bots.', 'bots.error.invalid') };
@@ -87,11 +90,14 @@ export async function saveBotAction(id: string | null, input: BotForm, grants: G
     }
     const checked = grantsSchema.safeParse(grants);
     if (!checked.success) return { error: firstIssue(checked.error, 'bots.', 'bots.error.invalid') };
-    if (checked.data.length && !can(user.role, 'admin')) return { error: 'bots.error.grantsAdmin' };
+    const entries = newKnowledgeSchema.safeParse(knowledge);
+    if (!entries.success) return { error: firstIssue(entries.error, 'bots.', 'bots.error.invalid') };
+    if (checked.data.length && !(await holdsPermission(user, 'admin'))) return { error: 'bots.error.grantsAdmin' };
     const problem = await checkGrants(form.audience, checked.data);
     if (problem) return { error: problem };
-    const saved = await createBot(form, checked.data, user.id);
-    await audit('bots.created', { bot: saved.name, purpose: saved.purpose, audience: saved.audience, projects: checked.data.length }, { userId: user.id });
+    const known = entries.data.filter((entry, index) => entries.data.findIndex((other) => knowledgeKey(other.title) === knowledgeKey(entry.title)) === index);
+    const saved = await createBot(form, checked.data, user.id, known);
+    await audit('bots.created', { bot: saved.name, purpose: saved.purpose, audience: saved.audience, projects: checked.data.length, knowledge: known.length }, { userId: user.id });
     refresh(saved.id);
     return { ok: 'bots.created', id: saved.id };
   } catch (error) {
@@ -174,16 +180,33 @@ export async function designBotAction(botId: string, input: unknown): Promise<{ 
   if (!parsed.success) return { error: firstIssue(parsed.error, 'bots.', 'bots.error.invalid') };
   if (!parsed.data.prompt && !parsed.data.reference.trim()) return { error: 'bots.design.error.empty' };
   const areas = DESIGN_AREAS.filter((area) => parsed.data.areas.includes(area));
-  const result = await designBot({ botId, userId: user.id, prompt: parsed.data.prompt, reference: parsed.data.reference, areas });
+  const result = await designBot({ botId, userId: user.id, prompt: parsed.data.prompt, reference: parsed.data.reference, areas }).catch((error: unknown) => ({ error: describeError(error) }));
   if ('error' in result) return { error: result.error };
   await audit('bots.designed', { bot: result.current.name, areas, knowledge: result.design.knowledge.length, model: result.model }, { userId: user.id });
   return { design: result.design, model: result.model };
 }
 
+const draftRequestSchema = designRequestSchema.omit({ areas: true }).extend({
+  earlier: z.array(z.string().max(MAX_DESIGN_PROMPT)).max(MAX_DRAFT_TURNS).default([]),
+  current: botDraftSchema.nullable().default(null),
+});
+
+export async function draftBotAction(input: unknown): Promise<{ draft: BotDraft; model: string } | { error: string }> {
+  const user = await requireAccess('bots', 'configure');
+  const parsed = draftRequestSchema.safeParse(input);
+  if (!parsed.success) return { error: firstIssue(parsed.error, 'bots.', 'bots.error.invalid') };
+  if (!parsed.data.prompt && !parsed.data.reference.trim()) return { error: 'bots.design.error.empty' };
+  const withProjects = await holdsPermission(user, 'admin');
+  const result = await draftBot({ ...parsed.data, userId: user.id, withProjects, fallbackName: 'Bot' }).catch((error: unknown) => ({ error: describeError(error) }));
+  if ('error' in result) return { error: result.error };
+  await audit('bots.drafted', { name: result.draft.name, audience: result.draft.audience, projects: result.draft.projects.length, knowledge: result.draft.knowledge.length, revision: parsed.data.current !== null, model: result.model }, { userId: user.id });
+  return result;
+}
+
 const designFieldsSchema = botDesignSchema.omit({ summary: true, knowledge: true }).partial();
 const applyDesignSchema = z.object({
   fields: designFieldsSchema,
-  knowledge: z.array(knowledgeSchema.omit({ enabled: true })).max(MAX_DESIGNED_ENTRIES).default([]),
+  knowledge: newKnowledgeSchema.default([]),
 });
 
 export async function applyBotDesignAction(botId: string, input: unknown): Promise<FormResult & { fields?: number; knowledge?: number }> {
@@ -643,7 +666,7 @@ export async function tryBotAction(botId: string, input: z.input<typeof trySchem
   if (!bot) return { error: 'bots.error.missing' };
   const member = parsed.data.asker === 'member';
   const [grants, knowledge] = await Promise.all([botGrants(botId), botKnowledge(botId, true)]);
-  const access = effectiveAccess({ audience: bot.audience, actions: 'none', grants, roles: member ? await projectRoles(user) : null, membersOnly: member });
+  const access = effectiveAccess({ audience: bot.audience, actions: 'none', grants, member: member ? await projectAccesses(user) : null, membersOnly: member });
   const result = await answerAsBot({
     bot,
     knowledge,

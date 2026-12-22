@@ -45,7 +45,7 @@ describe.skipIf(!url)('assistant access on PostgreSQL', () => {
 
     const before = await access.projectAssistantGrants(support.id, project.id);
     expect(before?.grants.data).toBe(false);
-    const denied = exploreTools({ project, user: { id: support.id, role: 'SUPPORT' }, grants: before!.grants, consoleAdmin: false });
+    const denied = exploreTools({ project, user: { id: support.id }, grants: before!.grants, consoleAdmin: false });
     expect(denied.definitions.map((tool) => tool.name)).not.toContain('explorer_query');
     expect((await denied.run('explorer_query', { resource: 'events-ch', query: 'ch.sql', params: { sql: 'SELECT 1' } })).isError).toBe(true);
 
@@ -54,7 +54,7 @@ describe.skipIf(!url)('assistant access on PostgreSQL', () => {
     expect(stored.assistant).toEqual({ data: true });
     const after = await access.projectAssistantGrants(support.id, project.id);
     expect(after?.grants.data).toBe(true);
-    const granted = exploreTools({ project, user: { id: support.id, role: 'SUPPORT' }, grants: after!.grants, consoleAdmin: false });
+    const granted = exploreTools({ project, user: { id: support.id }, grants: after!.grants, consoleAdmin: false });
     const result = await granted.run('explorer_query', { resource: 'events-ch', query: 'ch.sql', params: { sql: 'SELECT body FROM requests LIMIT 1', limit: 10 } });
     expect(result.content).not.toContain('does not include');
     expect(result.isError).toBeFalsy();
@@ -67,7 +67,7 @@ describe.skipIf(!url)('assistant access on PostgreSQL', () => {
     expect((await access.projectAssistantGrants(support.id, project.id))?.grants.audit).toBe(false);
 
     const full = await access.projectAssistantGrants(admin.id, project.id);
-    const adminTools = exploreTools({ project, user: { id: admin.id, role: 'ADMIN' }, grants: full!.grants, consoleAdmin: true });
+    const adminTools = exploreTools({ project, user: { id: admin.id }, grants: full!.grants, consoleAdmin: true });
     await prisma.auditEvent.create({ data: { projectId: project.id, userId: support.id, kind: 'logs.read', detail: { via: 'assistant' } } });
     const audit = await adminTools.run('search_audit', { kind: 'logs.', limit: 5 });
     expect(audit.content).toContain('Support');

@@ -65,7 +65,7 @@ export async function handleWhatsAppMessage(ctx: WhatsAppBotContext, message: Wh
   }
 
   const grants = await botGrants(bot.id);
-  const access = effectiveAccess({ audience: bot.audience, actions: bot.config.actions, grants, roles: null, membersOnly: false });
+  const access = effectiveAccess({ audience: bot.audience, actions: bot.config.actions, grants, member: null, membersOnly: false });
   const command = message.kind === 'text' ? readCommand(message.text) : { project: null, question: '' };
   const requested = command.project ? (access.find((item) => item.slug.toLowerCase() === command.project) ?? null) : null;
   if (command.project && !requested) {

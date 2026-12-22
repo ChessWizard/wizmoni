@@ -13,6 +13,7 @@ import { translateDynamic } from '@/shared/i18n/translate';
 import { useLocale, useTranslator } from '@/shared/i18n/provider';
 import { Icon } from '@/shared/ui/icons';
 import { Segmented } from '@/shared/ui/interactive';
+import { Panel } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
 import { saveFlowAction } from '../actions';
 import { PipelineActionFields } from './pipeline-action';
@@ -122,13 +123,14 @@ export function FlowEditor({ projectId, slug, options, initial }: { projectId: s
         });
       }}
     >
-      <div className="field">
-        <label htmlFor="flow-name">{t('flow.field.name')}</label>
-        <input id="flow-name" className="input" value={name} onChange={(event) => setName(event.target.value)} required placeholder={t('flow.field.namePlaceholder')} />
-      </div>
+      <Panel>
+        <div className="field">
+          <label htmlFor="flow-name">{t('flow.field.name')}</label>
+          <input id="flow-name" className="input" value={name} onChange={(event) => setName(event.target.value)} required placeholder={t('flow.field.namePlaceholder')} />
+        </div>
+      </Panel>
 
-      <div className="panel pad stack">
-        <span className="eyebrow">1 · {t('flow.trigger')}</span>
+      <Panel title={`1 · ${t('flow.trigger')}`} icon="clock" bodyClassName="stack">
         <Segmented
           value={trigger.type}
           onChange={(type) =>
@@ -225,11 +227,13 @@ export function FlowEditor({ projectId, slug, options, initial }: { projectId: s
           </div>
         ) : null}
         {trigger.type === 'external' ? <span className="hint">{t('flow.trigger.externalHint')}</span> : null}
-      </div>
+      </Panel>
 
-      <div className="panel pad stack">
-        <div className="row spread wrap">
-          <span className="eyebrow">2 · {t('flow.condition')}</span>
+      <Panel
+        title={`2 · ${t('flow.condition')}`}
+        icon="filter"
+        bodyClassName="stack"
+        actions={
           <label className="check">
             <input
               type="checkbox"
@@ -240,7 +244,8 @@ export function FlowEditor({ projectId, slug, options, initial }: { projectId: s
             />
             {t('flow.condition.use')}
           </label>
-        </div>
+        }
+      >
         {condition ? (
           <div className="stack">
             <Segmented
@@ -315,10 +320,9 @@ export function FlowEditor({ projectId, slug, options, initial }: { projectId: s
         ) : (
           <span className="hint">{t('flow.condition.none')}</span>
         )}
-      </div>
+      </Panel>
 
-      <div className="panel pad stack">
-        <span className="eyebrow">3 · {t('flow.action')}</span>
+      <Panel title={`3 · ${t('flow.action')}`} icon="zap" bodyClassName="stack">
         <SelectBox className="select" style={{ maxWidth: 360 }} value={action.type} onChange={(event) => setAction(defaultAction(event.target.value as ActionType, options))}>
           <option value="scale_auto">{t('flow.action.scale_auto')}</option>
           <option value="scale_fixed">{t('flow.action.scale_fixed')}</option>
@@ -536,28 +540,30 @@ export function FlowEditor({ projectId, slug, options, initial }: { projectId: s
             </SelectBox>
           </div>
         ) : null}
-      </div>
+      </Panel>
 
-      <div className="form-grid">
-        <div className="field">
-          <label htmlFor="flow-cooldown">{t('flow.cooldown')}</label>
-          <input id="flow-cooldown" className="input" type="number" min={0} value={cooldownSec} onChange={(event) => setCooldownSec(Number(event.target.value))} />
-        </div>
-        <div className="field">
-          <span className="label">{t('flow.mode')}</span>
-          <div className="row wrap">
-            <label className="check">
-              <input type="checkbox" checked={dryRun} onChange={(event) => setDryRun(event.target.checked)} />
-              {t('flow.dryRun')}
-            </label>
-            <label className="check">
-              <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
-              {t('flow.enabled')}
-            </label>
+      <Panel title={`4 · ${t('flow.running')}`} icon="play">
+        <div className="form-grid">
+          <div className="field">
+            <label htmlFor="flow-cooldown">{t('flow.cooldown')}</label>
+            <input id="flow-cooldown" className="input" type="number" min={0} value={cooldownSec} onChange={(event) => setCooldownSec(Number(event.target.value))} />
           </div>
-          <span className="hint">{t('flow.dryRunHint')}</span>
+          <div className="field">
+            <span className="label">{t('flow.mode')}</span>
+            <div className="row wrap">
+              <label className="check">
+                <input type="checkbox" checked={dryRun} onChange={(event) => setDryRun(event.target.checked)} />
+                {t('flow.dryRun')}
+              </label>
+              <label className="check">
+                <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
+                {t('flow.enabled')}
+              </label>
+            </div>
+            <span className="hint">{t('flow.dryRunHint')}</span>
+          </div>
         </div>
-      </div>
+      </Panel>
       {error ? <div className="error-text">{t(error as MessageKey) === error ? error : t(error as MessageKey)}</div> : null}
       <div className="row">
         <button type="submit" className="btn btn-primary" disabled={pending}>

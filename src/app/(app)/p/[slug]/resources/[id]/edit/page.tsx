@@ -4,7 +4,7 @@ import { requireUser } from '@/services/auth/guard';
 import { listCredentials } from '@/services/credentials/repo';
 import { serverTranslator } from '@/services/panel/translator';
 import { getResourceDraft, listResources } from '@/services/resources/repo';
-import { Notice, PageHead, Panel } from '@/shared/ui/primitives';
+import { Notice, PageHead, Panel, Trail } from '@/shared/ui/primitives';
 import { loadProjectArea } from '@/features/projects/load';
 import { ResourceForm } from '@/features/resources/components/resource-form';
 import { DeleteResource } from '@/features/resources/components/delete-resource';
@@ -19,7 +19,7 @@ export default async function EditResourcePage({ params }: { params: Promise<{ s
   const candidates = memberCandidates(resources);
   return (
     <div className="page">
-      <PageHead eyebrow={project.name} title={t('resources.edit', { name: resource.name })} actions={<DeleteResource id={resource.id} name={resource.name} slug={project.slug} />} />
+      <PageHead eyebrow={<Trail steps={[{ label: t('nav.resources'), href: `/p/${project.slug}/resources` }]} />} title={resource.name} lede={t('resources.editLede')} actions={<DeleteResource id={resource.id} name={resource.name} slug={project.slug} />} />
       {resource.configIssue ? (
         <Notice tone="warn">
           <div className="stack-xs">

@@ -3,6 +3,9 @@ import { branding } from '@/services/branding/branding';
 import { IBM_Plex_Sans, JetBrains_Mono } from 'next/font/google';
 import Script from 'next/script';
 import type { ReactNode } from 'react';
+import { headers } from 'next/headers';
+import { SURFACE_HEADER } from '@/core/appearance/looks';
+import { shownAppearance } from '@/services/panel/appearance';
 import { getLocale, getTheme } from '@/services/panel/locale';
 import { withBasePath } from '@/shared/lib/base-path';
 import './globals.css';
@@ -38,9 +41,10 @@ export const viewport: Viewport = { width: 'device-width', initialScale: 1 };
 const THEME_SCRIPT = `try{var e=document.documentElement;if(e.dataset.themeChoice==='system'){e.dataset.theme=window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'}}catch(_){}`;
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
-  const [locale, theme] = await Promise.all([getLocale(), getTheme()]);
+  const inConsole = (await headers()).get(SURFACE_HEADER) === 'console';
+  const [locale, theme, shown] = await Promise.all([getLocale(), getTheme(), inConsole ? shownAppearance() : null]);
   return (
-    <html lang={locale} className={`${plexSans.variable} ${jetbrains.variable}`} data-theme={theme === 'light' ? 'light' : 'dark'} data-theme-choice={theme} suppressHydrationWarning>
+    <html lang={locale} className={`${plexSans.variable} ${jetbrains.variable}`} data-theme={theme === 'light' ? 'light' : 'dark'} data-theme-choice={theme} data-look={shown ? (shown.preview ?? shown.saved) : undefined} suppressHydrationWarning>
       <body className="wm">
         {children}
         <Script id="wizmoni-theme" strategy="beforeInteractive" dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />

@@ -81,7 +81,7 @@ function SsoPanel({ view, redirectUri, stable }: { view: SsoView; redirectUri: s
     });
 
   return (
-    <Panel title={t('sso.title')} icon="key" actions={<Chip tone={view.enabled ? 'ok' : 'muted'}>{view.enabled ? t('sso.on') : t('sso.off')}</Chip>}>
+    <Panel title={t('sso.title')} icon="key" bodyClassName="stack" actions={<Chip tone={view.enabled ? 'ok' : 'muted'}>{view.enabled ? t('sso.on') : t('sso.off')}</Chip>}>
       <p className="small muted">{t('sso.lede')}</p>
       {!stable ? <Notice tone="warn">{t('sso.unstableUrl')}</Notice> : null}
       <div className="field">
@@ -119,7 +119,7 @@ function SsoPanel({ view, redirectUri, stable }: { view: SsoView; redirectUri: s
           <Result result={testResult} />
         </div>
       )}
-      <div className="cols-2">
+      <div className="grid cols-2">
         <div className="field">
           <label htmlFor="sso-client">{t('sso.clientId')}</label>
           <input id="sso-client" className="input mono" value={form.clientId} onChange={(event) => set('clientId', event.target.value)} autoComplete="off" />
@@ -134,7 +134,7 @@ function SsoPanel({ view, redirectUri, stable }: { view: SsoView; redirectUri: s
         <input id="sso-domains" className="input" value={form.domains} placeholder="example.com, example.com.tr" onChange={(event) => set('domains', event.target.value)} />
         <span className="hint">{form.provider === 'google' ? t('sso.domainsHintGoogle') : t('sso.domainsHint')}</span>
       </div>
-      <div className="cols-2">
+      <div className="grid cols-2">
         <Check checked={form.autoCreate} onChange={(value) => set('autoCreate', value)} label={t('sso.autoCreate')} hint={t('sso.autoCreateHint')} />
         <div className="field">
           <label htmlFor="sso-role">{t('sso.defaultRole')}</label>
@@ -163,7 +163,7 @@ function SsoPanel({ view, redirectUri, stable }: { view: SsoView; redirectUri: s
           <Check checked={form.syncRoles} onChange={(value) => set('syncRoles', value)} label={t('sso.syncRoles')} hint={t('sso.syncRolesHint')} />
         </div>
       </details>
-      <div className="cols-2">
+      <div className="grid cols-2">
         <div className="field">
           <label htmlFor="sso-password">{t('sso.passwordLogin')}</label>
           <SelectBox id="sso-password" className="select" value={form.passwordLogin} onChange={(event) => set('passwordLogin', event.target.value as PasswordMode)}>
@@ -348,7 +348,7 @@ function ExportDialog({ row, credentials, onClose }: { row: AuditExportRow | nul
       }
     >
       <div className="stack">
-        <div className="cols-2">
+        <div className="grid cols-2">
           {text('name', 'export-name', t('auditExport.name'), { placeholder: 'siem-prod' })}
           <Field id="export-kind" label={t('auditExport.kind')}>
             <SelectBox id="export-kind" className="select" value={draft.kind} onChange={(event) => set('kind', event.target.value as AuditExportKind)}>
@@ -377,13 +377,13 @@ function ExportDialog({ row, credentials, onClose }: { row: AuditExportRow | nul
           </Field>
         ) : null}
         {draft.kind === 'gcs' ? (
-          <div className="cols-2">
+          <div className="grid cols-2">
             {text('bucket', 'export-bucket', t('auditExport.bucket'), { placeholder: 'acme-audit-logs', mono: true })}
             {text('prefix', 'export-prefix', t('auditExport.prefix'), { hint: t('auditExport.prefixHint'), mono: true })}
           </div>
         ) : null}
         {draft.kind === 'bigquery' ? (
-          <div className="cols-2">
+          <div className="grid cols-2">
             {text('project', 'export-project', t('auditExport.project'), { placeholder: 'acme-security', mono: true })}
             {text('dataset', 'export-dataset', t('auditExport.dataset'), { placeholder: 'audit', mono: true })}
             {text('table', 'export-table', t('auditExport.table'), { hint: t('auditExport.tableHint'), mono: true })}
@@ -399,7 +399,7 @@ function ExportDialog({ row, credentials, onClose }: { row: AuditExportRow | nul
             <Field id="export-headers" label={t('auditExport.headers')} hint={t('auditExport.headersHint')}>
               <textarea id="export-headers" className="input mono" rows={3} value={draft.headers} placeholder="X-Source: wizmoni" onChange={(event) => set('headers', event.target.value)} />
             </Field>
-            <div className="cols-2">
+            <div className="grid cols-2">
               {text('authHeader', 'export-auth-header', t('auditExport.authHeader'), { mono: true })}
               <Field id="export-auth-value" label={t('auditExport.authValue')} hint={t('auditExport.authHint')}>
                 <PasswordInput id="export-auth-value" className="input" autoComplete="new-password" value={draft.authValue} placeholder={keptAuth ? t('auditExport.secretKept') : 'Bearer …'} onChange={(event) => set('authValue', event.target.value)} />
@@ -408,7 +408,7 @@ function ExportDialog({ row, credentials, onClose }: { row: AuditExportRow | nul
           </>
         ) : null}
         {draft.kind === 'splunk' ? (
-          <div className="cols-3">
+          <div className="grid cols-3">
             {text('index', 'export-index', t('auditExport.index'), { placeholder: 'security', mono: true })}
             {text('sourcetype', 'export-sourcetype', t('auditExport.sourcetype'), { mono: true })}
             {text('source', 'export-source', t('auditExport.source'), { mono: true })}
@@ -416,7 +416,7 @@ function ExportDialog({ row, credentials, onClose }: { row: AuditExportRow | nul
         ) : null}
         {draft.kind === 'syslog' ? (
           <>
-            <div className="cols-3">
+            <div className="grid cols-3">
               {text('host', 'export-host', t('auditExport.host'), { placeholder: 'syslog.example.com', mono: true })}
               {text('port', 'export-port', t('auditExport.port'), { hint: t('auditExport.portHint'), mono: true })}
               <Field id="export-facility" label={t('auditExport.facility')}>
@@ -429,7 +429,7 @@ function ExportDialog({ row, credentials, onClose }: { row: AuditExportRow | nul
                 </SelectBox>
               </Field>
             </div>
-            <div className="cols-2">
+            <div className="grid cols-2">
               <Check checked={draft.tls} onChange={(value) => set('tls', value)} label={t('auditExport.tls')} hint={t('auditExport.tlsHint')} />
               {text('appName', 'export-app', t('auditExport.appName'), { mono: true })}
             </div>
@@ -447,7 +447,7 @@ function ExportDialog({ row, credentials, onClose }: { row: AuditExportRow | nul
           </Field>
         ) : null}
         {row && sameKind && (row.secrets.token || row.secrets.auth) ? <Check checked={draft.clearSecrets} onChange={(value) => set('clearSecrets', value)} label={t('auditExport.clearSecrets')} /> : null}
-        <div className="cols-2">
+        <div className="grid cols-2">
           <Check checked={draft.enabled} onChange={(value) => set('enabled', value)} label={t('auditExport.enabled')} />
           {row ? null : (
             <Field id="export-start" label={t('auditExport.start')}>

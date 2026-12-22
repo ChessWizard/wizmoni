@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { GitHubErrorKey } from '@/core/delivery/github';
 import { tailText } from '@/core/delivery/logs';
-import { contentPath, ghBranchSchema, ghCompareDetailSchema, ghCompareSchema, ghContentSchema, ghDispatchSchema, ghEnvironmentsSchema, ghGitCommitSchema, ghJobSchema, ghJobsSchema, ghPendingSchema, ghRepoSchema, ghRunSchema, ghRunsSchema, ghTagSchema, ghTreeSchema, ghUserSchema, ghWorkflowsSchema, githubErrorKey } from '@/core/delivery/github';
+import { contentPath, ghBranchSchema, ghCompareDetailSchema, ghCompareSchema, ghContentSchema, ghDispatchSchema, ghEnvironmentSchema, ghEnvironmentsSchema, ghGitCommitSchema, ghJobSchema, ghJobsSchema, ghPendingSchema, ghPublicKeySchema, ghRepoSchema, ghRunSchema, ghRunsSchema, ghSecretListSchema, ghTagSchema, ghTreeSchema, ghUserSchema, ghVariableListSchema, ghWorkflowsSchema, githubErrorKey } from '@/core/delivery/github';
 import { BRANCH_PAGES, BRANCH_PAGE_SIZE, HOST_TRAITS, workflowFile } from '@/core/delivery/model';
 import type { InlineComment, MergeMethod, ReviewEvent } from '@/core/delivery/pulls';
 import { ghCheckRunsSchema, ghIssueCommentSchema, ghPullFileSchema, ghPullSchema, ghReviewCommentSchema, ghReviewSchema, ghStatusSchema } from '@/core/delivery/pulls';
@@ -76,6 +76,8 @@ export function gitHub(token: string, apiUrl?: string | null) {
   }
 
   const repo = (owner: string, name: string) => `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
+
+  const valuesPath = (owner: string, name: string, environment: string | null) => (environment === null ? `${repo(owner, name)}/actions` : `${repo(owner, name)}/environments/${encodeURIComponent(environment)}`);
 
   async function graphql(query: string, variables: Record<string, unknown>): Promise<unknown> {
     const url = /\/api\/v3$/.test(base) ? base.replace(/\/api\/v3$/, '/api/graphql') : `${base}/graphql`;
@@ -203,6 +205,47 @@ export function gitHub(token: string, apiUrl?: string | null) {
     },
     async environments(owner: string, name: string) {
       return parse(ghEnvironmentsSchema, (await call('GET', `${repo(owner, name)}/environments`, { query: { per_page: 100 } })).json).environments;
+    },
+    async environment(owner: string, name: string, environment: string) {
+      return parse(ghEnvironmentSchema, (await call('GET', `${repo(owner, name)}/environments/${encodeURIComponent(environment)}`)).json);
+    },
+    async saveEnvironment(owner: string, name: string, environment: string, body: Record<string, unknown> | null) {
+      await call('PUT', `${repo(owner, name)}/environments/${encodeURIComponent(environment)}`, body ? { body } : {});
+    },
+    async secrets(owner: string, name: string, environment: string | null) {
+      const out: z.infer<typeof ghSecretListSchema>['secrets'] = [];
+      for (let page = 1; page <= 10; page += 1) {
+        const batch = parse(ghSecretListSchema, (await call('GET', `${valuesPath(owner, name, environment)}/secrets`, { query: { per_page: 100, page } })).json).secrets;
+        out.push(...batch);
+        if (batch.length < 100) break;
+      }
+      return out;
+    },
+    async secretKey(owner: string, name: string, environment: string | null) {
+      return parse(ghPublicKeySchema, (await call('GET', `${valuesPath(owner, name, environment)}/secrets/public-key`)).json);
+    },
+    async putSecret(owner: string, name: string, environment: string | null, secret: string, sealed: string, keyId: string) {
+      await call('PUT', `${valuesPath(owner, name, environment)}/secrets/${encodeURIComponent(secret)}`, { body: { encrypted_value: sealed, key_id: keyId } });
+    },
+    async deleteSecret(owner: string, name: string, environment: string | null, secret: string) {
+      await call('DELETE', `${valuesPath(owner, name, environment)}/secrets/${encodeURIComponent(secret)}`);
+    },
+    async variables(owner: string, name: string, environment: string | null) {
+      const out: z.infer<typeof ghVariableListSchema>['variables'] = [];
+      for (let page = 1; page <= 40; page += 1) {
+        const batch = parse(ghVariableListSchema, (await call('GET', `${valuesPath(owner, name, environment)}/variables`, { query: { per_page: 30, page } })).json).variables;
+        out.push(...batch);
+        if (batch.length < 30) break;
+      }
+      return out;
+    },
+    async putVariable(owner: string, name: string, environment: string | null, variable: string, value: string, exists: boolean) {
+      const path = `${valuesPath(owner, name, environment)}/variables`;
+      if (exists) await call('PATCH', `${path}/${encodeURIComponent(variable)}`, { body: { value } });
+      else await call('POST', path, { body: { name: variable, value } });
+    },
+    async deleteVariable(owner: string, name: string, environment: string | null, variable: string) {
+      await call('DELETE', `${valuesPath(owner, name, environment)}/variables/${encodeURIComponent(variable)}`);
     },
     async rerun(owner: string, name: string, id: string, failedOnly: boolean) {
       await call('POST', `${repo(owner, name)}/actions/runs/${encodeURIComponent(id)}/${failedOnly ? 'rerun-failed-jobs' : 'rerun'}`);

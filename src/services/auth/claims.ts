@@ -1,8 +1,10 @@
 import type { Access, Claims, ClaimOverrides, EditableRole, RoleTemplates } from '@/core/auth/claims';
-import { AREAS, claimsOf, isEditableRole, overridesAgainst, parseClaims, roleClaims } from '@/core/auth/claims';
-import type { Role } from '@/core/auth/roles';
+import { AREAS, claimsOf, isEditableRole, overridesAgainst, parseClaims, permits, roleClaims } from '@/core/auth/claims';
+import type { Permission, Role } from '@/core/auth/roles';
+import { ROLES, can } from '@/core/auth/roles';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/services/db/client';
+import { projectRoleOf, projectRoles } from './access';
 
 const TTL = 15_000;
 const state = globalThis as unknown as { __wizmoniRoleTemplates?: { at: number; value: RoleTemplates } };
@@ -21,13 +23,44 @@ export function forgetRoleTemplates(): void {
   delete state.__wizmoniRoleTemplates;
 }
 
-export async function accessFor(user: { claims?: ClaimOverrides | null }, role: Role): Promise<Access> {
-  return { role, claims: claimsOf(role, await roleTemplates(), user.claims ?? null) };
+export interface ClaimedUser {
+  id: string;
+  role: Role;
+  claims?: ClaimOverrides | null;
+}
+
+export async function accessFor(user: { role: Role; claims?: ClaimOverrides | null }, role: Role): Promise<Access> {
+  return { role, claims: claimsOf(role, await roleTemplates(), user.claims ?? null, user.role) };
+}
+
+export async function holdsPermission(user: { role: Role; claims?: ClaimOverrides | null }, permission: Permission): Promise<boolean> {
+  if (!can(user.role, permission)) return false;
+  if (permission === 'view' || permission === 'operate') return true;
+  return permits(await accessFor(user, user.role), 'settings', 'configure');
+}
+
+export async function projectAccesses(user: ClaimedUser): Promise<Map<string, Access>> {
+  const [roles, templates] = await Promise.all([projectRoles(user), roleTemplates()]);
+  return new Map([...roles].map(([projectId, role]) => [projectId, { role, claims: claimsOf(role, templates, user.claims ?? null, user.role) }]));
+}
+
+export interface ProjectActor {
+  id: string;
+  role: Role;
+  access: Access;
+}
+
+export async function projectActor(userId: string, projectId: string): Promise<ProjectActor | null> {
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, role: true, claims: true, disabled: true } });
+  if (!user || user.disabled) return null;
+  const role = await projectRoleOf(user, projectId);
+  if (!role) return null;
+  return { id: user.id, role, access: await accessFor({ role: user.role, claims: parseClaims(user.claims) }, role) };
 }
 
 export async function templateClaims(): Promise<Record<Role, Claims>> {
   const templates = await roleTemplates();
-  return Object.fromEntries((['OWNER', 'ADMIN', 'DEVELOPER', 'EDITOR', 'SUPPORT', 'VIEWER'] as Role[]).map((role) => [role, roleClaims(role, templates)])) as Record<Role, Claims>;
+  return Object.fromEntries(ROLES.map((role) => [role, roleClaims(role, templates)])) as Record<Role, Claims>;
 }
 
 export async function saveRoleTemplate(role: EditableRole, claims: Claims, actorId: string | null): Promise<Claims> {

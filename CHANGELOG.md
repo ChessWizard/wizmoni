@@ -4,6 +4,31 @@ What each release brings, newest first. The image for every version is on Docker
 
 [Türkçe](CHANGELOG.tr.md)
 
+## 0.1.0-beta.15
+
+### New
+
+- **Environments and secrets** — keep the variables and secrets of every environment in one place under **Operate → Environments**, compare environments side by side, and send the values to GitHub, GitLab, Cloud Run, Kubernetes, Docker or a `.env` file on a server. wizmoni reads the target first and shows what would be added, changed or removed; once an hour it checks whether someone changed a value by hand ([Environments and secrets](docs/en/41-environments-secrets.md)).
+- **A guide for each kind of secret** — passwords, connection addresses, API keys, signing keys, certificates and pipeline keys each say where such a value should live and how to change it without an outage. wizmoni points out a test key in production, a secret shared between environments, a secret stored as a plain setting, a certificate about to end and a value that is due for renewal, and keeps every version so you can bring one back ([Values](docs/en/41-environments-secrets.md#values)).
+- **Your own secret store** — secrets are kept encrypted in wizmoni, or in Google Secret Manager, HashiCorp Vault or OpenBao, chosen per environment. Servers can also fetch their values themselves with a read-only key for one environment ([Secret stores](docs/en/41-environments-secrets.md#secret-stores)).
+- **Approvals and controlled access to secrets** — a protected environment changes only after a second person approves. Secrets are never shown unless the environment allows it, and then one at a time, to people who may configure secrets, after they type their password ([Approvals](docs/en/41-environments-secrets.md#approvals)).
+- **Each person's access on one screen** — **Settings → People** lists everyone and opens a page per person: role, permissions by area, assistant data and projects, with what differs from the role marked, a preview of the pages the person sees, their access history and a copy from another person. The owner can change everyone, admins only people below them, and an owner can now narrow a single admin ([One person's access](docs/en/12-settings-security.md#one-persons-access)).
+- **Seven themes for the whole console** — an owner picks one under **Settings → Appearance** and every open console changes within seconds, without a new installation. The themes differ in where the menu is, type, density and shapes, not only in color, and each has a dark and a light version: Observatory, Control room, Classic console, Report, Terminal, Glass and High contrast ([Themes](docs/en/12-settings-security.md#themes)).
+- **Create a bot by describing it** — tell Claude what the bot is for and it fills in every setting, asks about what is missing and changes the draft as you ask. You review and edit it; no bot exists until you create it. Filling in the form yourself still works ([Creating a bot](docs/en/38-bots.md#creating-a-bot)).
+
+### Improved
+
+- **Sidebar and small screens** — the icons of the narrowed sidebar keep their size. Pages share one header, one set of tabs and one way back, and tables, forms and dialogs fit phones and tablets.
+- **Clearer pages when something goes wrong** — a page that does not exist or cannot load keeps the menu, says what happened and offers to try again.
+
+### Upgrade notes
+
+- Two database migrations (`20261231180000_environments`, `20261231190000_admin_exceptions`), applied when the container starts. The first adds tables and changes no data. The second removes permission exceptions left over from before someone became an admin; they had no effect, and without this they would now narrow that admin.
+- **Admins can no longer make someone an admin or change another admin**; only an owner can.
+- Environments and Secrets are two new areas. Owners and admins may configure them, developers may operate them, and the other roles do not see them until you allow it, also when you had changed the role ([Who may do what](docs/en/41-environments-secrets.md#who-may-do-what)).
+- Secrets kept in wizmoni are encrypted with `AUTH_SECRET`: keep it the same, or they cannot be read any more.
+- Sending values to GitHub needs more permissions on the connected token, and sending to GitLab needs the Maintainer role ([Notes for each target](docs/en/41-environments-secrets.md#notes-for-each-target)).
+
 ## 0.1.0-beta.14
 
 ### New

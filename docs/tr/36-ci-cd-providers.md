@@ -27,7 +27,7 @@ Bağladıktan sonra, GitHub'da olduğu gibi, **Repo ekle** sağlayıcının depl
 - `api`, wizmoni'nin pipeline oluşturmasına, yeniden denemesine, iptal etmesine, job oynatmasına ve deployment onaylamasına izin verir.
 - Yalnızca pipeline'ları izlemek ve job loglarını okumak için `read_api` yeterlidir.
 
-**Roller.** Token'ın kullanıcısının projelerde en az Developer rolü olmalıdır. Korumalı branch'lerdeki pipeline'lar için branch'e merge ya da push izni, korumalı environment'lara deployment için de environment erişimi gerekir. Bir proje, pipeline'ları kimin iptal edebileceğini CI/CD ayarlarında kısıtlayabilir. En güvenlisi, yalnızca deploy yaptığın projeleri gören bir proje ya da grup erişim token'ıdır.
+**Roller.** Token'ın kullanıcısının projelerde en az Developer rolü olmalıdır. Korumalı branch'lerdeki pipeline'lar için branch'e merge ya da push izni, korumalı environment'lara deployment için de environment erişimi gerekir. Bir ortamın değerlerini CI/CD değişkeni olarak göndermek `api` kapsamını ve Maintainer rolünü ister ([Ortamlar ve gizli değerler](41-environments-secrets.md)). Bir proje, pipeline'ları kimin iptal edebileceğini CI/CD ayarlarında kısıtlayabilir. En güvenlisi, yalnızca deploy yaptığın projeleri gören bir proje ya da grup erişim token'ıdır.
 
 **Repolar.** Bir projeyi yoluyla ekle; örneğin `platform/payments-api`. Alt gruplar da olur. wizmoni projenin varsayılan branch'ini ve CI/CD yapılandırma dosyasının yolunu okur; proje başka bir yol belirlemediyse bu `.gitlab-ci.yml`'dir.
 

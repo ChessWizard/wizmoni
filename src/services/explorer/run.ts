@@ -1,5 +1,5 @@
-import type { Role } from '@/core/auth/roles';
-import { can } from '@/core/auth/roles';
+import type { Access } from '@/core/auth/claims';
+import { permits } from '@/core/auth/claims';
 import type { ExplorerContext, ExplorerResult, QueryDef } from '@/core/explorer/catalog';
 import { checkParams, explorerQuery, queriesFor, queryHost } from '@/core/explorer/catalog';
 import { hostReady } from '@/core/hosts/target';
@@ -97,7 +97,7 @@ export async function runExplorer(input: {
   query: string;
   params: Record<string, unknown>;
   member: string | null;
-  user: { id: string; role: Role };
+  user: { id: string; access: Access | null };
   audit?: boolean;
   allow?: (permission: QueryDef['permission']) => boolean;
   via?: string;
@@ -106,7 +106,7 @@ export async function runExplorer(input: {
   if (!resource) return { error: 'explorer.error.missing', status: 404 };
   const query = explorerQuery(input.query);
   if (!query) return { error: 'explorer.error.unknown', status: 400 };
-  if (!(input.allow ? input.allow(query.permission) : can(input.user.role, query.permission))) return { error: 'explorer.error.permission', status: 403 };
+  if (!(input.allow ? input.allow(query.permission) : Boolean(input.user.access && permits(input.user.access, 'resources', query.permission)))) return { error: 'explorer.error.permission', status: 403 };
   const targets = await reachableTargets(resource);
   if (!query.when(explorerContext(resource, targets))) return { error: 'explorer.error.unavailable', status: 400 };
   const checked = checkParams(query, input.params);

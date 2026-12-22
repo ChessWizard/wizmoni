@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, useTransition } from 'react';
+import { useCallback, useMemo, useState, useTransition } from 'react';
 import useSWR from 'swr';
 import type { NatsDerived } from '@/core/nats/derive';
 import type { RelationKind, ResourceKind } from '@/core/resources/kinds';
@@ -12,7 +12,7 @@ import { useTranslator } from '@/shared/i18n/provider';
 import { fetchJson } from '@/shared/lib/fetcher';
 import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
-import { ConfirmButton, Segmented } from '@/shared/ui/interactive';
+import { ConfirmButton, Modal, Segmented } from '@/shared/ui/interactive';
 import { Chip, Notice, PageHead, Panel } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
 import { createRelationAction, deleteRelationAction } from '../actions';
@@ -41,7 +41,7 @@ function relatable(from: ResourceOption, to: ResourceOption): RelationKind[] {
 }
 
 /** A relation between two resources; which kinds are offered follows from the traits of their kinds. */
-function RelationForm({ projectId, resources, nats }: { projectId: string; resources: ResourceOption[]; nats: NatsOption[] }) {
+function RelationDialog({ projectId, resources, nats, onClose }: { projectId: string; resources: ResourceOption[]; nats: NatsOption[]; onClose: () => void }) {
   const t = useTranslator();
   const roleRank = (resource: ResourceOption) => (KIND_TRAITS[asKind(resource)].role === 'service' ? 0 : 1);
   const sources = [...resources].filter((resource) => resources.some((other) => relatable(resource, other).length > 0)).sort((a, b) => roleRank(a) - roleRank(b) || a.name.localeCompare(b.name));
@@ -66,135 +66,138 @@ function RelationForm({ projectId, resources, nats }: { projectId: string; resou
   const streams = server?.streams.map((item) => item.name) ?? [];
   const consumers = server?.consumers.filter((item) => item.stream === stream).map((item) => item.name) ?? [];
 
-  if (!sources.length) {
-    return <Notice>{t('topology.needBoth')}</Notice>;
-  }
-
   return (
-    <form
-      className="form"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (!to) return;
-        start(async () => {
-          setError(null);
-          const result =
-            kind === 'consumes'
-              ? await createRelationAction(projectId, { kind, fromId, toId: to.id, config: { mode, stream, consumer, subject } })
-              : kind === 'produces'
-                ? await createRelationAction(projectId, { kind, fromId, toId: to.id, config: { stream, subjects: subjects.split(',').map((item) => item.trim()).filter(Boolean) } })
-                : kind === 'uses'
-                  ? await createRelationAction(projectId, { kind, fromId, toId: to.id, config: { note } })
-                  : kind === 'depends'
-                    ? await createRelationAction(projectId, { kind, fromId, toId: to.id, config: { note } })
-                    : await createRelationAction(projectId, { kind, fromId, toId: to.id, config: { note } });
-          if (result?.error) setError(result.error);
-          else {
-            setConsumer('');
-            setSubject('');
-            setSubjects('');
-            setNote('');
-          }
-        });
-      }}
+    <Modal
+      open
+      onClose={onClose}
+      title={t('relation.add')}
+      footer={
+        <>
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
+            {t('common.cancel')}
+          </button>
+          <button type="submit" form="relation-form" className="btn btn-primary" disabled={pending || !to}>
+            <Icon name="link" size={16} />
+            {t('relation.add')}
+          </button>
+        </>
+      }
     >
-      <div className="form-grid">
-        <div className="field">
-          <label htmlFor="rel-from">{t('relation.from')}</label>
-          <SelectBox id="rel-from" className="select" value={fromId} onChange={(event) => setFromId(event.target.value)}>
-            {sources.map((resource) => (
-              <option key={resource.id} value={resource.id}>
-                {resource.name} · {t(`kind.${resource.kind}`)}
-              </option>
-            ))}
-          </SelectBox>
-        </div>
-        <div className="field">
-          <label htmlFor="rel-to">{t('relation.to')}</label>
-          <SelectBox id="rel-to" className="select" value={to?.id ?? ''} onChange={(event) => setToId(event.target.value)}>
-            {targets.map((resource) => (
-              <option key={resource.id} value={resource.id}>
-                {resource.name} · {t(`kind.${resource.kind}`)}
-              </option>
-            ))}
-          </SelectBox>
-        </div>
-      </div>
-      {toCluster && (kind === 'consumes' || kind === 'produces') ? (
-        <Notice tone="warn">
-          <span className="row wrap">
-            {t('relation.memberHint', { name: to?.name ?? '', cluster: toCluster.name })}
-            <button type="button" className="btn btn-sm" onClick={() => setToId(toCluster.id)}>
-              {t('relation.useCluster')}
-            </button>
-          </span>
-        </Notice>
-      ) : null}
-      {kinds.length > 1 ? <Segmented value={kind} onChange={setChosen} options={kinds.map((value) => ({ value, label: t(`relation.${value}`) }))} /> : null}
-      <span className="hint">{t(`relation.${kind}Hint`)}</span>
-      <div className="form-grid">
-        {kind === 'calls' || kind === 'uses' || kind === 'depends' ? (
-          <div className="field full">
-            <label htmlFor="rel-note">{t('relation.note')}</label>
-            <input id="rel-note" className="input" value={note} onChange={(event) => setNote(event.target.value)} placeholder={t('relation.notePlaceholder')} />
-          </div>
-        ) : (
+      <form
+        id="relation-form"
+        className="form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!to) return;
+          start(async () => {
+            setError(null);
+            const result =
+              kind === 'consumes'
+                ? await createRelationAction(projectId, { kind, fromId, toId: to.id, config: { mode, stream, consumer, subject } })
+                : kind === 'produces'
+                  ? await createRelationAction(projectId, { kind, fromId, toId: to.id, config: { stream, subjects: subjects.split(',').map((item) => item.trim()).filter(Boolean) } })
+                  : kind === 'uses'
+                    ? await createRelationAction(projectId, { kind, fromId, toId: to.id, config: { note } })
+                    : kind === 'depends'
+                      ? await createRelationAction(projectId, { kind, fromId, toId: to.id, config: { note } })
+                      : await createRelationAction(projectId, { kind, fromId, toId: to.id, config: { note } });
+            if (result?.error) setError(result.error);
+            else onClose();
+          });
+        }}
+      >
+        <div className="form-grid">
           <div className="field">
-            <label htmlFor="rel-stream">{t('relation.stream')}</label>
-            <input id="rel-stream" className="input mono" list="rel-streams" value={stream} onChange={(event) => setStream(event.target.value)} required />
-            <datalist id="rel-streams">
-              {streams.map((name) => (
-                <option key={name} value={name} />
+            <label htmlFor="rel-from">{t('relation.from')}</label>
+            <SelectBox id="rel-from" className="select" value={fromId} onChange={(event) => setFromId(event.target.value)}>
+              {sources.map((resource) => (
+                <option key={resource.id} value={resource.id}>
+                  {resource.name} · {t(`kind.${resource.kind}`)}
+                </option>
               ))}
-            </datalist>
+            </SelectBox>
           </div>
-        )}
-        {kind === 'consumes' ? (
-          <>
-            <div className="field">
-              <span className="label">{t('relation.mode')}</span>
-              <Segmented
-                value={mode}
-                onChange={setMode}
-                options={[
-                  { value: 'durable', label: t('relation.mode.durable') },
-                  { value: 'core', label: t('relation.mode.core') },
-                ]}
-              />
-            </div>
-            {mode === 'durable' ? (
-              <div className="field">
-                <label htmlFor="rel-consumer">{t('relation.consumer')}</label>
-                <input id="rel-consumer" className="input mono" list="rel-consumers" value={consumer} onChange={(event) => setConsumer(event.target.value)} required />
-                <datalist id="rel-consumers">
-                  {consumers.map((name) => (
-                    <option key={name} value={name} />
-                  ))}
-                </datalist>
-              </div>
-            ) : (
-              <div className="field">
-                <label htmlFor="rel-subject">{t('relation.subject')}</label>
-                <input id="rel-subject" className="input mono" value={subject} onChange={(event) => setSubject(event.target.value)} />
-              </div>
-            )}
-          </>
-        ) : null}
-        {kind === 'produces' ? (
           <div className="field">
-            <label htmlFor="rel-subjects">{t('relation.subjects')}</label>
-            <input id="rel-subjects" className="input mono" value={subjects} onChange={(event) => setSubjects(event.target.value)} />
+            <label htmlFor="rel-to">{t('relation.to')}</label>
+            <SelectBox id="rel-to" className="select" value={to?.id ?? ''} onChange={(event) => setToId(event.target.value)}>
+              {targets.map((resource) => (
+                <option key={resource.id} value={resource.id}>
+                  {resource.name} · {t(`kind.${resource.kind}`)}
+                </option>
+              ))}
+            </SelectBox>
           </div>
+        </div>
+        {toCluster && (kind === 'consumes' || kind === 'produces') ? (
+          <Notice tone="warn">
+            <span className="row wrap">
+              {t('relation.memberHint', { name: to?.name ?? '', cluster: toCluster.name })}
+              <button type="button" className="btn btn-sm" onClick={() => setToId(toCluster.id)}>
+                {t('relation.useCluster')}
+              </button>
+            </span>
+          </Notice>
         ) : null}
-      </div>
-      {error ? <div className="error-text">{t(error as MessageKey)}</div> : null}
-      <div className="row">
-        <button type="submit" className="btn btn-primary" disabled={pending || !to}>
-          <Icon name="link" size={16} />
-          {t('relation.add')}
-        </button>
-      </div>
-    </form>
+        {kinds.length > 1 ? <Segmented value={kind} onChange={setChosen} options={kinds.map((value) => ({ value, label: t(`relation.${value}`) }))} /> : null}
+        <span className="hint">{t(`relation.${kind}Hint`)}</span>
+        <div className="form-grid">
+          {kind === 'calls' || kind === 'uses' || kind === 'depends' ? (
+            <div className="field full">
+              <label htmlFor="rel-note">{t('relation.note')}</label>
+              <input id="rel-note" className="input" value={note} onChange={(event) => setNote(event.target.value)} placeholder={t('relation.notePlaceholder')} />
+            </div>
+          ) : (
+            <div className="field">
+              <label htmlFor="rel-stream">{t('relation.stream')}</label>
+              <input id="rel-stream" className="input mono" list="rel-streams" value={stream} onChange={(event) => setStream(event.target.value)} required />
+              <datalist id="rel-streams">
+                {streams.map((name) => (
+                  <option key={name} value={name} />
+                ))}
+              </datalist>
+            </div>
+          )}
+          {kind === 'consumes' ? (
+            <>
+              <div className="field">
+                <span className="label">{t('relation.mode')}</span>
+                <Segmented
+                  value={mode}
+                  onChange={setMode}
+                  options={[
+                    { value: 'durable', label: t('relation.mode.durable') },
+                    { value: 'core', label: t('relation.mode.core') },
+                  ]}
+                />
+              </div>
+              {mode === 'durable' ? (
+                <div className="field">
+                  <label htmlFor="rel-consumer">{t('relation.consumer')}</label>
+                  <input id="rel-consumer" className="input mono" list="rel-consumers" value={consumer} onChange={(event) => setConsumer(event.target.value)} required />
+                  <datalist id="rel-consumers">
+                    {consumers.map((name) => (
+                      <option key={name} value={name} />
+                    ))}
+                  </datalist>
+                </div>
+              ) : (
+                <div className="field">
+                  <label htmlFor="rel-subject">{t('relation.subject')}</label>
+                  <input id="rel-subject" className="input mono" value={subject} onChange={(event) => setSubject(event.target.value)} />
+                </div>
+              )}
+            </>
+          ) : null}
+          {kind === 'produces' ? (
+            <div className="field">
+              <label htmlFor="rel-subjects">{t('relation.subjects')}</label>
+              <input id="rel-subjects" className="input mono" value={subjects} onChange={(event) => setSubjects(event.target.value)} />
+            </div>
+          ) : null}
+        </div>
+        {error ? <div className="error-text">{t(error as MessageKey)}</div> : null}
+      </form>
+    </Modal>
   );
 }
 
@@ -218,74 +221,82 @@ export function TopologyScreen({
   const { data } = useSWR<ProjectLive>(`/api/projects/${project.id}/live`, fetchJson, { refreshInterval: 2500, fallbackData: initial });
   const live = data ?? initial;
   const nameOf = useMemo(() => new Map(live.resources.map((resource) => [resource.id, resource.name])), [live.resources]);
+  const [adding, setAdding] = useState(false);
+  const closeDialog = useCallback(() => setAdding(false), []);
+  const relatables = resources.some((from) => resources.some((to) => relatable(from, to).length > 0));
 
   return (
     <div className="page">
-      <PageHead eyebrow={t('nav.topology')} title={t('topology.title')} lede={t('topology.lede')} />
+      <PageHead eyebrow={t('nav.section.observe')} title={t('topology.title')} lede={t('topology.lede')} />
       <Panel title={t('topology.map')} icon="topology" glow>
         <TopologyMap key={JSON.stringify(layout)} live={live} slug={project.slug} projectId={project.id} layout={layout} canArrange={canConfigure} />
       </Panel>
-      <div className="split">
-        <Panel title={t('topology.relations')} icon="link">
-          {live.relations.length === 0 ? (
-            <div className="muted small">{t('topology.noRelations')}</div>
-          ) : (
-            <div className="table-wrap">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>{t('relation.from')}</th>
-                    <th>{t('relation.kind')}</th>
-                    <th>{t('relation.target')}</th>
-                    <th className="num">{t('stream.col.rate')}</th>
-                    <th className="num">{t('consumer.backlog')}</th>
-                    <th />
+      <Panel
+        title={t('topology.relations')}
+        icon="link"
+        actions={
+          canConfigure ? (
+            <button type="button" className="btn btn-sm" disabled={!relatables} title={relatables ? undefined : t('topology.needBoth')} onClick={() => setAdding(true)}>
+              <Icon name="plus" size={14} />
+              {t('relation.add')}
+            </button>
+          ) : null
+        }
+      >
+        {live.relations.length === 0 ? (
+          <div className="muted small">{relatables ? t('topology.noRelations') : t('topology.needBoth')}</div>
+        ) : (
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>{t('relation.from')}</th>
+                  <th>{t('relation.kind')}</th>
+                  <th>{t('relation.target')}</th>
+                  <th className="num">{t('stream.col.rate')}</th>
+                  <th className="num">{t('consumer.backlog')}</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {live.relations.map((relation) => (
+                  <tr key={relation.id}>
+                    <td>
+                      <b>{nameOf.get(relation.fromId)}</b>
+                    </td>
+                    <td>
+                      <Chip tone={relation.kind === 'consumes' ? 'accent' : relation.kind === 'produces' ? 'info' : 'muted'}>{t(`relation.${relation.kind}`)}</Chip>
+                    </td>
+                    <td>
+                      <span className="mono xs">{relation.label}</span>
+                      <div className="faint xs">{nameOf.get(relation.toId)}</div>
+                    </td>
+                    <td className="num">
+                      {relation.stalled ? <Chip tone="crit">{t('relation.stalled')}</Chip> : relation.kind === 'consumes' || relation.kind === 'produces' ? format.rate(relation.rate) : '—'}
+                    </td>
+                    <td className="num">{format.compact(relation.backlog)}</td>
+                    <td className="right">
+                      {canConfigure ? (
+                        <ConfirmButton
+                          label=""
+                          icon="trash"
+                          small
+                          variant="ghost"
+                          title={t('relation.delete.title')}
+                          body={t('relation.delete.body')}
+                          confirmLabel={t('common.delete')}
+                          onConfirm={() => deleteRelationAction(project.id, relation.id)}
+                        />
+                      ) : null}
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {live.relations.map((relation) => (
-                    <tr key={relation.id}>
-                      <td>
-                        <b>{nameOf.get(relation.fromId)}</b>
-                      </td>
-                      <td>
-                        <Chip tone={relation.kind === 'consumes' ? 'accent' : relation.kind === 'produces' ? 'info' : 'muted'}>{t(`relation.${relation.kind}`)}</Chip>
-                      </td>
-                      <td>
-                        <span className="mono xs">{relation.label}</span>
-                        <div className="faint xs">{nameOf.get(relation.toId)}</div>
-                      </td>
-                      <td className="num">
-                        {relation.stalled ? <Chip tone="crit">{t('relation.stalled')}</Chip> : relation.kind === 'consumes' || relation.kind === 'produces' ? format.rate(relation.rate) : '—'}
-                      </td>
-                      <td className="num">{format.compact(relation.backlog)}</td>
-                      <td className="right">
-                        {canConfigure ? (
-                          <ConfirmButton
-                            label=""
-                            icon="trash"
-                            small
-                            variant="ghost"
-                            title={t('relation.delete.title')}
-                            body={t('relation.delete.body')}
-                            confirmLabel={t('common.delete')}
-                            onConfirm={() => deleteRelationAction(project.id, relation.id)}
-                          />
-                        ) : null}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </Panel>
-        {canConfigure ? (
-          <Panel title={t('relation.add')} icon="plus">
-            <RelationForm projectId={project.id} resources={resources} nats={nats} />
-          </Panel>
-        ) : null}
-      </div>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Panel>
+      {adding ? <RelationDialog projectId={project.id} resources={resources} nats={nats} onClose={closeDialog} /> : null}
     </div>
   );
 }

@@ -132,7 +132,12 @@ export function DependenciesView({ project, rows, coverage, canConfigure, chaosE
   const names = new Map(rows.map((row) => [row.nodeId, row.name]));
   const [selected, setSelected] = useState<string | null>(rows[0]?.nodeId ?? null);
   const row = rows.find((item) => item.nodeId === selected) ?? rows[0] ?? null;
-  if (!rows.length) return <Empty title={t('deps.empty')} body={t('deps.emptyBody')} />;
+  if (!rows.length)
+    return (
+      <Panel>
+        <Empty title={t('deps.empty')} body={t('deps.emptyBody')} />
+      </Panel>
+    );
   return (
     <div className="stack-lg">
       <div className="grid cols-4">

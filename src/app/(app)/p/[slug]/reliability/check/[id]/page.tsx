@@ -8,8 +8,7 @@ import { prisma } from '@/services/db/client';
 import { deploysBetween } from '@/services/deploys/record';
 import { serverTranslator } from '@/services/panel/translator';
 import { AutoRefresh } from '@/shared/ui/auto-refresh';
-import { Icon } from '@/shared/ui/icons';
-import { PageHead } from '@/shared/ui/primitives';
+import { PageHead, Trail } from '@/shared/ui/primitives';
 import { CheckDetailView } from '@/features/reliability/components/check-detail';
 import { loadProjectArea } from '@/features/projects/load';
 
@@ -29,22 +28,16 @@ export default async function CheckPage({ params, searchParams }: { params: Prom
     <div className="page">
       <AutoRefresh when everyMs={30000} />
       <PageHead
-        eyebrow={t('reliability.tab.checks')}
+        eyebrow={<Trail steps={[{ label: t('nav.reliability'), href: `/p/${project.slug}/reliability` }, { label: t('reliability.tab.checks'), href: `/p/${project.slug}/reliability?tab=checks` }]} />}
         title={detail.name}
         lede={t('check.detailLede')}
         actions={
-          <div className="row" style={{ gap: 6 }}>
-            <div className="segmented" role="group" aria-label={t('check.range')}>
-              {RANGES.map((value) => (
-                <Link key={value} href={`${base}?hours=${value}`} className={value === hours ? 'is-on' : undefined} aria-current={value === hours ? 'page' : undefined}>
-                  {value < 24 ? `${value}h` : `${value / 24}d`}
-                </Link>
-              ))}
-            </div>
-            <Link className="btn btn-ghost" href={`/p/${project.slug}/reliability?tab=checks`}>
-              <Icon name="chevron" size={14} style={{ transform: 'rotate(180deg)' }} />
-              {t('reliability.back')}
-            </Link>
+          <div className="segmented" role="group" aria-label={t('check.range')}>
+            {RANGES.map((value) => (
+              <Link key={value} href={`${base}?hours=${value}`} className={value === hours ? 'is-on' : undefined} aria-current={value === hours ? 'page' : undefined}>
+                {value < 24 ? `${value}h` : `${value / 24}d`}
+              </Link>
+            ))}
           </div>
         }
       />

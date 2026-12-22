@@ -174,6 +174,8 @@ model Project {
   costBudgets      CostBudget[]
   costSavings      CostSaving[]
   securityItems    SecurityItem[]
+  secretStores     SecretStore[]
+  appEnvironments  AppEnvironment[]
   certificates     Certificate[]
   members          ProjectMember[]
   dashboards       Dashboard[]
@@ -209,6 +211,7 @@ model Credential {
   auditExports    AuditExport[]
   secretChangedAt DateTime?
   repositories    CodeRepository[]
+  secretStores    SecretStore[]
 
   @@unique([projectId, name])
 }
@@ -251,6 +254,7 @@ model Resource {
   deployChecks    DeployCheck[]
   testScenarios   TestScenario[]
   certificates    Certificate[]
+  envTargets      EnvTarget[]
 
   @@unique([projectId, name])
   @@index([clusterId])
@@ -1612,6 +1616,7 @@ model CodeRepository {
   credential    Credential    @relation(fields: [credentialId], references: [id], onDelete: Cascade)
   links         RepoLink[]
   runs          PipelineRun[]
+  envTargets    EnvTarget[]
 
   @@unique([projectId, provider, owner, name])
   @@index([projectId])
@@ -2020,4 +2025,200 @@ model DeploySchedule {
 
   @@index([projectId])
   @@index([enabled, nextRunAt])
+}
+
+model SecretStore {
+  id           String           @id @default(cuid())
+  projectId    String
+  kind         String
+  name         String
+  config       Json
+  secret       String?
+  credentialId String?
+  checkedAt    DateTime?
+  checkError   String?
+  createdAt    DateTime         @default(now())
+  project      Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  credential   Credential?      @relation(fields: [credentialId], references: [id], onDelete: SetNull)
+  environments AppEnvironment[]
+  versions     EnvVersion[]
+
+  @@unique([projectId, name])
+}
+
+model AppEnvironment {
+  id          String        @id @default(cuid())
+  projectId   String
+  key         String
+  name        String
+  stage       String
+  description String        @default("")
+  protected   Boolean       @default(false)
+  revealable  Boolean       @default(false)
+  rank        Int           @default(0)
+  storeId     String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  project     Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  store       SecretStore?  @relation(fields: [storeId], references: [id], onDelete: NoAction)
+  entries     EnvEntry[]
+  targets     EnvTarget[]
+  requests    EnvRequest[]
+  tokens      EnvToken[]
+  deliveries  EnvDelivery[]
+
+  @@unique([projectId, key])
+}
+
+model EnvEntry {
+  id            String         @id @default(cuid())
+  projectId     String
+  environmentId String
+  key           String
+  kind          String
+  type          String
+  note          String         @default("")
+  version       Int            @default(0)
+  print         String         @default("")
+  size          Int            @default(0)
+  facts         Json           @default("{}")
+  changedAt     DateTime       @default(now())
+  changedBy     String?
+  rotateDays    Int?
+  expiresAt     DateTime?
+  createdAt     DateTime       @default(now())
+  environment   AppEnvironment @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+  versions      EnvVersion[]
+  bindings      EnvBinding[]
+
+  @@unique([environmentId, key])
+  @@index([projectId])
+}
+
+model EnvVersion {
+  id        String       @id @default(cuid())
+  entryId   String
+  version   Int
+  value     String?
+  storeId   String?
+  reference String?
+  print     String
+  size      Int
+  createdBy String?
+  createdAt DateTime     @default(now())
+  retiredAt DateTime?
+  entry     EnvEntry     @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  store     SecretStore? @relation(fields: [storeId], references: [id], onDelete: NoAction)
+
+  @@unique([entryId, version])
+}
+
+model EnvTarget {
+  id            String          @id @default(cuid())
+  projectId     String
+  environmentId String
+  kind          String
+  name          String
+  config        Json
+  secret        String?
+  secrets       Boolean         @default(true)
+  picked        String[]        @default([])
+  takesAll      Boolean         @default(true)
+  prune         Boolean         @default(true)
+  repositoryId  String?
+  resourceId    String?
+  status        String          @default("new")
+  error         String?
+  checkedAt     DateTime?
+  deliveredAt   DateTime?
+  drift         Json?
+  busyUntil     DateTime?
+  createdAt     DateTime        @default(now())
+  environment   AppEnvironment  @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+  repository    CodeRepository? @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  resource      Resource?       @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  bindings      EnvBinding[]
+  deliveries    EnvDelivery[]
+
+  @@index([projectId])
+  @@index([environmentId])
+}
+
+model EnvBinding {
+  id        String    @id @default(cuid())
+  targetId  String
+  entryId   String?
+  name      String
+  kind      String
+  version   Int?
+  print     String?
+  reference String?
+  at        DateTime?
+  target    EnvTarget @relation(fields: [targetId], references: [id], onDelete: Cascade)
+  entry     EnvEntry? @relation(fields: [entryId], references: [id], onDelete: SetNull)
+
+  @@unique([targetId, name])
+  @@index([entryId])
+}
+
+model EnvDelivery {
+  id            String         @id @default(cuid())
+  projectId     String
+  environmentId String
+  targetId      String
+  status        String
+  changes       Json
+  detail        Json?
+  error         String?
+  actor         String?
+  startedAt     DateTime       @default(now())
+  endedAt       DateTime?
+  environment   AppEnvironment @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+  target        EnvTarget      @relation(fields: [targetId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, startedAt])
+  @@index([targetId, startedAt])
+}
+
+model EnvRequest {
+  id            String         @id @default(cuid())
+  projectId     String
+  environmentId String
+  kind          String
+  summary       Json
+  payload       String?
+  note          String         @default("")
+  status        String         @default("OPEN")
+  requestedById String?
+  requestedBy   String
+  requestedAt   DateTime       @default(now())
+  decidedById   String?
+  decidedBy     String?
+  decidedAt     DateTime?
+  decisionNote  String?
+  error         String?
+  environment   AppEnvironment @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, status])
+}
+
+model EnvToken {
+  id            String         @id @default(cuid())
+  projectId     String
+  environmentId String
+  name          String
+  tokenHash     String         @unique
+  prefix        String
+  keys          String[]       @default([])
+  networks      String[]       @default([])
+  createdBy     String?
+  createdAt     DateTime       @default(now())
+  expiresAt     DateTime?
+  revokedAt     DateTime?
+  lastUsedAt    DateTime?
+  lastUsedFrom  String?
+  uses          Int            @default(0)
+  environment   AppEnvironment @relation(fields: [environmentId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
 }

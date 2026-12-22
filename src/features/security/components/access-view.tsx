@@ -30,7 +30,7 @@ export function AccessView({ projectId, meId, myRole, restricted, members, canCo
 
   return (
     <div className="stack-lg">
-      <Panel title={t('members.title')} icon="users">
+      <Panel title={t('members.title')} icon="users" bodyClassName="stack">
         <p className="small muted">{t('members.lede')}</p>
         <label className="row" style={{ gap: 8 }}>
           <input type="checkbox" checked={restricted} disabled={!canConfigure || pending} onChange={(event) => run(() => setRestrictedAction(projectId, event.target.checked))} />
@@ -43,7 +43,7 @@ export function AccessView({ projectId, meId, myRole, restricted, members, canCo
         </div>
         {result ? <div className={`small ${'error' in result ? 'error-text' : 'ok-text'}`}>{t(('error' in result ? result.error : result.ok) as MessageKey)}</div> : null}
       </Panel>
-      <Panel title={t('members.people')} icon="users">
+      <Panel title={t('members.people')} icon="users" bodyClassName="stack">
         <div className="table-wrap">
           <table className="table compact">
             <thead>

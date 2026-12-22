@@ -1,10 +1,10 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import type { Dashboard, DashboardShare } from '@prisma/client';
-import type { Role } from '@/core/auth/roles';
 import type { ShareAccess, ShareDenial, ShareInput } from '@/core/dashboards/share';
 import { SHARE_ACCESS, SHARE_TOKEN, SHARE_UNLOCK_SECONDS, clientIp, networksOf, shareDecision } from '@/core/dashboards/share';
-import { projectRoleOf } from '@/services/auth/access';
+import type { ProjectActor } from '@/services/auth/claims';
+import { projectActor } from '@/services/auth/claims';
 import { decryptJson, encryptJson } from '@/services/auth/crypto';
 import { hashPassword, verifyPassword } from '@/services/auth/password';
 import { serverSecret } from '@/services/auth/secret';
@@ -139,12 +139,8 @@ export async function recordShareView(shareId: string): Promise<void> {
   await prisma.dashboardShare.update({ where: { id: shareId }, data: { views: { increment: 1 }, lastViewedAt: new Date() } }).catch(() => undefined);
 }
 
-export async function shareActor(share: Pick<DashboardShare, 'createdById'>, projectId: string): Promise<{ id: string; role: Role } | null> {
-  if (!share.createdById) return null;
-  const user = await prisma.user.findUnique({ where: { id: share.createdById }, select: { id: true, role: true, disabled: true } }).catch(() => null);
-  if (!user || user.disabled) return null;
-  const role = await projectRoleOf({ id: user.id, role: user.role as Role }, projectId);
-  return role ? { id: user.id, role } : null;
+export async function shareActor(share: Pick<DashboardShare, 'createdById'>, projectId: string): Promise<ProjectActor | null> {
+  return share.createdById ? projectActor(share.createdById, projectId).catch(() => null) : null;
 }
 
 export async function checkShareDomain(dashboardId: string): Promise<DomainCheck | null> {

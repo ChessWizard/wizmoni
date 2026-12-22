@@ -1,9 +1,9 @@
 import type { Severity } from '@prisma/client';
-import { can } from '@/core/auth/roles';
+import { permits } from '@/core/auth/claims';
 import { onCallAt, scheduleViewOf, shiftsBetween } from '@/core/incidents/oncall';
 import { silenceMatchersSchema } from '@/core/incidents/silence';
-import type { AccessUser } from '@/services/auth/access';
-import { projectRoles } from '@/services/auth/access';
+import type { ClaimedUser } from '@/services/auth/claims';
+import { projectAccesses } from '@/services/auth/claims';
 import { prisma } from '@/services/db/client';
 
 export interface OnCallProject {
@@ -80,11 +80,15 @@ export interface OnCallPayload {
 const SEVERITY_RANK: Record<Severity, number> = { CRIT: 0, WARN: 1, INFO: 2 };
 const STATUS_RANK: Record<string, number> = { OPEN: 0, ACKNOWLEDGED: 1, MONITORING: 2 };
 
-export async function onCallPayload(user: AccessUser & { name: string }, now = Date.now()): Promise<OnCallPayload> {
-  const roles = await projectRoles(user);
-  const ids = [...roles.keys()];
+export async function onCallPayload(user: ClaimedUser & { name: string }, now = Date.now()): Promise<OnCallPayload> {
+  const accesses = await projectAccesses(user);
+  const ids = [...accesses].flatMap(([id, access]) => (permits(access, 'incidents', 'view') ? [id] : []));
   const empty: OnCallPayload = { at: now, me: { id: user.id, name: user.name }, projects: [], shifts: [], next: null, incidents: [], alerts: [], silences: [] };
   if (!ids.length) return empty;
+  const canActOn = (id: string) => {
+    const access = accesses.get(id);
+    return Boolean(access && permits(access, 'incidents', 'operate'));
+  };
   const at = new Date(now);
   const [projects, schedules, incidents, findings, silences] = await Promise.all([
     prisma.project.findMany({ where: { id: { in: ids } }, select: { id: true, slug: true, name: true }, orderBy: { name: 'asc' } }),
@@ -145,7 +149,7 @@ export async function onCallPayload(user: AccessUser & { name: string }, now = D
   return {
     at: now,
     me: { id: user.id, name: user.name },
-    projects: projects.map((project) => ({ ...project, canOperate: can(roles.get(project.id) ?? 'VIEWER', 'operate') })),
+    projects: projects.map((project) => ({ ...project, canOperate: canActOn(project.id) })),
     shifts: shifts.sort((a, b) => Number(b.me) - Number(a.me) || a.scheduleName.localeCompare(b.scheduleName)),
     next,
     incidents: incidents

@@ -21,7 +21,7 @@ export interface SignedInUser {
   name: string;
   role: Role;
   locale: string | null;
-  claims?: ClaimOverrides | null;
+  claims: ClaimOverrides;
 }
 
 export async function createSession(userId: string, userAgent?: string): Promise<void> {

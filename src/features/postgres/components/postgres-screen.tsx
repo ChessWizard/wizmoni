@@ -11,7 +11,7 @@ import { useFormat } from '@/shared/lib/format';
 import { AnimatedNumber, Meter, Sparkline } from '@/shared/ui/charts';
 import { Icon } from '@/shared/ui/icons';
 import { ActionButton } from '@/shared/ui/interactive';
-import { ButtonLink, Chip, Empty, Kv, Notice, PageHead, Panel } from '@/shared/ui/primitives';
+import { ButtonLink, Chip, Empty, Kv, Notice, PageHead, Panel, Trail } from '@/shared/ui/primitives';
 import { StatusChip } from '@/shared/ui/status';
 import { TechLogo } from '@/shared/ui/tech-logos';
 import { AskClaudeButton } from '@/features/assistant/components/ask-claude';
@@ -55,7 +55,7 @@ export function PostgresScreen({
   if (!derived) {
     return (
       <div className="page">
-        <PageHead eyebrow={t('kind.postgres')} title={live.name} actions={actions} />
+        <PageHead eyebrow={<Trail steps={[{ label: t('nav.resources'), href: `/p/${project.slug}/resources` }]} />} title={live.name} actions={actions} />
         {live.error ? <Notice tone="crit">{t('resources.lastError', { error: live.error })}</Notice> : null}
         <div className="panel">
           <Empty title={t('resources.waiting.title')} body={t('resources.waiting.body', { interval: live.intervalSec })} />
@@ -82,7 +82,7 @@ export function PostgresScreen({
   return (
     <div className="page">
       <PageHead
-        eyebrow={t('kind.postgres')}
+        eyebrow={<Trail steps={[{ label: t('nav.resources'), href: `/p/${project.slug}/resources` }]} />}
         title={
           <span className="row" style={{ gap: 12 }}>
             <TechLogo tech="postgres" size={24} />

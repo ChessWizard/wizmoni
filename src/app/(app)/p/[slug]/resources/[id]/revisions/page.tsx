@@ -15,5 +15,5 @@ export default async function RevisionsPage({ params }: { params: Promise<{ slug
   const target = await reachable(resource);
   if (!hostAbilities(target.host).revisions) notFound();
   const view = await revisionsOf(target);
-  return <RevisionsScreen resource={{ id: resource.id, name: resource.name }} view={view} canOperate={permits(project.access, 'resources', 'operate')} />;
+  return <RevisionsScreen slug={project.slug} resource={{ id: resource.id, name: resource.name }} view={view} canOperate={permits(project.access, 'resources', 'operate')} />;
 }

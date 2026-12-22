@@ -6,7 +6,7 @@ import { conflictView } from '@/services/delivery/conflicts';
 import { DeliveryError } from '@/services/delivery/repos';
 import { serverTranslator } from '@/services/panel/translator';
 import type { MessageKey } from '@/shared/i18n/translate';
-import { ButtonLink, Notice, PageHead } from '@/shared/ui/primitives';
+import { ButtonLink, Notice, PageHead, Trail } from '@/shared/ui/primitives';
 import { ConflictResolver } from '@/features/delivery/components/conflict-resolver';
 import { loadProjectArea } from '@/features/projects/load';
 
@@ -27,7 +27,7 @@ export default async function ConflictsPage({ params }: { params: Promise<{ slug
   return (
     <div className="page">
       <PageHead
-        eyebrow={view ? `${t('nav.delivery')} · ${view.repository.fullName} #${view.number}` : t('nav.delivery')}
+        eyebrow={<Trail steps={[{ label: t('nav.delivery'), href: `/p/${project.slug}/delivery` }, ...(view ? [{ label: `${view.repository.fullName} #${view.number}`, href: pullHref }] : [])]} />}
         title={view ? t('delivery.conflict.title', { title: view.title }) : t('delivery.pull.title', { number: parsed })}
         lede={t('delivery.conflict.lede')}
         actions={

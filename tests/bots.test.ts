@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import type { Access } from '@/core/auth/claims';
+import { claimsOf } from '@/core/auth/claims';
 import type { Role } from '@/core/auth/roles';
 import type { GrantInput } from '@/core/bots/model';
 import { ACCESS_SCOPES, BOT_PURPOSES, PURPOSE_SHAPES, ROLE_SCOPES, botConfigSchema, botFormSchema, effectiveAccess, finalReply, grantProblem, grantsSchema, knowledgeSize, primaryOf, roleOfScopes, scopesOfRole } from '@/core/bots/model';
 import { accessLines, authoredTurn, botSystemPrompt, botTurnContext, languageText } from '@/core/bots/prompt';
 import { HAND_OFF_DEFINITION, PROPOSE_TOOL, PUBLIC_STATUS_TOOL, SCOPE_TOOLS, keepFindings, keepIncident, namedResource, scopeOfTool, toolNames, withProject } from '@/core/bots/tools';
+
+const member = (entries: [string, Role][]): Map<string, Access> => new Map(entries.map(([id, role]) => [id, { role, claims: claimsOf(role, {}, null) }]));
 
 const grants: GrantInput[] = [
   { projectId: 'p1', slug: 'shop', name: 'Shop', scopes: ['status', 'incidents', 'logs', 'costs'], resources: [] },
@@ -47,25 +51,23 @@ describe('bot settings', () => {
 });
 
 describe('effective access', () => {
-  const roles = (entries: [string, Role][]) => new Map(entries);
-
   it('keeps members to the projects their role shows, without logs or proposals for viewers', () => {
-    const viewer = effectiveAccess({ audience: 'internal', actions: 'propose', grants, roles: roles([['p1', 'VIEWER']]), membersOnly: true });
+    const viewer = effectiveAccess({ audience: 'internal', actions: 'propose', grants, member: member([['p1', 'VIEWER']]), membersOnly: true });
     expect(viewer.map((item) => item.slug)).toEqual(['shop']);
     expect([...viewer[0].scopes]).toEqual(['status', 'incidents', 'costs']);
     expect(viewer[0].propose).toBe(false);
-    const operator = effectiveAccess({ audience: 'internal', actions: 'propose', grants, roles: roles([['p1', 'DEVELOPER'], ['p2', 'DEVELOPER']]), membersOnly: true });
+    const operator = effectiveAccess({ audience: 'internal', actions: 'propose', grants, member: member([['p1', 'DEVELOPER'], ['p2', 'DEVELOPER']]), membersOnly: true });
     expect(operator.map((item) => [item.slug, [...item.scopes], item.propose])).toEqual([
       ['shop', ['status', 'incidents', 'logs', 'costs'], true],
       ['pay', ['findings', 'metrics'], true],
     ]);
     expect([...(operator[1].resources ?? [])]).toEqual(['r1']);
     expect(operator[0].resources).toBeNull();
-    expect(effectiveAccess({ audience: 'internal', actions: 'none', grants, roles: roles([['p1', 'OWNER']]), membersOnly: true })[0].propose).toBe(false);
+    expect(effectiveAccess({ audience: 'internal', actions: 'none', grants, member: member([['p1', 'OWNER']]), membersOnly: true })[0].propose).toBe(false);
   });
 
   it('gives anyone the grants as set, never proposals', () => {
-    const anyone = effectiveAccess({ audience: 'internal', actions: 'apply', grants, roles: null, membersOnly: false });
+    const anyone = effectiveAccess({ audience: 'internal', actions: 'apply', grants, member: null, membersOnly: false });
     expect(anyone.map((item) => [item.slug, [...item.scopes].length, item.propose])).toEqual([
       ['shop', 4, false],
       ['pay', 2, false],
@@ -73,7 +75,7 @@ describe('effective access', () => {
   });
 
   it('keeps customer bots to the public status page whatever the grants say', () => {
-    const external = effectiveAccess({ audience: 'external', actions: 'apply', grants, roles: roles([['p1', 'OWNER']]), membersOnly: false });
+    const external = effectiveAccess({ audience: 'external', actions: 'apply', grants, member: member([['p1', 'OWNER']]), membersOnly: false });
     expect(external.map((item) => [item.slug, [...item.scopes], item.propose])).toEqual([['shop', ['status'], false]]);
   });
 });
@@ -104,7 +106,7 @@ describe('bot persona', () => {
   });
 
   it('tells the bot its channel, who asks and only the access it has', () => {
-    const access = effectiveAccess({ audience: 'internal', actions: 'none', grants, roles: null, membersOnly: false });
+    const access = effectiveAccess({ audience: 'internal', actions: 'none', grants, member: null, membersOnly: false });
     const context = botTurnContext({ now: '2026-12-19T10:00:00.000Z', provider: 'meet', mode: 'voice', audience: 'internal', asker: { name: 'Lin', known: true }, access, focus: 'shop', live: null, meeting: { title: 'Weekly', transcript: 'Lin: status?' } });
     expect(context).toContain('spoken aloud');
     expect(context).toContain('Do not include links to internal pages');
@@ -128,7 +130,7 @@ describe('bot persona', () => {
 });
 
 describe('bot tools', () => {
-  const access = effectiveAccess({ audience: 'internal', actions: 'propose', grants, roles: new Map<string, Role>([['p1', 'DEVELOPER'], ['p2', 'VIEWER']]), membersOnly: true });
+  const access = effectiveAccess({ audience: 'internal', actions: 'propose', grants, member: member([['p1', 'DEVELOPER'], ['p2', 'VIEWER']]), membersOnly: true });
 
   it('offers each project only the tools of its information, and customers only the public status', () => {
     const shop = toolNames(access[0], 'internal');
@@ -141,7 +143,7 @@ describe('bot tools', () => {
     const pay = toolNames(access[1], 'internal');
     expect([...pay].sort()).toEqual(['list_findings', 'list_metrics', 'list_rules', 'metric_history']);
     expect([...toolNames(access[0], 'external')]).toEqual([PUBLIC_STATUS_TOOL]);
-    const external = effectiveAccess({ audience: 'external', actions: 'apply', grants, roles: new Map<string, Role>([['p1', 'OWNER']]), membersOnly: false });
+    const external = effectiveAccess({ audience: 'external', actions: 'apply', grants, member: member([['p1', 'OWNER']]), membersOnly: false });
     expect([...toolNames(external[0], 'external')]).toEqual([PUBLIC_STATUS_TOOL]);
     expect(scopeOfTool('search_logs')).toBe('logs');
     expect(scopeOfTool(PUBLIC_STATUS_TOOL)).toBe('status');

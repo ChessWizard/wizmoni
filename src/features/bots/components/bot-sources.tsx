@@ -12,7 +12,7 @@ import { translateDynamic } from '@/shared/i18n/translate';
 import { useFormat } from '@/shared/lib/format';
 import { AutoRefresh } from '@/shared/ui/auto-refresh';
 import { Icon } from '@/shared/ui/icons';
-import { ConfirmButton, LoadMore, Modal, Segmented } from '@/shared/ui/interactive';
+import { ConfirmButton, DialogButtons, LoadMore, Modal, Segmented } from '@/shared/ui/interactive';
 import { PasswordInput } from '@/shared/ui/password-input';
 import type { Tone } from '@/shared/ui/primitives';
 import { Chip, Empty, Panel } from '@/shared/ui/primitives';
@@ -99,7 +99,7 @@ function numberValue(value: string, fallback: number): number {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
-function SourceForm({ botId, editing, setEditing, onSaved }: { botId: string; editing: Editing; setEditing: (next: Editing) => void; onSaved: () => void }) {
+function SourceDialog({ botId, editing, setEditing, onSaved, onClose }: { botId: string; editing: Editing; setEditing: (next: Editing) => void; onSaved: () => void; onClose: () => void }) {
   const t = useTranslator();
   const [result, setResult] = useState<FormResult | null>(null);
   const [probe, setProbe] = useState<FormResult | null>(null);
@@ -128,150 +128,159 @@ function SourceForm({ botId, editing, setEditing, onSaved }: { botId: string; ed
   const toggleTool = (name: string, on: boolean) => set({ allowed: on ? [...new Set([...editing.allowed, name])] : editing.allowed.filter((item) => item !== name) });
 
   return (
-    <div className="form">
-      <div className="field">
-        <span className="label">{t('bots.sources.field.kind')}</span>
-        {editing.id ? (
-          <div>
-            <Chip tone="accent">{t(`bots.sources.kind.${editing.kind}`)}</Chip>
+    <Modal
+      open
+      onClose={onClose}
+      size="lg"
+      title={editing.id ? t('bots.sources.edit') : t('bots.sources.add')}
+      footer={<DialogButtons form="bot-source" onCancel={onClose} pending={pending} disabled={!editing.name.trim() || (editing.kind === 'pages' ? !editing.urls.trim() : !editing.url.trim())} label={t('common.save')} />}
+    >
+      <form
+        id="bot-source"
+        className="form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          save();
+        }}
+      >
+        <div className="field">
+          <span className="label">{t('bots.sources.field.kind')}</span>
+          {editing.id ? (
+            <div>
+              <Chip tone="accent">{t(`bots.sources.kind.${editing.kind}`)}</Chip>
+            </div>
+          ) : (
+            <Segmented<SourceKind> value={editing.kind} onChange={(kind) => set({ kind })} options={SOURCE_KINDS.map((value) => ({ value, label: t(`bots.sources.kind.${value}`) }))} />
+          )}
+          <span className="hint">{t(`bots.sources.kindHint.${editing.kind}`)}</span>
+        </div>
+        <div className="field">
+          <label htmlFor="source-name">{t('bots.sources.field.name')}</label>
+          <input id="source-name" className="input" value={editing.name} maxLength={SOURCE_NAME_MAX} onChange={(event) => set({ name: event.target.value })} placeholder={t('bots.sources.field.namePlaceholder')} />
+        </div>
+        {editing.kind === 'pages' ? (
+          <div className="field">
+            <label htmlFor="source-urls">{t('bots.sources.field.urls')}</label>
+            <textarea id="source-urls" className="input mono" rows={8} value={editing.urls} onChange={(event) => set({ urls: event.target.value })} placeholder="https://docs.example.com/getting-started" />
+            <span className="hint">{t('bots.sources.field.urlsHint')}</span>
           </div>
         ) : (
-          <Segmented<SourceKind> value={editing.kind} onChange={(kind) => set({ kind })} options={SOURCE_KINDS.map((value) => ({ value, label: t(`bots.sources.kind.${value}`) }))} />
-        )}
-        <span className="hint">{t(`bots.sources.kindHint.${editing.kind}`)}</span>
-      </div>
-      <div className="field">
-        <label htmlFor="source-name">{t('bots.sources.field.name')}</label>
-        <input id="source-name" className="input" value={editing.name} maxLength={SOURCE_NAME_MAX} onChange={(event) => set({ name: event.target.value })} placeholder={t('bots.sources.field.namePlaceholder')} />
-      </div>
-      {editing.kind === 'pages' ? (
-        <div className="field">
-          <label htmlFor="source-urls">{t('bots.sources.field.urls')}</label>
-          <textarea id="source-urls" className="input mono" rows={8} value={editing.urls} onChange={(event) => set({ urls: event.target.value })} placeholder="https://docs.example.com/getting-started" />
-          <span className="hint">{t('bots.sources.field.urlsHint')}</span>
-        </div>
-      ) : (
-        <div className="field">
-          <label htmlFor="source-url">{editing.kind === 'mcp' ? t('bots.sources.field.mcpUrl') : t('bots.sources.field.startUrl')}</label>
-          <input id="source-url" className="input mono" value={editing.url} maxLength={2000} onChange={(event) => set({ url: event.target.value })} placeholder={editing.kind === 'mcp' ? 'https://mcp.example.com/mcp' : 'https://docs.example.com/'} />
-          <span className="hint">{editing.kind === 'mcp' ? t('bots.sources.field.mcpUrlHint') : t('bots.sources.field.startUrlHint')}</span>
-        </div>
-      )}
-      {editing.kind === 'site' ? (
-        <>
-          <div className="grid cols-2">
-            <div className="field">
-              <label htmlFor="source-include">{t('bots.sources.field.include')}</label>
-              <textarea id="source-include" className="input mono" rows={3} value={editing.include} onChange={(event) => set({ include: event.target.value })} placeholder="/docs/" />
-            </div>
-            <div className="field">
-              <label htmlFor="source-exclude">{t('bots.sources.field.exclude')}</label>
-              <textarea id="source-exclude" className="input mono" rows={3} value={editing.exclude} onChange={(event) => set({ exclude: event.target.value })} placeholder="/blog/" />
-            </div>
-          </div>
-          <span className="hint">{t('bots.sources.field.pathsHint')}</span>
-          <div className="grid cols-2">
-            <div className="field">
-              <label htmlFor="source-pages">{t('bots.sources.field.maxPages')}</label>
-              <input id="source-pages" className="input" type="number" min={1} max={SITE_PAGES_MAX} value={editing.maxPages} onChange={(event) => set({ maxPages: numberValue(event.target.value, editing.maxPages) })} />
-            </div>
-            <div className="field">
-              <label htmlFor="source-depth">{t('bots.sources.field.maxDepth')}</label>
-              <input id="source-depth" className="input" type="number" min={0} max={SITE_DEPTH_MAX} value={editing.maxDepth} onChange={(event) => set({ maxDepth: numberValue(event.target.value, editing.maxDepth) })} />
-            </div>
-          </div>
-          <span className="hint">{t('bots.sources.field.crawlHint')}</span>
-        </>
-      ) : null}
-      {editing.kind === 'mcp' ? (
-        <>
           <div className="field">
-            <span className="label">{t('bots.sources.field.auth')}</span>
-            <Segmented<McpAuthKind> value={editing.auth} onChange={(auth) => set({ auth })} options={MCP_AUTH_KINDS.map((value) => ({ value, label: t(`bots.sources.auth.${value}`) }))} />
+            <label htmlFor="source-url">{editing.kind === 'mcp' ? t('bots.sources.field.mcpUrl') : t('bots.sources.field.startUrl')}</label>
+            <input id="source-url" className="input mono" value={editing.url} maxLength={2000} onChange={(event) => set({ url: event.target.value })} placeholder={editing.kind === 'mcp' ? 'https://mcp.example.com/mcp' : 'https://docs.example.com/'} />
+            <span className="hint">{editing.kind === 'mcp' ? t('bots.sources.field.mcpUrlHint') : t('bots.sources.field.startUrlHint')}</span>
           </div>
-          {editing.auth === 'bearer' ? (
-            <div className="field">
-              <label htmlFor="source-token">{t('bots.sources.field.token')}</label>
-              <PasswordInput id="source-token" className="input mono" autoComplete="off" value={editing.token} maxLength={8000} onChange={(event) => set({ token: event.target.value })} placeholder={keepHint ?? ''} />
-              {keepHint ? <span className="hint">{keepHint}</span> : null}
-            </div>
-          ) : null}
-          {editing.auth === 'header' ? (
+        )}
+        {editing.kind === 'site' ? (
+          <>
             <div className="grid cols-2">
               <div className="field">
-                <label htmlFor="source-header">{t('bots.sources.field.headerName')}</label>
-                <input id="source-header" className="input mono" value={editing.headerName} maxLength={100} onChange={(event) => set({ headerName: event.target.value })} placeholder="X-Api-Key" />
+                <label htmlFor="source-include">{t('bots.sources.field.include')}</label>
+                <textarea id="source-include" className="input mono" rows={3} value={editing.include} onChange={(event) => set({ include: event.target.value })} placeholder="/docs/" />
               </div>
               <div className="field">
-                <label htmlFor="source-header-value">{t('bots.sources.field.headerValue')}</label>
-                <PasswordInput id="source-header-value" className="input mono" autoComplete="off" value={editing.headerValue} maxLength={8000} onChange={(event) => set({ headerValue: event.target.value })} placeholder={keepHint ?? ''} />
+                <label htmlFor="source-exclude">{t('bots.sources.field.exclude')}</label>
+                <textarea id="source-exclude" className="input mono" rows={3} value={editing.exclude} onChange={(event) => set({ exclude: event.target.value })} placeholder="/blog/" />
+              </div>
+            </div>
+            <span className="hint">{t('bots.sources.field.pathsHint')}</span>
+            <div className="grid cols-2">
+              <div className="field">
+                <label htmlFor="source-pages">{t('bots.sources.field.maxPages')}</label>
+                <input id="source-pages" className="input" type="number" min={1} max={SITE_PAGES_MAX} value={editing.maxPages} onChange={(event) => set({ maxPages: numberValue(event.target.value, editing.maxPages) })} />
+              </div>
+              <div className="field">
+                <label htmlFor="source-depth">{t('bots.sources.field.maxDepth')}</label>
+                <input id="source-depth" className="input" type="number" min={0} max={SITE_DEPTH_MAX} value={editing.maxDepth} onChange={(event) => set({ maxDepth: numberValue(event.target.value, editing.maxDepth) })} />
+              </div>
+            </div>
+            <span className="hint">{t('bots.sources.field.crawlHint')}</span>
+          </>
+        ) : null}
+        {editing.kind === 'mcp' ? (
+          <>
+            <div className="field">
+              <span className="label">{t('bots.sources.field.auth')}</span>
+              <Segmented<McpAuthKind> value={editing.auth} onChange={(auth) => set({ auth })} options={MCP_AUTH_KINDS.map((value) => ({ value, label: t(`bots.sources.auth.${value}`) }))} />
+            </div>
+            {editing.auth === 'bearer' ? (
+              <div className="field">
+                <label htmlFor="source-token">{t('bots.sources.field.token')}</label>
+                <PasswordInput id="source-token" className="input mono" autoComplete="off" value={editing.token} maxLength={8000} onChange={(event) => set({ token: event.target.value })} placeholder={keepHint ?? ''} />
                 {keepHint ? <span className="hint">{keepHint}</span> : null}
               </div>
-            </div>
-          ) : null}
-          <div className="row wrap">
-            <button type="button" className="btn btn-sm" disabled={pending || !editing.url.trim()} onClick={connect}>
-              <Icon name="link" size={14} />
-              {t('bots.sources.connect')}
-            </button>
-            <span className="hint">{t('bots.sources.connectHint')}</span>
-          </div>
-          <FormResultLine result={probe} />
-          {editing.tools.length ? (
-            <div className="field">
-              <div className="row spread wrap">
-                <span className="label">{t('bots.sources.field.tools', { allowed: editing.allowed.length, total: editing.tools.length })}</span>
-                <div className="row">
-                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => set({ allowed: editing.tools.map((tool) => tool.name) })}>
-                    {t('bots.sources.allowAll')}
-                  </button>
-                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => set({ allowed: [] })}>
-                    {t('bots.sources.allowNone')}
-                  </button>
+            ) : null}
+            {editing.auth === 'header' ? (
+              <div className="grid cols-2">
+                <div className="field">
+                  <label htmlFor="source-header">{t('bots.sources.field.headerName')}</label>
+                  <input id="source-header" className="input mono" value={editing.headerName} maxLength={100} onChange={(event) => set({ headerName: event.target.value })} placeholder="X-Api-Key" />
+                </div>
+                <div className="field">
+                  <label htmlFor="source-header-value">{t('bots.sources.field.headerValue')}</label>
+                  <PasswordInput id="source-header-value" className="input mono" autoComplete="off" value={editing.headerValue} maxLength={8000} onChange={(event) => set({ headerValue: event.target.value })} placeholder={keepHint ?? ''} />
+                  {keepHint ? <span className="hint">{keepHint}</span> : null}
                 </div>
               </div>
-              <div className="bot-src-tools">
-                {editing.tools.map((tool) => (
-                  <label key={tool.name} className="check bot-src-tool">
-                    <input type="checkbox" checked={editing.allowed.includes(tool.name)} onChange={(event) => toggleTool(tool.name, event.target.checked)} />
-                    <span className="stack-xs" style={{ minWidth: 0 }}>
-                      <span className="mono small">{tool.name}</span>
-                      {tool.description ? <span className="xs muted bot-clamp">{tool.description}</span> : null}
-                    </span>
-                  </label>
-                ))}
-              </div>
-              <span className="hint">{t('bots.sources.toolsHint')}</span>
+            ) : null}
+            <div className="row wrap">
+              <button type="button" className="btn btn-sm" disabled={pending || !editing.url.trim()} onClick={connect}>
+                <Icon name="link" size={14} />
+                {t('bots.sources.connect')}
+              </button>
+              <span className="hint">{t('bots.sources.connectHint')}</span>
             </div>
-          ) : null}
-        </>
-      ) : (
-        <>
-          <div className="field">
-            <label htmlFor="source-refresh">{t('bots.sources.field.refresh')}</label>
-            <input id="source-refresh" className="input" type="number" min={0} max={REFRESH_HOURS_MAX} value={editing.refreshHours} onChange={(event) => set({ refreshHours: numberValue(event.target.value, editing.refreshHours) })} style={{ maxWidth: 160 }} />
-            <span className="hint">{t('bots.sources.field.refreshHint')}</span>
-          </div>
-          <label className="check">
-            <input type="checkbox" checked={editing.liveRead} onChange={(event) => set({ liveRead: event.target.checked })} />
-            {t('bots.sources.field.liveRead')}
-          </label>
-          <span className="hint">{t('bots.sources.field.liveReadHint')}</span>
-        </>
-      )}
-      <label className="check">
-        <input type="checkbox" checked={editing.enabled} onChange={(event) => set({ enabled: event.target.checked })} />
-        {t('bots.sources.field.enabled')}
-      </label>
-      <p className="hint">{t('bots.sources.privateHint')}</p>
-      <FormResultLine result={result} />
-      <div className="row">
-        <button type="button" className="btn btn-primary" disabled={pending || !editing.name.trim() || (editing.kind === 'pages' ? !editing.urls.trim() : !editing.url.trim())} onClick={save}>
-          {pending ? <Icon name="refresh" size={14} className="spin" /> : null}
-          {t('common.save')}
-        </button>
-      </div>
-    </div>
+            <FormResultLine result={probe} />
+            {editing.tools.length ? (
+              <div className="field">
+                <div className="row spread wrap">
+                  <span className="label">{t('bots.sources.field.tools', { allowed: editing.allowed.length, total: editing.tools.length })}</span>
+                  <div className="row">
+                    <button type="button" className="btn btn-sm btn-ghost" onClick={() => set({ allowed: editing.tools.map((tool) => tool.name) })}>
+                      {t('bots.sources.allowAll')}
+                    </button>
+                    <button type="button" className="btn btn-sm btn-ghost" onClick={() => set({ allowed: [] })}>
+                      {t('bots.sources.allowNone')}
+                    </button>
+                  </div>
+                </div>
+                <div className="bot-src-tools">
+                  {editing.tools.map((tool) => (
+                    <label key={tool.name} className="check bot-src-tool">
+                      <input type="checkbox" checked={editing.allowed.includes(tool.name)} onChange={(event) => toggleTool(tool.name, event.target.checked)} />
+                      <span className="stack-xs" style={{ minWidth: 0 }}>
+                        <span className="mono small">{tool.name}</span>
+                        {tool.description ? <span className="xs muted bot-clamp">{tool.description}</span> : null}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+                <span className="hint">{t('bots.sources.toolsHint')}</span>
+              </div>
+            ) : null}
+          </>
+        ) : (
+          <>
+            <div className="field">
+              <label htmlFor="source-refresh">{t('bots.sources.field.refresh')}</label>
+              <input id="source-refresh" className="input" type="number" min={0} max={REFRESH_HOURS_MAX} value={editing.refreshHours} onChange={(event) => set({ refreshHours: numberValue(event.target.value, editing.refreshHours) })} style={{ maxWidth: 160 }} />
+              <span className="hint">{t('bots.sources.field.refreshHint')}</span>
+            </div>
+            <label className="check">
+              <input type="checkbox" checked={editing.liveRead} onChange={(event) => set({ liveRead: event.target.checked })} />
+              {t('bots.sources.field.liveRead')}
+            </label>
+            <span className="hint">{t('bots.sources.field.liveReadHint')}</span>
+          </>
+        )}
+        <label className="check">
+          <input type="checkbox" checked={editing.enabled} onChange={(event) => set({ enabled: event.target.checked })} />
+          {t('bots.sources.field.enabled')}
+        </label>
+        <p className="hint">{t('bots.sources.privateHint')}</p>
+        <FormResultLine result={result} />
+      </form>
+    </Modal>
   );
 }
 
@@ -526,20 +535,19 @@ export function BotSources({ botId, sources, uses, canConfigure }: { botId: stri
       </Panel>
       {canConfigure ? <SearchTester botId={botId} /> : null}
       <UseLog botId={botId} sources={sources} initial={uses} />
-      <Modal open={editing !== null} onClose={() => setEditing(null)} size="lg" title={editing?.id ? t('bots.sources.edit') : t('bots.sources.add')}>
-        {editing ? (
-          <SourceForm
-            key={editing.id ?? 'new'}
-            botId={botId}
-            editing={editing}
-            setEditing={setEditing}
-            onSaved={() => {
-              setEditing(null);
-              router.refresh();
-            }}
-          />
-        ) : null}
-      </Modal>
+      {editing ? (
+        <SourceDialog
+          key={editing.id ?? 'new'}
+          botId={botId}
+          editing={editing}
+          setEditing={setEditing}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            router.refresh();
+          }}
+        />
+      ) : null}
     </div>
   );
 }

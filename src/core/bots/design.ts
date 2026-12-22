@@ -32,9 +32,15 @@ export type BotDesign = z.infer<typeof botDesignSchema>;
 
 export const BOT_DESIGN_JSON_SCHEMA = JSON.stringify(z.toJSONSchema(botDesignSchema));
 
+export const optionList = (values: readonly string[]) => values.map((value) => `"${value}"`).join(' | ');
+
+export const DESIGN_FIELDS_SHAPE = `"summary": string, "description": string, "persona": string, "tone": ${optionList(TONES)}, "answerLength": ${optionList(ANSWER_LENGTHS)}, "addressForm": ${optionList(ADDRESS_FORMS)}, "emoji": ${optionList(EMOJI_USES)}, "language": "auto" | language code, "languages": language code[], "primaryLanguage": language code | null, "greeting": string, "unknownPolicy": ${optionList(UNKNOWN_POLICIES)}, "handoffMessage": string, "avoid": string, "knowledge": [{"title": string, "content": string}]`;
+
+export const LANGUAGE_CODES_LINE = `Language codes: ${LANGUAGES.join(', ')}.`;
+
 export const BOT_DESIGN_JSON_SHAPE = `Reply with one JSON object and nothing else, in this shape:
-{"summary": string, "description": string, "persona": string, "tone": ${TONES.map((value) => `"${value}"`).join(' | ')}, "answerLength": ${ANSWER_LENGTHS.map((value) => `"${value}"`).join(' | ')}, "addressForm": ${ADDRESS_FORMS.map((value) => `"${value}"`).join(' | ')}, "emoji": ${EMOJI_USES.map((value) => `"${value}"`).join(' | ')}, "language": "auto" | language code, "languages": language code[], "primaryLanguage": language code | null, "greeting": string, "unknownPolicy": ${UNKNOWN_POLICIES.map((value) => `"${value}"`).join(' | ')}, "handoffMessage": string, "avoid": string, "knowledge": [{"title": string, "content": string}]}
-Language codes: ${LANGUAGES.join(', ')}.`;
+{${DESIGN_FIELDS_SHAPE}}
+${LANGUAGE_CODES_LINE}`;
 
 export const AREA_FIELDS: Record<DesignArea, readonly (keyof BotDesign)[]> = {
   identity: ['description', 'persona'],
@@ -87,26 +93,34 @@ export function designContext(subject: DesignSubject): string {
   return [`<current_bot>\n${lines.join('\n')}\n</current_bot>`, `<knowledge_titles>\n${knowledge.length ? knowledge.join('\n') : '(none)'}\n</knowledge_titles>`].join('\n\n');
 }
 
+export const FIELD_RULES: readonly string[] = [
+  `- description: one line of at most ${BOT_DESCRIPTION_MAX} characters on what the bot does.`,
+  `- persona: at most ${BOT_PERSONA_MAX} characters of instructions to the bot in the second person: its role, what it focuses on, how it speaks, how it handles common cases and when it hands over. Leave out rules about its identity, safety, tools and access; the system adds those.`,
+  '- tone, answerLength, addressForm and emoji: pick what suits the people the bot talks with; formal addressing and no emoji suit most business support.',
+  "- language: \"auto\" answers in each person's language; a language code makes the bot answer only in that language. languages: the languages it may answer in when language is \"auto\", empty for any language. primaryLanguage: the language for people who write in another one, or null.",
+  `- greeting: at most ${BOT_MESSAGE_MAX} characters, the first message a new person gets on WhatsApp and the message posted when the bot joins a meeting; empty when the bot should not greet.`,
+  `- unknownPolicy: "handoff" passes the conversation to the team when the bot cannot help, "say" makes it say so. handoffMessage: at most ${BOT_MESSAGE_MAX} characters, required for "handoff".`,
+  `- avoid: topics the bot must not handle, one per line, at most ${BOT_AVOID_MAX} characters; empty when there are none.`,
+];
+
+export const KNOWLEDGE_RULE = `at most ${MAX_DESIGNED_ENTRIES}, each with a title of at most ${KNOWLEDGE_TITLE_MAX} characters and content of at most ${DESIGNED_ENTRY_MAX}. Take every fact from the request and the reference material only; never invent prices, addresses, phone numbers, hours, names, policies or figures.`;
+
+export const WRITING_RULE = '- Write the greeting and the hand-off message in the main language (the fixed language, else primaryLanguage, else the language of the request). Write the other texts in the language of the request unless it asks for another.';
+
 export function designInstruction(areas: readonly DesignArea[], audience: 'internal' | 'external'): string {
   return [
     'You set up a chat bot that answers people on Slack, WhatsApp and in video meetings. Read the current settings, the request and any reference material, and return the complete settings you recommend.',
     `Change only these areas: ${areas.map((area) => AREA_TEXT[area]).join('; ')}. Return every other field exactly as it is now.`,
     'Within those areas, change what the request asks for and what clearly makes the bot better at its job; keep what already works.',
     '- summary: two or three sentences for the team on what you changed and why, in the language of the request.',
-    `- description: one line of at most ${BOT_DESCRIPTION_MAX} characters on what the bot does.`,
-    `- persona: at most ${BOT_PERSONA_MAX} characters of instructions to the bot in the second person: its role, what it focuses on, how it speaks, how it handles common cases and when it hands over. Leave out rules about its identity, safety, tools and access; the system adds those.`,
-    '- tone, answerLength, addressForm and emoji: pick what suits the people the bot talks with; formal addressing and no emoji suit most business support.',
-    "- language: \"auto\" answers in each person's language; a language code makes the bot answer only in that language. languages: the languages it may answer in when language is \"auto\", empty for any language. primaryLanguage: the language for people who write in another one, or null.",
-    `- greeting: at most ${BOT_MESSAGE_MAX} characters, the first message a new person gets on WhatsApp and the message posted when the bot joins a meeting; empty when the bot should not greet.`,
-    `- unknownPolicy: "handoff" passes the conversation to the team when the bot cannot help, "say" makes it say so. handoffMessage: at most ${BOT_MESSAGE_MAX} characters, required for "handoff".`,
-    `- avoid: topics the bot must not handle, one per line, at most ${BOT_AVOID_MAX} characters; empty when there are none.`,
-    `- knowledge: only new entries, at most ${MAX_DESIGNED_ENTRIES}, each with a title of at most ${KNOWLEDGE_TITLE_MAX} characters and content of at most ${DESIGNED_ENTRY_MAX}. Take every fact from the request and the reference material only; never invent prices, addresses, phone numbers, hours, names, policies or figures. Do not repeat a title the bot already has. Return an empty list when there is nothing new to add or the area is not open to change.`,
-    '- Write the greeting and the hand-off message in the main language (the fixed language, else primaryLanguage, else the language of the request). Write the other texts in the language of the request unless it asks for another.',
+    ...FIELD_RULES,
+    `- knowledge: only new entries, ${KNOWLEDGE_RULE} Do not repeat a title the bot already has. Return an empty list when there is nothing new to add or the area is not open to change.`,
+    WRITING_RULE,
     ...(audience === 'external' ? ['- The bot talks with customers: keep internal names, systems, people and processes out of every text.'] : []),
   ].join('\n');
 }
 
-function clip(value: string, max: number): string {
+export function clip(value: string, max: number): string {
   const text = value.trim();
   return text.length > max ? text.slice(0, max).trimEnd() : text;
 }

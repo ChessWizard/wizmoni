@@ -15,5 +15,5 @@ export default async function ExecutionsPage({ params }: { params: Promise<{ slu
   const target = await reachable(resource);
   if (!hostAbilities(target.host).executions) notFound();
   const view = await executionsOf(target);
-  return <ExecutionsScreen resource={{ id: resource.id, name: resource.name }} view={view} canOperate={permits(project.access, 'resources', 'operate')} />;
+  return <ExecutionsScreen slug={project.slug} resource={{ id: resource.id, name: resource.name }} view={view} canOperate={permits(project.access, 'resources', 'operate')} />;
 }

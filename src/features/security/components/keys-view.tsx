@@ -185,12 +185,13 @@ export function KeysView({ projectId, slug, rows, settings, certSteps, canOperat
     if (row.resourceId) return `/p/${slug}/resources/${row.resourceId}/edit`;
     if (row.kind === 'ingest-token') return `/p/${slug}/settings?tab=ingest`;
     if (row.credentialId) return `/p/${slug}/settings?tab=providers`;
+    if (typeof row.detail.environment === 'string') return `/p/${slug}/environments?env=${encodeURIComponent(row.detail.environment)}${row.kind === 'token' ? '&tab=access' : ''}`;
     return null;
   };
 
   return (
     <div className="stack-lg">
-      <Panel title={t('security.keys.title')} icon="key" actions={<Segmented<Filter> value={filter} onChange={setFilter} options={[{ value: 'attention', label: t('security.keys.attention') }, { value: 'all', label: t('security.keys.all') }]} />}>
+      <Panel title={t('security.keys.title')} icon="key" bodyClassName="stack" actions={<Segmented<Filter> value={filter} onChange={setFilter} options={[{ value: 'attention', label: t('security.keys.attention') }, { value: 'all', label: t('security.keys.all') }]} />}>
         <p className="small muted">{t('security.keys.lede', { keys: settings.keyRotationDays, secrets: settings.secretRotationDays, warn: settings.warnDays })}</p>
         {error ? <div className="error-text small">{t(error as MessageKey)}</div> : null}
       </Panel>

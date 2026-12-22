@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
@@ -15,7 +14,7 @@ import { cn } from '@/shared/lib/cn';
 import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
 import { ConfirmButton, Modal, Segmented } from '@/shared/ui/interactive';
-import { Empty, PageHead } from '@/shared/ui/primitives';
+import { Empty, PageHead, Trail } from '@/shared/ui/primitives';
 import { deleteDashboardAction, duplicateDashboardAction, saveDashboardAction } from '../actions';
 import { BoardPlanner } from './board-planner';
 import type { DashboardSources } from './labels';
@@ -349,12 +348,7 @@ export function DashboardBoard({
   return (
     <div className="page">
       <PageHead
-        eyebrow={
-          <Link href={`/p/${project.slug}/dashboards`} className="row" style={{ gap: 6 }}>
-            <Icon name="grid" size={14} />
-            {t('nav.dashboards')}
-          </Link>
-        }
+        eyebrow={<Trail steps={[{ label: t('nav.dashboards'), href: `/p/${project.slug}/dashboards` }]} />}
         title={shown.name}
         lede={shown.description ?? (dashboard.createdBy ? t('dashboards.byline', { name: dashboard.createdBy, ago: format.ago(dashboard.updatedAt) }) : undefined)}
         actions={

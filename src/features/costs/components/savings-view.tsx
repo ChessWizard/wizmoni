@@ -181,6 +181,7 @@ export function SavingsView({
       <Panel
         title={t('costs.savings.title')}
         icon="coins"
+        bodyClassName="stack"
         actions={
           canOperate ? (
             <button type="button" className="btn btn-sm" disabled={pending} onClick={scanNow}>

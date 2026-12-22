@@ -59,7 +59,7 @@ export default async function IncidentsPage({ params, searchParams }: { params: 
   return (
     <div className="page">
       <PageHead
-        eyebrow={t('nav.incidents')}
+        eyebrow={t('nav.section.respond')}
         title={t('incidents.title')}
         lede={t('incidents.lede')}
         actions={

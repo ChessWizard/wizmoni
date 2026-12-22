@@ -42,7 +42,7 @@ export function ExposureView({
 
   return (
     <div className="stack-lg">
-      <Panel title={t('security.exposure.title')} icon="globe">
+      <Panel title={t('security.exposure.title')} icon="globe" bodyClassName="stack">
         <p className="small muted">{t('security.exposure.lede')}</p>
         {!settings.exposureScan ? <Notice tone="info">{t('security.exposureOff')}</Notice> : null}
         {accepted ? (

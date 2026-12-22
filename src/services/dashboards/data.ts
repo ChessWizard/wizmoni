@@ -1,4 +1,4 @@
-import type { Role } from '@/core/auth/roles';
+import type { Access } from '@/core/auth/claims';
 import type { DashboardRange, DashboardSources, Widget } from '@/core/dashboards/model';
 import { queryDefinitionSchema, widgetQueryOf, widgetRefs } from '@/core/dashboards/model';
 import { describeError } from '@/core/format/errors';
@@ -26,7 +26,7 @@ export interface PeriodRead {
   bucketSec: number;
 }
 
-export async function widgetPayload(projectId: string, widget: Widget, range: DashboardRange, actor: { id: string; role: Role } | null, now = Date.now(), period: PeriodRead | null = null): Promise<WidgetPayload> {
+export async function widgetPayload(projectId: string, widget: Widget, range: DashboardRange, actor: { id: string; access: Access } | null, now = Date.now(), period: PeriodRead | null = null): Promise<WidgetPayload> {
   try {
     switch (widget.kind) {
       case 'text':

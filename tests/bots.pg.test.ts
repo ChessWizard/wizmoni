@@ -97,7 +97,7 @@ describe.skipIf(!url)('bots on PostgreSQL', () => {
     await prisma.finding.update({ where: { id: onOrders.id }, data: { incidentId: first.id } });
     await prisma.finding.update({ where: { id: onBilling.id }, data: { incidentId: second.id } });
 
-    const access = effectiveAccess({ audience: 'internal', actions: 'none', grants: [{ projectId: project.id, slug: project.slug, name: project.name, scopes: ['resources', 'findings', 'incidents', 'logs'], resources: [orders.id] }], roles: null, membersOnly: false });
+    const access = effectiveAccess({ audience: 'internal', actions: 'none', grants: [{ projectId: project.id, slug: project.slug, name: project.name, scopes: ['resources', 'findings', 'incidents', 'logs'], resources: [orders.id] }], member: null, membersOnly: false });
     const uses: { tool: string; project: string | null; ok: boolean; denied?: boolean }[] = [];
     const tools = botTools({ audience: 'internal', access, userId: null, handoff: false, sessionFor: null, onHandOff: async () => undefined }, uses);
     if (!tools) throw new Error('no tools');

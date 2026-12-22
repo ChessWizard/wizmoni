@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import type { BotProvider, ConversationStatus } from '@/core/bots/model';
@@ -14,7 +13,7 @@ import { AutoRefresh } from '@/shared/ui/auto-refresh';
 import { Icon } from '@/shared/ui/icons';
 import { ConfirmButton } from '@/shared/ui/interactive';
 import { Markdown } from '@/shared/ui/markdown';
-import { Chip, Kv, PageHead, Panel } from '@/shared/ui/primitives';
+import { Chip, Kv, PageHead, Panel, Trail } from '@/shared/ui/primitives';
 import type { FormResult } from '@/features/settings/actions';
 import { FormResultLine } from '@/features/settings/components/form-result';
 import { deleteConversationAction, replyConversationAction, setConversationStatusAction } from '../actions';
@@ -107,11 +106,7 @@ export function ConversationView({ data }: { data: ConversationData }) {
   return (
     <div className="page">
       <PageHead
-        eyebrow={
-          <Link href={`/bots/${data.bot.id}?tab=conversations`} className="muted">
-            {data.bot.name}
-          </Link>
-        }
+        eyebrow={<Trail steps={[{ label: t('bots.title'), href: '/bots' }, { label: data.bot.name, href: `/bots/${data.bot.id}?tab=conversations` }]} />}
         title={data.title}
         actions={
           <>

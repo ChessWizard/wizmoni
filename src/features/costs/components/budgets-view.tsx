@@ -321,7 +321,7 @@ export function BudgetsView({
           <Empty title={t('costs.budget.empty')} body={t('costs.budget.emptyBody')} />
         )}
       </Panel>
-      <Panel title={t('costs.alerts')} icon="bell">
+      <Panel title={t('costs.alerts')} icon="bell" bodyClassName="stack">
         <label className="check">
           <input
             type="checkbox"

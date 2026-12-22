@@ -25,6 +25,8 @@ The bell in the top bar shows the unread count and the latest notifications; **N
 | Flows | Flow failed / acted / dry run | A flow fails, runs its action, or decides in dry run |
 | Tests | Scheduled test failed / did not run | A scheduled test fails after passing or on its first run, and is not announced again until it passes; or a scheduled run cannot start or ends before it can judge anything, once per reason (see [Tests](37-tests.md#schedules)) |
 | Changes made in wizmoni | Traffic split changed / rollout action / certificate renewal requested | Someone changes a Cloud Run split, restarts, pauses, resumes or rolls back a Kubernetes rollout, or renews a cert-manager certificate from wizmoni; informational, naming who did it and linking to the page |
+| Environments and secrets | Secret change waits for approval | Someone asks to change or send the values of a protected environment (see [Environments and secrets](41-environments-secrets.md#approvals)) |
+| | Values changed outside wizmoni | The hourly check finds values at a target that differ from what wizmoni sent; a warning for production, informational elsewhere |
 | — | Page | An escalation step or a person pages this channel; it goes only to the channels paged, whatever their filters |
 | — | Test | Someone sends a test; always delivered |
 

@@ -8,7 +8,36 @@
 
 ## The Bots section
 
-**Bots** in the side menu lists every bot as a card: whether it is on, its channels and their state, its messages today against its daily limit, its conversations in the last 7 days and how many wait for the team. **New bot** starts from what the bot is for:
+**Bots** in the side menu lists every bot as a card: whether it is on, its channels and their state, its messages today against its daily limit, its conversations in the last 7 days and how many wait for the team.
+
+A bot's page has nine tabs: **Overview** (figures, a setup checklist, its channels, a test chat and the latest conversations), **Identity and behaviour**, **Claude**, **Access**, **Knowledge**, **Sources**, **Channels**, **Conversations** and **Meetings**. **Duplicate** copies a bot with its access and knowledge but without its channels, switched off; **Turn off** stops it answering everywhere at once.
+
+## Creating a bot
+
+**New bot** offers two ways to start. Either way every setting can be changed afterwards, and the bot talks with no one until you connect a channel.
+
+### Describe it to Claude
+
+Say in your own words who the bot talks with, what it does, what it must not do and which languages it speaks, or start from one of the four examples. You can add a reference text, pasted or from a file, such as your FAQs or return policy.
+
+**Prepare the draft** returns every setting filled in: name, purpose, audience, role text, style, languages, greeting, hand-off, topics to stay away from, the projects it may read with the access in each, the channels it is meant for, and knowledge entries taken from your text. Then:
+
+1. **Review and edit** any part of the draft in place.
+2. **Answer Claude's questions**, at most four, about what your description left open, or write what else should change. **Update the draft** changes only what you ask for, keeps your own edits and lists what it changed.
+3. **Create the bot.** Until then no bot exists.
+
+A description like this is enough: *"I want a support bot that answers the customers of our online shop on WhatsApp. It should answer questions about delivery, returns and payment briefly and politely, in English and German. It must not negotiate discounts. When it does not know the answer, it hands the conversation to our team."*
+
+What the draft can and cannot do:
+
+- A bot for customers always gets public access and only reads. A bot for the team proposes changes only when you ask for that.
+- Only an owner or an admin can give a bot projects; for anyone else the draft has none.
+- Knowledge entries come only from what you wrote and from the reference text. Claude does not make up prices, addresses or policies.
+- Claude sees what you write, the names of your bots and, for owners and admins, the names of the projects and whether each has a public status page or a help center. It uses the analysis engine, model and effort from **Settings → Assistant**, and every draft is written to the audit log without its text.
+
+### Fill it in yourself
+
+Start from what the bot is for:
 
 | Purpose | Talks to | Starts with |
 |---|---|---|
@@ -17,8 +46,6 @@
 | Meeting assistant | Team | Observer access, formal and short |
 | Reporter | Team | Observer access, formal and detailed |
 | Custom | Team | Observer access and an empty role text |
-
-Every setting can be changed afterwards. A bot's page has nine tabs: **Overview** (figures, a setup checklist, its channels, a test chat and the latest conversations), **Identity and behaviour**, **Claude**, **Access**, **Knowledge**, **Sources**, **Channels**, **Conversations** and **Meetings**. **Duplicate** copies a bot with its access and knowledge but without its channels, switched off; **Turn off** stops it answering everywhere at once.
 
 ## Identity: a bot is who you name it
 
@@ -45,7 +72,7 @@ Write the greeting and the hand-off message once, in your own language: when the
 
 ## Customizing with Claude
 
-The **Claude** tab lets you describe the bot in your own words instead of setting every field by hand, for example "A support assistant for our online shop. It answers customers in Turkish, English and German, politely and briefly; it never talks about discounts and passes refund requests to the team." Optionally paste a source text such as FAQs, product documents or policies (up to 60,000 characters) and pick what Claude may change:
+The **Claude** tab changes a bot that already exists: you describe it in your own words instead of setting every field by hand, for example "A support assistant for our online shop. It answers customers in Turkish, English and German, politely and briefly; it never talks about discounts and passes refund requests to the team." Optionally paste a source text such as FAQs, product documents or policies (up to 60,000 characters) and pick what Claude may change:
 
 | Area | What Claude can propose |
 |---|---|

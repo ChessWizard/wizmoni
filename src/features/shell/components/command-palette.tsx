@@ -16,7 +16,7 @@ import type { IconName } from '@/shared/ui/icons';
 import { Icon } from '@/shared/ui/icons';
 import { setRail } from '../actions';
 import type { Area } from '@/core/auth/claims';
-import { areaOfSegment } from '@/core/auth/claims';
+import { areasOfSegment } from '@/core/auth/claims';
 import { PROJECT_SECTIONS } from '../nav';
 
 export interface PaletteProject {
@@ -155,7 +155,7 @@ export function CommandPalette({
     const page = (key: string, icon: IconName, title: string, detail: string | null, href: string): PaletteItem => ({ key, kind: 'page', icon, title, detail, href, run: null, severity: null, score: 0 });
     const action = (key: string, icon: IconName, title: string, run: () => void): PaletteItem => ({ key, kind: 'action', icon, title, detail: null, href: null, run, severity: null, score: 0 });
     if (project) {
-      for (const section of PROJECT_SECTIONS) for (const item of section.items) if (!project.areas || project.areas.includes(areaOfSegment(item.segment))) out.push(page(`page:${item.segment}`, item.icon, t(item.label), project.name, `/p/${project.slug}${item.segment ? `/${item.segment}` : ''}`));
+      for (const section of PROJECT_SECTIONS) for (const item of section.items) if (!project.areas || areasOfSegment(item.segment).some((area) => project.areas?.includes(area))) out.push(page(`page:${item.segment}`, item.icon, t(item.label), project.name, `/p/${project.slug}${item.segment ? `/${item.segment}` : ''}`));
       out.push(page('page:incidents-oncall', 'calendar', t('palette.page.schedules'), project.name, `/p/${project.slug}/incidents?tab=oncall`));
       out.push(page('page:status', 'globe', t('palette.page.statusPage'), project.name, `/p/${project.slug}/settings?tab=status`));
       out.push({ ...page('action:new-dashboard', 'plus', t('palette.action.newDashboard'), project.name, `/p/${project.slug}/dashboards?new=1`), kind: 'action' });

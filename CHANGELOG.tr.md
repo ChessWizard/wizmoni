@@ -4,6 +4,31 @@ Her sürümün getirdikleri, en yenisi önce. Her sürümün imajı Docker Hub'd
 
 [English](CHANGELOG.md)
 
+## 0.1.0-beta.15
+
+### Yeni
+
+- **Ortamlar ve gizli değerler** — her ortamın değişkenlerini ve gizli değerlerini **İşletim → Ortamlar** altında tek yerde tutun, ortamları yan yana karşılaştırın ve değerleri GitHub'a, GitLab'a, Cloud Run'a, Kubernetes'e, Docker'a ya da bir sunucudaki `.env` dosyasına gönderin. wizmoni önce hedefi okur ve neyin ekleneceğini, değişeceğini ya da kaldırılacağını gösterir; saatte bir de birinin bir değeri elle değiştirip değiştirmediğini denetler ([Ortamlar ve gizli değerler](docs/tr/41-environments-secrets.md)).
+- **Her gizli değer türü için bir kılavuz** — şifreler, bağlantı adresleri, API anahtarları, imza anahtarları, sertifikalar ve pipeline anahtarları; her biri böyle bir değerin nerede durması gerektiğini ve kesinti olmadan nasıl değiştirileceğini anlatır. wizmoni production'daki bir test anahtarını, ortamlar arasında paylaşılan bir gizli değeri, düz ayar olarak saklanan bir gizli değeri, süresi dolmak üzere olan bir sertifikayı ve yenilenme zamanı gelen bir değeri gösterir; her sürümü saklar, istediğinizi geri getirirsiniz ([Değerler](docs/tr/41-environments-secrets.md#değerler)).
+- **Kendi gizli değer deponuz** — gizli değerler wizmoni'de şifreli durur ya da ortam bazında seçtiğiniz Google Secret Manager'da, HashiCorp Vault'ta veya OpenBao'da tutulur. Sunucular, tek bir ortamı yalnızca okuyabilen bir anahtarla değerlerini kendileri de çekebilir ([Gizli değer depoları](docs/tr/41-environments-secrets.md#gizli-değer-depoları)).
+- **Onaylar ve gizli değerlere denetimli erişim** — korumalı bir ortam ancak ikinci bir kişi onayladığında değişir. Ortam izin vermedikçe gizli değerler hiç gösterilmez; izin verdiğinde de yalnızca gizli değerleri yapılandırabilen kişilere, şifrelerini yazdıktan sonra ve tek tek gösterilir ([Onaylar](docs/tr/41-environments-secrets.md#onaylar)).
+- **Her kişinin erişimi tek ekranda** — **Ayarlar → Kişiler** herkesi listeler ve her kişi için bir sayfa açar: rolü, alanlara göre izinleri, asistan verileri ve projeleri. Rolden farklı olanlar işaretlenir; kişinin göreceği sayfaların önizlemesi, erişim geçmişi ve erişimi başka birinden kopyalama da buradadır. Sahip herkesi, yöneticiler yalnızca kendilerinden aşağıdaki kişileri değiştirebilir; sahip artık tek bir yöneticinin izinlerini de daraltabilir ([Tek bir kişinin erişimi](docs/tr/12-settings-security.md#tek-bir-kişinin-erişimi)).
+- **Bütün konsol için yedi tema** — sahip **Ayarlar → Görünüm** altından birini seçer ve açık olan her konsol, yeniden kurulum gerekmeden birkaç saniye içinde değişir. Temalar yalnızca renkte değil, menünün yerinde, yazı tipinde, yoğunlukta ve biçimlerde ayrılır; her birinin koyu ve açık hâli vardır: Gözlemevi, Kontrol odası, Klasik konsol, Rapor, Terminal, Cam ve Yüksek karşıtlık ([Temalar](docs/tr/12-settings-security.md#temalar)).
+- **Anlatarak bot oluşturmak** — botun ne için olduğunu Claude'a anlatın; bütün ayarları doldurur, eksik kalanı sorar ve taslağı isteğinize göre değiştirir. Siz inceleyip düzeltirsiniz; siz oluşturana kadar ortada bir bot yoktur. Formu kendiniz doldurmak da hâlâ mümkün ([Bot oluşturmak](docs/tr/38-bots.md#bot-oluşturmak)).
+
+### İyileştirmeler
+
+- **Kenar çubuğu ve küçük ekranlar** — daraltılmış kenar çubuğunun ikonları boyutunu korur. Sayfalar tek bir başlık, tek bir sekme düzeni ve tek bir geri dönüş yolu kullanır; tablolar, formlar ve pencereler telefona ve tablete sığar.
+- **Bir şey ters gittiğinde daha anlaşılır sayfalar** — var olmayan ya da yüklenemeyen bir sayfa menüyü korur, ne olduğunu söyler ve yeniden denemenizi sağlar.
+
+### Yükseltme notları
+
+- İki veritabanı migration'ı (`20261231180000_environments`, `20261231190000_admin_exceptions`) konteyner açılırken uygulanır. İlki yalnızca tablo ekler, veri değiştirmez. İkincisi, bir kişi yönetici olmadan önce verilmiş ve sonradan kalmış izin istisnalarını siler; bunların bir etkisi yoktu, silinmeselerdi artık o yöneticinin izinlerini daraltırlardı.
+- **Yöneticiler artık birini yönetici yapamaz ve başka bir yöneticiyi değiştiremez**; bunu yalnızca sahip yapabilir.
+- Ortamlar ve Gizli değerler iki yeni alandır. Sahipler ve yöneticiler bunları yapılandırabilir, geliştiriciler işlem yapabilir; diğer roller, siz izin verene kadar görmez. Rolün izinlerini daha önce değiştirmiş olsanız da böyledir ([Kim ne yapabilir](docs/tr/41-environments-secrets.md#kim-ne-yapabilir)).
+- wizmoni'de duran gizli değerler `AUTH_SECRET` ile şifrelenir: onu değiştirmeyin, yoksa değerler bir daha okunamaz.
+- GitHub'a değer göndermek bağlı token'da ek izinler, GitLab'a göndermek Maintainer rolünü ister ([Hedeflere göre notlar](docs/tr/41-environments-secrets.md#hedeflere-göre-notlar)).
+
 ## 0.1.0-beta.14
 
 ### Yeni

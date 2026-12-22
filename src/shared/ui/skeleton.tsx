@@ -182,17 +182,15 @@ export function BodySkeleton({ layout = 'list' }: { layout?: SkeletonLayout }) {
   );
 }
 
-export function PageSkeleton({ layout = 'tiles', tabs = 0, head = true }: { layout?: SkeletonLayout; tabs?: number; head?: boolean }) {
+export function PageSkeleton({ layout = 'tiles', tabs = 0 }: { layout?: SkeletonLayout; tabs?: number }) {
   return (
     <div className="page sk-page">
       <Busy className="sk-body">
-        {head ? (
-          <div className="sk-head">
-            <Skeleton width={90} height={10} />
-            <Skeleton width={280} height={26} />
-            <Skeleton width={440} height={12} className="sk-soft" />
-          </div>
-        ) : null}
+        <div className="sk-head">
+          <Skeleton width={90} height={10} />
+          <Skeleton width={280} height={26} />
+          <Skeleton width={440} height={12} className="sk-soft" />
+        </div>
         {tabs ? (
           <div className="sk-tabs">
             {times(tabs).map((index) => (

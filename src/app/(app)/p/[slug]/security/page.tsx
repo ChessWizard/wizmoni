@@ -50,7 +50,7 @@ export default async function SecurityPage({ params, searchParams }: { params: P
 
   return (
     <div className="page">
-      <PageHead eyebrow={t('nav.security')} title={t('security.title')} lede={t('security.lede')} />
+      <PageHead eyebrow={t('nav.section.govern')} title={t('security.title')} lede={t('security.lede')} />
       <TabNav label={t('security.title')} skeleton="tiles" items={TABS.map((item) => ({ href: item === 'overview' ? base : `${base}?tab=${item}`, label: t(`security.tab.${item}`), icon: TAB_ICON[item], on: tab === item }))} />
       {body}
     </div>

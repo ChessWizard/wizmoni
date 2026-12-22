@@ -151,3 +151,15 @@ export interface DockerContainer {
 export function containersOf(target: DockerTarget, secret: WorkerSecret): Promise<DockerContainer[]> {
   return call<DockerContainer[]>(target, secret, `/containers/json?all=true&filters=${encodeURIComponent(filtersFor(target))}`);
 }
+
+export async function dockerSend<T>(target: DockerTarget, secret: WorkerSecret, path: string, init: { method: string; body?: unknown; timeoutMs?: number }): Promise<T> {
+  const { url, socketPath } = engineUrl(target, path);
+  return httpJson<T>(url, {
+    socketPath,
+    method: init.method,
+    timeoutMs: init.timeoutMs ?? 20_000,
+    headers: init.body === undefined ? undefined : { 'content-type': 'application/json' },
+    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    tls: { ca: target.tls.ca, cert: target.tls.cert, key: secret.dockerKey, serverName: target.tls.serverName, insecure: target.tls.insecure },
+  });
+}

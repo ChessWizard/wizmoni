@@ -7,8 +7,10 @@ import { accessFor } from '@/services/auth/claims';
 import { requireUser } from '@/services/auth/guard';
 import { branding } from '@/services/branding/branding';
 import { prisma } from '@/services/db/client';
+import { shownAppearance } from '@/services/panel/appearance';
 import { getLocale, getTheme } from '@/services/panel/locale';
 import { I18nProvider } from '@/shared/i18n/provider';
+import { AppearanceProvider } from '@/features/appearance/components/appearance-provider';
 import { AppShell } from '@/features/shell/components/app-shell';
 
 function renderedAt(): number {
@@ -19,26 +21,29 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   await ensureOwner();
   const user = await requireUser();
   const roles = await projectRoles(user);
-  const [locale, theme, rows, jar, brand, own] = await Promise.all([
+  const [locale, theme, rows, jar, brand, own, shown] = await Promise.all([
     getLocale(),
     getTheme(),
     prisma.project.findMany({ where: { id: { in: [...roles.keys()] } }, orderBy: { name: 'asc' }, select: { id: true, slug: true, name: true, environment: true } }),
     cookies(),
     branding(),
     accessFor(user, user.role),
+    shownAppearance(),
   ]);
   const projects = await Promise.all(rows.map(async (row) => ({ ...row, areas: visibleAreas(await accessFor(user, roles.get(row.id) ?? user.role)) })));
   return (
     <I18nProvider locale={locale} renderedAt={renderedAt()}>
-      <AppShell
-        projects={projects}
-        user={{ name: user.name, email: user.email, role: user.role, consoleAreas: visibleAreas(own, CONSOLE_AREAS) }}
-        railClosed={jar.get('wizmoni_rail')?.value === 'closed'}
-        theme={theme}
-        brand={{ name: brand.name, description: brand.description, logoUrl: brand.logoUrl }}
-      >
-        {children}
-      </AppShell>
+      <AppearanceProvider initial={shown}>
+        <AppShell
+          projects={projects}
+          user={{ name: user.name, email: user.email, role: user.role, consoleAreas: visibleAreas(own, CONSOLE_AREAS) }}
+          railClosed={jar.get('wizmoni_rail')?.value === 'closed'}
+          theme={theme}
+          brand={{ name: brand.name, description: brand.description, logoUrl: brand.logoUrl }}
+        >
+          {children}
+        </AppShell>
+      </AppearanceProvider>
     </I18nProvider>
   );
 }

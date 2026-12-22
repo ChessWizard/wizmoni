@@ -130,7 +130,7 @@ A widget can only point at this project's resources, SLOs, checks and budgets. w
 - Query widgets on a shared board run with the rights of the person who created the share; if that account is disabled or leaves the project, they stop. Viewers see a plain message instead of a query's raw error.
 - **Require a password** asks everyone who opens the link for a password of at least 8 characters, people signed in to the console too, after the access check above. Once entered, the board stays open in that browser for 12 hours. Changing the password, or turning it off and on again, closes every open session; **New link** keeps the password. After 10 wrong passwords from one address in 15 minutes, that address waits until the 15 minutes pass. The password is stored only as a hash.
 - **New link** stops the old link at once.
-- Viewers pick their own **language** and **theme** (light, dark or the system's) at the top of the shared board, and on the password page. The choice is kept in their browser, as in the console.
+- Viewers pick their own **language** and **color mode** (light, dark or the system's) at the top of the shared board, and on the password page. The choice is kept in their browser, as in the console.
 - When viewers may change the time range, a shared link can carry a custom range the same way the console does: `/d/<token>?startDate=2026-10-01T00:00&endDate=2026-11-30T23:59`, read in the viewer's time zone, up to 366 days. Metric, stat and query widgets and the report downloads follow it. Without that permission the dates are ignored and the board shows its own range.
 - **Custom domain**, for **Company network** and **Public**, serves the board at the root of a domain of its own. Set it up like a status page's domain (DNS, reverse proxy keeping the `Host` header, then **Check**); see [Your own domain](33-status-page-oncall.md#your-own-domain). On that domain only the board answers.
 
@@ -230,7 +230,7 @@ With an empty box, the palette lists:
 - the pages of the current project, its on-call schedules and its status page settings
 - **New dashboard** and **Save this view**
 - projects, console settings, your account and the on-call view
-- the theme, the language, collapsing the sidebar, and switching to another project
+- the color mode, the language, collapsing the sidebar, and switching to another project
 
 Typing filters these together with the search results. **↑** and **↓** move, **Enter** opens, **Esc** closes.
 

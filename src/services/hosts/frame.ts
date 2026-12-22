@@ -1,7 +1,7 @@
 import type { HostAbilities, HostTarget } from '@/core/hosts/target';
 import { consoleLinks, hostAbilities, hostReady } from '@/core/hosts/target';
 import { certificateTargets } from '@/core/certs/targets';
-import type { ResourceConfig } from '@/core/resources/kinds';
+import type { ResourceConfig, ResourceKind } from '@/core/resources/kinds';
 import { explorerContext, offers } from '@/services/explorer/run';
 import type { ResourceRecord } from '@/services/resources/repo';
 import { getResource } from '@/services/resources/repo';
@@ -18,7 +18,7 @@ export interface ResourceFrame {
   consoleLinks: { key: string; url: string }[];
   tabs: { explorer: boolean; logs: boolean; certificates: boolean; revisions: boolean; executions: boolean };
   cluster: { id: string; name: string } | null;
-  members: { id: string; name: string; host: HostTarget['type'] }[];
+  members: { id: string; name: string; kind: ResourceKind; host: HostTarget['type'] }[];
 }
 
 export async function resourceFrame(resource: ResourceRecord): Promise<ResourceFrame> {
@@ -40,6 +40,6 @@ export async function resourceFrame(resource: ResourceRecord): Promise<ResourceF
       executions: abilities.executions !== null,
     },
     cluster: parent ? { id: parent.id, name: parent.name } : null,
-    members: resource.kind === 'cluster' ? targets.map((target) => ({ id: target.id, name: target.name, host: target.host.type })) : [],
+    members: resource.kind === 'cluster' ? targets.map((target) => ({ id: target.id, name: target.name, kind: target.kind, host: target.host.type })) : [],
   };
 }

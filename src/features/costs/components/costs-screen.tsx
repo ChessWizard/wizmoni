@@ -15,7 +15,7 @@ import { useFormat } from '@/shared/lib/format';
 import { SERIES_COLORS, Sparkline, StackedBars } from '@/shared/ui/charts';
 import { Icon } from '@/shared/ui/icons';
 import { Segmented } from '@/shared/ui/interactive';
-import { Chip, Empty, Notice, PageHead, Panel } from '@/shared/ui/primitives';
+import { Chip, Empty, Notice, PageHead, Panel, Trail } from '@/shared/ui/primitives';
 import { ResourceMark } from '@/shared/ui/tech-logos';
 import type { CostPayload } from '@/services/costs/read';
 import type { PickableResource } from '@/features/costs/components/resource-picker';
@@ -136,7 +136,7 @@ export function CostsScreen({
 
   return (
     <div className={embedded ? 'stack-lg' : 'page'}>
-      {embedded ? null : <PageHead eyebrow={t('costs.eyebrow')} title={scope.type === 'resource' ? scope.name : t('costs.title')} lede={t('costs.lede')} />}
+      {embedded ? null : <PageHead eyebrow={<Trail steps={[{ label: t('nav.resources'), href: `/p/${slug}/resources` }]} />} title={scope.type === 'resource' ? scope.name : t('costs.title')} lede={t('costs.lede')} />}
       <Panel title={t('costs.query')} icon="filter">
         <div className="costs-controls">
           <div className="field">

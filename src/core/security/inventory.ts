@@ -23,6 +23,7 @@ export interface ItemFacts {
   changedAt: number | null;
   risk?: PortRisk | null;
   disabled?: boolean;
+  limitDays?: number | null;
 }
 
 export interface ItemState {
@@ -42,7 +43,7 @@ export function rotationLimit(kind: SecurityKind, settings: Pick<SecuritySetting
 export function stateOf(facts: ItemFacts, settings: Pick<SecuritySettings, 'keyRotationDays' | 'secretRotationDays' | 'warnDays' | 'critDays'>, now: number): ItemState {
   const daysLeft = facts.expiresAt === null ? null : Math.floor((facts.expiresAt - now) / DAY);
   const ageDays = facts.changedAt === null ? null : Math.max(0, Math.floor((now - facts.changedAt) / DAY));
-  const limitDays = rotationLimit(facts.kind, settings);
+  const limitDays = facts.limitDays === undefined ? rotationLimit(facts.kind, settings) : facts.limitDays;
   const base = { daysLeft, ageDays, limitDays };
   if (facts.kind === 'open-port') return { ...base, state: 'exposed', severity: facts.risk === 'critical' ? 'CRIT' : 'WARN' };
   if (facts.disabled) return { ...base, state: 'expired', severity: 'CRIT' };
@@ -81,6 +82,11 @@ export interface SecurityHit {
   evidence: Record<string, unknown>;
 }
 
+export function ownLimit(detail: Record<string, unknown>): number | null | undefined {
+  if (!('limitDays' in detail)) return undefined;
+  return typeof detail.limitDays === 'number' ? detail.limitDays : null;
+}
+
 function isoDay(at: number): string {
   return new Date(at).toISOString().slice(0, 10);
 }
@@ -89,7 +95,7 @@ export function securityHits(items: SecurityHitInput[], settings: SecuritySettin
   const hits: SecurityHit[] = [];
   for (const item of items) {
     if (isAccepted(item, now)) continue;
-    const facts: ItemFacts = { kind: item.kind, expiresAt: item.expiresAt, changedAt: item.changedAt, risk: (item.detail.risk as PortRisk | undefined) ?? null, disabled: item.detail.disabled === true };
+    const facts: ItemFacts = { kind: item.kind, expiresAt: item.expiresAt, changedAt: item.changedAt, risk: (item.detail.risk as PortRisk | undefined) ?? null, disabled: item.detail.disabled === true, limitDays: ownLimit(item.detail) };
     const state = stateOf(facts, settings, now);
     if (state.severity === 'OK') continue;
     const evidence = { kind: item.kind, account: item.account, ...item.detail, expiresAt: item.expiresAt ? new Date(item.expiresAt).toISOString() : null, changedAt: item.changedAt ? new Date(item.changedAt).toISOString() : null };

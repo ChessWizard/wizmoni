@@ -145,7 +145,9 @@ export function ForecastView({ project, report, canConfigure }: { project: { id:
   if (!report.rows.length)
     return (
       <div className="stack-lg">
-        <Empty title={t('forecast.empty')} body={t('forecast.emptyBody')} />
+        <Panel>
+          <Empty title={t('forecast.empty')} body={t('forecast.emptyBody')} />
+        </Panel>
         {report.short.length ? <Notice tone="info">{t('forecast.shortList', { list: report.short.map((item) => `${item.name} · ${metricLabel(t, item.key)} (${format.number(item.days, 1)} d)`).join(', ') })}</Notice> : null}
         {canConfigure ? <Settings project={project} report={report} /> : null}
       </div>

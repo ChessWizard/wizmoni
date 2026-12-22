@@ -63,7 +63,7 @@ export default async function TestsPage({ params, searchParams }: { params: Prom
 
   return (
     <div className="page">
-      <PageHead eyebrow={t('nav.tests')} title={t('tests.title')} lede={t('tests.lede')} />
+      <PageHead eyebrow={t('nav.section.tests')} title={t('tests.title')} lede={t('tests.lede')} />
       {active && tab !== 'chaos' ? <ActiveRunBanner project={ref} run={active} canOperate={canOperate} /> : null}
       <TabNav label={t('tests.title')} skeleton="list" items={TABS.map((item) => ({ href: item === 'overview' ? base : `${base}?tab=${item}`, label: t(`tests.tab.${item}`), icon: TAB_ICON[item], on: tab === item }))} />
       {body}

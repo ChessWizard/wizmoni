@@ -4,7 +4,7 @@ import { Prisma } from '@prisma/client';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import type { Role } from '@/core/auth/roles';
-import { canAssign, passwordProblem, ROLES } from '@/core/auth/roles';
+import { canAssign, canManagePerson, passwordProblem, ROLES } from '@/core/auth/roles';
 import type { ProjectClaudeInput } from '@/core/claude/processes';
 import { projectClaudeInputSchema } from '@/core/claude/processes';
 import type { ScopesInput } from '@/core/claude/scopes';
@@ -203,19 +203,8 @@ async function editableUser(actorId: string, actorRole: Role, id: string): Promi
   if (id === actorId) return { ok: false, error: 'users.error.self' };
   const target = await prisma.user.findUnique({ where: { id } });
   if (!target) return { ok: false, error: 'users.error.missing' };
-  if (target.role === 'OWNER' || !canAssign(actorRole, target.role)) return { ok: false, error: 'users.error.role' };
+  if (!canManagePerson({ id: actorId, role: actorRole }, target)) return { ok: false, error: 'users.error.role' };
   return { ok: true, target };
-}
-
-export async function setUserRoleAction(id: string, role: Role): Promise<FormResult> {
-  const actor = await requirePermission('admin');
-  const check = await editableUser(actor.id, actor.role, id);
-  if (!check.ok) return { error: check.error };
-  if (!canAssign(actor.role, role)) return { error: 'users.error.role' };
-  await prisma.user.update({ where: { id }, data: { role } });
-  await audit('user.role', { email: check.target.email, from: check.target.role, to: role }, { userId: actor.id });
-  revalidatePath('/settings');
-  return { ok: 'form.saved' };
 }
 
 export async function setUserDisabledAction(id: string, disabled: boolean): Promise<FormResult> {
@@ -280,6 +269,8 @@ export async function createInvitationAction(input: z.input<typeof invitationSch
 
 export async function revokeInvitationAction(id: string): Promise<FormResult> {
   const actor = await requirePermission('admin');
+  const invitation = await prisma.invitation.findUnique({ where: { id }, select: { role: true } });
+  if (invitation && !canAssign(actor.role, invitation.role)) return { error: 'users.error.role' };
   if (!(await revokeInvitation(id))) return { error: 'invite.error.revoked' };
   await audit('user.invitation.revoked', { id }, { userId: actor.id });
   revalidatePath('/settings');

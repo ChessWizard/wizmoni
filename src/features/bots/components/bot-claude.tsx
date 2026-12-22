@@ -13,26 +13,11 @@ import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
 import { Notice, Panel } from '@/shared/ui/primitives';
 import { applyBotDesignAction, designBotAction } from '../actions';
+import { FIELD_LABEL } from './bot-bits';
 
 const FIELDS = ['description', 'persona', 'tone', 'answerLength', 'addressForm', 'emoji', 'language', 'languages', 'primaryLanguage', 'greeting', 'unknownPolicy', 'handoffMessage', 'avoid'] as const;
 type DesignField = (typeof FIELDS)[number];
 type Values = Pick<BotDesign, DesignField>;
-
-const LABEL: Record<DesignField, MessageKey> = {
-  description: 'bots.field.description',
-  persona: 'bots.field.persona',
-  tone: 'bots.field.tone',
-  answerLength: 'bots.field.length',
-  addressForm: 'bots.field.addressForm',
-  emoji: 'bots.field.emoji',
-  language: 'bots.field.language',
-  languages: 'bots.field.languages',
-  primaryLanguage: 'bots.field.primaryLanguage',
-  greeting: 'bots.field.greeting',
-  unknownPolicy: 'bots.field.unknown',
-  handoffMessage: 'bots.field.handoffMessage',
-  avoid: 'bots.field.avoid',
-};
 
 const LONG: ReadonlySet<DesignField> = new Set(['persona', 'greeting', 'handoffMessage', 'avoid', 'description']);
 
@@ -211,7 +196,7 @@ export function BotClaude({ data }: { data: BotDetail }) {
                   <li key={field} className="bot-design-row">
                     <label className="check">
                       <input type="checkbox" checked={!skipped.has(field)} onChange={() => toggle(field)} />
-                      <b>{t(LABEL[field])}</b>
+                      <b>{t(FIELD_LABEL[field])}</b>
                     </label>
                     <div className="bot-design-values">
                       <div className="bot-design-value">

@@ -1,3 +1,4 @@
+import type { DraftField } from '@/core/bots/draft';
 import type { BotPurpose, BotProvider } from '@/core/bots/model';
 import type { MessageKey, Translator } from '@/shared/i18n/translate';
 import type { IconName } from '@/shared/ui/icons';
@@ -35,3 +36,25 @@ export function presetPersona(t: Translator, purpose: BotPurpose): string {
   const key = PERSONA_KEYS[purpose];
   return key ? t(key) : '';
 }
+
+export const FIELD_LABEL: Record<DraftField, MessageKey> = {
+  name: 'bots.field.name',
+  description: 'bots.field.description',
+  purpose: 'bots.field.purpose',
+  audience: 'bots.field.audience',
+  persona: 'bots.field.persona',
+  greeting: 'bots.field.greeting',
+  projects: 'bots.field.projects',
+  language: 'bots.field.language',
+  languages: 'bots.field.languages',
+  primaryLanguage: 'bots.field.primaryLanguage',
+  tone: 'bots.field.tone',
+  addressForm: 'bots.field.addressForm',
+  emoji: 'bots.field.emoji',
+  answerLength: 'bots.field.length',
+  unknownPolicy: 'bots.field.unknown',
+  handoffMessage: 'bots.field.handoffMessage',
+  avoid: 'bots.field.avoid',
+  actions: 'bots.field.actions',
+  knowledge: 'bots.tab.knowledge',
+};

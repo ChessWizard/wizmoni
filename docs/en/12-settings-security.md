@@ -17,49 +17,84 @@ wizmoni splits the console into **areas** and gives every person a **level** in 
 | Operate | Also acts on what exists: acknowledges, runs, replies, writes and publishes |
 | Configure | Also changes how the area is set up |
 
-The areas are resources (overview, map, traces, revisions, certificates, jobs and the explorers), dashboards (with saved views, reports and shared links), insights, reliability (SLOs, synthetic checks, the status page), incidents (with on-call, runbooks and postmortems), notifications, the assistant, help centers, delivery, planning, costs, flows, backups, tests, security and access, project settings, and — console-wide — bots.
+The areas are resources (overview, map, traces, revisions, certificates, jobs and the explorers), dashboards (with saved views, reports and shared links), insights, reliability (SLOs, synthetic checks, the status page), incidents (with on-call, runbooks and postmortems), notifications, the assistant, help centers, delivery, planning, costs, flows, backups, environments, secrets, tests, security and access, project settings, and — console-wide — bots.
 
 A **role** is a starting set of levels:
 
 | Role | Starts with |
 |---|---|
-| Viewer | View in every project area |
+| Viewer | View in every project area except environments and secrets |
 | Editor | Configure dashboards and help centers, operate the assistant, view insights, reliability and incidents; nothing else |
 | Support | Operate help centers, incidents and bot conversations, view reliability, notifications, dashboards and insights; nothing else |
-| Developer | Builds and runs the system: configure resources, flows and tests; operate every other area (deploys, pipelines, dashboards, incidents, backups); view help centers, costs, security and project settings; no bots |
-| Admin | Configure everything, people and console settings too |
-| Owner | Like admin; cannot be removed or demoted |
+| Developer | Builds and runs the system: configure resources, flows and tests; operate every other area (deploys, pipelines, environments and secrets, dashboards, incidents, backups); view help centers, costs, security and project settings; no bots |
+| Admin | Configure everything, people and console settings too; an owner can narrow a single admin |
+| Owner | Every permission; cannot be removed, demoted or narrowed |
 
-Owners and admins change the levels of the viewer, editor, support and developer roles under **Settings → Roles and permissions**; everyone with that role follows, and **Back to defaults** restores the shipped set. Owner and admin always have every permission.
+Owners and admins change the levels of the viewer, editor, support and developer roles under **Settings → Roles and permissions**; everyone with that role follows, and **Back to defaults** restores the shipped set. The owner always has every permission; an admin starts with every permission.
 
 Developer replaces the former Operator role: people, invitations, project roles and SSO role mappings that said operator became developer on upgrade, and `OPERATOR` is still accepted in an SSO role map. A customized operator role is not carried over; Developer starts from its own defaults.
 
-On top of the role, each person can have **their own exceptions**: under **Settings → People → Access**, an admin raises or lowers single areas for that person, changes their console role and sets their role in each project (default, no access, or another role). **Set up with Claude** takes a plain description — "support lead, writes help articles in every language, answers WhatsApp, must not see costs" — and suggests a role, area exceptions and project access with a reason for each; nothing changes until you save.
-
 The assistant follows the same levels: it only reads the areas the person can see, and its tools are offered accordingly. Console administration — people, roles, single sign-on, mail, giving bots access to projects — stays with admins and owners.
 
-Admins add people under **Settings → People** with a role and an initial password, give roles up to their own (never owner), disable accounts (which ends their sessions) and set new passwords. Everyone can change their own password under **My account**. Passwords are at least 10 characters and stored with scrypt.
+### One person's access
+
+On top of the role, each person can have **their own exceptions**. **Settings → People** lists everyone, with search and filters by role, for people with exceptions and for disabled accounts. Choose a person to see and change what they can do:
+
+| Part | What it does |
+|---|---|
+| **Role** | One card per role with what it starts with. A person's exceptions stay when you change the role. |
+| **Permissions by area** | Every area has four steps: no access, view, operate and configure. Click a step to raise or lower this person there. The dot under a step marks what the role gives; a green edge means more than the role, an amber edge less. **Back to the role** removes the exception. |
+| **Assistant access** | Which kinds of data the assistant may read for this person ([Assistant access](11-assistant.md#assistant-access)). |
+| **Projects** | Their role in each project: the default, no access, or another role. |
+| **What … sees** | The project pages they can open with the settings on the screen, before you save them. |
+| **Access history** | Who changed what for this person, and when. |
+
+A bar counts the unsaved changes, and nothing changes until **Save access**; a saved change applies from the person's next click. Two shortcuts fill in the form for you: **Copy access from** takes over another person's access, and **Set up with Claude** takes a plain description — "support lead, writes help articles in every language, answers WhatsApp, must not see costs" — and suggests a role, area exceptions and project access with a reason for each.
+
+**Who may change whom.** The owner can change everyone else. An admin can change people whose role is below admin, can give them only such roles, and can raise nobody above the admin's own level in an area. Nobody can change their own access.
+
+**Add** creates people in one of two ways: an invitation link they open themselves, or an account with a password you set and pass on. From a person's page you can also set a new password or disable the account; both end their open sessions. Everyone can change their own password under **My account**. Passwords are at least 10 characters and stored with scrypt.
 
 **Project roles.** A person can have a different role in one project than in the console: higher, lower or no access at all. A project can also be restricted to its members. Owners always keep full access. Both are set under the project's **Security → Access**; see [Security](31-security.md#project-access).
 
-**Assistant access** is set beside the areas: the role matrix has an **Assistant access by role** table, and a person's **Access** dialog has their own boxes. Owners and admins always have full assistant access. See [Assistant access](11-assistant.md#assistant-access).
+**Assistant access** is set beside the areas: the role matrix has an **Assistant access by role** table, and a person's page under **People** has their own boxes. Owners and admins always have full assistant access. See [Assistant access](11-assistant.md#assistant-access).
 
 ## Console settings
 
 **Settings** is split into tabs; each person sees the ones their role allows.
 
 - **General** — the target utilisation capacity estimates aim at (70%), how long notifications are kept, and the **branding**: the console's name, description, logo and favicon, dropped or chosen from your computer (PNG, JPEG, WebP, SVG or ICO, up to 1 MB) and kept in wizmoni's data folder (`/data` in the container) rather than linked from elsewhere, shown in the side bar, on the sign-in page and in the browser tab.
-- **People** (admins) — the accounts with their roles, and **invitations**: an admin enters an address, a name and a role and gets a link that works once, for seven days, to set up that account with its own password. A newer invitation to the same address replaces the older; any can be withdrawn. Accounts can also be created with an initial password, disabled (which ends their sessions) or given a new password.
+- **Appearance** (owners) — the console's theme for everyone and the default color mode; see [Themes](#themes).
+- **People** (admins) — the accounts, what each person can do ([One person's access](#one-persons-access)), and **invitations**: an admin enters an address, a name and a role and gets a link that works once, for seven days, to set up that account with its own password. A newer invitation to the same address replaces the older; any can be withdrawn.
+- **Roles and permissions** (admins) — what each role starts with; see [Roles](#roles).
 - **Security** (admins) — **single sign-on** with Google Workspace or any OpenID Connect provider (who can sign in, roles from groups, and whether passwords stay allowed), and **audit log export** to Cloud Storage, BigQuery, a webhook, Splunk or a syslog server. See [Security](31-security.md).
 - **Claude assistant** — the engine, model and effort of each scope (chat, on-demand analysis, automatic analysis, periodic review), when the background scopes run, server-side fallback, and the API key. See [The Claude assistant](11-assistant.md).
 - **Email** (admins) — how wizmoni sends email for pages to on-call people and email channels: through an SMTP server or through Brevo. For SMTP, the connection is TLS from the first byte (usually port 465), STARTTLS (usually 587) or plain for a relay on a trusted network; the server's certificate is checked unless you turn that off for a self-signed one. For **Brevo**, paste a v3 API key (`xkeysib-…`, from **SMTP & API → API keys** in Brevo; an SMTP key does not work here) and a sender address verified in Brevo; wizmoni checks the key with Brevo when you save it and sends through Brevo's transactional email API over HTTPS, so no SMTP port needs to be open. Passwords and API keys are stored encrypted; **Send me a test email** checks it all. See [Incidents](26-incidents.md).
 - **My machines** — each person's own paired computers, which run Claude Code for them.
 - **Data** — how long every collection, the minute rollups and the hourly rollups are kept, and what the metric store holds. See [Where the data lives](16-data.md).
-- **My account** — name and password, and the **theme** (light, dark or the system's) and **language**. Theme and language belong to the browser: they are kept in that browser only and change nothing for anyone else.
+- **My account** — name and password, and the **color mode** (dark, light or the system's) and **language**. Both belong to the browser: they are kept in that browser only and change nothing for anyone else.
+
+## Themes
+
+**Settings → Appearance** changes how the whole console looks, for everyone, without a new installation. Only an owner sees this tab. A theme changes more than colors: where the menu is, the typeface, how much fits on a page, and the shape of cards, tables and buttons. Every theme has a dark and a light version.
+
+| Theme | What it is like |
+|---|---|
+| **Observatory** | The original theme: a side menu, soft panels and glowing signal colors |
+| **Control room** | The most data on one screen: narrow section tiles, a strip of pages and tight spacing. Color is used only for state |
+| **Classic console** | Familiar from cloud consoles: a dark bar across the top, cards with title bands and striped tables |
+| **Report** | Made for reading: menus on top, a narrower page, serif titles and rules instead of boxes |
+| **Terminal** | One monospaced typeface, titles set on the frame, sharp corners and phosphor green |
+| **Glass** | A floating menu and translucent panes over a colored sky, with round shapes |
+| **High contrast** | Larger text, thick frames, big buttons and no motion, for low vision and for screens read from afar |
+
+Choosing a theme only tries it: you see it on every page you open, a bar at the bottom says so, and nobody else notices. **Apply for everyone** makes it the console's theme; every open console changes within a few seconds, without a reload. **Stop trying** goes back.
+
+**Default color mode** is for people who have not chosen dark or light themselves; everyone can switch their own from the menu at the top right. Public status pages, help centers and shared dashboards keep the look they have. Each change is written to the audit log.
 
 ## Secrets
 
-`AUTH_SECRET` signs session cookies and encrypts every stored secret with AES-256-GCM: NATS tokens, passwords, NKey seeds and `.creds` files, TLS private keys, Kubernetes tokens, endpoint credentials, SFTP private keys and backup passphrases, Google Cloud key files, notification channel addresses and keys (Slack webhook URLs, webhook signing secrets and header values, PagerDuty and Opsgenie keys), synthetic check and test scenario secrets, the SMTP password, the Brevo API key, the Anthropic API key, the tokens and secrets of bot channels (Slack bot and app tokens, WhatsApp access tokens, app secrets and verify tokens, and the API keys and webhook secrets of meeting bot services), the GitHub, GitLab and Argo CD tokens of delivery connections, the single sign-on client secret and the audit export secrets (the signing secret, the secret header value and the Splunk HEC token). Secrets are never sent back to the browser; forms show that one is stored and keep it when left empty. Back up `AUTH_SECRET` with the database: without it stored secrets cannot be read. Ingest tokens are different: wizmoni never needs them back, so it keeps only an HMAC of each, keyed with `AUTH_SECRET`; changing `AUTH_SECRET` turns every ingest token off.
+`AUTH_SECRET` signs session cookies and encrypts every stored secret with AES-256-GCM: NATS tokens, passwords, NKey seeds and `.creds` files, TLS private keys, Kubernetes tokens, endpoint credentials, SFTP private keys and backup passphrases, Google Cloud key files, notification channel addresses and keys (Slack webhook URLs, webhook signing secrets and header values, PagerDuty and Opsgenie keys), synthetic check and test scenario secrets, the SMTP password, the Brevo API key, the Anthropic API key, the secrets of environments, the tokens of connected secret stores and the SSH keys of `.env` file targets ([Environments and secrets](41-environments-secrets.md)), the tokens and secrets of bot channels (Slack bot and app tokens, WhatsApp access tokens, app secrets and verify tokens, and the API keys and webhook secrets of meeting bot services), the GitHub, GitLab and Argo CD tokens of delivery connections, the single sign-on client secret and the audit export secrets (the signing secret, the secret header value and the Splunk HEC token). Secrets are never sent back to the browser; forms show that one is stored and keep it when left empty. The one exception is a secret of an environment that allows it, shown to a person who may configure secrets after they type their password ([Seeing a secret](41-environments-secrets.md#seeing-a-secret)). Back up `AUTH_SECRET` with the database: without it stored secrets cannot be read. Ingest tokens and the keys with which servers fetch their environment are different: wizmoni never needs them back, so it keeps only an HMAC of each, keyed with `AUTH_SECRET`; changing `AUTH_SECRET` turns all of them off.
 
 ## Paired machines
 
@@ -71,7 +106,7 @@ Sessions last 14 days in an HTTP-only cookie. Serve wizmoni over HTTPS behind a 
 
 ## What wizmoni connects to
 
-Only what you configure: your NATS, Redis, ClickHouse and PostgreSQL servers, your endpoints and every TLS address for its certificate, the addresses your synthetic checks call, the Google Cloud APIs of your credentials (Cloud Run, Cloud Monitoring, Cloud Logging, Compute Engine, Memorystore, Cloud Storage, OAuth token endpoint, or the metadata server), Kubernetes API servers, Docker engines, SFTP servers, your Slack webhooks, Slack (slack.com, over a Socket Mode connection) for Slack bots, Meta's Graph API (graph.facebook.com) for WhatsApp bots, Recall.ai (`<region>.recall.ai` and the download links it returns for transcripts) or your Attendee server for Google Meet bots, Google Cloud Text-to-Speech (texttospeech.googleapis.com) for their spoken answers through Recall.ai, your own webhook endpoints, PagerDuty (events.pagerduty.com) and Opsgenie (api.opsgenie.com or api.eu.opsgenie.com) for channels of those types, your SMTP server or Brevo (api.brevo.com), flow webhooks, the CI/CD providers of your delivery connections (GitHub at api.github.com or your GitHub Enterprise Server, GitLab at gitlab.com or your own instance, Cloud Build at cloudbuild.googleapis.com with build logs from logging.googleapis.com, and your Argo CD server), Anthropic when the API engine is used, your single sign-on provider (for Google Workspace: accounts.google.com, oauth2.googleapis.com and www.googleapis.com), the IAM API (iam.googleapis.com) for the dates of service account keys, and the audit export destinations you add (Cloud Storage, BigQuery, webhooks, a Splunk HTTP Event Collector or a syslog server). Paired machines connect to wizmoni, never the other way; so do services and pipelines that send traces, deploy reports and k6 load test summaries with an ingest token. Chaos experiments scale through the Cloud Run, Kubernetes and Docker connections the resource already uses. No telemetry.
+Only what you configure: your NATS, Redis, ClickHouse and PostgreSQL servers, your endpoints and every TLS address for its certificate, the addresses your synthetic checks call, the Google Cloud APIs of your credentials (Cloud Run, Cloud Monitoring, Cloud Logging, Compute Engine, Memorystore, Cloud Storage, Secret Manager, OAuth token endpoint, or the metadata server), Kubernetes API servers, Docker engines, SFTP servers, the servers whose `.env` file an environment writes (over SSH), your Vault server, your Slack webhooks, Slack (slack.com, over a Socket Mode connection) for Slack bots, Meta's Graph API (graph.facebook.com) for WhatsApp bots, Recall.ai (`<region>.recall.ai` and the download links it returns for transcripts) or your Attendee server for Google Meet bots, Google Cloud Text-to-Speech (texttospeech.googleapis.com) for their spoken answers through Recall.ai, your own webhook endpoints, PagerDuty (events.pagerduty.com) and Opsgenie (api.opsgenie.com or api.eu.opsgenie.com) for channels of those types, your SMTP server or Brevo (api.brevo.com), flow webhooks, the CI/CD providers of your delivery connections (GitHub at api.github.com or your GitHub Enterprise Server, GitLab at gitlab.com or your own instance, Cloud Build at cloudbuild.googleapis.com with build logs from logging.googleapis.com, and your Argo CD server), Anthropic when the API engine is used, your single sign-on provider (for Google Workspace: accounts.google.com, oauth2.googleapis.com and www.googleapis.com), the IAM API (iam.googleapis.com) for the dates of service account keys, and the audit export destinations you add (Cloud Storage, BigQuery, webhooks, a Splunk HTTP Event Collector or a syslog server). Paired machines connect to wizmoni, never the other way; so do services and pipelines that send traces, deploy reports and k6 load test summaries with an ingest token. Chaos experiments scale through the Cloud Run, Kubernetes and Docker connections the resource already uses. No telemetry.
 
 ## Audit
 

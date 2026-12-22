@@ -4,31 +4,36 @@ import { routeSkeleton } from '@/shared/ui/route-skeleton';
 
 describe('routeSkeleton', () => {
   it('shapes each section of a project', () => {
-    expect(routeSkeleton('/p/acme')).toEqual({ layout: 'chart', tabs: 0, head: true });
-    expect(routeSkeleton('/p/acme/delivery?tab=pulls')).toEqual({ layout: 'tiles', tabs: 3, head: true });
-    expect(routeSkeleton('/p/acme/delivery/workflow')).toEqual({ layout: 'form', tabs: 0, head: true });
-    expect(routeSkeleton('/p/acme/delivery/pull/r1/12/conflicts')).toEqual({ layout: 'detail', tabs: 0, head: true });
-    expect(routeSkeleton('/p/acme/costs')).toEqual({ layout: 'chart', tabs: 5, head: true });
-    expect(routeSkeleton('/p/acme/insights/')).toEqual({ layout: 'list', tabs: 4, head: true });
-    expect(routeSkeleton('/p/acme/dashboards/d1')).toEqual({ layout: 'cards', tabs: 0, head: true });
-    expect(routeSkeleton('/p/acme/incidents/7')).toEqual({ layout: 'detail', tabs: 0, head: true });
-    expect(routeSkeleton('/p/acme/reliability/slo/s1')).toEqual({ layout: 'chart', tabs: 0, head: true });
+    expect(routeSkeleton('/p/acme')).toEqual({ layout: 'chart', tabs: 0 });
+    expect(routeSkeleton('/p/acme/delivery?tab=pulls')).toEqual({ layout: 'tiles', tabs: 3 });
+    expect(routeSkeleton('/p/acme/delivery/workflow')).toEqual({ layout: 'form', tabs: 0 });
+    expect(routeSkeleton('/p/acme/delivery/pull/r1/12/conflicts')).toEqual({ layout: 'detail', tabs: 0 });
+    expect(routeSkeleton('/p/acme/costs')).toEqual({ layout: 'chart', tabs: 5 });
+    expect(routeSkeleton('/p/acme/insights/')).toEqual({ layout: 'list', tabs: 4 });
+    expect(routeSkeleton('/p/acme/dashboards/d1')).toEqual({ layout: 'cards', tabs: 0 });
+    expect(routeSkeleton('/p/acme/incidents/7')).toEqual({ layout: 'detail', tabs: 0 });
+    expect(routeSkeleton('/p/acme/reliability/slo/s1')).toEqual({ layout: 'chart', tabs: 0 });
   });
 
-  it('drops the head under the resource tabs', () => {
-    expect(routeSkeleton('/p/acme/resources')).toEqual({ layout: 'list', tabs: 0, head: true });
-    expect(routeSkeleton('/p/acme/resources/new')).toEqual({ layout: 'form', tabs: 0, head: true });
-    expect(routeSkeleton('/p/acme/resources/r1')).toEqual({ layout: 'chart', tabs: 0, head: false });
-    expect(routeSkeleton('/p/acme/resources/r1/logs?level=error')).toEqual({ layout: 'list', tabs: 0, head: false });
-    expect(routeSkeleton('/p/acme/resources/r1/edit')).toEqual({ layout: 'form', tabs: 0, head: false });
-    expect(routeSkeleton('/p/acme/resources/r1/costs')).toEqual({ layout: 'tiles', tabs: 0, head: false });
+  it('keeps room for the tabs of a resource', () => {
+    expect(routeSkeleton('/p/acme/resources')).toEqual({ layout: 'list', tabs: 0 });
+    expect(routeSkeleton('/p/acme/resources/new')).toEqual({ layout: 'form', tabs: 0 });
+    expect(routeSkeleton('/p/acme/resources/r1')).toEqual({ layout: 'chart', tabs: 5 });
+    expect(routeSkeleton('/p/acme/resources/r1/logs?level=error')).toEqual({ layout: 'list', tabs: 5 });
+    expect(routeSkeleton('/p/acme/resources/r1/edit')).toEqual({ layout: 'form', tabs: 5 });
+    expect(routeSkeleton('/p/acme/resources/r1/costs')).toEqual({ layout: 'tiles', tabs: 5 });
+  });
+
+  it('shapes the help centers and one of them', () => {
+    expect(routeSkeleton('/p/acme/help')).toEqual({ layout: 'cards', tabs: 0 });
+    expect(routeSkeleton('/p/acme/help/c1?tab=design')).toEqual({ layout: 'form', tabs: 5 });
   });
 
   it('covers the console pages and falls back to tiles', () => {
-    expect(routeSkeleton('/projects')).toEqual({ layout: 'cards', tabs: 0, head: true });
-    expect(routeSkeleton('/projects/new')).toEqual({ layout: 'form', tabs: 0, head: true });
-    expect(routeSkeleton('/settings?tab=people')).toEqual({ layout: 'form', tabs: 6, head: true });
-    expect(routeSkeleton('/')).toEqual({ layout: 'tiles', tabs: 0, head: true });
+    expect(routeSkeleton('/projects')).toEqual({ layout: 'cards', tabs: 0 });
+    expect(routeSkeleton('/projects/new')).toEqual({ layout: 'form', tabs: 0 });
+    expect(routeSkeleton('/settings?tab=people')).toEqual({ layout: 'form', tabs: 6 });
+    expect(routeSkeleton('/')).toEqual({ layout: 'tiles', tabs: 0 });
   });
 });
 

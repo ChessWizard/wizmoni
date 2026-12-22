@@ -1,5 +1,4 @@
 import { permits } from '@/core/auth/claims';
-import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { blankScenario } from '@/core/tests/generate';
 import type { ScenarioType } from '@/core/tests/model';
@@ -10,7 +9,7 @@ import { serverTranslator } from '@/services/panel/translator';
 import { baseUrlOf } from '@/services/tests/facts';
 import { runRows } from '@/services/tests/runs';
 import { scenarioDetail } from '@/services/tests/scenarios';
-import { PageHead } from '@/shared/ui/primitives';
+import { PageHead, Trail } from '@/shared/ui/primitives';
 import { loadProjectArea } from '@/features/projects/load';
 import { ScenarioEditor } from '@/features/tests/components/scenario-editor';
 
@@ -22,7 +21,7 @@ export default async function ScenarioPage({ params, searchParams }: { params: P
   const canOperate = permits(project.access, 'tests', 'operate');
   const canConfigure = permits(project.access, 'tests', 'configure');
   const ref = { id: project.id, slug: project.slug };
-  const eyebrow = <Link href={`/p/${project.slug}/tests?tab=scenarios`}>{t('tests.tab.scenarios')}</Link>;
+  const eyebrow = <Trail steps={[{ label: t('nav.tests'), href: `/p/${project.slug}/tests` }, { label: t('tests.tab.scenarios'), href: `/p/${project.slug}/tests?tab=scenarios` }]} />;
 
   if (id === 'new') {
     if (!canOperate) notFound();

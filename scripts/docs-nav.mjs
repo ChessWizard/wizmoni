@@ -57,6 +57,7 @@ export const SECTIONS = [
   { slug: '38-bots', en: 'Bots', tr: 'Botlar' },
   { slug: '39-help-center', en: 'Help center', tr: 'Yardım merkezi' },
   { slug: '40-semantic-search', en: 'Semantic search', tr: 'Anlamsal arama' },
+  { slug: '41-environments-secrets', en: 'Environments and secrets', tr: 'Ortamlar ve gizli değerler' },
 ];
 
 const WORDS = {

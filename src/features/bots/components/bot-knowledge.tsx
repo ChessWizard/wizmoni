@@ -113,14 +113,14 @@ export function BotKnowledge({ botId, entries }: { botId: string; entries: Knowl
         size="lg"
         title={editing?.id ? t('bots.knowledge.edit') : t('bots.knowledge.add')}
         footer={
-          <div className="row">
-            <button type="button" className="btn btn-primary" disabled={pending || !editing?.title.trim() || !editing?.content.trim()} onClick={save}>
-              {t('common.save')}
-            </button>
+          <>
             <button type="button" className="btn btn-ghost" onClick={() => setEditing(null)}>
               {t('common.cancel')}
             </button>
-          </div>
+            <button type="button" className="btn btn-primary" disabled={pending || !editing?.title.trim() || !editing?.content.trim()} onClick={save}>
+              {t('common.save')}
+            </button>
+          </>
         }
       >
         {editing ? (

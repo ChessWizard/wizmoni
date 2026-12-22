@@ -11,7 +11,7 @@ import { useFormat } from '@/shared/lib/format';
 import { Meter } from '@/shared/ui/charts';
 import { Icon } from '@/shared/ui/icons';
 import { ConfirmButton } from '@/shared/ui/interactive';
-import { Chip, Empty, Notice, PageHead, Panel } from '@/shared/ui/primitives';
+import { Chip, Empty, Notice, PageHead, Panel, Trail } from '@/shared/ui/primitives';
 import { rolloutAction, setTrafficAction } from '../actions';
 import { DeployPanel, RevisionDetail } from './revision-deploy';
 import { CURRENT_TEMPLATE } from '@/core/revisions/template';
@@ -114,7 +114,7 @@ function SplitEditor({ resourceId, view }: { resourceId: string; view: Revisions
   );
 }
 
-export function RevisionsScreen({ resource, view, canOperate }: { resource: { id: string; name: string }; view: RevisionsView; canOperate: boolean }) {
+export function RevisionsScreen({ slug, resource, view, canOperate }: { slug: string; resource: { id: string; name: string }; view: RevisionsView; canOperate: boolean }) {
   const t = useTranslator();
   const format = useFormat();
   const router = useRouter();
@@ -134,7 +134,7 @@ export function RevisionsScreen({ resource, view, canOperate }: { resource: { id
   return (
     <div className="page">
       <PageHead
-        eyebrow={t('revisions.eyebrow')}
+        eyebrow={<Trail steps={[{ label: t('nav.resources'), href: `/p/${slug}/resources` }]} />}
         title={resource.name}
         lede={t(isRun ? 'revisions.lede.cloudRun' : 'revisions.lede.kubernetes')}
         actions={

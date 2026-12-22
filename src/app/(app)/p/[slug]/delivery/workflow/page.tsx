@@ -10,7 +10,7 @@ import { DeliveryError } from '@/services/delivery/repos';
 import { prisma } from '@/services/db/client';
 import { serverTranslator } from '@/services/panel/translator';
 import type { MessageKey } from '@/shared/i18n/translate';
-import { ButtonLink, Empty, Notice, PageHead } from '@/shared/ui/primitives';
+import { ButtonLink, Empty, Notice, PageHead, Trail } from '@/shared/ui/primitives';
 import type { StudioInitial, StudioResource } from '@/features/delivery/components/workflow-studio';
 import { WorkflowStudio } from '@/features/delivery/components/workflow-studio';
 import { loadProjectArea } from '@/features/projects/load';
@@ -33,7 +33,7 @@ export default async function WorkflowPage({ params, searchParams }: { params: P
   if (!repositories.length) {
     return (
       <div className="page">
-        <PageHead eyebrow={t('nav.delivery')} title={t('delivery.workflow.title')} lede={t('delivery.workflow.lede')} />
+        <PageHead eyebrow={<Trail steps={[{ label: t('nav.delivery'), href: `/p/${project.slug}/delivery` }]} />} title={t('delivery.workflow.title')} lede={t('delivery.workflow.lede')} />
         <Empty title={t('delivery.workflow.noRepositories')} body={t('delivery.workflow.noRepositoriesBody')} action={<ButtonLink href={`${base}?tab=repositories`} icon="plus">{t('delivery.workflow.addRepository')}</ButtonLink>} />
       </div>
     );
@@ -75,7 +75,7 @@ export default async function WorkflowPage({ params, searchParams }: { params: P
   return (
     <div className="page">
       <PageHead
-        eyebrow={`${t('nav.delivery')} · ${repository.owner}/${repository.name}`}
+        eyebrow={<Trail steps={[{ label: t('nav.delivery'), href: `/p/${project.slug}/delivery` }, { label: `${repository.owner}/${repository.name}` }]} />}
         title={initial.source === 'new' ? t('delivery.workflow.title') : initial.path}
         lede={t('delivery.workflow.lede')}
         actions={<ButtonLink href={`${base}?tab=pipelines`} icon="activity">{t('delivery.workflow.backToPipelines')}</ButtonLink>}

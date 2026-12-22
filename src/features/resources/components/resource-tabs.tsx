@@ -12,7 +12,7 @@ import type { IconName } from '@/shared/ui/icons';
 import { Icon } from '@/shared/ui/icons';
 import { pathOf, usePendingHref } from '@/shared/ui/navigation-pending';
 import { routeSkeleton } from '@/shared/ui/route-skeleton';
-import { PageSkeleton } from '@/shared/ui/skeleton';
+import { BodySkeleton } from '@/shared/ui/skeleton';
 
 /**
  * The tabs over every page of a resource, with where it runs and the cluster it belongs to.
@@ -38,6 +38,7 @@ export function ResourceTabs({
   const pending = usePendingHref(scope);
   const current = usePathname() ?? '';
   const pathname = pending ? pathOf(pending) : current;
+  const memberKind = kind === 'cluster' ? frame.members[0]?.kind : undefined;
   const tabs: { href: string; label: MessageKey; icon: IconName; show: boolean }[] = [
     { href: base, label: 'resourceTab.overview', icon: 'overview', show: true },
     { href: `${base}/explorer`, label: 'resourceTab.explorer', icon: 'terminal', show: frame.tabs.explorer },
@@ -63,6 +64,10 @@ export function ResourceTabs({
           ))}
       </div>
       <div className="resource-tabs-meta">
+        <span className="chip">
+          <Icon name={kind === 'cluster' ? 'cluster' : 'resources'} size={12} />
+          {memberKind ? t('cluster.eyebrow', { kind: t(`kind.${memberKind}`) }) : t(`kind.${kind}`)}
+        </span>
         {frame.cluster && clusterHref ? (
           <Link href={clusterHref} className="chip accent">
             <Icon name="cluster" size={12} />
@@ -89,7 +94,7 @@ export function ResourceTabs({
         ))}
       </div>
     </nav>
-    {pending ? <PageSkeleton {...routeSkeleton(pending)} /> : null}
+    {pending ? <BodySkeleton layout={routeSkeleton(pending).layout} /> : null}
     </>
   );
 }

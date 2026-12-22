@@ -10,7 +10,7 @@ import { cn } from '@/shared/lib/cn';
 import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
 import { CopyButton } from '@/shared/ui/interactive';
-import { Chip, Empty, Notice, PageHead, Panel } from '@/shared/ui/primitives';
+import { Chip, Empty, Notice, PageHead, Panel, Trail } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
 
 /**
@@ -158,7 +158,7 @@ export function LogsScreen({ resource, slug, initial }: { resource: { id: string
 
   return (
     <div className="page">
-      <PageHead eyebrow={t('logs.eyebrow')} title={resource.name} lede={t('logs.lede')} />
+      <PageHead eyebrow={<Trail steps={[{ label: t('nav.resources'), href: `/p/${slug}/resources` }]} />} title={resource.name} lede={t('logs.lede')} />
       <Panel title={t('logs.query')} icon="search">
         <form
           className="stack"

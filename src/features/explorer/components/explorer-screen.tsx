@@ -12,7 +12,7 @@ import { cn } from '@/shared/lib/cn';
 import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
 import { CopyButton } from '@/shared/ui/interactive';
-import { ButtonLink, Chip, Empty, Notice, PageHead, Panel } from '@/shared/ui/primitives';
+import { ButtonLink, Chip, Empty, Notice, PageHead, Panel, Trail } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
 import { rawText } from '@/core/explorer/detail';
 import { useCell } from './cell';
@@ -379,7 +379,7 @@ export function ExplorerScreen({
   if (!queries.length) {
     return (
       <div className="page">
-        <PageHead eyebrow={t('explorer.eyebrow')} title={resource.name} />
+        <PageHead eyebrow={<Trail steps={[{ label: t('nav.resources'), href: `/p/${slug}/resources` }]} />} title={resource.name} />
         <div className="panel">
           <Empty title={t('explorer.empty.title')} body={t('explorer.empty.body')} />
         </div>
@@ -392,8 +392,22 @@ export function ExplorerScreen({
 
   return (
     <div className="page">
-      <PageHead eyebrow={t('explorer.eyebrow')} title={resource.name} lede={t('explorer.lede')} />
+      <PageHead eyebrow={<Trail steps={[{ label: t('nav.resources'), href: `/p/${slug}/resources` }]} />} title={resource.name} lede={t('explorer.lede')} />
       <div className="explorer">
+        <div className="field explorer-pick">
+          <label htmlFor="explorer-query">{t('explorer.pick')}</label>
+          <SelectBox id="explorer-query" className="select" value={queryId ?? ''} onChange={(event) => choose(event.target.value)}>
+            {grouped.map(({ group, items }) => (
+              <optgroup key={group} label={t(`explorer.group.${group as QueryGroup}` as MessageKey)}>
+                {items.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {t(`explorer.q.${item.id}.title` as MessageKey)}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </SelectBox>
+        </div>
         <aside className="panel explorer-nav">
           {grouped.map(({ group, items }) => (
             <div key={group} className="explorer-group">

@@ -1,15 +1,14 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState, useSyncExternalStore, useTransition } from 'react';
+import { useState, useTransition } from 'react';
 import type { Role } from '@/core/auth/roles';
-import { canAssign, PASSWORD_MIN, ROLES } from '@/core/auth/roles';
+import { PASSWORD_MIN } from '@/core/auth/roles';
 import type { ScopesInput } from '@/core/claude/scopes';
 import type { StorageStatus } from '@/services/metrics/maintenance';
 import { LOCALES } from '@/shared/i18n/config';
 import { useLocale, useTranslator } from '@/shared/i18n/provider';
-import { BASE_PATH, withBasePath } from '@/shared/lib/base-path';
-import { useFormat } from '@/shared/lib/format';
+import { withBasePath } from '@/shared/lib/base-path';
 import type { ThemeChoice } from '@/shared/lib/preferences';
 import { applyTheme, setPreferenceCookie } from '@/shared/lib/preferences';
 import type { BrandView } from '@/shared/ui/brand';
@@ -17,29 +16,19 @@ import { BrandLockup } from '@/shared/ui/brand';
 import { DropField } from '@/shared/ui/drop-field';
 import type { IconName } from '@/shared/ui/icons';
 import { Icon } from '@/shared/ui/icons';
-import { CopyButton, Segmented } from '@/shared/ui/interactive';
-import { Chip, Kv, PageHead, Panel } from '@/shared/ui/primitives';
-import type { MessageKey } from '@/shared/i18n/translate';
+import { Segmented } from '@/shared/ui/interactive';
+import { Kv, PageHead, Panel } from '@/shared/ui/primitives';
 import type { FormResult } from '../actions';
 import type { SettingsTab } from '../tabs';
 import type { SecuritySettingsData } from './security-panel';
 import { SecurityPanel } from './security-panel';
-import {
-  addUserAction,
-  changePasswordAction,
-  createInvitationAction,
-  resetPasswordAction,
-  revokeInvitationAction,
-  saveBrandingAction,
-  saveConsoleAction,
-  saveRetentionAction,
-  setUserDisabledAction,
-  setUserRoleAction,
-} from '../actions';
+import { changePasswordAction, saveBrandingAction, saveConsoleAction, saveRetentionAction } from '../actions';
 import type { MachineRow } from '@/features/agents/components/machines-panel';
 import { MachinesPanel } from '@/features/agents/components/machines-panel';
 import type { AssistantReadiness } from './assistant-panel';
 import { AssistantPanel } from './assistant-panel';
+import type { AppearanceData } from '@/features/appearance/components/appearance-screen';
+import { AppearanceScreen } from '@/features/appearance/components/appearance-screen';
 import { SearchPanel } from './search-panel';
 import type { SearchView } from '@/services/knowledge/view';
 import { FormResultLine } from './form-result';
@@ -47,25 +36,11 @@ import { StoragePanel } from './storage-panel';
 import type { MailView } from '@/services/mail/settings';
 import { MailPanel } from './mail-panel';
 import { TabNav } from '@/shared/ui/tab-nav';
-import type { ProjectRole } from '@/core/auth/access';
-import type { ClaimOverrides } from '@/core/auth/claims';
-import type { AssistantOverrides } from '@/core/claude/access';
+import type { PeopleData } from './people-screen';
+import { PeopleScreen } from './people-screen';
 import type { AccessCatalog } from './roles-panel';
-import { AssistantRolesPanel, RolesPanel, UserAccessDialog } from './roles-panel';
+import { AssistantRolesPanel, RolesPanel } from './roles-panel';
 import { PasswordInput } from '@/shared/ui/password-input';
-import { SelectBox } from '@/shared/ui/select-box';
-
-export interface UserRow {
-  id: string;
-  email: string;
-  name: string;
-  role: Role;
-  disabled: boolean;
-  lastLoginAt: number | null;
-  claims: ClaimOverrides;
-  assistant: AssistantOverrides;
-  projects: { slug: string; role: ProjectRole }[];
-}
 
 function useForm() {
   const [result, setResult] = useState<FormResult | null>(null);
@@ -219,166 +194,6 @@ function BrandingPanel({ brand, stored }: { brand: BrandView & { faviconUrl: str
   );
 }
 
-function UserLine({ user, me, catalog }: { user: UserRow; me: { id: string; role: Role }; catalog: AccessCatalog }) {
-  const t = useTranslator();
-  const format = useFormat();
-  const form = useForm();
-  const [password, setPassword] = useState('');
-  const [resetting, setResetting] = useState(false);
-  const [access, setAccess] = useState(false);
-  const editable = user.id !== me.id && user.role !== 'OWNER' && canAssign(me.role, user.role);
-  const overrides = Object.keys(user.claims).length + Object.keys(user.assistant).length;
-  return (
-    <tr>
-      <td>
-        <div style={{ fontWeight: 600 }}>{user.name}</div>
-        <div className="xs faint">{user.email}</div>
-      </td>
-      <td>
-        {editable ? (
-          <SelectBox className="select" value={user.role} onChange={(event) => form.submit(() => setUserRoleAction(user.id, event.target.value as Role))} disabled={form.pending}>
-            {ROLES.filter((role) => canAssign(me.role, role)).map((role) => (
-              <option key={role} value={role}>
-                {t(`role.${role}`)}
-              </option>
-            ))}
-          </SelectBox>
-        ) : (
-          <Chip tone={user.role === 'OWNER' ? 'accent' : 'muted'}>{t(`role.${user.role}`)}</Chip>
-        )}
-        {overrides ? <div className="xs faint">{t('claims.user.overrides', { count: overrides })}</div> : null}
-      </td>
-      <td className="small muted">{user.lastLoginAt ? format.ago(user.lastLoginAt) : t('users.never')}</td>
-      <td>
-        {editable ? (
-          <div className="stack" style={{ gap: 6 }}>
-            <div className="row wrap">
-              <button type="button" className="btn btn-sm" disabled={form.pending} onClick={() => form.submit(() => setUserDisabledAction(user.id, !user.disabled))}>
-                {user.disabled ? t('users.enable') : t('users.disable')}
-              </button>
-              <button type="button" className="btn btn-sm btn-ghost" onClick={() => setResetting(!resetting)}>
-                <Icon name="key" size={14} />
-                {t('users.resetPassword')}
-              </button>
-              <button type="button" className="btn btn-sm btn-ghost" onClick={() => setAccess(true)}>
-                <Icon name="shield" size={14} />
-                {t('claims.user.open')}
-              </button>
-            </div>
-            {access ? <UserAccessDialog user={user} catalog={catalog} me={me} open={access} onClose={() => setAccess(false)} /> : null}
-            {resetting ? (
-              <form
-                className="row"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  form.submit(async () => {
-                    const outcome = await resetPasswordAction(user.id, password);
-                    if (outcome && 'ok' in outcome) {
-                      setPassword('');
-                      setResetting(false);
-                    }
-                    return outcome;
-                  });
-                }}
-              >
-                <PasswordInput className="input" value={password} onChange={(event) => setPassword(event.target.value)} placeholder={t('users.newPassword', { min: PASSWORD_MIN })} autoComplete="new-password" />
-                <button type="submit" className="btn btn-sm btn-primary" disabled={form.pending}>
-                  {t('common.save')}
-                </button>
-              </form>
-            ) : null}
-            <FormResultLine result={form.result} />
-          </div>
-        ) : user.disabled ? (
-          <Chip tone="warn">{t('users.disabled')}</Chip>
-        ) : null}
-      </td>
-    </tr>
-  );
-}
-
-function UsersPanel({ users, me, catalog }: { users: UserRow[]; me: { id: string; role: Role }; catalog: AccessCatalog }) {
-  const t = useTranslator();
-  const assignable = ROLES.filter((role) => canAssign(me.role, role));
-  const [email, setEmail] = useState('');
-  const [name, setName] = useState('');
-  const [role, setRole] = useState<Role>(assignable.includes('VIEWER') ? 'VIEWER' : assignable[0]);
-  const [password, setPassword] = useState('');
-  const form = useForm();
-  return (
-    <Panel title={t('settings.users')} icon="users">
-      <div className="stack-lg">
-        <div className="table-wrap">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>{t('users.person')}</th>
-                <th>{t('users.role')}</th>
-                <th>{t('users.lastLogin')}</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {users.map((user) => (
-                <UserLine key={user.id} user={user} me={me} catalog={catalog} />
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <div className="small muted">{t('users.rolesHint')}</div>
-        <form
-          className="form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            form.submit(async () => {
-              const outcome = await addUserAction({ email, name, role, password });
-              if (outcome && 'ok' in outcome) {
-                setEmail('');
-                setName('');
-                setPassword('');
-              }
-              return outcome;
-            });
-          }}
-        >
-          <div className="form-grid">
-            <div className="field">
-              <label htmlFor="user-name">{t('users.name')}</label>
-              <input id="user-name" className="input" value={name} onChange={(event) => setName(event.target.value)} required />
-            </div>
-            <div className="field">
-              <label htmlFor="user-email">{t('users.email')}</label>
-              <input id="user-email" className="input" type="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
-            </div>
-            <div className="field">
-              <label htmlFor="user-role">{t('users.role')}</label>
-              <SelectBox id="user-role" className="select" value={role} onChange={(event) => setRole(event.target.value as Role)}>
-                {assignable.map((option) => (
-                  <option key={option} value={option}>
-                    {t(`role.${option}`)}
-                  </option>
-                ))}
-              </SelectBox>
-            </div>
-            <div className="field">
-              <label htmlFor="user-password">{t('users.password')}</label>
-              <PasswordInput id="user-password" className="input" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="new-password" required />
-              <span className="hint">{t('users.passwordHint', { min: PASSWORD_MIN })}</span>
-            </div>
-          </div>
-          <FormResultLine result={form.result} />
-          <div className="row">
-            <button type="submit" className="btn btn-primary" disabled={form.pending}>
-              <Icon name="plus" size={16} />
-              {t('users.add')}
-            </button>
-          </div>
-        </form>
-      </div>
-    </Panel>
-  );
-}
-
 function AccountPanel({ me }: { me: { name: string; email: string; role: Role } }) {
   const t = useTranslator();
   const [current, setCurrent] = useState('');
@@ -432,137 +247,6 @@ function AccountPanel({ me }: { me: { name: string; email: string; role: Role } 
   );
 }
 
-export interface InvitationRow {
-  id: string;
-  email: string;
-  name: string | null;
-  role: Role;
-  state: 'pending' | 'accepted' | 'revoked' | 'expired';
-  createdAt: number;
-  expiresAt: number;
-}
-
-/** Invitations: create a one-time link for an address and a role, see which are open, withdraw one. */
-function InvitationsPanel({ invitations, me, origin }: { invitations: InvitationRow[]; me: { role: Role }; origin: string | null }) {
-  const t = useTranslator();
-  const format = useFormat();
-  const router = useRouter();
-  const assignable = ROLES.filter((role) => canAssign(me.role, role));
-  const [email, setEmail] = useState('');
-  const [name, setName] = useState('');
-  const [role, setRole] = useState<Role>(assignable.includes('VIEWER') ? 'VIEWER' : assignable[0]);
-  const [link, setLink] = useState<{ url: string; expiresAt: number } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, start] = useTransition();
-  const browserOrigin = useSyncExternalStore(
-    () => () => undefined,
-    () => `${window.location.origin}${BASE_PATH}`,
-    () => '',
-  );
-  const base = origin ?? browserOrigin;
-  const tone = { pending: 'info', accepted: 'ok', revoked: 'muted', expired: 'warn' } as const;
-  return (
-    <Panel title={t('invite.panel')} icon="send">
-      <div className="stack-lg">
-        <p className="muted small">{t('invite.lede')}</p>
-        <form
-          className="form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            start(async () => {
-              setError(null);
-              const result = await createInvitationAction({ email, name: name || undefined, role });
-              if ('error' in result) setError(result.error);
-              else {
-                setLink({ url: `${base}/invite/${result.token}`, expiresAt: result.expiresAt });
-                setEmail('');
-                setName('');
-                router.refresh();
-              }
-            });
-          }}
-        >
-          <div className="form-grid">
-            <div className="field">
-              <label htmlFor="inv-email">{t('users.email')}</label>
-              <input id="inv-email" className="input" type="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
-            </div>
-            <div className="field">
-              <label htmlFor="inv-name">{t('invite.nameOptional')}</label>
-              <input id="inv-name" className="input" value={name} onChange={(event) => setName(event.target.value)} />
-            </div>
-            <div className="field">
-              <label htmlFor="inv-role">{t('users.role')}</label>
-              <SelectBox id="inv-role" className="select" value={role} onChange={(event) => setRole(event.target.value as Role)}>
-                {assignable.map((option) => (
-                  <option key={option} value={option}>
-                    {t(`role.${option}`)}
-                  </option>
-                ))}
-              </SelectBox>
-            </div>
-          </div>
-          {error ? <div className="error-text">{t(error as MessageKey)}</div> : null}
-          <div className="row">
-            <button type="submit" className="btn btn-primary" disabled={pending}>
-              <Icon name="send" size={16} />
-              {t('invite.create')}
-            </button>
-          </div>
-        </form>
-        {link ? (
-          <div className="notice ok stack" style={{ gap: 8 }}>
-            <b className="small">{t('invite.linkReady')}</b>
-            <div className="command">
-              <pre className="mono">{link.url}</pre>
-              <CopyButton text={link.url} />
-            </div>
-            <span className="xs">{t('invite.linkHint', { at: format.dateTime(link.expiresAt) })}</span>
-          </div>
-        ) : null}
-        {invitations.length ? (
-          <div className="table-wrap">
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>{t('users.email')}</th>
-                  <th>{t('users.role')}</th>
-                  <th>{t('invite.state')}</th>
-                  <th>{t('invite.expiresAt')}</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {invitations.map((invitation) => (
-                  <tr key={invitation.id}>
-                    <td>
-                      <div style={{ fontWeight: 600 }}>{invitation.email}</div>
-                      {invitation.name ? <div className="xs faint">{invitation.name}</div> : null}
-                    </td>
-                    <td>{t(`role.${invitation.role}`)}</td>
-                    <td>
-                      <Chip tone={tone[invitation.state]}>{t(`invite.state.${invitation.state}`)}</Chip>
-                    </td>
-                    <td className="small muted">{format.dateTime(invitation.expiresAt)}</td>
-                    <td>
-                      {invitation.state === 'pending' ? (
-                        <button type="button" className="btn btn-sm btn-ghost" disabled={pending} onClick={() => start(async () => void (await revokeInvitationAction(invitation.id), router.refresh()))}>
-                          <Icon name="x" size={14} />
-                          {t('invite.revoke')}
-                        </button>
-                      ) : null}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : null}
-      </div>
-    </Panel>
-  );
-}
-
 /** This browser's own look and language; nothing here is saved on the server. */
 function AppearancePanel({ theme }: { theme: ThemeChoice }) {
   const t = useTranslator();
@@ -601,11 +285,12 @@ function AppearancePanel({ theme }: { theme: ThemeChoice }) {
   );
 }
 
-const TAB_ICON: Record<SettingsTab, IconName> = { general: 'settings', people: 'users', roles: 'key', security: 'lock', assistant: 'assistant', mail: 'send', machines: 'server', data: 'layers', account: 'shield' };
+const TAB_ICON: Record<SettingsTab, IconName> = { general: 'settings', appearance: 'palette', people: 'users', roles: 'key', security: 'lock', assistant: 'assistant', mail: 'send', machines: 'server', data: 'layers', account: 'shield' };
 
 export interface SettingsData {
   general?: { retention: { notificationDays: number }; console: { targetUtilization: number }; brand: BrandView & { faviconUrl: string | null }; storedBrand: { name: string; description: string } | null };
-  people?: { users: UserRow[]; invitations: InvitationRow[]; catalog: AccessCatalog };
+  appearance?: AppearanceData;
+  people?: PeopleData;
   roles?: { catalog: AccessCatalog };
   assistant?: { assistant: ScopesInput; ready: AssistantReadiness; search?: SearchView };
   machines?: { machines: MachineRow[]; pendingPairing: { expiresAt: number } | null };
@@ -641,7 +326,7 @@ export function ConsoleSettingsScreen({
   const t = useTranslator();
   return (
     <div className="page">
-      <PageHead eyebrow={t('nav.consoleSettings')} title={t('settings.title')} lede={t('settings.lede')} />
+      <PageHead eyebrow={t('nav.console')} title={t('settings.title')} lede={t('settings.lede')} />
       <TabNav label={t('settings.title')} skeleton="form" items={tabs.map((item) => ({ href: item === 'general' ? '/settings' : `/settings?tab=${item}`, label: t(`settings.tab.${item}`), icon: TAB_ICON[item], on: tab === item }))} />
       {tab === 'general' && data.general ? (
         <div className="stack-lg">
@@ -649,12 +334,8 @@ export function ConsoleSettingsScreen({
           <GeneralPanel retention={data.general.retention} general={data.general.console} canConfigure={canConfigure} />
         </div>
       ) : null}
-      {tab === 'people' && data.people ? (
-        <div className="stack-lg">
-          <InvitationsPanel invitations={data.people.invitations} me={me} origin={panelUrl} />
-          <UsersPanel users={data.people.users} me={me} catalog={data.people.catalog} />
-        </div>
-      ) : null}
+      {tab === 'appearance' && data.appearance ? <AppearanceScreen data={data.appearance} /> : null}
+      {tab === 'people' && data.people ? <PeopleScreen data={data.people} me={me} origin={panelUrl} /> : null}
       {tab === 'roles' && data.roles ? (
         <>
           <RolesPanel catalog={data.roles.catalog} me={me} />

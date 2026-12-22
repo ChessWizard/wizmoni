@@ -24,6 +24,8 @@ export const AREA_INFO: Record<Area, string> = {
   costs: 'Costs, budgets and savings.',
   flows: 'Automation flows that scale, resize, back up and notify.',
   backups: 'Backup targets, policies and runs.',
+  environments: 'Environments and where they deliver: GitHub and GitLab environments, Cloud Run, Kubernetes, Docker, secret managers; plain variables, sync, drift and history.',
+  secrets: 'Secret values: adding, rotating, revealing and delivering them to environments.',
   tests: 'Smoke, API, contract, load and protocol tests and chaos experiments.',
   security: 'Security posture and who can access the project.',
   settings: 'Project settings: credentials, ingest tokens, Claude settings and the project itself.',

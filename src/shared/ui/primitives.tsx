@@ -1,8 +1,10 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
+import { Fragment } from 'react';
 import { cn } from '@/shared/lib/cn';
 import type { IconName } from './icons';
 import { EmptyArt, Icon } from './icons';
+import { PageTabs } from './page-frame';
 
 export function Panel({
   title,
@@ -39,14 +41,35 @@ export function Panel({
 
 export function PageHead({ eyebrow, title, lede, actions }: { eyebrow?: ReactNode; title: ReactNode; lede?: ReactNode; actions?: ReactNode }) {
   return (
-    <div className="page-head">
-      <div className="stack" style={{ gap: 4 }}>
-        {eyebrow ? <div className="eyebrow">{eyebrow}</div> : null}
-        <h1>{title}</h1>
-        {lede ? <p className="lede">{lede}</p> : null}
+    <>
+      <div className="page-head">
+        <div className="page-title">
+          {eyebrow ? <div className="eyebrow">{eyebrow}</div> : null}
+          <h1>{title}</h1>
+          {lede ? <p className="lede">{lede}</p> : null}
+        </div>
+        {actions ? <div className="row wrap">{actions}</div> : null}
       </div>
-      {actions ? <div className="row wrap">{actions}</div> : null}
-    </div>
+      <PageTabs />
+    </>
+  );
+}
+
+export interface TrailStep {
+  label: ReactNode;
+  href?: string;
+}
+
+export function Trail({ steps }: { steps: TrailStep[] }) {
+  return (
+    <span className="trail">
+      {steps.map((step, index) => (
+        <Fragment key={index}>
+          {index ? <Icon name="chevron" size={11} /> : null}
+          {step.href ? <Link href={step.href}>{step.label}</Link> : <span>{step.label}</span>}
+        </Fragment>
+      ))}
+    </span>
   );
 }
 

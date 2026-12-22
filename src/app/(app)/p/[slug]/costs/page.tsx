@@ -50,7 +50,7 @@ export default async function CostsPage({ params, searchParams }: { params: Prom
 
   return (
     <div className="page">
-      <PageHead eyebrow={t('nav.costs')} title={t('costs.title')} lede={t('costs.lede')} />
+      <PageHead eyebrow={t('nav.section.operate')} title={t('costs.title')} lede={t('costs.lede')} />
       <TabNav label={t('costs.title')} skeleton="chart" items={TABS.map((item) => ({ href: item === 'overview' ? base : `${base}?tab=${item}`, label: t(`costs.tab.${item}`), icon: TAB_ICON[item], on: tab === item }))} />
       {body}
     </div>

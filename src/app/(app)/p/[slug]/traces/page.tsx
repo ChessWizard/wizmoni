@@ -43,7 +43,7 @@ export default async function TracesPage({ params, searchParams }: { params: Pro
   return (
     <div className="page">
       <PageHead
-        eyebrow={t('nav.traces')}
+        eyebrow={t('nav.section.observe')}
         title={t('traces.title')}
         lede={t('traces.lede')}
         actions={
