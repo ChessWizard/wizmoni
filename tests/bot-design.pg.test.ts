@@ -146,10 +146,51 @@ describe.skipIf(!url)('bot design with Claude on PostgreSQL', () => {
     expect(audits.map((event) => event.kind)).toEqual(['bots.designed', 'bots.designed', 'bots.design.applied']);
   });
 
+  it('drafts a bot from a description and creates it only when asked to', async () => {
+    const admin = await signIn('ADMIN');
+    const actions = await import('@/features/bots/actions');
+    const { ROLE_SCOPES } = await import('@/core/bots/model');
+    const project = await prisma.project.create({ data: { slug: `draft-${suffix}`, name: `Mağaza ${suffix}` } });
+    try {
+      const before = await prisma.bot.count();
+      const calls = fake.structured.length;
+      fake.answer = { ...PROPOSAL, name: `Yardımcı ${suffix}`, purpose: 'support', audience: 'external', actions: 'propose', projects: [{ slug: project.slug, access: 'full' }], channels: ['whatsapp'], questions: ['Mesai saatleri nedir?'] };
+      expect(await actions.draftBotAction({ prompt: ' ', reference: '' })).toEqual({ error: 'bots.design.error.empty' });
+      const first = await actions.draftBotAction({ prompt: 'Mağaza için destek botu' });
+      if ('error' in first) throw new Error(first.error);
+      expect(await prisma.bot.count()).toBe(before);
+      expect(first.draft).toMatchObject({ audience: 'external', actions: 'none', projects: [{ slug: project.slug, access: 'public' }], questions: ['Mesai saatleri nedir?'] });
+      expect(fake.structured[calls].context).toContain(`- ${project.slug}: Mağaza ${suffix} (nothing public)`);
+      const edited = { ...first.draft, persona: 'Elle yazıldı.' };
+      const second = await actions.draftBotAction({ prompt: 'Daha samimi olsun', earlier: ['Mağaza için destek botu'], current: edited });
+      expect('draft' in second).toBe(true);
+      expect(fake.structured[calls + 1].context).toContain('Elle yazıldı.');
+      expect(fake.structured[calls + 1].instruction).toContain('word for word');
+
+      const { formOfDraft } = await import('@/core/bots/draft');
+      const grants = [{ projectId: project.id, role: 'public' as const, scopes: [...ROLE_SCOPES.public], resources: [] }];
+      const created = await actions.saveBotAction(null, formOfDraft(edited), grants, [...edited.knowledge, { title: 'KARGO SÜRELERİ', content: 'Aynı başlık.' }]);
+      if (!created || !('id' in created) || !created.id) throw new Error('not created');
+      bots.push(created.id);
+      const saved = await prisma.bot.findUniqueOrThrow({ where: { id: created.id }, include: { grants: true, knowledge: { orderBy: { position: 'asc' } } } });
+      expect(saved).toMatchObject({ name: `Yardımcı ${suffix}`, audience: 'external', purpose: 'support', enabled: true });
+      expect(saved.config).toMatchObject({ persona: 'Elle yazıldı.', actions: 'none' });
+      expect(saved.grants.map((grant) => grant.scopes)).toEqual([[...ROLE_SCOPES.public]]);
+      expect(saved.knowledge.map((entry) => [entry.title, entry.content])).toEqual([
+        ['Kargo süreleri', 'Siparişler 2 iş günü içinde kargoya verilir.'],
+        ['İade', 'Var olan başlık, tekrar eklenmemeli.'],
+      ]);
+      expect((await prisma.auditEvent.findMany({ where: { userId: admin.id, kind: { in: ['bots.drafted', 'bots.created'] } }, orderBy: { at: 'asc' } })).map((event) => event.kind)).toEqual(['bots.drafted', 'bots.drafted', 'bots.created']);
+    } finally {
+      await prisma.project.delete({ where: { id: project.id } });
+    }
+  });
+
   it('keeps the designer to admins', async () => {
     await signIn('VIEWER');
     const actions = await import('@/features/bots/actions');
     await expect(actions.designBotAction('missing', { prompt: 'x', areas: ['style'] })).rejects.toThrow();
+    await expect(actions.draftBotAction({ prompt: 'x' })).rejects.toThrow();
     await expect(actions.applyBotDesignAction('missing', { fields: { tone: 'formal' } })).rejects.toThrow();
   });
 });

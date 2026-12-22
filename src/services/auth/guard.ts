@@ -4,10 +4,9 @@ import { loginPathFor, RETURN_PATH_HEADER } from '@/core/auth/return-path';
 import type { Access, Area, AreaPermission } from '@/core/auth/claims';
 import { permits } from '@/core/auth/claims';
 import type { Permission } from '@/core/auth/roles';
-import { can } from '@/core/auth/roles';
 import { prisma } from '@/services/db/client';
 import { projectRoleOf } from './access';
-import { accessFor } from './claims';
+import { accessFor, holdsPermission } from './claims';
 import type { SignedInUser } from './session';
 import { currentUser } from './session';
 
@@ -57,6 +56,11 @@ const OWNERS = {
   repository: (id: string): Promise<Owner> => prisma.codeRepository.findUnique({ where: { id }, select: { projectId: true } }),
   repoLink: (id: string): Promise<Owner> => prisma.repoLink.findUnique({ where: { id }, select: { projectId: true } }),
   pipelineRun: (id: string): Promise<Owner> => prisma.pipelineRun.findUnique({ where: { id }, select: { projectId: true } }),
+  environment: (id: string): Promise<Owner> => prisma.appEnvironment.findUnique({ where: { id }, select: { projectId: true } }),
+  envTarget: (id: string): Promise<Owner> => prisma.envTarget.findUnique({ where: { id }, select: { projectId: true } }),
+  envRequest: (id: string): Promise<Owner> => prisma.envRequest.findUnique({ where: { id }, select: { projectId: true } }),
+  envToken: (id: string): Promise<Owner> => prisma.envToken.findUnique({ where: { id }, select: { projectId: true } }),
+  secretStore: (id: string): Promise<Owner> => prisma.secretStore.findUnique({ where: { id }, select: { projectId: true } }),
   helpCenter: (id: string): Promise<Owner> => prisma.helpCenter.findUnique({ where: { id }, select: { projectId: true } }),
   helpPage: async (id: string): Promise<Owner> => (await prisma.helpPage.findUnique({ where: { id }, select: { center: { select: { projectId: true } } } }))?.center ?? null,
 };
@@ -100,7 +104,7 @@ export async function requireUser(): Promise<SignedInUser> {
 /** For server actions and route handlers: the user if they hold the permission, else it throws. */
 export async function requirePermission(permission: Permission): Promise<SignedInUser> {
   const user = await currentUser();
-  if (!user || !can(user.role, permission)) throw new Forbidden();
+  if (!user || !(await holdsPermission(user, permission))) throw new Forbidden();
   return user;
 }
 
@@ -120,6 +124,6 @@ export async function apiAccess(area: Area, permission: AreaPermission, target?:
 
 export async function apiUser(permission: Permission = 'view'): Promise<SignedInUser | null> {
   const user = await currentUser();
-  if (!user || !can(user.role, permission)) return null;
+  if (!user || !(await holdsPermission(user, permission))) return null;
   return user;
 }

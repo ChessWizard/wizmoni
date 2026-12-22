@@ -19,6 +19,8 @@ export function useFormat() {
       percent: (value: number | null | undefined, digits = 1) => formatPercent(value, locale, digits),
       duration: (seconds: number | null | undefined) => formatDuration(seconds, locale),
       ago: (at: number | Date | null | undefined) => formatAgo(at, now, locale),
+      date: (at: number | string | Date | null | undefined, zone: string = timeZone) =>
+        at === null || at === undefined ? '—' : new Date(at).toLocaleDateString(locale, { dateStyle: 'medium', timeZone: zone }),
       dateTime: (at: number | string | Date | null | undefined) =>
         at === null || at === undefined ? '—' : new Date(at).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'medium', timeZone }),
     }),

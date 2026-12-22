@@ -6,7 +6,6 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, useTran
 import type { ReactNode } from 'react';
 import useSWR from 'swr';
 import type { Area } from '@/core/auth/claims';
-import { areaOfSegment } from '@/core/auth/claims';
 import type { Role } from '@/core/auth/roles';
 import { translateDynamic } from '@/shared/i18n/translate';
 import { useLocale, useTranslator } from '@/shared/i18n/provider';
@@ -21,14 +20,16 @@ import { NavigationContext, pathOf, useNavigationPending } from '@/shared/ui/nav
 import { routeSkeleton } from '@/shared/ui/route-skeleton';
 import { PageSkeleton } from '@/shared/ui/skeleton';
 import { SelectBox } from '@/shared/ui/select-box';
+import { useAppearance } from '@/features/appearance/components/appearance-provider';
+import { LookBar } from '@/features/appearance/components/look-bar';
 import { setRail } from '../actions';
 import type { ViewLocation } from '@/core/views/model';
 import type { ViewItem } from '@/services/views/manage';
-import { PROJECT_SECTIONS } from '../nav';
 import { CommandPalette, usePaletteShortcut } from './command-palette';
 import { LanguageSwitch } from './language-switch';
+import { MainNav, SectionStrip, useNavSections } from './main-nav';
 import { UserMenu } from './user-menu';
-import { PinnedViews, ViewDialog, ViewsMenu, currentLocation, useProjectViews } from './views-menu';
+import { ViewDialog, ViewsMenu, currentLocation, useProjectViews } from './views-menu';
 
 function noSubscribe(): () => void {
   return () => undefined;
@@ -180,6 +181,8 @@ export function AppShell({
   const [viewDialog, setViewDialog] = useState<{ editing: ViewItem | null; location: ViewLocation } | null>(null);
   const slug = activeSlug(pathname);
   const project = projects.find((item) => item.slug === slug) ?? null;
+  const { layout } = useAppearance();
+  const sections = useNavSections(project, user.consoleAreas, pathname);
   const views = useProjectViews(project?.id ?? null);
   const openPalette = useCallback(() => setPalette(true), []);
   usePaletteShortcut(openPalette);
@@ -196,12 +199,6 @@ export function AppShell({
     [project, current],
   );
 
-  const isOn = (segment: string) => {
-    if (!project) return false;
-    const base = `/p/${project.slug}`;
-    return segment ? pathname.startsWith(`${base}/${segment}`) : pathname === base;
-  };
-
   useEffect(() => {
     if (!navOpen) return;
     const onKey = (event: KeyboardEvent) => {
@@ -213,68 +210,19 @@ export function AppShell({
 
   return (
     <NavigationContext value={navigation.pending}>
-    <div className={cn('app', railClosed && 'rail-closed', navOpen && 'nav-open')} onClickCapture={navigation.onClickCapture}>
+    <div className={cn('app', railClosed && 'rail-closed', navOpen && 'nav-open')} data-layout={layout} onClickCapture={navigation.onClickCapture}>
       {navigation.pending ? <div className="nav-progress" aria-hidden="true" /> : null}
       <div className="rail-backdrop" aria-hidden="true" onClick={() => setNavOpen(false)} />
-      <nav
-        id="main-nav"
-        className="rail"
-        aria-label={t('nav.main')}
-        data-nav-scope="page"
-        onClick={(event) => {
-          if ((event.target as Element).closest('a')) setNavOpen(false);
-        }}
-      >
-        <Link href="/projects" className="brand" title={brand.description ?? brand.name}>
-          <BrandLockup brand={brand} compact />
-        </Link>
-        {project ? (
-          <>
-            <div className="rail-section eyebrow">{project.name}</div>
-            {PROJECT_SECTIONS.map((section) => ({ ...section, items: section.items.filter((item) => !project.areas || project.areas.includes(areaOfSegment(item.segment))) }))
-              .filter((section) => section.items.length > 0)
-              .map((section) => (
-              <div key={section.label} className="rail-group" role="group" aria-label={t(section.label)}>
-                <div className="rail-group-label">{t(section.label)}</div>
-                {section.items.map((item) => (
-                  <Link
-                    key={item.segment}
-                    href={`/p/${project.slug}${item.segment ? `/${item.segment}` : ''}`}
-                    className={cn('nav-item', isOn(item.segment) && 'is-on')}
-                    aria-current={isOn(item.segment) ? 'page' : undefined}
-                    title={t(item.label)}
-                  >
-                    <Icon name={item.icon} />
-                    <span className="label">{t(item.label)}</span>
-                    {item.segment === 'incidents' ? <IncidentCount projectId={project.id} /> : null}
-                  </Link>
-                ))}
-              </div>
-            ))}
-            <PinnedViews project={project} />
-          </>
-        ) : null}
-        <div className="rail-section eyebrow">{t('nav.console')}</div>
-        <Link href="/projects" className={cn('nav-item', pathname.startsWith('/projects') && 'is-on')} title={t('nav.projects')}>
-          <Icon name="layers" />
-          <span className="label">{t('nav.projects')}</span>
-        </Link>
-        {user.consoleAreas?.includes('bots') ? (
-          <Link href="/bots" className={cn('nav-item', pathname.startsWith('/bots') && 'is-on')} title={t('nav.bots')}>
-            <Icon name="bot" />
-            <span className="label">{t('nav.bots')}</span>
-          </Link>
-        ) : null}
-        <Link href="/settings" className={cn('nav-item', pathname.startsWith('/settings') && 'is-on')} title={t('nav.settings')}>
-          <Icon name="settings" />
-          <span className="label">{t('nav.settings')}</span>
-        </Link>
-        <span className="spacer" />
-        <button type="button" className="nav-item rail-toggle" onClick={() => start(() => setRail(railClosed ? 'open' : 'closed'))} title={t('nav.toggleRail')}>
-          <Icon name="sidebar" />
-          <span className="label">{railClosed ? t('nav.expand') : t('nav.collapse')}</span>
-        </button>
-      </nav>
+      <MainNav
+        sections={sections}
+        layout={layout}
+        brand={brand}
+        projectName={project?.name ?? null}
+        badges={project ? { incidents: <IncidentCount projectId={project.id} /> } : {}}
+        railClosed={railClosed}
+        onNavigate={() => setNavOpen(false)}
+        onToggleRail={() => start(() => setRail(railClosed ? 'open' : 'closed'))}
+      />
       <div className="main">
         <header className="topbar">
           <button
@@ -287,6 +235,11 @@ export function AppShell({
           >
             <Icon name={navOpen ? 'x' : 'menu'} />
           </button>
+          {layout === 'bar' || layout === 'top' ? (
+            <Link href="/projects" className="brand topbar-brand" title={brand.description ?? brand.name}>
+              <BrandLockup brand={brand} compact />
+            </Link>
+          ) : null}
           <div className="crumbs grow">
             {projects.length ? (
               <SelectBox
@@ -314,6 +267,7 @@ export function AppShell({
           <LanguageSwitch />
           <UserMenu user={user} theme={theme} />
         </header>
+        {layout === 'split' ? <SectionStrip sections={sections} /> : null}
         {pagePending ? <PageSkeleton {...routeSkeleton(pagePending.href)} /> : null}
         <div className={cn('main-view', pagePending && 'is-hidden')}>{children}</div>
       </div>
@@ -328,6 +282,7 @@ export function AppShell({
           onSaved={() => void views.mutate()}
         />
       ) : null}
+      <LookBar />
     </div>
     </NavigationContext>
   );

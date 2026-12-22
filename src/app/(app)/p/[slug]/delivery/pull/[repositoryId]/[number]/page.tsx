@@ -8,7 +8,7 @@ import { pullDetail } from '@/services/delivery/pulls';
 import { DeliveryError } from '@/services/delivery/repos';
 import { serverTranslator } from '@/services/panel/translator';
 import { AutoRefresh } from '@/shared/ui/auto-refresh';
-import { ButtonLink, Notice, PageHead } from '@/shared/ui/primitives';
+import { ButtonLink, Notice, PageHead, Trail } from '@/shared/ui/primitives';
 import { PullDetailView } from '@/features/delivery/components/pull-detail';
 import { loadProjectArea } from '@/features/projects/load';
 import type { MessageKey } from '@/shared/i18n/translate';
@@ -48,7 +48,7 @@ export default async function PullPage({ params }: { params: Promise<{ slug: str
     <div className="page">
       <AutoRefresh when={detail ? live(detail, now) : false} everyMs={detail?.pull.state === 'merged' ? 30000 : 60000} />
       <PageHead
-        eyebrow={detail ? `${t('nav.delivery')} · ${detail.repository.fullName} #${detail.pull.number}` : t('nav.delivery')}
+        eyebrow={<Trail steps={[{ label: t('nav.delivery'), href: `/p/${project.slug}/delivery` }, { label: t('delivery.tab.pulls'), href: `/p/${project.slug}/delivery?tab=pulls` }, ...(detail ? [{ label: `${detail.repository.fullName} #${detail.pull.number}` }] : [])]} />}
         title={detail ? detail.pull.title : t('delivery.pull.title', { number: parsed })}
       />
       {detail ? (

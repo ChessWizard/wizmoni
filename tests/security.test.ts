@@ -176,8 +176,13 @@ describe('project roles', () => {
     expect(effectiveRole('DEVELOPER', null, true)).toBeNull();
   });
 
-  it('lets admins grant up to their own rank and never touch owners or themselves', () => {
-    expect(canGrant('ADMIN', 'ADMIN')).toBe(true);
+  it('lets admins grant roles below their own and never touch owners, admins or themselves', () => {
+    expect(canGrant('OWNER', 'ADMIN')).toBe(true);
+    expect(canGrant('ADMIN', 'ADMIN')).toBe(false);
+    expect(canGrant('ADMIN', 'DEVELOPER')).toBe(true);
+    expect(canChangeMember('OWNER', 'me', { userId: 'a', globalRole: 'ADMIN', effective: 'ADMIN' })).toBe(true);
+    expect(canChangeMember('ADMIN', 'me', { userId: 'a', globalRole: 'ADMIN', effective: 'VIEWER' })).toBe(false);
+    expect(canChangeMember('ADMIN', 'me', { userId: 'd', globalRole: 'DEVELOPER', effective: 'ADMIN' })).toBe(false);
     expect(canGrant('DEVELOPER', 'VIEWER')).toBe(false);
     expect(canGrant('ADMIN', 'NONE')).toBe(true);
     expect(canChangeMember('ADMIN', 'me', { userId: 'me', globalRole: 'ADMIN', effective: 'ADMIN' })).toBe(false);
@@ -365,7 +370,6 @@ describe('access checks', () => {
     'src/features/settings/actions.ts:saveRetentionAction',
     'src/features/settings/actions.ts:saveConsoleAction',
     'src/features/settings/actions.ts:addUserAction',
-    'src/features/settings/actions.ts:setUserRoleAction',
     'src/features/settings/actions.ts:setUserDisabledAction',
     'src/features/settings/actions.ts:resetPasswordAction',
     'src/features/settings/actions.ts:changePasswordAction',
@@ -402,6 +406,7 @@ describe('access checks', () => {
     'src/features/bots/actions.ts:listConversationsAction',
     'src/features/bots/actions.ts:tryBotAction',
     'src/features/bots/actions.ts:designBotAction',
+    'src/features/bots/actions.ts:draftBotAction',
     'src/features/bots/actions.ts:applyBotDesignAction',
     'src/features/settings/security-actions.ts:saveSsoAction',
     'src/features/settings/security-actions.ts:testSsoAction',
@@ -413,6 +418,7 @@ describe('access checks', () => {
     'src/features/settings/role-actions.ts:saveRoleTemplateAction',
     'src/features/settings/role-actions.ts:resetRoleTemplateAction',
     'src/features/settings/role-actions.ts:saveUserAccessAction',
+    'src/features/settings/role-actions.ts:personHistoryAction',
     'src/features/settings/role-actions.ts:adviseAccessAction',
     'src/features/settings/role-actions.ts:saveAssistantTemplateAction',
     'src/features/settings/role-actions.ts:resetAssistantTemplateAction',

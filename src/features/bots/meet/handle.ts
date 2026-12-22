@@ -120,7 +120,7 @@ async function answerInMeeting(ctx: MeetBotContext, bot: BotRecord, meeting: Bot
   const used = await countUsage(bot.id, `meet:${meeting.id}`);
   if (used.bot > bot.config.dailyMessages) return notice();
   const grants = await botGrants(bot.id);
-  const access = effectiveAccess({ audience: bot.audience, actions: bot.config.actions, grants, roles: null, membersOnly: false });
+  const access = effectiveAccess({ audience: bot.audience, actions: bot.config.actions, grants, member: null, membersOnly: false });
   const focus = access.find((item) => item.projectId === meeting.projectId) ?? null;
   const recent = await recentUtterances(meeting.id);
   const transcript = recentTranscript(

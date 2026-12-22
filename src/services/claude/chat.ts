@@ -18,7 +18,6 @@ import { ActionRejected, linkActions, proposeAction } from '@/services/assistant
 import { describeError } from '@/core/format/errors';
 import type { AssistantGrants } from '@/core/claude/access';
 import { ASSISTANT_GRANTS, grantedList, isFullAccess, scopesOfGrants, toolAllowed } from '@/core/claude/access';
-import { can } from '@/core/auth/roles';
 import type { Role } from '@/core/auth/roles';
 import { projectAssistantGrants } from '@/services/auth/assistant-access';
 import { exploreTools } from './explore-tools';
@@ -210,7 +209,7 @@ export async function* replyStream(sessionId: string, question: string, userId: 
           settings.history ? historyTools(session.projectId) : undefined,
           project ? logTools(project, userId) : undefined,
           project ? consoleTools(project, sessionId, userId) : undefined,
-          project ? exploreTools({ project, user: { id: userId, role: access.role }, grants, consoleAdmin: can(access.role, 'admin') }) : undefined,
+          project ? exploreTools({ project, user: { id: userId }, grants, consoleAdmin: access.consoleAdmin }) : undefined,
         ),
         grants,
       ),

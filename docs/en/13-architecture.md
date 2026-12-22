@@ -49,6 +49,9 @@ src/
 | `core/flows/*` | Flow schemas, conditions, cron schedules, the autoscale decision |
 | `core/agent/protocol.ts` | The paired-machine protocol: pairing codes, the request a machine accepts, the Claude Code command line both sides build |
 | `core/claude/*` | Prompts, scopes and their settings, what each model accepts |
+| `core/auth/claims.ts`, `roles.ts` | The areas and their four levels, what each role starts with, one person's exceptions, and who may change whom |
+| `core/environments/*` | The kinds of values and what is checked in each, reading and writing `.env` files, which names each target accepts, and the difference between an environment and a target |
+| `core/appearance/looks.ts` | The console's themes and where each puts the menu |
 | `services/collectors/collect.ts` | One collection: read → derive → frame → state → rules → findings |
 | `services/scheduler/runtime.ts` | The background jobs, started from `src/instrumentation.ts` |
 | `services/live/*` | The in-memory live cache and the views the screens poll |
@@ -73,6 +76,7 @@ src/
 | `services/claude/log-tools.ts` | The assistant's `search_logs` tool |
 | `services/insights/rule-data.ts` | Backup policies and relations given to the rules, cached per project |
 | `services/notifications/changes.ts` | Notifications for changes made from wizmoni (traffic, rollouts, certificates) |
+| `services/environments/*` | Values and their versions, the secret stores (built in, Google Secret Manager, Vault), one file per kind of target, approvals, showing a value, the keys servers fetch with, and the hourly comparison |
 | `proxy.ts` | Outside the layers: runs before each screen request and passes the page's path on, so that a signed-out visitor returns to it after signing in (`core/auth/return-path.ts` decides which paths are safe); the API, assets, status pages and sign-in skip it |
 
 ## Background jobs
@@ -86,6 +90,7 @@ src/
 | Backups | 30 s | Runs policies that are due |
 | Rollups | 1 min | Rolls raw frames up into minute rollups and minutes into hourly rollups, from each tier's watermark |
 | Periodic review | 1 min check | Starts the assistant's review of one project when its interval has passed |
+| Environment targets | 10 min check | Compares each target that was last compared about an hour ago with what wizmoni sent to it |
 | Retention | 1 h | Drops metric partitions or chunks past their tier's retention, makes the next partitions, deletes old notifications, sweeps finished agent jobs and unused pairing codes |
 
 Finding-triggered flows and automatic analyses run as hooks when a finding opens or escalates. Schedule-triggered flows are checked with the interval flows and fire on their cron minute.
@@ -100,7 +105,7 @@ Collections write the latest state and up to an hour of points into an in-memory
 
 ## Text and design
 
-Every visible string is a key in `src/shared/i18n/messages/{en,tr}.json`; the two files have the same keys and placeholders, and numbers in sentences follow the reader's locale. The design system is `src/shared/design-system/wizmoni.css`, with dark and light themes.
+Every visible string is a key in `src/shared/i18n/messages/{en,tr}.json`; the two files have the same keys and placeholders, and numbers in sentences follow the reader's locale. The design system is `src/shared/design-system/wizmoni.css`, with a dark and a light color mode. The other [themes](12-settings-security.md#themes) are in `looks.css` beside it: each one sets the variables of the design system for both modes under `[data-look='…']` and adds the few shapes that make it different, so a screen written with the shared classes and variables looks right in every theme.
 
 <!-- foot -->
 ← Previous: [Settings, people and security](12-settings-security.md) · [Documentation](README.md) · Next: [Working on wizmoni](14-development.md) →

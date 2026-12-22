@@ -10,7 +10,7 @@ import { useTranslator } from '@/shared/i18n/provider';
 import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
 import { ConfirmButton, Modal } from '@/shared/ui/interactive';
-import { Chip, Empty, PageHead } from '@/shared/ui/primitives';
+import { Chip, Empty, PageHead, Panel } from '@/shared/ui/primitives';
 import { createDashboardAction, deleteDashboardAction, duplicateDashboardAction, planDashboardAction } from '../actions';
 import type { PlanFailure } from './board-planner';
 import { PlanFailureNotice, PlanPrompt, PlanThinking } from './board-planner';
@@ -232,18 +232,20 @@ export function DashboardList({
           })}
         </div>
       ) : (
-        <Empty
-          title={t('dashboards.none')}
-          body={canCreate ? t('dashboards.noneBody') : t('dashboards.noneReadOnly')}
-          action={
-            canCreate ? (
-              <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
-                <Icon name="plus" size={16} />
-                {t('dashboards.new')}
-              </button>
-            ) : undefined
-          }
-        />
+        <Panel>
+          <Empty
+            title={t('dashboards.none')}
+            body={canCreate ? t('dashboards.noneBody') : t('dashboards.noneReadOnly')}
+            action={
+              canCreate ? (
+                <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
+                  <Icon name="plus" size={16} />
+                  {t('dashboards.new')}
+                </button>
+              ) : undefined
+            }
+          />
+        </Panel>
       )}
       {creating ? <CreateDialog projectId={project.id} slug={project.slug} onClose={() => setCreating(false)} /> : null}
     </div>

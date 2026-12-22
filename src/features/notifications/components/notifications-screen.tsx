@@ -222,7 +222,7 @@ export function NotificationsScreen({
   return (
     <div className="page">
       <PageHead
-        eyebrow={t('nav.notifications')}
+        eyebrow={t('nav.section.respond')}
         title={t('notifications.title')}
         lede={t('notifications.lede')}
         actions={

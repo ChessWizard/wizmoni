@@ -39,6 +39,7 @@ import { periodicTick } from '@/services/claude/periodic';
 import { knowledgeTick } from '@/services/knowledge/jobs';
 import { helpIndexTick } from '@/services/help/semantic';
 import { sourcesTick } from '@/services/bots/sources';
+import { environmentTick } from '@/services/environments/watch';
 
 /**
  * The background work: collectors on each resource's interval, interval flows, backup
@@ -188,5 +189,6 @@ export function startScheduler(): void {
   every(60_000, () => knowledgeTick(), 45_000);
   every(300_000, () => helpIndexTick(), 60_000);
   every(600_000, async () => void (await sourcesTick()), 150_000);
+  every(600_000, () => environmentTick(), 330_000);
   console.log('[wizmoni] background jobs started');
 }

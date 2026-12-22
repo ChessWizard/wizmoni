@@ -3,7 +3,7 @@ import { listCredentials } from '@/services/credentials/repo';
 import { listResources } from '@/services/resources/repo';
 import { isResourceKind } from '@/core/resources/kinds';
 import { serverTranslator } from '@/services/panel/translator';
-import { PageHead, Panel } from '@/shared/ui/primitives';
+import { PageHead, Panel, Trail } from '@/shared/ui/primitives';
 import { loadProjectArea } from '@/features/projects/load';
 import { ResourceForm } from '@/features/resources/components/resource-form';
 import { memberCandidates } from '@/features/resources/load';
@@ -18,7 +18,7 @@ export default async function NewResourcePage({ params, searchParams }: { params
   const initialMembers = (query.members ?? '').split(',').filter((id) => candidates.some((candidate) => candidate.id === id && !candidate.clusterId));
   return (
     <div className="page">
-      <PageHead eyebrow={project.name} title={t('resources.add')} lede={t('resources.addLede')} />
+      <PageHead eyebrow={<Trail steps={[{ label: t('nav.resources'), href: `/p/${project.slug}/resources` }]} />} title={t('resources.add')} lede={t('resources.addLede')} />
       <Panel>
         <ResourceForm
           projectId={project.id}

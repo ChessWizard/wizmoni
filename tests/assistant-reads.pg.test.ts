@@ -96,4 +96,42 @@ describe.skipIf(!url)('assistant read tools on PostgreSQL', () => {
     expect(board.body.widgets.map((widget: { id: string }) => widget.id)).toEqual(['w2']);
     expect((await read('read_dashboard', { dashboard: 'nothing' })).error).toBe(true);
   });
+
+  it('describes the environments without a single value, and only to people who may see them', async () => {
+    const { consoleTools } = await import('@/services/claude/console-tools');
+    const { createEnvironment, importEntries } = await import('@/services/environments/manage');
+    const project = await prisma.project.findUniqueOrThrow({ where: { id: projectId! } });
+    const filled = [
+      {
+        name: 'Production',
+        stage: 'production' as const,
+        entries: [
+          { key: 'DB_PASSWORD', type: 'password' as const, value: 'hunter2short' },
+          { key: 'MAIL_KEY', type: 'token' as const, value: 'mail-key-0123456789abcdef' },
+          { key: 'PUBLIC_NAME', type: 'config' as const, value: 'orders shop' },
+        ],
+      },
+      { name: 'Staging', stage: 'staging' as const, entries: [{ key: 'PUBLIC_NAME', type: 'config' as const, value: 'orders test' }] },
+    ];
+    for (const { entries, ...environment } of filled) {
+      const made = await createEnvironment(project.id, { ...environment, description: '', protected: false, revealable: false, storeId: null });
+      await importEntries(made, { entries, overwrite: true }, null);
+    }
+    const session = await prisma.chatSession.create({ data: { projectId: project.id, title: 'environments', engine: 'api', createdById: userId! } });
+    const answer = await consoleTools(project, session.id, userId!).run('list_environments', {});
+    expect(answer.isError).toBeFalsy();
+    for (const value of ['hunter2short', 'orders shop', 'orders test', 'mail-key-0123456789abcdef']) expect(answer.content).not.toContain(value);
+    const body = JSON.parse(answer.content);
+    const production = body.environments.find((item: { name: string }) => item.name === 'Production');
+    expect(production).toMatchObject({ stage: 'production', secrets: ['DB_PASSWORD', 'MAIL_KEY'], variables: ['PUBLIC_NAME'], targets: [] });
+    expect(production.attention.map((item: { name: string }) => item.name)).toContain('DB_PASSWORD');
+    expect(body.environments.find((item: { name: string }) => item.name === 'Staging').onlyInOtherEnvironments).toEqual(['DB_PASSWORD', 'MAIL_KEY']);
+    expect((await consoleTools(project, session.id, userId!).run('list_environments', { environment: 'nowhere' })).isError).toBe(true);
+    const outsider = await prisma.user.create({ data: { email: `reads-out-${suffix}@example.test`, name: 'Outsider', passwordHash: 'x', role: 'VIEWER' } });
+    try {
+      expect((await consoleTools(project, session.id, outsider.id).run('list_environments', {})).isError).toBe(true);
+    } finally {
+      await prisma.user.delete({ where: { id: outsider.id } });
+    }
+  });
 });

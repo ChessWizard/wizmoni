@@ -10,7 +10,7 @@ import { useTranslator } from '@/shared/i18n/provider';
 import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
 import { ConfirmButton, Segmented } from '@/shared/ui/interactive';
-import { Chip, Empty, Kv, Notice, PageHead, Panel } from '@/shared/ui/primitives';
+import { Chip, Empty, Kv, Notice, PageHead, Panel, Trail } from '@/shared/ui/primitives';
 import { executionAction, executionLogsAction, executionTasksAction, runJobAction, scheduleAction } from '../actions';
 import { TableSkeleton } from '@/shared/ui/skeleton';
 
@@ -344,7 +344,7 @@ function RunPanel({ resourceId, view }: { resourceId: string; view: ExecutionsVi
   );
 }
 
-export function ExecutionsScreen({ resource, view, canOperate }: { resource: { id: string; name: string }; view: ExecutionsView; canOperate: boolean }) {
+export function ExecutionsScreen({ slug, resource, view, canOperate }: { slug: string; resource: { id: string; name: string }; view: ExecutionsView; canOperate: boolean }) {
   const t = useTranslator();
   const format = useFormat();
   const router = useRouter();
@@ -371,7 +371,7 @@ export function ExecutionsScreen({ resource, view, canOperate }: { resource: { i
   const job = view.job;
   return (
     <div className="page">
-      <PageHead eyebrow={t('executions.eyebrow')} title={resource.name} lede={t(isRun ? 'executions.lede.cloudRun' : 'executions.lede.kubernetes')} />
+      <PageHead eyebrow={<Trail steps={[{ label: t('nav.resources'), href: `/p/${slug}/resources` }]} />} title={resource.name} lede={t(isRun ? 'executions.lede.cloudRun' : 'executions.lede.kubernetes')} />
       {view.error ? <Notice tone="crit">{view.error}</Notice> : null}
       {view.suspended ? <Notice tone="warn">{t('executions.suspendedNote')}</Notice> : null}
       {canOperate ? <Notice>{t('executions.dryRunNote')}</Notice> : null}

@@ -1,5 +1,5 @@
 import type { Role } from '@/core/auth/roles';
-import { can } from '@/core/auth/roles';
+import { parseClaims, permits } from '@/core/auth/claims';
 import type { ProjectAccess } from '@/core/bots/model';
 import { effectiveAccess, finalReply } from '@/core/bots/model';
 import type { ActionView } from '@/core/claude/console';
@@ -10,7 +10,7 @@ import { actionBlocks, answerBlocks } from '@/core/slack/format';
 import type { SlackStored } from '@/core/slack/model';
 import { actionView } from '@/services/assistant/actions';
 import { audit } from '@/services/audit/log';
-import { projectRoleOf, projectRoles } from '@/services/auth/access';
+import { projectAccesses } from '@/services/auth/claims';
 import { actAs } from '@/services/auth/acting';
 import type { SignedInUser } from '@/services/auth/session';
 import { answerAsBot } from '@/services/bots/answer';
@@ -58,7 +58,7 @@ async function identify(ctx: SlackBotContext, slackUser: string, now = Date.now(
   const email = await slackEmail(ctx, slackUser, now);
   if (!email) return null;
   const row = await prisma.user.findFirst({ where: { email: { equals: email, mode: 'insensitive' }, disabled: false } });
-  return row ? { id: row.id, email: row.email, name: row.name, role: row.role as Role, locale: row.locale } : null;
+  return row ? { id: row.id, email: row.email, name: row.name, role: row.role as Role, locale: row.locale, claims: parseClaims(row.claims) } : null;
 }
 
 async function say(ctx: SlackBotContext, message: { channel: string; ts: string; threadTs: string | null }, text: string): Promise<void> {
@@ -113,7 +113,7 @@ export async function handleSlackMessage(ctx: SlackBotContext, message: SlackMes
   }
 
   const grants = await botGrants(bot.id);
-  const access = effectiveAccess({ audience: bot.audience, actions: bot.config.actions, grants, roles: user ? await projectRoles(user) : null, membersOnly });
+  const access = effectiveAccess({ audience: bot.audience, actions: bot.config.actions, grants, member: user ? await projectAccesses(user) : null, membersOnly });
   if (membersOnly && grants.length && !access.length) {
     await say(ctx, message, translateDynamic(locale, 'bots.reply.noAccess', { bot: bot.name }));
     return;
@@ -209,8 +209,8 @@ export async function handleSlackAction(ctx: SlackBotContext, action: SlackActio
   if (ctx.settings.userIds.length && !ctx.settings.userIds.includes(user.id)) return ephemeral('slack.reply.notAllowed', { bot: bot.name });
   const grants = await botGrants(bot.id);
   if (!grants.some((grant) => grant.projectId === row.projectId)) return ephemeral('slack.action.gone');
-  const role = await projectRoleOf(user, row.projectId);
-  if (!role || !can(role, 'operate')) return ephemeral('slack.action.needsOperate');
+  const access = (await projectAccesses(user)).get(row.projectId);
+  if (!access || !permits(access, 'assistant', 'operate')) return ephemeral('slack.action.needsOperate');
 
   const decision = action.actionId === APPLY_ACTION ? 'apply' : 'reject';
   const result = await actAs(user, () => decideAssistantActionAction(row.id, decision)).catch((error: unknown) => ({ error: describeError(error) }));

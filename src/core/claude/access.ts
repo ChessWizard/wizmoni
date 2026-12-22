@@ -41,7 +41,8 @@ export const DEFAULT_ASSISTANT: Record<Role, AssistantGrants> = {
   VIEWER: only(['metrics', 'resources', 'explorer', 'findings', 'incidents', 'status', 'notifications', 'delivery', 'tests', 'costs', 'dashboards', 'automation', 'help']),
 };
 
-export const FIXED_ASSISTANT_ROLES: readonly Role[] = ['OWNER', 'ADMIN'];
+export const FIXED_ASSISTANT_ROLES: readonly Role[] = ['OWNER'];
+const FULL_ROLES: readonly Role[] = ['OWNER', 'ADMIN'];
 
 export function isAssistantGrant(value: unknown): value is AssistantGrant {
   return typeof value === 'string' && (ASSISTANT_GRANTS as readonly string[]).includes(value);
@@ -55,7 +56,7 @@ export function parseAssistant(value: unknown): AssistantOverrides {
 }
 
 export function roleAssistant(role: Role, templates: Partial<Record<Role, AssistantOverrides>>): AssistantGrants {
-  if (FIXED_ASSISTANT_ROLES.includes(role)) return FULL_ACCESS;
+  if (FULL_ROLES.includes(role)) return FULL_ACCESS;
   return { ...DEFAULT_ASSISTANT[role], ...(templates[role] ?? {}) };
 }
 
@@ -68,6 +69,10 @@ export function assistantOverridesAgainst(base: AssistantGrants, wanted: Assista
   const out: AssistantOverrides = {};
   for (const grant of ASSISTANT_GRANTS) if (wanted[grant] !== base[grant]) out[grant] = wanted[grant];
   return out;
+}
+
+export function grantsAbove(actor: AssistantGrants, wanted: AssistantGrants, baselines: readonly AssistantGrants[]): AssistantGrant[] {
+  return ASSISTANT_GRANTS.filter((grant) => wanted[grant] && !actor[grant] && baselines.every((base) => !base[grant]));
 }
 
 export function grantedList(grants: AssistantGrants): AssistantGrant[] {
@@ -108,6 +113,7 @@ const TOOL_GRANTS: Record<string, AssistantGrant> = {
   list_pipelines: 'delivery',
   list_pull_requests: 'delivery',
   list_deploy_checks: 'delivery',
+  list_environments: 'delivery',
   list_test_runs: 'tests',
   list_job_runs: 'resources',
   get_resource: 'resources',

@@ -100,12 +100,14 @@ async function presentedByResource(projectId: string): Promise<Map<string, Certi
 }
 
 export async function localInventory(projectId: string): Promise<InventoryItem[]> {
-  const [credentials, resources, targets, tokens, presented] = await Promise.all([
+  const [credentials, resources, targets, tokens, presented, entries, envTokens] = await Promise.all([
     prisma.credential.findMany({ where: { projectId }, orderBy: { name: 'asc' } }),
     prisma.resource.findMany({ where: { projectId }, orderBy: { name: 'asc' }, select: { id: true, name: true, kind: true, config: true, secret: true, createdAt: true, secretChangedAt: true } }),
     prisma.backupTarget.findMany({ where: { projectId }, select: { id: true, name: true, kind: true, secret: true, createdAt: true } }),
     prisma.ingestToken.findMany({ where: { projectId, revokedAt: null }, orderBy: { createdAt: 'asc' } }),
     presentedByResource(projectId),
+    prisma.envEntry.findMany({ where: { projectId, kind: 'secret', version: { gt: 0 } }, orderBy: { key: 'asc' }, include: { environment: { select: { key: true, name: true } } } }),
+    prisma.envToken.findMany({ where: { projectId, revokedAt: null }, orderBy: { createdAt: 'asc' }, include: { environment: { select: { key: true, name: true } } } }),
   ]);
   const items: InventoryItem[] = [];
   for (const credential of credentials) {
@@ -176,6 +178,30 @@ export async function localInventory(projectId: string): Promise<InventoryItem[]
       resourceId: null,
       credentialId: null,
       detail: { tokenId: token.id, prefix: token.prefix, scopes: token.scopes, lastUsedAt: token.lastUsedAt?.getTime() ?? null, changedAt: token.createdAt.getTime() },
+      expiresAt: token.expiresAt?.getTime() ?? null,
+    });
+  }
+  for (const entry of entries) {
+    items.push({
+      key: `secret-age:environment:${entry.id}`,
+      kind: 'secret-age',
+      name: `${entry.environment.name} › ${entry.key}`,
+      account: entry.environment.name,
+      resourceId: null,
+      credentialId: null,
+      detail: { fields: [entry.key], environment: entry.environment.key, limitDays: entry.rotateDays, changedAt: entry.changedAt.getTime() },
+      expiresAt: entry.expiresAt?.getTime() ?? null,
+    });
+  }
+  for (const token of envTokens) {
+    items.push({
+      key: `token:environment:${token.id}`,
+      kind: 'token',
+      name: `${token.name} (${token.prefix}…)`,
+      account: token.environment.name,
+      resourceId: null,
+      credentialId: null,
+      detail: { field: 'token', format: 'provider', provider: 'wizmoni', environment: token.environment.key, lastUsedAt: token.lastUsedAt?.getTime() ?? null, changedAt: token.createdAt.getTime() },
       expiresAt: token.expiresAt?.getTime() ?? null,
     });
   }

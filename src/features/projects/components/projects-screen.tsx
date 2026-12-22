@@ -1,7 +1,5 @@
 import Link from 'next/link';
-import { can } from '@/core/auth/roles';
 import type { ProjectSummary } from '@/services/projects/repo';
-import type { SignedInUser } from '@/services/auth/session';
 import type { Translator } from '@/shared/i18n/translate';
 import type { ResourceKind } from '@/core/resources/kinds';
 import { providerById } from '@/core/providers/registry';
@@ -10,8 +8,7 @@ import { Icon } from '@/shared/ui/icons';
 import { ResourceMark, TechLogo } from '@/shared/ui/tech-logos';
 import { ButtonLink, Chip, Empty, PageHead } from '@/shared/ui/primitives';
 
-export function ProjectsScreen({ projects, user, t }: { projects: ProjectSummary[]; user: SignedInUser; t: Translator }) {
-  const canConfigure = can(user.role, 'configure');
+export function ProjectsScreen({ projects, canConfigure, t }: { projects: ProjectSummary[]; canConfigure: boolean; t: Translator }) {
   return (
     <div className="page">
       <PageHead

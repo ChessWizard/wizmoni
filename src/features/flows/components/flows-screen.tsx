@@ -125,7 +125,7 @@ export function FlowsScreen({
 
   return (
     <div className="page">
-      <PageHead eyebrow={t('nav.flows')} title={t('flows.title')} lede={t('flows.lede')} actions={add} />
+      <PageHead eyebrow={t('nav.section.operate')} title={t('flows.title')} lede={t('flows.lede')} actions={add} />
       {flows.length === 0 ? (
         <div className="panel">
           <Empty title={t('flows.empty.title')} body={t('flows.empty.body')} action={add} />

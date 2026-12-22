@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, useTransition } from 'react';
 import { toPlain } from '@/core/meet/format';
@@ -13,7 +12,7 @@ import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
 import { ConfirmButton } from '@/shared/ui/interactive';
 import { Markdown } from '@/shared/ui/markdown';
-import { Chip, Empty, Kv, PageHead, Panel } from '@/shared/ui/primitives';
+import { Chip, Empty, Kv, PageHead, Panel, Trail } from '@/shared/ui/primitives';
 import type { FormResult } from '@/features/settings/actions';
 import { FormResultLine } from '@/features/settings/components/form-result';
 import { deleteMeetingAction, leaveMeetingAction, refreshMeetingAction, reportMeetingAction, setActionItemAction } from '../meeting-actions';
@@ -239,11 +238,7 @@ export function MeetingView({ data }: { data: MeetingData }) {
   return (
     <div className="page">
       <PageHead
-        eyebrow={
-          <Link href={`/bots/${data.bot.id}?tab=meetings`} className="muted">
-            {data.bot.name}
-          </Link>
-        }
+        eyebrow={<Trail steps={[{ label: t('bots.title'), href: '/bots' }, { label: data.bot.name, href: `/bots/${data.bot.id}?tab=meetings` }]} />}
         title={meeting.title}
         actions={
           <>

@@ -1,4 +1,4 @@
-import type { Role } from '@/core/auth/roles';
+import type { Access } from '@/core/auth/claims';
 import type { DashboardRange, DashboardSources, Widget, WidgetOf } from '@/core/dashboards/model';
 import { aggregatePoints, formatMetric, metricUnit, readWidgets, statTone } from '@/core/dashboards/model';
 import type { ArrangedColumn, LineSeries, QueryTable } from '@/core/dashboards/query';
@@ -42,7 +42,7 @@ export interface ReportRequest {
   window?: ReportWindow | null;
   locale: Locale;
   timeZone: string;
-  actor: { id: string; role: Role } | null;
+  actor: { id: string; access: Access } | null;
   link: string | null;
   safeErrors?: boolean;
   now?: number;

@@ -124,7 +124,7 @@ export default async function InsightsPage({
 
   return (
     <div className="page">
-      <PageHead eyebrow={t('nav.insights')} title={t('insights.title')} lede={t('insights.lede')} />
+      <PageHead eyebrow={t('nav.section.observe')} title={t('insights.title')} lede={t('insights.lede')} />
       <TabNav label={t('insights.title')} skeleton="list" items={TABS.map((item) => ({ href: item === 'findings' ? base : `${base}?tab=${item}`, label: t(`insights.tab.${item}`), icon: TAB_ICON[item], on: tab === item }))} />
       {body}
     </div>

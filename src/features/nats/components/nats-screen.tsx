@@ -9,7 +9,7 @@ import { useFormat } from '@/shared/lib/format';
 import { AnimatedNumber, Gauge, Meter, QueueTank, Sparkline } from '@/shared/ui/charts';
 import { Icon } from '@/shared/ui/icons';
 import { ActionButton } from '@/shared/ui/interactive';
-import { ButtonLink, Chip, Empty, Kv, Notice, PageHead, Panel } from '@/shared/ui/primitives';
+import { ButtonLink, Chip, Empty, Kv, Notice, PageHead, Panel, Trail } from '@/shared/ui/primitives';
 import { StatusChip } from '@/shared/ui/status';
 import { AnalyseButton, AskClaudeButton } from '@/features/assistant/components/ask-claude';
 import { collectNowAction } from '@/features/resources/actions';
@@ -56,7 +56,7 @@ export function NatsScreen({
   if (!derived) {
     return (
       <div className="page">
-        <PageHead eyebrow={t('kind.nats')} title={live.name} actions={actions} />
+        <PageHead eyebrow={<Trail steps={[{ label: t('nav.resources'), href: `/p/${project.slug}/resources` }]} />} title={live.name} actions={actions} />
         {live.error ? <Notice tone="crit">{t('resources.lastError', { error: live.error })}</Notice> : null}
         <div className="panel">
           <Empty title={t('resources.waiting.title')} body={t('resources.waiting.body', { interval: live.intervalSec })} />
@@ -133,7 +133,7 @@ export function NatsScreen({
   return (
     <div className="page">
       <PageHead
-        eyebrow={t('kind.nats')}
+        eyebrow={<Trail steps={[{ label: t('nav.resources'), href: `/p/${project.slug}/resources` }]} />}
         title={
           <span className="row" style={{ gap: 12 }}>
             <TechLogo tech="nats" size={24} />

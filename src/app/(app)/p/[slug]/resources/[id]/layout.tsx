@@ -4,6 +4,9 @@ import { notFound } from 'next/navigation';
 import { requireUser } from '@/services/auth/guard';
 import { resourceFrame } from '@/services/hosts/frame';
 import { getResource, getResourceDraft } from '@/services/resources/repo';
+import { serverTranslator } from '@/services/panel/translator';
+import { PageFrameProvider } from '@/shared/ui/page-frame';
+import { Trail } from '@/shared/ui/primitives';
 import { loadProjectArea } from '@/features/projects/load';
 import { ResourceTabs } from '@/features/resources/components/resource-tabs';
 import { InvalidResourceGate } from '@/features/resources/components/invalid-resources';
@@ -22,18 +25,23 @@ export default async function ResourceLayout({ children, params }: { children: R
     );
   }
   if (resource.projectId !== project.id) notFound();
-  const frame = await resourceFrame(resource);
+  const [frame, t] = await Promise.all([resourceFrame(resource), serverTranslator()]);
   return (
-    <>
-      <ResourceTabs
-        base={`/p/${project.slug}/resources/${resource.id}`}
-        kind={resource.kind}
-        frame={frame}
-        canOperate={permits(project.access, 'resources', 'operate')}
-        canConfigure={permits(project.access, 'resources', 'configure')}
-        clusterHref={frame.cluster ? `/p/${project.slug}/resources/${frame.cluster.id}` : null}
-      />
+    <PageFrameProvider
+      eyebrow={<Trail steps={[{ label: t('nav.resources'), href: `/p/${project.slug}/resources` }]} />}
+      title={resource.name}
+      tabs={
+        <ResourceTabs
+          base={`/p/${project.slug}/resources/${resource.id}`}
+          kind={resource.kind}
+          frame={frame}
+          canOperate={permits(project.access, 'resources', 'operate')}
+          canConfigure={permits(project.access, 'resources', 'configure')}
+          clusterHref={frame.cluster ? `/p/${project.slug}/resources/${frame.cluster.id}` : null}
+        />
+      }
+    >
       {children}
-    </>
+    </PageFrameProvider>
   );
 }

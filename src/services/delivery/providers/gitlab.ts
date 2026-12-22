@@ -88,7 +88,7 @@ export async function gitlabProject(credential: Credential, path: string): Promi
   }
 }
 
-function projectPath(repository: ProviderRepository): string {
+export function projectPath(repository: Pick<ProviderRepository, 'externalId' | 'owner' | 'name'>): string {
   return `/projects/${encodeURIComponent(repository.externalId ?? `${repository.owner}/${repository.name}`)}`;
 }
 

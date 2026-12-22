@@ -52,7 +52,7 @@ export default async function ReliabilityPage({ params, searchParams }: { params
   return (
     <div className="page">
       <AutoRefresh when={tab !== 'deploys'} everyMs={30000} />
-      <PageHead eyebrow={t('nav.reliability')} title={t('reliability.title')} lede={t('reliability.lede')} />
+      <PageHead eyebrow={t('nav.section.observe')} title={t('reliability.title')} lede={t('reliability.lede')} />
       <TabNav label={t('reliability.title')} skeleton="tiles" items={TABS.map((item) => ({ href: item === 'slos' ? base : `${base}?tab=${item}`, label: t(`reliability.tab.${item}`), icon: TAB_ICON[item], on: tab === item }))} />
       {body}
     </div>

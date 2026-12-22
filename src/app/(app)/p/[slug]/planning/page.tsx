@@ -47,7 +47,7 @@ export default async function PlanningPage({ params, searchParams }: { params: P
 
   return (
     <div className="page">
-      <PageHead eyebrow={t('nav.planning')} title={t('planning.title')} lede={t('planning.lede')} />
+      <PageHead eyebrow={t('nav.section.operate')} title={t('planning.title')} lede={t('planning.lede')} />
       {active ? <ActiveRunBanner project={ref} run={active} canOperate={canOperate} /> : null}
       <TabNav label={t('planning.title')} skeleton="chart" items={TABS.map((item) => ({ href: item === 'forecast' ? base : `${base}?tab=${item}`, label: t(`planning.tab.${item}`), icon: TAB_ICON[item], on: tab === item }))} />
       {body}

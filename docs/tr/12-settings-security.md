@@ -17,49 +17,84 @@ wizmoni konsolu **alanlara** ayırır ve her kişiye her alanda bir **seviye** v
 | İşlem yap | Ayrıca var olan üzerinde işlem yapar: onaylar, çalıştırır, cevaplar, yazar ve yayınlar |
 | Yapılandır | Ayrıca alanın kurulumunu değiştirir |
 
-Alanlar şunlardır: kaynaklar (genel bakış, harita, izler, revizyonlar, sertifikalar, işler ve gezginler), panolar (kayıtlı görünümler, raporlar ve paylaşım linkleriyle), içgörüler, güvenilirlik (SLO'lar, sentetik kontroller, durum sayfası), olaylar (nöbet, runbook'lar ve postmortem'lerle), bildirimler, asistan, yardım merkezleri, teslimat, planlama, maliyetler, flow'lar, yedekler, testler, güvenlik ve erişim, proje ayarları ve — konsol genelinde — botlar.
+Alanlar şunlardır: kaynaklar (genel bakış, harita, izler, revizyonlar, sertifikalar, işler ve gezginler), panolar (kayıtlı görünümler, raporlar ve paylaşım linkleriyle), içgörüler, güvenilirlik (SLO'lar, sentetik kontroller, durum sayfası), olaylar (nöbet, runbook'lar ve postmortem'lerle), bildirimler, asistan, yardım merkezleri, teslimat, planlama, maliyetler, flow'lar, yedekler, ortamlar, gizli değerler, testler, güvenlik ve erişim, proje ayarları ve — konsol genelinde — botlar.
 
 Bir **rol**, başlangıç seviyelerinden oluşan bir settir:
 
 | Rol | Başlangıçta |
 |---|---|
-| İzleyici | Her proje alanında görüntüler |
+| İzleyici | Ortamlar ve gizli değerler dışında her proje alanını görüntüler |
 | Editör | Panoları ve yardım merkezlerini yapılandırır, asistanda işlem yapar, içgörüleri, güvenilirliği ve olayları görüntüler; başka bir şey değil |
 | Destek | Yardım merkezlerinde, olaylarda ve bot konuşmalarında işlem yapar; güvenilirliği, bildirimleri, panoları ve içgörüleri görüntüler; başka bir şey değil |
-| Geliştirici | Sistemi kurar ve işletir: kaynakları, akışları ve testleri yapılandırır; diğer her alanda işlem yapar (deploy'lar, pipeline'lar, panolar, olaylar, yedekler); yardım merkezlerini, maliyetleri, güvenliği ve proje ayarlarını görüntüler; botlar yok |
-| Yönetici | Her şeyi yapılandırır; kişileri ve konsol ayarlarını da |
-| Sahip | Yönetici gibidir; kaldırılamaz ve rolü düşürülemez |
+| Geliştirici | Sistemi kurar ve işletir: kaynakları, akışları ve testleri yapılandırır; diğer her alanda işlem yapar (deploy'lar, pipeline'lar, ortamlar ve gizli değerler, panolar, olaylar, yedekler); yardım merkezlerini, maliyetleri, güvenliği ve proje ayarlarını görüntüler; botlar yok |
+| Yönetici | Her şeyi yapılandırır; kişileri ve konsol ayarlarını da. Bir sahip, tek bir yöneticinin izinlerini daraltabilir |
+| Sahip | Her izne sahiptir; kaldırılamaz, rolü düşürülemez ve izinleri daraltılamaz |
 
-Sahipler ve yöneticiler izleyici, editör, destek ve geliştirici rollerinin seviyelerini **Ayarlar → Roller ve izinler** altında değiştirir; o role sahip herkes buna uyar, **Varsayılana dön** ilk seti geri getirir. Sahip ve yönetici her zaman tüm izinlere sahiptir.
+Sahipler ve yöneticiler izleyici, editör, destek ve geliştirici rollerinin seviyelerini **Ayarlar → Roller ve izinler** altında değiştirir; o role sahip herkes buna uyar, **Varsayılana dön** ilk seti geri getirir. Sahip her zaman tüm izinlere sahiptir, yönetici tüm izinlerle başlar.
 
 Geliştirici, eski Operatör rolünün yerini alır: operatör olan kişiler, davetler, proje rolleri ve SSO rol eşlemeleri yükseltmede geliştirici olur; SSO rol eşlemesinde `OPERATOR` hâlâ kabul edilir. Özelleştirilmiş operatör rolü taşınmaz; Geliştirici kendi varsayılanlarıyla başlar.
 
-Rolün üstüne her kişinin **kendine özel istisnaları** olabilir: **Ayarlar → Kişiler → Erişim** altında bir yönetici o kişi için tek tek alanları yükseltir ya da düşürür, konsol rolünü değiştirir ve her projedeki rolünü belirler (varsayılan, erişim yok ya da başka bir rol). **Claude ile belirle** düz bir anlatımı — "destek lideri, yardım makalelerini tüm dillerde yazar, WhatsApp'a cevap verir, maliyetleri görmemeli" — alır ve her biri gerekçeli bir rol, alan istisnaları ve proje erişimi önerir; sen kaydedene kadar hiçbir şey değişmez.
-
 Asistan da aynı seviyelere uyar: yalnızca kişinin görebildiği alanları okur ve araçlarını buna göre sunar. Konsol yönetimi — kişiler, roller, tek oturum açma, e-posta, botlara proje erişimi vermek — yöneticilerde ve sahiplerde kalır.
 
-Yöneticiler **Ayarlar → Kişiler** altında bir rol ve ilk şifreyle kişi ekler, kendi rollerine kadar rol verir (asla sahip değil), hesapları devre dışı bırakır (bu oturumlarını kapatır) ve yeni şifre belirler. Herkes kendi şifresini **Hesabım** altında değiştirebilir. Şifreler en az 10 karakterdir ve scrypt ile saklanır.
+### Tek bir kişinin erişimi
+
+Rolün üstüne her kişinin **kendine özel istisnaları** olabilir. **Ayarlar → Kişiler** herkesi listeler; listede arayabilir, role göre süzebilir, yalnızca istisnası olanları ya da devre dışı hesapları gösterebilirsin. Neler yapabildiğini görmek ve değiştirmek için bir kişi seç:
+
+| Bölüm | Ne yapar |
+|---|---|
+| **Rol** | Her rol için, neyle başladığını anlatan bir kart. Rolü değiştirdiğinde kişinin istisnaları korunur. |
+| **Alanlara göre izinler** | Her alanın dört basamağı vardır: erişim yok, görüntüle, işlem yap ve yapılandır. Bu kişinin iznini orada artırmak ya da azaltmak için bir basamağa tıkla. Basamağın altındaki nokta rolün verdiği düzeyi gösterir; yeşil kenar rolden fazlasını, sarı kenar rolden azını belirtir. **Role dön** istisnayı kaldırır. |
+| **Asistan erişimi** | Asistanın bu kişi için hangi veri türlerini okuyabileceği ([Asistan erişimi](11-assistant.md#asistan-erişimi)). |
+| **Projeler** | Her projedeki rolü: varsayılan, erişim yok ya da başka bir rol. |
+| **… neyi görür** | Ekrandaki ayarlarla, sen kaydetmeden önce, hangi proje sayfalarını açabildiği. |
+| **Erişim geçmişi** | Bu kişi için kimin neyi ne zaman değiştirdiği. |
+
+Bir çubuk kaydedilmemiş değişiklikleri sayar ve **Erişimi kaydet**'e basana kadar hiçbir şey değişmez; kaydedilen değişiklik kişinin bir sonraki tıklamasından itibaren geçerlidir. İki kısayol formu senin için doldurur: **Erişimi şu kişiden kopyala** başka birinin erişimini alır; **Claude ile belirle** ise düz bir anlatımı — "destek lideri, yardım makalelerini tüm dillerde yazar, WhatsApp'a cevap verir, maliyetleri görmemeli" — alıp her biri gerekçeli bir rol, alan istisnaları ve proje erişimi önerir.
+
+**Kim kimi değiştirebilir.** Sahip, kendisi dışında herkesi değiştirebilir. Yönetici, rolü yöneticinin altında olan kişileri değiştirebilir, onlara yalnızca bu rolleri verebilir ve hiç kimseyi bir alanda kendi düzeyinin üzerine çıkaramaz. Kimse kendi erişimini değiştiremez.
+
+**Ekle** iki yoldan kişi oluşturur: kişinin kendisinin açacağı bir davet bağlantısıyla ya da senin belirleyip ilettiğin bir şifreyle. Kişinin sayfasından yeni şifre belirleyebilir ya da hesabı devre dışı bırakabilirsin; ikisi de açık oturumlarını kapatır. Herkes kendi şifresini **Hesabım** altında değiştirebilir. Şifreler en az 10 karakterdir ve scrypt ile saklanır.
 
 **Proje rolleri.** Bir kişinin bir projedeki rolü konsoldaki rolünden farklı olabilir: daha yüksek, daha düşük ya da hiç erişim yok. Bir proje ayrıca yalnızca üyelerine açılabilir. Sahipler her zaman tam erişimi korur. İkisi de projenin **Güvenlik → Erişim** sekmesinden ayarlanır; bkz. [Güvenlik](31-security.md#proje-erişimi).
 
-**Asistan erişimi** alanların yanında ayarlanır: rol matrisinde **Rollere göre asistan erişimi** tablosu, bir kişinin **Erişim** penceresinde de kendi kutuları vardır. Sahipler ve yöneticiler her zaman tam asistan erişimine sahiptir. Bkz. [Asistan erişimi](11-assistant.md#asistan-erişimi).
+**Asistan erişimi** alanların yanında ayarlanır: rol matrisinde **Rollere göre asistan erişimi** tablosu, bir kişinin **Kişiler** altındaki sayfasında da kendi kutuları vardır. Sahipler ve yöneticiler her zaman tam asistan erişimine sahiptir. Bkz. [Asistan erişimi](11-assistant.md#asistan-erişimi).
 
 ## Konsol ayarları
 
 **Ayarlar** sekmelere ayrılmıştır; herkes rolünün izin verdiklerini görür.
 
 - **Genel** — kapasite tahminlerinin hedeflediği kullanım (%70), bildirimlerin ne kadar tutulacağı ve **marka**: konsolun adı, açıklaması, logosu ve favicon'u; bilgisayarından sürükleyip bırakılır ya da seçilir (PNG, JPEG, WebP, SVG ya da ICO, en fazla 1 MB) ve başka bir yerden bağlanmak yerine wizmoni'nin veri klasöründe (container'da `/data`) saklanır; kenar çubuğunda, giriş sayfasında ve tarayıcı sekmesinde gösterilir.
-- **Kişiler** (yöneticiler) — hesaplar ve rolleri ile **davetler**: bir yönetici adres, ad ve rol girer ve yedi gün boyunca bir kez çalışan, o hesabı kendi şifresiyle kurmaya yarayan bir bağlantı alır. Aynı adrese yeni bir davet eskisinin yerini alır; her biri geri çekilebilir. Hesaplar ilk şifreyle de oluşturulabilir, devre dışı bırakılabilir (oturumları biter) ya da yeni şifre verilebilir.
-- **Güvenlik** (yöneticiler) — Google Workspace ya da herhangi bir OpenID Connect sağlayıcısıyla **tek oturum açma** (kimlerin giriş yapabileceği, gruplardan roller ve parolaların kullanılmaya devam edip etmeyeceği) ile Cloud Storage'a, BigQuery'ye, bir webhook'a, Splunk'a ya da bir syslog sunucusuna **denetim kaydı dışa aktarımı**. Bkz. [Güvenlik](31-security.md).
+- **Görünüm** (sahipler) — konsolun herkes için teması ve varsayılan renk modu; bkz. [Temalar](#temalar).
+- **Kişiler** (yöneticiler) — hesaplar, her kişinin neler yapabildiği ([Tek bir kişinin erişimi](#tek-bir-kişinin-erişimi)) ve **davetler**: bir yönetici adres, ad ve rol girer ve yedi gün boyunca bir kez çalışan, o hesabı kendi şifresiyle kurmaya yarayan bir bağlantı alır. Aynı adrese yeni bir davet eskisinin yerini alır; her biri geri çekilebilir.
+- **Roller ve izinler** (yöneticiler) — her rolün neyle başladığı; bkz. [Roller](#roller).
+- **Güvenlik** (yöneticiler) — Google Workspace ya da herhangi bir OpenID Connect sağlayıcısıyla **tek oturum açma** (kimlerin giriş yapabileceği, gruplardan roller ve şifreyle girişin sürüp sürmeyeceği) ile Cloud Storage'a, BigQuery'ye, bir webhook'a, Splunk'a ya da bir syslog sunucusuna **denetim kaydı dışa aktarımı**. Bkz. [Güvenlik](31-security.md).
 - **Claude asistanı** — her kapsamın (sohbet, isteğe bağlı analiz, otomatik analiz, periyodik inceleme) motoru, modeli ve eforu, arka plan kapsamlarının ne zaman çalıştığı, sunucu tarafı yedek model ve API anahtarı. Bkz. [Claude asistanı](11-assistant.md).
 - **E-posta** (yöneticiler) — wizmoni'nin nöbetçilere giden çağrıları ve e-posta kanallarını nasıl gönderdiği: bir SMTP sunucusu ya da Brevo üzerinden. SMTP'de bağlantı ilk bayttan TLS (genelde 465 numaralı port), STARTTLS (genelde 587) ya da güvenilir ağdaki bir relay için şifresiz olabilir; kendinden imzalı bir sertifika için kapatmadıkça sunucunun sertifikası doğrulanır. **Brevo** için bir v3 API anahtarı (`xkeysib-…`, Brevo'da **SMTP & API → API keys**; SMTP anahtarı burada çalışmaz) ve Brevo'da doğrulanmış bir gönderen adresi girin; wizmoni kaydederken anahtarı Brevo'ya sorar ve e-postaları Brevo'nun transactional e-posta API'si üzerinden HTTPS ile gönderir, bu yüzden SMTP portunun açık olması gerekmez. Parolalar ve API anahtarları şifreli saklanır; **Bana test e-postası gönder** her şeyi dener. Bkz. [Olaylar](26-incidents.md).
 - **Makinelerim** — herkesin kendisi için Claude Code çalıştıran eşleşmiş bilgisayarları.
 - **Veri** — her toplamanın, dakikalık ve saatlik özetlerin ne kadar tutulacağı ve metrik deposunun içeriği. Bkz. [Veri nerede tutulur](16-data.md).
-- **Hesabım** — ad ve şifre ile **tema** (açık, koyu ya da sistemin) ve **dil**. Tema ve dil tarayıcıya aittir: yalnızca o tarayıcıda saklanır ve başka hiç kimse için bir şey değiştirmez.
+- **Hesabım** — ad ve şifre ile **renk modu** (koyu, açık ya da sistemin) ve **dil**. İkisi de tarayıcıya aittir: yalnızca o tarayıcıda saklanır ve başka hiç kimse için bir şey değiştirmez.
+
+## Temalar
+
+**Ayarlar → Görünüm**, yeniden kurulum gerekmeden bütün konsolun görünümünü herkes için değiştirir. Bu sekmeyi yalnızca sahip görür. Tema yalnızca renkleri değiştirmez: menünün yerini, yazı tipini, bir sayfaya ne kadar bilgi sığdığını ve kartların, tabloların, düğmelerin biçimini de değiştirir. Her temanın koyu ve açık hâli vardır.
+
+| Tema | Nasıl görünür |
+|---|---|
+| **Gözlemevi** | İlk tema: yanda menü, yumuşak paneller ve ışıldayan sinyal renkleri |
+| **Kontrol odası** | Bir ekranda en çok veri: dar bölüm karoları, sayfa şeridi ve sıkı aralıklar. Renk yalnızca durum için kullanılır |
+| **Klasik konsol** | Bulut konsollarından tanıdık düzen: üstte koyu çubuk, başlık bantlı kartlar ve şeritli tablolar |
+| **Rapor** | Okumak için: üstte menüler, daha dar sayfa, serifli başlıklar ve kutu yerine çizgiler |
+| **Terminal** | Tek ve eş aralıklı yazı tipi, çerçeveye oturan başlıklar, keskin köşeler ve fosfor yeşili |
+| **Cam** | Renkli bir gökyüzü üzerinde yüzen menü ve yarı saydam paneller, yuvarlak biçimler |
+| **Yüksek karşıtlık** | Daha büyük yazı, kalın çerçeveler, büyük düğmeler ve hareketsiz ekran; az görenler ve uzaktan okunan ekranlar için |
+
+Bir tema seçmek onu yalnızca denemektir: açtığın her sayfada onu görürsün, alttaki bir çubuk bunu söyler ve başka kimse fark etmez. **Herkes için uygula** onu konsolun teması yapar; açık olan her konsol birkaç saniye içinde, yenilenmeden değişir. **Denemeyi bırak** geri döner.
+
+**Varsayılan renk modu**, koyu ya da açık seçimi yapmamış kişiler içindir; herkes kendi seçimini sağ üstteki menüden değiştirebilir. Herkese açık durum sayfaları, yardım merkezleri ve paylaşılan panolar kendi görünümlerini korur. Her değişiklik denetim kaydına yazılır.
 
 ## Gizli bilgiler
 
-`AUTH_SECRET` oturum çerezlerini imzalar ve saklanan her gizli bilgiyi AES-256-GCM ile şifreler: NATS token'ları, şifreleri, NKey seed'leri ve `.creds` dosyaları, TLS özel anahtarları, Kubernetes token'ları, endpoint kimlik bilgileri, SFTP özel anahtarları ve yedek parolaları, Google Cloud anahtar dosyaları, bildirim kanallarının adresleri ve anahtarları (Slack webhook URL'leri, webhook imza anahtarları ve başlık değerleri, PagerDuty ve Opsgenie anahtarları), sentetik kontrollerin ve test senaryolarının gizli değerleri, SMTP şifresi, Brevo API anahtarı, Anthropic API anahtarı, bot kanallarının token'ları ve gizli anahtarları (Slack bot ve uygulama token'ları, WhatsApp erişim token'ları, uygulama gizli anahtarları ve doğrulama token'ları, toplantı botu servislerinin API anahtarları ve webhook anahtarları), teslimat bağlantılarının GitHub, GitLab ve Argo CD token'ları, tek oturum açma istemci gizli anahtarı ve denetim dışa aktarımının gizli bilgileri (imzalama anahtarı, gizli başlık değeri ve Splunk HEC token'ı). Gizli bilgiler tarayıcıya asla geri gönderilmez; formlar birinin saklı olduğunu gösterir ve alan boş bırakılırsa onu korur. `AUTH_SECRET`'ı veritabanıyla birlikte yedekle: o olmadan saklanan gizli bilgiler okunamaz. Veri alım token'ları farklıdır: wizmoni onlara asla geri ihtiyaç duymaz, bu yüzden her birinin yalnızca `AUTH_SECRET` ile anahtarlanmış bir HMAC'ini tutar; `AUTH_SECRET`'ı değiştirmek tüm veri alım token'larını geçersiz kılar.
+`AUTH_SECRET` oturum çerezlerini imzalar ve saklanan her gizli bilgiyi AES-256-GCM ile şifreler: NATS token'ları, şifreleri, NKey seed'leri ve `.creds` dosyaları, TLS özel anahtarları, Kubernetes token'ları, endpoint kimlik bilgileri, SFTP özel anahtarları ve yedek parolaları, Google Cloud anahtar dosyaları, bildirim kanallarının adresleri ve anahtarları (Slack webhook URL'leri, webhook imza anahtarları ve başlık değerleri, PagerDuty ve Opsgenie anahtarları), sentetik kontrollerin ve test senaryolarının gizli değerleri, SMTP şifresi, Brevo API anahtarı, Anthropic API anahtarı, ortamların gizli değerleri, bağlı gizli değer depolarının token'ları ve `.env` dosyası hedeflerinin SSH anahtarları ([Ortamlar ve gizli değerler](41-environments-secrets.md)), bot kanallarının token'ları ve gizli anahtarları (Slack bot ve uygulama token'ları, WhatsApp erişim token'ları, uygulama gizli anahtarları ve doğrulama token'ları, toplantı botu servislerinin API anahtarları ve webhook anahtarları), teslimat bağlantılarının GitHub, GitLab ve Argo CD token'ları, tek oturum açma istemci gizli anahtarı ve denetim dışa aktarımının gizli bilgileri (imzalama anahtarı, gizli başlık değeri ve Splunk HEC token'ı). Gizli bilgiler tarayıcıya asla geri gönderilmez; formlar birinin saklı olduğunu gösterir ve alan boş bırakılırsa onu korur. Tek istisna, buna izin veren bir ortamın gizli değeridir: gizli değerleri yapılandırabilen bir kişiye, şifresini yazdıktan sonra gösterilir ([Gizli bir değeri görmek](41-environments-secrets.md#gizli-bir-değeri-görmek)). `AUTH_SECRET`'ı veritabanıyla birlikte yedekle: o olmadan saklanan gizli bilgiler okunamaz. Veri alım token'ları ve sunucuların ortam değerlerini çektiği anahtarlar farklıdır: wizmoni onlara asla geri ihtiyaç duymaz, bu yüzden her birinin yalnızca `AUTH_SECRET` ile anahtarlanmış bir HMAC'ini tutar; `AUTH_SECRET`'ı değiştirmek hepsini geçersiz kılar.
 
 ## Eşleştirilmiş makineler
 
@@ -71,7 +106,7 @@ Oturumlar HTTP-only bir çerezde 14 gün sürer. wizmoni'yi bir reverse proxy ar
 
 ## wizmoni nereye bağlanır
 
-Yalnızca senin yapılandırdıklarına: NATS, Redis, ClickHouse ve PostgreSQL sunucularına, endpoint'lerine ve sertifikası için her TLS adresine, sentetik kontrollerinin çağırdığı adreslere, kimlik bilgilerinin Google Cloud API'lerine (Cloud Run, Cloud Monitoring, Cloud Logging, Compute Engine, Memorystore, Cloud Storage, OAuth token uç noktası ya da metadata sunucusu), Kubernetes API sunucularına, Docker engine'lerine, SFTP sunucularına, Slack webhook'larına, Slack botları için Slack'e (slack.com, Socket Mode bağlantısıyla), WhatsApp botları için Meta Graph API'ye (graph.facebook.com), Google Meet botları için Recall.ai'ye (`<bölge>.recall.ai` ve dökümler için verdiği indirme bağlantıları) ya da Attendee sunucuna, Recall.ai üzerinden sesli cevaplar için Google Cloud Text-to-Speech'e (texttospeech.googleapis.com), kendi webhook adreslerine, bu türde kanallar için PagerDuty'ye (events.pagerduty.com) ve Opsgenie'ye (api.opsgenie.com ya da api.eu.opsgenie.com), SMTP sunucuna ya da Brevo'ya (api.brevo.com), flow webhook'larına, teslimat bağlantılarının CI/CD sağlayıcılarına (api.github.com ya da GitHub Enterprise Server'ındaki GitHub, gitlab.com ya da kendi kurulumundaki GitLab, cloudbuild.googleapis.com'daki Cloud Build ve derleme günlükleri için logging.googleapis.com, ve Argo CD sunucun), API motoru kullanılıyorsa Anthropic'e, tek oturum açma sağlayıcına (Google Workspace için accounts.google.com, oauth2.googleapis.com ve www.googleapis.com), servis hesabı anahtarlarının tarihleri için IAM API'sine (iam.googleapis.com) ve eklediğin denetim dışa aktarımı hedeflerine (Cloud Storage, BigQuery, webhook'lar, bir Splunk HTTP Event Collector ya da bir syslog sunucusu). Eşleştirilmiş makineler wizmoni'ye bağlanır, asla tersi değil; bir veri alım token'ıyla iz, deploy bildirimi ve k6 yük testi özeti gönderen servisler ve pipeline'lar da öyle. Kaos deneyleri, kaynağın zaten kullandığı Cloud Run, Kubernetes ve Docker bağlantılarıyla ölçekler. Telemetri yok.
+Yalnızca senin yapılandırdıklarına: NATS, Redis, ClickHouse ve PostgreSQL sunucularına, endpoint'lerine ve sertifikası için her TLS adresine, sentetik kontrollerinin çağırdığı adreslere, kimlik bilgilerinin Google Cloud API'lerine (Cloud Run, Cloud Monitoring, Cloud Logging, Compute Engine, Memorystore, Cloud Storage, Secret Manager, OAuth token uç noktası ya da metadata sunucusu), Kubernetes API sunucularına, Docker engine'lerine, SFTP sunucularına, bir ortamın `.env` dosyasını yazdığı sunuculara (SSH ile), Vault sunucuna, Slack webhook'larına, Slack botları için Slack'e (slack.com, Socket Mode bağlantısıyla), WhatsApp botları için Meta Graph API'ye (graph.facebook.com), Google Meet botları için Recall.ai'ye (`<bölge>.recall.ai` ve dökümler için verdiği indirme bağlantıları) ya da Attendee sunucuna, Recall.ai üzerinden sesli cevaplar için Google Cloud Text-to-Speech'e (texttospeech.googleapis.com), kendi webhook adreslerine, bu türde kanallar için PagerDuty'ye (events.pagerduty.com) ve Opsgenie'ye (api.opsgenie.com ya da api.eu.opsgenie.com), SMTP sunucuna ya da Brevo'ya (api.brevo.com), flow webhook'larına, teslimat bağlantılarının CI/CD sağlayıcılarına (api.github.com ya da GitHub Enterprise Server'ındaki GitHub, gitlab.com ya da kendi kurulumundaki GitLab, cloudbuild.googleapis.com'daki Cloud Build ve derleme günlükleri için logging.googleapis.com, ve Argo CD sunucun), API motoru kullanılıyorsa Anthropic'e, tek oturum açma sağlayıcına (Google Workspace için accounts.google.com, oauth2.googleapis.com ve www.googleapis.com), servis hesabı anahtarlarının tarihleri için IAM API'sine (iam.googleapis.com) ve eklediğin denetim dışa aktarımı hedeflerine (Cloud Storage, BigQuery, webhook'lar, bir Splunk HTTP Event Collector ya da bir syslog sunucusu). Eşleştirilmiş makineler wizmoni'ye bağlanır, asla tersi değil; bir veri alım token'ıyla iz, deploy bildirimi ve k6 yük testi özeti gönderen servisler ve pipeline'lar da öyle. Kaos deneyleri, kaynağın zaten kullandığı Cloud Run, Kubernetes ve Docker bağlantılarıyla ölçekler. Telemetri yok.
 
 ## Denetim
 

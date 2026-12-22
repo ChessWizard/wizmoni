@@ -2,11 +2,12 @@ import { Prisma } from '@prisma/client';
 import type { AssistantGrants, AssistantOverrides } from '@/core/claude/access';
 import { ASSISTANT_GRANTS, assistantOf, assistantOverridesAgainst, parseAssistant, roleAssistant } from '@/core/claude/access';
 import type { EditableRole } from '@/core/auth/claims';
-import { isEditableRole } from '@/core/auth/claims';
+import { isEditableRole, parseClaims } from '@/core/auth/claims';
 import type { Role } from '@/core/auth/roles';
 import { ROLES } from '@/core/auth/roles';
 import { prisma } from '@/services/db/client';
 import { projectRoleOf } from './access';
+import { holdsPermission } from './claims';
 
 const TTL = 15_000;
 type Templates = Partial<Record<Role, AssistantOverrides>>;
@@ -35,12 +36,17 @@ export async function assistantGrantsFor(user: { assistant?: unknown }, role: Ro
   return assistantOf(role, await assistantTemplates(), parseAssistant(user.assistant));
 }
 
-export async function projectAssistantGrants(userId: string, projectId: string): Promise<{ role: Role; grants: AssistantGrants } | null> {
-  const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, role: true, assistant: true } });
+export async function assistantGrantsOf(userId: string): Promise<AssistantGrants> {
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { role: true, assistant: true } });
+  return assistantGrantsFor(user, user.role);
+}
+
+export async function projectAssistantGrants(userId: string, projectId: string): Promise<{ role: Role; grants: AssistantGrants; consoleAdmin: boolean } | null> {
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, role: true, assistant: true, claims: true } });
   if (!user) return null;
   const role = await projectRoleOf(user, projectId);
   if (!role) return null;
-  return { role, grants: await assistantGrantsFor(user, role) };
+  return { role, grants: await assistantGrantsFor(user, role), consoleAdmin: await holdsPermission({ role: user.role, claims: parseClaims(user.claims) }, 'admin') };
 }
 
 function clean(grants: AssistantGrants): AssistantGrants {

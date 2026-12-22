@@ -17,6 +17,10 @@ import { UNIT_RANGES } from '@/core/costs/unit';
 import { STAT_AGGREGATES, WIDGET_HEIGHTS, WIDGET_KINDS, WIDGET_WIDTHS } from '@/core/dashboards/model';
 import { QUERY_AGGREGATES, QUERY_REFRESH, QUERY_UNITS, QUERY_VIEWS } from '@/core/dashboards/query';
 import { DEPLOY_SOURCES } from '@/core/deploys/model';
+import { VALUE_WARNINGS } from '@/core/environments/classify';
+import { GENERATE_STYLES } from '@/core/environments/generate';
+import { ENTRY_TYPES, ENV_FILE_FORMATS, STAGES, STORE_KINDS, TARGET_KINDS } from '@/core/environments/model';
+import { CHANGE_ACTIONS, CHANGE_REASONS, PLACEMENTS, TARGET_STATES } from '@/core/environments/plan';
 import { INGEST_SCOPES } from '@/core/ingest/tokens';
 import { NOTIFICATION_KINDS } from '@/core/notifications/types';
 import { OBSERVE_RULES, OBSERVE_SOURCES } from '@/core/observe/rules';
@@ -139,6 +143,30 @@ describe('keys chosen at runtime', () => {
       ['costs.savings.fix.', SAVING_KINDS],
       ['costs.unit.key.', VOLUME_KEYS],
       ['security.tab.', ['overview', 'exposure', 'keys', 'access']],
+      ['env.stage.', STAGES],
+      ['env.stageHint.', STAGES],
+      ['env.type.', ENTRY_TYPES],
+      ...ENTRY_TYPES.map((type): [string, readonly string[]] => [`env.guide.${type}.`, ['title', 'what', 'where', 'step1', 'step2', 'step3']]),
+      ['env.target.', TARGET_KINDS.flatMap((kind) => [kind, `${kind}What`, `${kind}How`])],
+      ['env.target.file.format.', ENV_FILE_FORMATS],
+      ['env.target.githubScope.', ['environment', 'environmentHint', 'repository', 'repositoryHint']],
+      ['env.target.secretMode.', ['reference', 'referenceHint', 'plain', 'plainHint']],
+      ['env.store.kind.', STORE_KINDS.flatMap((kind) => [kind, `${kind}Hint`])],
+      ['env.state.', TARGET_STATES],
+      ['env.action.', CHANGE_ACTIONS],
+      ['env.sum.', CHANGE_ACTIONS],
+      ['env.did.', ['add', 'change', 'remove']],
+      ['env.reason.', CHANGE_REASONS],
+      ['env.note.', [...PLACEMENTS, 'githubPrefix', 'digit', 'charset', 'long', 'reserved']],
+      ['env.kind.', ['variable', 'secret']],
+      ['env.warn.', VALUE_WARNINGS.flatMap((warning) => [warning, `${warning}Hint`])],
+      ['env.generate.', GENERATE_STYLES],
+      ['env.filter.', ['all', 'variable', 'secret', 'attention', 'waiting']],
+      ['env.request.', ['save', 'import', 'delete', 'restore', 'deliver']],
+      ['env.request.status.', ['OPEN', 'APPLIED', 'REJECTED', 'CANCELLED', 'FAILED']],
+      ['env.delivery.', ['RUNNING', 'SUCCEEDED', 'FAILED']],
+      ['env.token.format.', ['dotenv', 'docker', 'shell', 'json'].flatMap((format) => [format, `${format}Hint`])],
+      ['env.github.branches.', ['all', 'protected', 'custom']],
       ['security.kind.', SECURITY_KINDS],
       ['security.kindHint.', SECURITY_KINDS],
       ['security.state.', [...SECURITY_STATES, 'accepted']],

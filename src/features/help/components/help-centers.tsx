@@ -11,7 +11,7 @@ import { useTranslator } from '@/shared/i18n/provider';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { Icon } from '@/shared/ui/icons';
 import { ConfirmButton, Modal, Segmented } from '@/shared/ui/interactive';
-import { Chip, Empty, Notice, PageHead } from '@/shared/ui/primitives';
+import { Chip, Empty, Notice, PageHead, Panel } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
 import { createHelpCenterAction, deleteHelpCenterAction, duplicateHelpCenterAction, moveHelpCenterAction } from '../actions';
 import { centerPath } from '../tabs';
@@ -299,6 +299,7 @@ export function HelpCenters({ data }: { data: HelpCentersData }) {
   return (
     <div className="page">
       <PageHead
+        eyebrow={t('nav.section.respond')}
         title={t('help.title')}
         lede={t('help.centers.lede')}
         actions={
@@ -311,18 +312,20 @@ export function HelpCenters({ data }: { data: HelpCentersData }) {
         }
       />
       {!data.centers.length ? (
-        <Empty
-          title={t('help.setup.title')}
-          body={data.canConfigure ? t('help.setup.lede') : t('help.setup.askAdmin')}
-          action={
-            data.canConfigure ? (
-              <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
-                <Icon name="plus" size={16} />
-                {t('help.centers.new')}
-              </button>
-            ) : undefined
-          }
-        />
+        <Panel>
+          <Empty
+            title={t('help.setup.title')}
+            body={data.canConfigure ? t('help.setup.lede') : t('help.setup.askAdmin')}
+            action={
+              data.canConfigure ? (
+                <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
+                  <Icon name="plus" size={16} />
+                  {t('help.centers.new')}
+                </button>
+              ) : undefined
+            }
+          />
+        </Panel>
       ) : (
         <div className="hc-center-grid">
           {data.centers.map((center, index) => (

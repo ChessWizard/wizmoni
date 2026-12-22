@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import { BOT_NAME_MAX } from '@/core/bots/model';
@@ -11,7 +10,7 @@ import type { SourceView } from '@/services/bots/sources';
 import type { BotDetail } from '@/services/bots/views';
 import { useTranslator } from '@/shared/i18n/provider';
 import { ConfirmButton, Modal } from '@/shared/ui/interactive';
-import { Chip, Notice, PageHead } from '@/shared/ui/primitives';
+import { Chip, Notice, PageHead, Trail } from '@/shared/ui/primitives';
 import type { TabNavItem } from '@/shared/ui/tab-nav';
 import { TabNav } from '@/shared/ui/tab-nav';
 import type { FormResult } from '@/features/settings/actions';
@@ -61,14 +60,14 @@ function DuplicateButton({ botId, name }: { botId: string; name: string }) {
         onClose={() => setOpen(false)}
         title={t('bots.duplicateTitle', { name })}
         footer={
-          <div className="row">
-            <button type="button" className="btn btn-primary" disabled={pending || !value.trim()} onClick={submit}>
-              {t('bots.duplicate')}
-            </button>
+          <>
             <button type="button" className="btn btn-ghost" onClick={() => setOpen(false)}>
               {t('common.cancel')}
             </button>
-          </div>
+            <button type="button" className="btn btn-primary" disabled={pending || !value.trim()} onClick={submit}>
+              {t('bots.duplicate')}
+            </button>
+          </>
         }
       >
         <div className="stack">
@@ -108,11 +107,7 @@ export function BotScreen({ data, tab, conversations, meetings, sources = null, 
   return (
     <div className="page">
       <PageHead
-        eyebrow={
-          <Link href="/bots" className="muted">
-            {t('bots.title')}
-          </Link>
-        }
+        eyebrow={<Trail steps={[{ label: t('bots.title'), href: '/bots' }]} />}
         title={
           <span className="row wrap">
             {bot.name}

@@ -57,7 +57,7 @@ function errorText(key: string): string {
 
 export interface ExploreContext {
   project: Project;
-  user: { id: string; role: Parameters<typeof runExplorer>[0]['user']['role'] };
+  user: { id: string };
   grants: AssistantGrants;
   consoleAdmin: boolean;
 }
@@ -91,7 +91,7 @@ async function query(context: ExploreContext, input: Input): Promise<Result> {
     query: id,
     params: paramsOf(input),
     member: text(input, 'member'),
-    user: context.user,
+    user: { id: context.user.id, access: null },
     allow: (permission) => context.grants[explorerGrant(permission)],
     via: 'assistant',
   });

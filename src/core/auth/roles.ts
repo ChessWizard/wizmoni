@@ -18,10 +18,15 @@ export function can(role: Role, permission: Permission): boolean {
   return RANK[role] >= NEEDS[permission];
 }
 
-/** Who may give whom which role: never above your own, and the owner stays the owner. */
+/** Who may give whom which role: only below your own, and the owner stays the owner. */
 export function canAssign(actor: Role, target: Role): boolean {
   if (target === 'OWNER') return false;
-  return RANK[actor] >= RANK[target] && can(actor, 'admin');
+  if (actor === 'OWNER') return true;
+  return can(actor, 'admin') && RANK[actor] > RANK[target];
+}
+
+export function canManagePerson(actor: { id: string; role: Role }, target: { id: string; role: Role }): boolean {
+  return actor.id !== target.id && canAssign(actor.role, target.role);
 }
 
 export function isRole(value: string): value is Role {

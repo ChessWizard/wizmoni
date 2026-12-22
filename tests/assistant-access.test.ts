@@ -5,9 +5,10 @@ import { CHAT_SYSTEM } from '@/core/claude/prompts';
 import { toolLogQuery, searchLogsSchema } from '@/core/claude/logs';
 
 describe('assistant access', () => {
-  it('gives owners and admins everything whatever is stored', () => {
+  it('gives owners everything whatever is stored, and lets an admin be narrowed', () => {
     expect(isFullAccess(assistantOf('OWNER', { OWNER: { data: false } }, { logs: false }))).toBe(true);
-    expect(isFullAccess(assistantOf('ADMIN', {}, { audit: false }))).toBe(true);
+    expect(isFullAccess(assistantOf('ADMIN', { ADMIN: { data: false } }, null))).toBe(true);
+    expect(assistantOf('ADMIN', {}, { audit: false }).audit).toBe(false);
   });
 
   it('starts other roles from defaults, then role templates, then the person', () => {

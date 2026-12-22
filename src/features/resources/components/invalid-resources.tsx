@@ -5,7 +5,7 @@ import { useSelectedLayoutSegment } from 'next/navigation';
 import type { ReactNode } from 'react';
 import type { InvalidResource } from '@/services/resources/repo';
 import { useTranslator } from '@/shared/i18n/provider';
-import { ButtonLink, Notice, PageHead, Panel } from '@/shared/ui/primitives';
+import { ButtonLink, Notice, PageHead, Panel, Trail } from '@/shared/ui/primitives';
 
 export function InvalidResourcesNotice({ slug, resources, canConfigure }: { slug: string; resources: InvalidResource[]; canConfigure: boolean }) {
   const t = useTranslator();
@@ -34,7 +34,7 @@ export function InvalidResourceGate({ slug, resource, canConfigure, children }: 
   if (segment === 'edit' && canConfigure) return <>{children}</>;
   return (
     <div className="page">
-      <PageHead eyebrow={t('resources.invalid.eyebrow')} title={resource.name} />
+      <PageHead eyebrow={<Trail steps={[{ label: t('nav.resources'), href: `/p/${slug}/resources` }, { label: t('resources.invalid.eyebrow') }]} />} title={resource.name} />
       <Panel>
         <div className="stack">
           <Notice tone="warn">

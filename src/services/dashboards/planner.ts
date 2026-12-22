@@ -1,5 +1,5 @@
-import type { Role } from '@/core/auth/roles';
-import { can } from '@/core/auth/roles';
+import type { Access } from '@/core/auth/claims';
+import { permits } from '@/core/auth/claims';
 import type { OutputLanguage } from '@/core/claude/prompts';
 import { resolveChoice } from '@/core/claude/processes';
 import { analysisEngine, languageOf } from '@/core/claude/scopes';
@@ -25,7 +25,7 @@ import { translateDynamic } from '@/shared/i18n/translate';
 export interface PlanRequest {
   projectId: string;
   userId: string;
-  role: Role;
+  access: Access;
   prompt: string;
   mode: PlanMode;
   current: Widget[];
@@ -75,7 +75,7 @@ async function checkQueries(board: PlannedBoard, request: PlanRequest): Promise<
   const checked = await Promise.all(
     board.widgets.map(async (widget) => {
       if (widget.kind !== 'query') return { widget, error: null };
-      const run = await runWidgetQuery({ projectId: request.projectId, definition: queryDefinitionSchema.parse(widget), range: '6h', fresh: true, user: { id: request.userId, role: request.role } }).catch((error: unknown) => ({ error: describeError(error), status: 500 }));
+      const run = await runWidgetQuery({ projectId: request.projectId, definition: queryDefinitionSchema.parse(widget), range: '6h', fresh: true, user: { id: request.userId, access: request.access } }).catch((error: unknown) => ({ error: describeError(error), status: 500 }));
       if ('error' in run) return { widget, error: translateDynamic(request.language, run.error, undefined, run.error) };
       return { widget: fitMapping(widget, run.table), error: null };
     }),
@@ -143,7 +143,7 @@ export async function planDashboard(request: PlanRequest): Promise<PlanResult> {
     },
   });
   try {
-    const sqlAllowed = can(request.role, 'operate');
+    const sqlAllowed = permits(request.access, 'resources', 'operate');
     const [sources, queries] = await Promise.all([planSources(request.projectId), sqlAllowed ? planQuerySources(request.projectId) : Promise.resolve([] as PlanQuerySource[])]);
     const readable = queries.filter((source) => source.schema);
     const blocks = [await buildContext({ projectId: request.projectId, history: false }), planSourcesBlock(sources, explain)];

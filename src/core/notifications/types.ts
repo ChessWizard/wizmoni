@@ -30,6 +30,8 @@ export const NOTIFICATION_KINDS = [
   'delivery.failed',
   'delivery.deployed',
   'delivery.regression',
+  'environment.approval',
+  'environment.drift',
   'test.failed',
   'test.skipped',
   'channel.test',
@@ -45,6 +47,7 @@ export const NOTIFICATION_GROUPS: readonly { key: string; kinds: readonly Notifi
   { key: 'flows', kinds: ['flow.failed', 'flow.acted', 'flow.dry_run'] },
   { key: 'changes', kinds: ['change.traffic', 'change.rollout', 'change.revision', 'change.execution', 'change.certificate'] },
   { key: 'delivery', kinds: ['delivery.approval', 'delivery.failed', 'delivery.deployed', 'delivery.regression'] },
+  { key: 'environments', kinds: ['environment.approval', 'environment.drift'] },
   { key: 'tests', kinds: ['test.failed', 'test.skipped'] },
 ];
 

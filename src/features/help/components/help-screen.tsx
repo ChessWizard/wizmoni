@@ -13,7 +13,7 @@ import { useTranslator } from '@/shared/i18n/provider';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { Icon } from '@/shared/ui/icons';
 import { ConfirmButton, Modal, Segmented } from '@/shared/ui/interactive';
-import { Chip, Empty, Notice, PageHead, Panel } from '@/shared/ui/primitives';
+import { Chip, Empty, Notice, PageHead, Panel, Trail } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
 import type { TabNavItem } from '@/shared/ui/tab-nav';
 import { TabNav } from '@/shared/ui/tab-nav';
@@ -516,11 +516,8 @@ export function HelpScreen({ data, tab }: { data: HelpScreenData; tab: HelpCente
   const shown = tabs.includes(tab) ? tab : 'content';
   return (
     <div className="page">
-      <Link href={`/p/${project.slug}/help`} className="hc-back small">
-        <Icon name="chevron" size={12} style={{ transform: 'rotate(180deg)' }} />
-        {t('help.centers.all')}
-      </Link>
       <PageHead
+        eyebrow={<Trail steps={[{ label: t('nav.help'), href: `/p/${project.slug}/help` }]} />}
         title={
           <span className="row wrap">
             {center.title}

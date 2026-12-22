@@ -15,7 +15,7 @@ import { AutoRefresh } from '@/shared/ui/auto-refresh';
 import { Icon } from '@/shared/ui/icons';
 import { ActionButton, CommandBlock, ConfirmButton, Modal, Segmented } from '@/shared/ui/interactive';
 import { Markdown } from '@/shared/ui/markdown';
-import { Chip, Empty, Notice, PageHead, Panel } from '@/shared/ui/primitives';
+import { Chip, Empty, Notice, PageHead, Panel, Trail } from '@/shared/ui/primitives';
 import { SeverityChip } from '@/shared/ui/status';
 import { SelectBox } from '@/shared/ui/select-box';
 import {
@@ -117,13 +117,7 @@ export function IncidentDetailScreen({
     <div className="page">
       <AutoRefresh when={live} everyMs={8000} />
       <PageHead
-        eyebrow={
-          <span className="row" style={{ gap: 8 }}>
-            <Link href={base}>{t('nav.incidents')}</Link>
-            <span className="faint">/</span>
-            <span className="mono">#{detail.number}</span>
-          </span>
-        }
+        eyebrow={<Trail steps={[{ label: t('nav.incidents'), href: base }, { label: <span className="mono">#{detail.number}</span> }]} />}
         title={title}
         lede={
           <span className="row wrap" style={{ gap: 8 }}>

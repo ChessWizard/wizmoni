@@ -45,5 +45,5 @@ Embedding'ler pasajlarının yanında PostgreSQL'de saklanır. Veritabanında `p
 - yardım merkezi araçları üzerinden asistan.
 
 <!-- foot -->
-← Önceki: [Yardım merkezi](39-help-center.md) · [Dokümantasyon](README.md)
+← Önceki: [Yardım merkezi](39-help-center.md) · [Dokümantasyon](README.md) · Sonraki: [Ortamlar ve gizli değerler](41-environments-secrets.md) →
 <!-- /foot -->

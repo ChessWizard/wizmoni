@@ -6,16 +6,17 @@ import { ADVICE_PROMPT_MAX } from '@/core/auth/advisor';
 import type { CleanAdvice } from '@/core/auth/advisor';
 import { PROJECT_ROLES } from '@/core/auth/access';
 import type { Claims } from '@/core/auth/claims';
-import { AREAS, EDITABLE_ROLES, LEVELS, overridesAgainst } from '@/core/auth/claims';
-import { ROLES, canAssign } from '@/core/auth/roles';
-import { audit } from '@/services/audit/log';
-import { setProjectRole } from '@/services/auth/access';
-import { adviseAccess } from '@/services/auth/advisor';
-import { forgetRoleTemplates, resetRoleTemplate, saveRoleTemplate, saveUserClaims } from '@/services/auth/claims';
-import { requirePermission } from '@/services/auth/guard';
-import { ASSISTANT_GRANTS, FIXED_ASSISTANT_ROLES } from '@/core/claude/access';
+import { AREAS, DEFAULT_CLAIMS, EDITABLE_ROLES, LEVELS, areasAbove, overridesAgainst } from '@/core/auth/claims';
+import { ROLES, canAssign, canManagePerson } from '@/core/auth/roles';
 import type { AssistantGrants } from '@/core/claude/access';
-import { resetAssistantTemplate, saveAssistantTemplate, saveUserAssistant } from '@/services/auth/assistant-access';
+import { ASSISTANT_GRANTS, DEFAULT_ASSISTANT, grantsAbove } from '@/core/claude/access';
+import { audit } from '@/services/audit/log';
+import { adviseAccess } from '@/services/auth/advisor';
+import { assistantGrantsOf, resetAssistantTemplate, saveAssistantTemplate } from '@/services/auth/assistant-access';
+import { accessFor, forgetRoleTemplates, resetRoleTemplate, saveRoleTemplate } from '@/services/auth/claims';
+import { requirePermission } from '@/services/auth/guard';
+import type { PersonEvent } from '@/services/auth/people';
+import { personAccess, personHistory, projectChanges, roleBase, savePersonAccess } from '@/services/auth/people';
 import { prisma } from '@/services/db/client';
 import { getLocale } from '@/services/panel/locale';
 import type { FormResult } from './actions';
@@ -28,6 +29,8 @@ export async function saveRoleTemplateAction(role: string, claims: Claims): Prom
   const parsed = claimsSchema.safeParse(claims);
   if (!parsedRole.success || !parsed.success) return { error: 'form.error.invalid' };
   if (!canAssign(actor.role, parsedRole.data)) return { error: 'users.error.role' };
+  const [own, current] = await Promise.all([accessFor(actor, actor.role), roleBase(parsedRole.data)]);
+  if (areasAbove(own.claims, parsed.data, [current.claims, DEFAULT_CLAIMS[parsedRole.data]]).length) return { error: 'users.error.above' };
   await saveRoleTemplate(parsedRole.data, parsed.data, actor.id);
   await audit('access.role', { role: parsedRole.data, claims: overridesAgainst(parsedRole.data, {}, parsed.data) }, { userId: actor.id });
   revalidatePath('/settings');
@@ -53,6 +56,8 @@ export async function saveAssistantTemplateAction(role: string, grants: Assistan
   const parsed = assistantSchema.safeParse(grants);
   if (!parsedRole.success || !parsed.success) return { error: 'form.error.invalid' };
   if (!canAssign(actor.role, parsedRole.data)) return { error: 'users.error.role' };
+  const [own, current] = await Promise.all([assistantGrantsOf(actor.id), roleBase(parsedRole.data)]);
+  if (grantsAbove(own, parsed.data, [current.assistant, DEFAULT_ASSISTANT[parsedRole.data]]).length) return { error: 'users.error.above' };
   const saved = await saveAssistantTemplate(parsedRole.data, parsed.data, actor.id);
   await audit('access.assistantRole', { role: parsedRole.data, granted: ASSISTANT_GRANTS.filter((grant) => saved[grant]) }, { userId: actor.id });
   revalidatePath('/settings');
@@ -81,26 +86,40 @@ export async function saveUserAccessAction(userId: string, input: z.input<typeof
   const actor = await requirePermission('admin');
   const parsed = userAccessSchema.safeParse(input);
   if (!parsed.success) return { error: 'form.error.invalid' };
+  if (userId === actor.id) return { error: 'users.error.self' };
   const target = await prisma.user.findUnique({ where: { id: userId } });
   if (!target) return { error: 'users.error.missing' };
-  if (target.id === actor.id || target.role === 'OWNER' || !canAssign(actor.role, target.role) || !canAssign(actor.role, parsed.data.role)) return { error: 'users.error.role' };
-  const { role, claims, projects } = parsed.data;
-  if (role !== target.role) await prisma.user.update({ where: { id: userId }, data: { role } });
-  const overrides = await saveUserClaims(userId, role, claims);
-  const assistant = parsed.data.assistant === undefined ? undefined : await saveUserAssistant(userId, role, FIXED_ASSISTANT_ROLES.includes(role) ? null : parsed.data.assistant);
-  const slugs = projects.map((project) => project.slug);
-  const found = slugs.length ? await prisma.project.findMany({ where: { slug: { in: slugs } }, select: { id: true, slug: true } }) : [];
-  const idOf = new Map(found.map((project) => [project.slug, project.id]));
-  for (const project of projects) {
-    const id = idOf.get(project.slug);
-    if (!id) continue;
-    if (project.role && project.role !== 'NONE' && !canAssign(actor.role, project.role)) continue;
-    await setProjectRole(id, userId, project.role, actor.id);
-  }
+  const { role, claims } = parsed.data;
+  if (!canManagePerson(actor, target) || !canAssign(actor.role, role)) return { error: 'users.error.role' };
+  const [own, ownGrants, before, base] = await Promise.all([accessFor(actor, actor.role), assistantGrantsOf(actor.id), personAccess(target), roleBase(role)]);
+  if (claims && areasAbove(own.claims, claims, [before.claims, base.claims]).length) return { error: 'users.error.above' };
+  const assistant = parsed.data.assistant;
+  if (assistant && grantsAbove(ownGrants, assistant, [before.assistant, base.assistant]).length) return { error: 'users.error.above' };
+  const projects = await projectChanges(actor.role, userId, parsed.data.projects);
+  if (projects.refused) return { error: 'members.error.above' };
+  const change = await savePersonAccess({ target, role, claims, assistant, projects: projects.changes, actorId: actor.id });
   forgetRoleTemplates();
-  await audit('claims.user', { email: target.email, from: target.role, to: role, claims: overrides, ...(assistant ? { assistant } : {}), projects }, { userId: actor.id });
+  await audit(
+    'claims.user',
+    {
+      userId,
+      email: target.email,
+      from: target.role,
+      to: role,
+      changes: change.claims.map(({ area, from, to }) => ({ area, from, to })),
+      granted: change.granted,
+      revoked: change.revoked,
+      projects: change.projects,
+    },
+    { userId: actor.id },
+  );
   revalidatePath('/settings');
-  return { ok: 'form.saved' };
+  return { ok: 'people.saved' };
+}
+
+export async function personHistoryAction(userId: string): Promise<PersonEvent[]> {
+  await requirePermission('admin');
+  return personHistory(userId);
 }
 
 export async function adviseAccessAction(userId: string | null, prompt: string): Promise<{ advice: CleanAdvice; model: string } | { error: string }> {

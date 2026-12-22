@@ -10,6 +10,22 @@ import { Icon } from './icons';
 
 const noopSubscribe = () => () => undefined;
 
+export function DialogButtons({ form, onCancel, pending = false, disabled = false, icon, label, children }: { form: string; onCancel: () => void; pending?: boolean; disabled?: boolean; icon?: IconName; label: string; children?: ReactNode }) {
+  const t = useTranslator();
+  return (
+    <>
+      <button type="button" className="btn btn-ghost" onClick={onCancel}>
+        {t('common.cancel')}
+      </button>
+      {children}
+      <button type="submit" form={form} className="btn btn-primary" disabled={pending || disabled}>
+        {pending ? <Icon name="refresh" size={14} className="spin" /> : icon ? <Icon name={icon} size={14} /> : null}
+        {label}
+      </button>
+    </>
+  );
+}
+
 export function Modal({
   open,
   onClose,

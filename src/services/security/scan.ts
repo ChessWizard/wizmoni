@@ -9,7 +9,7 @@ import { effectiveParams, ruleByKey } from '@/core/rules/catalog';
 import { hostOf } from '@/core/hosts/target';
 import type { ResourceKind } from '@/core/resources/kinds';
 import type { ItemState, SecurityKind } from '@/core/security/inventory';
-import { isAccepted, isSecurityKind, securityHits, stateOf } from '@/core/security/inventory';
+import { isAccepted, isSecurityKind, ownLimit, securityHits, stateOf } from '@/core/security/inventory';
 import type { DeclaredPort, PortRisk } from '@/core/security/ports';
 import { declaredRisk, exposuresOf, instanceKey, portsInConfig } from '@/core/security/ports';
 import type { SecurityScan, SecuritySettings, SecuritySettingsInput } from '@/core/security/settings';
@@ -56,7 +56,7 @@ function changedAtOf(detail: Record<string, unknown>): number | null {
 }
 
 function factsOf(kind: SecurityKind, detail: Record<string, unknown>, expiresAt: number | null) {
-  return { kind, expiresAt, changedAt: changedAtOf(detail), risk: (detail.risk as PortRisk | undefined) ?? null, disabled: detail.disabled === true };
+  return { kind, expiresAt, changedAt: changedAtOf(detail), risk: (detail.risk as PortRisk | undefined) ?? null, disabled: detail.disabled === true, limitDays: ownLimit(detail) };
 }
 
 const IAM_FIELDS = ['source', 'validAfter', 'validBefore', 'disabled', 'keyType', 'keyOrigin', 'changedAt', 'iamError'];

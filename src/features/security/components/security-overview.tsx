@@ -29,7 +29,7 @@ function SettingsForm({ projectId, settings }: { projectId: string; settings: Se
     </div>
   );
   return (
-    <Panel title={t('security.settings.title')} icon="settings">
+    <Panel title={t('security.settings.title')} icon="settings" bodyClassName="stack">
       <div className="grid cols-4">{(['keyRotationDays', 'secretRotationDays', 'warnDays', 'critDays'] as const).map(field)}</div>
       <label className="row" style={{ gap: 8 }}>
         <input type="checkbox" checked={exposureScan} onChange={(event) => setExposureScan(event.target.checked)} />
@@ -95,6 +95,7 @@ export function SecurityOverview({
       <Panel
         title={t('security.overview.title')}
         icon="shield"
+        bodyClassName="stack"
         actions={
           canOperate ? (
             <button

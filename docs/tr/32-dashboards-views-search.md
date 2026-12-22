@@ -130,7 +130,7 @@ Bir widget yalnızca bu projenin kaynaklarını, SLO'larını, kontrollerini ve 
 - Paylaşılan panodaki sorgu widget'ları, paylaşımı oluşturan kişinin yetkileriyle çalışır; o hesap kapatılır ya da projeden çıkarsa durur. Bakanlar, sorgunun ham hatası yerine sade bir mesaj görür.
 - **Şifre iste**, bağlantıyı açan herkesten, konsolda oturum açmış kişiler de dahil, yukarıdaki erişim kontrolünden sonra en az 8 karakterlik bir şifre ister. Şifre bir kez girildiğinde pano o tarayıcıda 12 saat açık kalır. Şifreyi değiştirmek ya da kapatıp yeniden açmak tüm açık oturumları kapatır; **Yeni bağlantı** şifreyi korur. Bir adresten 15 dakika içinde 10 hatalı şifre girilirse o adres 15 dakika dolana kadar bekler. Şifre yalnızca özet (hash) olarak saklanır.
 - **Yeni bağlantı** eski bağlantıyı hemen geçersiz kılar.
-- Bakanlar paylaşılan panonun üstünde ve şifre sayfasında kendi **dilini** ve **temasını** (açık, koyu ya da sistemin) seçer. Seçim, konsoldaki gibi kendi tarayıcılarında saklanır.
+- Bakanlar paylaşılan panonun üstünde ve şifre sayfasında kendi **dilini** ve **renk modunu** (açık, koyu ya da sistemin) seçer. Seçim, konsoldaki gibi kendi tarayıcılarında saklanır.
 - Bakanlar zaman aralığını değiştirebiliyorsa, paylaşılan bağlantı konsoldaki gibi özel bir aralık taşıyabilir: `/d/<token>?startDate=2026-10-01T00:00&endDate=2026-11-30T23:59`; bakanın saat diliminde okunur, en fazla 366 gün. Metrik, istatistik ve sorgu widget'ları ile rapor indirmeleri bu aralığı izler. Bu izin yoksa tarihler yok sayılır ve pano kendi aralığını gösterir.
 - **Özel alan adı**, **Şirket ağı** ve **Herkese açık** erişimde panoyu kendi alan adının kökünde sunar. Kurulumu durum sayfasının alan adıyla aynıdır (DNS, `Host` başlığını koruyan ters proxy, sonra **Kontrol et**); bkz. [Kendi alan adın](33-status-page-oncall.md#kendi-alan-adın). O alan adında yalnızca pano cevap verir.
 
@@ -230,7 +230,7 @@ Kutu boşken palet şunları listeler:
 - bulunduğun projenin sayfaları, nöbet çizelgeleri ve durum sayfası ayarları
 - **Yeni pano** ve **Bu görünümü kaydet**
 - projeler, konsol ayarları, hesabın ve nöbet görünümü
-- tema, dil, kenar çubuğunu daraltmak ve başka bir projeye geçmek
+- renk modu, dil, kenar çubuğunu daraltmak ve başka bir projeye geçmek
 
 Yazdıkça bunlar arama sonuçlarıyla birlikte süzülür. **↑** ve **↓** gezinir, **Enter** açar, **Esc** kapatır.
 

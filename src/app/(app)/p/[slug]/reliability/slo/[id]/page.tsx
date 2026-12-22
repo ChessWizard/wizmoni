@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { deployLabel } from '@/core/deploys/model';
 import { requireUser } from '@/services/auth/guard';
@@ -6,8 +5,7 @@ import { deploysBetween } from '@/services/deploys/record';
 import { serverTranslator } from '@/services/panel/translator';
 import { sloDetail } from '@/services/slo/manage';
 import { AutoRefresh } from '@/shared/ui/auto-refresh';
-import { Icon } from '@/shared/ui/icons';
-import { PageHead } from '@/shared/ui/primitives';
+import { PageHead, Trail } from '@/shared/ui/primitives';
 import { SloDetailView } from '@/features/reliability/components/slo-detail';
 import { loadProjectArea } from '@/features/projects/load';
 
@@ -22,15 +20,9 @@ export default async function SloPage({ params }: { params: Promise<{ slug: stri
     <div className="page">
       <AutoRefresh when everyMs={60000} />
       <PageHead
-        eyebrow={t('reliability.tab.slos')}
+        eyebrow={<Trail steps={[{ label: t('nav.reliability'), href: `/p/${project.slug}/reliability` }, { label: t('reliability.tab.slos') }]} />}
         title={detail.name}
         lede={detail.resourceName ? t('slo.ledeFor', { resource: detail.resourceName }) : t('slo.lede')}
-        actions={
-          <Link className="btn btn-ghost" href={`/p/${project.slug}/reliability`}>
-            <Icon name="chevron" size={14} style={{ transform: 'rotate(180deg)' }} />
-            {t('reliability.back')}
-          </Link>
-        }
       />
       <SloDetailView detail={detail} markers={markers} />
     </div>

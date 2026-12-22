@@ -1,6 +1,6 @@
 {
   "name": "wizmoni",
-  "version": "0.1.0-beta.14",
+  "version": "0.1.0-beta.15",
   "private": true,
   "description": "A self-hosted observability and operations console: see inside every resource, know when to act, act from the same screen.",
   "license": "Apache-2.0",
@@ -41,6 +41,7 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "swr": "2.5.1",
+    "tweetnacl": "1.0.3",
     "yaml": "2.9.1",
     "zod": "4.6.7"
   },

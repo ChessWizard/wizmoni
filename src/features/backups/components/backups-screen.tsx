@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState, useTransition } from 'react';
+import { useCallback, useState, useTransition } from 'react';
 import type { BackupStrategy } from '@/core/backups/types';
 import { STRATEGY_KEEPS_EVERYTHING, STRATEGY_STORAGE } from '@/core/backups/types';
 import type { ResourceKind } from '@/core/resources/kinds';
@@ -14,7 +14,7 @@ import type { PageOf } from '@/shared/lib/use-paged';
 import { usePaged } from '@/shared/lib/use-paged';
 import { AutoRefresh } from '@/shared/ui/auto-refresh';
 import { Icon } from '@/shared/ui/icons';
-import { ActionButton, CommandBlock, ConfirmButton, LoadMore, Segmented } from '@/shared/ui/interactive';
+import { ActionButton, CommandBlock, ConfirmButton, LoadMore, Modal, Segmented } from '@/shared/ui/interactive';
 import { Chip, Empty, Notice, PageHead, Panel } from '@/shared/ui/primitives';
 import {
   backupRunsAction,
@@ -99,7 +99,7 @@ export interface BackupResourceOption {
 
 const STATUS_TONE = { RUNNING: 'info', SUCCEEDED: 'ok', FAILED: 'crit' } as const;
 
-function TargetForm({ projectId, credentials }: { projectId: string; credentials: { id: string; name: string }[] }) {
+function TargetDialog({ projectId, credentials, onClose }: { projectId: string; credentials: { id: string; name: string }[]; onClose: () => void }) {
   const t = useTranslator();
   const [kind, setKind] = useState<'local' | 'gcs' | 'sftp'>('local');
   const [name, setName] = useState('');
@@ -120,159 +120,167 @@ function TargetForm({ projectId, credentials }: { projectId: string; credentials
   const [pending, start] = useTransition();
   const [scanning, startScan] = useTransition();
   return (
-    <form
-      className="form"
-      onSubmit={(event) => {
-        event.preventDefault();
-        start(async () => {
-          setError(null);
-          const secret = { privateKey: privateKey || undefined, passphrase: encrypt ? passphrase || undefined : undefined };
-          const result =
-            kind === 'local'
-              ? await saveTargetAction(projectId, { kind, name, config: { path, encrypt }, secret })
-              : kind === 'gcs'
-                ? await saveTargetAction(projectId, { kind, name, config: { bucket, prefix, encrypt }, credentialId: credentialId || null, secret })
-                : await saveTargetAction(projectId, { kind, name, config: { host, port, username, path: remotePath, hostKeys, encrypt }, secret });
-          if (result?.error) setError(result.error);
-          else {
-            setName('');
-            setPrivateKey('');
-            setPassphrase('');
-          }
-        });
-      }}
+    <Modal
+      open
+      onClose={onClose}
+      size="lg"
+      title={t('backup.target.add')}
+      footer={
+        <>
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
+            {t('common.cancel')}
+          </button>
+          <button type="submit" form="backup-target" className="btn btn-primary" disabled={pending}>
+            {t('common.save')}
+          </button>
+        </>
+      }
     >
-      <Segmented
-        value={kind}
-        onChange={setKind}
-        options={[
-          { value: 'local', label: t('backup.target.local') },
-          { value: 'gcs', label: t('backup.target.gcs') },
-          { value: 'sftp', label: t('backup.target.sftp') },
-        ]}
-      />
-      <div className="form-grid">
-        <div className="field">
-          <label htmlFor="bt-name">{t('backup.field.name')}</label>
-          <input id="bt-name" className="input" value={name} onChange={(event) => setName(event.target.value)} required />
-        </div>
-        {kind === 'local' ? (
+      <form
+        id="backup-target"
+        className="form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          start(async () => {
+            setError(null);
+            const secret = { privateKey: privateKey || undefined, passphrase: encrypt ? passphrase || undefined : undefined };
+            const result =
+              kind === 'local'
+                ? await saveTargetAction(projectId, { kind, name, config: { path, encrypt }, secret })
+                : kind === 'gcs'
+                  ? await saveTargetAction(projectId, { kind, name, config: { bucket, prefix, encrypt }, credentialId: credentialId || null, secret })
+                  : await saveTargetAction(projectId, { kind, name, config: { host, port, username, path: remotePath, hostKeys, encrypt }, secret });
+            if (result?.error) setError(result.error);
+            else onClose();
+          });
+        }}
+      >
+        <Segmented
+          value={kind}
+          onChange={setKind}
+          options={[
+            { value: 'local', label: t('backup.target.local') },
+            { value: 'gcs', label: t('backup.target.gcs') },
+            { value: 'sftp', label: t('backup.target.sftp') },
+          ]}
+        />
+        <div className="form-grid">
           <div className="field">
-            <label htmlFor="bt-path">{t('backup.field.path')}</label>
-            <input id="bt-path" className="input mono" value={path} onChange={(event) => setPath(event.target.value)} required />
-            <span className="hint">{t('backup.field.pathHint')}</span>
+            <label htmlFor="bt-name">{t('backup.field.name')}</label>
+            <input id="bt-name" className="input" value={name} onChange={(event) => setName(event.target.value)} required />
           </div>
-        ) : null}
-        {kind === 'gcs' ? (
-          <>
+          {kind === 'local' ? (
             <div className="field">
-              <label htmlFor="bt-bucket">{t('backup.field.bucket')}</label>
-              <input id="bt-bucket" className="input mono" value={bucket} onChange={(event) => setBucket(event.target.value)} required />
+              <label htmlFor="bt-path">{t('backup.field.path')}</label>
+              <input id="bt-path" className="input mono" value={path} onChange={(event) => setPath(event.target.value)} required />
+              <span className="hint">{t('backup.field.pathHint')}</span>
             </div>
-            <div className="field">
-              <label htmlFor="bt-prefix">{t('backup.field.prefix')}</label>
-              <input id="bt-prefix" className="input mono" value={prefix} onChange={(event) => setPrefix(event.target.value)} />
-            </div>
-            <div className="field">
-              <label htmlFor="bt-cred">{t('resources.field.credential')}</label>
-              <SelectBox id="bt-cred" className="select" value={credentialId} onChange={(event) => setCredentialId(event.target.value)}>
-                <option value="">{t('resources.field.noCredential')}</option>
-                {credentials.map((credential) => (
-                  <option key={credential.id} value={credential.id}>
-                    {credential.name}
-                  </option>
-                ))}
-              </SelectBox>
-            </div>
-          </>
-        ) : null}
-        {kind === 'sftp' ? (
-          <>
-            <div className="field">
-              <label htmlFor="bt-host">{t('backup.field.host')}</label>
-              <input id="bt-host" className="input mono" value={host} onChange={(event) => setHost(event.target.value)} required />
-            </div>
-            <div className="field">
-              <label htmlFor="bt-port">{t('backup.field.port')}</label>
-              <input id="bt-port" className="input" type="number" min={1} max={65535} value={port} onChange={(event) => setPort(Number(event.target.value))} />
-            </div>
-            <div className="field">
-              <label htmlFor="bt-user">{t('backup.field.username')}</label>
-              <input id="bt-user" className="input mono" value={username} onChange={(event) => setUsername(event.target.value)} required autoComplete="off" />
-            </div>
-            <div className="field">
-              <label htmlFor="bt-rpath">{t('backup.field.remotePath')}</label>
-              <input id="bt-rpath" className="input mono" value={remotePath} onChange={(event) => setRemotePath(event.target.value)} required />
-              <span className="hint">{t('backup.field.remotePathHint')}</span>
-            </div>
-            <div className="field full">
-              <label htmlFor="bt-key">{t('backup.field.privateKey')}</label>
-              <textarea id="bt-key" className="textarea" value={privateKey} onChange={(event) => setPrivateKey(event.target.value)} placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" spellCheck={false} required />
-              <span className="hint">{t('backup.field.privateKeyHint')}</span>
-            </div>
-            <div className="field full">
-              <label htmlFor="bt-hostkeys">{t('backup.field.hostKeys')}</label>
-              <textarea id="bt-hostkeys" className="textarea" value={hostKeys} onChange={(event) => setHostKeys(event.target.value)} spellCheck={false} required />
-              <span className="hint">{t('backup.field.hostKeysHint')}</span>
-              <div className="row wrap">
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  disabled={!host || scanning}
-                  onClick={() =>
-                    startScan(async () => {
-                      const result = await scanHostKeysAction(host, port);
-                      if ('error' in result) {
-                        setError(result.error);
-                        setScanned(null);
-                      } else {
-                        setError(null);
-                        setScanned(result.keys.map((key) => ({ type: key.type, fingerprint: key.fingerprint })));
-                        setHostKeys(result.keys.map((key) => key.line).join('\n'));
-                      }
-                    })
-                  }
-                >
-                  <Icon name="search" size={13} />
-                  {t('backup.field.scanHostKeys')}
-                </button>
+          ) : null}
+          {kind === 'gcs' ? (
+            <>
+              <div className="field">
+                <label htmlFor="bt-bucket">{t('backup.field.bucket')}</label>
+                <input id="bt-bucket" className="input mono" value={bucket} onChange={(event) => setBucket(event.target.value)} required />
               </div>
-              {scanned ? (
-                <div className="notice warn small">
-                  <div>{t('backup.field.compareFingerprints')}</div>
-                  {scanned.map((key) => (
-                    <div key={key.fingerprint} className="mono xs break">
-                      {key.type} {key.fingerprint}
-                    </div>
+              <div className="field">
+                <label htmlFor="bt-prefix">{t('backup.field.prefix')}</label>
+                <input id="bt-prefix" className="input mono" value={prefix} onChange={(event) => setPrefix(event.target.value)} />
+              </div>
+              <div className="field">
+                <label htmlFor="bt-cred">{t('resources.field.credential')}</label>
+                <SelectBox id="bt-cred" className="select" value={credentialId} onChange={(event) => setCredentialId(event.target.value)}>
+                  <option value="">{t('resources.field.noCredential')}</option>
+                  {credentials.map((credential) => (
+                    <option key={credential.id} value={credential.id}>
+                      {credential.name}
+                    </option>
                   ))}
+                </SelectBox>
+              </div>
+            </>
+          ) : null}
+          {kind === 'sftp' ? (
+            <>
+              <div className="field">
+                <label htmlFor="bt-host">{t('backup.field.host')}</label>
+                <input id="bt-host" className="input mono" value={host} onChange={(event) => setHost(event.target.value)} required />
+              </div>
+              <div className="field">
+                <label htmlFor="bt-port">{t('backup.field.port')}</label>
+                <input id="bt-port" className="input" type="number" min={1} max={65535} value={port} onChange={(event) => setPort(Number(event.target.value))} />
+              </div>
+              <div className="field">
+                <label htmlFor="bt-user">{t('backup.field.username')}</label>
+                <input id="bt-user" className="input mono" value={username} onChange={(event) => setUsername(event.target.value)} required autoComplete="off" />
+              </div>
+              <div className="field">
+                <label htmlFor="bt-rpath">{t('backup.field.remotePath')}</label>
+                <input id="bt-rpath" className="input mono" value={remotePath} onChange={(event) => setRemotePath(event.target.value)} required />
+                <span className="hint">{t('backup.field.remotePathHint')}</span>
+              </div>
+              <div className="field full">
+                <label htmlFor="bt-key">{t('backup.field.privateKey')}</label>
+                <textarea id="bt-key" className="textarea" value={privateKey} onChange={(event) => setPrivateKey(event.target.value)} placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" spellCheck={false} required />
+                <span className="hint">{t('backup.field.privateKeyHint')}</span>
+              </div>
+              <div className="field full">
+                <label htmlFor="bt-hostkeys">{t('backup.field.hostKeys')}</label>
+                <textarea id="bt-hostkeys" className="textarea" value={hostKeys} onChange={(event) => setHostKeys(event.target.value)} spellCheck={false} required />
+                <span className="hint">{t('backup.field.hostKeysHint')}</span>
+                <div className="row wrap">
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={!host || scanning}
+                    onClick={() =>
+                      startScan(async () => {
+                        const result = await scanHostKeysAction(host, port);
+                        if ('error' in result) {
+                          setError(result.error);
+                          setScanned(null);
+                        } else {
+                          setError(null);
+                          setScanned(result.keys.map((key) => ({ type: key.type, fingerprint: key.fingerprint })));
+                          setHostKeys(result.keys.map((key) => key.line).join('\n'));
+                        }
+                      })
+                    }
+                  >
+                    <Icon name="search" size={13} />
+                    {t('backup.field.scanHostKeys')}
+                  </button>
                 </div>
-              ) : null}
-            </div>
-          </>
-        ) : null}
-        <div className="field full">
-          <label className="check">
-            <input type="checkbox" checked={encrypt} onChange={(event) => setEncrypt(event.target.checked)} />
-            {t('backup.field.encrypt')}
-          </label>
-          <span className="hint">{t('backup.field.encryptHint')}</span>
-        </div>
-        {encrypt ? (
+                {scanned ? (
+                  <div className="notice warn small">
+                    <div>{t('backup.field.compareFingerprints')}</div>
+                    {scanned.map((key) => (
+                      <div key={key.fingerprint} className="mono xs break">
+                        {key.type} {key.fingerprint}
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            </>
+          ) : null}
           <div className="field full">
-            <label htmlFor="bt-pass">{t('backup.field.passphrase')}</label>
-            <PasswordInput id="bt-pass" className="input" value={passphrase} onChange={(event) => setPassphrase(event.target.value)} minLength={16} required autoComplete="new-password" />
-            <span className="hint">{t('backup.field.passphraseHint')}</span>
+            <label className="check">
+              <input type="checkbox" checked={encrypt} onChange={(event) => setEncrypt(event.target.checked)} />
+              {t('backup.field.encrypt')}
+            </label>
+            <span className="hint">{t('backup.field.encryptHint')}</span>
           </div>
-        ) : null}
-      </div>
-      {error ? <div className="error-text">{t(error as MessageKey)}</div> : null}
-      <div className="row">
-        <button type="submit" className="btn btn-primary" disabled={pending}>
-          <Icon name="plus" size={16} />
-          {t('backup.target.add')}
-        </button>
-      </div>
-    </form>
+          {encrypt ? (
+            <div className="field full">
+              <label htmlFor="bt-pass">{t('backup.field.passphrase')}</label>
+              <PasswordInput id="bt-pass" className="input" value={passphrase} onChange={(event) => setPassphrase(event.target.value)} minLength={16} required autoComplete="new-password" />
+              <span className="hint">{t('backup.field.passphraseHint')}</span>
+            </div>
+          ) : null}
+        </div>
+        {error ? <div className="error-text">{t(error as MessageKey)}</div> : null}
+      </form>
+    </Modal>
   );
 }
 
@@ -348,7 +356,7 @@ function PolicyCheck({ policyId }: { policyId: string }) {
   );
 }
 
-function PolicyForm({ projectId, resources, targets }: { projectId: string; resources: BackupResourceOption[]; targets: BackupTargetRow[] }) {
+function PolicyDialog({ projectId, resources, targets, onClose, onSaved }: { projectId: string; resources: BackupResourceOption[]; targets: BackupTargetRow[]; onClose: () => void; onSaved: () => void }) {
   const t = useTranslator();
   const [name, setName] = useState('');
   const [chosenResource, setResourceId] = useState(resources.find((item) => item.strategies.length)?.id ?? resources[0]?.id ?? '');
@@ -380,10 +388,7 @@ function PolicyForm({ projectId, resources, targets }: { projectId: string; reso
   const [pgGlobals, setPgGlobals] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [plan, setPlan] = useState<BackupPlan | null>(null);
-  const [saved, setSaved] = useState(false);
   const [pending, start] = useTransition();
-
-  if (!resources.length) return <Notice>{t('backup.needResource')}</Notice>;
 
   const payload = () => {
     const retention = { keepLast: retain, daily, weekly, monthly };
@@ -418,249 +423,252 @@ function PolicyForm({ projectId, resources, targets }: { projectId: string; reso
     };
   };
 
-  const changed = () => {
-    setPlan(null);
-    setSaved(false);
-  };
-
   return (
-    <form
-      className="form"
-      onChange={changed}
-      onSubmit={(event) => {
-        event.preventDefault();
-        start(async () => {
-          setError(null);
-          const result = await savePolicyAction(projectId, null, payload());
-          if (result?.error) setError(result.error);
-          else {
-            setName('');
-            setSaved(true);
-          }
-        });
-      }}
-    >
-      <div className="form-grid">
-        <div className="field">
-          <label htmlFor="bp-name">{t('backup.field.name')}</label>
-          <input id="bp-name" className="input" value={name} onChange={(event) => setName(event.target.value)} required />
-        </div>
-        <div className="field">
-          <label htmlFor="bp-resource">{t('backup.field.resource')}</label>
-          <SelectBox
-            id="bp-resource"
-            className="select"
-            value={resourceId}
-            onChange={(event) => {
-              setResourceId(event.target.value);
-              setDisk(null);
-              setDatabase(null);
-              setPgDatabases('');
-              setPgAll(false);
-              setCopies([]);
-            }}
-          >
-            {[...new Set(resources.map((item) => item.kind))].map((kind) => (
-              <optgroup key={kind} label={t(`kind.${kind}` as MessageKey)}>
-                {resources
-                  .filter((item) => item.kind === kind)
-                  .map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name}
-                      {item.clusterName ? ` · ${item.clusterName}` : ''}
-                      {item.strategies.length ? '' : ` · ${t('backup.field.resourceNothing')}`}
-                    </option>
-                  ))}
-              </optgroup>
-            ))}
-          </SelectBox>
-          <span className="hint">{t('backup.field.resourceHint')}</span>
-        </div>
-      </div>
-      {resource && !strategy ? <Notice tone="warn">{t(noStrategyKey(resource))}</Notice> : null}
-      {resource && strategy ? (
+    <Modal
+      open
+      onClose={onClose}
+      size="lg"
+      title={t('backup.policy.add')}
+      footer={
         <>
-          <Segmented
-            value={strategy}
-            onChange={(value) => {
-              setStrategy(value);
-              changed();
-            }}
-            options={resource.strategies.map((item) => ({ value: item, label: t(`backup.strategy.${item}` as MessageKey) }))}
-          />
-          <span className="hint">{t(`backup.strategyHint.${strategy}` as MessageKey)}</span>
-          <div className="form-grid">
-            {storage !== 'provider' ? (
-              <div className="field">
-                <label htmlFor="bp-target">{t('backup.field.target')}</label>
-                <SelectBox id="bp-target" className="select" value={targetId} onChange={(event) => setTargetId(event.target.value)}>
-                  {usable.map((target) => (
-                    <option key={target.id} value={target.id}>
-                      {target.name} · {target.summary}
-                    </option>
-                  ))}
-                </SelectBox>
-                {!usable.length ? <span className="hint">{t(storage === 'bucket' ? 'backup.needGcsTarget' : 'backup.needTarget')}</span> : null}
-              </div>
-            ) : null}
-            {strategy === 'nats-stream-backup' ? (
-              <>
-                <div className="field">
-                  <label htmlFor="bp-streams">{t('backup.field.streams')}</label>
-                  <input id="bp-streams" className="input mono" value={streams} onChange={(event) => setStreams(event.target.value)} placeholder={t('backup.field.streamsAll')} />
-                </div>
-                <label className="check">
-                  <input type="checkbox" checked={consumers} onChange={(event) => setConsumers(event.target.checked)} />
-                  {t('backup.field.consumers')}
-                </label>
-                {!resource.hasClient ? <Notice tone="warn">{t('backup.needClient')}</Notice> : null}
-              </>
-            ) : null}
-            {strategy === 'gce-disk-snapshot' ? (
-              <>
-                <div className="field">
-                  <label htmlFor="bp-project">{t('gcp.field.project')}</label>
-                  <input id="bp-project" className="input mono" value={gce.project} onChange={(event) => setDisk({ ...gce, project: event.target.value })} required />
-                </div>
-                <div className="field">
-                  <label htmlFor="bp-zone">{t('gcp.field.zone')}</label>
-                  <input id="bp-zone" className="input mono" value={gce.zone} onChange={(event) => setDisk({ ...gce, zone: event.target.value })} required />
-                </div>
-                <div className="field">
-                  <label htmlFor="bp-disks">{t('gcp.field.disks')}</label>
-                  <input id="bp-disks" className="input mono" value={gce.disks} onChange={(event) => setDisk({ ...gce, disks: event.target.value })} required />
-                </div>
-                <div className="field">
-                  <label htmlFor="bp-loc">{t('backup.field.storageLocation')}</label>
-                  <input id="bp-loc" className="input mono" value={gce.storageLocation} onChange={(event) => setDisk({ ...gce, storageLocation: event.target.value })} />
-                </div>
-              </>
-            ) : null}
-            {strategy === 'clickhouse-export' || strategy === 'clickhouse-native' ? (
-              <>
-                <div className="field">
-                  <label htmlFor="bp-db">{t('backup.field.database')}</label>
-                  <input id="bp-db" className="input mono" value={chDatabase} onChange={(event) => setDatabase(event.target.value)} required />
-                </div>
-                <div className="field">
-                  <label htmlFor="bp-tables">{t('backup.field.tables')}</label>
-                  <input id="bp-tables" className="input mono" value={tables} onChange={(event) => setTables(event.target.value)} placeholder={t('backup.field.tablesAll')} />
-                </div>
-              </>
-            ) : null}
-            {strategy === 'postgres-dump' ? (
-              <>
-                <div className="field">
-                  <label htmlFor="bp-pgdb">{t('backup.field.pgDatabases')}</label>
-                  <input id="bp-pgdb" className="input mono" value={pgAll ? '' : pgDatabases} disabled={pgAll} onChange={(event) => setPgDatabases(event.target.value)} placeholder={resource.database || 'postgres'} />
-                  <span className="hint">{t('backup.field.pgDatabasesHint')}</span>
-                </div>
-                <label className="check">
-                  <input type="checkbox" checked={pgAll} onChange={(event) => setPgAll(event.target.checked)} />
-                  {t('backup.field.pgAll')}
-                </label>
-                <label className="check">
-                  <input type="checkbox" checked={pgGlobals} onChange={(event) => setPgGlobals(event.target.checked)} />
-                  {t('backup.field.pgGlobals')}
-                </label>
-              </>
-            ) : null}
-            {strategy === 'clickhouse-native' ? (
-              <>
-                <div className="field">
-                  <label htmlFor="bp-chdisk">{t('backup.field.chDisk')}</label>
-                  <input id="bp-chdisk" className="input mono" value={chDisk} onChange={(event) => setChDisk(event.target.value)} required />
-                  <span className="hint">{t('backup.field.chDiskHint')}</span>
-                </div>
-                <div className="field">
-                  <label htmlFor="bp-chpath">{t('backup.field.chPath')}</label>
-                  <input id="bp-chpath" className="input mono" value={chPath} onChange={(event) => setChPath(event.target.value)} />
-                </div>
-              </>
-            ) : null}
-            {storage === 'targets' && targets.length > 1 ? (
-              <div className="field full">
-                <span className="label">{t('backup.field.copies')}</span>
-                <div className="row wrap">
-                  {targets
-                    .filter((target) => target.id !== targetId)
-                    .map((target) => (
-                      <label key={target.id} className="check">
-                        <input
-                          type="checkbox"
-                          checked={copies.includes(target.id)}
-                          onChange={(event) => setCopies((current) => (event.target.checked ? [...current, target.id] : current.filter((id) => id !== target.id)))}
-                        />
-                        {target.name}
-                      </label>
-                    ))}
-                </div>
-                <span className="hint">{t('backup.field.copiesHint')}</span>
-              </div>
-            ) : null}
-            <div className="field">
-              <label htmlFor="bp-every">{t('backup.field.every')}</label>
-              <input id="bp-every" className="input" type="number" min={5} value={everyMinutes} onChange={(event) => setEveryMinutes(Number(event.target.value))} />
-            </div>
-            {STRATEGY_KEEPS_EVERYTHING.has(strategy) ? (
-              <div className="field full">
-                <Notice tone="warn">{t('backup.policy.noPrune')}</Notice>
-              </div>
-            ) : (
-              <div className="field full">
-                <span className="label">{t('backup.field.retention')}</span>
-                <div className="grid cols-4" style={{ gap: 8 }}>
-                  <label className="field">
-                    <span className="hint">{t('backup.field.keepLast')}</span>
-                    <input className="input" type="number" min={1} value={retain} onChange={(event) => setRetain(Number(event.target.value))} />
-                  </label>
-                  <label className="field">
-                    <span className="hint">{t('backup.field.daily')}</span>
-                    <input className="input" type="number" min={0} value={daily} onChange={(event) => setDaily(Number(event.target.value))} />
-                  </label>
-                  <label className="field">
-                    <span className="hint">{t('backup.field.weekly')}</span>
-                    <input className="input" type="number" min={0} value={weekly} onChange={(event) => setWeekly(Number(event.target.value))} />
-                  </label>
-                  <label className="field">
-                    <span className="hint">{t('backup.field.monthly')}</span>
-                    <input className="input" type="number" min={0} value={monthly} onChange={(event) => setMonthly(Number(event.target.value))} />
-                  </label>
-                </div>
-                <span className="hint">{t('backup.field.retentionHint')}</span>
-              </div>
-            )}
-          </div>
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
+            {t('common.cancel')}
+          </button>
+          <button
+            type="button"
+            className="btn"
+            disabled={pending || !strategy}
+            onClick={() =>
+              start(async () => {
+                setError(null);
+                setPlan(null);
+                const result = await checkDraftAction(projectId, payload());
+                if ('plan' in result) setPlan(result.plan);
+                else setError(result.error);
+              })
+            }
+          >
+            {pending ? <Icon name="refresh" size={14} className="spin" /> : <Icon name="search" size={14} />}
+            {t('backup.check')}
+          </button>
+          <button type="submit" form="backup-policy" className="btn btn-primary" disabled={pending || !strategy}>
+            {t('common.save')}
+          </button>
         </>
-      ) : null}
-      {error ? <div className="error-text break">{t(error as MessageKey)}</div> : null}
-      {plan ? <PlanView plan={plan} /> : null}
-      {saved ? <Notice tone="ok">{t('backup.policy.savedOff')}</Notice> : null}
-      <div className="row wrap">
-        <button
-          type="button"
-          className="btn"
-          disabled={pending || !strategy}
-          onClick={() =>
-            start(async () => {
-              setError(null);
-              setPlan(null);
-              const result = await checkDraftAction(projectId, payload());
-              if ('plan' in result) setPlan(result.plan);
-              else setError(result.error);
-            })
-          }
-        >
-          {pending ? <Icon name="refresh" size={14} className="spin" /> : <Icon name="search" size={14} />}
-          {t('backup.check')}
-        </button>
-        <button type="submit" className="btn btn-primary" disabled={pending || !strategy}>
-          <Icon name="plus" size={16} />
-          {t('backup.policy.add')}
-        </button>
-      </div>
-      <span className="hint">{t('backup.policy.startsOff')}</span>
-    </form>
+      }
+    >
+      <form
+        id="backup-policy"
+        className="form"
+        onChange={() => setPlan(null)}
+        onSubmit={(event) => {
+          event.preventDefault();
+          start(async () => {
+            setError(null);
+            const result = await savePolicyAction(projectId, null, payload());
+            if (result?.error) setError(result.error);
+            else onSaved();
+          });
+        }}
+      >
+        <div className="form-grid">
+          <div className="field">
+            <label htmlFor="bp-name">{t('backup.field.name')}</label>
+            <input id="bp-name" className="input" value={name} onChange={(event) => setName(event.target.value)} required />
+          </div>
+          <div className="field">
+            <label htmlFor="bp-resource">{t('backup.field.resource')}</label>
+            <SelectBox
+              id="bp-resource"
+              className="select"
+              value={resourceId}
+              onChange={(event) => {
+                setResourceId(event.target.value);
+                setDisk(null);
+                setDatabase(null);
+                setPgDatabases('');
+                setPgAll(false);
+                setCopies([]);
+              }}
+            >
+              {[...new Set(resources.map((item) => item.kind))].map((kind) => (
+                <optgroup key={kind} label={t(`kind.${kind}` as MessageKey)}>
+                  {resources
+                    .filter((item) => item.kind === kind)
+                    .map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name}
+                        {item.clusterName ? ` · ${item.clusterName}` : ''}
+                        {item.strategies.length ? '' : ` · ${t('backup.field.resourceNothing')}`}
+                      </option>
+                    ))}
+                </optgroup>
+              ))}
+            </SelectBox>
+            <span className="hint">{t('backup.field.resourceHint')}</span>
+          </div>
+        </div>
+        {resource && !strategy ? <Notice tone="warn">{t(noStrategyKey(resource))}</Notice> : null}
+        {resource && strategy ? (
+          <>
+            <Segmented
+              value={strategy}
+              onChange={(value) => {
+                setStrategy(value);
+                setPlan(null);
+              }}
+              options={resource.strategies.map((item) => ({ value: item, label: t(`backup.strategy.${item}` as MessageKey) }))}
+            />
+            <span className="hint">{t(`backup.strategyHint.${strategy}` as MessageKey)}</span>
+            <div className="form-grid">
+              {storage !== 'provider' ? (
+                <div className="field">
+                  <label htmlFor="bp-target">{t('backup.field.target')}</label>
+                  <SelectBox id="bp-target" className="select" value={targetId} onChange={(event) => setTargetId(event.target.value)}>
+                    {usable.map((target) => (
+                      <option key={target.id} value={target.id}>
+                        {target.name} · {target.summary}
+                      </option>
+                    ))}
+                  </SelectBox>
+                  {!usable.length ? <span className="hint">{t(storage === 'bucket' ? 'backup.needGcsTarget' : 'backup.needTarget')}</span> : null}
+                </div>
+              ) : null}
+              {strategy === 'nats-stream-backup' ? (
+                <>
+                  <div className="field">
+                    <label htmlFor="bp-streams">{t('backup.field.streams')}</label>
+                    <input id="bp-streams" className="input mono" value={streams} onChange={(event) => setStreams(event.target.value)} placeholder={t('backup.field.streamsAll')} />
+                  </div>
+                  <label className="check">
+                    <input type="checkbox" checked={consumers} onChange={(event) => setConsumers(event.target.checked)} />
+                    {t('backup.field.consumers')}
+                  </label>
+                  {!resource.hasClient ? <Notice tone="warn">{t('backup.needClient')}</Notice> : null}
+                </>
+              ) : null}
+              {strategy === 'gce-disk-snapshot' ? (
+                <>
+                  <div className="field">
+                    <label htmlFor="bp-project">{t('gcp.field.project')}</label>
+                    <input id="bp-project" className="input mono" value={gce.project} onChange={(event) => setDisk({ ...gce, project: event.target.value })} required />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="bp-zone">{t('gcp.field.zone')}</label>
+                    <input id="bp-zone" className="input mono" value={gce.zone} onChange={(event) => setDisk({ ...gce, zone: event.target.value })} required />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="bp-disks">{t('gcp.field.disks')}</label>
+                    <input id="bp-disks" className="input mono" value={gce.disks} onChange={(event) => setDisk({ ...gce, disks: event.target.value })} required />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="bp-loc">{t('backup.field.storageLocation')}</label>
+                    <input id="bp-loc" className="input mono" value={gce.storageLocation} onChange={(event) => setDisk({ ...gce, storageLocation: event.target.value })} />
+                  </div>
+                </>
+              ) : null}
+              {strategy === 'clickhouse-export' || strategy === 'clickhouse-native' ? (
+                <>
+                  <div className="field">
+                    <label htmlFor="bp-db">{t('backup.field.database')}</label>
+                    <input id="bp-db" className="input mono" value={chDatabase} onChange={(event) => setDatabase(event.target.value)} required />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="bp-tables">{t('backup.field.tables')}</label>
+                    <input id="bp-tables" className="input mono" value={tables} onChange={(event) => setTables(event.target.value)} placeholder={t('backup.field.tablesAll')} />
+                  </div>
+                </>
+              ) : null}
+              {strategy === 'postgres-dump' ? (
+                <>
+                  <div className="field">
+                    <label htmlFor="bp-pgdb">{t('backup.field.pgDatabases')}</label>
+                    <input id="bp-pgdb" className="input mono" value={pgAll ? '' : pgDatabases} disabled={pgAll} onChange={(event) => setPgDatabases(event.target.value)} placeholder={resource.database || 'postgres'} />
+                    <span className="hint">{t('backup.field.pgDatabasesHint')}</span>
+                  </div>
+                  <label className="check">
+                    <input type="checkbox" checked={pgAll} onChange={(event) => setPgAll(event.target.checked)} />
+                    {t('backup.field.pgAll')}
+                  </label>
+                  <label className="check">
+                    <input type="checkbox" checked={pgGlobals} onChange={(event) => setPgGlobals(event.target.checked)} />
+                    {t('backup.field.pgGlobals')}
+                  </label>
+                </>
+              ) : null}
+              {strategy === 'clickhouse-native' ? (
+                <>
+                  <div className="field">
+                    <label htmlFor="bp-chdisk">{t('backup.field.chDisk')}</label>
+                    <input id="bp-chdisk" className="input mono" value={chDisk} onChange={(event) => setChDisk(event.target.value)} required />
+                    <span className="hint">{t('backup.field.chDiskHint')}</span>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="bp-chpath">{t('backup.field.chPath')}</label>
+                    <input id="bp-chpath" className="input mono" value={chPath} onChange={(event) => setChPath(event.target.value)} />
+                  </div>
+                </>
+              ) : null}
+              {storage === 'targets' && targets.length > 1 ? (
+                <div className="field full">
+                  <span className="label">{t('backup.field.copies')}</span>
+                  <div className="row wrap">
+                    {targets
+                      .filter((target) => target.id !== targetId)
+                      .map((target) => (
+                        <label key={target.id} className="check">
+                          <input
+                            type="checkbox"
+                            checked={copies.includes(target.id)}
+                            onChange={(event) => setCopies((current) => (event.target.checked ? [...current, target.id] : current.filter((id) => id !== target.id)))}
+                          />
+                          {target.name}
+                        </label>
+                      ))}
+                  </div>
+                  <span className="hint">{t('backup.field.copiesHint')}</span>
+                </div>
+              ) : null}
+              <div className="field">
+                <label htmlFor="bp-every">{t('backup.field.every')}</label>
+                <input id="bp-every" className="input" type="number" min={5} value={everyMinutes} onChange={(event) => setEveryMinutes(Number(event.target.value))} />
+              </div>
+              {STRATEGY_KEEPS_EVERYTHING.has(strategy) ? (
+                <div className="field full">
+                  <Notice tone="warn">{t('backup.policy.noPrune')}</Notice>
+                </div>
+              ) : (
+                <div className="field full">
+                  <span className="label">{t('backup.field.retention')}</span>
+                  <div className="grid cols-4" style={{ gap: 8 }}>
+                    <label className="field">
+                      <span className="hint">{t('backup.field.keepLast')}</span>
+                      <input className="input" type="number" min={1} value={retain} onChange={(event) => setRetain(Number(event.target.value))} />
+                    </label>
+                    <label className="field">
+                      <span className="hint">{t('backup.field.daily')}</span>
+                      <input className="input" type="number" min={0} value={daily} onChange={(event) => setDaily(Number(event.target.value))} />
+                    </label>
+                    <label className="field">
+                      <span className="hint">{t('backup.field.weekly')}</span>
+                      <input className="input" type="number" min={0} value={weekly} onChange={(event) => setWeekly(Number(event.target.value))} />
+                    </label>
+                    <label className="field">
+                      <span className="hint">{t('backup.field.monthly')}</span>
+                      <input className="input" type="number" min={0} value={monthly} onChange={(event) => setMonthly(Number(event.target.value))} />
+                    </label>
+                  </div>
+                  <span className="hint">{t('backup.field.retentionHint')}</span>
+                </div>
+              )}
+            </div>
+          </>
+        ) : null}
+        {error ? <div className="error-text break">{t(error as MessageKey)}</div> : null}
+        {plan ? <PlanView plan={plan} /> : null}
+        <span className="hint">{t('backup.policy.startsOff')}</span>
+      </form>
+    </Modal>
   );
 }
 
@@ -691,15 +699,30 @@ export function BackupsScreen({
   const paged = usePaged(firstRuns, (cursor) => backupRunsAction(project.id, { policyId: runFilter, cursor }));
   const runs = paged.items;
   const running = firstRuns.items.some((run) => run.status === 'RUNNING');
+  const [adding, setAdding] = useState<'policy' | 'target' | null>(null);
+  const [saved, setSaved] = useState(false);
+  const closeDialog = useCallback(() => setAdding(null), []);
   const filterRuns = (policyId: string) => router.push(`/p/${project.slug}/backups${policyId ? `?policy=${encodeURIComponent(policyId)}` : ''}`, { scroll: false });
   return (
     <div className="page">
       <AutoRefresh when={running} />
-      <PageHead eyebrow={t('nav.backups')} title={t('backups.title')} lede={t('backups.lede')} />
+      <PageHead eyebrow={t('nav.section.operate')} title={t('backups.title')} lede={t('backups.lede')} />
+      {saved ? <Notice tone="ok">{t('backup.policy.savedOff')}</Notice> : null}
       <div className="split">
-        <Panel title={t('backups.policies')} icon="backups">
+        <Panel
+          title={t('backups.policies')}
+          icon="backups"
+          actions={
+            canConfigure ? (
+              <button type="button" className="btn btn-sm" disabled={!resources.length} title={resources.length ? undefined : t('backup.needResource')} onClick={() => setAdding('policy')}>
+                <Icon name="plus" size={14} />
+                {t('backup.policy.add')}
+              </button>
+            ) : null
+          }
+        >
           {policies.length === 0 ? (
-            <Empty title={t('backups.noPolicies.title')} body={t('backups.noPolicies.body')} />
+            <Empty title={t('backups.noPolicies.title')} body={resources.length ? t('backups.noPolicies.body') : t('backup.needResource')} />
           ) : (
             <div className="stack">
               {policies.map((policy) => (
@@ -760,14 +783,25 @@ export function BackupsScreen({
             </div>
           )}
         </Panel>
-        <Panel title={t('backups.targets')} icon="cloud">
+        <Panel
+          title={t('backups.targets')}
+          icon="cloud"
+          actions={
+            canConfigure ? (
+              <button type="button" className="btn btn-sm" onClick={() => setAdding('target')}>
+                <Icon name="plus" size={14} />
+                {t('backup.target.add')}
+              </button>
+            ) : null
+          }
+        >
           {targets.length === 0 ? (
             <div className="muted small">{t('backups.noTargets')}</div>
           ) : (
             <div className="stack">
               {targets.map((target) => (
-                <div key={target.id} className="row spread action-card">
-                  <div>
+                <div key={target.id} className="action-card is-row">
+                  <div className="grow">
                     <b className="row">
                       {target.name}
                       {target.encrypted ? <Chip tone="info">{t('backup.encrypted')}</Chip> : null}
@@ -792,17 +826,6 @@ export function BackupsScreen({
           )}
         </Panel>
       </div>
-
-      {canConfigure ? (
-        <div className="grid cols-2">
-          <Panel title={t('backup.policy.add')} icon="plus">
-            <PolicyForm projectId={project.id} resources={resources} targets={targets} />
-          </Panel>
-          <Panel title={t('backup.target.add')} icon="plus">
-            <TargetForm projectId={project.id} credentials={credentials} />
-          </Panel>
-        </div>
-      ) : null}
 
       <Panel
         title={t('backups.runs')}
@@ -883,6 +906,19 @@ export function BackupsScreen({
         )}
         <LoadMore shown={runs.length} next={paged.next} pending={paged.pending} error={paged.error} onMore={paged.loadMore} />
       </Panel>
+      {adding === 'policy' ? (
+        <PolicyDialog
+          projectId={project.id}
+          resources={resources}
+          targets={targets}
+          onClose={closeDialog}
+          onSaved={() => {
+            setSaved(true);
+            setAdding(null);
+          }}
+        />
+      ) : null}
+      {adding === 'target' ? <TargetDialog projectId={project.id} credentials={credentials} onClose={closeDialog} /> : null}
     </div>
   );
 }

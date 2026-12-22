@@ -482,6 +482,7 @@ export function CertificatesArea({
       <Panel
         title={t('certs.area.title')}
         icon="lock"
+        bodyClassName="stack"
         actions={
           canConfigure ? (
             <button type="button" className="btn btn-sm btn-primary" onClick={() => setUploading({ replacing: null })}>

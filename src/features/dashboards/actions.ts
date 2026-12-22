@@ -112,7 +112,7 @@ export async function planDashboardAction(projectId: string, input: { prompt: st
   const current = mode === 'append' ? readWidgets(input.widgets) : [];
   const language = await getLocale();
   return settleOrDefer(user.id, async () => {
-    const result = await planDashboard({ projectId, userId: user.id, role: user.role, prompt, mode, current, language });
+    const result = await planDashboard({ projectId, userId: user.id, access: user.access, prompt, mode, current, language });
     if ('error' in result) return { error: result.error, ...(result.dropped ? { dropped: result.dropped, gaps: result.gaps ?? [] } : {}) };
     return { plan: result.board, model: result.model };
   });

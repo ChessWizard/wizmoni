@@ -173,7 +173,7 @@ Projedeki her sayfa ve her işlem geçerli rolü denetler. Her işlem ayrıca de
 - **Mevcut hesaplar** kendi hesaplarıyla giriş yapar. Devre dışı bırakılmış hesaplar giriş yapamaz.
 - **Davetler.** Bir adresin bekleyen bir daveti varsa giriş o daveti kullanır: hesap davetteki rolle oluşturulur.
 - **İlk girişte hesap oluştur.** İzin verilen bir alan adından gelen herkes **Yeni hesapların rolü** ile (ya da gruplarından eşlenen rolle) bir hesap alır. Bu seçenek en az bir izin verilen alan adı gerektirir. Seçenek kapalıyken yalnızca mevcut ve davetli kişiler giriş yapabilir.
-- Tek oturum açmayla oluşturulan hesapların parolası yoktur. Bir yönetici **Kişiler** altında parola belirleyebilir.
+- Tek oturum açmayla oluşturulan hesapların şifresi yoktur. Bir yönetici **Kişiler** altında şifre belirleyebilir.
 
 ### Gruplardan rol almak
 
@@ -191,9 +191,9 @@ Birden çok satır eşleşirse en yüksek rol kazanır. Eşleşme yoksa yeni hes
 
 Sağlayıcının bu bilgiyi ID token'a koyduğundan emin ol: bazıları grupları yalnızca access token'a ekler. Google ID token'ları hiç grup bilgisi taşımaz; bu yüzden Google Workspace ile bu alanı boş bırak ve rolleri **Kişiler** altında ver.
 
-### Parolayla giriş
+### Şifreyle giriş
 
-**Herkes parola kullanmaya devam edebilir** seçeneğinde kalabilir ya da **Yalnızca sahipler (acil durum)** seçeneğine geçebilirsin. İkincisinde parolayla yalnızca sahipler giriş yapabilir; böylece sağlayıcıdaki bir kesinti herkesi dışarıda bırakamaz. Diğer herkese tek oturum açmayı kullanmaları söylenir ve engellenen her deneme denetim kaydına `auth.password_blocked` olarak yazılır.
+**Herkes şifre kullanmaya devam edebilir** seçeneğinde kalabilir ya da **Yalnızca sahipler (acil durum)** seçeneğine geçebilirsin. İkincisinde şifreyle yalnızca sahipler giriş yapabilir; böylece sağlayıcıdaki bir kesinti herkesi dışarıda bırakamaz. Diğer herkese tek oturum açmayı kullanmaları söylenir ve engellenen her deneme denetim kaydına `auth.password_blocked` olarak yazılır.
 
 ### Google Workspace kurulumu
 
@@ -209,7 +209,7 @@ Sağlayıcının bu bilgiyi ID token'a koyduğundan emin ol: bazıları gruplar�
    4. Kimlerin giriş yapabileceği ve yeni hesapların rolü.
    5. **Bağlantıyı dene**'ye tıkla.
    6. **Tek oturum açmaya izin ver**'i açıp **Kaydet**'e tıkla.
-5. Gizli (private) bir pencereden giriş yapmayı dene. Bu çalışana kadar **Herkes parola kullanmaya devam edebilir** seçeneğinde kal, sonra **Yalnızca sahipler** seçeneğine geç.
+5. Gizli (private) bir pencereden giriş yapmayı dene. Bu çalışana kadar **Herkes şifre kullanmaya devam edebilir** seçeneğinde kal, sonra **Yalnızca sahipler** seçeneğine geç.
 
 ### Başka bir OpenID Connect sağlayıcısının kurulumu
 

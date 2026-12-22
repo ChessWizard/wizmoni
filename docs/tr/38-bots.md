@@ -8,7 +8,36 @@
 
 ## Botlar bölümü
 
-Yan menüdeki **Botlar** her botu bir kart olarak listeler: açık olup olmadığı, kanalları ve durumları, bugünkü mesajları ve günlük sınırı, son 7 gündeki konuşmaları ve kaçının ekibi beklediği. **Yeni bot**, botun ne için olduğundan başlar:
+Yan menüdeki **Botlar** her botu bir kart olarak listeler: açık olup olmadığı, kanalları ve durumları, bugünkü mesajları ve günlük sınırı, son 7 gündeki konuşmaları ve kaçının ekibi beklediği.
+
+Bir botun sayfasında dokuz sekme vardır: **Genel bakış** (rakamlar, kurulum listesi, kanalları, bir deneme sohbeti ve son konuşmalar), **Kimlik ve davranış**, **Claude**, **Erişim**, **Bilgi bankası**, **Kaynaklar**, **Kanallar**, **Konuşmalar** ve **Toplantılar**. **Kopyala**, botu erişimi ve bilgi bankasıyla, kanalları olmadan ve kapalı olarak çoğaltır; **Kapat** botun her yerde cevap vermesini bir anda durdurur.
+
+## Bot oluşturmak
+
+**Yeni bot** iki başlangıç yolu sunar. Hangisini seçerseniz seçin her ayar sonradan değiştirilebilir ve siz bir kanal bağlayana kadar bot kimseyle konuşmaz.
+
+### Claude'a anlatmak
+
+Botun kiminle konuşacağını, ne yapacağını, ne yapmayacağını ve hangi dilleri konuşacağını kendi cümlelerinizle yazın ya da dört örnekten biriyle başlayın. SSS ya da iade koşulları gibi bir kaynak metni yapıştırarak ya da dosyadan ekleyebilirsiniz.
+
+**Taslağı hazırla** bütün ayarları doldurulmuş olarak getirir: ad, amaç, kiminle konuştuğu, rol metni, üslup, diller, karşılama, ekibe devretme, kaçınılacak konular, okuyabileceği projeler ve her birindeki erişimi, hangi kanallar için düşünüldüğü ve metninizden çıkarılan bilgi kayıtları. Sonra:
+
+1. **İnceleyin ve düzeltin.** Taslağın her yeri olduğu yerde değiştirilebilir.
+2. **Claude'un sorularını yanıtlayın.** Açıklamanızın açık bıraktığı noktalarda en çok dört soru sorar; isterseniz başka neyin değişeceğini de yazabilirsiniz. **Taslağı güncelle** yalnızca istediğinizi değiştirir, kendi düzeltmelerinizi korur ve neyi değiştirdiğini listeler.
+3. **Botu oluşturun.** O zamana kadar ortada bir bot yoktur.
+
+Şöyle bir açıklama yeter: *"Online mağazamızın müşterilerine WhatsApp'tan cevap verecek bir destek botu istiyorum. Kargo, iade ve ödeme sorularına kısa ve kibar cevap versin; Türkçe ve İngilizce konuşsun. İndirim pazarlığı yapmasın. Cevabını bilmediğinde konuşmayı ekibimize aktarsın."*
+
+Taslağın yapabildikleri ve yapamadıkları:
+
+- Müşterilerle konuşan bir bot her zaman herkese açık erişim alır ve yalnızca okur. Ekiple konuşan bir bot, yalnızca siz isterseniz değişiklik önerir.
+- Bir bota proje erişimini yalnızca bir sahip ya da yönetici verebilir; başkasının taslağında proje olmaz.
+- Bilgi kayıtları yalnızca yazdıklarınızdan ve kaynak metinden çıkarılır. Claude fiyat, adres ya da politika uydurmaz.
+- Claude yazdıklarınızı, botlarınızın adlarını ve sahiplerle yöneticilerde ayrıca projelerin adlarını ve her birinin herkese açık durum sayfası ya da yardım merkezi olup olmadığını görür. **Ayarlar → Asistan**'daki analiz motorunu, modelini ve eforunu kullanır; her taslak, metni olmadan denetim kaydına yazılır.
+
+### Kendiniz doldurmak
+
+Botun ne için olduğundan başlayın:
 
 | Amaç | Kiminle konuşur | Başlangıç ayarları |
 |---|---|---|
@@ -17,8 +46,6 @@ Yan menüdeki **Botlar** her botu bir kart olarak listeler: açık olup olmadı�
 | Toplantı asistanı | Ekip | Gözlemci erişimi, resmi ve kısa |
 | Raporlayıcı | Ekip | Gözlemci erişimi, resmi ve ayrıntılı |
 | Özel | Ekip | Gözlemci erişimi ve boş bir rol metni |
-
-Her ayar sonradan değiştirilebilir. Bir botun sayfasında dokuz sekme vardır: **Genel bakış** (rakamlar, kurulum listesi, kanalları, bir deneme sohbeti ve son konuşmalar), **Kimlik ve davranış**, **Claude**, **Erişim**, **Bilgi bankası**, **Kaynaklar**, **Kanallar**, **Konuşmalar** ve **Toplantılar**. **Kopyala**, botu erişimi ve bilgi bankasıyla, kanalları olmadan ve kapalı olarak çoğaltır; **Kapat** botun her yerde cevap vermesini bir anda durdurur.
 
 ## Kimlik: bot, ona verdiğiniz addır
 
@@ -45,7 +72,7 @@ Genel bakış sekmesindeki **Botu dene**, bota bir kanal bağlamadan, **Ben olar
 
 ## Claude ile özelleştirmek
 
-**Claude** sekmesi, her ayarı tek tek yapmak yerine botu kendi cümlelerinizle anlatmanızı sağlar; örneğin "Online mağazamız için bir destek asistanı. Müşterilere Türkçe, İngilizce ve Almanca, kibar ve kısa cevap versin; indirim konuşmasın, iade isteklerini ekibe aktarsın." İsterseniz SSS, ürün dokümanı ya da politikalar gibi bir kaynak metin yapıştırın (en fazla 60.000 karakter) ve Claude'un neleri değiştirebileceğini seçin:
+**Claude** sekmesi, var olan bir botu değiştirir: her ayarı tek tek yapmak yerine botu kendi cümlelerinizle anlatırsınız; örneğin "Online mağazamız için bir destek asistanı. Müşterilere Türkçe, İngilizce ve Almanca, kibar ve kısa cevap versin; indirim konuşmasın, iade isteklerini ekibe aktarsın." İsterseniz SSS, ürün dokümanı ya da politikalar gibi bir kaynak metin yapıştırın (en fazla 60.000 karakter) ve Claude'un neleri değiştirebileceğini seçin:
 
 | Alan | Claude'un önerebildiği |
 |---|---|

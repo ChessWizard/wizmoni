@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_CLAIMS } from '@/core/auth/claims';
 import type * as SessionModule from '@/services/auth/session';
 import type { prisma as Client } from '@/services/db/client';
 
@@ -119,7 +120,7 @@ describe.skipIf(!url)('reports for a chosen start and end date', () => {
     const dashboard = await reportDashboard(projectId, dashboardId);
     const window = customWindow({ ...dates, timeZone: 'UTC', now });
     if (!dashboard || 'error' in window) throw new Error('setup');
-    return buildReport({ projectId, dashboard, range: '6h', window, locale: 'tr', timeZone: 'UTC', actor: { id: userId, role: 'OWNER' }, link: null, now });
+    return buildReport({ projectId, dashboard, range: '6h', window, locale: 'tr', timeZone: 'UTC', actor: { id: userId, access: { role: 'OWNER', claims: DEFAULT_CLAIMS.OWNER } }, link: null, now });
   };
 
   it('reads metrics only from inside the chosen period', async () => {

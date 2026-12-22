@@ -11,7 +11,7 @@ import { useTranslator } from '@/shared/i18n/provider';
 import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
 import { ActionButton, ConfirmButton } from '@/shared/ui/interactive';
-import { Chip, Empty, Notice, PageHead, Panel } from '@/shared/ui/primitives';
+import { Chip, Empty, Notice, PageHead, Panel, Trail } from '@/shared/ui/primitives';
 import { checkCertificatesAction, renewCertificateAction } from '../actions';
 
 /**
@@ -205,7 +205,7 @@ export function CertificatesScreen({
   return (
     <div className="page">
       <PageHead
-        eyebrow={t('certs.eyebrow')}
+        eyebrow={<Trail steps={[{ label: t('nav.resources'), href: `/p/${slug}/resources` }]} />}
         title={resource.name}
         lede={t('certs.lede')}
         actions={

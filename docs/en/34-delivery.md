@@ -62,6 +62,9 @@ A fine-grained token is the safer choice. When you create it, select only the re
 | Pull requests | Read and write | Listing pull requests and their reviews; reviewing and commenting |
 | Checks | Read | The check runs of a pull request's head commit |
 | Commit statuses | Read | The statuses that other CI systems report on a pull request |
+| Environments | Read and write, if you send values to a GitHub environment | The secrets and variables of a GitHub environment ([Environments and secrets](41-environments-secrets.md)) |
+| Secrets, Variables | Read and write, if you send values to a whole repository | The secrets and variables of the repository |
+| Administration | Read and write, if wizmoni should create GitHub environments or change their protection rules | Creating an environment and saving its rules |
 | Metadata | Read | GitHub adds it by itself |
 
 A classic token also works with the `repo` scope, and `workflow` to save workflow files, but it reaches every repository of its account.

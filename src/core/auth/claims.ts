@@ -14,6 +14,8 @@ export const AREAS = [
   'costs',
   'flows',
   'backups',
+  'environments',
+  'secrets',
   'tests',
   'security',
   'settings',
@@ -31,7 +33,15 @@ export type AreaPermission = 'view' | 'operate' | 'configure';
 export type Claims = Record<Area, Level>;
 export type ClaimOverrides = Partial<Record<Area, Level>>;
 
-export const FIXED_ROLES: readonly Role[] = ['OWNER', 'ADMIN'];
+export const AREA_GROUPS = [
+  { id: 'observe', areas: ['resources', 'dashboards', 'insights', 'reliability'] },
+  { id: 'respond', areas: ['incidents', 'notifications', 'assistant', 'help'] },
+  { id: 'operate', areas: ['delivery', 'planning', 'costs', 'flows', 'backups'] },
+  { id: 'environments', areas: ['environments', 'secrets'] },
+  { id: 'govern', areas: ['tests', 'security', 'settings', 'bots'] },
+] as const satisfies readonly { id: string; areas: readonly Area[] }[];
+
+export const FIXED_ROLES: readonly Role[] = ['OWNER'];
 export const EDITABLE_ROLES = ['DEVELOPER', 'EDITOR', 'SUPPORT', 'VIEWER'] as const satisfies readonly Role[];
 export type EditableRole = (typeof EDITABLE_ROLES)[number];
 
@@ -73,7 +83,7 @@ export const DEFAULT_CLAIMS: Record<Role, Claims> = {
     assistant: 'operate',
     bots: 'operate',
   }),
-  VIEWER: every('view', { bots: 'none' }),
+  VIEWER: every('view', { environments: 'none', secrets: 'none', bots: 'none' }),
 };
 
 export function isArea(value: unknown): value is Area {
@@ -98,14 +108,21 @@ export function parseClaims(value: unknown): ClaimOverrides {
 export type RoleTemplates = Partial<Record<Role, ClaimOverrides>>;
 
 export function roleClaims(role: Role, templates: RoleTemplates): Claims {
-  if (FIXED_ROLES.includes(role)) return DEFAULT_CLAIMS[role];
+  if (!isEditableRole(role)) return DEFAULT_CLAIMS[role];
   return { ...DEFAULT_CLAIMS[role], ...(templates[role] ?? {}) };
 }
 
-export function claimsOf(role: Role, templates: RoleTemplates, overrides: ClaimOverrides | null | undefined): Claims {
+export function claimsOf(role: Role, templates: RoleTemplates, overrides: ClaimOverrides | null | undefined, home: Role = role): Claims {
   const base = roleClaims(role, templates);
   if (FIXED_ROLES.includes(role) || !overrides) return base;
-  return { ...base, ...overrides };
+  if (home === role) return { ...base, ...overrides };
+  const origin = roleClaims(home, templates);
+  const out: Claims = { ...base };
+  for (const [area, level] of Object.entries(overrides) as [Area, Level][]) {
+    const raised = RANK[level] >= RANK[origin[area]];
+    if (raised ? RANK[level] > RANK[base[area]] : RANK[level] < RANK[base[area]]) out[area] = level;
+  }
+  return out;
 }
 
 export interface Access {
@@ -119,6 +136,21 @@ export function permits(access: { claims: Claims }, area: Area, permission: Area
 
 export function levelAtLeast(level: Level, wanted: Level): boolean {
   return RANK[level] >= RANK[wanted];
+}
+
+export function areasAbove(actor: Claims, wanted: Claims, baselines: readonly Claims[]): Area[] {
+  return AREAS.filter((area) => RANK[wanted[area]] > RANK[actor[area]] && baselines.every((base) => RANK[wanted[area]] > RANK[base[area]]));
+}
+
+export interface ClaimChange {
+  area: Area;
+  from: Level;
+  to: Level;
+  raised: boolean;
+}
+
+export function claimChanges(before: Claims, after: Claims): ClaimChange[] {
+  return AREAS.flatMap((area) => (before[area] === after[area] ? [] : [{ area, from: before[area], to: after[area], raised: RANK[after[area]] > RANK[before[area]] }]));
 }
 
 export function visibleAreas(access: Access, areas: readonly Area[] = PROJECT_AREAS): Area[] {
@@ -149,11 +181,18 @@ export const SEGMENT_AREAS: Record<string, Area> = {
   costs: 'costs',
   flows: 'flows',
   backups: 'backups',
+  environments: 'environments',
   tests: 'tests',
   security: 'security',
   settings: 'settings',
 };
 
+const SHARED_SEGMENTS: Record<string, readonly Area[]> = { environments: ['environments', 'secrets'] };
+
 export function areaOfSegment(segment: string): Area {
   return SEGMENT_AREAS[segment] ?? 'resources';
+}
+
+export function areasOfSegment(segment: string): readonly Area[] {
+  return SHARED_SEGMENTS[segment] ?? [areaOfSegment(segment)];
 }

@@ -142,7 +142,7 @@ export function SearchPanel({ initial }: { initial: SearchView }) {
           <div className="search-local">
             <div className="row wrap">
               {localChip}
-              <span className="small muted mono">{view.local.dir}</span>
+              <span className="small muted mono break">{view.local.dir}</span>
             </div>
             <p className="small muted">{t('search.local.hint')}</p>
             <div className="row wrap">

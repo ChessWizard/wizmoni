@@ -1,4 +1,5 @@
 import type { SVGProps } from 'react';
+import { useId } from 'react';
 
 const PATHS = {
   overview: 'M3 13h8V3H3zm10 8h8V11h-8zM3 21h8v-6H3zm10-18v6h8V3z',
@@ -41,7 +42,7 @@ const PATHS = {
   layers: 'M12 3l9 5-9 5-9-5zm-9 9 9 5 9-5M3 16l9 5 9-5',
   sidebar: 'M4 4h16v16H4zM9 4v16',
   send: 'M22 2L11 13M22 2l-7 20-4-9-9-4z',
-  key: 'M15 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm-3 3v11m0-4h3m-3 2h2',
+  key: 'M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zm0 0L15.5 7.5m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4',
   users: 'M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm14 10v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8',
   cloud: 'M18 10h-1.3A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z',
   search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zm10 2-4.3-4.3',
@@ -122,17 +123,18 @@ export function Icon({ name, size = 18, ...props }: { name: IconName; size?: num
 
 /** The wizmoni mark: an eye made of orbit lines, with a signal at its centre. */
 export function Mark({ className }: { className?: string }) {
+  const id = `wm-mark-${useId()}`;
   return (
     <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
       <defs>
-        <linearGradient id="wm-mark" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#4cc9f0" />
-          <stop offset="1" stopColor="#8b7bff" />
+        <linearGradient id={id} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="var(--mark-1, #4cc9f0)" />
+          <stop offset="1" stopColor="var(--mark-2, #8b7bff)" />
         </linearGradient>
       </defs>
-      <ellipse cx="24" cy="24" rx="21" ry="12" fill="none" stroke="url(#wm-mark)" strokeWidth="3" />
-      <ellipse cx="24" cy="24" rx="12" ry="21" fill="none" stroke="url(#wm-mark)" strokeWidth="2" opacity=".55" />
-      <circle cx="24" cy="24" r="6" fill="url(#wm-mark)">
+      <ellipse cx="24" cy="24" rx="21" ry="12" fill="none" stroke={`url(#${id})`} strokeWidth="3" />
+      <ellipse cx="24" cy="24" rx="12" ry="21" fill="none" stroke={`url(#${id})`} strokeWidth="2" opacity=".55" />
+      <circle cx="24" cy="24" r="6" fill={`url(#${id})`}>
         <animate attributeName="r" values="5.5;7;5.5" dur="2.6s" repeatCount="indefinite" />
       </circle>
     </svg>

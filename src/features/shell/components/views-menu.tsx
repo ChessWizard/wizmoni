@@ -16,6 +16,7 @@ import { Icon } from '@/shared/ui/icons';
 import { Modal } from '@/shared/ui/interactive';
 import { deleteViewAction, saveViewAction, updateViewAction } from '@/features/views/actions';
 import type { ViewItem } from '@/services/views/manage';
+import type { NavEntry } from '../nav';
 import { PROJECT_SECTIONS } from '../nav';
 
 export interface ViewsPayload {
@@ -284,27 +285,14 @@ export function ViewsMenu({ project, onSave, onEdit }: { project: ViewsProject; 
   );
 }
 
-export function PinnedViews({ project, onNavigate }: { project: ViewsProject; onNavigate?: () => void }) {
-  const t = useTranslator();
+export function usePinnedEntries(project: ViewsProject | null): NavEntry[] {
   const pathname = usePathname();
   const params = useSearchParams();
-  const { data } = useProjectViews(project.id);
-  const pinned = (data?.views ?? []).filter((view) => view.pinned);
-  if (!pinned.length) return null;
+  const { data } = useProjectViews(project?.id ?? null);
+  if (!project) return [];
   const query = params.toString();
   const here = viewOf(pathname, query ? `?${query}` : '', project.slug);
-  return (
-    <div className="rail-group" role="group" aria-label={t('views.group.pinned')}>
-      <div className="rail-group-label">{t('views.group.pinned')}</div>
-      {pinned.map((view) => {
-        const on = Boolean(here && sameView(here, view));
-        return (
-          <Link key={view.id} href={viewHref(project.slug, view)} className={cn('nav-item', on && 'is-on')} aria-current={on ? 'page' : undefined} title={view.name} onClick={onNavigate}>
-            <Icon name={view.shared ? 'star' : 'bookmark'} />
-            <span className="label">{view.name}</span>
-          </Link>
-        );
-      })}
-    </div>
-  );
+  return (data?.views ?? [])
+    .filter((view) => view.pinned)
+    .map((view) => ({ key: view.id, href: viewHref(project.slug, view), icon: view.shared ? 'star' : 'bookmark', label: view.name, on: Boolean(here && sameView(here, view)) }));
 }

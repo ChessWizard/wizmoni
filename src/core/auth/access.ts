@@ -19,11 +19,12 @@ export function effectiveRole(global: Role, member: ProjectRole | null, restrict
 
 export function canGrant(actor: Role | null, target: ProjectRole): boolean {
   if (!actor || !can(actor, 'configure')) return false;
-  return RANK[target] <= RANK[actor];
+  return actor === 'OWNER' || RANK[target] < RANK[actor];
 }
 
 export function canChangeMember(actor: Role | null, actorId: string, member: { userId: string; globalRole: Role; effective: Role | null }): boolean {
   if (!actor || actorId === member.userId || member.globalRole === 'OWNER') return false;
   if (!can(actor, 'configure')) return false;
-  return RANK[member.effective ?? 'NONE'] <= RANK[actor];
+  if (actor === 'OWNER') return true;
+  return RANK[member.globalRole] < RANK[actor] && RANK[member.effective ?? 'NONE'] < RANK[actor];
 }

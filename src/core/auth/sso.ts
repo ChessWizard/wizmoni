@@ -100,6 +100,18 @@ export function normalizeIssuer(provider: SsoProvider, issuer: string): string {
   return issuer.trim().replace(/\/+$/, '');
 }
 
+function adminWays(settings: Pick<SsoSettings, 'defaultRole' | 'roleMap'>): string[] {
+  return [...(settings.defaultRole === 'ADMIN' ? ['default'] : []), ...settings.roleMap.flatMap((entry) => (entry.role === 'ADMIN' ? [`map:${entry.value}`] : []))];
+}
+
+export function ssoNeedsOwner(current: Pick<SsoSettings, 'issuer' | 'defaultRole' | 'roleMap'>, input: Pick<SsoInput, 'provider' | 'issuer' | 'defaultRole' | 'roleMap'>): 'sso.error.ownerProvider' | 'sso.error.ownerAdmin' | null {
+  const issuer = normalizeIssuer(input.provider, input.issuer);
+  if (issuer !== GOOGLE_ISSUER && issuer !== current.issuer) return 'sso.error.ownerProvider';
+  const known = new Set(adminWays(current));
+  const wanted = adminWays({ defaultRole: input.defaultRole, roleMap: parseRoleMap(input.roleMap) ?? [] });
+  return wanted.some((way) => !known.has(way)) ? 'sso.error.ownerAdmin' : null;
+}
+
 export interface IdClaims {
   iss?: unknown;
   aud?: unknown;

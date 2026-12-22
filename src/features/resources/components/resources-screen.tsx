@@ -94,7 +94,7 @@ export function ResourcesScreen({ project, initial, canConfigure }: { project: {
 
   return (
     <div className="page">
-      <PageHead eyebrow={t('nav.resources')} title={t('resources.title')} lede={t('resources.lede')} actions={add} />
+      <PageHead eyebrow={t('nav.section.observe')} title={t('resources.title')} lede={t('resources.lede')} actions={add} />
       {live.resources.length === 0 ? (
         <div className="panel">
           <Empty title={t('resources.empty.title')} body={t('resources.empty.body')} action={add} />
@@ -116,7 +116,7 @@ export function ResourcesScreen({ project, initial, canConfigure }: { project: {
                   <StatusDot status={resource.status} />
                   {t(`kind.${resource.kind}`)} · {t('resources.collectedAgo', { ago: format.ago(resource.collectedAt) })}
                 </div>
-                <div className="grid cols-3" style={{ gap: 8 }}>
+                <div className="figures">
                   {figuresOf(resource.kind, head).map((figure) => (
                     <div key={figure.label}>
                       <div className="faint xs">{figure.label}</div>

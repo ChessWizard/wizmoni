@@ -9,7 +9,7 @@ import { useTranslator } from '@/shared/i18n/provider';
 import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
 import type { IconName } from '@/shared/ui/icons';
-import { ConfirmButton, Modal } from '@/shared/ui/interactive';
+import { ConfirmButton } from '@/shared/ui/interactive';
 import { Chip, PageHead, Panel } from '@/shared/ui/primitives';
 import { TechLogo } from '@/shared/ui/tech-logos';
 import { deleteProjectAction } from '@/features/projects/actions';
@@ -167,7 +167,7 @@ export function ProjectSettingsScreen({
   const base = `/p/${project.slug}/settings`;
   return (
     <div className="page">
-      <PageHead eyebrow={t('nav.projectSettings')} title={t('projectSettings.title', { name: project.name })} lede={t('projectSettings.lede')} />
+      <PageHead eyebrow={t('nav.section.govern')} title={t('projectSettings.title', { name: project.name })} lede={t('projectSettings.lede')} />
       <TabNav label={t('nav.projectSettings')} skeleton="form" items={tabs.map((item) => ({ href: item === 'general' ? base : `${base}?tab=${item}`, label: t(`projectSettings.tab.${item}` as MessageKey), icon: TAB_ICON[item], on: tab === item }))} />
 
       {tab === 'general' ? (
@@ -233,9 +233,7 @@ export function ProjectSettingsScreen({
         </Panel>
       ) : null}
 
-      <Modal open={adding !== null} onClose={() => setAdding(null)} title={adding ? t('connection.addTo', { provider: t(`provider.${adding}` as MessageKey) }) : ''} size="lg">
-        {adding ? <ConnectionForm provider={adding} projectId={project.id} onDone={() => setAdding(null)} /> : null}
-      </Modal>
+      {adding ? <ConnectionForm provider={adding} projectId={project.id} title={t('connection.addTo', { provider: t(`provider.${adding}` as MessageKey) })} onClose={() => setAdding(null)} /> : null}
     </div>
   );
 }

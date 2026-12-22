@@ -1,5 +1,5 @@
-import type { Role } from '@/core/auth/roles';
-import { can } from '@/core/auth/roles';
+import type { Access } from '@/core/auth/claims';
+import { permits } from '@/core/auth/claims';
 import type { DashboardRange, QueryDefinition } from '@/core/dashboards/model';
 import type { ComputedError, KeySuggestion, PartNote } from '@/core/dashboards/combine';
 import { PRIMARY_ALIAS, checkSources, combineTables, suggestKeys } from '@/core/dashboards/combine';
@@ -70,7 +70,7 @@ async function runSource(input: {
   refresh: QueryDefinition['refresh'];
   window: QueryWindow;
   fresh: boolean;
-  user: { id: string; role: Role };
+  user: { id: string; access: Access };
   now: number;
 }): Promise<SourceRun | { error: string; status: number }> {
   const { source, user, now, window } = input;
@@ -78,7 +78,7 @@ async function runSource(input: {
   if (!resource || resource.projectId !== input.projectId) return { error: 'explorer.error.missing', status: 404 };
   const query = explorerQuery(source.query);
   if (!query) return { error: 'explorer.error.unknown', status: 400 };
-  if (!can(user.role, query.permission)) return { error: 'explorer.error.permission', status: 403 };
+  if (!permits(user.access, 'resources', query.permission)) return { error: 'explorer.error.permission', status: 403 };
   const params = fillWindow(source.params, window);
   const key = JSON.stringify([resource.id, query.id, params, source.member]);
   const note = async () => {
@@ -108,7 +108,7 @@ export async function runWidgetQuery(input: {
   range: DashboardRange;
   window?: QueryWindow | null;
   fresh: boolean;
-  user: { id: string; role: Role };
+  user: { id: string; access: Access };
   now?: number;
 }): Promise<QueryRun | { error: string; status: number; source?: string }> {
   const { definition, user } = input;

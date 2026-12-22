@@ -25,6 +25,8 @@ wizmoni'nin söylediği her şey projenin gelen kutusuna düşer; Slack'e, kendi
 | Akışlar | Akış başarısız / uygulandı / deneme | Bir akış başarısız olur, eylemini çalıştırır ya da deneme modunda karar verir |
 | Testler | Zamanlanmış test başarısız / çalışmadı | Zamanlanmış bir test geçtikten sonra ya da ilk çalıştırmasında başarısız olur ve yeniden geçene kadar tekrar duyurulmaz; ya da zamanlanmış bir çalıştırma başlayamaz veya bir şey değerlendiremeden biter, her neden için bir kez (bkz. [Testler](37-tests.md#zamanlamalar)) |
 | wizmoni'den yapılan değişiklikler | Trafik dağılımı değişti / Rollout işlemi / Sertifika yenileme istendi | Biri wizmoni'den bir Cloud Run dağılımını değiştirir, bir Kubernetes rollout'unu yeniden başlatır, duraklatır, sürdürür ya da geri alır veya bir cert-manager sertifikasını yeniler; bilgi seviyesindedir, kimin yaptığını söyler ve sayfaya bağlanır |
+| Ortamlar ve gizli değerler | Gizli değer değişikliği onay bekliyor | Biri korumalı bir ortamın değerlerini değiştirmek ya da göndermek ister (bkz. [Ortamlar ve gizli değerler](41-environments-secrets.md#onaylar)) |
+| | Değerler wizmoni dışında değişti | Saatlik kontrol, bir hedefte wizmoni'nin gönderdiğinden farklı değerler bulur; production için uyarı, diğerleri için bilgi seviyesindedir |
 | — | Çağrı | Bir eskalasyon adımı ya da bir kişi bu kanalı çağırır; süzgeçleri ne olursa olsun yalnızca çağrılan kanallara gider |
 | — | Test | Biri test gönderir; her zaman iletilir |
 

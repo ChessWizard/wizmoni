@@ -8,7 +8,7 @@ import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
-import { ActionButton, CommandBlock, ConfirmButton, Modal, Segmented } from '@/shared/ui/interactive';
+import { ActionButton, CommandBlock, ConfirmButton, DialogButtons, Modal, Segmented } from '@/shared/ui/interactive';
 import { Chip, Empty, Panel } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
 import type { CostSourceStatus } from '@/services/costs/read';
@@ -40,7 +40,7 @@ function ResultLine({ result }: { result: CostResult | null }) {
 
 type SourceDraft = { name: string; credentialId: string; table: string; jobProject: string; location: string; projects: string; timeZone: string; backfillDays: string; maxGb: string; enabled: boolean };
 
-function SourceForm({ projectId, initial, id, credentials, onDone }: { projectId: string; initial: SourceDraft; id: string | null; credentials: CostsManage['credentials']; onDone: () => void }) {
+function SourceDialog({ projectId, initial, id, credentials, onDone, onClose }: { projectId: string; initial: SourceDraft; id: string | null; credentials: CostsManage['credentials']; onDone: () => void; onClose: () => void }) {
   const t = useTranslator();
   const [draft, setDraft] = useState(initial);
   const [result, setResult] = useState<CostResult | null>(null);
@@ -63,204 +63,207 @@ function SourceForm({ projectId, initial, id, credentials, onDone }: { projectId
   });
   const gcp = credentials.filter((credential) => GCP_KINDS.includes(credential.kind));
   return (
-    <form
-      className="stack"
-      onSubmit={(event) => {
-        event.preventDefault();
-        start(async () => {
-          const outcome = await saveBillingSourceAction(projectId, id, input());
-          setResult(outcome);
-          if ('ok' in outcome) onDone();
-        });
-      }}
+    <Modal
+      open
+      onClose={onClose}
+      title={t(id ? 'costs.source.edit' : 'costs.source.add')}
+      size="lg"
+      footer={
+        <DialogButtons form="billing-source" onCancel={onClose} pending={pending} icon="check" label={t('common.save')}>
+          <button type="button" className="btn" disabled={pending} onClick={() => start(async () => setResult(await testBillingSourceAction(projectId, input())))}>
+            <Icon name="zap" size={14} />
+            {t('costs.source.test')}
+          </button>
+        </DialogButtons>
+      }
     >
-      <div className="form-grid">
-        <div className="field">
-          <label htmlFor="cs-name">{t('costs.source.name')}</label>
-          <input id="cs-name" className="input" value={draft.name} onChange={(event) => set({ name: event.target.value })} required maxLength={80} />
+      <form
+        id="billing-source"
+        className="stack"
+        onSubmit={(event) => {
+          event.preventDefault();
+          start(async () => {
+            const outcome = await saveBillingSourceAction(projectId, id, input());
+            setResult(outcome);
+            if ('ok' in outcome) onDone();
+          });
+        }}
+      >
+        <div className="form-grid">
+          <div className="field">
+            <label htmlFor="cs-name">{t('costs.source.name')}</label>
+            <input id="cs-name" className="input" value={draft.name} onChange={(event) => set({ name: event.target.value })} required maxLength={80} />
+          </div>
+          <div className="field">
+            <label htmlFor="cs-credential">{t('costs.source.credential')}</label>
+            <SelectBox id="cs-credential" className="select" value={draft.credentialId} onChange={(event) => set({ credentialId: event.target.value })} required>
+              <option value="">{t('costs.source.chooseCredential')}</option>
+              {gcp.map((credential) => (
+                <option key={credential.id} value={credential.id}>
+                  {credential.name}
+                </option>
+              ))}
+            </SelectBox>
+            {!gcp.length ? <span className="hint">{t('costs.source.noCredential')}</span> : null}
+          </div>
+          <div className="field span-2">
+            <label htmlFor="cs-table">{t('costs.source.table')}</label>
+            <input id="cs-table" className="input mono" value={draft.table} onChange={(event) => set({ table: event.target.value.trim() })} placeholder="billing-project.billing_export.gcp_billing_export_resource_v1_XXXXXX_XXXXXX_XXXXXX" required />
+            <span className="hint">{t('costs.source.tableHint')}</span>
+          </div>
+          <div className="field">
+            <label htmlFor="cs-job">{t('costs.source.jobProject')}</label>
+            <input id="cs-job" className="input mono" value={draft.jobProject} onChange={(event) => set({ jobProject: event.target.value.trim() })} placeholder={draft.table.split('.')[0] || 'my-project'} />
+            <span className="hint">{t('costs.source.jobProjectHint')}</span>
+          </div>
+          <div className="field">
+            <label htmlFor="cs-location">{t('costs.source.location')}</label>
+            <input id="cs-location" className="input mono" value={draft.location} onChange={(event) => set({ location: event.target.value.trim() })} placeholder="EU / US / europe-west4" />
+          </div>
+          <div className="field span-2">
+            <label htmlFor="cs-projects">{t('costs.source.projects')}</label>
+            <input id="cs-projects" className="input mono" value={draft.projects} onChange={(event) => set({ projects: event.target.value })} placeholder="project-a, project-b" />
+            <span className="hint">{t('costs.source.projectsHint')}</span>
+          </div>
+          <div className="field">
+            <label htmlFor="cs-tz">{t('costs.source.timeZone')}</label>
+            <input id="cs-tz" className="input mono" value={draft.timeZone} onChange={(event) => set({ timeZone: event.target.value.trim() })} />
+            <span className="hint">{t('costs.source.timeZoneHint')}</span>
+          </div>
+          <div className="field">
+            <label htmlFor="cs-backfill">{t('costs.source.backfill')}</label>
+            <input id="cs-backfill" className="input" type="number" min={7} max={400} value={draft.backfillDays} onChange={(event) => set({ backfillDays: event.target.value })} />
+          </div>
+          <div className="field">
+            <label htmlFor="cs-max">{t('costs.source.maxGb')}</label>
+            <input id="cs-max" className="input" type="number" min={1} max={10000} value={draft.maxGb} onChange={(event) => set({ maxGb: event.target.value })} />
+            <span className="hint">{t('costs.source.maxGbHint')}</span>
+          </div>
+          <label className="check">
+            <input type="checkbox" checked={draft.enabled} onChange={(event) => set({ enabled: event.target.checked })} />
+            {t('costs.source.enabled')}
+          </label>
         </div>
-        <div className="field">
-          <label htmlFor="cs-credential">{t('costs.source.credential')}</label>
-          <SelectBox id="cs-credential" className="select" value={draft.credentialId} onChange={(event) => set({ credentialId: event.target.value })} required>
-            <option value="">{t('costs.source.chooseCredential')}</option>
-            {gcp.map((credential) => (
-              <option key={credential.id} value={credential.id}>
-                {credential.name}
-              </option>
-            ))}
-          </SelectBox>
-          {!gcp.length ? <span className="hint">{t('costs.source.noCredential')}</span> : null}
-        </div>
-        <div className="field span-2">
-          <label htmlFor="cs-table">{t('costs.source.table')}</label>
-          <input id="cs-table" className="input mono" value={draft.table} onChange={(event) => set({ table: event.target.value.trim() })} placeholder="billing-project.billing_export.gcp_billing_export_resource_v1_XXXXXX_XXXXXX_XXXXXX" required />
-          <span className="hint">{t('costs.source.tableHint')}</span>
-        </div>
-        <div className="field">
-          <label htmlFor="cs-job">{t('costs.source.jobProject')}</label>
-          <input id="cs-job" className="input mono" value={draft.jobProject} onChange={(event) => set({ jobProject: event.target.value.trim() })} placeholder={draft.table.split('.')[0] || 'my-project'} />
-          <span className="hint">{t('costs.source.jobProjectHint')}</span>
-        </div>
-        <div className="field">
-          <label htmlFor="cs-location">{t('costs.source.location')}</label>
-          <input id="cs-location" className="input mono" value={draft.location} onChange={(event) => set({ location: event.target.value.trim() })} placeholder="EU / US / europe-west4" />
-        </div>
-        <div className="field span-2">
-          <label htmlFor="cs-projects">{t('costs.source.projects')}</label>
-          <input id="cs-projects" className="input mono" value={draft.projects} onChange={(event) => set({ projects: event.target.value })} placeholder="project-a, project-b" />
-          <span className="hint">{t('costs.source.projectsHint')}</span>
-        </div>
-        <div className="field">
-          <label htmlFor="cs-tz">{t('costs.source.timeZone')}</label>
-          <input id="cs-tz" className="input mono" value={draft.timeZone} onChange={(event) => set({ timeZone: event.target.value.trim() })} />
-          <span className="hint">{t('costs.source.timeZoneHint')}</span>
-        </div>
-        <div className="field">
-          <label htmlFor="cs-backfill">{t('costs.source.backfill')}</label>
-          <input id="cs-backfill" className="input" type="number" min={7} max={400} value={draft.backfillDays} onChange={(event) => set({ backfillDays: event.target.value })} />
-        </div>
-        <div className="field">
-          <label htmlFor="cs-max">{t('costs.source.maxGb')}</label>
-          <input id="cs-max" className="input" type="number" min={1} max={10000} value={draft.maxGb} onChange={(event) => set({ maxGb: event.target.value })} />
-          <span className="hint">{t('costs.source.maxGbHint')}</span>
-        </div>
-        <label className="check">
-          <input type="checkbox" checked={draft.enabled} onChange={(event) => set({ enabled: event.target.checked })} />
-          {t('costs.source.enabled')}
-        </label>
-      </div>
-      <ResultLine result={result} />
-      <div className="row wrap">
-        <button type="submit" className="btn btn-primary" disabled={pending}>
-          {pending ? <Icon name="refresh" size={14} className="spin" /> : <Icon name="check" size={14} />}
-          {t('common.save')}
-        </button>
-        <button type="button" className="btn" disabled={pending} onClick={() => start(async () => setResult(await testBillingSourceAction(projectId, input())))}>
-          <Icon name="zap" size={14} />
-          {t('costs.source.test')}
-        </button>
-      </div>
-    </form>
+        <ResultLine result={result} />
+      </form>
+    </Modal>
   );
 }
 
 type RateDraft = { name: string; target: 'resource' | 'connection' | 'none'; resourceId: string; credentialId: string; monthly: string; currency: string; split: CostSplit; startsOn: string; endsOn: string; note: string };
 
-function RateForm({ projectId, initial, id, resources, credentials, onDone }: { projectId: string; initial: RateDraft; id: string | null; resources: PickableResource[]; credentials: CostsManage['credentials']; onDone: () => void }) {
+function RateDialog({ projectId, initial, id, resources, credentials, onDone, onClose }: { projectId: string; initial: RateDraft; id: string | null; resources: PickableResource[]; credentials: CostsManage['credentials']; onDone: () => void; onClose: () => void }) {
   const t = useTranslator();
   const [draft, setDraft] = useState(initial);
   const [result, setResult] = useState<CostResult | null>(null);
   const [pending, start] = useTransition();
   const set = (patch: Partial<RateDraft>) => setDraft((value) => ({ ...value, ...patch }));
   return (
-    <form
-      className="stack"
-      onSubmit={(event) => {
-        event.preventDefault();
-        const input: CostRateInput = {
-          name: draft.name,
-          target: draft.target,
-          resourceId: draft.resourceId || null,
-          credentialId: draft.credentialId || null,
-          monthly: Number(draft.monthly),
-          currency: draft.currency.toUpperCase(),
-          split: draft.split,
-          startsOn: draft.startsOn || null,
-          endsOn: draft.endsOn || null,
-          note: draft.note,
-        };
-        start(async () => {
-          const outcome = await saveCostRateAction(projectId, id, input);
-          setResult(outcome);
-          if ('ok' in outcome) onDone();
-        });
-      }}
-    >
-      <div className="form-grid">
-        <div className="field span-2">
-          <label htmlFor="cr-name">{t('costs.rate.name')}</label>
-          <input id="cr-name" className="input" value={draft.name} onChange={(event) => set({ name: event.target.value })} required maxLength={80} placeholder={t('costs.rate.namePlaceholder')} />
-        </div>
-        <div className="field span-2">
-          <span className="label">{t('costs.rate.target')}</span>
-          <Segmented<RateDraft['target']>
-            value={draft.target}
-            onChange={(target) => set({ target })}
-            options={[
-              { value: 'resource', label: t('costs.rate.target.resource') },
-              { value: 'connection', label: t('costs.rate.target.connection') },
-              { value: 'none', label: t('costs.rate.target.none') },
-            ]}
-          />
-          <span className="hint">{t(`costs.rate.target.${draft.target}Hint` as MessageKey)}</span>
-        </div>
-        {draft.target === 'resource' ? (
+    <Modal open onClose={onClose} title={t(id ? 'costs.rate.edit' : 'costs.rate.add')} size="lg" footer={<DialogButtons form="cost-rate" onCancel={onClose} pending={pending} icon="check" label={t('common.save')} />}>
+      <form
+        id="cost-rate"
+        className="stack"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const input: CostRateInput = {
+            name: draft.name,
+            target: draft.target,
+            resourceId: draft.resourceId || null,
+            credentialId: draft.credentialId || null,
+            monthly: Number(draft.monthly),
+            currency: draft.currency.toUpperCase(),
+            split: draft.split,
+            startsOn: draft.startsOn || null,
+            endsOn: draft.endsOn || null,
+            note: draft.note,
+          };
+          start(async () => {
+            const outcome = await saveCostRateAction(projectId, id, input);
+            setResult(outcome);
+            if ('ok' in outcome) onDone();
+          });
+        }}
+      >
+        <div className="form-grid">
           <div className="field span-2">
-            <label htmlFor="cr-resource">{t('costs.rate.resource')}</label>
-            <SelectBox id="cr-resource" className="select" value={draft.resourceId} onChange={(event) => set({ resourceId: event.target.value })} required>
-              <option value="">—</option>
-              {resources.map((resource) => (
-                <option key={resource.id} value={resource.id}>
-                  {resource.name}
-                </option>
-              ))}
-            </SelectBox>
+            <label htmlFor="cr-name">{t('costs.rate.name')}</label>
+            <input id="cr-name" className="input" value={draft.name} onChange={(event) => set({ name: event.target.value })} required maxLength={80} placeholder={t('costs.rate.namePlaceholder')} />
           </div>
-        ) : null}
-        {draft.target === 'connection' ? (
-          <>
-            <div className="field">
-              <label htmlFor="cr-connection">{t('costs.rate.connection')}</label>
-              <SelectBox id="cr-connection" className="select" value={draft.credentialId} onChange={(event) => set({ credentialId: event.target.value })} required>
+          <div className="field span-2">
+            <span className="label">{t('costs.rate.target')}</span>
+            <Segmented<RateDraft['target']>
+              value={draft.target}
+              onChange={(target) => set({ target })}
+              options={[
+                { value: 'resource', label: t('costs.rate.target.resource') },
+                { value: 'connection', label: t('costs.rate.target.connection') },
+                { value: 'none', label: t('costs.rate.target.none') },
+              ]}
+            />
+            <span className="hint">{t(`costs.rate.target.${draft.target}Hint` as MessageKey)}</span>
+          </div>
+          {draft.target === 'resource' ? (
+            <div className="field span-2">
+              <label htmlFor="cr-resource">{t('costs.rate.resource')}</label>
+              <SelectBox id="cr-resource" className="select" value={draft.resourceId} onChange={(event) => set({ resourceId: event.target.value })} required>
                 <option value="">—</option>
-                {credentials.map((credential) => (
-                  <option key={credential.id} value={credential.id}>
-                    {credential.name} · {credential.kind}
+                {resources.map((resource) => (
+                  <option key={resource.id} value={resource.id}>
+                    {resource.name}
                   </option>
                 ))}
               </SelectBox>
             </div>
-            <div className="field">
-              <label htmlFor="cr-split">{t('costs.rate.split')}</label>
-              <SelectBox id="cr-split" className="select" value={draft.split} onChange={(event) => set({ split: event.target.value as CostSplit })}>
-                {COST_SPLITS.map((split) => (
-                  <option key={split} value={split}>
-                    {t(`costs.rate.split.${split}` as MessageKey)}
-                  </option>
-                ))}
-              </SelectBox>
-            </div>
-          </>
-        ) : null}
-        <div className="field">
-          <label htmlFor="cr-monthly">{t('costs.rate.monthly')}</label>
-          <input id="cr-monthly" className="input" type="number" min={0} step="any" value={draft.monthly} onChange={(event) => set({ monthly: event.target.value })} required />
+          ) : null}
+          {draft.target === 'connection' ? (
+            <>
+              <div className="field">
+                <label htmlFor="cr-connection">{t('costs.rate.connection')}</label>
+                <SelectBox id="cr-connection" className="select" value={draft.credentialId} onChange={(event) => set({ credentialId: event.target.value })} required>
+                  <option value="">—</option>
+                  {credentials.map((credential) => (
+                    <option key={credential.id} value={credential.id}>
+                      {credential.name} · {credential.kind}
+                    </option>
+                  ))}
+                </SelectBox>
+              </div>
+              <div className="field">
+                <label htmlFor="cr-split">{t('costs.rate.split')}</label>
+                <SelectBox id="cr-split" className="select" value={draft.split} onChange={(event) => set({ split: event.target.value as CostSplit })}>
+                  {COST_SPLITS.map((split) => (
+                    <option key={split} value={split}>
+                      {t(`costs.rate.split.${split}` as MessageKey)}
+                    </option>
+                  ))}
+                </SelectBox>
+              </div>
+            </>
+          ) : null}
+          <div className="field">
+            <label htmlFor="cr-monthly">{t('costs.rate.monthly')}</label>
+            <input id="cr-monthly" className="input" type="number" min={0} step="any" value={draft.monthly} onChange={(event) => set({ monthly: event.target.value })} required />
+          </div>
+          <div className="field">
+            <label htmlFor="cr-currency">{t('costs.rate.currency')}</label>
+            <input id="cr-currency" className="input mono" value={draft.currency} maxLength={3} onChange={(event) => set({ currency: event.target.value.toUpperCase() })} required />
+          </div>
+          <div className="field">
+            <label htmlFor="cr-start">{t('costs.rate.startsOn')}</label>
+            <input id="cr-start" className="input" type="date" value={draft.startsOn} onChange={(event) => set({ startsOn: event.target.value })} />
+          </div>
+          <div className="field">
+            <label htmlFor="cr-end">{t('costs.rate.endsOn')}</label>
+            <input id="cr-end" className="input" type="date" value={draft.endsOn} onChange={(event) => set({ endsOn: event.target.value })} />
+          </div>
+          <div className="field span-2">
+            <label htmlFor="cr-note">{t('costs.rate.note')}</label>
+            <input id="cr-note" className="input" value={draft.note} onChange={(event) => set({ note: event.target.value })} maxLength={500} />
+          </div>
         </div>
-        <div className="field">
-          <label htmlFor="cr-currency">{t('costs.rate.currency')}</label>
-          <input id="cr-currency" className="input mono" value={draft.currency} maxLength={3} onChange={(event) => set({ currency: event.target.value.toUpperCase() })} required />
-        </div>
-        <div className="field">
-          <label htmlFor="cr-start">{t('costs.rate.startsOn')}</label>
-          <input id="cr-start" className="input" type="date" value={draft.startsOn} onChange={(event) => set({ startsOn: event.target.value })} />
-        </div>
-        <div className="field">
-          <label htmlFor="cr-end">{t('costs.rate.endsOn')}</label>
-          <input id="cr-end" className="input" type="date" value={draft.endsOn} onChange={(event) => set({ endsOn: event.target.value })} />
-        </div>
-        <div className="field span-2">
-          <label htmlFor="cr-note">{t('costs.rate.note')}</label>
-          <input id="cr-note" className="input" value={draft.note} onChange={(event) => set({ note: event.target.value })} maxLength={500} />
-        </div>
-      </div>
-      <ResultLine result={result} />
-      <div className="row">
-        <button type="submit" className="btn btn-primary" disabled={pending}>
-          {pending ? <Icon name="refresh" size={14} className="spin" /> : <Icon name="check" size={14} />}
-          {t('common.save')}
-        </button>
-      </div>
-    </form>
+        <ResultLine result={result} />
+      </form>
+    </Modal>
   );
 }
 
@@ -473,51 +476,49 @@ export function CostSources({
         )}
       </Panel>
 
-      <Modal open={editing?.type === 'source'} onClose={() => setEditing(null)} title={source ? t('costs.source.edit') : t('costs.source.add')} size="lg">
-        {editing?.type === 'source' ? (
-          <SourceForm
-            projectId={projectId}
-            id={source?.id ?? null}
-            credentials={manage.credentials}
-            onDone={done}
-            initial={{
-              name: source?.name ?? 'GCP billing',
-              credentialId: source?.credentialId ?? manage.credentials.find((credential) => GCP_KINDS.includes(credential.kind))?.id ?? '',
-              table: source?.config.table ?? '',
-              jobProject: source?.config.jobProject ?? '',
-              location: source?.config.location ?? '',
-              projects: source?.config.projects.join(', ') ?? '',
-              timeZone: source?.config.timeZone ?? 'America/Los_Angeles',
-              backfillDays: String(source?.config.backfillDays ?? 90),
-              maxGb: String(source?.config.maxGb ?? 50),
-              enabled: source?.enabled ?? true,
-            }}
-          />
-        ) : null}
-      </Modal>
-      <Modal open={editing?.type === 'rate'} onClose={() => setEditing(null)} title={rate ? t('costs.rate.edit') : t('costs.rate.add')} size="lg">
-        {editing?.type === 'rate' ? (
-          <RateForm
-            projectId={projectId}
-            id={rate?.id ?? null}
-            resources={resources}
-            credentials={manage.credentials}
-            onDone={done}
-            initial={{
-              name: rate?.name ?? '',
-              target: rate ? (rate.resourceId ? 'resource' : rate.credentialId ? 'connection' : 'none') : 'connection',
-              resourceId: rate?.resourceId ?? '',
-              credentialId: rate?.credentialId ?? '',
-              monthly: rate ? String(rate.monthly) : '',
-              currency: rate?.currency ?? manage.currency,
-              split: (rate?.split as CostSplit) ?? 'equal',
-              startsOn: rate?.startsOn ?? '',
-              endsOn: rate?.endsOn ?? '',
-              note: rate?.note ?? '',
-            }}
-          />
-        ) : null}
-      </Modal>
+      {editing?.type === 'source' ? (
+        <SourceDialog
+          projectId={projectId}
+          id={source?.id ?? null}
+          credentials={manage.credentials}
+          onDone={done}
+          onClose={() => setEditing(null)}
+          initial={{
+            name: source?.name ?? 'GCP billing',
+            credentialId: source?.credentialId ?? manage.credentials.find((credential) => GCP_KINDS.includes(credential.kind))?.id ?? '',
+            table: source?.config.table ?? '',
+            jobProject: source?.config.jobProject ?? '',
+            location: source?.config.location ?? '',
+            projects: source?.config.projects.join(', ') ?? '',
+            timeZone: source?.config.timeZone ?? 'America/Los_Angeles',
+            backfillDays: String(source?.config.backfillDays ?? 90),
+            maxGb: String(source?.config.maxGb ?? 50),
+            enabled: source?.enabled ?? true,
+          }}
+        />
+      ) : null}
+      {editing?.type === 'rate' ? (
+        <RateDialog
+          projectId={projectId}
+          id={rate?.id ?? null}
+          resources={resources}
+          credentials={manage.credentials}
+          onDone={done}
+          onClose={() => setEditing(null)}
+          initial={{
+            name: rate?.name ?? '',
+            target: rate ? (rate.resourceId ? 'resource' : rate.credentialId ? 'connection' : 'none') : 'connection',
+            resourceId: rate?.resourceId ?? '',
+            credentialId: rate?.credentialId ?? '',
+            monthly: rate ? String(rate.monthly) : '',
+            currency: rate?.currency ?? manage.currency,
+            split: (rate?.split as CostSplit) ?? 'equal',
+            startsOn: rate?.startsOn ?? '',
+            endsOn: rate?.endsOn ?? '',
+            note: rate?.note ?? '',
+          }}
+        />
+      ) : null}
     </div>
   );
 }

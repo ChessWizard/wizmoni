@@ -27,7 +27,7 @@ After connecting, **Add repository** adds what the provider deploys from, and **
 - `api` lets wizmoni create, retry, cancel and play pipelines and approve deployments.
 - `read_api` is enough to follow pipelines and read job logs only.
 
-**Roles.** The token's user needs at least the Developer role on the projects. Pipelines on protected branches also need permission to merge or push to the branch, and deployments to protected environments need access to the environment. A project can restrict who may cancel pipelines in its CI/CD settings. A project or group access token limited to the projects you deploy from is the safest choice.
+**Roles.** The token's user needs at least the Developer role on the projects. Pipelines on protected branches also need permission to merge or push to the branch, and deployments to protected environments need access to the environment. Sending the values of an environment as CI/CD variables needs the `api` scope and the Maintainer role ([Environments and secrets](41-environments-secrets.md)). A project can restrict who may cancel pipelines in its CI/CD settings. A project or group access token limited to the projects you deploy from is the safest choice.
 
 **Repositories.** Add a project by its path, such as `platform/payments-api`; subgroups work too. wizmoni reads the project's default branch and the path of its CI/CD configuration file, `.gitlab-ci.yml` unless the project sets another one.
 

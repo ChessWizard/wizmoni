@@ -1,10 +1,11 @@
+import { permits } from '@/core/auth/claims';
 import { CONSOLE_LIST_MAX } from '@/core/claude/console';
 import type { CostGroup, CostRange } from '@/core/costs/query';
 import { COST_GROUPS, COST_RANGES, UNASSIGNED, parseCostQuery } from '@/core/costs/query';
 import { DASHBOARD_RANGES } from '@/core/dashboards/model';
 import type { DashboardRange, Widget } from '@/core/dashboards/model';
 import { hostAbilities } from '@/core/hosts/target';
-import { projectRoleOf } from '@/services/auth/access';
+import { projectActor } from '@/services/auth/claims';
 import { budgetRows } from '@/services/costs/budgets';
 import { costReport } from '@/services/costs/read';
 import type { WidgetPayload } from '@/services/dashboards/data';
@@ -17,6 +18,7 @@ import { listPulls } from '@/services/delivery/pulls';
 import type { PullFilter } from '@/services/delivery/pulls';
 import { regressionWatch } from '@/services/delivery/regression';
 import { releaseDigest } from '@/services/deployflow/digest';
+import { loadEnvironments } from '@/services/environments/view';
 import { executionsOf } from '@/services/executions/read';
 import { reachable } from '@/services/hosts/access';
 import { listResources } from '@/services/resources/repo';
@@ -277,9 +279,7 @@ async function readDashboard(project: Project, userId: string, input: Input) {
   if (!summary) return { error: `No dashboard named "${wanted}". Dashboards: ${list.map((row) => row.name).join(', ') || 'none'}.` };
   const dashboard = await dashboardOf(project.id, summary.id);
   if (!dashboard) return { error: `No dashboard named "${wanted}".` };
-  const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, role: true } });
-  const role = user ? await projectRoleOf(user, project.id) : null;
-  const actor = user && role ? { id: user.id, role } : null;
+  const actor = userId ? await projectActor(userId, project.id) : null;
   const range = (DASHBOARD_RANGES as readonly string[]).includes(text(input, 'range') ?? '') ? (text(input, 'range') as DashboardRange) : dashboard.range;
   const widgetWanted = text(input, 'widget')?.toLowerCase() ?? null;
   const widgets = dashboard.widgets.filter((widget) => widget.kind !== 'text' && (!widgetWanted || widget.id === widgetWanted || widget.title.toLowerCase().includes(widgetWanted)));
@@ -292,6 +292,40 @@ async function readDashboard(project: Project, userId: string, input: Input) {
     widgets: shown.map((widget, index) => ({ id: widget.id, title: widget.title || null, kind: widget.kind, value: compactPayload(values[index]) })),
     notShown: widgets.length - shown.length,
     page: `/p/${project.slug}/dashboards/${dashboard.id}`,
+  };
+}
+
+const AGE_TEXT = { expired: 'expired', expiring: 'expires soon', rotate: 'due for a new value' } as const;
+
+async function listEnvironments(project: Project, userId: string, input: Input) {
+  const actor = userId ? await projectActor(userId, project.id) : null;
+  if (!actor || !permits(actor.access, 'environments', 'view')) return { error: 'The asking person has no access to the environments of this project.' };
+  const data = await loadEnvironments({ id: project.id, slug: project.slug, name: project.slug }, actor);
+  const wanted = text(input, 'environment')?.toLowerCase() ?? null;
+  const shown = data.environments.filter((environment) => !wanted || environment.name.toLowerCase() === wanted || environment.key === wanted);
+  if (wanted && !shown.length) return { error: `No environment named "${wanted}". Environments: ${data.environments.map((environment) => environment.name).join(', ') || 'none'}.` };
+  const every = [...new Set(data.environments.flatMap((environment) => environment.entries.map((entry) => entry.key)))].sort();
+  return {
+    environments: shown.map((environment) => {
+      const names = new Set(environment.entries.map((entry) => entry.key));
+      return {
+        name: environment.name,
+        stage: environment.stage,
+        asksForApproval: environment.protected,
+        variables: environment.entries.filter((entry) => entry.kind === 'variable').map((entry) => entry.key),
+        secrets: environment.entries.filter((entry) => entry.kind === 'secret').map((entry) => entry.key),
+        secretsNotShown: environment.hiddenSecrets,
+        attention: environment.entries.flatMap((entry) => {
+          const reasons = [...(entry.age === 'fresh' ? [] : [AGE_TEXT[entry.age]]), ...entry.warnings.map((warning) => message(`env.warn.${warning}`))];
+          return reasons.length ? [{ name: entry.key, reasons, expiresAt: iso(entry.expiresAt), changedAt: iso(entry.changedAt) }] : [];
+        }),
+        onlyInOtherEnvironments: every.filter((name) => !names.has(name)),
+        targets: environment.targets.map((target) => ({ name: target.name, kind: target.kind, place: target.place, state: target.state, waiting: target.waiting, changedOutside: target.drift, sentAt: iso(target.deliveredAt), checkedAt: iso(target.checkedAt), error: message(target.error) })),
+        page: `/p/${project.slug}/environments?env=${environment.key}`,
+      };
+    }),
+    waitingForApproval: data.requests.filter((request) => request.status === 'OPEN').map((request) => ({ environment: request.environment, change: request.summary.op, by: request.requestedBy, at: iso(request.requestedAt) })),
+    note: 'Values are never returned to the assistant.',
   };
 }
 
@@ -315,6 +349,8 @@ export async function consoleRead(name: string, project: Project, userId: string
       return listDashboards(project);
     case 'read_dashboard':
       return readDashboard(project, userId, input);
+    case 'list_environments':
+      return listEnvironments(project, userId, input);
     default:
       return null;
   }

@@ -49,6 +49,9 @@ src/
 | `core/flows/*` | Flow şemaları, koşullar, cron zamanlamaları, otomatik ölçekleme kararı |
 | `core/agent/protocol.ts` | Eşleştirilmiş makine protokolü: eşleştirme kodları, bir makinenin kabul ettiği istek, iki tarafın da kurduğu Claude Code komut satırı |
 | `core/claude/*` | Prompt'lar, kapsamlar ve ayarları, her modelin kabul ettikleri |
+| `core/auth/claims.ts`, `roles.ts` | Alanlar ve dört düzeyi, her rolün neyle başladığı, kişiye özel istisnalar ve kimin kimi değiştirebileceği |
+| `core/environments/*` | Değer türleri ve her birinde nelerin denetlendiği, `.env` dosyalarını okumak ve yazmak, her hedefin hangi adları kabul ettiği ve bir ortamla bir hedef arasındaki fark |
+| `core/appearance/looks.ts` | Konsolun temaları ve her birinin menüyü nereye koyduğu |
 | `services/collectors/collect.ts` | Bir toplama: oku → türet → kayıt → durum → kurallar → bulgular |
 | `services/scheduler/runtime.ts` | `src/instrumentation.ts`'ten başlatılan arka plan işleri |
 | `services/live/*` | Bellekteki canlı önbellek ve ekranların sorguladığı görünümler |
@@ -73,6 +76,7 @@ src/
 | `services/claude/log-tools.ts` | Asistanın `search_logs` aracı |
 | `services/insights/rule-data.ts` | Kurallara verilen yedek politikaları ve ilişkiler, proje başına önbellekli |
 | `services/notifications/changes.ts` | wizmoni'den yapılan değişikliklerin bildirimleri (trafik, rollout'lar, sertifikalar) |
+| `services/environments/*` | Değerler ve sürümleri, gizli değer depoları (yerleşik, Google Secret Manager, Vault), her hedef türü için bir dosya, onaylar, bir değeri göstermek, sunucuların değer çektiği anahtarlar ve saatlik karşılaştırma |
 | `proxy.ts` | Katmanların dışında: her ekran isteğinden önce çalışır ve sayfanın yolunu iletir; böylece oturumu olmayan biri giriş yaptıktan sonra o sayfaya döner (hangi yolların güvenli olduğuna `core/auth/return-path.ts` karar verir); API, statik dosyalar, durum sayfaları ve giriş bundan geçmez |
 
 ## Arka plan işleri
@@ -86,6 +90,7 @@ src/
 | Yedekler | 30 sn | Zamanı gelen politikaları çalıştırır |
 | Özetleme | 1 dk | Ham kayıtları dakikalık, dakikalıkları saatlik özetlere çevirir; her katmanın su işaretinden devam eder |
 | Periyodik inceleme | 1 dk kontrol | Aralığı dolan bir projenin asistan incelemesini başlatır |
+| Ortam hedefleri | 10 dk kontrol | Son karşılaştırmasının üzerinden yaklaşık bir saat geçen her hedefi, wizmoni'nin gönderdikleriyle karşılaştırır |
 | Saklama | 1 sa | Katmanının saklama süresini aşan metrik bölümlerini ya da parçalarını düşürür, sonraki bölümleri açar, eski bildirimleri siler, biten ajan işlerini ve kullanılmamış eşleştirme kodlarını temizler |
 
 Bulguyla tetiklenen flow'lar ve otomatik analizler, bir bulgu açıldığında ya da ağırlaştığında kanca olarak çalışır. Zamanlama tetikleyicili flow'lar aralık flow'larıyla birlikte kontrol edilir ve cron dakikalarında ateşlenir.
@@ -100,7 +105,7 @@ Toplamalar en son durumu ve bir saate kadar noktayı bellekteki bir önbelleğe 
 
 ## Metin ve tasarım
 
-Görünen her metin `src/shared/i18n/messages/{en,tr}.json` içinde bir anahtardır; iki dosya aynı anahtarlara ve yer tutuculara sahiptir ve cümlelerdeki sayılar okuyucunun yerel ayarını izler. Tasarım sistemi koyu ve açık temalarla `src/shared/design-system/wizmoni.css`'tir.
+Görünen her metin `src/shared/i18n/messages/{en,tr}.json` içinde bir anahtardır; iki dosya aynı anahtarlara ve yer tutuculara sahiptir ve cümlelerdeki sayılar okuyucunun yerel ayarını izler. Tasarım sistemi, koyu ve açık renk moduyla `src/shared/design-system/wizmoni.css`'tir. Diğer [temalar](12-settings-security.md#temalar) yanındaki `looks.css` içindedir: her biri tasarım sisteminin değişkenlerini iki mod için de `[data-look='…']` altında belirler ve onu farklı kılan birkaç biçimi ekler; böylece ortak sınıflarla ve değişkenlerle yazılmış bir ekran her temada doğru görünür.
 
 <!-- foot -->
 ← Önceki: [Ayarlar, kişiler ve güvenlik](12-settings-security.md) · [Dokümantasyon](README.md) · Sonraki: [wizmoni üzerinde çalışmak](14-development.md) →

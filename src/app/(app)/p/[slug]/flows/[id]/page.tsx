@@ -3,7 +3,7 @@ import { actionSchema, conditionSchema, triggerSchema } from '@/core/flows/types
 import { requireUser } from '@/services/auth/guard';
 import { prisma } from '@/services/db/client';
 import { serverTranslator } from '@/services/panel/translator';
-import { PageHead } from '@/shared/ui/primitives';
+import { PageHead, Trail } from '@/shared/ui/primitives';
 import { FlowEditor } from '@/features/flows/components/flow-editor';
 import { flowEditorOptions } from '@/features/flows/load';
 import { loadProjectArea } from '@/features/projects/load';
@@ -18,7 +18,7 @@ export default async function EditFlowPage({ params }: { params: Promise<{ slug:
   const condition = flow.condition ? conditionSchema.safeParse(flow.condition) : null;
   return (
     <div className="page">
-      <PageHead eyebrow={t('nav.flows')} title={flow.name} />
+      <PageHead eyebrow={<Trail steps={[{ label: t('nav.flows'), href: `/p/${project.slug}/flows` }]} />} title={flow.name} />
       <FlowEditor
         projectId={project.id}
         slug={project.slug}
