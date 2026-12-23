@@ -47,6 +47,7 @@ src/
 | `core/claude/playbook.ts` | Playbook templates: placeholders for the values that change, and filling them in |
 | `core/notifications/types.ts` | Notification kinds and their groups, channel filtering, the Slack message |
 | `core/flows/*` | Flow schemas, conditions, cron schedules, the autoscale decision |
+| `core/botflow/*` | WhatsApp flows of bots: the step kinds and their schema (`model.ts`), the engine that plays one person's run without I/O (`engine.ts`), the messages and templates it writes (`message.ts`, `templates.ts`), the checks against WhatsApp's limits (`check.ts`), the trial (`sim.ts`), the map (`layout.ts`) and the plan Claude returns (`plan.ts`) |
 | `core/agent/protocol.ts` | The paired-machine protocol: pairing codes, the request a machine accepts, the Claude Code command line both sides build |
 | `core/claude/*` | Prompts, scopes and their settings, what each model accepts |
 | `core/auth/claims.ts`, `roles.ts` | The areas and their four levels, what each role starts with, one person's exceptions, and who may change whom |
@@ -76,6 +77,7 @@ src/
 | `services/claude/log-tools.ts` | The assistant's `search_logs` tool |
 | `services/insights/rule-data.ts` | Backup policies and relations given to the rules, cached per project |
 | `services/notifications/changes.ts` | Notifications for changes made from wizmoni (traffic, rollouts, certificates) |
+| `features/bots/whatsapp/*` | Incoming WhatsApp messages: the webhook, one person's messages in order, playing flows and waking the ones that wait (`flow-timers.ts`, every 5 seconds) |
 | `services/environments/*` | Values and their versions, the secret stores (built in, Google Secret Manager, Vault), one file per kind of target, approvals, showing a value, the keys servers fetch with, and the hourly comparison |
 | `proxy.ts` | Outside the layers: runs before each screen request and passes the page's path on, so that a signed-out visitor returns to it after signing in (`core/auth/return-path.ts` decides which paths are safe); the API, assets, status pages and sign-in skip it |
 

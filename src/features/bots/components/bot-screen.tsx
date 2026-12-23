@@ -4,10 +4,12 @@ import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import { BOT_NAME_MAX } from '@/core/bots/model';
 import type { ConversationListItem } from '@/services/bots/conversations';
+import type { FlowsDetail } from '@/services/bots/flow-views';
 import type { MeetingListItem } from '@/services/bots/meetings';
 import type { SourceUseView } from '@/services/bots/source-log';
 import type { SourceView } from '@/services/bots/sources';
 import type { BotDetail } from '@/services/bots/views';
+import type { Locale } from '@/shared/i18n/config';
 import { useTranslator } from '@/shared/i18n/provider';
 import { ConfirmButton, Modal } from '@/shared/ui/interactive';
 import { Chip, Notice, PageHead, Trail } from '@/shared/ui/primitives';
@@ -16,7 +18,9 @@ import { TabNav } from '@/shared/ui/tab-nav';
 import type { FormResult } from '@/features/settings/actions';
 import { FormResultLine } from '@/features/settings/components/form-result';
 import { deleteBotAction, duplicateBotAction, setBotEnabledAction } from '../actions';
+import { BotFlows } from '../flows/list';
 import type { BotTab } from '../tabs';
+import { READ_TABS } from '../tabs';
 import { BotAccess } from './bot-access';
 import { BotChannels } from './bot-channels';
 import { BotClaude } from './bot-claude';
@@ -27,7 +31,7 @@ import { BotMeetings } from './bot-meetings';
 import { BotOverview } from './bot-overview';
 import { BotSources } from './bot-sources';
 
-const TAB_ICON = { overview: 'overview', identity: 'bot', claude: 'assistant', access: 'shield', knowledge: 'book', sources: 'globe', channels: 'link', conversations: 'message', meetings: 'video' } as const;
+const TAB_ICON = { overview: 'overview', identity: 'bot', claude: 'assistant', flows: 'split', access: 'shield', knowledge: 'book', sources: 'globe', channels: 'link', conversations: 'message', meetings: 'video' } as const;
 
 function DuplicateButton({ botId, name }: { botId: string; name: string }) {
   const t = useTranslator();
@@ -83,20 +87,24 @@ function DuplicateButton({ botId, name }: { botId: string; name: string }) {
   );
 }
 
-const READ_TABS: readonly BotTab[] = ['overview', 'sources', 'conversations', 'meetings'];
-
 export interface SourcesData {
   sources: SourceView[];
   uses: { items: SourceUseView[]; next: string | null };
 }
 
-export function BotScreen({ data, tab, conversations, meetings, sources = null, canConfigure = true }: { data: BotDetail; tab: BotTab; conversations: { items: ConversationListItem[]; next: string | null } | null; meetings: MeetingListItem[] | null; sources?: SourcesData | null; canConfigure?: boolean }) {
+export interface FlowsData {
+  detail: FlowsDetail;
+  problem: string | null;
+  locale: Locale;
+}
+
+export function BotScreen({ data, tab, conversations, meetings, sources = null, flows = null, canConfigure = true }: { data: BotDetail; tab: BotTab; conversations: { items: ConversationListItem[]; next: string | null } | null; meetings: MeetingListItem[] | null; sources?: SourcesData | null; flows?: FlowsData | null; canConfigure?: boolean }) {
   const t = useTranslator();
   const router = useRouter();
   const [result, setResult] = useState<FormResult | null>(null);
   const [pending, start] = useTransition();
   const { bot } = data;
-  const counts: Partial<Record<BotTab, number>> = { access: data.grants.length, knowledge: data.knowledge.length, sources: data.sourceCount, channels: data.channels.length, conversations: data.stats.total, meetings: data.stats.meetings };
+  const counts: Partial<Record<BotTab, number>> = { flows: data.flowCount, access: data.grants.length, knowledge: data.knowledge.length, sources: data.sourceCount, channels: data.channels.length, conversations: data.stats.total, meetings: data.stats.meetings };
   const items: TabNavItem[] = (Object.keys(TAB_ICON) as BotTab[]).filter((value) => canConfigure || READ_TABS.includes(value)).map((value) => ({
     href: value === 'overview' ? `/bots/${bot.id}` : `/bots/${bot.id}?tab=${value}`,
     label: counts[value] !== undefined ? `${t(`bots.tab.${value}`)} · ${counts[value]}` : t(`bots.tab.${value}`),
@@ -150,6 +158,7 @@ export function BotScreen({ data, tab, conversations, meetings, sources = null, 
       {tab === 'overview' ? <BotOverview data={data} /> : null}
       {tab === 'identity' ? <BotIdentity bot={bot} /> : null}
       {tab === 'claude' ? <BotClaude data={data} /> : null}
+      {tab === 'flows' && flows ? <BotFlows botId={bot.id} name={bot.name} detail={flows.detail} outside={bot.config.outside} flowIntro={bot.config.flowIntro} timeZone={bot.config.timeZone} problem={flows.problem} locale={flows.locale} canConfigure={canConfigure} /> : null}
       {tab === 'access' ? <BotAccess bot={bot} grants={data.grants} projects={data.projects} /> : null}
       {tab === 'knowledge' ? <BotKnowledge botId={bot.id} entries={data.knowledge} /> : null}
       {tab === 'sources' && sources ? <BotSources botId={bot.id} sources={sources.sources} uses={sources.uses} canConfigure={canConfigure} /> : null}

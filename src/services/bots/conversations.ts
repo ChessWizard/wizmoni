@@ -100,6 +100,13 @@ export async function countUsage(botId: string, key: string, now = Date.now()): 
   return { bot: bot.messages, contact: contact.messages };
 }
 
+export async function countFlowTurn(botId: string, contactKey: string, now = Date.now()): Promise<number> {
+  const day = dayKey(now);
+  const key = `flow:${contactKey}`;
+  const row = await prisma.botUsage.upsert({ where: { botId_day_key: { botId, day, key } }, create: { botId, day, key, messages: 1 }, update: { messages: { increment: 1 } } });
+  return row.messages;
+}
+
 export async function usedToday(botIds: readonly string[], now = Date.now()): Promise<Map<string, number>> {
   const rows = await prisma.botUsage.findMany({ where: { botId: { in: [...botIds] }, day: dayKey(now), key: '' } });
   return new Map(rows.map((row) => [row.botId, row.messages]));

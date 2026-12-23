@@ -1,4 +1,6 @@
 import type { BetaTool } from '@anthropic-ai/sdk/resources/beta/messages/messages';
+import type { FlowOffer } from '@/core/botflow/claude';
+import { OFFER_FLOWS_TOOL, START_FLOW_TOOL, flowToolDefinitions } from '@/core/botflow/claude';
 import type { Audience, ProjectAccess } from '@/core/bots/model';
 import type { McpToolInfo, SourceUse } from '@/core/bots/sources';
 import { READ_SOURCE_TOOL, SEARCH_SOURCES_TOOL, allowedTools, mcpToolName, shortExcerpt, toolSchema } from '@/core/bots/sources';
@@ -38,6 +40,8 @@ export interface BotToolInput {
   sessionFor: ((access: ProjectAccess) => Promise<string>) | null;
   onHandOff: (reason: string) => Promise<void>;
   sources?: readonly ToolSource[] | null;
+  flows?: readonly FlowOffer[] | null;
+  onFlow?: (action: 'start' | 'offer', ids: string[]) => void;
 }
 
 type Result = { content: string; isError?: boolean; action?: Awaited<ReturnType<ChatTools['run']>>['action'] };
@@ -166,11 +170,13 @@ export function botTools(input: BotToolInput, uses: ToolUse[], cited: SourceUse[
   const live = searchable.filter((source) => source.config.liveRead);
   if (searchable.length) definitions.push(SEARCH_SOURCES_DEFINITION as BetaTool);
   if (live.length) definitions.push(READ_SOURCE_DEFINITION as BetaTool);
-  const mcp = mcpEntries(sources, new Set([...definitions.map((definition) => definition.name), HAND_OFF_TOOL]));
+  const mcp = mcpEntries(sources, new Set([...definitions.map((definition) => definition.name), HAND_OFF_TOOL, START_FLOW_TOOL, OFFER_FLOWS_TOOL]));
   for (const [name, entry] of mcp) {
     const description = `${entry.source.name}: ${entry.tool.description || entry.tool.name}`;
     definitions.push({ name, description: description.length > DESCRIPTION_MAX ? `${description.slice(0, DESCRIPTION_MAX - 1)}…` : description, input_schema: toolSchema(entry.tool.inputSchema) } as BetaTool);
   }
+  const flows = input.onFlow ? (input.flows ?? []) : [];
+  if (flows.length) definitions.push(...(flowToolDefinitions(flows) as BetaTool[]));
   if (input.handoff) definitions.push(HAND_OFF_DEFINITION as BetaTool);
   if (!definitions.length) return undefined;
   const offered = new Set(definitions.map((definition) => definition.name));
@@ -231,6 +237,13 @@ export function botTools(input: BotToolInput, uses: ToolUse[], cited: SourceUse[
         return record(name, null, { content: 'The conversation is handed to the team. Now reply with the hand-off message only.' });
       }
       if (!offered.has(name)) return record(name, null, denied(`The tool ${name} is not available to you.`), true);
+      if (flows.length && (name === START_FLOW_TOOL || name === OFFER_FLOWS_TOOL)) {
+        const wanted = name === START_FLOW_TOOL ? [args.flow] : Array.isArray(args.flows) ? args.flows : [];
+        const ids = [...new Set(wanted.flatMap((item) => flows.find((flow) => flow.name === item)?.id ?? []))];
+        if (!ids.length) return record(name, null, denied(`Name one of your flows: ${flows.map((flow) => `"${flow.name}"`).join(', ')}.`));
+        input.onFlow?.(name === START_FLOW_TOOL ? 'start' : 'offer', ids);
+        return record(name, null, { content: name === START_FLOW_TOOL ? 'The flow starts right after your reply. Reply with one short sentence at most, or with nothing.' : 'The buttons will be shown under your reply. Write your reply now, without listing them.' });
+      }
       if (name === SEARCH_SOURCES_TOOL || name === READ_SOURCE_TOOL || mcp.has(name)) return runSource(name, args);
       const slug = typeof args[PROJECT_PARAM] === 'string' ? (args[PROJECT_PARAM] as string).trim() : '';
       const access = bySlug.get(slug);

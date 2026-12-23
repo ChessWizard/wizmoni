@@ -1718,6 +1718,8 @@ model Bot {
   conversations BotConversation[]
   usage         BotUsage[]
   meetings      BotMeeting[]
+  flows         BotFlow[]
+  flowSecrets   BotFlowSecret[]
 }
 
 model BotGrant {
@@ -1853,6 +1855,7 @@ model BotConversation {
   channel       BotChannel?  @relation(fields: [channelId], references: [id], onDelete: SetNull)
   messages      BotMessage[]
   sessions      BotSession[]
+  flowRuns      BotFlowRun[]
 
   @@unique([botId, provider, externalKey])
   @@index([botId, lastMessageAt])
@@ -1883,6 +1886,80 @@ model BotSession {
   session        ChatSession     @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@id([conversationId, projectId])
+}
+
+model BotFlow {
+  id          String         @id @default(cuid())
+  botId       String
+  name        String
+  description String         @default("")
+  enabled     Boolean        @default(false)
+  position    Int            @default(0)
+  definition  Json
+  revision    Int            @default(1)
+  live        Json?
+  version     Int            @default(0)
+  publishedAt DateTime?
+  createdById String?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  bot         Bot            @relation(fields: [botId], references: [id], onDelete: Cascade)
+  runs        BotFlowRun[]
+  visits      BotFlowVisit[]
+
+  @@unique([botId, name])
+  @@index([botId, position])
+}
+
+model BotFlowRun {
+  id             String          @id @default(cuid())
+  botId          String
+  flowId         String
+  conversationId String
+  channelId      String
+  contact        Json
+  status         String          @default("active")
+  startedBy      String          @default("word")
+  step           String          @default("")
+  state          Json
+  sealed         String?
+  error          String?
+  wakeAt         DateTime?
+  startedAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  endedAt        DateTime?
+  flow           BotFlow         @relation(fields: [flowId], references: [id], onDelete: Cascade)
+  conversation   BotConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  visits         BotFlowVisit[]
+
+  @@index([conversationId, updatedAt])
+  @@index([flowId, startedAt])
+  @@index([botId, startedAt])
+  @@index([status, wakeAt])
+}
+
+model BotFlowVisit {
+  runId   String
+  flowId  String
+  stepId  String
+  count   Int        @default(1)
+  firstAt DateTime   @default(now())
+  lastAt  DateTime   @default(now())
+  run     BotFlowRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  flow    BotFlow    @relation(fields: [flowId], references: [id], onDelete: Cascade)
+
+  @@id([runId, flowId, stepId])
+  @@index([flowId, stepId])
+}
+
+model BotFlowSecret {
+  botId     String
+  name      String
+  value     String
+  updatedAt DateTime @updatedAt
+  bot       Bot      @relation(fields: [botId], references: [id], onDelete: Cascade)
+
+  @@id([botId, name])
 }
 
 model BotUsage {

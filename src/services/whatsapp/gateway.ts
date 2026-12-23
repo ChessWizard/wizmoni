@@ -62,6 +62,10 @@ export function gatewayClient(input: { apiKey: string }): WhatsAppClient {
       const recipient = to ? { to } : { recipient: userId };
       return gatewaySend(input.apiKey, { messaging_product: 'whatsapp', recipient_type: 'individual', ...recipient, type: 'text', text: { body: text, preview_url: false } });
     },
+    async send({ to, userId }, payload) {
+      const recipient = to ? { to } : { recipient: userId };
+      return gatewaySend(input.apiKey, { messaging_product: 'whatsapp', recipient_type: 'individual', ...recipient, ...payload });
+    },
     async markRead() {},
   };
 }

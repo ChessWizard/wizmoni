@@ -48,8 +48,14 @@ export interface WhatsAppNumber {
   verifiedName: string;
 }
 
+export interface WhatsAppRecipient {
+  to: string | null;
+  userId: string | null;
+}
+
 export interface WhatsAppClient {
   sendText(input: { to: string | null; userId: string | null; text: string }): Promise<string>;
+  send(recipient: WhatsAppRecipient, payload: { type: string } & Record<string, unknown>): Promise<string>;
   markRead(messageId: string, typing: boolean): Promise<void>;
 }
 
@@ -66,6 +72,11 @@ export function whatsappClient(input: { token: string; version: string; phoneNum
         method: 'POST',
         body: { messaging_product: 'whatsapp', recipient_type: 'individual', ...recipient, type: 'text', text: { body: text, preview_url: false } },
       });
+      return result.messages?.[0]?.id ?? '';
+    },
+    async send({ to, userId }, payload) {
+      const recipient = to ? { to } : { recipient: userId };
+      const result = await graphCall<{ messages?: { id?: string }[] }>(input.token, input.version, `${path}/messages`, { method: 'POST', body: { messaging_product: 'whatsapp', recipient_type: 'individual', ...recipient, ...payload } });
       return result.messages?.[0]?.id ?? '';
     },
     async markRead(messageId, typing) {

@@ -1,8 +1,8 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useRef, useState, useTransition } from 'react';
-import { MAX_DESIGN_PROMPT, MAX_DESIGN_REFERENCE, DESIGNED_ENTRY_MAX } from '@/core/bots/design';
+import { useState, useTransition } from 'react';
+import { MAX_DESIGN_PROMPT, DESIGNED_ENTRY_MAX } from '@/core/bots/design';
 import type { BotDraft, DraftField } from '@/core/bots/draft';
 import { DRAFT_ACCESS, DRAFT_ACTIONS, MAX_DRAFT_TURNS, draftChanges, formOfDraft } from '@/core/bots/draft';
 import type { Audience, BotPurpose, Grant, PresetRole } from '@/core/bots/model';
@@ -21,6 +21,7 @@ import { FormResultLine } from '@/features/settings/components/form-result';
 import { draftBotAction, saveBotAction } from '../actions';
 import { FIELD_LABEL } from './bot-bits';
 import { BotBehaviourFields } from './bot-fields';
+import { ReferenceField } from './reference-field';
 
 export interface DraftProjectOption {
   id: string;
@@ -30,45 +31,6 @@ export interface DraftProjectOption {
 }
 
 const EXAMPLES = ['support', 'team', 'meetings', 'reporter'] as const satisfies readonly BotPurpose[];
-const TEXT_FILES = '.txt,.md,.markdown,.csv,.tsv,.json,.yaml,.yml,.html,.xml,text/*';
-
-function ReferenceField({ value, disabled, onChange }: { value: string; disabled: boolean; onChange: (value: string) => void }) {
-  const t = useTranslator();
-  const format = useFormat();
-  const input = useRef<HTMLInputElement | null>(null);
-  const [problem, setProblem] = useState<MessageKey | null>(null);
-  const read = async (file: File | undefined) => {
-    if (!file) return;
-    const text = await file.text().catch(() => null);
-    if (input.current) input.current.value = '';
-    if (text === null || text.includes('\0') || text.includes('\uFFFD')) return setProblem('bots.draft.fileUnreadable');
-    const next = value.trim() ? `${value.trimEnd()}\n\n${text.trim()}` : text.trim();
-    if (next.length > MAX_DESIGN_REFERENCE) return setProblem('bots.design.error.reference');
-    setProblem(null);
-    onChange(next);
-  };
-  return (
-    <details className="bot-drafter-reference">
-      <summary>
-        {t('bots.draft.reference')}
-        {value ? <Chip tone="accent">{t('bots.draft.referenceSize', { count: format.number(value.length) })}</Chip> : null}
-      </summary>
-      <div className="field">
-        <textarea className="textarea mono" rows={6} maxLength={MAX_DESIGN_REFERENCE} value={value} disabled={disabled} aria-label={t('bots.draft.reference')} placeholder={t('bots.design.referencePlaceholder')} onChange={(event) => onChange(event.target.value)} />
-        <div className="row wrap">
-          <input ref={input} type="file" accept={TEXT_FILES} hidden onChange={(event) => void read(event.target.files?.[0])} />
-          <button type="button" className="btn btn-sm" disabled={disabled} onClick={() => input.current?.click()}>
-            <Icon name="upload" size={13} />
-            {t('bots.draft.file')}
-          </button>
-          <span className="hint">{t('bots.design.referenceHint')}</span>
-        </div>
-        {problem ? <span className="error-text small">{t(problem)}</span> : null}
-      </div>
-    </details>
-  );
-}
-
 function DraftProjects({ draft, projects, onChange }: { draft: BotDraft; projects: DraftProjectOption[]; onChange: (projects: BotDraft['projects']) => void }) {
   const t = useTranslator();
   const external = draft.audience === 'external';

@@ -2,11 +2,11 @@ import { inOrder } from '@/core/bots/queue';
 import { describeError } from '@/core/format/errors';
 import { contactKeyOf, deliveryUpdates, incomingMessages } from '@/core/whatsapp/events';
 import { channelById, markChannelLive, touchChannel } from '@/services/bots/channels';
-import { recordDelivery } from '@/services/bots/conversations';
 import { sameToken, validSignature } from '@/services/whatsapp/api';
 import { validBearer } from '@/services/whatsapp/gateway';
 import { whatsappLink } from '@/services/whatsapp/link';
 import type { WhatsAppBotContext } from './handle';
+import { deliveryTurn } from './flows';
 import { handleWhatsAppMessage } from './handle';
 
 export const MAX_WEBHOOK_BYTES = 1_000_000;
@@ -40,6 +40,7 @@ export interface WebhookProof {
 }
 
 export async function receiveWhatsApp(channelId: string, raw: Buffer, proof: WebhookProof | string | null): Promise<Received> {
+  const receivedAt = Date.now();
   const channel = await whatsappChannel(channelId);
   if (!channel) return { status: 404, work: null };
   const { link } = channel;
@@ -59,7 +60,7 @@ export async function receiveWhatsApp(channelId: string, raw: Buffer, proof: Web
   const messages = incomingMessages(payload, number);
   const updates = deliveryUpdates(payload, number);
   if (!messages.length && !updates.length) return { status: 200, work: null };
-  const ctx: WhatsAppBotContext = { channelId: channel.row.id, botId: channel.row.botId, settings: link.settings, client: link.client };
+  const ctx: WhatsAppBotContext = { channelId: channel.row.id, botId: channel.row.botId, settings: link.settings, client: link.client, receivedAt };
   const work = async () => {
     await Promise.all([
       ...messages.map((message) =>
@@ -68,9 +69,7 @@ export async function receiveWhatsApp(channelId: string, raw: Buffer, proof: Web
         }),
       ),
       ...updates.map((update) =>
-        inOrder(`${ctx.channelId}:delivery:${update.id}`, async () => {
-          await recordDelivery(ctx.channelId, update);
-        }).catch((error: unknown) => {
+        deliveryTurn(ctx.channelId, update).catch((error: unknown) => {
           console.error(`[wizmoni] whatsapp delivery ${channel.row.bot.name}: ${describeError(error)}`);
         }),
       ),

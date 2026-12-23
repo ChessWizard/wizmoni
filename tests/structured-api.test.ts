@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { failureReason } from '@/core/claude/attempts';
-import { apiFailure, apiStructured, cliFailure, structuredFromEnvelope } from '@/services/claude/engines';
+import { apiFailure, apiStructured, cliFailure, structuredContent, structuredFromEnvelope } from '@/services/claude/engines';
 
 const schema = z.object({ summary: z.string(), risk: z.enum(['low', 'high']) });
 
@@ -37,6 +37,22 @@ describe('apiStructured', () => {
 
   it('passes a refusal on', () => {
     expect(() => apiStructured(message('refusal', []), schema)).toThrow(/declined/);
+  });
+});
+
+describe('structuredContent', () => {
+  it('stays one text without files', () => {
+    const content = structuredContent('<bot>Name: Demo</bot>', 'Return the flows.', []);
+    expect(typeof content).toBe('string');
+    expect(content).toContain('<bot>Name: Demo</bot>');
+    expect(content).toContain('Return the flows.');
+  });
+
+  it('puts documents before the text, with a title the API accepts', () => {
+    const content = structuredContent('<bot>Name: Demo</bot>', 'Return the flows.', [{ name: `${'x'.repeat(300)}.pdf`, data: 'JVBERi0=' }]);
+    expect(content).toHaveLength(2);
+    expect(content[0]).toMatchObject({ type: 'document', title: 'x'.repeat(200), source: { type: 'base64', media_type: 'application/pdf', data: 'JVBERi0=' } });
+    expect(content[1]).toMatchObject({ type: 'text', text: structuredContent('<bot>Name: Demo</bot>', 'Return the flows.', []) });
   });
 });
 
