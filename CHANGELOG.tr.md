@@ -4,6 +4,27 @@ Her sürümün getirdikleri, en yenisi önce. Her sürümün imajı Docker Hub'd
 
 [English](CHANGELOG.md)
 
+## 0.1.0-beta.16
+
+### Yeni
+
+- **WhatsApp akışları** — bir bot, kişiyi adım adım yönlendirebilir: düğmeli, listeli, görselli ve kaydırmalı kartlı mesajlar, cevabı kontrol edilip kaydedilen sorular, formlar, onaylı şablonlar, WhatsApp Flow'ları, beklemeler ve hatırlatmalar, doğrulama kodları, kendi sistemlerinize istekler ve ekibinize aktarma. Akışlar birbirine geçip geri dönebilir; hem Meta hem Gateway üzerinden bağlanan numaralarda çalışır ([WhatsApp akışları](docs/tr/42-whatsapp-flows.md)).
+- **Genel botun yanında başlangıç mesajları** — `DEMO` gibi bir mesaj, bir bağlantı ya da QR kod kendi akışını başlatır. Akışların dışında bot genel asistan olarak kalır: kendini tanıtırken akışlarını önerir, kişi kendi sözleriyle istediğinde akışı başlatır. İsterseniz bot yalnızca akışlarını izler; o zaman Anthropic API anahtarı da gerekmez ([Akış nasıl başlar](docs/tr/42-whatsapp-flows.md#akış-nasıl-başlar)).
+- **Anlatarak akış kurmak** — ne olması gerektiğini Claude'a anlatın ya da not veya PDF ekleyin; bir ya da daha fazla bağlı akışı taslak olarak getirir, açık kalan noktaları sorar. Bir akışı değiştirmek de böyledir: siz uygulamadan önce değişen her adım işaretlenir ([Claude'a anlatmak](docs/tr/42-whatsapp-flows.md#claudea-anlatmak)).
+- **Harita, deneme ve kontroller** — akışı altı hazır akıştan biriyle başlayarak haritada ya da liste hâlinde kurun, panelde kişinin göreceği gibi deneyin. Kontroller WhatsApp'ın reddedeceği her şeyi söyler; yayınlamadığınız değişikliği kimse görmez. Her akışın kendi sayfası kaç kişinin başlattığını, nereye kadar geldiğini ve ne cevap verdiğini gösterir ([Deneme, kontroller ve yayın](docs/tr/42-whatsapp-flows.md#deneme-kontroller-ve-yayın)).
+- **Yapıştırmaya hazır şablonlar ve WhatsApp Flow'ları** — bir akışın WhatsApp Yöneticisi'nde ihtiyaç duyduğu her şey için wizmoni adı, kategoriyi, metinleri, örnekleri ve JSON'u yazar ([Şablonlar ve WhatsApp Flow'ları](docs/tr/42-whatsapp-flows.md#şablonlar-ve-whatsapp-flowları)).
+
+### İyileştirmeler
+
+- **WhatsApp konuşmaları** mesajın yalnızca metnini değil; düğmelerini, listesini, kartlarını, şablonunu, hangi akıştan ve adımdan geldiğini de gösterir.
+- **Küçük ekranlarda sekmeler** açık olan sekmeye kayar.
+
+### Yükseltme notları
+
+- Bir veritabanı migration'ı (`20261231200000_bot_flows`) konteyner açılırken uygulanır. Dört tablo ekler, veri değiştirmez. Siz bir akış yayınlayana kadar botlarınız eskisi gibi cevap verir.
+- wizmoni'nin önündeki ayrı bir alan adı yalnızca `/api/bots/whatsapp/` yolunu iletiyorsa akışları kullanmadan önce `/api/bots/` altındaki her şeyi iletmesini sağlayın ([Neler gerekir](docs/tr/42-whatsapp-flows.md#neler-gerekir)).
+- İstek adımlarının anahtarları `AUTH_SECRET` ile şifrelenir: onu değiştirmeyin, yoksa anahtarlar bir daha okunamaz. Özel adreslere istek için, botların kaynaklarında olduğu gibi `WIZMONI_SOURCES_ALLOW_PRIVATE=true` gerekir ([Özel ağlar](docs/tr/38-bots.md#özel-ağlar)).
+
 ## 0.1.0-beta.15
 
 ### Yeni

@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
-import type { BetaMessage, BetaMessageParam, BetaTool, BetaToolResultBlockParam, BetaToolUseBlock } from '@anthropic-ai/sdk/resources/beta/messages/messages';
+import type { BetaContentBlockParam, BetaMessage, BetaMessageParam, BetaTool, BetaToolResultBlockParam, BetaToolUseBlock } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import { mkdir } from 'node:fs/promises';
 import type { z } from 'zod';
 import type { ClaudeJob } from '@/core/agent/protocol';
@@ -256,23 +256,42 @@ export function apiStructured<S extends z.ZodType>(message: Pick<BetaMessage, 'c
   return { result: checked.success ? checked.data : null, text, model: message.model };
 }
 
-async function structuredApi<S extends z.ZodType>(input: { apiKey: string; model: string; effort: Effort; fallbacks: boolean; context: string; instruction: string; schema: S }): Promise<StructuredOutcome<z.infer<S>>> {
+export interface PdfFile {
+  name: string;
+  data: string;
+}
+
+const SCHEMA_TOO_COMPLEX = /too complex for compilation|compiled grammar|grammar compilation|schema compilation/i;
+
+export function structuredContent(context: string, instruction: string, files: readonly PdfFile[]): string | BetaContentBlockParam[] {
+  const text = userTurn(context, instruction);
+  if (!files.length) return text;
+  return [...files.map((file) => ({ type: 'document' as const, title: file.name.slice(0, 200), source: { type: 'base64' as const, media_type: 'application/pdf' as const, data: file.data } })), { type: 'text' as const, text }];
+}
+
+async function structuredApi<S extends z.ZodType>(input: { apiKey: string; model: string; effort: Effort; fallbacks: boolean; context: string; instruction: string; schema: S; jsonShape?: string; files?: readonly PdfFile[] }): Promise<StructuredOutcome<z.infer<S>>> {
   const client = new Anthropic({ apiKey: input.apiKey });
   const options = modelOptions(input.model, input.effort, input.fallbacks);
   const schema = assertOutputSchema(input.schema);
-  try {
-    const message = await client.beta.messages
+  const ask = (enforced: boolean) =>
+    client.beta.messages
       .stream({
         model: input.model,
         max_tokens: Math.min(STRUCTURED_MAX_TOKENS, options.traits.maxOutput),
         system: [{ type: 'text', text: ASSISTANT_SYSTEM, cache_control: { type: 'ephemeral' } }],
-        messages: [{ role: 'user', content: userTurn(input.context, input.instruction) }],
+        messages: [{ role: 'user', content: structuredContent(input.context, enforced ? input.instruction : `${input.instruction}\n\n${input.jsonShape}`, input.files ?? []) }],
         ...options.thinking,
-        output_config: { ...(options.effort ? { effort: options.effort } : {}), format: { type: 'json_schema', schema } },
+        ...(enforced ? { output_config: { ...(options.effort ? { effort: options.effort } : {}), format: { type: 'json_schema' as const, schema } } } : options.effort ? { output_config: { effort: options.effort } } : {}),
         ...options.fallbacks,
       })
       .finalMessage();
-    return apiStructured(message, input.schema);
+  try {
+    try {
+      return apiStructured(await ask(true), input.schema);
+    } catch (error) {
+      if (!input.jsonShape || !(error instanceof Anthropic.BadRequestError) || !SCHEMA_TOO_COMPLEX.test(error.message)) throw error;
+      return apiStructured(await ask(false), input.schema);
+    }
   } catch (error) {
     throw apiFailure(error);
   }
@@ -502,6 +521,7 @@ export interface StructuredRequest<S extends z.ZodType> {
   instruction: string;
   model: string;
   effort: Effort;
+  files?: readonly PdfFile[];
 }
 
 export function structuredFromEnvelope<S extends z.ZodType>(stdout: string, schema: S): StructuredOutcome<z.infer<S>> {
@@ -538,7 +558,7 @@ function structuredJob<S extends z.ZodType>(input: StructuredRequest<S>): Claude
 
 export async function structuredCall<S extends z.ZodType>(input: StructuredRequest<S>): Promise<StructuredOutcome<z.infer<S>>> {
   const target = input.target;
-  if (target.engine === 'api') return structuredApi({ apiKey: target.apiKey, model: input.model, effort: input.effort, fallbacks: target.fallbacks, context: input.context, instruction: input.instruction, schema: input.schema });
+  if (target.engine === 'api') return structuredApi({ apiKey: target.apiKey, model: input.model, effort: input.effort, fallbacks: target.fallbacks, context: input.context, instruction: input.instruction, schema: input.schema, jsonShape: input.jsonShape, files: input.files });
   const job = structuredJob(input);
   if (target.engine === 'claude-code') {
     const status = await claudeCodeStatus();

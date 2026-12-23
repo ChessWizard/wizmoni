@@ -8,6 +8,7 @@ export type DesignArea = (typeof DESIGN_AREAS)[number];
 
 export const MAX_DESIGN_PROMPT = 4000;
 export const MAX_DESIGN_REFERENCE = 60_000;
+export const MAX_DESIGN_PDF_BYTES = 2_000_000;
 export const MAX_DESIGNED_ENTRIES = 8;
 export const DESIGNED_ENTRY_MAX = 4000;
 

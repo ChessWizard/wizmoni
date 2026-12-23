@@ -201,5 +201,5 @@ The assistant can answer questions such as "which secrets are missing in staging
 6. Ninety days later the payment key is marked **Time for a new value**. Create a second key at the provider, save it here, send it, and delete the old key once requests succeed.
 
 <!-- foot -->
-← Previous: [Semantic search](40-semantic-search.md) · [Documentation](README.md)
+← Previous: [Semantic search](40-semantic-search.md) · [Documentation](README.md) · Next: [WhatsApp flows](42-whatsapp-flows.md) →
 <!-- /foot -->

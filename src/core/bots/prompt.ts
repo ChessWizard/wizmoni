@@ -1,3 +1,5 @@
+import type { FlowOffer } from '../botflow/claude';
+import { flowLines } from '../botflow/claude';
 import type { Language } from '../languages/model';
 import { languageName } from '../languages/model';
 import type { AccessScope, AddressForm, AnswerLength, Audience, BotConfig, BotProvider, EmojiUse, ProjectAccess, Tone } from './model';
@@ -11,6 +13,7 @@ export interface PersonaInput {
   config: Pick<BotConfig, 'persona' | 'language' | 'languages' | 'primaryLanguage' | 'addressForm' | 'emoji' | 'avoid' | 'tone' | 'answerLength' | 'unknownPolicy' | 'handoffMessage'>;
   knowledge: readonly { title: string; content: string }[];
   sources?: readonly { name: string; kind: SourceKind; live: boolean }[];
+  flows?: readonly FlowOffer[];
 }
 
 export type ReplyMode = 'chat' | 'voice';
@@ -147,6 +150,7 @@ export function botSystemPrompt(input: PersonaInput): string {
       '',
     );
   }
+  if (input.flows?.length) lines.push(...block('flows', flowLines(input.flows)), '');
   if (input.config.unknownPolicy === 'handoff') {
     lines.push(
       ...block('hand_off', [
@@ -212,6 +216,8 @@ export interface TurnInput {
   greeted?: string | null;
   openWith?: string | null;
   sources?: boolean;
+  guidance?: string | null;
+  within?: string | null;
 }
 
 export function accessLines(access: readonly ProjectAccess[], audience: Audience, resources: ReadonlyMap<string, readonly string[]> = new Map(), sources = false): string[] {
@@ -236,6 +242,17 @@ export function botTurnContext(input: TurnInput): string {
   if (input.asker) lines.push(`Asked by: ${input.asker.name}${input.asker.known ? ' (a signed-in member of the team)' : ''}`);
   if (input.greeted) lines.push(`You have just greeted the person with this message: "${input.greeted}". Do not greet them again; go straight to their message.`);
   if (input.openWith) lines.push(`This is the person's first message. Open your reply with this greeting, in the language you answer in, then answer their message: "${input.openWith}"`);
+  if (input.within) lines.push(`The person is in the middle of the guided flow "${input.within}" and wrote something outside it. Answer briefly; the flow shows its last step again right after your reply, so do not start another topic.`);
+  if (input.guidance) {
+    lines.push(
+      '',
+      ...block('flow_step', [
+        'You are answering inside a guided flow the team built. What this step asks of you:',
+        input.guidance,
+        'The flow goes on with its own next message right after yours: do not offer more help, do not announce the next step and do not greet the person.',
+      ]),
+    );
+  }
   lines.push('', ...block('access', accessLines(input.access, input.audience, input.resources, input.sources ?? false)));
   if (input.focus) lines.push('', `This conversation is about the project with the slug ${input.focus} unless the person names another one you can read.`);
   if (input.meeting) lines.push('', ...block('meeting', [`Title: ${input.meeting.title}`, 'Recent transcript (oldest first):', input.meeting.transcript || '(nothing said yet)']));

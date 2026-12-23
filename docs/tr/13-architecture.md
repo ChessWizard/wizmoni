@@ -47,6 +47,7 @@ src/
 | `core/claude/playbook.ts` | Kayıtlı çözüm şablonları: değişen değerler için yer tutucular ve doldurulmaları |
 | `core/notifications/types.ts` | Bildirim türleri ve grupları, kanal süzgeci, Slack mesajı |
 | `core/flows/*` | Flow şemaları, koşullar, cron zamanlamaları, otomatik ölçekleme kararı |
+| `core/botflow/*` | Botların WhatsApp akışları: adım türleri ve şemaları (`model.ts`), bir kişinin geçişini I/O olmadan oynatan motor (`engine.ts`), yazdığı mesajlar ve şablonlar (`message.ts`, `templates.ts`), WhatsApp sınırlarına göre kontroller (`check.ts`), deneme (`sim.ts`), harita (`layout.ts`) ve Claude'un döndürdüğü plan (`plan.ts`) |
 | `core/agent/protocol.ts` | Eşleştirilmiş makine protokolü: eşleştirme kodları, bir makinenin kabul ettiği istek, iki tarafın da kurduğu Claude Code komut satırı |
 | `core/claude/*` | Prompt'lar, kapsamlar ve ayarları, her modelin kabul ettikleri |
 | `core/auth/claims.ts`, `roles.ts` | Alanlar ve dört düzeyi, her rolün neyle başladığı, kişiye özel istisnalar ve kimin kimi değiştirebileceği |
@@ -76,6 +77,7 @@ src/
 | `services/claude/log-tools.ts` | Asistanın `search_logs` aracı |
 | `services/insights/rule-data.ts` | Kurallara verilen yedek politikaları ve ilişkiler, proje başına önbellekli |
 | `services/notifications/changes.ts` | wizmoni'den yapılan değişikliklerin bildirimleri (trafik, rollout'lar, sertifikalar) |
+| `features/bots/whatsapp/*` | Gelen WhatsApp mesajları: webhook, bir kişinin mesajlarının sırası, akışları oynatmak ve bekleyenleri uyandırmak (`flow-timers.ts`, 5 saniyede bir) |
 | `services/environments/*` | Değerler ve sürümleri, gizli değer depoları (yerleşik, Google Secret Manager, Vault), her hedef türü için bir dosya, onaylar, bir değeri göstermek, sunucuların değer çektiği anahtarlar ve saatlik karşılaştırma |
 | `proxy.ts` | Katmanların dışında: her ekran isteğinden önce çalışır ve sayfanın yolunu iletir; böylece oturumu olmayan biri giriş yaptıktan sonra o sayfaya döner (hangi yolların güvenli olduğuna `core/auth/return-path.ts` karar verir); API, statik dosyalar, durum sayfaları ve giriş bundan geçmez |
 

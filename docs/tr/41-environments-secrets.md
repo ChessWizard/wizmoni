@@ -201,5 +201,5 @@ Asistan "staging'de hangi gizli değerler eksik?" ya da "neyin yenilenme zamanı
 6. Doksan gün sonra ödeme anahtarı **Yenileme zamanı geldi** diye işaretlenir. Sağlayıcıda ikinci bir anahtar oluşturun, buraya kaydedin, gönderin; istekler başarılı olunca eski anahtarı silin.
 
 <!-- foot -->
-← Önceki: [Anlamsal arama](40-semantic-search.md) · [Dokümantasyon](README.md)
+← Önceki: [Anlamsal arama](40-semantic-search.md) · [Dokümantasyon](README.md) · Sonraki: [WhatsApp akışları](42-whatsapp-flows.md) →
 <!-- /foot -->

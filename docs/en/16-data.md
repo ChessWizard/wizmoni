@@ -31,6 +31,7 @@ Most of the console's data is relational: projects, resources, relations, findin
 | Backup targets, policies and runs | `BackupTarget`, `BackupPolicy`, `BackupRun` |
 | Assistant conversations | `ChatSession`, `ChatMessage` |
 | Bots with their access, knowledge and channels (secrets encrypted), conversations and messages, daily usage, and meetings with their transcript, notes and action plan | `Bot`, `BotGrant`, `BotKnowledge`, `BotChannel`, `BotSession`, `BotConversation`, `BotMessage`, `BotUsage`, `BotMeeting`, `BotUtterance`, `BotActionItem` (see [Bots](38-bots.md)) |
+| WhatsApp flows as draft and published version, each person's run with the saved answers, the steps they reached, and the keys of request steps (encrypted) | `BotFlow`, `BotFlowRun`, `BotFlowVisit`, `BotFlowSecret` (see [WhatsApp flows](42-whatsapp-flows.md)) |
 | Each project's help centers with their settings, design, domains, languages, sections and pages, every page as a draft and as its published copy, and its versions in other languages | `HelpCenter`, `HelpDomain`, `HelpSection`, `HelpPage`, `HelpPageTranslation` (see [Help center](39-help-center.md)) |
 | Bots' external sources (pages, sites and remote MCP servers; tokens encrypted) and which sources each answer used | `BotSource`, `BotSourceUse` (see [Bots](38-bots.md)) |
 | Passages of help pages and external sources with their embeddings, for search by words and by meaning | `KnowledgeChunk` (see [Semantic search](40-semantic-search.md)) |

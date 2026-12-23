@@ -2,6 +2,7 @@ import type { Bot, BotGrant, BotKnowledge, Prisma } from '@prisma/client';
 import type { AccessScope, Audience, BotConfig, BotFormData, BotPurpose, Grant, GrantRole, KnowledgeInput } from '@/core/bots/model';
 import { ACCESS_SCOPES, AUDIENCES, BOT_PURPOSES, GRANT_ROLES, KNOWLEDGE_MAX_ENTRIES, KNOWLEDGE_TOTAL_MAX, ROLE_SCOPES, botConfigSchema, knowledgeSchema, knowledgeSize, orderedScopes, roleOfScopes } from '@/core/bots/model';
 import { prisma } from '@/services/db/client';
+import { copyFlows } from './flows';
 
 export interface BotRecord {
   id: string;
@@ -121,6 +122,7 @@ export async function duplicateBot(id: string, name: string, actorId: string): P
     const bot = await tx.bot.create({ data: { name, description: source.description, purpose: source.purpose, audience: source.audience, enabled: false, config: source.config as object, createdById: actorId } });
     if (source.grants.length) await tx.botGrant.createMany({ data: source.grants.map((grant) => ({ botId: bot.id, projectId: grant.projectId, role: grant.role, scopes: grant.scopes, resources: grant.resources })) });
     if (source.knowledge.length) await tx.botKnowledge.createMany({ data: source.knowledge.map((entry) => ({ botId: bot.id, title: entry.title, content: entry.content, enabled: entry.enabled, position: entry.position })) });
+    await copyFlows(tx, id, bot.id, actorId);
     return bot;
   });
   return botRecord(row);

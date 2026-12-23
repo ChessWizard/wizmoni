@@ -27,10 +27,12 @@ export class FetchFailure extends Error {
 }
 
 export interface SafeRequest {
-  method?: 'GET' | 'POST' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   headers?: Record<string, string>;
   json?: unknown;
+  text?: string;
   accept?: string;
+  agent?: string;
   timeoutMs?: number;
   maxBytes?: number;
   redirects?: number;
@@ -212,13 +214,13 @@ interface Hop {
 function once(url: URL, init: SafeRequest, body: string | null, deadline: number, allowPrivate: boolean): Promise<Hop> {
   const maxBytes = init.maxBytes ?? FETCH_MAX_BYTES;
   const headers: Record<string, string> = {
-    'user-agent': KNOWLEDGE_USER_AGENT,
+    'user-agent': init.agent ?? KNOWLEDGE_USER_AGENT,
     accept: init.accept ?? 'text/html,application/xhtml+xml,text/markdown,text/plain;q=0.9,application/json;q=0.8,*/*;q=0.5',
     'accept-encoding': 'gzip, deflate, br',
     ...Object.fromEntries(Object.entries(init.headers ?? {}).map(([name, value]) => [name.toLowerCase(), value])),
   };
   if (body !== null) {
-    headers['content-type'] = 'application/json';
+    headers['content-type'] ??= 'application/json';
     headers['content-length'] = String(Buffer.byteLength(body));
   }
   const transport = url.protocol === 'https:' ? https : http;
@@ -297,7 +299,7 @@ export async function safeFetch(raw: string, init: SafeRequest = {}): Promise<Sa
   const deadline = Date.now() + (init.timeoutMs ?? FETCH_TIMEOUT_MS);
   const limit = init.redirects ?? FETCH_MAX_REDIRECTS;
   let url = checkUrl(raw, allowPrivate);
-  let body = init.json === undefined ? null : JSON.stringify(init.json);
+  let body = init.text ?? (init.json === undefined ? null : JSON.stringify(init.json));
   let method = init.method;
   let headers = init.headers;
   for (let hop = 0; ; hop += 1) {

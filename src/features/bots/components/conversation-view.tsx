@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import type { BotProvider, ConversationStatus } from '@/core/bots/model';
 import { BOT_PROVIDERS, CONVERSATION_STATUSES } from '@/core/bots/model';
+import type { OutSummary } from '@/core/botflow/message';
 import { isDeliveryState } from '@/core/whatsapp/events';
 import type { AnswerMeta } from '@/services/bots/answer';
 import type { MessageView } from '@/services/bots/conversations';
@@ -17,6 +18,8 @@ import { Chip, Kv, PageHead, Panel, Trail } from '@/shared/ui/primitives';
 import type { FormResult } from '@/features/settings/actions';
 import { FormResultLine } from '@/features/settings/components/form-result';
 import { deleteConversationAction, replyConversationAction, setConversationStatusAction } from '../actions';
+import { failureText } from '../flows/bits';
+import { RichText } from '../flows/bubble';
 import { CONVERSATION_TONE, PROVIDER_ICON } from './bot-bits';
 import { AnswerMetaLine, SourcesUsed } from './bot-overview';
 
@@ -35,13 +38,51 @@ export interface ConversationData {
   messages: MessageView[];
 }
 
+function placeOf(meta: Record<string, unknown> | null): { flow: string; step: string } | null {
+  const place = meta?.place as { flow?: unknown; step?: unknown } | undefined;
+  return place && typeof place.flow === 'string' && typeof place.step === 'string' ? { flow: place.flow, step: place.step } : null;
+}
+
+function outOf(meta: Record<string, unknown> | null): OutSummary | null {
+  const out = meta?.out as OutSummary | undefined;
+  return out && typeof out === 'object' && typeof out.type === 'string' ? out : null;
+}
+
 function noteText(message: MessageView, t: ReturnType<typeof useTranslator>): string {
   const event = typeof message.meta?.event === 'string' ? message.meta.event : '';
   if (event === 'handoff') return t('bots.note.handoff', { reason: message.text });
   if (event === 'status' && typeof message.meta?.to === 'string' && (CONVERSATION_STATUSES as readonly string[]).includes(message.meta.to)) return t('bots.note.status', { name: message.author, status: t(`bots.conversation.status.${message.meta.to as ConversationStatus}`) });
   if (event === 'action') return t('bots.note.action', { name: message.author, text: message.text });
-  if (event === 'undelivered') return t('bots.note.undelivered', { reason: message.text });
+  if (event === 'undelivered') return t('bots.note.undelivered', { reason: failureText(t, message.text) || message.text });
+  if (event === 'flowNote') return t('botflow.note.team', { text: message.text });
+  if (event === 'flowError') return t(message.meta?.stopped === true ? 'botflow.note.stopped' : 'botflow.note.failed', { step: placeOf(message.meta)?.step || '—', reason: failureText(t, message.text) || message.text });
   return message.text;
+}
+
+function FlowLine({ meta }: { meta: Record<string, unknown> | null }) {
+  const t = useTranslator();
+  const place = placeOf(meta);
+  const out = outOf(meta);
+  const media = out?.header && ['image', 'video', 'document', 'audio'].includes(out.header.kind) ? (out.header.kind as 'image' | 'video' | 'document' | 'audio') : null;
+  const choices = [...(out?.button ? [out.button] : []), ...(out?.options ?? []), ...(out?.cards ?? []).map((card) => card.title || card.options[0] || '').filter(Boolean)];
+  if (!place && !media && !choices.length && !out?.template) return null;
+  return (
+    <div className="bf-sent">
+      {place ? (
+        <span className="bf-sent-place" title={t('botflow.note.place', { flow: place.flow, step: place.step })}>
+          <Icon name="split" size={12} />
+          {[place.flow, place.step].filter(Boolean).join(' · ')}
+        </span>
+      ) : null}
+      {out?.template ? <Chip tone="info">{out.template}</Chip> : null}
+      {media ? <Chip tone="muted">{t(`botflow.header.${media}`)}</Chip> : null}
+      {choices.map((label, index) => (
+        <span key={index} className="bf-sent-choice">
+          {label}
+        </span>
+      ))}
+    </div>
+  );
 }
 
 function DeliveryLine({ meta }: { meta: Record<string, unknown> | null }) {
@@ -186,13 +227,18 @@ export function ConversationView({ data }: { data: ConversationData }) {
                       {message.role === 'agent' ? <Chip tone="info">{t('bots.conversation.team')}</Chip> : null}
                       <span className="faint">· {format.dateTime(message.createdAt)}</span>
                     </div>
-                    {message.role !== 'user' ? (
+                    {message.role === 'bot' && outOf(message.meta) ? (
+                      <div className="body">
+                        <RichText text={message.text} />
+                      </div>
+                    ) : message.role !== 'user' ? (
                       <Markdown text={message.text} />
                     ) : typeof message.meta?.type === 'string' && message.meta.type !== 'text' && message.text === `[${message.meta.type}]` ? (
                       <div className="body muted">{t('bots.conversation.media', { type: message.meta.type })}</div>
                     ) : (
                       <div className="body">{message.text}</div>
                     )}
+                    {message.role === 'bot' ? <FlowLine meta={message.meta} /> : null}
                     {message.role !== 'user' ? <DeliveryLine meta={message.meta} /> : null}
                     {message.role === 'bot' && message.meta ? <AnswerMetaLine meta={message.meta as Partial<AnswerMeta>} /> : null}
                     {message.role === 'bot' && message.meta ? <SourcesUsed meta={message.meta as Partial<AnswerMeta>} /> : null}

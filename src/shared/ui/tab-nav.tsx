@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useId } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { cn } from '@/shared/lib/cn';
 import type { IconName } from './icons';
@@ -16,9 +16,16 @@ export function TabNav({ label, items, skeleton = 'list' }: { label: string; ite
   const scope = useId();
   const pending = usePendingHref(scope);
   const pendingKey = pending ? routeKey(pending) : null;
+  const bar = useRef<HTMLElement>(null);
+  const current = items.find((item) => item.on)?.href;
+  useEffect(() => {
+    const nav = bar.current;
+    const on = nav?.querySelector<HTMLElement>('.is-on');
+    if (nav && on) nav.scrollLeft = on.offsetLeft - nav.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2;
+  }, [current]);
   return (
     <>
-      <nav className={cn('tabs', pendingKey && 'is-pending')} aria-label={label} data-nav-scope={scope}>
+      <nav ref={bar} className={cn('tabs', pendingKey && 'is-pending')} aria-label={label} data-nav-scope={scope}>
         {items.map((item) => {
           const on = pendingKey ? routeKey(item.href) === pendingKey : item.on;
           return (

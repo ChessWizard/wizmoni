@@ -31,6 +31,7 @@ Konsolun verisinin çoğu ilişkiseldir: projeler, kaynaklar, ilişkiler, bulgul
 | Yedek hedefleri, politikaları ve çalışmaları | `BackupTarget`, `BackupPolicy`, `BackupRun` |
 | Asistan konuşmaları | `ChatSession`, `ChatMessage` |
 | Botlar; erişimleri, bilgi bankaları ve kanalları (gizli bilgiler şifreli), konuşmaları ve mesajları, günlük kullanımları, toplantıları ve bunların dökümü, notları ve aksiyon planı | `Bot`, `BotGrant`, `BotKnowledge`, `BotChannel`, `BotSession`, `BotConversation`, `BotMessage`, `BotUsage`, `BotMeeting`, `BotUtterance`, `BotActionItem` (bkz. [Botlar](38-bots.md)) |
+| Taslağı ve yayınlanan sürümüyle WhatsApp akışları, her kişinin kaydedilen cevaplarıyla geçişi, ulaştığı adımlar ve istek adımlarının anahtarları (şifreli) | `BotFlow`, `BotFlowRun`, `BotFlowVisit`, `BotFlowSecret` (bkz. [WhatsApp akışları](42-whatsapp-flows.md)) |
 | Her projenin yardım merkezleri; ayarları, tasarımı, alan adları, dilleri, bölümleri ve sayfaları, her sayfanın taslağı ve yayımlanmış kopyası, diğer dillerdeki sürümleri | `HelpCenter`, `HelpDomain`, `HelpSection`, `HelpPage`, `HelpPageTranslation` (bkz. [Yardım merkezi](39-help-center.md)) |
 | Botların dış kaynakları (sayfalar, siteler ve uzak MCP sunucuları; token'lar şifreli) ve her yanıtın kullandığı kaynaklar | `BotSource`, `BotSourceUse` (bkz. [Botlar](38-bots.md)) |
 | Kelimeyle ve anlamla arama için yardım sayfalarının ve dış kaynakların pasajları ve embedding'leri | `KnowledgeChunk` (bkz. [Anlamsal arama](40-semantic-search.md)) |

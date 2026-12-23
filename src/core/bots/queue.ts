@@ -1,4 +1,5 @@
-const queues = new Map<string, Promise<void>>();
+const holder = globalThis as unknown as { __wizmoniQueues?: Map<string, Promise<void>> };
+const queues = (holder.__wizmoniQueues ??= new Map<string, Promise<void>>());
 
 export function inOrder(key: string, task: () => Promise<void>): Promise<void> {
   const run = (queues.get(key) ?? Promise.resolve()).then(task);

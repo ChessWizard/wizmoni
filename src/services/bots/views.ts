@@ -93,6 +93,7 @@ export interface BotDetail {
   jobsOn: boolean;
   webhookBase: string | null;
   sourceCount: number;
+  flowCount: number;
 }
 
 export function jobsOn(): boolean {
@@ -175,7 +176,7 @@ async function botStats(botId: string, now: number): Promise<BotStats> {
 export async function botDetail(id: string, now = Date.now()): Promise<BotDetail | null> {
   const bot = await botById(id);
   if (!bot) return null;
-  const [grants, knowledge, channels, stats, recent, projects, users, key, credentials, sources] = await Promise.all([
+  const [grants, knowledge, channels, stats, recent, projects, users, key, credentials, sources, flows] = await Promise.all([
     botGrants(id),
     botKnowledge(id),
     prisma.botChannel.findMany({ where: { botId: id }, orderBy: { createdAt: 'asc' } }),
@@ -186,6 +187,7 @@ export async function botDetail(id: string, now = Date.now()): Promise<BotDetail
     anthropicKey(),
     prisma.credential.findMany({ where: { kind: { in: [...GCP_CREDENTIAL_KINDS] } }, orderBy: { name: 'asc' }, select: { id: true, name: true, project: { select: { name: true } } } }),
     sourceCount(id),
+    prisma.botFlow.count({ where: { botId: id } }),
   ]);
   return {
     bot,
@@ -201,5 +203,6 @@ export async function botDetail(id: string, now = Date.now()): Promise<BotDetail
     jobsOn: jobsOn(),
     webhookBase: publicUrl('') ?? null,
     sourceCount: sources,
+    flowCount: flows,
   };
 }

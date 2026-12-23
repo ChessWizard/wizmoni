@@ -4,6 +4,27 @@ What each release brings, newest first. The image for every version is on Docker
 
 [Türkçe](CHANGELOG.tr.md)
 
+## 0.1.0-beta.16
+
+### New
+
+- **WhatsApp flows** — a bot can lead a person through a guided conversation: messages with buttons, lists, pictures and cards to swipe, questions whose answers are checked and saved, forms, approved templates, WhatsApp Flows, waits and reminders, verification codes, requests to your own systems and a hand-over to your team. Flows can open one another and come back, and they work for numbers connected through Meta and through Gateway ([WhatsApp flows](docs/en/42-whatsapp-flows.md)).
+- **Start messages next to a general bot** — a message such as `DEMO`, a link or a QR code starts its flow. Outside the flows the bot stays a general assistant: it offers its flows when it introduces itself and starts one when a person asks for it in their own words. Or let a bot only follow its flows; then it needs no Anthropic API key ([How a flow starts](docs/en/42-whatsapp-flows.md#how-a-flow-starts)).
+- **Build flows by describing them** — tell Claude what should happen, or attach notes or a PDF, and it returns one or more linked flows as drafts, with questions about what is still open. Changing a flow works the same way, and every changed step is marked before you apply it ([Describe it to Claude](docs/en/42-whatsapp-flows.md#describe-it-to-claude)).
+- **A map, a trial and checks** — build a flow on a map or as a list, starting from one of six ready-made flows, and play it in the console as the person would see it. The checks name everything WhatsApp would refuse, and nobody sees a change before you publish it. A page per flow shows how many people started it, how far they got and what they answered ([Try, check and publish](docs/en/42-whatsapp-flows.md#try-check-and-publish)).
+- **Templates and WhatsApp Flows ready to paste** — for everything a flow needs in WhatsApp Manager, wizmoni writes the name, category, texts, samples and JSON ([Templates and WhatsApp Flows](docs/en/42-whatsapp-flows.md#templates-and-whatsapp-flows)).
+
+### Improved
+
+- **WhatsApp conversations** show buttons, lists, cards, templates and the flow and step each message came from, not only its text.
+- **Tabs on small screens** scroll to the one you are on.
+
+### Upgrade notes
+
+- One database migration (`20261231200000_bot_flows`), applied when the container starts. It adds four tables and changes no data. Your bots answer as before until you publish a flow.
+- If a separate domain in front of wizmoni passes on only `/api/bots/whatsapp/`, let it pass on everything under `/api/bots/` before you use flows ([What it needs](docs/en/42-whatsapp-flows.md#what-it-needs)).
+- The keys of request steps are encrypted with `AUTH_SECRET`: keep it the same, or they cannot be read any more. Requests to private addresses need `WIZMONI_SOURCES_ALLOW_PRIVATE=true`, as for the sources of bots ([Private networks](docs/en/38-bots.md#private-networks)).
+
 ## 0.1.0-beta.15
 
 ### New

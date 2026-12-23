@@ -12,7 +12,7 @@ import { botById, botKnowledge } from './repo';
 
 type Failure = { error: string };
 
-async function targetFor(userId: string): Promise<{ target: StructuredTarget } | Failure> {
+export async function targetFor(userId: string): Promise<{ target: StructuredTarget } | Failure> {
   const settings = await assistantSettings();
   const engine = analysisEngine(settings, 'manual');
   if (engine === 'claude-code') return { target: { engine: 'claude-code' } };

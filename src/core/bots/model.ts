@@ -42,6 +42,9 @@ export type UnknownPolicy = (typeof UNKNOWN_POLICIES)[number];
 export const BOT_ACTIONS = ['none', 'propose', 'apply'] as const;
 export type BotActions = (typeof BOT_ACTIONS)[number];
 
+export const OUTSIDE_MODES = ['claude', 'flows'] as const;
+export type OutsideMode = (typeof OUTSIDE_MODES)[number];
+
 export const BOT_LANGUAGES = ['auto', ...LANGUAGES] as const;
 export type BotLanguage = (typeof BOT_LANGUAGES)[number];
 
@@ -111,6 +114,9 @@ export const botConfigSchema = z.object({
   effort: z.enum(EFFORTS).nullable().default(null),
   dailyMessages: z.number().int().min(1).max(100_000).default(500),
   contactDailyMessages: z.number().int().min(1).max(10_000).default(60),
+  outside: z.enum(OUTSIDE_MODES).default('claude'),
+  flowIntro: z.string().trim().max(BOT_MESSAGE_MAX, 'bots.error.flowIntro').default(''),
+  timeZone: z.string().trim().max(64).default(''),
 });
 export type BotConfig = z.infer<typeof botConfigSchema>;
 

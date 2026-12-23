@@ -1,3 +1,4 @@
+import type { FlowOffer } from '@/core/botflow/claude';
 import type { BotProvider, ProjectAccess } from '@/core/bots/model';
 import type { SourceUse } from '@/core/bots/sources';
 import { RESOURCE_SCOPES } from '@/core/bots/model';
@@ -36,6 +37,9 @@ export interface AnswerInput {
   greeted?: string | null;
   openWith?: string | null;
   sessionFor?: ((access: ProjectAccess) => Promise<string>) | null;
+  flows?: readonly FlowOffer[] | null;
+  guidance?: string | null;
+  within?: string | null;
   now?: number;
 }
 
@@ -57,6 +61,7 @@ export interface AnswerResult {
   handedOff: string | null;
   error: string | null;
   meta: AnswerMeta;
+  flow?: { start: string | null; offer: string[] };
 }
 
 export async function botsReady(): Promise<boolean> {
@@ -112,6 +117,8 @@ export async function answerAsBot(request: AnswerInput): Promise<AnswerResult> {
   const resources = internal ? await visibleResources(input.access) : new Map<string, string[]>();
   const sources: ToolSource[] = input.bot.id ? await botToolSources(input.bot.id).catch(() => []) : [];
   let handedOff: string | null = null;
+  const flow: { start: string | null; offer: string[] } = { start: null, offer: [] };
+  const flows = input.flows ?? [];
   const tools = botTools(
     {
       audience: input.bot.audience,
@@ -123,11 +130,20 @@ export async function answerAsBot(request: AnswerInput): Promise<AnswerResult> {
         handedOff = reason || 'hand-off';
       },
       sources,
+      ...(flows.length
+        ? {
+            flows,
+            onFlow: (action: 'start' | 'offer', ids: string[]) => {
+              if (action === 'start') flow.start = ids[0] ?? null;
+              else flow.offer = ids;
+            },
+          }
+        : {}),
     },
     uses,
     cited,
   );
-  const system = botSystemPrompt({ name: input.bot.name, description: input.bot.description, audience: input.bot.audience, config: input.bot.config, knowledge: input.knowledge, sources: sources.map((source) => ({ name: source.name, kind: source.kind, live: source.config.liveRead })) });
+  const system = botSystemPrompt({ name: input.bot.name, description: input.bot.description, audience: input.bot.audience, config: input.bot.config, knowledge: input.knowledge, sources: sources.map((source) => ({ name: source.name, kind: source.kind, live: source.config.liveRead })), ...(flows.length ? { flows } : {}) });
   const context = botTurnContext({
     now: new Date(started).toISOString(),
     provider: input.provider,
@@ -142,6 +158,8 @@ export async function answerAsBot(request: AnswerInput): Promise<AnswerResult> {
     greeted: input.greeted ?? null,
     openWith: input.openWith ?? null,
     sources: sources.length > 0,
+    guidance: input.guidance ?? null,
+    within: input.within ?? null,
   });
 
   let text = '';
@@ -171,5 +189,5 @@ export async function answerAsBot(request: AnswerInput): Promise<AnswerResult> {
     error = describeError(caught);
   }
   const answer = (text || streamed).trim();
-  return { text: answer, actions, handedOff, error, meta: meta({ model, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, ...(error ? { error } : {}) }) };
+  return { text: answer, actions, handedOff, error, ...(flows.length ? { flow } : {}), meta: meta({ model, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, ...(error ? { error } : {}) }) };
 }
