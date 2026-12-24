@@ -157,7 +157,9 @@ A value marked **Keep it secret** is written as •••• in conversations an
 
 ## Copy and move flows
 
-**Export as a file** saves a flow, **Export with the linked flows** the whole set. **New flow → From a file** reads it on another bot or another installation. Names of keys are in the file, their values are not; add the keys again where you import it. **Duplicate** on a bot copies its flows as drafts.
+In a flow's menu, on the list and in the editor, **Export as a file** saves the flow; when it leads to other flows, **Export with the linked flows** saves the whole set. **Export all** above the list saves every flow of the bot in one file. The file holds each flow as last saved, published or not. From the editor, the flow you are editing goes out with its unsaved changes.
+
+**New flow → From a file** reads any of these files on another bot or another installation. The flows arrive as drafts in the same order, linked to one another as before; a name the bot already has gets a number. They have to fit in the bot's 40 flows. Names of keys are in the file, their values are not; add the keys again where you import it. **Duplicate** on a bot copies its flows as drafts.
 
 ## What it needs
 
@@ -178,5 +180,5 @@ A value marked **Keep it secret** is written as •••• in conversations an
 Flow messages do not count toward the bot's daily limit; a Claude step does, like any answer of the bot.
 
 <!-- foot -->
-← Previous: [Environments and secrets](41-environments-secrets.md) · [Documentation](README.md)
+← Previous: [Environments and secrets](41-environments-secrets.md) · [Documentation](README.md) · Next: [On-premises customers](43-onprem.md) →
 <!-- /foot -->

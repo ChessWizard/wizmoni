@@ -4,6 +4,31 @@ What each release brings, newest first. The image for every version is on Docker
 
 [Türkçe](CHANGELOG.tr.md)
 
+## 0.1.0-beta.17
+
+### New
+
+- **On-premises customers** — manage the installations of your product at customers whose servers you cannot reach. A project whose type is on-premises or hybrid gets the **On-prem** page: the customer, the licence, the version, the servers and what to do next. The servers ask wizmoni over HTTPS; wizmoni never connects to them ([On-premises customers](docs/en/43-onprem.md)).
+- **Licences** — issue a signed licence from a plan or your own values, with a last day, a right to updates, a number of servers, limits and features. Your product verifies it without a connection, a renewal arrives without a restart, reminders go out 60, 30 and 7 days before the end, and an ended licence never stops a running system ([Licences](docs/en/43-onprem.md#licences)).
+- **Releases signed in your CI** — a release carries its images by digest, its files, its upgrade steps and what is new. It arrives as a draft; you open it to pilot customers, then to everyone, and can withdraw it. Your signing key stays in your CI, so nobody can make a customer's server install something else through wizmoni ([Publishing a release](docs/en/43-onprem.md#publishing-a-release)).
+- **Upgrades that go back by themselves** — the customer runs one command, or approves a maintenance window in which the servers start on their own, one after the other. The tool checks the signature, the licence, the free space and the health before it changes anything, and puts the previous version back when the new one does not become healthy or the upgrade is cut off ([Upgrading](docs/en/43-onprem.md#upgrading)).
+- **Closed networks** — one signed file carries the licence, the release and, if needed, the images. The server installs it with the same command and the same checks, and writes a report you can import ([In a closed network](docs/en/43-onprem.md#in-a-closed-network)).
+- **Products** — a console page with every customer's version, licence and servers side by side, filters for those that need attention, and e-mails to the customers you choose, in their language ([Setting up a product](docs/en/43-onprem.md#setting-up-a-product)).
+
+### Improved
+
+- **WhatsApp flows** can be exported from the list, one by one or all flows of a bot in a single file, and read back on another bot ([Copy and move flows](docs/en/42-whatsapp-flows.md#copy-and-move-flows)).
+- **The assistant** can tell which version a customer runs, when the licence ends and which version comes next, within the person's access ([What the assistant may read](docs/en/11-assistant.md#assistant-access)).
+- **Notifications** have a group for installations: a licence about to end, a new version for a customer, the answer to a maintenance window, the result of an upgrade, and a server that stopped reporting ([Notifications](docs/en/10-notifications.md)).
+- **Security** lists the connections of customers' servers next to your other tokens ([Keys, certificates and tokens](docs/en/31-security.md#keys-certificates-and-tokens)).
+
+### Upgrade notes
+
+- One database migration (`20261231210000_onprem`), applied when the container starts. It adds ten tables and changes no data. Projects stay as they are; an existing on-premises or hybrid project only gets the new page.
+- Two new areas appear under **Settings → Roles and permissions**. Developers can operate **On-prem installations** and **Products**, viewers can see both, and support can see the installations; change this there if you want it otherwise.
+- To let customers' servers reach wizmoni, give them a domain that passes on only `/api/onprem/` and keep the console private ([Address for customer servers](docs/en/43-onprem.md#address-for-customer-servers)).
+- Licence keys kept in wizmoni are encrypted with `AUTH_SECRET`: keep it the same and back it up with the database, or new licences need a new key that every customer's product has to learn.
+
 ## 0.1.0-beta.16
 
 ### New

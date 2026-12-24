@@ -100,7 +100,7 @@ async function presentedByResource(projectId: string): Promise<Map<string, Certi
 }
 
 export async function localInventory(projectId: string): Promise<InventoryItem[]> {
-  const [credentials, resources, targets, tokens, presented, entries, envTokens] = await Promise.all([
+  const [credentials, resources, targets, tokens, presented, entries, envTokens, servers] = await Promise.all([
     prisma.credential.findMany({ where: { projectId }, orderBy: { name: 'asc' } }),
     prisma.resource.findMany({ where: { projectId }, orderBy: { name: 'asc' }, select: { id: true, name: true, kind: true, config: true, secret: true, createdAt: true, secretChangedAt: true } }),
     prisma.backupTarget.findMany({ where: { projectId }, select: { id: true, name: true, kind: true, secret: true, createdAt: true } }),
@@ -108,6 +108,7 @@ export async function localInventory(projectId: string): Promise<InventoryItem[]
     presentedByResource(projectId),
     prisma.envEntry.findMany({ where: { projectId, kind: 'secret', version: { gt: 0 } }, orderBy: { key: 'asc' }, include: { environment: { select: { key: true, name: true } } } }),
     prisma.envToken.findMany({ where: { projectId, revokedAt: null }, orderBy: { createdAt: 'asc' }, include: { environment: { select: { key: true, name: true } } } }),
+    prisma.installationServer.findMany({ where: { installation: { projectId }, tokenHash: { not: null } }, orderBy: { position: 'asc' }, include: { installation: { select: { customer: true } } } }),
   ]);
   const items: InventoryItem[] = [];
   for (const credential of credentials) {
@@ -203,6 +204,18 @@ export async function localInventory(projectId: string): Promise<InventoryItem[]
       credentialId: null,
       detail: { field: 'token', format: 'provider', provider: 'wizmoni', environment: token.environment.key, lastUsedAt: token.lastUsedAt?.getTime() ?? null, changedAt: token.createdAt.getTime() },
       expiresAt: token.expiresAt?.getTime() ?? null,
+    });
+  }
+  for (const server of servers) {
+    items.push({
+      key: `token:onprem:${server.id}`,
+      kind: 'token',
+      name: `${server.name} (${server.prefix ?? ''}…)`,
+      account: server.installation.customer,
+      resourceId: null,
+      credentialId: null,
+      detail: { field: 'token', format: 'onprem', lastUsedAt: server.lastSeenAt?.getTime() ?? null, changedAt: (server.connectedAt ?? server.createdAt).getTime() },
+      expiresAt: null,
     });
   }
   return items;

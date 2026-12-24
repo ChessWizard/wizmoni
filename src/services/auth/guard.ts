@@ -61,6 +61,7 @@ const OWNERS = {
   envRequest: (id: string): Promise<Owner> => prisma.envRequest.findUnique({ where: { id }, select: { projectId: true } }),
   envToken: (id: string): Promise<Owner> => prisma.envToken.findUnique({ where: { id }, select: { projectId: true } }),
   secretStore: (id: string): Promise<Owner> => prisma.secretStore.findUnique({ where: { id }, select: { projectId: true } }),
+  installation: (id: string): Promise<Owner> => prisma.installation.findUnique({ where: { id }, select: { projectId: true } }),
   helpCenter: (id: string): Promise<Owner> => prisma.helpCenter.findUnique({ where: { id }, select: { projectId: true } }),
   helpPage: async (id: string): Promise<Owner> => (await prisma.helpPage.findUnique({ where: { id }, select: { center: { select: { projectId: true } } } }))?.center ?? null,
 };

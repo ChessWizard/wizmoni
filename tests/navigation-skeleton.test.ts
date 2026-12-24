@@ -29,6 +29,14 @@ describe('routeSkeleton', () => {
     expect(routeSkeleton('/p/acme/help/c1?tab=design')).toEqual({ layout: 'form', tabs: 5 });
   });
 
+  it('shapes an installation, the products and one release', () => {
+    expect(routeSkeleton('/p/acme/onprem?tab=servers')).toEqual({ layout: 'tiles', tabs: 5 });
+    expect(routeSkeleton('/products')).toEqual({ layout: 'cards', tabs: 0 });
+    expect(routeSkeleton('/products/new')).toEqual({ layout: 'form', tabs: 0 });
+    expect(routeSkeleton('/products/p1?tab=keys')).toEqual({ layout: 'list', tabs: 5 });
+    expect(routeSkeleton('/products/p1/releases/r1')).toEqual({ layout: 'detail', tabs: 0 });
+  });
+
   it('covers the console pages and falls back to tiles', () => {
     expect(routeSkeleton('/projects')).toEqual({ layout: 'cards', tabs: 0 });
     expect(routeSkeleton('/projects/new')).toEqual({ layout: 'form', tabs: 0 });

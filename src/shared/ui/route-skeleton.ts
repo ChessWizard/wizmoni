@@ -29,6 +29,7 @@ const RULES: [RegExp, SkeletonLayout, number?][] = [
   [new RegExp(`${P}/tests$`), 'tiles', 5],
   [new RegExp(`${P}/(reliability|security)$`), 'tiles', 4],
   [new RegExp(`${P}/(incidents|environments)$`), 'list', 5],
+  [new RegExp(`${P}/onprem$`), 'tiles', 5],
   [new RegExp(`${P}/insights$`), 'list', 4],
   [new RegExp(`${P}/settings$`), 'form', 7],
   [new RegExp(`${P}/(backups|flows|notifications|traces)$`), 'list'],
@@ -40,6 +41,10 @@ const RULES: [RegExp, SkeletonLayout, number?][] = [
   [/^\/bots\/[^/]+\/conversations\/[^/]+$/, 'detail'],
   [/^\/bots\/[^/]+$/, 'tiles', 6],
   [/^\/bots$/, 'cards'],
+  [/^\/products\/new$/, 'form'],
+  [/^\/products\/[^/]+\/releases\/[^/]+$/, 'detail'],
+  [/^\/products\/[^/]+$/, 'list', 5],
+  [/^\/products$/, 'cards'],
 ];
 
 export function routeSkeleton(href: string): RouteShape {

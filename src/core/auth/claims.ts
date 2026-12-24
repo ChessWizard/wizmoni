@@ -16,14 +16,16 @@ export const AREAS = [
   'backups',
   'environments',
   'secrets',
+  'onprem',
   'tests',
   'security',
   'settings',
   'bots',
+  'products',
 ] as const;
 export type Area = (typeof AREAS)[number];
 
-export const CONSOLE_AREAS: readonly Area[] = ['bots'];
+export const CONSOLE_AREAS: readonly Area[] = ['bots', 'products'];
 export const PROJECT_AREAS: readonly Area[] = AREAS.filter((area) => !CONSOLE_AREAS.includes(area));
 
 export const LEVELS = ['none', 'view', 'operate', 'configure'] as const;
@@ -36,9 +38,9 @@ export type ClaimOverrides = Partial<Record<Area, Level>>;
 export const AREA_GROUPS = [
   { id: 'observe', areas: ['resources', 'dashboards', 'insights', 'reliability'] },
   { id: 'respond', areas: ['incidents', 'notifications', 'assistant', 'help'] },
-  { id: 'operate', areas: ['delivery', 'planning', 'costs', 'flows', 'backups'] },
+  { id: 'operate', areas: ['delivery', 'planning', 'costs', 'flows', 'backups', 'onprem'] },
   { id: 'environments', areas: ['environments', 'secrets'] },
-  { id: 'govern', areas: ['tests', 'security', 'settings', 'bots'] },
+  { id: 'govern', areas: ['tests', 'security', 'settings', 'bots', 'products'] },
 ] as const satisfies readonly { id: string; areas: readonly Area[] }[];
 
 export const FIXED_ROLES: readonly Role[] = ['OWNER'];
@@ -82,6 +84,7 @@ export const DEFAULT_CLAIMS: Record<Role, Claims> = {
     insights: 'view',
     assistant: 'operate',
     bots: 'operate',
+    onprem: 'view',
   }),
   VIEWER: every('view', { environments: 'none', secrets: 'none', bots: 'none' }),
 };
@@ -182,6 +185,7 @@ export const SEGMENT_AREAS: Record<string, Area> = {
   flows: 'flows',
   backups: 'backups',
   environments: 'environments',
+  onprem: 'onprem',
   tests: 'tests',
   security: 'security',
   settings: 'settings',

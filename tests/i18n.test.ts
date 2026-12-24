@@ -24,6 +24,14 @@ import { CHANGE_ACTIONS, CHANGE_REASONS, PLACEMENTS, TARGET_STATES } from '@/cor
 import { INGEST_SCOPES } from '@/core/ingest/tokens';
 import { NOTIFICATION_KINDS } from '@/core/notifications/types';
 import { OBSERVE_RULES, OBSERVE_SOURCES } from '@/core/observe/rules';
+import { ACCESS_ABILITIES, INSTALL_ACCESS, UPGRADE_MODES } from '@/core/onprem/access';
+import { ATTENTION_KEYS } from '@/core/onprem/attention';
+import { LICENCE_STATES } from '@/core/onprem/licence';
+import { MAIL_KINDS } from '@/core/onprem/mail';
+import { CODE_HOURS, KEY_STATES, REGISTRY_KINDS } from '@/core/onprem/model';
+import { CHANNELS, RELEASE_KINDS, RELEASE_STATES, RELEASE_WARNINGS, SUPPORT_STATES } from '@/core/onprem/release';
+import { SERVICE_STATES } from '@/core/onprem/report';
+import { TURN_STATES, UPGRADE_ORIGINS, UPGRADE_STATES, progressSchema } from '@/core/onprem/upgrade';
 import { END_REASONS, FAULT_TYPES, RUN_STATUSES, VERDICTS } from '@/core/planning/chaos';
 import { FAILURE_BEHAVIOURS } from '@/core/planning/dependencies';
 import { FORECAST_KEYS } from '@/core/planning/forecast';
@@ -35,6 +43,8 @@ import { SEARCH_KINDS } from '@/core/search/rank';
 import { SECURITY_KINDS, SECURITY_STATES } from '@/core/security/inventory';
 import { PORT_SERVICES } from '@/core/security/ports';
 import { COMPONENT_SOURCES, STATUS_LEVELS } from '@/core/status/model';
+import { ONPREM_TABS } from '@/features/onprem/tabs';
+import { PRODUCT_TABS } from '@/features/products/tabs';
 import { PROJECT_TABS } from '@/features/settings/project-tabs';
 import { SETTINGS_TABS } from '@/features/settings/tabs';
 import en from '@/shared/i18n/messages/en.json';
@@ -199,6 +209,35 @@ describe('keys chosen at runtime', () => {
       ['statusPage.automaticHint.', COMPONENT_SOURCES],
       ['statusPage.incident.', ['investigating', 'identified', 'monitoring', 'resolved']],
       ['mobile.scope.', ['all', 'mine']],
+      ['onprem.tab.', ONPREM_TABS],
+      ['onprem.access.', INSTALL_ACCESS.flatMap((access) => [access, `${access}Hint`])],
+      ['onprem.ability.', ACCESS_ABILITIES.flatMap((ability) => [ability, `${ability}.self`, `${ability}.hand`])],
+      ['onprem.mode.', UPGRADE_MODES.flatMap((mode) => [mode, `${mode}Hint`])],
+      ['onprem.channel.', CHANNELS.flatMap((channel) => [channel, `${channel}Hint`])],
+      ['onprem.support.', SUPPORT_STATES.flatMap((state) => [state, `${state}Hint`])],
+      ['onprem.licenceState.', LICENCE_STATES],
+      ['onprem.upgradeState.', UPGRADE_STATES.flatMap((state) => [state, `${state}Hint`])],
+      ['onprem.origin.', UPGRADE_ORIGINS],
+      ['onprem.turn.', TURN_STATES],
+      ['onprem.reason.', [...(progressSchema.shape.reason.unwrap().options as readonly string[]), 'silent']],
+      ['onprem.service.', SERVICE_STATES],
+      ['onprem.health.', ['healthy', 'unhealthy', 'starting']],
+      ['onprem.versionFrom.', ['typed', 'server', 'bundle']],
+      ['onprem.attention.', ATTENTION_KEYS.flatMap((key) => [key, `${key}.body`])],
+      ['onprem.blocked.', ['version', 'licence', 'path']],
+      ['onprem.path.blocked.', ['version', 'licence', 'path']],
+      ['onprem.path.partly.', ['version', 'licence', 'path']],
+      ['onprem.connect.hours.', CODE_HOURS.map(String)],
+      ['onprem.mails.kind.', MAIL_KINDS],
+      ['products.tab.', PRODUCT_TABS],
+      ['products.releaseState.', RELEASE_STATES.flatMap((state) => [state, `${state}Hint`])],
+      ['products.releaseKind.', RELEASE_KINDS.flatMap((kind) => [kind, `${kind}Hint`])],
+      ['products.saved.', RELEASE_STATES.filter((state) => state !== 'draft')],
+      ['products.keyState.', KEY_STATES],
+      ['products.warning.', RELEASE_WARNINGS],
+      ['products.registry.', REGISTRY_KINDS],
+      ['products.release.source.', ['form', 'upload', 'ci']],
+      ['customerPage.state.', UPGRADE_STATES.filter((state) => state !== 'planned')],
     ];
     for (const [prefix, values] of families) {
       for (const value of values) expect(EN, prefix + value).toHaveProperty([prefix + value]);
@@ -257,6 +296,16 @@ describe('keys chosen at runtime', () => {
       for (const match of readFileSync(file, 'utf8').matchAll(/'((?:dashboards|views|statusPage|mobile)\.error\.[\w-]+)'/g)) keys.add(match[1]);
     }
     expect(keys.size).toBeGreaterThan(25);
+    for (const key of keys) expect(EN, key).toHaveProperty([key]);
+  });
+
+  it('cover every on-premises and product error the code can return', () => {
+    const keys = new Set<string>();
+    const files = ['src/core/onprem', 'src/services/onprem', 'src/features/onprem', 'src/features/products', 'src/app/api/installations', 'src/app/api/products'].flatMap(sources);
+    for (const file of files) {
+      for (const match of readFileSync(file, 'utf8').matchAll(/'((?:onprem|products)\.(?:error|saved)\.[\w-]+)'/g)) keys.add(match[1]);
+    }
+    expect(keys.size).toBeGreaterThan(80);
     for (const key of keys) expect(EN, key).toHaveProperty([key]);
   });
 

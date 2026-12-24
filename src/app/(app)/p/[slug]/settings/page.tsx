@@ -24,13 +24,14 @@ export default async function ProjectSettingsPage({ params, searchParams }: { pa
   const requested = (await searchParams).tab;
   const tab: ProjectTab = (PROJECT_TABS as readonly string[]).includes(requested ?? '') ? (requested as ProjectTab) : 'general';
   const [, project] = await Promise.all([requireUser(), loadProjectArea(slug, 'settings')]);
-  const [credentials, resourceUse, targetUse, resources, flows, policies] = await Promise.all([
+  const [credentials, resourceUse, targetUse, resources, flows, policies, installation] = await Promise.all([
     listCredentials(project.id),
     prisma.resource.groupBy({ by: ['credentialId'], where: { projectId: project.id, credentialId: { not: null } }, _count: true }),
     prisma.backupTarget.groupBy({ by: ['credentialId'], where: { projectId: project.id, credentialId: { not: null } }, _count: true }),
     prisma.resource.count({ where: { projectId: project.id } }),
     prisma.flow.count({ where: { projectId: project.id } }),
     prisma.backupPolicy.count({ where: { projectId: project.id } }),
+    prisma.installation.findUnique({ where: { projectId: project.id }, select: { customer: true, _count: { select: { licences: true, upgrades: true } } } }),
   ]);
   const incidents = tab === 'incidents' ? { settings: await incidentSettings(project.id), apiReady: Boolean((await anthropicKey()).key) } : null;
   const ingest =
@@ -74,6 +75,7 @@ export default async function ProjectSettingsPage({ params, searchParams }: { pa
       project={{ id: project.id, slug: project.slug, name: project.name, description: project.description, environment: project.environment }}
       credentials={credentials.map((credential) => ({ ...credential, createdAt: credential.createdAt.getTime(), usedBy: usedBy.get(credential.id) ?? 0 }))}
       counts={{ resources, flows, policies }}
+      installation={installation ? { customer: installation.customer, licences: installation._count.licences, upgrades: installation._count.upgrades } : null}
       canConfigure={permits(project.access, 'settings', 'configure')}
       tab={tab}
       incidents={incidents}

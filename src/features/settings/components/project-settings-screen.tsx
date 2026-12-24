@@ -140,6 +140,7 @@ export function ProjectSettingsScreen({
   project,
   credentials,
   counts,
+  installation,
   canConfigure,
   tab,
   incidents,
@@ -150,6 +151,7 @@ export function ProjectSettingsScreen({
   project: { id: string; slug: string; name: string; description: string | null; environment: Environment };
   credentials: CredentialRow[];
   counts: { resources: number; flows: number; policies: number };
+  installation: { customer: string; licences: number; upgrades: number } | null;
   canConfigure: boolean;
   tab: ProjectTab;
   incidents: { settings: IncidentSettings; apiReady: boolean } | null;
@@ -218,15 +220,24 @@ export function ProjectSettingsScreen({
         <Panel title={t('projectSettings.danger')} icon="alert">
           <div className="stack">
             <div className="small muted">{t('projectSettings.deleteHint', counts)}</div>
+            {installation ? <div className="small muted">{t('projectSettings.deleteInstallation', installation)}</div> : null}
             <div>
               <ConfirmButton
                 label={t('projectSettings.delete')}
                 icon="trash"
                 variant="danger"
                 title={t('projectSettings.deleteTitle', { name: project.name })}
-                body={t('projectSettings.deleteBody', counts)}
+                body={
+                  <div className="stack">
+                    <p>{t('projectSettings.deleteBody', counts)}</p>
+                    {installation ? <p>{t('projectSettings.deleteInstallation', installation)}</p> : null}
+                  </div>
+                }
                 confirmLabel={t('common.delete')}
-                onConfirm={() => deleteProjectAction(project.id)}
+                onConfirm={async () => {
+                  const outcome = await deleteProjectAction(project.id);
+                  if (outcome) throw new Error(t(outcome.error as MessageKey, { detail: outcome.detail ?? '' }));
+                }}
               />
             </div>
           </div>

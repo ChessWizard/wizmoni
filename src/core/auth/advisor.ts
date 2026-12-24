@@ -26,10 +26,12 @@ export const AREA_INFO: Record<Area, string> = {
   backups: 'Backup targets, policies and runs.',
   environments: 'Environments and where they deliver: GitHub and GitLab environments, Cloud Run, Kubernetes, Docker, secret managers; plain variables, sync, drift and history.',
   secrets: 'Secret values: adding, rotating, revealing and delivering them to environments.',
+  onprem: 'On-premises installations: the customer, licences, servers, versions and upgrades, and messages to the customer.',
   tests: 'Smoke, API, contract, load and protocol tests and chaos experiments.',
   security: 'Security posture and who can access the project.',
   settings: 'Project settings: credentials, ingest tokens, Claude settings and the project itself.',
   bots: 'Console bots on Slack, WhatsApp and Google Meet: their conversations, meetings and configuration.',
+  products: 'Products delivered to customers: releases and their rollout, licence plans, signing keys and the image registry.',
 };
 
 export const LEVEL_INFO: Record<Level, string> = {

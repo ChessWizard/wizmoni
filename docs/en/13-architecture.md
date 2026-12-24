@@ -51,6 +51,8 @@ src/
 | `core/agent/protocol.ts` | The paired-machine protocol: pairing codes, the request a machine accepts, the Claude Code command line both sides build |
 | `core/claude/*` | Prompts, scopes and their settings, what each model accepts |
 | `core/auth/claims.ts`, `roles.ts` | The areas and their four levels, what each role starts with, one person's exceptions, and who may change whom |
+| `core/projects/traits.ts` | The project types (cloud, on-premises, hybrid) and what each one opens; screens ask for a trait, not for a type |
+| `core/onprem/*` | On-premises customers without I/O: versions and their order (`version.ts`), the release manifest and its checks (`release.ts`), licences and their dates (`licence.ts`, `dates.ts`), which version an installation may install next (`upgrade.ts`), what each kind of access allows (`access.ts`), the report of a server (`report.ts`), what needs attention (`attention.ts`) and the e-mails to customers (`mail.ts`) |
 | `core/environments/*` | The kinds of values and what is checked in each, reading and writing `.env` files, which names each target accepts, and the difference between an environment and a target |
 | `core/appearance/looks.ts` | The console's themes and where each puts the menu |
 | `services/collectors/collect.ts` | One collection: read → derive → frame → state → rules → findings |
@@ -79,6 +81,8 @@ src/
 | `services/notifications/changes.ts` | Notifications for changes made from wizmoni (traffic, rollouts, certificates) |
 | `features/bots/whatsapp/*` | Incoming WhatsApp messages: the webhook, one person's messages in order, playing flows and waking the ones that wait (`flow-timers.ts`, every 5 seconds) |
 | `services/environments/*` | Values and their versions, the secret stores (built in, Google Secret Manager, Vault), one file per kind of target, approvals, showing a value, the keys servers fetch with, and the hourly comparison |
+| `services/onprem/*` | Products, signing keys, releases, installations, licences and upgrades; the check-in of servers (`checkin.ts`), image logins (`registry.ts`), packages for closed networks (`package.ts`), the approval page and the reminders (`watch.ts`) |
+| `public/wizmoni-onprem.sh`, `public/wizmoni-release.sh` | The tool on a customer's server and the tool for the CI that signs releases: POSIX shell with `openssl`, no installation. `tests/onprem-tool.test.ts` runs both against a stub Docker |
 | `proxy.ts` | Outside the layers: runs before each screen request and passes the page's path on, so that a signed-out visitor returns to it after signing in (`core/auth/return-path.ts` decides which paths are safe); the API, assets, status pages and sign-in skip it |
 
 ## Background jobs
@@ -92,6 +96,7 @@ src/
 | Backups | 30 s | Runs policies that are due |
 | Rollups | 1 min | Rolls raw frames up into minute rollups and minutes into hourly rollups, from each tier's watermark |
 | Periodic review | 1 min check | Starts the assistant's review of one project when its interval has passed |
+| On-premises customers | 1 min | Closes upgrades whose window or time has passed, notices servers that stopped reporting and sends the licence reminders that are due |
 | Environment targets | 10 min check | Compares each target that was last compared about an hour ago with what wizmoni sent to it |
 | Retention | 1 h | Drops metric partitions or chunks past their tier's retention, makes the next partitions, deletes old notifications, sweeps finished agent jobs and unused pairing codes |
 
@@ -100,6 +105,23 @@ Finding-triggered flows and automatic analyses run as hooks when a finding opens
 ## Paired machines
 
 The agent (`public/wizmoni-agent.mjs`, served at `/wizmoni-agent.mjs`) talks to four routes: `POST /api/agent/pair` turns a code into a token, `POST /api/agent/hello` is the heartbeat with what the machine reports, `GET /api/agent/jobs` is a long poll that waits up to 25 seconds for work, and `POST /api/agent/jobs/:id` carries output lines with sequence numbers and the result. The queue is the `AgentJob` table, so it works across server processes. `tests/agent-protocol.test.ts` fails if the agent's copy of the protocol drifts from `core/agent/protocol.ts`.
+
+## Servers of on-premises customers
+
+Everything a customer's server or your CI may call is under `/api/onprem/`, so a separate domain can pass on that path alone. No route there needs a session:
+
+| Route | Called by | Does |
+|---|---|---|
+| `POST enroll` | A server, with a one-time code | Connects the server and returns its token and the public keys |
+| `POST check` | A server, with its token | Takes its report and answers with the licence, the version it may install and an approved upgrade |
+| `GET licence`, `POST registry` | A server | The current licence; a login for the image registry |
+| `GET releases/:version/:file` | A server | The manifest, its signature and the file package of a release it may install |
+| `POST runs`, `POST runs/:id` | A server | Opens an upgrade when it is its turn; reports each step and the result |
+| `POST releases` | CI, with the publishing token | Adds a signed release as a draft |
+| `GET tool/:name` | Anyone | The two shell scripts, which hold nothing secret |
+| `GET`, `POST approvals/:token` | The customer's contact | The page that approves or declines a maintenance window |
+
+A token is stored as an HMAC and opens one server or one product. Servers verify licences and releases with public keys only.
 
 ## Live screens
 

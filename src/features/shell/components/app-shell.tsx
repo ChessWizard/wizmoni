@@ -271,7 +271,7 @@ export function AppShell({
         {pagePending ? <PageSkeleton {...routeSkeleton(pagePending.href)} /> : null}
         <div className={cn('main-view', pagePending && 'is-hidden')}>{children}</div>
       </div>
-      {palette ? <CommandPalette projects={projects} project={project} railClosed={railClosed} onClose={() => setPalette(false)} onSaveView={project ? saveView : null} /> : null}
+      {palette ? <CommandPalette projects={projects} project={project} consoleAreas={user.consoleAreas} railClosed={railClosed} onClose={() => setPalette(false)} onSaveView={project ? saveView : null} /> : null}
       {viewDialog && project ? (
         <ViewDialog
           project={project}

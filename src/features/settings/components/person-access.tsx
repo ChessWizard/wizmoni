@@ -69,6 +69,12 @@ function Preview({ claims, name }: { claims: Claims; name: string }) {
             {t('nav.bots')}
           </li>
         ) : null}
+        {permits({ claims }, 'products', 'view') ? (
+          <li>
+            <Icon name="package" size={14} />
+            {t('nav.products')}
+          </li>
+        ) : null}
       </ul>
     </div>
   );

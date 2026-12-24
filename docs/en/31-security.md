@@ -76,6 +76,7 @@ The item stays listed, showing who accepted it, when, and until when. Its findin
 | Tokens | JWTs that wizmoni stores as tokens: NATS `.creds` files, monitoring and bearer tokens, Kubernetes tokens | When the token was issued (`iat`) | The token's `exp`, in seconds or milliseconds; `0` or no `exp` means no end date |
 | CI/CD provider tokens | The GitHub, GitLab and Argo CD tokens of delivery connections | — | The end date the provider reported when the connection was added or updated: GitHub's token expiration header, GitLab's `expires_at`, the Argo CD token's `exp`; none means no end date |
 | Ingest tokens | The project's tokens for traces, deploy reports and load tests | Creation | The end date chosen when the token was made |
+| Connections of customers' servers | The token of each connected server of the project's [installation](43-onprem.md) | Connection | None; it stays open until you disconnect the server |
 | Stored secrets | Passwords, keys and tokens in resources, connections and backup targets | The last time the secret changed | — |
 
 Each item has one of these states:

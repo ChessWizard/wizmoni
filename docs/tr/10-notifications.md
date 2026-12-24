@@ -27,6 +27,12 @@ wizmoni'nin söylediği her şey projenin gelen kutusuna düşer; Slack'e, kendi
 | wizmoni'den yapılan değişiklikler | Trafik dağılımı değişti / Rollout işlemi / Sertifika yenileme istendi | Biri wizmoni'den bir Cloud Run dağılımını değiştirir, bir Kubernetes rollout'unu yeniden başlatır, duraklatır, sürdürür ya da geri alır veya bir cert-manager sertifikasını yeniler; bilgi seviyesindedir, kimin yaptığını söyler ve sayfaya bağlanır |
 | Ortamlar ve gizli değerler | Gizli değer değişikliği onay bekliyor | Biri korumalı bir ortamın değerlerini değiştirmek ya da göndermek ister (bkz. [Ortamlar ve gizli değerler](41-environments-secrets.md#onaylar)) |
 | | Değerler wizmoni dışında değişti | Saatlik kontrol, bir hedefte wizmoni'nin gönderdiğinden farklı değerler bulur; production için uyarı, diğerleri için bilgi seviyesindedir |
+| On-prem kurulumlar | Lisans ya da güncelleme hakkı bitiyor / bitti | Lisansın ya da güncelleme hakkının bitişinden 60, 30 ve 7 gün önce, bittiğinde de bir kez (bkz. [On-prem müşteriler](43-onprem.md)) |
+| | Müşteri için yeni sürüm | Bir sürüm, daha eskisini çalıştıran bir kuruluma açılır; güvenlik güncellemesi uyarı seviyesindedir |
+| | Müşteri bakım penceresini yanıtladı | Müşteri planladığın pencereyi onaylar ya da reddeder |
+| | Yükseltme tamamlandı / başarısız oldu ya da geri alındı | Sunucular sonucu bildirir ya da planlanan pencere hiçbir sunucu başlamadan geçer |
+| | Müşteri sunucusundan bilgi gelmiyor | Bağlı bir sunucu bir gündür hiçbir şey göndermemiştir; bir kez bildirilir |
+| | Müşteri sunucusunun donanımı değişti | Bir sunucu başka bir makine kimliği bildirir |
 | — | Çağrı | Bir eskalasyon adımı ya da bir kişi bu kanalı çağırır; süzgeçleri ne olursa olsun yalnızca çağrılan kanallara gider |
 | — | Test | Biri test gönderir; her zaman iletilir |
 

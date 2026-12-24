@@ -16,9 +16,10 @@ import { Chip, Empty, Notice, Panel } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
 import type { FormResult } from '@/features/settings/actions';
 import { FormResultLine } from '@/features/settings/components/form-result';
-import { deleteFlowAction, duplicateFlowAction, moveFlowAction, saveFlowModeAction, setFlowEnabledAction } from '../flow-actions';
+import { deleteFlowAction, duplicateFlowAction, exportFlowsAction, moveFlowAction, saveFlowModeAction, setFlowEnabledAction } from '../flow-actions';
 import { ClaudeFlows } from './claude';
-import { NewFlow } from './new-flow';
+import { NewFlow, fitsFlowFile, flowFile } from './new-flow';
+import { download, fileName } from './runs';
 import { FlowSecrets } from './secrets';
 import { ShareFlow } from './share';
 
@@ -108,21 +109,30 @@ export function FlowState({ flow }: { flow: Pick<FlowCardView, 'enabled' | 'vers
   );
 }
 
-function CardMenu({ botId, flow, first, last, onResult }: { botId: string; flow: FlowCardView; first: boolean; last: boolean; onResult: (result: FormResult) => void }) {
+async function exportFlows(botId: string, flowId: string | null, name: string): Promise<FormResult | null> {
+  const found = await exportFlowsAction(botId, flowId);
+  if ('error' in found) return found;
+  const text = flowFile(found.flows);
+  if (!fitsFlowFile(text)) return { error: 'botflow.error.fileSize' };
+  download(`${name}.json`, text, 'application/json');
+  return null;
+}
+
+function CardMenu({ botId, flow, first, last, onResult }: { botId: string; flow: FlowCardView; first: boolean; last: boolean; onResult: (result: FormResult | null) => void }) {
   const t = useTranslator();
   const root = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [asking, setAsking] = useState(false);
   const [pending, start] = useTransition();
   useDismiss(open, () => setOpen(false), root);
-  const run = (work: () => Promise<FormResult>) => {
+  const run = (work: () => Promise<FormResult | null>) => {
     setOpen(false);
     start(async () => onResult(await work()));
   };
   return (
     <div className="menu" ref={root}>
-      <button type="button" className="icon-btn" aria-haspopup="menu" aria-expanded={open} aria-label={t('botflow.list.more', { name: flow.name })} disabled={pending} onClick={() => setOpen((value) => !value)}>
-        <Icon name={pending ? 'refresh' : 'more'} size={16} className={pending ? 'spin' : undefined} />
+      <button type="button" className="icon-btn bf-more" aria-haspopup="menu" aria-expanded={open} aria-label={t('botflow.list.more', { name: flow.name })} disabled={pending} onClick={() => setOpen((value) => !value)}>
+        <Icon name={pending ? 'refresh' : 'more'} size={18} className={pending ? 'spin' : undefined} />
       </button>
       {open ? (
         <div className="menu-pop" role="menu">
@@ -139,6 +149,10 @@ function CardMenu({ botId, flow, first, last, onResult }: { botId: string; flow:
           >
             <Icon name="copy" size={15} />
             {t('botflow.list.copy')}
+          </button>
+          <button type="button" role="menuitem" className="menu-item" onClick={() => run(() => exportFlows(botId, flow.id, fileName(flow.name)))}>
+            <Icon name="download" size={15} />
+            {t(flow.linked ? 'botflow.editor.exportLinked' : 'botflow.editor.export')}
           </button>
           <button type="button" role="menuitem" className="menu-item" disabled={first} onClick={() => run(() => moveFlowAction(botId, flow.id, -1))}>
             <Icon name="down" size={15} className="bf-flip" />
@@ -184,6 +198,8 @@ export function BotFlows({ botId, name, detail, outside, flowIntro, timeZone, pr
   const [pending, start] = useTransition();
   const { flows, secrets, setup } = detail;
   const toggle = (flow: FlowCardView) => start(async () => setResult(await setFlowEnabledAction(botId, flow.id, !flow.enabled)));
+  const [exporting, startExport] = useTransition();
+  const exportAll = () => startExport(async () => setResult(await exportFlows(botId, null, `${fileName(name)}-flows`)));
   const close = () => setDialog(null);
   return (
     <div className="stack">
@@ -198,6 +214,12 @@ export function BotFlows({ botId, name, detail, outside, flowIntro, timeZone, pr
         actions={
           canConfigure ? (
             <span className="row wrap">
+              {flows.length > 1 ? (
+                <button type="button" className="btn btn-sm" disabled={exporting} onClick={exportAll}>
+                  <Icon name={exporting ? 'refresh' : 'download'} size={14} className={exporting ? 'spin' : undefined} />
+                  {t('botflow.list.exportAll')}
+                </button>
+              ) : null}
               <button type="button" className="btn btn-sm" onClick={() => setDialog('secrets')}>
                 <Icon name="key" size={14} />
                 {secrets.length ? t('botflow.secrets.count', { count: secrets.length }) : t('botflow.secrets.manage')}
@@ -317,7 +339,7 @@ export function BotFlows({ botId, name, detail, outside, flowIntro, timeZone, pr
         </div>
       </Panel>
       <Behaviour botId={botId} outside={outside} flowIntro={flowIntro} timeZone={timeZone} claude={setup.claude} canConfigure={canConfigure} />
-      <NewFlow open={dialog === 'new'} botId={botId} locale={locale} onClaude={() => setDialog('claude')} onClose={close} />
+      <NewFlow open={dialog === 'new'} botId={botId} locale={locale} onClaude={() => setDialog('claude')} onClose={close} onAdded={(count) => setResult({ ok: 'botflow.list.added', detail: format.number(count) })} />
       {dialog === 'claude' ? <ClaudeFlows botId={botId} bot={{ name, timeZone, outside }} mode={{ outside, flowIntro, timeZone }} problem={problem} locale={locale} onClose={close} /> : null}
       <FlowSecrets open={dialog === 'secrets'} botId={botId} secrets={secrets} onClose={close} />
       <ShareFlow open={sharing !== null} name={sharing?.name ?? ''} words={sharing?.words ?? []} numbers={setup.numbers} live={Boolean(sharing && sharing.enabled && sharing.version > 0)} onClose={() => setSharing(null)} />

@@ -76,6 +76,7 @@ Bazı açık portlar bilerek bırakılmıştır; örneğin bir bastion sunucusu 
 | Token'lar | wizmoni'nin token olarak sakladığı JWT'ler: NATS `.creds` dosyaları, izleme ve bearer token'ları, Kubernetes token'ları | Token'ın verildiği an (`iat`) | Token'ın saniye ya da milisaniye cinsinden `exp` değeri; `0` ya da `exp` olmaması bitiş yok demektir |
 | CI/CD sağlayıcı token'ları | Teslimat bağlantılarının GitHub, GitLab ve Argo CD token'ları | — | Bağlantı eklenirken ya da güncellenirken sağlayıcının bildirdiği bitiş tarihi: GitHub'ın token bitiş başlığı, GitLab'ın `expires_at` değeri, Argo CD token'ının `exp` değeri; yoksa bitiş yok demektir |
 | Veri alım token'ları | Projenin izler, dağıtım raporları ve yük testleri için kullandığı token'lar | Oluşturulma anı | Token oluşturulurken seçilen bitiş tarihi |
+| Müşteri sunucularının bağlantıları | Projedeki [kurulumun](43-onprem.md) bağlı her sunucusunun token'ı | Bağlandığı an | Yok; sen sunucunun bağlantısını kesene kadar açık kalır |
 | Saklanan gizli bilgiler | Kaynaklardaki, bağlantılardaki ve yedek hedeflerindeki parolalar, anahtarlar ve token'lar | Gizli bilginin son değiştiği an | — |
 
 Her öge şu durumlardan birindedir:

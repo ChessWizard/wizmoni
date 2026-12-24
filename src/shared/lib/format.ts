@@ -21,6 +21,7 @@ export function useFormat() {
       ago: (at: number | Date | null | undefined) => formatAgo(at, now, locale),
       date: (at: number | string | Date | null | undefined, zone: string = timeZone) =>
         at === null || at === undefined ? '—' : new Date(at).toLocaleDateString(locale, { dateStyle: 'medium', timeZone: zone }),
+      day: (at: number | Date | null | undefined) => (at === null || at === undefined ? '—' : new Date(at).toLocaleDateString(locale, { dateStyle: 'medium', timeZone: 'UTC' })),
       dateTime: (at: number | string | Date | null | undefined) =>
         at === null || at === undefined ? '—' : new Date(at).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'medium', timeZone }),
     }),

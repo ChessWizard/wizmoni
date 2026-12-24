@@ -4,6 +4,31 @@ Her sürümün getirdikleri, en yenisi önce. Her sürümün imajı Docker Hub'd
 
 [English](CHANGELOG.md)
 
+## 0.1.0-beta.17
+
+### Yeni
+
+- **On-prem müşteriler** — ürününüzün, sunucularına erişemediğiniz müşterilerdeki kurulumlarını yönetin. Türü on-prem ya da hibrit olan projelerde **On-prem** sayfası açılır: müşteri, lisans, sürüm, sunucular ve sırada ne yapılacağı. Sunucular wizmoni'ye HTTPS ile sorar; wizmoni onlara hiç bağlanmaz ([On-prem müşteriler](docs/tr/43-onprem.md)).
+- **Lisanslar** — bir plandan ya da kendi değerlerinizden imzalı lisans oluşturun: son günü, güncelleme hakkı, sunucu sayısı, limitleri ve özellikleriyle. Ürününüz onu bağlantı olmadan doğrular, yenileme yeniden başlatma istemez, bitişten 60, 30 ve 7 gün önce hatırlatma gider ve biten bir lisans çalışan sistemi asla durdurmaz ([Lisanslar](docs/tr/43-onprem.md#lisanslar)).
+- **CI'ınızda imzalanan sürümler** — bir sürüm, özetleriyle (digest) imajlarını, dosyalarını, yükseltme adımlarını ve yenilikleri taşır. Taslak olarak gelir; önce pilot müşterilere, sonra herkese açar, gerekirse geri çekersiniz. İmza anahtarınız CI'ınızda kalır; böylece kimse wizmoni üzerinden müşterinin sunucusuna başka bir şey kurduramaz ([Sürüm yayınlamak](docs/tr/43-onprem.md#sürüm-yayınlamak)).
+- **Kendiliğinden geri dönen yükseltmeler** — müşteri tek komut çalıştırır ya da sunucuların sırayla kendiliğinden başlayacağı bir bakım penceresini onaylar. Araç bir şeyi değiştirmeden önce imzayı, lisansı, boş alanı ve sağlığı kontrol eder; yeni sürüm sağlıklı duruma gelmezse ya da yükseltme yarıda kesilirse öncekini geri getirir ([Yükseltmek](docs/tr/43-onprem.md#yükseltmek)).
+- **Kapalı ağlar** — imzalı tek bir dosya lisansı, sürümü ve gerekirse imajları taşır. Sunucu onu aynı komutla ve aynı kontrollerle kurar, yükleyebileceğiniz bir rapor yazar ([Kapalı ağda](docs/tr/43-onprem.md#kapalı-ağda)).
+- **Ürünler** — her müşterinin sürümünü, lisansını ve sunucularını yan yana gösteren bir konsol sayfası; ilgi bekleyenleri süzebilir, seçtiğiniz müşterilere kendi dillerinde e-posta gönderebilirsiniz ([Ürünü hazırlamak](docs/tr/43-onprem.md#ürünü-hazırlamak)).
+
+### İyileştirmeler
+
+- **WhatsApp akışları** listeden tek tek ya da botun bütün akışları tek dosyada dışa aktarılabilir ve başka bir botta geri okunabilir ([Akışları kopyalamak ve taşımak](docs/tr/42-whatsapp-flows.md#akışları-kopyalamak-ve-taşımak)).
+- **Asistan**, kişinin erişimi içinde bir müşterinin hangi sürümü çalıştırdığını, lisansının ne zaman bittiğini ve sıradaki sürümü söyleyebilir ([Asistan neleri okuyabilir](docs/tr/11-assistant.md#asistan-erişimi)).
+- **Bildirimlerde** kurulumlar için bir grup var: bitmek üzere olan lisans, müşteri için yeni sürüm, bakım penceresine gelen yanıt, yükseltmenin sonucu ve bilgi göndermeyi bırakan sunucu ([Bildirimler](docs/tr/10-notifications.md)).
+- **Güvenlik**, müşteri sunucularının bağlantılarını öbür token'larınızın yanında listeler ([Anahtarlar, sertifikalar ve token'lar](docs/tr/31-security.md#anahtarlar-sertifikalar-ve-tokenlar)).
+
+### Yükseltme notları
+
+- Bir veritabanı migration'ı (`20261231210000_onprem`) konteyner açılırken uygulanır. On tablo ekler, veri değiştirmez. Projeleriniz olduğu gibi kalır; var olan on-prem ya da hibrit bir projeye yalnızca yeni sayfa eklenir.
+- **Ayarlar → Roller ve izinler** altında iki yeni alan görünür. Geliştiriciler **On-prem kurulumlar** ve **Ürünler** alanında işlem yapabilir, izleyiciler ikisini de, destek ise kurulumları görür; başka türlü olmasını istiyorsanız oradan değiştirin.
+- Müşteri sunucularının wizmoni'ye ulaşması için onlara yalnızca `/api/onprem/` yolunu ileten bir alan adı verin, konsolu dışarıya kapalı tutun ([Müşteri sunucularının bağlandığı adres](docs/tr/43-onprem.md#müşteri-sunucularının-bağlandığı-adres)).
+- wizmoni'de duran lisans anahtarları `AUTH_SECRET` ile şifrelenir: onu değiştirmeyin ve veritabanıyla birlikte yedekleyin; yoksa yeni lisanslar için bütün müşterilerdeki ürünün öğrenmesi gereken yeni bir anahtar gerekir.
+
 ## 0.1.0-beta.16
 
 ### Yeni

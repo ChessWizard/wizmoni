@@ -157,7 +157,9 @@ Bir akışın **Kayıtlar** sayfası, son 30 günde kaç kişinin başlattığı
 
 ## Akışları kopyalamak ve taşımak
 
-**Dosya olarak dışa aktar** bir akışı, **Bağlı akışlarla dışa aktar** bütün takımı kaydeder. **Yeni akış → Dosyadan** bunu başka bir botta ya da başka bir kurulumda okur. Dosyada anahtarların adları vardır, değerleri yoktur; içe aktardığınız yerde anahtarları yeniden ekleyin. Bir botu **Kopyala** ile çoğaltmak akışlarını da taslak olarak kopyalar.
+Akışın listedeki ve düzenleyicideki menüsünde **Dosya olarak dışa aktar** akışı kaydeder; akış başka akışlara geçiyorsa **Bağlı akışlarla dışa aktar** bütün takımı kaydeder. Listenin üstündeki **Tümünü dışa aktar**, botun bütün akışlarını tek dosyada verir. Dosyada her akışın son kaydedilen hâli bulunur, yayınlanmış olması gerekmez. Düzenleyiciden aktarırken üzerinde çalıştığınız akış, kaydedilmemiş değişiklikleriyle çıkar.
+
+**Yeni akış → Dosyadan** bu dosyaların hepsini başka bir botta ya da başka bir kurulumda okur. Akışlar aynı sırayla, birbirlerine eskisi gibi bağlı taslaklar olarak gelir; botta zaten olan bir ad numara alır. Hepsi botun 40 akışlık sınırına sığmalıdır. Dosyada anahtarların adları vardır, değerleri yoktur; içe aktardığınız yerde anahtarları yeniden ekleyin. Bir botu **Kopyala** ile çoğaltmak akışlarını da taslak olarak kopyalar.
 
 ## Neler gerekir
 
@@ -178,5 +180,5 @@ Bir akışın **Kayıtlar** sayfası, son 30 günde kaç kişinin başlattığı
 Akış mesajları botun günlük sınırına sayılmaz; bir Claude adımı ise botun her cevabı gibi sayılır.
 
 <!-- foot -->
-← Önceki: [Ortamlar ve gizli değerler](41-environments-secrets.md) · [Dokümantasyon](README.md)
+← Önceki: [Ortamlar ve gizli değerler](41-environments-secrets.md) · [Dokümantasyon](README.md) · Sonraki: [On-prem müşteriler](43-onprem.md) →
 <!-- /foot -->

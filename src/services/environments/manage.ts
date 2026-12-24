@@ -6,6 +6,7 @@ import { hostOf } from '@/core/hosts/target';
 import { encryptSecret } from '@/services/auth/crypto';
 import { prisma } from '@/services/db/client';
 import { GCP_CREDENTIAL_KINDS } from '@/services/gcp/auth';
+import { storesHoldingKeys } from '@/services/onprem/keys';
 import type { ResourceRecord } from '@/services/resources/repo';
 import { EnvError } from './errors';
 import { forgetVaultToken, storeClient } from './stores';
@@ -228,6 +229,8 @@ export async function deleteStore(projectId: string, id: string): Promise<Secret
   const store = await prisma.secretStore.findFirst({ where: { id, projectId }, include: { _count: { select: { environments: true } } } });
   if (!store) throw new EnvError('env.store.error.missing');
   if (store._count.environments) throw new EnvError('env.store.error.used');
+  const products = await storesHoldingKeys({ storeId: id });
+  if (products.length) throw new EnvError('env.store.error.keys', products.join(', '));
   await prisma.$transaction([
     prisma.envVersion.updateMany({ where: { storeId: id }, data: { storeId: null, reference: null, retiredAt: new Date() } }),
     prisma.secretStore.delete({ where: { id } }),
