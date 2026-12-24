@@ -3,8 +3,11 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
+import { projectHas } from '@/core/projects/traits';
 import { audit } from '@/services/audit/log';
 import { requirePermission, requireAccess } from '@/services/auth/guard';
+import { prisma } from '@/services/db/client';
+import { storesHoldingKeys } from '@/services/onprem/keys';
 import { createProject, deleteProject, updateProject } from '@/services/projects/repo';
 
 const projectSchema = z.object({
@@ -27,14 +30,17 @@ export async function updateProjectAction(id: string, input: z.input<typeof proj
   const user = await requireAccess('settings', 'configure', id);
   const parsed = projectSchema.safeParse(input);
   if (!parsed.success) return { error: 'form.error.invalid' };
+  if (!projectHas(parsed.data.environment, 'installation') && (await prisma.installation.count({ where: { projectId: id } }))) return { error: 'onprem.error.typeInUse' };
   const project = await updateProject(id, parsed.data);
   await audit('project.updated', { name: project.name }, { projectId: id, userId: user.id });
   revalidatePath('/', 'layout');
   return undefined;
 }
 
-export async function deleteProjectAction(id: string): Promise<void> {
+export async function deleteProjectAction(id: string): Promise<{ error: string; detail?: string } | undefined> {
   const user = await requireAccess('settings', 'configure', id);
+  const products = await storesHoldingKeys({ projectId: id });
+  if (products.length) return { error: 'projectSettings.error.keys', detail: products.join(', ') };
   await deleteProject(id);
   await audit('project.deleted', { id }, { userId: user.id });
   revalidatePath('/', 'layout');

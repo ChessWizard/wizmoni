@@ -28,7 +28,13 @@ const fileSchema = z.object({ kind: z.literal(FLOW_FILE), flows: z.array(flowFor
 
 export function flowFile(flows: readonly FlowView[]): string {
   const ids = new Map(flows.map((flow, index) => [flow.id, `#${index + 1}`]));
-  return JSON.stringify({ kind: FLOW_FILE, version: 1, flows: flows.map((flow) => ({ name: flow.name, description: flow.description ?? '', definition: relink(flow.definition, ids) })) }, null, 2);
+  const content = { kind: FLOW_FILE, version: 1, flows: flows.map((flow) => ({ name: flow.name, description: flow.description ?? '', definition: relink(flow.definition, ids) })) };
+  const text = JSON.stringify(content, null, 2);
+  return fitsFlowFile(text) ? text : JSON.stringify(content);
+}
+
+export function fitsFlowFile(text: string): boolean {
+  return new Blob([text]).size <= MAX_FILE_BYTES;
 }
 
 export function readFlowFile(text: string): FlowForm[] | null {
@@ -40,7 +46,7 @@ export function readFlowFile(text: string): FlowForm[] | null {
   }
 }
 
-export function NewFlow({ open, botId, locale, onClaude, onClose }: { open: boolean; botId: string; locale: Locale; onClaude: () => void; onClose: () => void }) {
+export function NewFlow({ open, botId, locale, onClaude, onClose, onAdded }: { open: boolean; botId: string; locale: Locale; onClaude: () => void; onClose: () => void; onAdded: (count: number) => void }) {
   const t = useTranslator();
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
@@ -59,7 +65,10 @@ export function NewFlow({ open, botId, locale, onClaude, onClose }: { open: bool
         return;
       }
       if (made.ids.length === 1) router.push(`/bots/${botId}/flows/${made.ids[0]}`);
-      else onClose();
+      else {
+        onClose();
+        onAdded(made.ids.length);
+      }
     });
   };
 

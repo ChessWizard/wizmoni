@@ -8,17 +8,17 @@ Bir proje tek bir sistemle ilgili her şeyi gruplar; kaynak ise içinde wizmoni'
 
 ## Projeler
 
-**Projeler → Yeni proje** ile bir ad, isteğe bağlı bir açıklama ve nerede çalıştığıyla bir proje oluştur: **bulut**, **on-prem** ya da **hibrit**. Adresi addan türetilir. Nerede çalıştığı, hangi sağlayıcıların önce önerileceğini belirler: bulut için Google Cloud, on-prem için Docker; tüm sağlayıcılar kullanılabilir kalır. Projeler listesi her projenin kaynaklarını türe göre, üzerinde çalıştıkları sağlayıcıları ve açık bulgularını gösterir.
+**Projeler → Yeni proje** ile bir ad, isteğe bağlı bir açıklama ve nerede çalıştığıyla bir proje oluştur: **bulut**, **on-prem** ya da **hibrit**. Adresi addan türetilir. Nerede çalıştığı, hangi sağlayıcıların önce önerileceğini belirler: bulut için Google Cloud, on-prem için Docker; tüm sağlayıcılar kullanılabilir kalır. On-prem ya da hibrit bir projede ayrıca **On-prem** sayfası açılır; ürününün bir müşterideki kurulumunu, yani lisansını, sürümlerini ve yükseltmelerini oradan yönetirsin ([On-prem müşteriler](43-onprem.md)). Projeler listesi her projenin kaynaklarını türe göre, üzerinde çalıştıkları sağlayıcıları ve açık bulgularını gösterir.
 
 **Proje ayarları** yedi sekmedir:
 
-- **Genel** — ad, açıklama ve ortam.
+- **Genel** — ad, açıklama ve nerede çalıştığı. Kurulumu olan bir proje bulut projesine çevrilemez.
 - **Sağlayıcılar ve bağlantılar** — her sağlayıcı için bir kart (Google Cloud, Docker, Kubernetes; AWS ve Azure planlanan olarak listelenir): wizmoni'nin onunla ne yaptığı ve bağlantıları. Bağlantı bir giriş yoludur: bir Google Cloud anahtar dosyası, uygulama varsayılan kimlik bilgileri ya da metadata sunucusu; unix soketi ya da TLS portu üzerinden bir Docker engine; service account token'ıyla bir Kubernetes API sunucusu. Her biri hiçbir şeyi değiştirmeden test edilebilir (bir Google token'ı, engine'in ya da cluster'ın sürümü). Docker ya da Kubernetes üzerindeki worker'lar ve API'ler adresi ve anahtarı tekrar girmek yerine bir bağlantı seçer; böylece tek engine üzerindeki on servis tek bağlantıyı paylaşır.
 - **Olaylar** — bulguların nasıl olaya dönüştüğü, kanalların ne aldığı ve deploy toleransı; bkz. [Olaylar](26-incidents.md).
 - **Veri alımı** — servislerin ve pipeline'ların iz ve deploy bildirimi gönderdiği token'lar ve iz ayarları; bkz. [İzler](28-traces.md).
 - **Durum sayfası** — projenin herkese açık durum sayfası; bkz. [Durum sayfası ve mobil nöbet](33-status-page-oncall.md).
 - **Claude** — bu projede her iş türünün modeli ve eforu; bkz. [Claude asistanı](11-assistant.md).
-- **Tehlikeli bölge** — projeyi kaynakları, bulguları, akışları, yedekleri, SLO'ları, kontrolleri, izleri ve geçmişiyle silmek. Önceden yazılmış yedek dosyaları asla silinmez.
+- **Tehlikeli bölge** — projeyi kaynakları, bulguları, akışları, yedekleri, SLO'ları, kontrolleri, izleri, kurulumu, lisansları ve geçmişiyle silmek. Önceden yazılmış yedek dosyaları asla silinmez, müşteride de hiçbir şey durmaz.
 
 ## Kaynak türleri
 

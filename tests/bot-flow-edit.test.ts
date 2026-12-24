@@ -4,7 +4,7 @@ import { boxesOf } from '@/core/botflow/layout';
 import type { FlowForm } from '@/core/botflow/model';
 import { STEP_KINDS, emptyFlow, exitsOf, stepById } from '@/core/botflow/model';
 import { parseDraft } from '@/features/bots/flows/draft';
-import { flowFile, readFlowFile } from '@/features/bots/flows/new-flow';
+import { fitsFlowFile, flowFile, readFlowFile } from '@/features/bots/flows/new-flow';
 import type { History } from '@/features/bots/flows/state';
 import { reduceHistory, sameForm } from '@/features/bots/flows/state';
 import { everyStep } from './fixtures/bot-flow';
@@ -132,6 +132,19 @@ describe('flows outside the database', () => {
     expect(flows?.map((flow) => flow.name)).toEqual(['Every step', 'Survey']);
     const link = stepById(flows?.[0].definition ?? { steps: [] }, 'other');
     expect(link?.kind === 'flow' && link.flow).toBe('#2');
+  });
+
+  it('keeps the file of many flows small enough to be read again', () => {
+    const size = (count: number) => {
+      const file = flowFile(Array.from({ length: count }, (_, index) => ({ id: `flow-${index}`, name: `Flow ${index}`, description: '', definition: { ...emptyFlow(), start: 's0', steps: Array.from({ length: 200 }, (_, step) => ({ ...stepById(form.definition, 'end'), id: `s${step}`, text: 'ş'.repeat(140) })) as typeof form.definition.steps } })));
+      return { file, spaced: file.includes('\n') };
+    };
+    expect(size(2)).toMatchObject({ spaced: true });
+    const many = size(40);
+    expect(many.spaced).toBe(false);
+    expect(fitsFlowFile(many.file)).toBe(true);
+    expect(readFlowFile(many.file)).toHaveLength(40);
+    expect(fitsFlowFile('ş'.repeat(2_000_000))).toBe(false);
   });
 
   it('reads an unsaved draft of the browser only when it is whole', () => {

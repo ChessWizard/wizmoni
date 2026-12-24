@@ -114,6 +114,7 @@ const TOOL_GRANTS: Record<string, AssistantGrant> = {
   list_pull_requests: 'delivery',
   list_deploy_checks: 'delivery',
   list_environments: 'delivery',
+  get_installation: 'delivery',
   list_test_runs: 'tests',
   list_job_runs: 'resources',
   get_resource: 'resources',

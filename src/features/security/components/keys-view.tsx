@@ -185,6 +185,7 @@ export function KeysView({ projectId, slug, rows, settings, certSteps, canOperat
     if (row.resourceId) return `/p/${slug}/resources/${row.resourceId}/edit`;
     if (row.kind === 'ingest-token') return `/p/${slug}/settings?tab=ingest`;
     if (row.credentialId) return `/p/${slug}/settings?tab=providers`;
+    if (row.detail.format === 'onprem') return `/p/${slug}/onprem?tab=servers`;
     if (typeof row.detail.environment === 'string') return `/p/${slug}/environments?env=${encodeURIComponent(row.detail.environment)}${row.kind === 'token' ? '&tab=access' : ''}`;
     return null;
   };

@@ -5,6 +5,8 @@ import { COST_GROUPS, COST_RANGES, UNASSIGNED, parseCostQuery } from '@/core/cos
 import { DASHBOARD_RANGES } from '@/core/dashboards/model';
 import type { DashboardRange, Widget } from '@/core/dashboards/model';
 import { hostAbilities } from '@/core/hosts/target';
+import { dayOf } from '@/core/onprem/dates';
+import { projectHas } from '@/core/projects/traits';
 import { projectActor } from '@/services/auth/claims';
 import { budgetRows } from '@/services/costs/budgets';
 import { costReport } from '@/services/costs/read';
@@ -21,6 +23,8 @@ import { releaseDigest } from '@/services/deployflow/digest';
 import { loadEnvironments } from '@/services/environments/view';
 import { executionsOf } from '@/services/executions/read';
 import { reachable } from '@/services/hosts/access';
+import { onpremView } from '@/services/onprem/view';
+import type { UpgradeView } from '@/services/onprem/view';
 import { listResources } from '@/services/resources/repo';
 import { testsOverview } from '@/services/tests/runs';
 import { translateDynamic } from '@/shared/i18n/translate';
@@ -329,6 +333,81 @@ async function listEnvironments(project: Project, userId: string, input: Input) 
   };
 }
 
+const PAST_UPGRADES = 10;
+
+function installationUpgrade(upgrade: UpgradeView) {
+  const answered = upgrade.mode === 'managed' ? upgrade.approvedBy : null;
+  return {
+    kind: upgrade.kind,
+    from: upgrade.from,
+    to: upgrade.to,
+    state: upgrade.state,
+    origin: message(`onprem.origin.${upgrade.mode}`),
+    window: upgrade.startsAt === null ? null : { from: iso(upgrade.startsAt), to: iso(upgrade.endsAt) },
+    approvedBy: upgrade.state === 'declined' ? null : answered,
+    refusedBy: upgrade.state === 'declined' ? answered : null,
+    reason: upgrade.error ? message(`onprem.reason.${upgrade.error}`) : null,
+    at: iso(upgrade.endedAt ?? upgrade.startedAt ?? upgrade.createdAt),
+    servers: upgrade.servers.map((server) => ({ name: server.name, state: server.state, failedStep: server.steps.find((step) => step.state === 'failed')?.name ?? null })),
+  };
+}
+
+async function getInstallation(project: Project, userId: string) {
+  const actor = userId ? await projectActor(userId, project.id) : null;
+  if (!actor || !permits(actor.access, 'onprem', 'view')) return { error: 'The asking person has no access to the installation of this project.' };
+  const { name, environment } = await prisma.project.findUniqueOrThrow({ where: { id: project.id }, select: { name: true, environment: true } });
+  if (!projectHas(environment, 'installation')) return { error: 'This project runs in the cloud. Only projects of the on-premises and hybrid types have an installation at a customer.' };
+  const { installation: item } = await onpremView({ id: project.id, slug: project.slug, name });
+  const page = `/p/${project.slug}/onprem`;
+  if (!item) return { installation: null, note: 'The installation has not been set up yet.', page };
+  const { offer, licence } = item;
+  const params = { version: offer.newest ?? '', target: offer.target ?? '' };
+  const day = (at: number | null) => (at === null ? null : dayOf(at));
+  return {
+    customer: item.customer,
+    product: item.product.name,
+    serversReach: message(`onprem.access.${item.access}`),
+    upgradesDoneBy: message(`onprem.mode.${item.mode}`),
+    installedVersion: item.version,
+    versionKnownSince: iso(item.versionAt),
+    support: item.support,
+    nextVersion: offer.target,
+    newestVersion: offer.newest,
+    inTheWay: offer.blocked ? translateDynamic('en', `onprem.path.${offer.target ? 'partly' : 'blocked'}.${offer.blocked}`, params, offer.blocked) : null,
+    securityUpdate: offer.security,
+    installBy: day(offer.deadline),
+    licence: licence && {
+      number: licence.serial,
+      state: licence.state,
+      plan: licence.planName,
+      contract: licence.contract || null,
+      firstDay: day(licence.startsAt),
+      lastDay: day(licence.expiresAt),
+      updatesUntil: day(licence.updatesUntil),
+      servers: licence.servers,
+      limits: Object.fromEntries(licence.limits.map((limit) => [limit.key, limit.value])),
+      features: licence.features,
+    },
+    withdrawnLicence: item.withdrawnLicence,
+    servers: item.servers.map((server) => ({
+      name: server.name,
+      role: server.role || null,
+      connected: server.connected,
+      lastReportAt: iso(server.lastSeenAt),
+      version: server.version,
+      hasCurrentLicence: server.licenceCurrent,
+      allowsUpgradesFromHere: server.managed,
+      hardwareChanged: server.machineBefore !== null,
+      servicesInTrouble: server.troubled,
+      diskFreeMb: server.facts.diskFreeMb,
+    })),
+    openUpgrade: item.open && installationUpgrade(item.open),
+    pastUpgrades: item.history.slice(0, PAST_UPGRADES).map(installationUpgrade),
+    needsAttention: item.attention.map((entry) => ({ level: entry.tone, what: translateDynamic('en', `onprem.attention.${entry.key}`, entry.params, entry.key), page: `${page}?tab=${entry.tab}` })),
+    page,
+  };
+}
+
 export async function consoleRead(name: string, project: Project, userId: string, input: Input): Promise<object | null> {
   switch (name) {
     case 'list_releases':
@@ -351,6 +430,8 @@ export async function consoleRead(name: string, project: Project, userId: string
       return readDashboard(project, userId, input);
     case 'list_environments':
       return listEnvironments(project, userId, input);
+    case 'get_installation':
+      return getInstallation(project, userId);
     default:
       return null;
   }

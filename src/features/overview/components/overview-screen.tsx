@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import useSWR from 'swr';
 import type { ProjectLive } from '@/services/live/views';
+import type { InstallationSummary } from '@/services/onprem/view';
 import type { InvalidResource } from '@/services/resources/repo';
 import { translateDynamic } from '@/shared/i18n/translate';
 import { useLocale, useTranslator } from '@/shared/i18n/provider';
@@ -16,6 +17,7 @@ import { ButtonLink, Empty, PageHead, Panel } from '@/shared/ui/primitives';
 import { SeverityChip, StatusChip, StatusDot } from '@/shared/ui/status';
 import type { Positions } from '@/core/topology/layout';
 import { TopologyMap } from '@/features/topology/components/topology-map';
+import { OnpremCard } from '@/features/onprem/components/onprem-card';
 import { InvalidResourcesNotice } from '@/features/resources/components/invalid-resources';
 
 export interface OverviewFinding {
@@ -47,6 +49,7 @@ export function OverviewScreen({
   findings,
   invalid = [],
   canConfigure = false,
+  installation = null,
 }: {
   project: { id: string; slug: string; name: string; description: string | null };
   layout: Positions;
@@ -54,6 +57,7 @@ export function OverviewScreen({
   findings: OverviewFinding[];
   invalid?: InvalidResource[];
   canConfigure?: boolean;
+  installation?: { summary: InstallationSummary | null } | null;
 }) {
   const t = useTranslator();
   const locale = useLocale();
@@ -72,6 +76,7 @@ export function OverviewScreen({
       <div className="page">
         <PageHead eyebrow={t('nav.overview')} title={project.name} lede={project.description ?? undefined} />
         <InvalidResourcesNotice slug={project.slug} resources={invalid} canConfigure={canConfigure} />
+        {installation ? <OnpremCard slug={project.slug} summary={installation.summary} /> : null}
         <div className="panel">
           <Empty
             title={t('overview.empty.title')}
@@ -98,6 +103,7 @@ export function OverviewScreen({
         }
       />
       <InvalidResourcesNotice slug={project.slug} resources={invalid} canConfigure={canConfigure} />
+      {installation ? <OnpremCard slug={project.slug} summary={installation.summary} /> : null}
 
       <div className="grid cols-6">
         <div className="panel tile span-2">

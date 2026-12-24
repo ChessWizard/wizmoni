@@ -16,13 +16,13 @@ import type { IconName } from '@/shared/ui/icons';
 import { Icon } from '@/shared/ui/icons';
 import { setRail } from '../actions';
 import type { Area } from '@/core/auth/claims';
-import { areasOfSegment } from '@/core/auth/claims';
-import { PROJECT_SECTIONS } from '../nav';
+import { PROJECT_SECTIONS, opensItem } from '../nav';
 
 export interface PaletteProject {
   id: string;
   slug: string;
   name: string;
+  environment?: string;
   areas?: Area[];
 }
 
@@ -101,12 +101,14 @@ export function usePaletteShortcut(onOpen: () => void): void {
 export function CommandPalette({
   projects,
   project,
+  consoleAreas,
   railClosed,
   onClose,
   onSaveView,
 }: {
   projects: PaletteProject[];
   project: PaletteProject | null;
+  consoleAreas?: readonly Area[];
   railClosed: boolean;
   onClose: () => void;
   onSaveView: (() => void) | null;
@@ -155,13 +157,14 @@ export function CommandPalette({
     const page = (key: string, icon: IconName, title: string, detail: string | null, href: string): PaletteItem => ({ key, kind: 'page', icon, title, detail, href, run: null, severity: null, score: 0 });
     const action = (key: string, icon: IconName, title: string, run: () => void): PaletteItem => ({ key, kind: 'action', icon, title, detail: null, href: null, run, severity: null, score: 0 });
     if (project) {
-      for (const section of PROJECT_SECTIONS) for (const item of section.items) if (!project.areas || areasOfSegment(item.segment).some((area) => project.areas?.includes(area))) out.push(page(`page:${item.segment}`, item.icon, t(item.label), project.name, `/p/${project.slug}${item.segment ? `/${item.segment}` : ''}`));
+      for (const section of PROJECT_SECTIONS) for (const item of section.items) if (opensItem(item, project)) out.push(page(`page:${item.segment}`, item.icon, t(item.label), project.name, `/p/${project.slug}${item.segment ? `/${item.segment}` : ''}`));
       out.push(page('page:incidents-oncall', 'calendar', t('palette.page.schedules'), project.name, `/p/${project.slug}/incidents?tab=oncall`));
       out.push(page('page:status', 'globe', t('palette.page.statusPage'), project.name, `/p/${project.slug}/settings?tab=status`));
       out.push({ ...page('action:new-dashboard', 'plus', t('palette.action.newDashboard'), project.name, `/p/${project.slug}/dashboards?new=1`), kind: 'action' });
       if (onSaveView) out.push(action('action:save-view', 'bookmark', t('palette.action.saveView'), onSaveView));
     }
     out.push(page('page:projects', 'layers', t('nav.projects'), null, '/projects'));
+    if (consoleAreas?.includes('products')) out.push(page('page:products', 'package', t('nav.products'), null, '/products'));
     out.push(page('page:settings', 'settings', t('nav.settings'), null, '/settings'));
     out.push(page('page:account', 'users', t('nav.myAccount'), null, '/settings?tab=account'));
     out.push(page('page:oncall', 'phoneScreen', t('palette.page.oncall'), null, '/oncall'));
@@ -177,7 +180,7 @@ export function CommandPalette({
     out.push(action('action:rail', 'sidebar', railClosed ? t('nav.expand') : t('nav.collapse'), () => start(() => setRail(railClosed ? 'open' : 'closed'))));
     for (const item of projects) if (item.id !== project?.id) out.push({ ...page(`project:${item.id}`, 'layers', item.name, t('palette.switchProject'), `/p/${item.slug}`), kind: 'project' });
     return out;
-  }, [project, projects, railClosed, onSaveView, locale, router, t]);
+  }, [project, projects, consoleAreas, railClosed, onSaveView, locale, router, t]);
 
   const items = useMemo<PaletteItem[]>(() => {
     if (!trimmed) {

@@ -1,7 +1,16 @@
+import type { Area } from '@/core/auth/claims';
+import { areasOfSegment } from '@/core/auth/claims';
+import type { ProjectTrait } from '@/core/projects/traits';
+import { projectHas } from '@/core/projects/traits';
 import type { MessageKey } from '@/shared/i18n/translate';
 import type { IconName } from '@/shared/ui/icons';
 
-export type NavItem = { segment: string; icon: IconName; label: MessageKey };
+export type NavItem = { segment: string; icon: IconName; label: MessageKey; trait?: ProjectTrait };
+
+export function opensItem(item: NavItem, project: { areas?: readonly Area[]; environment?: string | null }): boolean {
+  if (item.trait && !projectHas(project.environment, item.trait)) return false;
+  return !project.areas || areasOfSegment(item.segment).some((area) => project.areas?.includes(area));
+}
 
 export interface NavEntry {
   key: string;
@@ -48,6 +57,7 @@ export const PROJECT_SECTIONS: { label: MessageKey; icon: IconName; items: NavIt
     items: [
       { segment: 'delivery', icon: 'rocket', label: 'nav.delivery' },
       { segment: 'environments', icon: 'key', label: 'nav.environments' },
+      { segment: 'onprem', icon: 'server', label: 'nav.onprem', trait: 'installation' },
       { segment: 'planning', icon: 'gauge', label: 'nav.planning' },
       { segment: 'costs', icon: 'coins', label: 'nav.costs' },
       { segment: 'flows', icon: 'flows', label: 'nav.flows' },

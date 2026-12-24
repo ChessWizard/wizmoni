@@ -20,7 +20,7 @@ import type { FlowDesignResult } from '@/services/bots/flow-designer';
 import { designFlows } from '@/services/bots/flow-designer';
 import type { FlowRecord, FlowRunView } from '@/services/bots/flows';
 import { FlowProblem, botFlows, createFlows, deleteFlow, deleteFlowSecret, flowById, flowRuns, flowSecretNames, flowSecrets, moveFlow, publishFlow, restoreFlow, saveFlow, saveFlowSecret, setFlowEnabled } from '@/services/bots/flows';
-import { closureOf, flowIssues, flowNumbers } from '@/services/bots/flow-views';
+import { closureOf, flowIssues, flowNumbers, flowViewOf } from '@/services/bots/flow-views';
 import type { BotRecord } from '@/services/bots/repo';
 import { botById, updateBot } from '@/services/bots/repo';
 import type { Deferred } from '@/services/claude/deferred';
@@ -208,6 +208,13 @@ export async function flowRunsAction(botId: string, flowId: string, filter: { cu
 export async function linkedFlowsAction(botId: string, ids: string[], except: string): Promise<FlowView[]> {
   await requireAccess('bots', 'configure');
   return closureOf(await botFlows(botId), z.array(z.string().max(64)).max(MAX_FLOWS).parse(ids), except);
+}
+
+export async function exportFlowsAction(botId: string, flowId: string | null): Promise<{ flows: FlowView[] } | Failure> {
+  await requireAccess('bots', 'configure');
+  const records = await botFlows(botId);
+  const flows = flowId === null ? records.map(flowViewOf) : closureOf(records, [String(flowId)], '');
+  return flows.length ? { flows } : { error: 'botflow.error.missing' };
 }
 
 export interface TriedRequest {

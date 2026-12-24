@@ -192,6 +192,7 @@ model Project {
   testScenarios    TestScenario[]
   testRuns         TestRun[]
   botGrants        BotGrant[]
+  installation     Installation?
 }
 
 /// A reusable secret for a cloud API: a service account key, local ADC, or the metadata server.
@@ -212,6 +213,7 @@ model Credential {
   secretChangedAt DateTime?
   repositories    CodeRepository[]
   secretStores    SecretStore[]
+  products        Product[]
 
   @@unique([projectId, name])
 }
@@ -2119,6 +2121,7 @@ model SecretStore {
   credential   Credential?      @relation(fields: [credentialId], references: [id], onDelete: SetNull)
   environments AppEnvironment[]
   versions     EnvVersion[]
+  productKeys  ProductKey[]
 
   @@unique([projectId, name])
 }
@@ -2298,4 +2301,235 @@ model EnvToken {
   environment   AppEnvironment @relation(fields: [environmentId], references: [id], onDelete: Cascade)
 
   @@index([projectId])
+}
+
+model Product {
+  id             String           @id @default(cuid())
+  slug           String           @unique
+  name           String
+  description    String           @default("")
+  plans          Json             @default("[]")
+  supportedLines Int              @default(3)
+  registry       Json             @default("{}")
+  registrySecret String?
+  credentialId   String?
+  publishHash    String?          @unique
+  publishPrefix  String?
+  publishUsedAt  DateTime?
+  createdBy      String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  credential     Credential?      @relation(fields: [credentialId], references: [id], onDelete: SetNull)
+  keys           ProductKey[]
+  releases       ProductRelease[]
+  installations  Installation[]
+}
+
+model ProductKey {
+  id          String       @id @default(cuid())
+  productId   String
+  purpose     String
+  kid         String
+  publicKey   String
+  secret      String?
+  storeId     String?
+  reference   String?
+  place       String       @default("")
+  state       String       @default("active")
+  createdBy   String?
+  createdAt   DateTime     @default(now())
+  activatedAt DateTime?
+  retiredAt   DateTime?
+  product     Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
+  store       SecretStore? @relation(fields: [storeId], references: [id], onDelete: SetNull)
+
+  @@unique([productId, kid])
+}
+
+model ProductRelease {
+  id           String         @id @default(cuid())
+  productId    String
+  version      String
+  kind         String
+  state        String         @default("draft")
+  releasedAt   DateTime
+  minFrom      String?
+  requiredStop Boolean        @default(false)
+  reversible   Boolean        @default(true)
+  downtimeMin  Int?
+  deadline     DateTime?
+  notes        Json           @default("{}")
+  content      Json           @default("{}")
+  manifest     String?
+  signature    String?
+  keyId        String?
+  source       String         @default("form")
+  pilotAt      DateTime?
+  stableAt     DateTime?
+  withdrawnAt  DateTime?
+  withdrawnFor String?
+  createdBy    String?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  product      Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
+  bundle       ReleaseBundle?
+  upgrades     Upgrade[]
+
+  @@unique([productId, version])
+}
+
+model ReleaseBundle {
+  releaseId String         @id
+  data      Bytes
+  size      Int
+  sha256    String
+  release   ProductRelease @relation(fields: [releaseId], references: [id], onDelete: Cascade)
+}
+
+model Installation {
+  id          String               @id @default(cuid())
+  projectId   String               @unique
+  productId   String
+  customer    String
+  contacts    Json                 @default("[]")
+  language    String               @default("en")
+  access      String               @default("connected")
+  mode        String               @default("customer")
+  channel     String               @default("stable")
+  autoMail    Boolean              @default(false)
+  notes       String               @default("")
+  version     String?
+  versionAt   DateTime?
+  versionFrom String?
+  silentAt    DateTime?
+  createdBy   String?
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+  project     Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  product     Product              @relation(fields: [productId], references: [id], onDelete: Restrict)
+  servers     InstallationServer[]
+  licences    Licence[]
+  upgrades    Upgrade[]
+  mails       CustomerMail[]
+
+  @@index([productId])
+}
+
+model InstallationServer {
+  id             String          @id @default(cuid())
+  installationId String
+  name           String
+  role           String          @default("")
+  position       Int             @default(0)
+  codeHash       String?         @unique
+  codeExpiresAt  DateTime?
+  tokenHash      String?         @unique
+  prefix         String?
+  connectedAt    DateTime?
+  revokedAt      DateTime?
+  machine        String?
+  machineBefore  String?
+  machineAt      DateTime?
+  version        String?
+  licence        String?
+  managed        Boolean         @default(false)
+  facts          Json            @default("{}")
+  lastSeenAt     DateTime?
+  lastSeenFrom   String?
+  createdAt      DateTime        @default(now())
+  installation   Installation    @relation(fields: [installationId], references: [id], onDelete: Cascade)
+  upgrades       UpgradeServer[]
+
+  @@index([installationId, position])
+}
+
+model Licence {
+  id             String       @id @default(cuid())
+  installationId String
+  serial         String       @unique
+  plan           String
+  planName       String
+  contract       String       @default("")
+  servers        Int?
+  machines       Json         @default("[]")
+  limits         Json         @default("[]")
+  features       String[]     @default([])
+  startsAt       DateTime
+  expiresAt      DateTime?
+  updatesUntil   DateTime?
+  token          String
+  keyId          String
+  state          String       @default("active")
+  reason         String?
+  told           Json         @default("{}")
+  deliveredAt    DateTime?
+  installedAt    DateTime?
+  createdBy      String?
+  createdAt      DateTime     @default(now())
+  endedAt        DateTime?
+  installation   Installation @relation(fields: [installationId], references: [id], onDelete: Cascade)
+
+  @@index([installationId, state])
+}
+
+model Upgrade {
+  id             String          @id @default(cuid())
+  installationId String
+  releaseId      String?
+  kind           String          @default("upgrade")
+  mode           String
+  fromVersion    String?
+  toVersion      String
+  state          String
+  startsAt       DateTime?
+  endsAt         DateTime?
+  approvalHash   String?         @unique
+  askedAt        DateTime?
+  approvedBy     String?
+  approvedAt     DateTime?
+  note           String          @default("")
+  error          String?
+  createdBy      String?
+  createdAt      DateTime        @default(now())
+  startedAt      DateTime?
+  touchedAt      DateTime?
+  endedAt        DateTime?
+  installation   Installation    @relation(fields: [installationId], references: [id], onDelete: Cascade)
+  release        ProductRelease? @relation(fields: [releaseId], references: [id], onDelete: SetNull)
+  servers        UpgradeServer[]
+
+  @@index([installationId, createdAt])
+  @@index([state])
+}
+
+model UpgradeServer {
+  id        String              @id @default(cuid())
+  upgradeId String
+  serverId  String?
+  name      String
+  position  Int                 @default(0)
+  state     String              @default("waiting")
+  steps     Json                @default("[]")
+  error     String?
+  startedAt DateTime?
+  endedAt   DateTime?
+  upgrade   Upgrade             @relation(fields: [upgradeId], references: [id], onDelete: Cascade)
+  server    InstallationServer? @relation(fields: [serverId], references: [id], onDelete: SetNull)
+
+  @@unique([upgradeId, serverId])
+}
+
+model CustomerMail {
+  id             String       @id @default(cuid())
+  installationId String
+  kind           String
+  about          String
+  subject        String
+  recipients     String[]     @default([])
+  error          String?
+  sentBy         String?
+  sentAt         DateTime     @default(now())
+  installation   Installation @relation(fields: [installationId], references: [id], onDelete: Cascade)
+
+  @@index([installationId, sentAt])
 }

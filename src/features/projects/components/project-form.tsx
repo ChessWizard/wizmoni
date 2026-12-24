@@ -3,6 +3,7 @@
 import { useState, useTransition } from 'react';
 import type { Environment } from '@/core/providers/registry';
 import { ENVIRONMENTS, suggestedProviders } from '@/core/providers/registry';
+import { projectHas } from '@/core/projects/traits';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { Icon } from '@/shared/ui/icons';
@@ -59,6 +60,12 @@ export function ProjectForm({ project }: { project?: { id: string; name: string;
                   </span>
                 </span>
                 <span className="xs muted">{t(`project.env.${value}.about` as MessageKey)}</span>
+                {projectHas(value, 'installation') ? (
+                  <span className="row xs env-opens">
+                    <Icon name="server" size={13} />
+                    {t('project.env.opens')}
+                  </span>
+                ) : null}
               </button>
             ))}
           </div>

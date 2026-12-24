@@ -27,6 +27,12 @@ The bell in the top bar shows the unread count and the latest notifications; **N
 | Changes made in wizmoni | Traffic split changed / rollout action / certificate renewal requested | Someone changes a Cloud Run split, restarts, pauses, resumes or rolls back a Kubernetes rollout, or renews a cert-manager certificate from wizmoni; informational, naming who did it and linking to the page |
 | Environments and secrets | Secret change waits for approval | Someone asks to change or send the values of a protected environment (see [Environments and secrets](41-environments-secrets.md#approvals)) |
 | | Values changed outside wizmoni | The hourly check finds values at a target that differ from what wizmoni sent; a warning for production, informational elsewhere |
+| On-prem installations | Licence or updates about to end / ended | 60, 30 and 7 days before the licence or the right to updates ends, and once when it has ended (see [On-premises customers](43-onprem.md)) |
+| | New version for a customer | A release is opened to an installation that runs an older version; a warning for a security update |
+| | Customer answered a maintenance window | The customer approves or declines the window you planned |
+| | Upgrade finished / failed or was undone | The servers report the result, or a planned window passes without a server starting |
+| | Customer server stopped reporting | A connected server has sent nothing for a day; told once |
+| | Customer server moved to other hardware | A server reports another machine ID |
 | — | Page | An escalation step or a person pages this channel; it goes only to the channels paged, whatever their filters |
 | — | Test | Someone sends a test; always delivered |
 

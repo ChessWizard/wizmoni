@@ -402,8 +402,8 @@ export function FlowEditor({ data, problem, locale }: { data: FlowEditorData; pr
               </button>
             )}
             <div className="menu" ref={menuRoot}>
-              <button type="button" className="icon-btn" aria-haspopup="menu" aria-expanded={menu} aria-label={t('botflow.editor.more')} title={t('botflow.editor.more')} onClick={() => setMenu((value) => !value)}>
-                <Icon name="more" size={16} />
+              <button type="button" className="icon-btn bf-more" aria-haspopup="menu" aria-expanded={menu} aria-label={t('botflow.editor.more')} title={t('botflow.editor.more')} onClick={() => setMenu((value) => !value)}>
+                <Icon name="more" size={18} />
               </button>
               {menu ? (
                 <div className="menu-pop" role="menu" onClick={() => setMenu(false)}>

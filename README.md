@@ -37,7 +37,7 @@ Open http://localhost:3200 and create the first owner. It is one container with 
 |---|---|
 | **Observe** | Live metrics and a year of history, a moving map of how resources feed and call each other, the Query and Logs Explorers, OpenTelemetry traces, dashboards |
 | **Understand** | Findings with evidence, system analysis and blast radius, forecasts and what-if capacity, costs and savings, security posture |
-| **Act** | Flows that scale, resize, back up and notify; encrypted backups; deploy flows across GitHub, GitLab, Cloud Build and Argo CD; tests, load tests and chaos experiments |
+| **Act** | Flows that scale, resize, back up and notify; encrypted backups; deploy flows across GitHub, GitLab, Cloud Build and Argo CD; tests, load tests and chaos experiments; licences and upgrades for customers who run your product on their own servers |
 | **Respond** | Incidents with a probable root, on-call and escalation, SLOs and synthetic checks, a public status page, postmortems drafted by Claude |
 | **Assist** | Claude on every screen; bots for your team on Slack and Google Meet and for your customers on WhatsApp, answering from the same data, your status page and your help center |
 
@@ -68,6 +68,7 @@ It is not tied to one technology: every resource is a kind with a role (a messag
 - **Yours to shape** — seven themes for the whole console, each in dark and light, that change where the menu is, the type, the density and the shapes, not only the colors; your own branding; English and Turkish; six roles with permissions you can change for a role or for one person; invitations and audit. No telemetry.
 - **Delivery** — GitHub Actions, GitLab CI, Cloud Build and Argo CD in one place: pull requests, live run logs, deploys and rollbacks tied to the servers they reach, and deploy flows that run step by step, on a schedule or for part of the fleet, with Claude's review of what a release changes.
 - **Environments and secrets** — the settings and secrets of every environment in one place, compared side by side and sent to GitHub, GitLab, Cloud Run, Kubernetes, Docker or a `.env` file after a preview; encrypted in wizmoni or kept in Google Secret Manager or Vault, with versions, reminders to renew, approvals and a check for values changed by hand.
+- **On-premises customers** — licences, releases and upgrades of your product on servers you cannot reach: signed licences the server verifies without a connection, releases signed in your CI and rolled out to pilot customers first, and upgrades that the customer runs with one command, that start in a maintenance window the customer approved, or that travel on a USB stick into a closed network. The servers ask; wizmoni never connects to them.
 - **Jobs and tests** — every run of a Cloud Run job or Kubernetes CronJob with its logs, to run now, stop or pause; and tests built without code: smoke, API regression, contract, load and protocol checks and chaos experiments, in a sandbox by default.
 - **Bots and help center** — assistants with their own name, role, knowledge and project access, set up from a plain description if you like, that answer on Slack, WhatsApp and Google Meet (with meeting notes and action plans) in the language people write in; guided WhatsApp flows with buttons, lists, cards, forms, templates and requests to your own systems, built on a map or by describing them; and a multilingual public help center, on your own domain, that customer bots answer from.
 
@@ -110,11 +111,11 @@ docker run -d --name wizmoni --restart unless-stopped -p 3200:3200 -v wizmoni-da
 For a machine you keep, the installers pin a version, create the first owner, add HTTPS or a separate database on request and upgrade with one command. On a Debian or Ubuntu server with Docker:
 
 ```bash
-sudo docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.16 /opt/wizmoni/deploy/install.sh > install.sh
+sudo docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.17 /opt/wizmoni/deploy/install.sh > install.sh
 ```
 
 ```bash
-sudo sh install.sh --version 0.1.0-beta.16 --owner-email you@example.com
+sudo sh install.sh --version 0.1.0-beta.17 --owner-email you@example.com
 ```
 
 Step-by-step guides for [Debian or Ubuntu](docs/en/15-docker.md#debian-or-ubuntu-step-by-step), [Windows](docs/en/15-docker.md#windows-10-and-11-step-by-step) and [macOS](docs/en/15-docker.md#macos-step-by-step), and the [first steps after installing](docs/en/15-docker.md#after-installing), are in [Running on a server](docs/en/15-docker.md). Publishing the image: [Building and publishing images](docs/en/19-images.md).

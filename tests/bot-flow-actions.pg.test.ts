@@ -118,6 +118,36 @@ describe.skipIf(!url)('managing bot flows on PostgreSQL', () => {
     expect(await kinds()).toEqual(['bots.flow.created', 'bots.flow.created', 'bots.flow.created']);
   });
 
+  it('exports one flow with those it leads to, or all of them, for another bot to read', async () => {
+    const { flowFile, readFlowFile } = await import('@/features/bots/flows/new-flow');
+    const { botFlows } = await import('@/services/bots/flows');
+    const { flowsDetail } = await import('@/services/bots/flow-views');
+    const to = (flow: string, name: string) => ({ ...everyStep(), name, definition: { ...everyStep().definition, steps: everyStep().definition.steps.map((step) => (step.kind === 'flow' ? { ...step, flow } : step)) } });
+    const alone = { ...everyStep(), name: 'Alone', definition: { ...everyStep().definition, steps: everyStep().definition.steps.filter((step) => step.kind !== 'flow') } };
+    const { ids } = ok(await actions.createFlowsAction(botId, { source: 'claude', flows: [to('#3', 'First'), alone, to('#1', 'Third')] }));
+    expect((await flowsDetail(botId)).flows.map((flow) => flow.linked)).toEqual([1, 0, 1]);
+
+    expect(ok(await actions.exportFlowsAction(botId, ids[2])).flows.map((flow) => flow.name)).toEqual(['Third', 'First']);
+    expect(ok(await actions.exportFlowsAction(botId, ids[1])).flows.map((flow) => flow.name)).toEqual(['Alone']);
+    expect(await actions.exportFlowsAction(botId, 'missing')).toEqual({ error: 'botflow.error.missing' });
+
+    const { flows } = ok(await actions.exportFlowsAction(botId, null));
+    const text = flowFile(flows);
+    for (const id of ids) expect(text).not.toContain(id);
+    const { createBot } = await import('@/services/bots/repo');
+    const { botFormSchema } = await import('@/core/bots/model');
+    const other = await createBot(botFormSchema.parse({ name: `Other ${suffix}`, description: '', purpose: 'support', audience: 'external', enabled: true, config: { persona: 'You help people.' } }), [], users[0]);
+    bots.push(other.id);
+    expect(await actions.exportFlowsAction(other.id, null)).toEqual({ error: 'botflow.error.missing' });
+    expect(await actions.exportFlowsAction(other.id, ids[0])).toEqual({ error: 'botflow.error.missing' });
+    const made = ok(await actions.createFlowsAction(other.id, { source: 'import', flows: readFlowFile(text) ?? [] }));
+    const read = await botFlows(other.id);
+    expect(read.map((flow) => [flow.id, flow.name, flow.version])).toEqual([[made.ids[0], 'First', 0], [made.ids[1], 'Alone', 0], [made.ids[2], 'Third', 0]]);
+    const target = (index: number) => read[index].definition.steps.flatMap((step) => (step.kind === 'flow' ? [step.flow] : []));
+    expect([target(0), target(1), target(2)]).toEqual([[made.ids[2]], [], [made.ids[0]]]);
+    expect(read[1].definition).toEqual((await botFlows(botId))[1].definition);
+  });
+
   it('saves a draft, refuses an old copy, and publishes only what works', async () => {
     const { ids } = ok(await actions.createFlowsAction(botId, { source: 'blank', flows: [{ ...everyStep(), definition: { ...everyStep().definition, steps: everyStep().definition.steps.filter((step) => step.id !== 'other').map((step) => (step.id === 'tell' ? { ...step, next: 'end' } : step)) } }] }));
     const first = ok(await actions.currentFlowAction(botId, ids[0])).flow;
@@ -239,6 +269,7 @@ describe.skipIf(!url)('managing bot flows on PostgreSQL', () => {
     await expect(actions.saveFlowAction(botId, ids[0], everyStep(), 1)).rejects.toThrow();
     await expect(actions.publishFlowAction(botId, ids[0], 1, true)).rejects.toThrow();
     await expect(actions.deleteFlowAction(botId, ids[0])).rejects.toThrow();
+    await expect(actions.exportFlowsAction(botId, null)).rejects.toThrow();
     await expect(actions.saveFlowSecretAction(botId, 'token', 'value-1234')).rejects.toThrow();
     await expect(actions.designFlowsAction(botId, { prompt: 'x' })).rejects.toThrow();
     await expect(actions.tryFlowClaudeAction(botId, { use: 'write', instruction: '', question: '', options: [] })).rejects.toThrow();

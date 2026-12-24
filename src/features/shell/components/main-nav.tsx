@@ -4,7 +4,6 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { useCallback, useRef, useState } from 'react';
 import type { Area } from '@/core/auth/claims';
-import { areasOfSegment } from '@/core/auth/claims';
 import type { LookLayout } from '@/core/appearance/looks';
 import { useTranslator } from '@/shared/i18n/provider';
 import { cn } from '@/shared/lib/cn';
@@ -13,13 +12,14 @@ import type { BrandView } from '@/shared/ui/brand';
 import { BrandLockup } from '@/shared/ui/brand';
 import { Icon } from '@/shared/ui/icons';
 import type { NavEntry, NavSection } from '../nav';
-import { PROJECT_SECTIONS } from '../nav';
+import { PROJECT_SECTIONS, opensItem } from '../nav';
 import { usePinnedEntries } from './views-menu';
 
 interface NavProject {
   id: string;
   slug: string;
   name: string;
+  environment?: string;
   areas?: Area[];
 }
 
@@ -31,7 +31,7 @@ export function useNavSections(project: NavProject | null, consoleAreas: Area[] 
     const base = `/p/${project.slug}`;
     for (const section of PROJECT_SECTIONS) {
       const entries: NavEntry[] = section.items
-        .filter((item) => !project.areas || areasOfSegment(item.segment).some((area) => project.areas?.includes(area)))
+        .filter((item) => opensItem(item, project))
         .map((item) => ({
           key: item.segment || 'overview',
           href: item.segment ? `${base}/${item.segment}` : base,
@@ -45,6 +45,7 @@ export function useNavSections(project: NavProject | null, consoleAreas: Area[] 
   }
   const entries: NavEntry[] = [{ key: 'projects', href: '/projects', icon: 'layers', label: t('nav.projects'), on: pathname.startsWith('/projects') }];
   if (consoleAreas?.includes('bots')) entries.push({ key: 'bots', href: '/bots', icon: 'bot', label: t('nav.bots'), on: pathname.startsWith('/bots') });
+  if (consoleAreas?.includes('products')) entries.push({ key: 'products', href: '/products', icon: 'package', label: t('nav.products'), on: pathname.startsWith('/products') });
   entries.push({ key: 'settings', href: '/settings', icon: 'settings', label: t('nav.settings'), on: pathname.startsWith('/settings') });
   sections.push({ id: 'console', label: t('nav.console'), icon: 'grid', entries });
   return sections;

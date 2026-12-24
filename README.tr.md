@@ -37,7 +37,7 @@ http://localhost:3200 adresini aç ve ilk sahibi oluştur. Veritabanı içinde, 
 |---|---|
 | **Gözle** | Canlı metrikler ve bir yıllık geçmiş, kaynakların birbirini nasıl beslediğini ve çağırdığını gösteren canlı harita, Sorgu ve Log Gezginleri, OpenTelemetry izleri, panolar |
 | **Anla** | Kanıtlı bulgular, sistem analizi ve etki alanı, tahminler ve ya olursa kapasite, maliyetler ve tasarruf, güvenlik durumu |
-| **Harekete geç** | Ölçekleyen, boyutlandıran, yedekleyen ve bildiren flow'lar; şifreli yedekler; GitHub, GitLab, Cloud Build ve Argo CD üzerinden deploy flow'ları; testler, yük testleri ve kaos deneyleri |
+| **Harekete geç** | Ölçekleyen, boyutlandıran, yedekleyen ve bildiren flow'lar; şifreli yedekler; GitHub, GitLab, Cloud Build ve Argo CD üzerinden deploy flow'ları; testler, yük testleri ve kaos deneyleri; ürününü kendi sunucularında çalıştıran müşteriler için lisanslar ve yükseltmeler |
 | **Müdahale et** | Olası kök nedeniyle olaylar, nöbet ve eskalasyon, SLO'lar ve sentetik kontroller, herkese açık durum sayfası, Claude'un taslağını yazdığı postmortem'ler |
 | **Yardım al** | Her ekranda Claude; ekibin için Slack ve Google Meet'te, müşterilerin için WhatsApp'ta aynı verilerden, durum sayfandan ve yardım merkezinden cevap veren botlar |
 
@@ -68,6 +68,7 @@ Tek bir teknolojiye bağlı değildir: her kaynak rolü olan bir türdür (mesaj
 - **Sana göre biçimlenir** — bütün konsol için yedi tema; her birinin koyu ve açık hâli vardır ve yalnızca renkleri değil, menünün yerini, yazı tipini, yoğunluğu ve biçimleri de değiştirir. Kendi markan, Türkçe ve İngilizce, izinleri rol ya da kişi bazında değiştirilebilen altı rol, davetler ve denetim. Telemetri yok.
 - **Teslimat** — GitHub Actions, GitLab CI, Cloud Build ve Argo CD tek yerde: pull request'ler, canlı çalıştırma logları, ulaştıkları sunuculara bağlı deploy'lar ve geri almalar; adım adım, zamanlanmış ya da filonun bir kısmına çalışan deploy flow'ları ve bir sürümün neyi değiştirdiğine dair Claude incelemesi.
 - **Ortamlar ve gizli değerler** — her ortamın ayarları ve gizli değerleri tek yerde; yan yana karşılaştırılır, önizlendikten sonra GitHub'a, GitLab'a, Cloud Run'a, Kubernetes'e, Docker'a ya da bir `.env` dosyasına gönderilir. wizmoni'de şifreli durur ya da Google Secret Manager'da veya Vault'ta tutulur; sürümleri, yenileme hatırlatmaları, onayları ve elle değiştirilen değerler için denetimi vardır.
+- **On-prem müşteriler** — ürününün, senin erişemediğin sunuculardaki lisansları, sürümleri ve yükseltmeleri: sunucunun bağlantı olmadan doğruladığı imzalı lisanslar; CI'ında imzalanan ve önce pilot müşterilere açılan sürümler; müşterinin tek komutla yaptığı, onayladığı bakım penceresinde kendiliğinden başlayan ya da kapalı ağa USB bellekle taşınan yükseltmeler. Sunucular sorar; wizmoni onlara hiç bağlanmaz.
 - **İşler ve testler** — her Cloud Run job ya da Kubernetes CronJob çalıştırması logları ile; hemen çalıştır, durdur ya da duraklat. Kod yazmadan kurulan testler: smoke, API regresyon, sözleşme, yük ve protokol kontrolleri ve kaos deneyleri, varsayılan olarak sandbox'ta.
 - **Botlar ve yardım merkezi** — kendi adı, rolü, bilgi bankası ve proje erişimi olan, istersen yalnızca anlatarak kurduğun, Slack'te, WhatsApp'ta ve Google Meet'te (toplantı notları ve aksiyon planlarıyla) insanların yazdığı dilde cevap veren asistanlar; harita üzerinde ya da anlatarak kurduğun, düğmeler, listeler, kartlar, formlar, şablonlar ve kendi sistemlerine isteklerle ilerleyen WhatsApp akışları; ve müşteri botlarının cevap verdiği, kendi alan adında çalışabilen çok dilli herkese açık bir yardım merkezi.
 
@@ -110,11 +111,11 @@ docker run -d --name wizmoni --restart unless-stopped -p 3200:3200 -v wizmoni-da
 Kalıcı bir makine için kurulum betikleri sürümü sabitler, ilk sahibi oluşturur, istenirse HTTPS ya da ayrı bir veritabanı ekler ve tek komutla günceller. Docker'lı bir Debian ya da Ubuntu sunucuda:
 
 ```bash
-sudo docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.16 /opt/wizmoni/deploy/install.sh > install.sh
+sudo docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.17 /opt/wizmoni/deploy/install.sh > install.sh
 ```
 
 ```bash
-sudo sh install.sh --version 0.1.0-beta.16 --owner-email sen@ornek.com
+sudo sh install.sh --version 0.1.0-beta.17 --owner-email sen@ornek.com
 ```
 
 [Debian ya da Ubuntu](docs/tr/15-docker.md#debian-ya-da-ubuntu-adım-adım), [Windows](docs/tr/15-docker.md#windows-10-ve-11-adım-adım) ve [macOS](docs/tr/15-docker.md#macos-adım-adım) için adım adım kurulum ve [kurulumdan sonraki ilk adımlar](docs/tr/15-docker.md#kurulumdan-sonra) [Sunucuda çalıştırmak](docs/tr/15-docker.md) sayfasındadır. İmajı yayınlamak: [İmajları derlemek ve yayınlamak](docs/tr/19-images.md).

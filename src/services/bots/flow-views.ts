@@ -43,6 +43,7 @@ export interface FlowCardView {
   offer: boolean;
   steps: number;
   problems: number;
+  linked: number;
   stats: FlowStats | null;
 }
 
@@ -113,9 +114,14 @@ export async function flowsDetail(botId: string): Promise<FlowsDetail> {
       offer: record.definition.settings.offer,
       steps: record.definition.steps.length,
       problems: blocking(checkFlow(record.definition, checkContextOf(record.id, setup, others.filter((flow) => flow.id !== record.id), names))).length,
+      linked: closureOf(records, linkedFlows(record.definition), record.id).length,
       stats: stats.get(record.id) ?? null,
     })),
   };
+}
+
+export function flowViewOf(record: FlowRecord): FlowView {
+  return { id: record.id, name: record.name, description: record.description, definition: record.definition };
 }
 
 export function closureOf(records: readonly FlowRecord[], from: readonly string[], except: string): FlowView[] {
@@ -127,7 +133,7 @@ export function closureOf(records: readonly FlowRecord[], from: readonly string[
     const record = byId.get(queue.pop() as string);
     if (!record || seen.has(record.id)) continue;
     seen.add(record.id);
-    out.push({ id: record.id, name: record.name, description: record.description, definition: record.definition });
+    out.push(flowViewOf(record));
     queue.push(...linkedFlows(record.definition));
   }
   return out;
