@@ -10,7 +10,7 @@ import type { OutValue, RemoteValue, TargetAdapter } from '@/services/environmen
 
 const url = process.env.WIZMONI_TEST_DATABASE_URL;
 const session = vi.hoisted(() => ({ user: null as unknown }));
-const remote = vi.hoisted(() => ({ values: new Map<string, { value: string; kind: 'variable' | 'secret' }>(), applied: [] as string[][], fail: null as string | null }));
+const remote = vi.hoisted(() => ({ values: new Map<string, { value: string; kind: 'variable' | 'secret' }>(), applied: [] as string[][], fail: null as string | null, gate: null as Promise<void> | null }));
 const sent = vi.hoisted(() => ({ notices: [] as { kind: string; params: Record<string, unknown> }[] }));
 
 vi.mock('@/services/auth/session', async (original) => ({ ...(await original<typeof SessionModule>()), currentUser: async () => session.user }));
@@ -28,6 +28,7 @@ vi.mock('@/services/environments/targets', async () => {
     read: async () => ({ exists: true, warnings: [], values: [...remote.values].map(([name, item]): RemoteValue => ({ name, kind: item.kind, value: item.value, print: printOf(item.value), updatedAt: null })) }),
     apply: async (_row, input) => {
       if (input.dryRun) return { detail: {}, warnings: [] };
+      await remote.gate;
       if (remote.fail) throw new Error(remote.fail);
       remote.applied.push([...input.set.map((item: OutValue) => `set ${item.name}`), ...input.remove.map((item) => `remove ${item.name}`)]);
       for (const item of input.set) remote.values.set(item.name, { value: item.value, kind: item.kind });
@@ -248,6 +249,42 @@ describe.skipIf(!url)('environments on PostgreSQL', () => {
     remote.fail = null;
     await prisma.envTarget.update({ where: { id }, data: { busyUntil: new Date(Date.now() + 60_000) } });
     expect(await actions.changeEnvironmentAction(project.id, environment.id, { op: 'deliver', targetId: id })).toMatchObject({ error: 'env.error.busy' });
+  });
+
+  it('answers while a slow target is still working and shows the result on its card', async () => {
+    const { prisma, actions, project, owner, environment } = await setup();
+    const { requestTiming } = await import('@/services/environments/requests');
+    const { watch } = await load();
+    await save(project.id, environment.id, 'A', 'config', '1');
+    const id = await target(project.id, environment.id);
+    const patience = requestTiming.answerMs;
+    const slow = async (end: () => void) => {
+      let open = () => undefined as void;
+      remote.gate = new Promise((resolve) => (open = resolve));
+      requestTiming.answerMs = 30;
+      expect(await actions.changeEnvironmentAction(project.id, environment.id, { op: 'deliver', targetId: id })).toMatchObject({ ok: 'env.delivering', names: [] });
+      expect((await screen(owner, project.id)).environments[0].targets[0]).toMatchObject({ busy: true });
+      expect(await actions.changeEnvironmentAction(project.id, environment.id, { op: 'deliver', targetId: id })).toMatchObject({ error: 'env.error.busy' });
+      end();
+      open();
+      await vi.waitFor(async () => expect((await screen(owner, project.id)).environments[0].targets[0].busy).toBe(false));
+    };
+    try {
+      await slow(() => (remote.fail = 'HTTP 502'));
+      expect((await screen(owner, project.id)).environments[0].targets[0]).toMatchObject({ state: 'failed', error: 'env.error.deliver|HTTP 502' });
+      await vi.waitFor(async () => expect(await prisma.auditEvent.count({ where: { projectId: project.id, kind: 'env.deliver.failed' } })).toBe(2));
+      remote.fail = null;
+      await slow(() => undefined);
+      expect((await screen(owner, project.id)).environments[0].targets[0]).toMatchObject({ state: 'synced', error: null });
+      await vi.waitFor(async () => expect(await prisma.auditEvent.findFirst({ where: { projectId: project.id, kind: 'env.delivered' } })).toMatchObject({ detail: { names: ['A'], count: 1 } }));
+    } finally {
+      requestTiming.answerMs = patience;
+      remote.gate = null;
+      remote.fail = null;
+    }
+    const lost = await prisma.envDelivery.create({ data: { projectId: project.id, environmentId: environment.id, targetId: id, status: 'RUNNING', changes: [], startedAt: new Date(Date.now() - 20 * 60_000) } });
+    await watch.environmentTick();
+    expect(await prisma.envDelivery.findUniqueOrThrow({ where: { id: lost.id } })).toMatchObject({ status: 'FAILED', error: 'env.error.interrupted' });
   });
 
   it('brings values found at a target into the environment', async () => {

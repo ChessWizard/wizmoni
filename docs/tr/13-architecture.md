@@ -52,7 +52,9 @@ src/
 | `core/claude/*` | Prompt'lar, kapsamlar ve ayarları, her modelin kabul ettikleri |
 | `core/auth/claims.ts`, `roles.ts` | Alanlar ve dört düzeyi, her rolün neyle başladığı, kişiye özel istisnalar ve kimin kimi değiştirebileceği |
 | `core/projects/traits.ts` | Proje türleri (bulut, on-prem, hibrit) ve her birinin açtıkları; ekranlar türü değil özelliği sorar |
-| `core/onprem/*` | I/O olmadan on-prem müşteriler: sürümler ve sıraları (`version.ts`), sürüm bildirimi ve denetimleri (`release.ts`), lisanslar ve tarihleri (`licence.ts`, `dates.ts`), bir kurulumun sırada hangi sürümü kurabileceği (`upgrade.ts`), her erişim türünün neye izin verdiği (`access.ts`), sunucunun raporu (`report.ts`), bakılması gerekenler (`attention.ts`) ve müşteriye giden e-postalar (`mail.ts`) |
+| `core/onprem/*` | I/O olmadan on-prem müşteriler: sürümler ve sıraları (`version.ts`), sürüm bildirimi ve denetimleri (`release.ts`), lisanslar ve tarihleri (`licence.ts`, `dates.ts`), bir kurulumun sırada hangi sürümü kurabileceği (`upgrade.ts`), her erişim türünün neye izin verdiği (`access.ts`), sunucunun raporu (`report.ts`), betiğin sunucudaki adı, klasörü ve komutları (`tool.ts`), bakılması gerekenler (`attention.ts`) ve müşteriye giden e-postalar (`mail.ts`) |
+| `core/remote/*` | I/O olmadan uzaktan erişim: izinler, ajanın bildirdiği durum, servislerinin özel adresleri ve hangi kaynaklara dönüştükleri (`model.ts`, `drafts.ts`) |
+| `core/machines/derive.ts` | Bir makinenin okumaları: işlemci, bellek, diskler ve container'lar |
 | `core/environments/*` | Değer türleri ve her birinde nelerin denetlendiği, `.env` dosyalarını okumak ve yazmak, her hedefin hangi adları kabul ettiği ve bir ortamla bir hedef arasındaki fark |
 | `core/appearance/looks.ts` | Konsolun temaları ve her birinin menüyü nereye koyduğu |
 | `services/collectors/collect.ts` | Bir toplama: oku → türet → kayıt → durum → kurallar → bulgular |
@@ -82,7 +84,10 @@ src/
 | `features/bots/whatsapp/*` | Gelen WhatsApp mesajları: webhook, bir kişinin mesajlarının sırası, akışları oynatmak ve bekleyenleri uyandırmak (`flow-timers.ts`, 5 saniyede bir) |
 | `services/environments/*` | Değerler ve sürümleri, gizli değer depoları (yerleşik, Google Secret Manager, Vault), her hedef türü için bir dosya, onaylar, bir değeri göstermek, sunucuların değer çektiği anahtarlar ve saatlik karşılaştırma |
 | `services/onprem/*` | Ürünler, imza anahtarları, sürümler, kurulumlar, lisanslar ve yükseltmeler; sunucuların bilgi göndermesi (`checkin.ts`), imaj girişleri (`registry.ts`), kapalı ağlar için paketler (`package.ts`), onay sayfası ve hatırlatmalar (`watch.ts`) |
-| `public/wizmoni-onprem.sh`, `public/wizmoni-release.sh` | Müşterinin sunucusundaki araç ve sürümleri imzalayan CI için araç: `openssl` kullanan, kurulum istemeyen POSIX kabuk betikleri. `tests/onprem-tool.test.ts` ikisini de sahte bir Docker ile çalıştırır |
+| `services/remote/*` | Uzaktan erişim: şifreli kanal (`wire.ts`), içindeki akışlar (`tunnel.ts`), açmak, onaylamak ve kapatmak (`links.ts`), kimin sorduğu (`context.ts`), servisler, loglar, komutlar ve konsol |
+| `services/net/dial.ts` | `….agent.internal` adresine giden bir bağlantının ajandan geçtiği tek yer; her türün istemcisi bunu kullanır |
+| `public/onprem-server.sh`, `public/onprem-release.sh` | Müşterinin sunucusundaki betik ve CI'da sürümleri imzalayan betik: `openssl` kullanan, kurulum istemeyen POSIX kabuk betikleri. İstenen her adla verilirler; bu yüzden ikisi de kendi adına güvenemez ve içlerinde wizmoni adı geçmez. `tests/onprem-tool.test.ts` ikisini de sahte bir Docker ve systemd ile çalıştırır |
+| `public/onprem-access.mjs` | Müşterinin sunucusundaki ajan: bağımlılığı olmayan, Node.js için tek bir dosya. Müşterinin izin verdiklerini o uygular; sunucudaki betik dosyanın özetini bilir (`AGENT_SHA256`), bu yüzden dosya değişince özet orada da yenilenmelidir. `tests/onprem-access-tool.test.ts` ve `tests/remote-*.test.ts` iki tarafı da dener |
 | `proxy.ts` | Katmanların dışında: her ekran isteğinden önce çalışır ve sayfanın yolunu iletir; böylece oturumu olmayan biri giriş yaptıktan sonra o sayfaya döner (hangi yolların güvenli olduğuna `core/auth/return-path.ts` karar verir); API, statik dosyalar, durum sayfaları ve giriş bundan geçmez |
 
 ## Arka plan işleri
@@ -96,7 +101,7 @@ src/
 | Yedekler | 30 sn | Zamanı gelen politikaları çalıştırır |
 | Özetleme | 1 dk | Ham kayıtları dakikalık, dakikalıkları saatlik özetlere çevirir; her katmanın su işaretinden devam eder |
 | Periyodik inceleme | 1 dk kontrol | Aralığı dolan bir projenin asistan incelemesini başlatır |
-| On-prem müşteriler | 1 dk | Penceresi ya da süresi geçen yükseltmeleri kapatır, bilgi göndermeyi bırakan sunucuları fark eder ve zamanı gelen lisans hatırlatmalarını gönderir |
+| On-prem müşteriler | 1 dk | Penceresi ya da süresi geçen yükseltmeleri kapatır, bilgi göndermeyi bırakan sunucuları ve bağlı olmayan ajanları fark eder, zamanı gelen lisans hatırlatmalarını gönderir |
 | Ortam hedefleri | 10 dk kontrol | Son karşılaştırmasının üzerinden yaklaşık bir saat geçen her hedefi, wizmoni'nin gönderdikleriyle karşılaştırır |
 | Saklama | 1 sa | Katmanının saklama süresini aşan metrik bölümlerini ya da parçalarını düşürür, sonraki bölümleri açar, eski bildirimleri siler, biten ajan işlerini ve kullanılmamış eşleştirme kodlarını temizler |
 
@@ -118,10 +123,14 @@ Müşterinin sunucusunun ya da CI'ının çağırabildiği her şey `/api/onprem
 | `GET releases/:version/:file` | Bir sunucu | Kurabileceği bir sürümün bildirimi, imzası ve dosya paketi |
 | `POST runs`, `POST runs/:id` | Bir sunucu | Sırası geldiyse yükseltmeyi başlatır; her adımı ve sonucu bildirir |
 | `POST releases` | Yayın token'ıyla CI | İmzalı bir sürümü taslak olarak ekler |
-| `GET tool/:name` | Herkes | İçinde gizli bir şey olmayan iki kabuk betiği |
+| `GET tool/server/:name`, `GET tool/release/:name`, `GET tool/onprem-access.mjs` | Herkes | İstenen adla iki kabuk betiği ve ajan. İçlerinde gizli bir şey yoktur |
 | `GET`, `POST approvals/:token` | Müşterinin iletişim kişisi | Bakım penceresini onaylayan ya da reddeden sayfa |
+| `POST access/enroll`, `POST access/close` | Sunucunun token'ıyla sunucudaki betik | Uzaktan erişimin açık anahtarlarını değiş tokuş eder; erişimi kapatır |
+| `POST access/hello`, `pull`, `push`, `leave` | Ajan | Şifreli kanalı başlatır, istekleri bekler, yanıtları gönderir, ayrıldığını bildirir |
 
 Token'lar HMAC olarak saklanır ve tek bir sunucuyu ya da tek bir ürünü açar. Sunucular lisansları ve sürümleri yalnızca açık anahtarlarla doğrular.
+
+Bir [uzaktan erişimin](44-remote-access.md) kanalı tek bir sunucu sürecinin belleğinde yaşar. `access/pull` 25 saniyeye kadar bekleyen uzun bir yoklamadır; içindeki her şey ajan ile wizmoni arasında şifrelidir ve her akışın kendi akış denetimi vardır. Bir istemci, müşterideki bir servise `postgres://orders-db.<anahtar>.agent.internal:5432` gibi özel adresiyle ulaşır; arada bir ajan olduğunu başka hiçbir kodun bilmesi gerekmez.
 
 ## Canlı ekranlar
 

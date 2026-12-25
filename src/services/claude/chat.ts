@@ -4,6 +4,7 @@ import { chatSubjectOf, subjectBlock } from '@/core/claude/subject';
 import type { Engine } from '@/core/claude/prompts';
 import { agentReady, readyAgentFor } from '@/services/agent/registry';
 import { prisma } from '@/services/db/client';
+import { asAssistant } from '@/services/remote/context';
 import { projectClaude } from '@/services/settings/project-claude';
 import { anthropicKey, assistantSettings } from '@/services/settings/settings';
 import { buildContext } from './context';
@@ -110,6 +111,10 @@ function combineTools(...sets: (ChatTools | undefined)[]): ChatTools | undefined
   };
 }
 
+function readAsAssistant(tools: ChatTools | undefined, user: { name: string; email: string } | null): ChatTools | undefined {
+  return tools ? { ...tools, run: (name, input) => asAssistant(user, async () => tools.run(name, input)) } : undefined;
+}
+
 function grantedTools(tools: ChatTools | undefined, grants: AssistantGrants): ChatTools | undefined {
   if (!tools || isFullAccess(grants)) return tools;
   const allowed = (name: string) => toolAllowed(name, grants);
@@ -205,11 +210,14 @@ export async function* replyStream(sessionId: string, question: string, userId: 
       context,
       question,
       tools: grantedTools(
-        combineTools(
-          settings.history ? historyTools(session.projectId) : undefined,
-          project ? logTools(project, userId) : undefined,
-          project ? consoleTools(project, sessionId, userId) : undefined,
-          project ? exploreTools({ project, user: { id: userId }, grants, consoleAdmin: access.consoleAdmin }) : undefined,
+        readAsAssistant(
+          combineTools(
+            settings.history ? historyTools(session.projectId) : undefined,
+            project ? logTools(project, userId) : undefined,
+            project ? consoleTools(project, sessionId, userId) : undefined,
+            project ? exploreTools({ project, user: { id: userId }, grants, consoleAdmin: access.consoleAdmin }) : undefined,
+          ),
+          await prisma.user.findUnique({ where: { id: userId }, select: { name: true, email: true } }),
         ),
         grants,
       ),

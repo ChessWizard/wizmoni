@@ -6,6 +6,7 @@ import { prisma } from '@/services/db/client';
 import type { InstallationWithProduct } from './installations';
 import type { ToldDays } from './licences';
 import { toldOf } from './licences';
+import { noticeAway } from '@/services/remote/links';
 import { installationSilent, licenceEnding, upgradeFinished } from './notices';
 import { closeOverdue } from './upgrades';
 
@@ -75,5 +76,6 @@ export async function closeUpgrades(now = Date.now()): Promise<number> {
 export async function onpremTick(now = Date.now()): Promise<void> {
   await closeUpgrades(now);
   await noticeSilence(now);
+  await noticeAway(now);
   await remindLicences(now);
 }

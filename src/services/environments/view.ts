@@ -8,6 +8,7 @@ import { RUNTIME_TARGETS, canDecide, entryAge } from '@/core/environments/model'
 import type { TargetState } from '@/core/environments/plan';
 import { planOptions, targetState, waitingNames } from '@/core/environments/plan';
 import { hostOf } from '@/core/hosts/target';
+import { describesRemote } from '@/core/remote/model';
 import { decryptSecret } from '@/services/auth/crypto';
 import { prisma } from '@/services/db/client';
 import { GCP_CREDENTIAL_KINDS } from '@/services/gcp/auth';
@@ -269,7 +270,7 @@ async function choicesOf(projectId: string): Promise<EnvironmentChoices> {
     repositories: repositories.map((item) => ({ id: item.id, kind: item.provider as 'github' | 'gitlab', name: `${item.owner}/${item.name}` })),
     resources: resources.flatMap((item) => {
       const type = hostOf((item as unknown as ResourceRecord).kind, item.config).type;
-      const kind: TargetKind | null = type.startsWith('cloud_run') ? 'cloud_run' : type === 'kubernetes' || type === 'docker' ? type : null;
+      const kind: TargetKind | null = item.kind === 'machine' ? 'customer_server' : type.startsWith('cloud_run') ? 'cloud_run' : type === 'kubernetes' || (type === 'docker' && !describesRemote(item.config)) ? type : null;
       return kind ? [{ id: item.id, kind, name: item.name }] : [];
     }),
     credentials: credentials.map((item) => ({ id: item.id, name: item.name, project: ((item.meta ?? {}) as { project?: string | null }).project ?? null })),

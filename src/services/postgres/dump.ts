@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { dumpMajor } from '@/core/postgres/sql';
 import type { PostgresConfig, PostgresSecret } from '@/core/resources/kinds';
+import { isTunnelled, withForward } from '@/services/net/dial';
 import { run, which } from '@/services/shell/exec';
 
 export interface DumpTool {
@@ -61,7 +62,12 @@ export interface DumpResult {
   command: string;
 }
 
+function near<T>(config: PostgresConfig, work: (config: PostgresConfig) => Promise<T>): Promise<T> {
+  return withForward({ host: config.address, port: config.port }, 8, (place) => work({ ...config, address: place.host, port: place.port, sslMode: 'disable' }));
+}
+
 export async function dumpDatabase(config: PostgresConfig, secret: PostgresSecret, database: string, file: string): Promise<DumpResult> {
+  if (isTunnelled(config.address)) return near(config, (place) => dumpDatabase(place, secret, database, file));
   const access = await connection(config, secret);
   try {
     const result = await run('pg_dump', ['--format=custom', '--compress=6', '--no-password', '--lock-wait-timeout=60000', '--dbname', database, '--file', file], {
@@ -77,6 +83,7 @@ export async function dumpDatabase(config: PostgresConfig, secret: PostgresSecre
 }
 
 export async function dumpGlobals(config: PostgresConfig, secret: PostgresSecret, file: string): Promise<DumpResult> {
+  if (isTunnelled(config.address)) return near(config, (place) => dumpGlobals(place, secret, file));
   const access = await connection(config, secret);
   try {
     const result = await run('pg_dumpall', ['--globals-only', '--no-role-passwords', '--no-password', '--file', file], { env: access.env, secrets: access.secrets, timeoutMs: 10 * 60_000 });

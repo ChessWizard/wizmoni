@@ -1,14 +1,14 @@
 export const INSTALL_ACCESS = ['connected', 'limited', 'offline'] as const;
 export type InstallAccess = (typeof INSTALL_ACCESS)[number];
 
-export const ACCESS_ABILITIES = ['reports', 'licence', 'releases', 'images', 'managed'] as const;
+export const ACCESS_ABILITIES = ['reports', 'licence', 'releases', 'images', 'managed', 'remote'] as const;
 export type AccessAbility = (typeof ACCESS_ABILITIES)[number];
 export type AccessTraits = Record<AccessAbility, boolean>;
 
 export const ACCESS_TRAITS: Record<InstallAccess, AccessTraits> = {
-  connected: { reports: true, licence: true, releases: true, images: true, managed: true },
-  limited: { reports: false, licence: false, releases: false, images: true, managed: false },
-  offline: { reports: false, licence: false, releases: false, images: false, managed: false },
+  connected: { reports: true, licence: true, releases: true, images: true, managed: true, remote: true },
+  limited: { reports: false, licence: false, releases: false, images: true, managed: false, remote: false },
+  offline: { reports: false, licence: false, releases: false, images: false, managed: false, remote: false },
 };
 
 export const UPGRADE_MODES = ['customer', 'managed', 'bundle'] as const;

@@ -8,7 +8,7 @@ A project groups everything about one system; a resource is one thing in it that
 
 ## Projects
 
-Create a project from **Projects → New project** with a name, an optional description and where it runs: **cloud**, **on-premises** or **hybrid**. Its address is derived from the name. Where it runs decides which providers are suggested first, Google Cloud for cloud and Docker for on-premises; every provider stays available. An on-premises or hybrid project also gets the **On-prem** page, which manages the installation of your product at a customer: its licence, versions and upgrades ([On-premises customers](43-onprem.md)). The projects list shows each project's resources by kind, the providers they run on and their open findings.
+Create a project from **Projects → New project** with a name, an optional description and where it runs: **cloud**, **on-premises** or **hybrid**. Its address is derived from the name. Where it runs decides which providers are suggested first, Google Cloud for cloud and Docker for on-premises; every provider stays available. An on-premises or hybrid project also gets the **On-prem** page, which manages the installation of your product at a customer: its licence, versions and upgrades ([On-premises customers](43-onprem.md)), and with the customer's permission their servers ([Remote access](44-remote-access.md)). The projects list shows each project's resources by kind, the providers they run on and their open findings.
 
 **Project settings** has seven tabs:
 
@@ -33,6 +33,7 @@ wizmoni knows resources by the role they play, not by product, so the map and th
 | Redis | Store: holds data services use | Its INFO over a direct connection; for Memorystore also the instance from the Redis admin API and its Cloud Monitoring metrics | 10 s |
 | ClickHouse | Store: holds data services write and query | Its system tables over the HTTP interface ([Watching ClickHouse](20-clickhouse.md)) | 30 s |
 | PostgreSQL | Store: holds data services write and query | Its statistics views over a normal connection ([Watching PostgreSQL](25-postgres.md)) | 30 s |
+| Machine | Host: a customer's server that runs your product | The agent on that server: processor, memory, disks and the product's containers ([Remote access](44-remote-access.md)) | 60 s |
 | Cluster | Takes the role of its members: NATS servers, Redis or ClickHouse grouped into one | Its members' latest readings, merged ([Clusters](21-clusters.md)) | 10 s |
 
 Every resource has a name unique in the project, an interval, a **Collect** switch and an optional description. **Test connection** checks the settings as typed, with the stored secrets filled in, before saving; **Collect now** runs a collection immediately. A new kind of resource is added in code once and then appears everywhere: see [Working on wizmoni](14-development.md).
@@ -79,6 +80,10 @@ With a direct connection wizmoni reads INFO, PING and SLOWLOG: memory against `m
 ### ClickHouse settings
 
 The HTTP address, a read-only user, the default database, TLS, the `remote_servers` cluster name and where it runs. See [Watching ClickHouse](20-clickhouse.md).
+
+### Machine settings
+
+None: a machine is added on the **Remote access** tab of the On-prem page, and its address exists only inside the connection its agent opened. The same goes for the other services of a customer's server: they are added there without an address or a password, and their other settings, such as thresholds and the interval, are changed here as usual.
 
 ### Cluster settings
 

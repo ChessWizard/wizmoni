@@ -9,6 +9,7 @@ import { useFormat } from '@/shared/lib/format';
 import { ResourceMark } from '@/shared/ui/tech-logos';
 import { ButtonLink, Empty, PageHead } from '@/shared/ui/primitives';
 import { StatusChip, StatusDot } from '@/shared/ui/status';
+import { CollectLine } from './collect-error';
 
 export function ResourcesScreen({ project, initial, canConfigure }: { project: { id: string; slug: string }; initial: ProjectLive; canConfigure: boolean }) {
   const t = useTranslator();
@@ -76,6 +77,12 @@ export function ResourcesScreen({ project, initial, canConfigure }: { project: {
             value: num(head.p95) === null ? (num(head.healthLatencyMs) ? `${format.number(num(head.healthLatencyMs))} ms` : '—') : `${format.number(num(head.p95))} ms`,
           },
         ];
+      case 'machine':
+        return [
+          { label: t('machine.kpi.cpu'), value: format.percent(num(head.cpuPct) === null ? null : (num(head.cpuPct) as number) / 100, 0) },
+          { label: t('machine.kpi.memory'), value: format.percent(num(head.memPct) === null ? null : (num(head.memPct) as number) / 100, 0) },
+          { label: t('machine.kpi.disk'), value: format.percent(num(head.diskPct) === null ? null : (num(head.diskPct) as number) / 100, 0) },
+        ];
       case 'endpoint':
         return [
           { label: t('endpoint.kpi.latency'), value: num(head.latencyMs) === null ? '—' : `${format.number(num(head.latencyMs))} ms` },
@@ -124,7 +131,7 @@ export function ResourcesScreen({ project, initial, canConfigure }: { project: {
                     </div>
                   ))}
                 </div>
-                {resource.error ? <div className="error-text xs trunc" title={resource.error}>{resource.error}</div> : null}
+                <CollectLine error={resource.error} />
               </Link>
             );
           })}

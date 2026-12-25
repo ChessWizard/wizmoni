@@ -1,5 +1,6 @@
 import type { ConsumerDerived, NatsDerived, StreamDerived } from '../nats/derive';
-import type { ConsumesConfig, ProducesConfig, WorkerConfig } from '../resources/kinds';
+import type { ConsumesConfig, ProducesConfig, ShownPlatform, WorkerConfig } from '../resources/kinds';
+import { shownPlatform } from '../resources/kinds';
 import type { CapacityEstimate } from './capacity';
 import { estimateCapacity } from './capacity';
 
@@ -85,7 +86,7 @@ export interface ProducePerf {
 export interface WorkerDerived {
   kind: 'worker';
   at: number;
-  platform: WorkerConfig['platform'];
+  platform: ShownPlatform;
   platformInfo: PlatformInfo;
   instances: number | null;
   instancesSource: 'platform' | 'nats' | 'unknown';
@@ -257,7 +258,7 @@ export function deriveWorker(input: {
   return {
     kind: 'worker',
     at: input.at,
-    platform: config.platform,
+    platform: shownPlatform(config),
     platformInfo: platform,
     instances,
     instancesSource,

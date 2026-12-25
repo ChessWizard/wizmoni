@@ -150,7 +150,7 @@ function arrange(live: ProjectLive, gap: number): Arranged {
     .filter((relation) => relation.fromId !== relation.toId && byId.has(relation.fromId) && byId.has(relation.toId));
 
   const hubs = visible.filter((resource) => roleOf(resource) === 'hub');
-  const stores = visible.filter((resource) => roleOf(resource) === 'store' || roleOf(resource) === 'endpoint');
+  const stores = visible.filter((resource) => roleOf(resource) === 'store' || roleOf(resource) === 'endpoint' || roleOf(resource) === 'host');
   const services = visible.filter((resource) => roleOf(resource) === 'service');
   const readers = new Set(relations.filter((relation) => relation.kind === 'consumes').map((relation) => relation.fromId));
   const sourceIds = new Set(hubs.length ? relations.filter((relation) => relation.kind === 'produces' && !readers.has(relation.fromId)).map((relation) => relation.fromId) : []);
@@ -282,6 +282,8 @@ function useSubtitle() {
         return t('topology.clickhouseSub', { queries: format.rate(n('queryRate')), rows: format.rate(n('insertedRowsRate')) });
       case 'cluster':
         return t('topology.clusterSub', { up: format.number(n('up')), size: format.number(n('size')), rate: format.rate(n('inRate')) });
+      case 'machine':
+        return t('topology.machineSub', { cpu: format.percent(n('cpuPct') === null ? null : (n('cpuPct') as number) / 100, 0), memory: format.percent(n('memPct') === null ? null : (n('memPct') as number) / 100, 0), containers: format.number(n('containers')) });
       case 'endpoint':
         return head.up === 1 ? t('topology.endpointSub', { latency: format.number(n('latencyMs')), status: String(head.statusCode ?? 'tcp') }) : t('topology.endpointDown');
       default:

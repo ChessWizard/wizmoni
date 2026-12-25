@@ -1,4 +1,4 @@
-export const METRIC_FAMILIES = ['api', 'health', 'endpoint', 'platform', 'worker', 'relIn', 'relOut', 'server', 'jetstream', 'total', 'stream', 'consumer', 'cluster', 'member', 'redis', 'redisCmd', 'postgres', 'clickhouse', 'chDisk', 'other'] as const;
+export const METRIC_FAMILIES = ['api', 'health', 'endpoint', 'platform', 'worker', 'relIn', 'relOut', 'server', 'jetstream', 'total', 'stream', 'consumer', 'cluster', 'member', 'redis', 'redisCmd', 'postgres', 'clickhouse', 'chDisk', 'machine', 'machineDisk', 'container', 'other'] as const;
 export type MetricFamily = (typeof METRIC_FAMILIES)[number];
 
 export interface MetricDoc {
@@ -8,13 +8,14 @@ export interface MetricDoc {
   name: string | null;
 }
 
-type FixedFamily = 'api' | 'health' | 'endpoint' | 'platform' | 'worker' | 'server' | 'jetstream' | 'total' | 'cluster' | 'redis' | 'postgres' | 'clickhouse';
-type NamedFamily = 'stream' | 'consumer' | 'member' | 'redisCmd' | 'chDisk' | 'relIn' | 'relOut';
+type FixedFamily = 'api' | 'health' | 'endpoint' | 'platform' | 'worker' | 'server' | 'jetstream' | 'total' | 'cluster' | 'redis' | 'postgres' | 'clickhouse' | 'machine';
+type NamedFamily = 'stream' | 'consumer' | 'member' | 'redisCmd' | 'chDisk' | 'machineDisk' | 'container' | 'relIn' | 'relOut';
 
 const FIXED: readonly { family: FixedFamily; prefix: string; measures: readonly string[] }[] = [
   { family: 'api', prefix: 'api', measures: ['request_rate', 'latency_p50', 'latency_p95', 'latency_p99', 'latency_mean', 'error_pct', 'client_error_pct', 'concurrency', 'concurrency_peak', 'concurrency_pct', 'in_flight', 'instances'] },
   { family: 'health', prefix: 'health', measures: ['up', 'latency_ms', 'status', 'cert_days_left', 'latency_p50', 'latency_p95', 'latency_p99'] },
   { family: 'endpoint', prefix: 'endpoint', measures: ['up', 'latency_ms', 'status', 'cert_days_left', 'latency_p50', 'latency_p95', 'latency_p99'] },
+  { family: 'machine', prefix: 'machine', measures: ['up', 'latency_ms', 'uptime', 'cpu_pct', 'steal_pct', 'load', 'mem_used', 'mem_total', 'mem_pct', 'swap_used', 'disk_pct', 'containers', 'containers_down'] },
   { family: 'platform', prefix: 'platform', measures: ['cpu', 'memory', 'min_instances', 'max_instances', 'restarts', 'ready'] },
   { family: 'worker', prefix: 'worker', measures: ['instances', 'ack_rate', 'arrival_rate', 'backlog'] },
   {
@@ -54,6 +55,8 @@ const NAMED: readonly { family: NamedFamily; prefix: string; measures: readonly 
   { family: 'member', prefix: 'member', measures: ['up', 'in'] },
   { family: 'redisCmd', prefix: 'redis.cmd', measures: ['p50', 'p99', 'usec'] },
   { family: 'chDisk', prefix: 'ch.disk', measures: ['free', 'used_pct'] },
+  { family: 'machineDisk', prefix: 'machine.disk', measures: ['free', 'used_pct', 'inodes_pct'] },
+  { family: 'container', prefix: 'container', measures: ['cores', 'memory', 'restarts'] },
   { family: 'relIn', prefix: 'rel', measures: ['ack_rate', 'arrival_rate', 'backlog', 'utilization', 'required_instances', 'per_instance_rate'] },
   { family: 'relOut', prefix: 'out', measures: ['pub_rate'] },
 ];

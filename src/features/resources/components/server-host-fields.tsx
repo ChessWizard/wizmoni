@@ -1,11 +1,13 @@
 'use client';
 
 import type { ReactNode } from 'react';
+import { describesRemote } from '@/core/remote/model';
 import type { ServerHost, ServerHostConfig } from '@/core/resources/kinds';
 import { KUBERNETES_WORKLOADS, SERVER_HOSTS } from '@/core/resources/kinds';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { SelectBox } from '@/shared/ui/select-box';
+import { RemotePlaceField } from './access-fields';
 
 function list(text: string): string[] {
   return text
@@ -32,6 +34,7 @@ export function ServerHostFields({
 }) {
   const t = useTranslator();
   const { gce, docker, kubernetes } = value;
+  if (value.host === 'docker' && describesRemote(docker.host)) return <RemotePlaceField label={t('server.field.host')} name={docker.composeService} unit={docker.unit} />;
   return (
     <>
       <div className="field full">

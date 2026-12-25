@@ -2,13 +2,14 @@
 
 import { revalidatePath } from '@/services/panel/revalidate';
 import { z } from 'zod';
-import type { ApiConfig, ApiSecret, ClickHouseConfig, ClusterConfig, ClickHouseSecret, EndpointConfig, EndpointSecret, NatsConfig, NatsSecret, PostgresConfig, PostgresSecret, RedisConfig, RedisSecret, ResourceKind, WorkerConfig, WorkerSecret } from '@/core/resources/kinds';
+import type { ApiConfig, ApiSecret, ClickHouseConfig, ClusterConfig, ClickHouseSecret, EndpointConfig, EndpointSecret, MachineConfig, NatsConfig, NatsSecret, PostgresConfig, PostgresSecret, RedisConfig, RedisSecret, ResourceKind, WorkerConfig, WorkerSecret } from '@/core/resources/kinds';
 import { healthEndpointConfig } from '@/core/apis/derive';
 import { configSchemaFor, mergeSecret, RESOURCE_KINDS, SECRET_FIELDS } from '@/core/resources/kinds';
 import { audit } from '@/services/audit/log';
 import { requireAccess } from '@/services/auth/guard';
 import { collectResource } from '@/services/collectors/collect';
 import { probeEndpoint } from '@/services/endpoints/probe';
+import { readMachine } from '@/services/machines/monitor';
 import { probeClient } from '@/services/nats/client';
 import { probeMonitor } from '@/services/nats/monitor';
 import { platformInfo } from '@/services/platforms/workers';
@@ -232,6 +233,13 @@ export async function testResourceAction(projectId: string, input: ResourceFormI
         lines.push(grant.monitor || grant.superuser ? { ok: true, key: 'test.postgresMonitor' } : { ok: false, key: 'test.postgresNoMonitor' });
       } catch (error) {
         lines.push({ ok: false, key: 'test.postgresFail', params: { error: describeError(error) } });
+      }
+    } else if (kind === 'machine') {
+      try {
+        const { reading, latencyMs } = await readMachine(config.data as MachineConfig);
+        lines.push({ ok: true, key: 'test.machineOk', params: { name: reading.name || '—', containers: String(reading.containers.length), latency: String(latencyMs) } });
+      } catch (error) {
+        lines.push({ ok: false, key: 'test.machineFail', params: { error: describeError(error) } });
       }
     } else if (kind === 'cluster') {
       const count = parsed.data.members?.length ?? 0;

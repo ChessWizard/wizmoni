@@ -52,7 +52,9 @@ src/
 | `core/claude/*` | Prompts, scopes and their settings, what each model accepts |
 | `core/auth/claims.ts`, `roles.ts` | The areas and their four levels, what each role starts with, one person's exceptions, and who may change whom |
 | `core/projects/traits.ts` | The project types (cloud, on-premises, hybrid) and what each one opens; screens ask for a trait, not for a type |
-| `core/onprem/*` | On-premises customers without I/O: versions and their order (`version.ts`), the release manifest and its checks (`release.ts`), licences and their dates (`licence.ts`, `dates.ts`), which version an installation may install next (`upgrade.ts`), what each kind of access allows (`access.ts`), the report of a server (`report.ts`), what needs attention (`attention.ts`) and the e-mails to customers (`mail.ts`) |
+| `core/onprem/*` | On-premises customers without I/O: versions and their order (`version.ts`), the release manifest and its checks (`release.ts`), licences and their dates (`licence.ts`, `dates.ts`), which version an installation may install next (`upgrade.ts`), what each kind of access allows (`access.ts`), the report of a server (`report.ts`), the script's name, folder and commands on a server (`tool.ts`), what needs attention (`attention.ts`) and the e-mails to customers (`mail.ts`) |
+| `core/remote/*` | Remote access without I/O: the permissions, the state an agent reports, the private addresses of its services and which resources they become (`model.ts`, `drafts.ts`) |
+| `core/machines/derive.ts` | A machine's readings: processor, memory, disks and containers |
 | `core/environments/*` | The kinds of values and what is checked in each, reading and writing `.env` files, which names each target accepts, and the difference between an environment and a target |
 | `core/appearance/looks.ts` | The console's themes and where each puts the menu |
 | `services/collectors/collect.ts` | One collection: read → derive → frame → state → rules → findings |
@@ -82,7 +84,10 @@ src/
 | `features/bots/whatsapp/*` | Incoming WhatsApp messages: the webhook, one person's messages in order, playing flows and waking the ones that wait (`flow-timers.ts`, every 5 seconds) |
 | `services/environments/*` | Values and their versions, the secret stores (built in, Google Secret Manager, Vault), one file per kind of target, approvals, showing a value, the keys servers fetch with, and the hourly comparison |
 | `services/onprem/*` | Products, signing keys, releases, installations, licences and upgrades; the check-in of servers (`checkin.ts`), image logins (`registry.ts`), packages for closed networks (`package.ts`), the approval page and the reminders (`watch.ts`) |
-| `public/wizmoni-onprem.sh`, `public/wizmoni-release.sh` | The tool on a customer's server and the tool for the CI that signs releases: POSIX shell with `openssl`, no installation. `tests/onprem-tool.test.ts` runs both against a stub Docker |
+| `services/remote/*` | Remote access: the encrypted channel (`wire.ts`), the streams inside it (`tunnel.ts`), opening, confirming and ending (`links.ts`), who is asking (`context.ts`), services, logs, commands and the console |
+| `services/net/dial.ts` | The one place where a connection to an `….agent.internal` address goes through the agent; the clients of every kind use it |
+| `public/onprem-server.sh`, `public/onprem-release.sh` | The script on a customer's server and the script for the CI that signs releases: POSIX shell with `openssl`, no installation. They are handed out under any name, so neither may rely on its own, and neither names wizmoni. `tests/onprem-tool.test.ts` runs both against a stub Docker and systemd |
+| `public/onprem-access.mjs` | The agent on a customer's server: one file for Node.js without dependencies. It enforces what the customer allows; the script on the server knows its hash (`AGENT_SHA256`), so a change to it needs the new hash there. `tests/onprem-access-tool.test.ts` and `tests/remote-*.test.ts` cover both sides |
 | `proxy.ts` | Outside the layers: runs before each screen request and passes the page's path on, so that a signed-out visitor returns to it after signing in (`core/auth/return-path.ts` decides which paths are safe); the API, assets, status pages and sign-in skip it |
 
 ## Background jobs
@@ -96,7 +101,7 @@ src/
 | Backups | 30 s | Runs policies that are due |
 | Rollups | 1 min | Rolls raw frames up into minute rollups and minutes into hourly rollups, from each tier's watermark |
 | Periodic review | 1 min check | Starts the assistant's review of one project when its interval has passed |
-| On-premises customers | 1 min | Closes upgrades whose window or time has passed, notices servers that stopped reporting and sends the licence reminders that are due |
+| On-premises customers | 1 min | Closes upgrades whose window or time has passed, notices servers that stopped reporting and agents that are away, and sends the licence reminders that are due |
 | Environment targets | 10 min check | Compares each target that was last compared about an hour ago with what wizmoni sent to it |
 | Retention | 1 h | Drops metric partitions or chunks past their tier's retention, makes the next partitions, deletes old notifications, sweeps finished agent jobs and unused pairing codes |
 
@@ -118,10 +123,14 @@ Everything a customer's server or your CI may call is under `/api/onprem/`, so a
 | `GET releases/:version/:file` | A server | The manifest, its signature and the file package of a release it may install |
 | `POST runs`, `POST runs/:id` | A server | Opens an upgrade when it is its turn; reports each step and the result |
 | `POST releases` | CI, with the publishing token | Adds a signed release as a draft |
-| `GET tool/:name` | Anyone | The two shell scripts, which hold nothing secret |
+| `GET tool/server/:name`, `GET tool/release/:name`, `GET tool/onprem-access.mjs` | Anyone | The two shell scripts under the name asked for, and the agent. They hold nothing secret |
 | `GET`, `POST approvals/:token` | The customer's contact | The page that approves or declines a maintenance window |
+| `POST access/enroll`, `POST access/close` | The script on the server, with the server's token | Exchanges the public keys of a remote access; ends it |
+| `POST access/hello`, `pull`, `push`, `leave` | The agent | Starts the encrypted channel, waits for requests, sends answers, says goodbye |
 
 A token is stored as an HMAC and opens one server or one product. Servers verify licences and releases with public keys only.
+
+The channel of a [remote access](44-remote-access.md) lives in the memory of one server process. `access/pull` is a long poll that waits up to 25 seconds; everything in it is encrypted between the agent and wizmoni, and every stream inside it has its own flow control. A client reaches a service at the customer by its private address, such as `postgres://orders-db.<key>.agent.internal:5432`; no other code has to know that an agent is in between.
 
 ## Live screens
 

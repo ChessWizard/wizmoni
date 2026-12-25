@@ -3,10 +3,11 @@ import type { ClickHouseDerived } from '@/core/clickhouse/derive';
 import type { PostgresDerived } from '@/core/postgres/derive';
 import type { ClusterDerived } from '@/core/clusters/derive';
 import type { EndpointDerived } from '@/core/endpoints/derive';
+import { fullestDisk, troubledContainers } from '@/core/machines/derive';
 import type { NatsDerived } from '@/core/nats/derive';
 import type { RedisDerived } from '@/core/redis/derive';
-import type { CallsConfig, ClusterConfig, ConsumesConfig, DependsConfig, ProducesConfig, RelationShape, ResourceKind, UsesConfig } from '@/core/resources/kinds';
-import { assertNever, isResourceKind } from '@/core/resources/kinds';
+import type { ApiConfig, CallsConfig, ClusterConfig, ConsumesConfig, DependsConfig, ProducesConfig, RelationShape, ResourceKind, UsesConfig, WorkerConfig } from '@/core/resources/kinds';
+import { assertNever, isResourceKind, shownPlatform } from '@/core/resources/kinds';
 import type { ResourceDerived } from '@/core/resources/derived';
 import type { WorkerDerived } from '@/core/workers/derive';
 import type { ResourceInput } from '@/core/system/adapters';
@@ -112,6 +113,7 @@ export async function stateOf(resourceId: string) {
 function sparkKeys(derived: ResourceDerived | null): string[] {
   if (!derived) return [];
   if (derived.kind === 'endpoint') return ['endpoint.latency_ms', 'endpoint.up'];
+  if (derived.kind === 'machine') return ['machine.cpu_pct', 'machine.mem_pct', 'machine.disk_pct', 'machine.load'];
   if (derived.kind === 'redis') {
     return ['redis.ops_rate', 'redis.mem_pct', 'redis.mem_used', 'redis.hit_ratio', 'redis.latency_ms', 'redis.clients', 'redis.evicted_rate', 'redis.cpu', 'redis.keys', 'redis.net_in_rate'];
   }
@@ -254,6 +256,15 @@ function headline(derived: ResourceDerived | null): Record<string, number | stri
       p95: derived.traffic?.latency.p95 ?? null,
       healthUp: derived.health ? (derived.health.up ? 1 : 0) : null,
       healthLatencyMs: derived.health?.latencyMs ?? null,
+    };
+  }
+  if (derived.kind === 'machine') {
+    return {
+      cpuPct: derived.cpuPct,
+      memPct: derived.memory.usedPct,
+      diskPct: fullestDisk(derived)?.usedPct ?? null,
+      containers: derived.containers.filter((container) => container.state === 'running').length,
+      troubled: troubledContainers(derived).length,
     };
   }
   if (derived.kind === 'endpoint') {
@@ -494,6 +505,8 @@ export async function projectLive(projectId: string): Promise<ProjectLive> {
       case 'endpoint':
         endpointById.set(resource.id, state.derived?.kind === 'endpoint' ? state.derived : null);
         break;
+      case 'machine':
+        break;
       case 'clickhouse':
         clickhouseById.set(resource.id, state.derived?.kind === 'clickhouse' ? state.derived : null);
         break;
@@ -510,7 +523,7 @@ export async function projectLive(projectId: string): Promise<ProjectLive> {
         assertNever(resource.kind);
     }
     statusById.set(resource.id, resource.enabled ? state.status : 'UNKNOWN');
-    const platform = (resource.config as { platform?: unknown }).platform;
+    const { platform } = resource.kind === 'worker' || resource.kind === 'api' ? { platform: shownPlatform(resource.config as WorkerConfig | ApiConfig) } : (resource.config as { platform?: unknown });
     inputs.push({
       id: resource.id,
       name: resource.name,

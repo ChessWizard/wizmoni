@@ -6,6 +6,7 @@ import { request as httpsRequest } from 'node:https';
 import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
 import type { ClickHouseConfig, ClickHouseSecret } from '@/core/resources/kinds';
+import { httpConnection } from '@/services/net/dial';
 import type { TlsMaterial } from '@/services/net/http';
 import { httpCall } from '@/services/net/http';
 
@@ -162,6 +163,7 @@ export async function chExportToFile(access: ClickHouseAccess, sql: string, file
   const target = new URL(`${access.url.replace(/\/+$/, '')}/?${params.toString()}`);
   const secure = target.protocol === 'https:';
   const send = secure ? httpsRequest : httpRequest;
+  const tlsOptions = secure ? { ca: access.tls.ca || undefined, cert: access.tls.cert || undefined, key: access.tls.key || undefined, servername: access.tls.serverName || undefined, rejectUnauthorized: !access.tls.insecure } : {};
   const response = await new Promise<IncomingMessage>((resolve, reject) => {
     const request = send(
       {
@@ -176,15 +178,8 @@ export async function chExportToFile(access: ClickHouseAccess, sql: string, file
           'x-clickhouse-user': access.username,
           ...(access.password ? { 'x-clickhouse-key': access.password } : {}),
         },
-        ...(secure
-          ? {
-              ca: access.tls.ca || undefined,
-              cert: access.tls.cert || undefined,
-              key: access.tls.key || undefined,
-              servername: access.tls.serverName || undefined,
-              rejectUnauthorized: !access.tls.insecure,
-            }
-          : {}),
+        ...tlsOptions,
+        ...httpConnection(target, tlsOptions),
       },
       resolve,
     );

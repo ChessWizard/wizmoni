@@ -2,7 +2,7 @@ import type { ApiDerived } from '../apis/derive';
 import { mean } from '../metrics/flatten';
 import { CONFIRM_GAP, CONFIRM_INTERMITTENT, CONFIRM_STATE } from '../insights/confirm';
 import type { FailureClass } from '../insights/reach';
-import { classifyFailure, failureParams, targetSide } from '../insights/reach';
+import { accessGap, classifyFailure, failureParams, targetSide } from '../insights/reach';
 import { platformGap } from './failure';
 import type { HistoryFrame, RuleContext, RuleDefinition, RuleHit } from './types';
 import { holding, lastValues, sustainedMin } from './types';
@@ -158,7 +158,7 @@ export const apiHealthFailing: RuleDefinition<{ _: boolean }> = {
   evaluate({ derived, reach }) {
     const current = api(derived);
     const failure = current ? healthFailure(current) : null;
-    if (!current?.health || failure === null || failure === 'timeout') return [];
+    if (!current?.health || failure === null || failure === 'timeout' || accessGap(failure)) return [];
     const serving = servingRate(current);
     const isServing = serving !== null && serving > 0;
     if (!reach?.outage && targetSide(failure) && !isServing) return [];

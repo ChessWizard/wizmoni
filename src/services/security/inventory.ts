@@ -108,7 +108,7 @@ export async function localInventory(projectId: string): Promise<InventoryItem[]
     presentedByResource(projectId),
     prisma.envEntry.findMany({ where: { projectId, kind: 'secret', version: { gt: 0 } }, orderBy: { key: 'asc' }, include: { environment: { select: { key: true, name: true } } } }),
     prisma.envToken.findMany({ where: { projectId, revokedAt: null }, orderBy: { createdAt: 'asc' }, include: { environment: { select: { key: true, name: true } } } }),
-    prisma.installationServer.findMany({ where: { installation: { projectId }, tokenHash: { not: null } }, orderBy: { position: 'asc' }, include: { installation: { select: { customer: true } } } }),
+    prisma.installationServer.findMany({ where: { installation: { projectId }, tokenHash: { not: null } }, orderBy: { position: 'asc' }, include: { installation: { select: { customer: true } }, remote: { select: { id: true, lastSeenAt: true, createdAt: true, endedAt: true } } } }),
   ]);
   const items: InventoryItem[] = [];
   for (const credential of credentials) {
@@ -215,6 +215,17 @@ export async function localInventory(projectId: string): Promise<InventoryItem[]
       resourceId: null,
       credentialId: null,
       detail: { field: 'token', format: 'onprem', lastUsedAt: server.lastSeenAt?.getTime() ?? null, changedAt: (server.connectedAt ?? server.createdAt).getTime() },
+      expiresAt: null,
+    });
+    if (!server.remote || server.remote.endedAt) continue;
+    items.push({
+      key: `token:remote:${server.remote.id}`,
+      kind: 'token',
+      name: server.name,
+      account: server.installation.customer,
+      resourceId: null,
+      credentialId: null,
+      detail: { field: 'key', format: 'remote', lastUsedAt: server.remote.lastSeenAt?.getTime() ?? null, changedAt: server.remote.createdAt.getTime() },
       expiresAt: null,
     });
   }

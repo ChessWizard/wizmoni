@@ -1,4 +1,5 @@
 import type { Percentiles } from '../metrics/percentiles';
+import { readableAddress } from '../remote/model';
 import type { EndpointConfig } from '../resources/kinds';
 
 /** What one check of an endpoint saw. */
@@ -57,7 +58,7 @@ export function deriveEndpoint(config: EndpointConfig, probe: EndpointProbe, rol
   return {
     kind: 'endpoint',
     at: probe.at,
-    target: config.target,
+    target: readableAddress(config.target),
     scheme: schemeOf(config.target),
     up: probe.ok,
     slow: probe.ok && probe.latencyMs !== null && probe.latencyMs > config.slowMs,

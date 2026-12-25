@@ -13,6 +13,7 @@ import { ButtonLink, Chip, Empty, Kv, Notice, PageHead, Panel, Trail } from '@/s
 import { StatusChip } from '@/shared/ui/status';
 import { AnalyseButton, AskClaudeButton } from '@/features/assistant/components/ask-claude';
 import { collectNowAction } from '@/features/resources/actions';
+import { CollectNotice } from '@/features/resources/components/collect-error';
 import type { ChartPreset } from './history-chart';
 import { HistoryChart } from './history-chart';
 import { PipelineView } from './pipeline-view';
@@ -57,7 +58,7 @@ export function NatsScreen({
     return (
       <div className="page">
         <PageHead eyebrow={<Trail steps={[{ label: t('nav.resources'), href: `/p/${project.slug}/resources` }]} />} title={live.name} actions={actions} />
-        {live.error ? <Notice tone="crit">{t('resources.lastError', { error: live.error })}</Notice> : null}
+        <CollectNotice error={live.error} />
         <div className="panel">
           <Empty title={t('resources.waiting.title')} body={t('resources.waiting.body', { interval: live.intervalSec })} />
         </div>
@@ -144,7 +145,7 @@ export function NatsScreen({
         lede={t('nats.lede', { version: server.version, uptime: format.duration(server.uptimeSec), latency: format.number(server.latencyMs) })}
         actions={actions}
       />
-      {live.error ? <Notice tone="crit">{t('resources.lastError', { error: live.error })}</Notice> : null}
+      <CollectNotice error={live.error} />
       {server.restarted ? <Notice tone="warn">{t('nats.restarted')}</Notice> : null}
 
       <div className="grid cols-6">

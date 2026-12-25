@@ -3,6 +3,7 @@ import type { EnvTarget, SecretStore } from '@prisma/client';
 import type { EntryInput, EnvironmentInput, ImportInput, StoreInput, TargetInput } from '@/core/environments/model';
 import { MAX_ENTRIES, STAGES, TARGET_SCHEMAS, gcpStoreSchema, kindOf, slugOf, targetNeeds, vaultStoreSchema } from '@/core/environments/model';
 import { hostOf } from '@/core/hosts/target';
+import { describesRemote } from '@/core/remote/model';
 import { encryptSecret } from '@/services/auth/crypto';
 import { prisma } from '@/services/db/client';
 import { GCP_CREDENTIAL_KINDS } from '@/services/gcp/auth';
@@ -149,7 +150,7 @@ async function targetData(projectId: string, input: TargetInput, current: EnvTar
   if (needs === 'resource') {
     const resource = await prisma.resource.findFirst({ where: { id: input.resourceId ?? '', projectId } });
     const host = resource ? hostOf((resource as unknown as ResourceRecord).kind, resource.config).type : 'none';
-    const fits = input.kind === 'cloud_run' ? host.startsWith('cloud_run') : host === input.kind;
+    const fits = input.kind === 'customer_server' ? resource?.kind === 'machine' : input.kind === 'cloud_run' ? host.startsWith('cloud_run') : host === input.kind && !describesRemote(resource?.config);
     if (!resource || !fits) throw new EnvError('env.error.resource');
   }
   if (needs === 'server' && !input.secret && !current?.secret) throw new EnvError('env.error.sshKey');

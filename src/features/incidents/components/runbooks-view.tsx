@@ -38,7 +38,7 @@ interface Draft {
 }
 
 const ACTION_TYPES: ActionType[] = ['none', 'flow', 'link', 'command', 'analysis'];
-const KINDS = ['nats', 'redis', 'clickhouse', 'postgres', 'worker', 'api', 'endpoint', 'cluster'];
+const KINDS = ['nats', 'redis', 'clickhouse', 'postgres', 'worker', 'api', 'endpoint', 'machine', 'cluster'];
 
 function stepDraft(index: number, step?: RunbookRow['steps'][number]): StepDraft {
   const action = step?.action ?? { type: 'none' as const };

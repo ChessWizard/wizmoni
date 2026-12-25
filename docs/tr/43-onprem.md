@@ -4,7 +4,7 @@
 
 # On-prem müşteriler
 
-Bazı müşteriler ürününüzü kendi sunucularında çalıştırır ve siz o sunuculara erişemezsiniz. wizmoni bu kurulumları yönetir: lisanslarını oluşturur, her müşteriye doğru sürümü sunar, yeni sürümü haber verir ve nerede neyin çalıştığını gösterir. Müşterinin sunucusuna hiçbir zaman bağlantı açmaz.
+Bazı müşteriler ürününüzü kendi sunucularında çalıştırır ve siz o sunuculara erişemezsiniz. wizmoni bu kurulumları yönetir: lisanslarını oluşturur, her müşteriye doğru sürümü sunar, yeni sürümü haber verir ve nerede neyin çalıştığını gösterir. Müşterinin sunucusuna hiçbir zaman bağlantı açmaz; bağlantıyı sunucular kurar. Müşteri sunucusunu görmenizi ve yönetmenizi de isterse [uzaktan erişimi](44-remote-access.md) açabilir.
 
 Sayfalar, türü on-prem ya da hibrit olan projede **İşletim → On-prem**, konsol menüsünde ise **Ürünler** altındadır.
 
@@ -16,7 +16,7 @@ Sayfalar, türü on-prem ya da hibrit olan projede **İşletim → On-prem**, ko
 | Kurulum | Ürünün tek bir müşterideki hâli: bir proje ve tek sistem olarak çalışan bir ya da birden çok sunucu |
 | Lisans | Ürünü kimin, ne zamana kadar ve hangi sınırlarla kullanabileceğini söyleyen imzalı dosya |
 | Sürüm | Ürünün bir versiyonu: imajları, dosyaları ve yükseltme adımları. CI'ınızda imzalanır |
-| Sunucu aracı | `wizmoni-onprem.sh`: müşterinin sunucularında çalışan tek bir kabuk betiği |
+| Sunuculardaki betik | Müşterinin sunucularındaki işleri yapan tek bir kabuk dosyası. Adını siz seçersiniz; buradaki örneklerde `onprem.sh` |
 
 1. **Ürünler** altında **ürünü ekleyin**. Lisans anahtarını oluşturun, sürüm anahtarınızı ekleyin ve planları tanımlayın.
 2. **Her müşteri için bir proje açın.** Türünü on-prem ya da hibrit seçin ve içinde kurulumu tanımlayın.
@@ -25,7 +25,7 @@ Sayfalar, türü on-prem ya da hibrit olan projede **İşletim → On-prem**, ko
 5. CI'ınızdan **bir sürüm yayınlayın**; önce pilot müşterilere, sonra herkese açın.
 6. **Müşteri** tek komutla **yükseltir** ya da sunucuların bunu kendiliğinden yapacağı bir zamanı onaylar.
 
-Soran sunucudur, cevaplayan wizmoni'dir. Bağlı bir sunucu beş dakikada bir adresinize HTTPS bağlantısı açar, hangi sürümü çalıştırdığını ve durumunu bildirir; yenilenen lisansı, kurabileceği sürümü ve müşterinin onayladığı yükseltmeyi alır. Müşteri tarafında port açılmaz; wizmoni onların sunucularına ait hiçbir parola ya da anahtar tutmaz. Bağlantı bir süre kesilirse hiçbir şey durmaz: her sunucu lisansını kendisi doğrular.
+Soran sunucudur, cevaplayan wizmoni'dir. Bağlı bir sunucu beş dakikada bir adresinize HTTPS bağlantısı açar, hangi sürümü çalıştırdığını ve durumunu bildirir; yenilenen lisansı, kurabileceği sürümü ve müşterinin onayladığı yükseltmeyi alır. Müşteri tarafında port açılmaz; wizmoni onların sunucularına ait hiçbir parola tutmaz. Bağlantı bir süre kesilirse hiçbir şey durmaz: her sunucu lisansını kendisi doğrular.
 
 ## Müşterinin sunucuları nereye erişebilir
 
@@ -38,6 +38,7 @@ Her müşterinin izin verdiği şey farklıdır. Bunu kurulumun ayarlarında se�
 | Lisans yenileme | Sunucular kendileri alır | Gönderdiğiniz dosyayla | Gönderdiğiniz dosyayla |
 | Yeni sürümler | Sunucular kendileri indirir | İmzalı paketle | İçinde imajlar da olan imzalı paketle |
 | Buradan başlatılan yükseltme | Müşterinin onayladığı pencerede | Yapılamaz | Yapılamaz |
+| [Uzaktan erişim](44-remote-access.md) | Müşteri açarsa | Yapılamaz | Yapılamaz |
 
 Lisans, imzalar ve yükseltme komutu üçünde de aynıdır; hiçbirinde içeriye port açılmaz.
 
@@ -54,17 +55,17 @@ Lisans, imzalar ve yükseltme komutu üçünde de aynıdır; hiçbirinde içeriy
 
 İkisi bilerek ayrıdır. wizmoni'ye giren biri bile müşterinin sunucusuna bir şey kurduramaz; çünkü sunucular CI'ınızın imzalamadığı sürümü kabul etmez.
 
-Sürüm anahtarını kendi bilgisayarınızda, **Ürünler → Anahtarlar** sekmesinden indirebileceğiniz sürüm aracıyla oluşturun:
+Sürüm anahtarını kendi bilgisayarınızda, **Ürünler → Anahtarlar** sekmesinden indirebileceğiniz sürüm betiğiyle oluşturun:
 
 ```bash
-sh wizmoni-release.sh keygen --out release-key.pem
+sh onprem-release.sh keygen --out release-key.pem
 ```
 
-`release-key.pem` dosyasını CI'ınızın gizli değerlerine `WIZMONI_RELEASE_KEY` adıyla koyun, `release-key.pub.pem` dosyasını **Sürüm anahtarları** altına ekleyin.
+`release-key.pem` dosyasını CI'ınızın gizli değerlerine `RELEASE_KEY` adıyla koyun, `release-key.pub.pem` dosyasını **Sürüm anahtarları** altına ekleyin.
 
 **Yeni bir lisans anahtarı.** **Yeni anahtar**, sıradaki anahtarı oluşturur; sunucular açık anahtarını öğrenirken bu anahtar bekler. **Etkinleştir** dediğinizde yeni lisansları o imzalar, eskisi de kabul edilmeye devam eder. Geçerli hiçbir lisans eski anahtarla imzalı değilse onu kullanımdan kaldırın. Yeni açık anahtarı, etkinleştirmeden önce ürününüze ekleyin.
 
-**Yeni bir sürüm anahtarı.** Onu wizmoni'ye ekleyin ve hâlâ eski anahtarla imzalanan, ama yenisini de taşıyan bir sürüm yayınlayın: `prepare … --add-key new-key.pub.pem`. Bütün müşteriler o sürümü kurunca yeni anahtarla imzalamaya başlayın, sonra eskisini kullanımdan kaldırın. Sunucu öğrendiği anahtara güvenmeye devam eder; bir özel anahtar sızarsa o anahtarın dosyasını her sunucuda `.wizmoni-onprem/keys/release` klasöründen de silin.
+**Yeni bir sürüm anahtarı.** Onu wizmoni'ye ekleyin ve hâlâ eski anahtarla imzalanan, ama yenisini de taşıyan bir sürüm yayınlayın: `prepare … --add-key new-key.pub.pem`. Bütün müşteriler o sürümü kurunca yeni anahtarla imzalamaya başlayın, sonra eskisini kullanımdan kaldırın. Sunucu öğrendiği anahtara güvenmeye devam eder; bir özel anahtar sızarsa o anahtarın dosyasını her sunucuda, ürünün klasöründeki `.onprem/keys/release` altından da silin.
 
 ### Lisans planları
 
@@ -99,6 +100,20 @@ updates.example.com {
 
 `https://updates.example.com` adresini ürünün ayarlarında **Müşteri sunucularının bağlandığı adres** altına yazın. Bütün ürünler aynı adresi kullanır.
 
+### Sunuculardaki betik
+
+Müşterinin sunucusundaki işleri tek bir kabuk betiği yapar: sunucuyu bağlar, lisansı güncel tutar, sürümleri kurar ve müşteri izin verirse uzaktan erişimi açar. Hangi adı verirseniz verin çalışır. wizmoni'nin her müşteri için önereceğini, ürünün ayarlarındaki **Sunuculardaki betik** belirler:
+
+| Ayar | Anlamı |
+|---|---|
+| **Dosya adı** | İstediğiniz ad; alt klasörde de olabilir: `onprem.sh`, `scripts/orders.sh` ya da `tools/orders` |
+| **Ürünün sunucudaki klasörü** | Ürünün dosyalarının durduğu yer. Boş bırakılırsa `/opt/` altında, ürünün kısa adını taşıyan klasördür |
+| **Bu klasörün dışındaki servisler** | Yalnızca ürünü o klasördeki bir Compose dosyası başlatmıyorsa ([Ürün nasıl çalışıyor](#ürün-nasıl-çalışıyor)) |
+
+Komutlar, paketler ve e-postalar bunları kullanır. Sunucusunda başka bir şey gereken müşteri için **On-prem → Ayarlar** altında ayrıca belirlersiniz; ad, sunucuyu bağlarken de değiştirilebilir. Bağlanan sunucu betiğinin gerçek yerini bildirir, o andan sonra bu yer geçerlidir.
+
+wizmoni her komutu tam yoluyla gösterir, örneğin `sudo sh /opt/orders-suite/onprem.sh status`. Bu sayfadaki örneklerde klasör yazılmamıştır.
+
 ## Sürüm yayınlamak
 
 Bir sürümü, kodunuzun yanında tuttuğunuz `release.json` anlatır:
@@ -132,29 +147,32 @@ Bir sürümü, kodunuzun yanında tuttuğunuz `release.json` anlatır:
 | `from` | Üzerine kurulabildiği en eski sürüm |
 | `stop` | Bundan önce daha yeni bir sürüm kurulamıyorsa `true`; örneğin uzun bir veri taşıma yüzünden |
 | `needs.diskMb` | Gereken boş disk alanı |
-| `images` | Her biri özetiyle (digest) indirilen imajlar. `roles`, imajı o görevdeki sunucularla sınırlar |
+| `images` | Her biri özetiyle (digest) indirilen imajlar. `roles`, imajı o görevdeki sunucularla sınırlar. İmajı olmayan bir üründe yazılmaz |
 | `env` | Uygulamanın `.env` dosyasına yazılacak satırlar. `{version}` sürüm numarasına dönüşür, dosyadaki diğer satırlar olduğu gibi kalır |
-| `steps` | Sırasıyla yapılacaklar. `do`: `files` (paketteki dosyaları yerine koyar), `stop` (container'ları durdurur) ya da `up` (yeni sürümü başlatır). `run`, paketteki bir betiği çalıştırır. `roles` adımı bazı sunucularla, `once` onların ilkiyle sınırlar. `"changes": false`, yedek gibi veriyi değiştirmeyen bir betiği işaretler |
-| `start` | `docker compose up -d` yetmiyorsa uygulamayı başlatan betik. Geri dönüşte de çalışır; başlatacağı sürümü her zaman `WIZMONI_TO` değişkeninde bulur |
-| `health` | Container'lar `seconds` saniye içinde sağlıklı olmalı; `url` verildiyse sunucuda yanıt vermelidir |
+| `steps` | Sırasıyla yapılacaklar. `do`: `files` (paketteki dosyaları yerine koyar), `stop` (ürünün container'larını ve systemd servislerini durdurur; sürümün olduğu gibi bıraktıkları adımlardan sonra yeniden başlar) ya da `up` (yeni sürümü başlatır). `run`, paketteki bir betiği çalıştırır. `roles` adımı bazı sunucularla, `once` onların ilkiyle sınırlar. `"changes": false`, yedek gibi veriyi değiştirmeyen bir betiği işaretler. `"names": { "tr": "Yedek al" }`, adımın adını müşterinin dilinde verir |
+| `start` | `docker compose up -d` ya da systemd servislerini yeniden başlatmak yetmiyorsa ürünü başlatan betik. Geri dönüşte de çalışır; başlatacağı sürümü her zaman `RELEASE_TO` değişkeninde bulur |
+| `formerStart` | Betik sunucuya gelmeden önce kurulmuş bir sürüme dönerken kullanılacak başlatma betiği. Ürünün klasöründen, o sürümde yoksa bu sürümün dosyalarından alınır. Yazılmazsa böyle bir sürüme yalnızca klasöründeki Compose'un ya da systemd'nin başlattığı ürünler dönebilir |
+| `health` | Container'lar `seconds` saniye içinde sağlıklı, systemd servisleri çalışır durumda olmalıdır. Kendi sağlık kontrolü olmayanların on saniye ayakta kalması gerekir; durmadan çöken bir servis böyle fark edilir. `url` verildiyse sunucuda yanıt vermelidir. Başka türlü çalışan bir ürünü sunucu yalnızca `url` ile değerlendirebilir |
 | `notes` | Yenilikler. Müşteri kendi dilinde okur |
 
-Betikler sürümleri `WIZMONI_FROM` ve `WIZMONI_TO`, sunucunun görevini `WIZMONI_ROLE`, uygulamanın klasörünü `WIZMONI_APP`, sürümün dosyalarını `WIZMONI_BUNDLE` değişkeninde bulur. `WIZMONI_BACKUP` ise kendi yedekleri için, bir sonraki yükseltmeye kadar saklanan bir klasördür.
+Betikler sürümleri `RELEASE_FROM` ve `RELEASE_TO`, sunucunun görevini `RELEASE_ROLE`, ürünün klasörünü `RELEASE_APP`, sürümün dosyalarını `RELEASE_BUNDLE` değişkeninde bulur. `RELEASE_BACKUP` ise kendi yedekleri için, bir sonraki yükseltmeye kadar saklanan bir klasördür.
 
 Yedeği `"changes": false` ile işaretleyin. Böylece geri alınamayan bir sürümde yedek alınamazsa önceki sürüm çalışmaya devam eder; yükseltme yeniden denendiğinde de ilk denemenin yedeğinin üzerine yazılmaz. Yarıda kalan bir yükseltme yeniden denenebilir; bu yüzden veri taşıyan betik kaldığı yerden sürdürebilmelidir.
 
 ### CI'ınızdan
 
-**Anahtarlar → CI'dan yayınlama** altında bir yayın token'ı oluşturun, `WIZMONI_RELEASE_TOKEN` adıyla saklayın ve imajlarınız gönderildikten sonra şu adımları çalıştırın:
+**Anahtarlar → CI'dan yayınlama** altında bir yayın token'ı oluşturun, `RELEASE_TOKEN` adıyla saklayın ve imajlarınız gönderildikten sonra şu adımları çalıştırın:
 
 ```bash
-curl -fsSLO https://updates.example.com/api/onprem/tool/wizmoni-release.sh
-sh wizmoni-release.sh prepare release.json --version 1.6.0 --files deploy
-sh wizmoni-release.sh sign
-sh wizmoni-release.sh publish --to https://updates.example.com
+curl -fsSLO https://updates.example.com/api/onprem/tool/release/onprem-release.sh
+sh onprem-release.sh prepare release.json --version 1.6.0 --files deploy
+sh onprem-release.sh sign
+sh onprem-release.sh publish --to https://updates.example.com
 ```
 
-`prepare`, sürüm numarasını ve her imajın özetini doldurur, `--files` ile verdiğiniz klasörü (compose dosyanızı ve betiklerinizi) paketler; sürümün çalıştırdığı bir betik orada yoksa durur. `jq` ve `docker buildx` ister. İmza anahtarınız bir anahtar yönetim servisinde kalıyorsa `dist/release.json` dosyasını orada imzalayın ve sonucu `sign --signature <dosya>` ile verin.
+Adresin sonundaki adı siz seçersiniz; dosya o adla gelir ve o adla çalışır.
+
+`prepare`, sürüm numarasını ve her imajın özetini doldurur, `--files` ile verdiğiniz klasörü (compose dosyanızı ve betiklerinizi) paketler; sürümün çalıştırdığı bir betik orada yoksa durur. `jq`, imajlara bakmak için de `docker buildx` ister. İmza anahtarınız bir anahtar yönetim servisinde kalıyorsa `dist/release.json` dosyasını orada imzalayın ve sonucu `sign --signature <dosya>` ile verin.
 
 CI'ınız wizmoni'ye ulaşamıyorsa **İmzalı sürüm yükle** seçeneğini kullanın. **Elle ekle** ise yalnızca sürümün kaydını tutar: sunucular imzalı sürümlerden başkasını kurmaz.
 
@@ -201,11 +219,11 @@ Müşterinin projesinde **İşletim → On-prem** sayfasını açın. Müşteriy
 
 wizmoni bitişten 60, 30 ve 7 gün önce, lisans bittiğinde de bir kez daha size hatırlatır. Otomatik e-postalar açıksa müşteriye de hatırlatılır.
 
-Bağlanamayan bir sunucu lisansı dosyadan alır. Lisansın metni e-postanın içindedir; müşteri onu `licence.jwt` adıyla kaydedip `sudo sh wizmoni-onprem.sh licence install licence.jwt` komutunu çalıştırır.
+Bağlanamayan bir sunucu lisansı dosyadan alır. Lisansın metni e-postanın içindedir; müşteri onu `licence.jwt` adıyla kaydedip `sudo sh onprem.sh licence install licence.jwt` komutunu çalıştırır.
 
 ### Lisansı ürününüzde okumak
 
-Lisans, sunucuda uygulama klasörünün altındaki `licence/licence.jwt` dosyasındadır. Bu klasörü container'larınıza yalnızca okunur olarak verin:
+Lisans, sunucuda ürünün klasöründeki `licence/licence.jwt` dosyasındadır. Bu klasörü container'larınıza yalnızca okunur olarak verin; container'da çalışmayan bir servis dosyayı durduğu yerden okur:
 
 ```yaml
 services:
@@ -242,41 +260,85 @@ Dosya, ES256 ile imzalanmış bir JWT'dir. **Ürünler → Anahtarlar** sekmesin
 
 ## Sunucuları bağlamak
 
-**Sunucular** sekmesinde her sunucuyu adıyla ekleyin. Birden çok sunucu varsa görev ve sıra da verin: yükseltme küçük numaradan büyüğe ilerler, bir sunucu kendinden önceki bitince başlar. **Bağla**, bir kez kullanılabilen bir kod oluşturur ve uygulama klasöründe çalıştırılacak komutları gösterir:
+**Sunucular** sekmesinde her sunucuyu adıyla ekleyin. Birden çok sunucu varsa görev ve sıra da verin: yükseltme küçük numaradan büyüğe ilerler, bir sunucu kendinden önceki bitince başlar. **Bağla**, bir kez kullanılabilen bir kod oluşturur ve sunucuda neyin çalıştırılacağını gösterir.
+
+**1. Betiği sunucuya koyun.** Oraya nasıl ulaşacağını seçin:
+
+| | Ne zaman |
+|---|---|
+| **Sunucu indirsin** | Sunucu adresinize ulaşabiliyorsa |
+| **Dosya olarak** | Betiği tarayıcıda indirip sunucuya, örneğin `scp` ile, kendiniz kopyalayacaksanız |
+| **Kopyala, yapıştır** | Sunucuda elinizde bir terminalden başka bir şey yoksa. Betiğin tamamını tek bir komut taşır |
+
+Her yol, betiğin değişmeden geldiğini SHA-256 özetiyle doğrular; `place` de onu seçtiğiniz adla yerine koyar:
 
 ```bash
-curl -fsSLO https://updates.example.com/api/onprem/tool/wizmoni-onprem.sh
-sudo sh wizmoni-onprem.sh enroll https://updates.example.com ABCD-EFGH-JKLM
-sudo sh wizmoni-onprem.sh timer on
+curl -fsSL https://updates.example.com/api/onprem/tool/server/onprem.sh -o onprem.sh.new &&
+echo "<SHA-256>  onprem.sh.new" | sha256sum -c &&
+sudo sh onprem.sh.new place /opt/orders-suite/onprem.sh &&
+rm -f onprem.sh.new
 ```
 
-Sunucuda Compose'lu Docker, `curl`, `openssl`, `awk` ve `tar` bulunmalı; sunucu bu adrese ve imaj deponuza HTTPS ile çıkabilmelidir. `enroll` sırasında verilen `HTTPS_PROXY` ve özel sertifika otoritesi için `CURL_CA_BUNDLE` hatırlanır; imajları Docker kendi proxy ayarıyla indirir. Komut, sürüm anahtarının parmak izini yazar: müşteri onu sizin verdiğinizle karşılaştırabilir ya da başkasına güvenilmemesi için `--key` ile verebilir.
+`place`, betiğin eski bir kopyasını yeniler; başka bir dosyanın üzerine asla yazmaz. **Sunucular** sekmesindeki **Betiği al** aynı adımları kod oluşturmadan gösterir; betiği müşteriye önceden vermek için kullanabilirsiniz.
+
+**2. Sunucuyu bağlayın** ve beş dakikada bir sormasını sağlayın:
+
+```bash
+sudo sh onprem.sh enroll https://updates.example.com ABCD-EFGH-JKLM --app /opt/orders-suite --key <parmak izi>
+sudo sh onprem.sh timer on
+```
+
+Parmak izi sürüm anahtarınıza aittir. `--key` verilirse sunucu başka bir anahtara güvenmez; verilmezse komut parmak izini yazar ve müşteri onu sizin verdiğinizle karşılaştırabilir.
+
+Sunucuda Linux ile `curl`, `openssl`, `awk` ve `tar`, beş dakikada bir yapılan kontrol için systemd ya da cron gerekir; sunucu bu adrese ve imaj deponuza HTTPS ile çıkabilmelidir. Docker yalnızca ürününüz container'larda çalışıyorsa gerekir. `enroll` sırasında verilen `HTTPS_PROXY` ve özel sertifika otoritesi için `CURL_CA_BUNDLE` hatırlanır; imajları Docker kendi proxy ayarıyla indirir.
 
 Müşteri sizin adresinize izin veriyor ama imaj deposuna vermiyorsa [kapalı ağdaki gibi](#kapalı-ağda) içinde imajlar olan paketle yükseltin. Lisans ve bildirimler yine bağlantıdan gider, wizmoni yeni sürümü bir sonraki kontrolde öğrenir.
 
 | Sunucu ne gönderir | Neyi asla göndermez |
 |---|---|
-| Sürümünü, lisans numarasını ve makineyi tanıtan bir özeti (hash) | Mesajları, müşteri verilerini, dosyaları |
+| Sürümünü, lisans numarasını, betiğin yerini ve makineyi tanıtan bir özeti (hash) | Mesajları, müşteri verilerini, dosyaları |
 | Sistemi, Docker sürümünü, belleği ve boş disk alanını | Logları ve `.env` içindeki değerleri |
-| Uygulamanın kendi container'larının adını ve durumunu | Aynı sunucudaki başka container'ları |
+| Ürünün kendi container'larının ve systemd servislerinin adını ve durumunu, sağlık adresinin yanıt verip vermediğini | Aynı sunucuda başka nelerin çalıştığını |
 
-Araç, okunabilir tek bir betiktir; müşteri bunların hepsini kendisi görebilir. Belirli işlemler dışında bir şey yapmaz ve wizmoni'den komut kabul etmez. **Bağlantıyı kes**, sunucunun erişimini hemen bitirir.
+Betik okunabilir bir metindir; müşteri bunların hepsini kendisi görebilir. Belirli işlemler dışında bir şey yapmaz ve wizmoni'den komut kabul etmez. Bundan fazlası yalnızca müşteri sunucuda [uzaktan erişimi](44-remote-access.md) açarsa mümkündür. **Bağlantıyı kes**, sunucunun erişimini hemen bitirir.
+
+### Ürün nasıl çalışıyor
+
+Betik, nelerin ürüne ait olduğunu bilmelidir: yalnızca onları bildirir, yükseltmeden önce ve sonra kontrol eder, uzaktan erişime açar.
+
+| Ürün nasıl çalışıyor | Ne girilir |
+|---|---|
+| Kendi klasöründen, Docker Compose ile | Hiçbir şey, kendisi bulur |
+| Başka bir klasörden Docker Compose ile, Docker stack'i ya da tek tek container'lar olarak | Compose projesinin, stack'in ya da container'ların adları; `orders-*`, adı böyle başlayanların hepsini kapsar. Sürümde bir `start` betiği gerekir |
+| Docker olmadan, systemd servisleri olarak | Servislerin adları. Debian ve Ubuntu'da PostgreSQL'in kendisi `postgresql` değil, `postgresql@16-main` servisidir |
+| Başka türlü, örneğin Kubernetes üzerinde | Hiçbir şey. Sürümde `health.url` ve yeni sürüm devreye girene kadar bekleyen bir `start` betiği gerekir (örneğin `kubectl rollout status` ile), `images` yazılmaz. Uzaktan erişim sunucunun kendisini ve ürününüzün komutlarını kapsar, servislerini kapsamaz |
+
+Bunları wizmoni'de **Bu klasörün dışındaki servisler** altına ya da sunucuda girin:
+
+```bash
+sudo sh onprem.sh services
+sudo sh onprem.sh services add orders-worker
+```
+
+Ad verilmeden yazılan `services`, ürüne ait olanları ve sunucuda başka nelerin çalıştığını gösterir. `stop` adımı bir Docker stack'inin servislerini durdurmaz, çünkü Swarm onları yeniden başlatır; bunu sürümün bir betiği yapmalıdır.
+
+Yeni sürümde artık bulunmayan bir servisin container'ını sürümün bir betiği silmeli, systemd servisini devre dışı bırakmalıdır. Yoksa eskisi geride kalır ve ürünün parçası sayılmayı sürdürür.
 
 ## Yükseltmek
 
 Müşteri tek komut çalıştırır:
 
 ```bash
-sudo sh wizmoni-onprem.sh upgrade
+sudo sh onprem.sh upgrade
 ```
 
-1. **Kontrol.** İmza, lisans, kurulu sürümden geçiş yolu, Docker, boş alan ve çalışan sistemin sağlığı. Bir sorun varsa burada durur ve hiçbir şey değişmemiş olur.
-2. **İndirme.** Eski sürüm çalışırken imajlar özetleriyle (digest) indirilir.
+1. **Kontrol.** İmza, lisans, kurulu sürümden geçiş yolu, Docker, boş alan, çalışan sistemin sağlığı ve sağlık adresi. Bir sorun varsa burada durur ve hiçbir şey değişmemiş olur.
+2. **İndirme.** Sürümde imaj varsa, eski sürüm çalışırken özetleriyle (digest) indirilir.
 3. **Adımlar.** Sürümün adımları sırayla çalışır.
 4. **Sağlık.** Yeni sürümün zamanında sağlıklı duruma gelmesi gerekir.
-5. **Gerekirse geri dönüş.** Bir şey başarısız olursa ve sürüm geri alınabiliyorsa önceki dosyalar, ayarlar ve imajlar yerine konur, önceki sürüm yeniden başlar. Ctrl+C de aynısını yapar.
+5. **Gerekirse geri dönüş.** Bir şey başarısız olursa ve sürüm geri alınabiliyorsa önceki dosyalar, ayarlar ve imajlar yerine konur, önceki sürüm yeniden başlar. Komut, o sürüm sağlıklı olunca ve yükseltmeden önce yanıt veren sağlık adresi yeniden yanıt verince biter. Ctrl+C de aynısını yapar.
 
-wizmoni her adımı yapılırken gösterir, hangisinin başarısız olduğunu söyler. Ayrıntılar ve container'ların son log satırları müşterinin sunucusunda, `.wizmoni-onprem/log` altında kalır.
+wizmoni her adımı yapılırken gösterir, hangisinin başarısız olduğunu söyler. Ayrıntılar ve servislerin son log satırları müşterinin sunucusunda, `.onprem/log` altında kalır.
 
 Atlanamayan bir sürümün üzerinden geçilemez: sunucuya önce o, ardından daha yenisi sunulur.
 
@@ -287,7 +349,7 @@ Sunucuyla bağlantınız kopsa da yükseltme sürer. Sunucunun kendisi yarıda k
 Sürüm izin veriyorsa `rollback` önceki sürüme döner:
 
 ```bash
-sudo sh wizmoni-onprem.sh rollback
+sudo sh onprem.sh rollback
 ```
 
 Veri, yeni sürümün bıraktığı gibi kalır. Sunucuda artık bulunmayan imajlar, hiçbir şey değişmeden önce depodan yeniden alınır. Depoya erişemeyen bir sunucu için önceki sürümün imajlı paketi gerekir: `rollback --bundle orders-suite-1.5.0-images.tar`. Önceki sürüm başlamazsa yeni sürüm geri gelir.
@@ -296,7 +358,7 @@ Veri, yeni sürümün bıraktığı gibi kalır. Sunucuda artık bulunmayan imaj
 
 ### Sizin başlattığınız yükseltme
 
-1. Müşteri buna her sunucuda bir kez izin verir: `sudo sh wizmoni-onprem.sh allow-managed yes`. İznini istediği zaman geri alabilir.
+1. Müşteri buna her sunucuda bir kez izin verir: `sudo sh onprem.sh allow-managed yes`. İznini istediği zaman geri alabilir.
 2. **Pencere planla**; başlangıcı, süreyi ve notu alır. İletişim kişisine bir bağlantı gider, hesap açmadan onaylar ya da reddeder. Telefonda ya da sözleşmede onayladıysa kimin onayladığını siz kaydedersiniz.
 3. Pencere açılınca sunucular sırayla, kendiliğinden başlar.
 
@@ -304,41 +366,60 @@ Onay olmadan hiçbir şey başlamaz. Başlayan işlem pencere kapansa da tamamla
 
 ### Kapalı ağda
 
-1. **Paketi indir**; lisansı, imzalı sürümü ve aracı tek dosyada verir.
-2. Sunucular imaj deposuna erişemiyorsa imajları, erişebilen bir bilgisayarda ekleyin. Bu komut, adı `-images.tar` ile biten ikinci bir dosya yazar:
+1. **Paketi indir**; lisansı, imzalı sürümü ve betiği tek dosyada verir. İçindeki `README.txt`, aşağıdaki adımları o müşteri için ve onun dilinde sıralar.
+2. Sürümde imaj varsa ve sunucular imaj deposuna erişemiyorsa imajları, erişebilen bir bilgisayarda ekleyin. Bu komut, adı `-images.tar` ile biten ikinci bir dosya yazar:
 
    ```bash
-   sh wizmoni-onprem.sh pack orders-suite-1.6.0.tar
+   tar -xf orders-suite-1.6.0.tar onprem.sh &&
+   sh onprem.sh pack orders-suite-1.6.0.tar
    ```
 
-3. Dosyayı sunucuya taşıyın. İlk seferinde sunucuyu onunla hazırlayın, sonrakilerde yalnızca yükseltin:
+3. Dosyayı sunucuya taşıyın. İlk seferinde sunucuyu onunla hazırlayın:
 
    ```bash
-   sudo sh wizmoni-onprem.sh setup orders-suite-1.6.0-images.tar --app /opt/orders-suite
-   sudo sh wizmoni-onprem.sh upgrade --bundle orders-suite-1.6.0-images.tar
+   tar -xf orders-suite-1.6.0-images.tar onprem.sh &&
+   sudo mkdir -p /opt/orders-suite &&
+   sudo sh onprem.sh setup orders-suite-1.6.0-images.tar --app /opt/orders-suite
    ```
 
-4. `sudo sh wizmoni-onprem.sh report` bir rapor dosyası yazar. Onu **Sunucular** sekmesinden yükleyin; sürüm ve sağlık burada da bilinsin.
+   Betik orada yerine kendisi geçer. Ürün sunucuda zaten çalışıyorsa kurulu sürüm olarak wizmoni'ye girdiğiniz sürüm alınır.
+4. Yükseltin; sonraki seferlerde yalnızca bu adım gerekir:
+
+   ```bash
+   sudo sh onprem.sh upgrade --bundle orders-suite-1.6.0-images.tar
+   ```
+
+5. `sudo sh onprem.sh report` bir rapor dosyası yazar. Onu **Sunucular** sekmesinden yükleyin; sürüm ve sağlık burada da bilinsin.
 
 Boş bir sunucuda `upgrade` yerine `install`, paketteki sürüme geri dönmek için `rollback` yazın. Kontroller bağlı bir kurulumdakiyle aynıdır: değiştirilmiş bir dosya, başka bir imaj ya da başka bir müşterinin paketi reddedilir.
 
-### Sunucu aracının komutları
+### Betiğin komutları
 
 | Komut | Ne yapar |
 |---|---|
-| `status` | Kurulu sürümü, lisansı, sıradaki sürümü ve planlanan pencereyi gösterir |
+| `status` | Kurulu sürümü, lisansı, sıradaki sürümü, planlanan pencereyi ve servislerin durumunu gösterir |
 | `check` | Zamanlayıcıyı beklemeden yenilenen lisansı alır ve bilgi gönderir |
 | `upgrade`, `install` | Sıradaki sürümü, boş bir sunucuda ilk sürümü kurar |
 | `rollback` | Önceki sürüme döner ya da yükseltme tamamlanmadıysa onu yeniden başlatır |
 | `licence install <dosya>`, `licence show` | Lisansı dosyadan kurar ya da güncel lisansı gösterir |
+| `services`, `services add <ad>`, `services remove <ad>` | Nelerin ürüne ait olduğunu gösterir ya da değiştirir ([Ürün nasıl çalışıyor](#ürün-nasıl-çalışıyor)) |
+| `place <dosya>` | Betiğin bu kopyasını duracağı yere koyar; oradaki eski kopyayı yeniler |
+| `enroll <adres> <kod>`, `setup <paket>` | Sunucuyu kodla bağlar ya da paketle hazırlar |
+| `pack <paket>` | Depoya erişebilen bir bilgisayarda imajları pakete ekler |
 | `report` | Bağlı olmayan bir sunucu için rapor dosyası yazar |
 | `set-version <sürüm>` | Ne siz ne sunucu biliyorsa, hangi sürümün çalıştığını söyler |
 | `timer on`, `timer off` | Beş dakikada bir yapılan kontrolü açar ya da kapatır |
 | `allow-managed yes`, `allow-managed no` | Sizin başlattığınız yükseltmelere izin verir ya da izni geri alır |
+| `access` | Uzaktan erişimin açık olup olmadığını ve nelere izin verdiğini gösterir; `access enable` onu açar ([Uzaktan erişim](44-remote-access.md#müşterinin-sunucusunda)) |
 
-Araç müşterinin dilinde konuşur. Komutlar uygulama klasöründe, `--app <klasör>` ile de her yerde çalışır; `--yes`, yükseltme öncesindeki soruyu yanıtlar.
+Betik müşterinin dilinde konuşur ve ürünü, içinde durduğu klasörden bulur; `--app <klasör>` başka bir klasörü gösterir. `--yes`, yükseltme öncesindeki soruyu yanıtlar.
 
-Sunucu, bağlandığı andaki aracı kullanmaya devam eder. Güncellemek için yeni `wizmoni-onprem.sh` dosyasını bir sürümün dosyalarına koyun. Sunucu onu yalnızca imzalı bir sürümden ve yalnızca daha yeniyse alır.
+### Betiği güncel tutmak
+
+wizmoni bir sunucudaki betiği hiçbir zaman kendiliğinden değiştirmez. Yenisi iki yolla gider:
+
+- **Bir sürümle.** Yeni betiği, sunuculardaki adıyla bir sürümün dosyalarına koyun. Sunucu onu yalnızca imzalı bir sürümden ve yalnızca daha yeniyse alır.
+- **Elle.** Yeni bir betik çıktıysa sunucunun **Sunucular** sekmesindeki kartında yazar; oradaki **Betik**, eskisini yenileyen komutları gösterir. Bağlantı, lisans ve ayarlar korunur.
 
 ## Kim ne yapabilir
 
@@ -347,21 +428,25 @@ Buna iki alan karar verir ([Roller](12-settings-security.md#roller)): her projed
 | Düzey | On-prem | Ürünler |
 |---|---|---|
 | Görüntüle | Lisansı, sürümleri, sunucuları ve geçmişi görür | Ürünleri, sürümleri ve açabildiği projelerdeki kurulumları görür |
-| İşlem yap | Sunucu bağlar, yükseltme planlar, e-posta gönderir, paket indirir, rapor yükler | Sürüm ekler, yayına alır ve müşterilere duyurur |
-| Yapılandır | Lisans oluşturur, yeniler ve geri çeker; kurulumu değiştirir ya da kaldırır | Ürün oluşturur; planları, anahtarları, imaj deposunu, yayın token'ını ve adresi ayarlar |
+| İşlem yap | Sunucu bağlar, yükseltme planlar, e-posta gönderir, paket indirir, rapor yükler; [uzaktan erişimle](44-remote-access.md#kim-ne-yapabilir) servisleri yeniden başlatır ve komut çalıştırır | Sürüm ekler, yayına alır ve müşterilere duyurur |
+| Yapılandır | Lisans oluşturur, yeniler ve geri çeker; kurulumu değiştirir ya da kaldırır; uzaktan erişimi onaylar ve kapatır | Ürün oluşturur; planları, anahtarları, imaj deposunu, yayın token'ını ve adresi ayarlar |
 
 Sahipler ve yöneticiler her şeyle başlar, geliştiriciler iki alanda da işlem yapar, izleyiciler ikisini de görür, destek On-prem'i görür, editörler ikisini de görmez. Her değişiklik ve bir sunucunun bildirdiği her yükseltme denetim kaydına yazılır.
 
-Bir lisans bitmek üzereyken, bir müşteriyi bekleyen yeni sürüm olduğunda, müşteri bir bakım penceresini yanıtladığında, yükseltme tamamlandığında ya da başarısız olduğunda ve bir sunucudan bilgi gelmediğinde gelen kutusuna bildirim düşer ([Bildirimler](10-notifications.md)). Asistan, kişinin erişimi içinde "bu müşteri hangi sürümü kullanıyor?" ya da "lisansı ne zaman bitiyor?" gibi soruları yanıtlar; lisans dosyasını ve anahtarları hiç görmez.
+Bir lisans bitmek üzereyken, bir müşteriyi bekleyen yeni sürüm olduğunda, müşteri bir bakım penceresini yanıtladığında, yükseltme tamamlandığında ya da başarısız olduğunda, bir sunucudan bilgi gelmediğinde ve müşteri uzaktan erişimi açtığında, değiştirdiğinde ya da kapattığında gelen kutusuna bildirim düşer ([Bildirimler](10-notifications.md)). Asistan, kişinin erişimi içinde "bu müşteri hangi sürümü kullanıyor?" ya da "lisansı ne zaman bitiyor?" gibi soruları yanıtlar; lisans dosyasını ve anahtarları hiç görmez.
 
 ## Bir şey ters giderse
 
 | Ne görüyorsunuz | Ne yapmalı |
 |---|---|
-| Bir sunucuda **Bilgi gelmiyor** | Sistem çalışıyor olabilir. Sunucuda `sudo sh wizmoni-onprem.sh check`, wizmoni'ye neden ulaşılamadığını söyler |
+| Bir sunucuda **Bilgi gelmiyor** | Sistem çalışıyor olabilir. Sunucuda `sudo sh onprem.sh check`, wizmoni'ye neden ulaşılamadığını söyler |
+| **Sağlık adresi yanıt vermiyor** | Servisler çalışıyor ama kurulu sürümün `health.url` adresi sunucuda yanıt vermiyor. Arkasındaki servisin loglarına bakın |
 | *Bu sürümün imzası geçerli değil* | Dosya yolda değişmiş ya da sunucu anahtarı tanımıyor. Yeniden indirin; anahtar yeniyse [Anahtarlar](#anahtarlar) bölümüne bakın |
 | *1.8.0 sürümü en az 1.6.0 üzerine kurulabilir* | Önce aradaki sürümü kurun; sürüm yazmadan çalıştırılan `upgrade` bunu kendisi yapar |
-| *Sistem şu an sağlıklı değil; yükseltme başlatılmadı* | Önce çalışan sürümü düzeltin. `--force` bu kontrolü atlar |
+| *Sistem şu an sağlıklı değil; yükseltme başlatılmadı* ya da *… şu an yanıt vermiyor; yükseltme başlatılmadı* | Önce çalışan sürümü düzeltin. `--force` bu kontrolü atlar |
+| *Ürüne ait bir şey henüz … içinde bulunamadı* | Ürün başka bir klasörden ya da Compose olmadan çalışıyor. Ona ait olanları `services add` ile belirtin ([Ürün nasıl çalışıyor](#ürün-nasıl-çalışıyor)) |
+| *Burada 1.6.0 sürümünü başlatacak bir şey yok* ya da *Docker Compose does not start this product here* | Sürüme bir `start` betiği, geri dönüş için `formerStart` da koyun ([Sürüm yayınlamak](#sürüm-yayınlamak)) |
+| *… başka bir dosya. Hiçbir şey değiştirilmedi* | O adda bir dosya zaten var ve bu betik değil. Başka bir ad seçin |
 | *1.6.0 yükseltmesi tamamlanmadı* | `upgrade` komutunu yeniden çalıştırın ya da önceki sürümü başlatmak için `rollback` kullanın |
 | *1.5.0 sürümünün imajları artık bu sunucuda yok ve alınamadı* | Hiçbir şey değişmedi. O sürümün imajlı paketiyle `rollback --bundle` çalıştırın ([Daha sonra geri dönmek](#daha-sonra-geri-dönmek)) |
 | *İmaj deposu girişi reddetti* | Ürünün imaj deposu ayarlarını ve okuyucu hesabın depoyu okuyabildiğini kontrol edin |
@@ -372,11 +457,11 @@ Bir lisans bitmek üzereyken, bir müşteriyi bekleyen yeni sürüm olduğunda, 
 
 1. **Projeler** altında *Acme* projesini on-prem türüyle açın. **On-prem** sayfasında müşteriyi ve iletişim kişisi olarak Ada'yı girin, otomatik e-postaları açın ve on iki aylık bir lisans oluşturun.
 2. `app-1` sunucusunu `app` görevi ve 0 sırasıyla, `worker-1` sunucusunu `worker` görevi ve 1 sırasıyla ekleyin. **Bağla** ekranında her biri için çıkan komutları Ada'ya gönderin.
-3. Ada komutları çalıştırır, ardından önce `app-1`, sonra `worker-1` üzerinde `sudo sh wizmoni-onprem.sh install` der. İki sunucu da 1.5.0 sürümünde sağlıklı görünür.
+3. Ada komutları çalıştırır, ardından önce `app-1`, sonra `worker-1` üzerinde `sudo sh onprem.sh install` der. İki sunucu da 1.5.0 sürümünde sağlıklı görünür.
 4. İki ay sonra CI'ınız 1.6.0 sürümünü yayınlar. Önce pilotlara, bir hafta sonra herkese açarsınız. Ada'ya yenilikleri ve ne kadar süreceğini anlatan bir e-posta gider.
 5. Ada `upgrade` komutunu önce `app-1`, sonra `worker-1` üzerinde çalıştırır. Yeni sürüm sağlıklı duruma gelmezse birkaç dakika içinde 1.5.0 geri gelir ve siz hangi adımın başarısız olduğunu görürsünüz.
 6. Lisansın bitişine altmış gün kala ikinize de hatırlatma gider. **Yenile** dersiniz, sunucular yeni lisansı kendileri alır.
 
 <!-- foot -->
-← Önceki: [WhatsApp akışları](42-whatsapp-flows.md) · [Dokümantasyon](README.md)
+← Önceki: [WhatsApp akışları](42-whatsapp-flows.md) · [Dokümantasyon](README.md) · Sonraki: [Uzaktan erişim](44-remote-access.md) →
 <!-- /foot -->

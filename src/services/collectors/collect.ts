@@ -8,10 +8,11 @@ import type { ClusterDerived, MemberReading, MemberStatus } from '@/core/cluster
 import { clusterStatus, mergeClickHouse, mergeNats, mergeRedis } from '@/core/clusters/derive';
 import type { EndpointDerived } from '@/core/endpoints/derive';
 import { deriveEndpoint } from '@/core/endpoints/derive';
+import { deriveMachine, troubledContainers } from '@/core/machines/derive';
 import type { NatsCounters, NatsDerived } from '@/core/nats/derive';
 import { deriveNats } from '@/core/nats/derive';
 import type { Frame } from '@/core/metrics/flatten';
-import { flattenApi, flattenClickHouse, flattenCluster, flattenEndpoint, flattenNats, flattenPostgres, flattenRedis, flattenWorker } from '@/core/metrics/flatten';
+import { flattenApi, flattenClickHouse, flattenCluster, flattenEndpoint, flattenMachine, flattenNats, flattenPostgres, flattenRedis, flattenWorker } from '@/core/metrics/flatten';
 import type { NatsSnapshot } from '@/core/nats/monitor';
 import { percentilesOf } from '@/core/metrics/percentiles';
 import type { RedisCounters, RedisDerived, RedisSnapshot } from '@/core/redis/derive';
@@ -20,8 +21,8 @@ import { deriveRedis, evictsWhenFull } from '@/core/redis/derive';
 import { evaluateRules } from '@/core/rules/catalog';
 import { activeKey } from '@/core/rules/types';
 import { servingRate } from '@/core/rules/api-rules';
-import { classifyFailure, targetSide, verdictOf } from '@/core/insights/reach';
-import type { ApiConfig, ApiSecret, ClickHouseConfig, ClusterConfig, EndpointConfig, EndpointSecret, NatsConfig, PostgresConfig, RedisConfig, WorkerConfig } from '@/core/resources/kinds';
+import { accessGap, classifyFailure, targetSide, verdictOf } from '@/core/insights/reach';
+import type { ApiConfig, ApiSecret, ClickHouseConfig, ClusterConfig, EndpointConfig, EndpointSecret, MachineConfig, NatsConfig, PostgresConfig, RedisConfig, WorkerConfig } from '@/core/resources/kinds';
 import { assertNever } from '@/core/resources/kinds';
 import type { ResourceDerived } from '@/core/resources/derived';
 import type { RelationInput, WorkerDerived } from '@/core/workers/derive';
@@ -45,6 +46,8 @@ import { collectRedis } from '@/services/redis/monitor';
 import { memorystoreInstance, memorystoreMetrics } from '@/services/gcp/memorystore';
 import { apiTraffic } from '@/services/apis/traffic';
 import { consoleSettings } from '@/services/settings/settings';
+import { inProject } from '@/services/remote/context';
+import { readMachine } from '@/services/machines/monitor';
 import { describeError } from '@/core/format/errors';
 import '@/services/incidents/register';
 import { noteVersion } from '@/services/deploys/record';
@@ -256,10 +259,15 @@ async function collectClusterResource(resource: ResourceRecord) {
   return { derived, frame: flattenCluster(derived), status: clusterStatus(derived) as LiveStatus, latencyMs: null };
 }
 
+function assertAccess(error: string | null | undefined): void {
+  if (error && accessGap(classifyFailure(error))) throw new Error(error);
+}
+
 async function collectWorkerResource(resource: ResourceRecord) {
   const config = resource.config as WorkerConfig;
   const secret = await workerSecretOf(resource.id);
   const [platform, side, settings] = await Promise.all([platformInfo(config, resource.credentialId, secret), natsSide(resource.id), consoleSettings()]);
+  assertAccess(platform.error);
   const derived: WorkerDerived = deriveWorker({
     at: Date.now(),
     config,
@@ -289,6 +297,8 @@ async function collectApiResource(resource: ResourceRecord, entry: LiveEntry) {
     apiTraffic(resource.id, config, resource.credentialId),
     config.health.target ? probeEndpoint(healthEndpointConfig(config.health), healthSecret(secret)) : Promise.resolve(null),
   ]);
+  assertAccess(platform.error);
+  if (classifyFailure(probe?.error) === 'agent') assertAccess(probe?.error);
   const derived: ApiDerived = deriveApi({
     at: Date.now(),
     config,
@@ -326,12 +336,27 @@ function readFailure(derived: ResourceDerived | null): { error: string | null; s
 async function collectEndpointResource(resource: ResourceRecord, entry: LiveEntry) {
   const config = resource.config as EndpointConfig;
   const probe = await probeEndpoint(config, await endpointSecretOf(resource.id));
+  assertAccess(probe.error);
   const derived: EndpointDerived = deriveEndpoint(config, probe, rolling(entry, 'endpoint.latency_ms', probe.ok ? probe.latencyMs : null));
   const status: LiveStatus = !derived.up ? 'DOWN' : derived.slow ? 'DEGRADED' : 'UP';
   return { derived, frame: flattenEndpoint(derived), status, latencyMs: derived.latencyMs };
 }
 
-function collectByKind(resource: ResourceRecord, entry: LiveEntry) {
+async function collectMachineResource(resource: ResourceRecord): Promise<Collected> {
+  const { reading, latencyMs } = await readMachine(resource.config as MachineConfig);
+  const derived = deriveMachine(reading, latencyMs);
+  const degraded = troubledContainers(derived).length > 0 || derived.disks.some((disk) => disk.usedPct >= FULL_DISK_PCT);
+  return { derived, frame: flattenMachine(derived), status: degraded ? 'DEGRADED' : 'UP', latencyMs };
+}
+
+interface Collected {
+  derived: ResourceDerived;
+  frame: Frame;
+  status: LiveStatus;
+  latencyMs: number | null;
+}
+
+function collectByKind(resource: ResourceRecord, entry: LiveEntry): Promise<Collected> {
   switch (resource.kind) {
     case 'nats':
       return collectNatsResource(resource, entry);
@@ -343,6 +368,8 @@ function collectByKind(resource: ResourceRecord, entry: LiveEntry) {
       return collectApiResource(resource, entry);
     case 'endpoint':
       return collectEndpointResource(resource, entry);
+    case 'machine':
+      return collectMachineResource(resource);
     case 'clickhouse':
       return collectClickHouseResource(resource, entry);
     case 'postgres':
@@ -362,6 +389,7 @@ function storedCopy(derived: ResourceDerived): object {
 
 /** The stored last state is a fallback for a fresh process; it is rewritten when it changes, else once a minute. */
 const STATE_WRITE_EVERY_MS = 60_000;
+const FULL_DISK_PCT = 95;
 
 /** One full pass over a resource: read it, derive, store the frame, run the rules. */
 export async function collectResource(resourceId: string): Promise<void> {
@@ -383,7 +411,7 @@ export async function collectResource(resourceId: string): Promise<void> {
     let error: string | null = null;
     let frame: Frame | null = null;
     try {
-      const result = await collectByKind(resource, entry);
+      const result = await inProject(resource.projectId, () => collectByKind(resource, entry));
       entry.derived = result.derived;
       entry.status = result.status;
       entry.latencyMs = result.latencyMs;
@@ -444,7 +472,7 @@ export async function collectResource(resourceId: string): Promise<void> {
         certificates: await latestCertificates(resource.id),
         reach,
         active: new Set(open.map((finding) => activeKey(finding.ruleKey, finding.subject))),
-        ...(extra ? { backups: extra.backups, relations: extra.relations } : {}),
+        ...extra,
       },
       await ruleOverrides(resource.projectId),
       { memberKind: resource.kind === 'cluster' ? (resource.config as ClusterConfig).memberKind : null, inCluster: Boolean(resource.clusterId) },

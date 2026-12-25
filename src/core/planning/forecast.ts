@@ -53,6 +53,11 @@ export const FORECAST_METRICS: Record<ResourceKind, ForecastMetric[]> = {
   ],
   worker: [{ key: 'worker.arrival_rate', unit: 'rate', limit: { type: 'capacity' } }, { key: 'worker.backlog', unit: 'count', limit: null }, ...PLATFORM],
   api: [{ key: 'api.request_rate', unit: 'rate', limit: { type: 'capacity' } }, { key: 'api.concurrency_pct', unit: 'pct', limit: { type: 'const', value: 100 } }, ...PLATFORM],
+  machine: [
+    { key: 'machine.disk_pct', unit: 'pct', limit: { type: 'const', value: 100 } },
+    { key: 'machine.mem_pct', unit: 'pct', limit: { type: 'const', value: 100 } },
+    { key: 'machine.cpu_pct', unit: 'pct', limit: { type: 'const', value: 100 } },
+  ],
   endpoint: [{ key: 'endpoint.latency_ms', unit: 'count', limit: null }],
 };
 

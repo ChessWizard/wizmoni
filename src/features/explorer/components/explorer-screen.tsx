@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { BrowsedMessage, DecodedBody, ExplorerColumn, ExplorerResult, QueryGroup } from '@/core/explorer/catalog';
 import { explorerHref, linkParams, QUERY_GROUPS } from '@/core/explorer/catalog';
 import { logsHref } from '@/core/logs/query';
+import { gapOf } from '@/features/resources/components/collect-error';
 import type { ExplorerRun, QueryOffer } from '@/services/explorer/run';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -35,6 +36,7 @@ type Outcome = ({ ok: true } & ExplorerRun) | { ok: false; error: string };
 const WORD_OPTIONS = new Set(['all', 'any', 'slow', 'failed']);
 
 function errorText(t: ReturnType<typeof useTranslator>, error: string): string {
+  if (gapOf(error) === 'agent') return t('remote.card.agent');
   return /^(explorer|logs)\.[A-Za-z.]+$/.test(error) ? t(error as MessageKey) : error;
 }
 

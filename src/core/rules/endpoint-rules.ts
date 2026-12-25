@@ -1,7 +1,7 @@
 import type { EndpointDerived } from '../endpoints/derive';
 import { CONFIRM_GAP, CONFIRM_INTERMITTENT, CONFIRM_STATE } from '../insights/confirm';
 import type { FailureClass } from '../insights/reach';
-import { classifyFailure, failureParams, targetSide } from '../insights/reach';
+import { accessGap, classifyFailure, failureParams, targetSide } from '../insights/reach';
 import type { RuleDefinition } from './types';
 import { lastValues } from './types';
 
@@ -93,7 +93,7 @@ export const endpointUnreadable: RuleDefinition<{ _: boolean }> = {
   evaluate({ derived, resource, reach }) {
     const current = endpoint(derived);
     const failure = current ? probeFailure(current, resource.config) : null;
-    if (!current || failure === null) return [];
+    if (!current || failure === null || accessGap(failure)) return [];
     if (!reach?.outage && answersWrong(failure)) return [];
     return [
       {

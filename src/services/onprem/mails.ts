@@ -3,10 +3,12 @@ import { accessOf } from '@/core/onprem/access';
 import type { UpgradeMode } from '@/core/onprem/access';
 import { daysUntil } from '@/core/onprem/dates';
 import type { CustomerMessage, MailKind } from '@/core/onprem/mail';
-import { TOOL_FILE, htmlMessage, installWay, licenceWay, plainMessage } from '@/core/onprem/mail';
+import { htmlMessage, installWay, licenceWay, plainMessage } from '@/core/onprem/mail';
 import type { Contact } from '@/core/onprem/model';
 import { contactsOf } from '@/core/onprem/model';
 import { coversRelease } from '@/core/onprem/release';
+import type { ServerPlace } from '@/core/onprem/tool';
+import { toolCommand } from '@/core/onprem/tool';
 import { notificationTime } from '@/core/notifications/types';
 import { describeError } from '@/core/format/errors';
 import { prisma } from '@/services/db/client';
@@ -56,7 +58,11 @@ function licenceFacts(licence: Licence, locale: Locale, t: Text): CustomerMessag
   ];
 }
 
-export function licenceMessage(installation: InstallationWithProduct, licence: Licence): CustomerMessage {
+function commandsFor(places: readonly ServerPlace[], words: string, t: Text): CustomerMessage['code'] {
+  return places.map((place) => ({ heading: places.length > 1 ? t('commandOn', { servers: place.servers.join(', ') }) : t('command'), text: toolCommand(place, words) }));
+}
+
+export function licenceMessage(installation: InstallationWithProduct, licence: Licence, places: readonly ServerPlace[]): CustomerMessage {
   const { locale, t, close } = writer(installation);
   const file = licenceWay(accessOf(installation.access)) === 'file';
   return {
@@ -69,7 +75,7 @@ export function licenceMessage(installation: InstallationWithProduct, licence: L
     facts: licenceFacts(licence, locale, t),
     code: file
       ? [
-          { heading: t('licence.command'), text: `sudo sh ${TOOL_FILE} licence install licence.jwt` },
+          ...commandsFor(places, 'licence install licence.jwt', t),
           { heading: 'licence.jwt', text: licence.token },
         ]
       : [],
@@ -86,7 +92,7 @@ export function endingMessage(installation: InstallationWithProduct, licence: Li
   return { ...EMPTY, ...close, tone: over || days <= 7 ? 'crit' : 'warn', subject: t(`${name}.subject`, params), title: t(`${name}.title`, params), paragraphs: [t(`${name}.body`, params), t(`${kind}.next`)], facts: licenceFacts(licence, locale, t) };
 }
 
-export function releaseMessage(installation: InstallationWithProduct, release: ProductRelease, licence: Licence | null, now = Date.now()): CustomerMessage {
+export function releaseMessage(installation: InstallationWithProduct, release: ProductRelease, licence: Licence | null, places: readonly ServerPlace[], now = Date.now()): CustomerMessage {
   const { locale, t, close } = writer(installation);
   const security = release.kind === 'security';
   const params = { version: release.version };
@@ -107,7 +113,7 @@ export function releaseMessage(installation: InstallationWithProduct, release: P
       ...(release.deadline ? [{ label: t('fact.deadline'), value: customerDay(release.deadline, locale) ?? '' }] : []),
     ],
     notes: notes ? { heading: t('release.notes'), text: notes } : null,
-    code: way === 'command' ? [{ heading: t('release.command'), text: `sudo sh ${TOOL_FILE} upgrade` }] : [],
+    code: way === 'command' ? commandsFor(places, 'upgrade', t) : [],
   };
 }
 

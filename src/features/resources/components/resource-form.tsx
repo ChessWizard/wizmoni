@@ -3,7 +3,7 @@
 import { connectionKindsFor } from '@/core/providers/registry';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
-import type { ApiConfig, ClickHouseConfig, ClusterConfig, EndpointConfig, NatsConfig, PostgresConfig, RedisConfig, ResourceConfig, ResourceKind, ServerHost, TlsConfig, WorkerConfig } from '@/core/resources/kinds';
+import type { ApiConfig, ClickHouseConfig, ClusterConfig, EndpointConfig, MachineConfig, NatsConfig, PostgresConfig, RedisConfig, ResourceConfig, ResourceKind, ServerHost, TlsConfig, WorkerConfig } from '@/core/resources/kinds';
 import {
   API_HEALTH_DEFAULT,
   API_PLATFORMS,
@@ -186,6 +186,7 @@ export function ResourceForm({
   const [postgres, setPostgres] = useState<PostgresConfig>(initial?.kind === 'postgres' ? { ...POSTGRES_DEFAULT, ...(initial.config as Partial<PostgresConfig>) } : POSTGRES_DEFAULT);
   const [clickhouse, setClickHouse] = useState<ClickHouseConfig>(initial?.kind === 'clickhouse' ? { ...CLICKHOUSE_DEFAULT, ...(initial.config as Partial<ClickHouseConfig>) } : CLICKHOUSE_DEFAULT);
   const [cluster, setCluster] = useState<ClusterConfig>(initial?.kind === 'cluster' ? { ...CLUSTER_DEFAULT, ...(initial.config as Partial<ClusterConfig>) } : CLUSTER_DEFAULT);
+  const machine = initial?.kind === 'machine' ? (initial.config as MachineConfig) : null;
   const [members, setMembers] = useState<string[]>(initialMembers);
   const [headersText, setHeadersText] = useState(endpoint.headers.map((header) => `${header.name}: ${header.value}`).join('\n'));
   const [healthHeadersText, setHealthHeadersText] = useState(api.health.headers.map((header) => `${header.name}: ${header.value}`).join('\n'));
@@ -215,6 +216,8 @@ export function ResourceForm({
         return worker;
       case 'api':
         return { ...api, health: { ...api.health, headers: headerLines(healthHeadersText) } };
+      case 'machine':
+        return machine ?? { address: '' };
       default:
         return { ...endpoint, headers: headerLines(headersText) };
     }
@@ -306,7 +309,7 @@ export function ResourceForm({
               setIntervalSec(DEFAULT_INTERVAL_SEC[value]);
               setSecrets({});
             }}
-            options={RESOURCE_KINDS.map((value) => ({ value, label: t(`kind.${value}`) }))}
+            options={RESOURCE_KINDS.filter((value) => value !== 'machine' || kind === 'machine').map((value) => ({ value, label: t(`kind.${value}`) }))}
           />
           <span className="hint">{t(`resources.kindHint.${kind}`)}</span>
         </div>
@@ -767,6 +770,16 @@ export function ResourceForm({
             </Advanced>
           ) : null}
         </>
+      ) : null}
+
+      {kind === 'machine' ? (
+        <div className="form-grid">
+          <div className="field full">
+            <label htmlFor="m-address">{t('machine.field.address')}</label>
+            <input id="m-address" className="input mono" value={machine?.address ?? ''} readOnly />
+            <span className="hint">{t('machine.field.addressHint')}</span>
+          </div>
+        </div>
       ) : null}
 
       {kind === 'endpoint' ? (

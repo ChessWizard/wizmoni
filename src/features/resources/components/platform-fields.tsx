@@ -1,12 +1,13 @@
 'use client';
 
 import type { ReactNode } from 'react';
+import { describesRemote } from '@/core/remote/model';
 import type { TlsConfig, WorkerConfig, WorkerPlatform } from '@/core/resources/kinds';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { Segmented } from '@/shared/ui/interactive';
 import { SelectBox } from '@/shared/ui/select-box';
-import { Advanced, SecretInput, TlsFields } from './access-fields';
+import { Advanced, RemotePlaceField, SecretInput, TlsFields } from './access-fields';
 
 export type PlatformValue = Pick<WorkerConfig, 'cloudRun' | 'kubernetes' | 'docker'> & { platform: WorkerPlatform };
 
@@ -45,6 +46,7 @@ export function PlatformFields({
 }) {
   const t = useTranslator();
   const { cloudRun, kubernetes, docker } = value;
+  if (value.platform === 'docker' && describesRemote(docker.host)) return <RemotePlaceField label={t('worker.field.platform')} name={docker.composeService} unit={docker.unit} />;
   return (
     <>
       <div className="field full">

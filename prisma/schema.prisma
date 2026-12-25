@@ -2310,6 +2310,9 @@ model Product {
   description    String           @default("")
   plans          Json             @default("[]")
   supportedLines Int              @default(3)
+  script         String           @default("onprem.sh")
+  folder         String           @default("")
+  services       String[]         @default([])
   registry       Json             @default("{}")
   registrySecret String?
   credentialId   String?
@@ -2398,6 +2401,7 @@ model Installation {
   channel     String               @default("stable")
   autoMail    Boolean              @default(false)
   notes       String               @default("")
+  place       Json?
   version     String?
   versionAt   DateTime?
   versionFrom String?
@@ -2439,8 +2443,30 @@ model InstallationServer {
   createdAt      DateTime        @default(now())
   installation   Installation    @relation(fields: [installationId], references: [id], onDelete: Cascade)
   upgrades       UpgradeServer[]
+  remote         RemoteLink?
 
   @@index([installationId, position])
+}
+
+model RemoteLink {
+  id           String             @id @default(cuid())
+  serverId     String             @unique
+  key          String             @unique
+  agentKey     String
+  bridgeKey    String
+  bridgeSecret String
+  state        Json               @default("{}")
+  address      String?
+  confirmedAt  DateTime?
+  confirmedBy  String?
+  connectedAt  DateTime?
+  lastSeenAt   DateTime?
+  awayAt       DateTime?
+  endedAt      DateTime?
+  endedBy      String?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+  server       InstallationServer @relation(fields: [serverId], references: [id], onDelete: Cascade)
 }
 
 model Licence {

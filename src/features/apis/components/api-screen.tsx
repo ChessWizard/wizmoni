@@ -18,7 +18,8 @@ import { AnalyseButton, AskClaudeButton } from '@/features/assistant/components/
 import type { ChartPreset } from '@/features/nats/components/history-chart';
 import { HistoryChart } from '@/features/nats/components/history-chart';
 import { collectNowAction } from '@/features/resources/actions';
-import { ScaleControl } from '@/features/workers/components/scale-control';
+import { CollectNotice } from '@/features/resources/components/collect-error';
+import { ScaleControl, ScaledElsewhere } from '@/features/workers/components/scale-control';
 import { ResourceMark } from '@/shared/ui/tech-logos';
 
 const CLASS_TONE: Record<StatusClass, 'ok' | 'accent' | 'warn' | 'crit'> = { '2xx': 'ok', '3xx': 'accent', '4xx': 'warn', '5xx': 'crit' };
@@ -36,6 +37,7 @@ export function ApiScreen({
   canConfigure,
   natsNames,
   callers,
+  elsewhere,
 }: {
   project: { id: string; slug: string; name: string };
   initial: ResourceLive;
@@ -43,6 +45,7 @@ export function ApiScreen({
   canConfigure: boolean;
   natsNames: Record<string, string>;
   callers: string[];
+  elsewhere: { href: string | null } | null;
 }) {
   const t = useTranslator();
   const format = useFormat();
@@ -67,7 +70,7 @@ export function ApiScreen({
     return (
       <div className="page">
         <PageHead eyebrow={<Trail steps={[{ label: t('nav.resources'), href: `/p/${project.slug}/resources` }]} />} title={live.name} actions={actions} />
-        {live.error ? <Notice tone="crit">{t('resources.lastError', { error: live.error })}</Notice> : null}
+        <CollectNotice error={live.error} />
         <div className="panel">
           <Empty title={t('resources.waiting.title')} body={t('resources.waiting.body', { interval: live.intervalSec })} />
         </div>
@@ -132,7 +135,7 @@ export function ApiScreen({
         }
         actions={actions}
       />
-      {live.error ? <Notice tone="crit">{t('resources.lastError', { error: live.error })}</Notice> : null}
+      <CollectNotice error={live.error} />
       {derived.platform !== 'none' && !info.reachable ? <Notice tone="warn">{t('worker.platformError', { error: info.error ?? '' })}</Notice> : null}
       {derived.trafficError ? <Notice tone="warn">{t('api.trafficError', { error: derived.trafficError })}</Notice> : null}
       {health && !health.up ? <Notice tone="crit">{t('api.health.failed', { error: health.error ?? '—' })}</Notice> : null}
@@ -369,7 +372,7 @@ export function ApiScreen({
             {canOperate && derived.platform !== 'none' ? (
               <div className="stack" style={{ marginTop: 14 }}>
                 <span className="label">{t('worker.scale.label')}</span>
-                <ScaleControl workerId={live.id} current={derived.instances} />
+                {elsewhere ? <ScaledElsewhere href={elsewhere.href} /> : <ScaleControl workerId={live.id} current={derived.instances} />}
               </div>
             ) : null}
           </Panel>

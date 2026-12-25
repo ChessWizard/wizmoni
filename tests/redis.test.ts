@@ -150,6 +150,14 @@ describe('Redis rules', () => {
     expect(run(info({ rdb_last_bgsave_status: 'err' }))).toContain('redis.persistence.failed');
   });
 
+  it('judges the way to Redis, unless that way leads through the agent of a customer', () => {
+    const { derived } = deriveRedis({ snapshot: snap(T0), previous: null, rtt: NO_RTT });
+    const history = Array.from({ length: 6 }, (_, step) => ({ at: T0 + step * 10_000, values: { 'redis.latency_ms': 45 } }));
+    const rulesOf = (address: string) => evaluateRules({ now: T0, resource: { id: 'r', name: 'cache', kind: 'redis', config: { ...config, address } }, derived, error: null, history }, {}).map((hit) => hit.ruleKey);
+    expect(rulesOf('redis://cache:6379')).toContain('redis.latency.high');
+    expect(rulesOf('redis://cache.abcdefghjkmnpq.agent.internal:6379')).not.toContain('redis.latency.high');
+  });
+
   it('says when Redis is down', () => {
     const hits = evaluateRules({ now: T0, resource: { id: 'r', name: 'cache', kind: 'redis', config }, derived: null, error: 'ECONNREFUSED', history: [] }, {});
     expect(hits.map((hit) => hit.ruleKey)).toContain('redis.down');

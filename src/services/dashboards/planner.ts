@@ -18,6 +18,7 @@ import { runWidgetQuery } from '@/services/dashboards/query';
 import { prisma } from '@/services/db/client';
 import { dialectOf, querySchema } from '@/services/explorer/schema';
 import { latestKeys } from '@/services/metrics/store';
+import { hiddenFromAssistant } from '@/services/remote/addresses';
 import { projectClaude } from '@/services/settings/project-claude';
 import { anthropicKey, assistantSettings } from '@/services/settings/settings';
 import { translateDynamic } from '@/shared/i18n/translate';
@@ -37,8 +38,9 @@ export type PlanFailure = { error: string; dropped?: PlannedBoard['dropped']; ga
 export type PlanResult = { board: PlannedBoard; model: string; analysisId: string } | PlanFailure;
 
 export async function planSources(projectId: string): Promise<PlanSources> {
+  const hidden = [...(await hiddenFromAssistant(projectId))];
   const [resources, links, slos, checks, budgets] = await Promise.all([
-    prisma.resource.findMany({ where: { projectId }, select: { id: true, name: true, kind: true }, orderBy: { name: 'asc' } }),
+    prisma.resource.findMany({ where: { projectId, id: { notIn: hidden } }, select: { id: true, name: true, kind: true }, orderBy: { name: 'asc' } }),
     prisma.relation.findMany({ where: { projectId }, select: { id: true, fromId: true, toId: true, config: true } }),
     prisma.slo.findMany({ where: { projectId }, select: { id: true, name: true }, orderBy: { name: 'asc' } }),
     prisma.syntheticCheck.findMany({ where: { projectId }, select: { id: true, name: true }, orderBy: { name: 'asc' } }),
@@ -58,7 +60,7 @@ export async function planSources(projectId: string): Promise<PlanSources> {
 const MAX_QUERY_SOURCES = 6;
 
 export async function planQuerySources(projectId: string): Promise<PlanQuerySource[]> {
-  const rows = await prisma.resource.findMany({ where: { projectId, kind: { in: ['postgres', 'clickhouse', 'cluster'] } }, select: { id: true, name: true, kind: true, config: true }, orderBy: { name: 'asc' } });
+  const rows = await prisma.resource.findMany({ where: { projectId, id: { notIn: [...(await hiddenFromAssistant(projectId))] }, kind: { in: ['postgres', 'clickhouse', 'cluster'] } }, select: { id: true, name: true, kind: true, config: true }, orderBy: { name: 'asc' } });
   const candidates = rows
     .map((row) => ({ id: row.id, name: row.name, dialect: dialectOf(row.kind, (row.config as { memberKind?: string } | null)?.memberKind) }))
     .filter((row): row is { id: string; name: string; dialect: NonNullable<typeof row.dialect> } => row.dialect !== null)

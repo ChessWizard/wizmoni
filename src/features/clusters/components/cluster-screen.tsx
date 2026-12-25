@@ -23,6 +23,7 @@ import type { ChartPreset } from '@/features/nats/components/history-chart';
 import { HistoryChart } from '@/features/nats/components/history-chart';
 import { PipelineView } from '@/features/nats/components/pipeline-view';
 import { collectNowAction, moveRelationsToClusterAction, setEntryStreamAction } from '@/features/resources/actions';
+import { CollectLine, CollectNotice } from '@/features/resources/components/collect-error';
 
 /**
  * A cluster as one system: whether enough members are up, the real load clients put on it
@@ -186,7 +187,7 @@ export function ClusterScreen({
     return (
       <div className="page">
         <PageHead eyebrow={<Trail steps={[{ label: t('nav.resources'), href: `/p/${project.slug}/resources` }]} />} title={live.name} actions={actions} />
-        {live.error ? <Notice tone="crit">{t('resources.lastError', { error: live.error })}</Notice> : null}
+        <CollectNotice error={live.error} />
         <div className="panel">
           <Empty title={t('cluster.waiting.title')} body={t('cluster.waiting.body')} />
         </div>
@@ -403,7 +404,7 @@ export function ClusterScreen({
                         <Link href={`/p/${project.slug}/resources/${member.id}`}>{member.name}</Link>
                         {!member.fresh ? <Chip tone="warn">{t('cluster.stale', { age: member.ageSec === null ? '—' : format.duration(member.ageSec) })}</Chip> : null}
                       </span>
-                      {member.error ? <div className="error-text xs">{member.error}</div> : null}
+                      <CollectLine error={member.error} />
                       <div className="faint xs mono">{[member.serverName, member.version].filter(Boolean).join(' · ')}</div>
                     </td>
                     <td>{member.role ? <Chip tone={member.role === 'leader' || member.role === 'primary' ? 'accent' : 'muted'}>{t(`cluster.role.${member.role}` as MessageKey)}</Chip> : '—'}</td>

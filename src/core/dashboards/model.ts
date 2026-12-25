@@ -242,6 +242,7 @@ export const STARTER_KEYS: Record<ResourceKind, string[]> = {
   worker: ['worker.arrival_rate', 'worker.ack_rate'],
   api: ['api.request_rate'],
   endpoint: ['endpoint.latency_ms'],
+  machine: ['machine.cpu_pct', 'machine.mem_pct'],
   cluster: ['cluster.load_in', 'cluster.load_out'],
 };
 
@@ -252,6 +253,7 @@ export const STARTER_STATS: Partial<Record<ResourceKind, { key: string; warn: nu
   clickhouse: { key: 'ch.memory_pct', warn: 75, crit: 90 },
   worker: { key: 'worker.backlog', warn: 1000, crit: 10000 },
   api: { key: 'api.error_pct', warn: 1, crit: 5 },
+  machine: { key: 'machine.disk_pct', warn: 85, crit: 95 },
 };
 
 export function starterWidgets(resources: { id: string; kind: ResourceKind; name: string; clusterId?: string | null }[]): Widget[] {
@@ -276,17 +278,17 @@ export function starterWidgets(resources: { id: string; kind: ResourceKind; name
 
 export type MetricUnit = 'pct' | 'bytes' | 'bytesRate' | 'rate' | 'ms' | 'sec' | 'ratio' | 'count';
 
-const BYTE_KEYS = new Set(['server.mem', 'ch.memory', 'js.storage', 'js.storage_max', 'js.projected_storage', 'redis.mem_used', 'redis.mem_rss', 'redis.mem_max']);
+const BYTE_KEYS = new Set(['server.mem', 'ch.memory', 'js.storage', 'js.storage_max', 'js.projected_storage', 'redis.mem_used', 'redis.mem_rss', 'redis.mem_max', 'machine.mem_used', 'machine.mem_total', 'machine.swap_used']);
 const PCT_KEYS = new Set(['platform.memory', 'redis.hit_ratio']);
 const SEC_KEYS = new Set(['ch.replica_delay', 'cluster.replica_delay', 'redis.repl_lag']);
-const RATIO_KEYS = new Set(['server.up', 'health.up', 'endpoint.up', 'up']);
+const RATIO_KEYS = new Set(['server.up', 'health.up', 'endpoint.up', 'machine.up', 'up']);
 const RATE_KEYS = new Set(['pg.tps', 'cluster.load_in', 'cluster.load_out', 'cluster.internal_in', 'cluster.internal_out', 'cluster.entry_rate']);
 
 export function metricUnit(key: string): MetricUnit {
   if (PCT_KEYS.has(key) || /_pct$/.test(key) || /\.cpu$/.test(key)) return 'pct';
   if (RATIO_KEYS.has(key)) return 'ratio';
   if (/_bytes_rate$/.test(key)) return 'bytesRate';
-  if (BYTE_KEYS.has(key) || /_bytes$/.test(key) || /\.bytes$/.test(key)) return 'bytes';
+  if (BYTE_KEYS.has(key) || /_bytes$/.test(key) || /\.bytes$/.test(key) || /^machine\.disk\..+\.free$/.test(key) || /^container\..+\.memory$/.test(key)) return 'bytes';
   if (/_ms$/.test(key) || /latency_(p\d+|mean)$/.test(key) || /\.rtt_p\d+$/.test(key)) return 'ms';
   if (SEC_KEYS.has(key) || /_sec$/.test(key) || /\.uptime$/.test(key)) return 'sec';
   if (RATE_KEYS.has(key) || /_rate$/.test(key)) return 'rate';

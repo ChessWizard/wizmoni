@@ -8,7 +8,7 @@ import { prisma } from '@/services/db/client';
 import { consoleRead } from './console-reads';
 import { incidentDetail } from '@/services/incidents/read';
 import { peekLive } from '@/services/live/cache';
-import { listResources } from '@/services/resources/repo';
+import { visibleFindings, visibleResources } from './visible';
 import { statusBoard } from '@/services/status/incidents';
 import { statusPreview, statusSettings } from '@/services/status/page';
 import { translateDynamic } from '@/shared/i18n/translate';
@@ -36,12 +36,12 @@ const FINDING_STATUS: Record<string, FindingStatus[]> = { active: ['OPEN', 'ACKN
 
 async function listFindings(project: Project, input: Record<string, unknown>) {
   const status = FINDING_STATUS[text(input, 'status') ?? 'active'] ?? FINDING_STATUS.active;
-  const resources = await listResources(project.id);
+  const resources = await visibleResources(project.id);
   const nameOf = new Map(resources.map((resource) => [resource.id, resource.name]));
   const wanted = text(input, 'resource')?.toLowerCase();
   const resource = wanted ? resources.find((item) => item.name.toLowerCase() === wanted || item.id === wanted) : null;
   if (wanted && !resource) return { error: `No resource named "${wanted}" in this project.` };
-  const where: Prisma.FindingWhereInput = { projectId: project.id, status: { in: status }, ...(resource ? { resourceId: resource.id } : {}) };
+  const where: Prisma.FindingWhereInput = { projectId: project.id, status: { in: status }, ...(resource ? { resourceId: resource.id } : await visibleFindings(project.id)) };
   const rows = await prisma.finding.findMany({ where, orderBy: [{ lastSeenAt: 'desc' }], take: limitOf(input), include: { incident: { select: { number: true } } } });
   return {
     findings: rows.map((row) => ({
@@ -65,8 +65,9 @@ async function listFindings(project: Project, input: Record<string, unknown>) {
 async function listIncidents(project: Project, input: Record<string, unknown>) {
   const filter = text(input, 'status') ?? 'active';
   const where: Prisma.IncidentWhereInput = { projectId: project.id, ...(filter === 'active' ? { status: { not: 'RESOLVED' } } : filter === 'resolved' ? { status: 'RESOLVED' } : {}) };
+  const seen = await visibleFindings(project.id);
   const [rows, board] = await Promise.all([
-    prisma.incident.findMany({ where, orderBy: { startedAt: 'desc' }, take: limitOf(input), include: { findings: { select: { ruleKey: true, severity: true, status: true } } } }),
+    prisma.incident.findMany({ where, orderBy: { startedAt: 'desc' }, take: limitOf(input), include: { findings: { where: seen, select: { ruleKey: true, severity: true, status: true } } } }),
     statusBoard(project.id).catch(() => null),
   ]);
   const shownOf = new Map([...(board?.active ?? []), ...(board?.resolved ?? [])].map((item) => [item.id, item]));
@@ -93,6 +94,7 @@ async function getIncident(project: Project, input: Record<string, unknown>) {
   const number = typeof input.incident === 'number' ? input.incident : Number(input.incident);
   const detail = await incidentDetail(project.id, number);
   if (!detail) return { error: `There is no incident #${input.incident} in this project.` };
+  const shown = new Set((await visibleResources(project.id)).map((resource) => resource.name));
   return {
     number: detail.number,
     title: detail.title,
@@ -108,8 +110,8 @@ async function getIncident(project: Project, input: Record<string, unknown>) {
     resolvedAt: iso(detail.resolvedAt),
     public: detail.public,
     publicTitle: detail.publicTitle,
-    resources: detail.resources.map((resource) => ({ name: resource.name, kind: resource.kind, root: resource.root })),
-    findings: detail.members.map((member) => ({
+    resources: detail.resources.filter((resource) => shown.has(resource.name)).map((resource) => ({ name: resource.name, kind: resource.kind, root: resource.root })),
+    findings: detail.members.filter((member) => !member.resourceName || shown.has(member.resourceName)).map((member) => ({
       id: member.id,
       rule: member.ruleKey,
       severity: member.severity,
@@ -172,7 +174,7 @@ async function listRules(project: Project, input: Record<string, unknown>) {
 
 async function getResource(project: Project, input: Record<string, unknown>) {
   const wanted = text(input, 'resource')?.toLowerCase();
-  const resource = wanted ? (await listResources(project.id)).find((item) => item.name.toLowerCase() === wanted || item.id === wanted) : null;
+  const resource = wanted ? (await visibleResources(project.id)).find((item) => item.name.toLowerCase() === wanted || item.id === wanted) : null;
   if (!resource) return { error: `No resource named "${input.resource}" in this project.` };
   const live = peekLive(resource.id);
   const state = live ? null : await prisma.resourceState.findUnique({ where: { resourceId: resource.id } });

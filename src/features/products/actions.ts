@@ -5,7 +5,8 @@ import { after } from 'next/server';
 import { z } from 'zod';
 import { permits } from '@/core/auth/claims';
 import { plansSchema } from '@/core/onprem/licence';
-import { looksPrivate, productSchema, registrySchema } from '@/core/onprem/model';
+import type { PlaceInput } from '@/core/onprem/model';
+import { looksPrivate, placeSchema, productSchema, registrySchema } from '@/core/onprem/model';
 import type { ReleaseState } from '@/core/onprem/release';
 import { RELEASE_STATES, releaseInputSchema } from '@/core/onprem/release';
 import { audit } from '@/services/audit/log';
@@ -17,9 +18,10 @@ import { onpremFailure } from '@/services/onprem/errors';
 import { activateLicenceKey, addReleaseKey, createLicenceKey, retireKey } from '@/services/onprem/keys';
 import { currentLicence } from '@/services/onprem/licences';
 import { releaseMessage, sendCustomerMail } from '@/services/onprem/mails';
-import { createProduct, createPublishToken, deleteProduct, productOf, revokePublishToken, savePlans, saveRegistry, updateProduct } from '@/services/onprem/products';
+import { createProduct, createPublishToken, deleteProduct, productOf, revokePublishToken, savePlace, savePlans, saveRegistry, updateProduct } from '@/services/onprem/products';
 import { deleteRelease, moveRelease, releaseOf, saveRelease } from '@/services/onprem/releases';
 import { announce } from '@/services/onprem/rollout';
+import { toolPlaces } from '@/services/onprem/tool';
 import type { FormResult } from '@/features/settings/actions';
 
 type Failure = { error: string; detail?: string };
@@ -44,6 +46,21 @@ export async function saveProductAction(id: string | null, input: z.input<typeof
     await audit(id ? 'product.updated' : 'product.created', { product: product.name, supportedLines: product.supportedLines }, { userId: user.id });
     refresh();
     return { ok: id ? 'form.saved' : 'products.saved.created', id: product.id };
+  } catch (error) {
+    return onpremFailure(error, 'products.error.save');
+  }
+}
+
+export async function savePlaceAction(id: string, input: PlaceInput): Promise<FormResult> {
+  const user = await requireAccess('products', 'configure');
+  const parsed = placeSchema.safeParse(input);
+  if (!parsed.success) return issue(parsed.error);
+  try {
+    const { name } = await productOf(id);
+    await savePlace(id, parsed.data);
+    await audit('product.place', { product: name, ...parsed.data }, { userId: user.id });
+    refresh();
+    return { ok: 'form.saved' };
   } catch (error) {
     return onpremFailure(error, 'products.error.save');
   }
@@ -249,7 +266,7 @@ export async function tellCustomersAction(productId: string, releaseId: string, 
       const access = accesses.get(installation.projectId);
       if (!access || !permits(access, 'onprem', 'operate')) continue;
       try {
-        const mail = await sendCustomerMail(installation, 'release', release.version, releaseMessage(installation, release, await currentLicence(installation.id)), user.name);
+        const mail = await sendCustomerMail(installation, 'release', release.version, releaseMessage(installation, release, await currentLicence(installation.id), await toolPlaces(installation)), user.name);
         await audit('onprem.mail.sent', { kind: 'release', about: release.version, recipients: mail.recipients.length, ok: mail.error === null }, { projectId: installation.projectId, userId: user.id });
         if (mail.error) outcome.failed.push({ customer: installation.customer, error: mail.error });
         else outcome.sent.push(installation.customer);

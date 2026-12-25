@@ -25,6 +25,7 @@ function startConfig(kind: TargetKind, data: EnvironmentsData, environment: Envi
   if (kind === 'cloud_run') return { secretMode: 'reference', container: '' };
   if (kind === 'kubernetes') return { secretName: `${base}-secrets`, configName: `${base}-config`, attach: true };
   if (kind === 'docker') return { keepOld: true };
+  if (kind === 'customer_server') return {};
   return { host: '', port: 22, username: '', path: '', hostKeys: '', format: 'dotenv' };
 }
 
@@ -46,7 +47,7 @@ function KindStep({ data, onPick }: { data: EnvironmentsData; onPick: (kind: Tar
               <TargetMark kind={kind} size={20} />
             </span>
             <strong>{t(`env.target.${kind}`)}</strong>
-            <span className="xs muted">{on ? t(`env.target.${kind}What`) : t(targetNeeds(kind) === 'repository' ? 'env.target.needRepository' : 'env.target.needResource')}</span>
+            <span className="xs muted">{on ? t(`env.target.${kind}What`) : t(kind === 'customer_server' ? 'env.target.needCustomerServer' : targetNeeds(kind) === 'repository' ? 'env.target.needRepository' : 'env.target.needResource')}</span>
           </button>
         );
       })}

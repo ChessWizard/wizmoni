@@ -3,6 +3,7 @@ import { slugify } from '@/core/projects/slug';
 import type { LicencePlan } from '@/core/onprem/licence';
 import type { ProductInput, RegistrySettings } from '@/core/onprem/model';
 import { PUBLISH_PREFIX, registryOf } from '@/core/onprem/model';
+import type { PlaceSettings } from '@/core/onprem/tool';
 import { encryptSecret } from '@/services/auth/crypto';
 import { prisma } from '@/services/db/client';
 import { digestOf, newToken } from './crypto';
@@ -30,6 +31,10 @@ export async function createProduct(input: ProductInput, actor: string | null): 
 
 export function updateProduct(id: string, input: ProductInput): Promise<Product> {
   return prisma.product.update({ where: { id }, data: { name: input.name, description: input.description, supportedLines: input.supportedLines } });
+}
+
+export function savePlace(id: string, place: PlaceSettings): Promise<Product> {
+  return prisma.product.update({ where: { id }, data: { script: place.script, folder: place.folder, services: place.services } });
 }
 
 export async function deleteProduct(id: string): Promise<Product> {

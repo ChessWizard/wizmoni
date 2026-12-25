@@ -8,6 +8,7 @@ import { DEFAULT_LOCALE, isLocale } from '@/shared/i18n/config';
 import { OnpremError } from './errors';
 import type { ConnectedServer } from './installations';
 import { serverForToken } from './installations';
+import type { ToolFile } from './tool';
 
 export const API_HEADERS = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } as const;
 export const REPORT_MAX = 128 * 1024;
@@ -28,6 +29,11 @@ export function reply(body: unknown, status = 200): Response {
 
 export function refuse(error: string, status: number, code = ''): Response {
   return reply(code ? { error, code } : { error }, status);
+}
+
+export function toolResponse(tool: ToolFile | null): Response {
+  if (!tool) return refuse('There is no such file.', 404, 'file');
+  return new Response(tool.data, { headers: { ...API_HEADERS, 'content-type': 'text/plain; charset=utf-8', 'content-length': String(tool.data.byteLength), 'content-disposition': `attachment; filename="${tool.name}"`, 'x-file-sha256': tool.sha256 } });
 }
 
 export function addressOf(request: Request): string | null {

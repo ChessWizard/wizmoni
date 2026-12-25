@@ -8,7 +8,7 @@ Bir proje tek bir sistemle ilgili her şeyi gruplar; kaynak ise içinde wizmoni'
 
 ## Projeler
 
-**Projeler → Yeni proje** ile bir ad, isteğe bağlı bir açıklama ve nerede çalıştığıyla bir proje oluştur: **bulut**, **on-prem** ya da **hibrit**. Adresi addan türetilir. Nerede çalıştığı, hangi sağlayıcıların önce önerileceğini belirler: bulut için Google Cloud, on-prem için Docker; tüm sağlayıcılar kullanılabilir kalır. On-prem ya da hibrit bir projede ayrıca **On-prem** sayfası açılır; ürününün bir müşterideki kurulumunu, yani lisansını, sürümlerini ve yükseltmelerini oradan yönetirsin ([On-prem müşteriler](43-onprem.md)). Projeler listesi her projenin kaynaklarını türe göre, üzerinde çalıştıkları sağlayıcıları ve açık bulgularını gösterir.
+**Projeler → Yeni proje** ile bir ad, isteğe bağlı bir açıklama ve nerede çalıştığıyla bir proje oluştur: **bulut**, **on-prem** ya da **hibrit**. Adresi addan türetilir. Nerede çalıştığı, hangi sağlayıcıların önce önerileceğini belirler: bulut için Google Cloud, on-prem için Docker; tüm sağlayıcılar kullanılabilir kalır. On-prem ya da hibrit bir projede ayrıca **On-prem** sayfası açılır; ürününün bir müşterideki kurulumunu, yani lisansını, sürümlerini ve yükseltmelerini oradan yönetirsin ([On-prem müşteriler](43-onprem.md)); müşteri izin verirse sunucularını da ([Uzaktan erişim](44-remote-access.md)). Projeler listesi her projenin kaynaklarını türe göre, üzerinde çalıştıkları sağlayıcıları ve açık bulgularını gösterir.
 
 **Proje ayarları** yedi sekmedir:
 
@@ -33,6 +33,7 @@ wizmoni kaynakları ürüne göre değil, oynadıkları role göre tanır; bu y�
 | Redis | Depo: servislerin kullandığı veriyi tutar | Doğrudan bağlantı üzerinden INFO; Memorystore için ayrıca Redis yönetim API'sinden örnek bilgisi ve Cloud Monitoring metrikleri | 10 sn |
 | ClickHouse | Depo: servislerin yazdığı ve sorguladığı veriyi tutar | HTTP arayüzü üzerinden sistem tabloları ([ClickHouse'u izlemek](20-clickhouse.md)) | 30 sn |
 | PostgreSQL | Depo: servislerin yazdığı ve sorguladığı veriyi tutar | Normal bir bağlantı üzerinden istatistik görünümleri ([PostgreSQL'i izlemek](25-postgres.md)) | 30 sn |
+| Makine | Ana makine: ürününü çalıştıran müşteri sunucusu | O sunucudaki ajan: işlemci, bellek, diskler ve ürünün container'ları ([Uzaktan erişim](44-remote-access.md)) | 60 sn |
 | Cluster | Üyelerinin rolünü alır: tek bir kaynakta toplanmış NATS sunucuları, Redis ya da ClickHouse | Üyelerinin son okumaları, birleştirilmiş ([Cluster'lar](21-clusters.md)) | 10 sn |
 
 Her kaynağın projede benzersiz bir adı, bir aralığı, bir **Topla** anahtarı ve isteğe bağlı bir açıklaması vardır. **Bağlantıyı test et**, ayarları yazıldığı haliyle ve saklı gizli bilgilerle birlikte kaydetmeden önce dener; **Şimdi topla** hemen bir toplama çalıştırır. Yeni bir kaynak türü kodda bir kez eklenir ve her yerde görünür: bkz. [wizmoni üzerinde çalışmak](14-development.md).
@@ -79,6 +80,10 @@ Doğrudan bağlantıyla wizmoni INFO, PING ve SLOWLOG okur: `maxmemory`'ye ve ta
 ### ClickHouse ayarları
 
 HTTP adresi, salt okunur bir kullanıcı, varsayılan veritabanı, TLS, `remote_servers` cluster adı ve nerede çalıştığı. Bkz. [ClickHouse'u izlemek](20-clickhouse.md).
+
+### Makine ayarları
+
+Yoktur: makine, On-prem sayfasının **Uzaktan erişim** sekmesinden eklenir ve adresi yalnızca ajanının açtığı bağlantının içinde vardır. Müşteri sunucusundaki diğer servisler için de böyledir: oradan adres ve parola girmeden eklenirler; eşikler ve aralık gibi diğer ayarları her zamanki gibi buradan değiştirilir.
 
 ### Cluster ayarları
 

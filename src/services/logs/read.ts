@@ -1,6 +1,6 @@
 import type { LogEntry, LogPage, LogQuery } from '@/core/logs/query';
 import { cloudLoggingConsoleUrl, cloudLoggingFilter, demuxDockerLogs, levelOfClickHouse, levelOfSeverity, matchesQuery, newestFirst, timestampedLines } from '@/core/logs/query';
-import { hostAbilities, hostProject } from '@/core/hosts/target';
+import { hostAbilities, hostProject, shownHost } from '@/core/hosts/target';
 import type { ClickHouseConfig, ClickHouseSecret, PostgresConfig, PostgresSecret } from '@/core/resources/kinds';
 import { parsePostgresLog } from '@/core/postgres/sql';
 import { pgQuery, postgresAccess } from '@/services/postgres/client';
@@ -11,6 +11,7 @@ import { gcpFetch } from '@/services/gcp/auth';
 import { kubeText, workloadPods } from '@/services/kubernetes/api';
 import type { Reachable } from '@/services/hosts/access';
 import { reachableTargets } from '@/services/hosts/access';
+import { inProject } from '@/services/remote/context';
 import type { ResourceRecord } from '@/services/resources/repo';
 
 /**
@@ -174,7 +175,11 @@ async function postgresLogs(target: Reachable, query: LogQuery): Promise<LogEntr
   return entries.filter((entry) => entry.at === 0 || (entry.at >= query.from && entry.at <= query.to));
 }
 
-export async function readLogs(resource: ResourceRecord, query: LogQuery): Promise<LogPage> {
+export function readLogs(resource: ResourceRecord, query: LogQuery): Promise<LogPage> {
+  return inProject(resource.projectId, () => logsOf(resource, query));
+}
+
+async function logsOf(resource: ResourceRecord, query: LogQuery): Promise<LogPage> {
   const targets = await reachableTargets(resource);
   const notes: LogPage['notes'] = [];
   const entries: LogEntry[] = [];
@@ -213,7 +218,7 @@ export async function readLogs(resource: ResourceRecord, query: LogQuery): Promi
           origins.add('kubernetes');
         } else if (logs === 'docker') {
           entries.push(...(await dockerLogs(target, scoped, notes)));
-          origins.add('docker');
+          origins.add(shownHost(target.host));
         } else if (target.kind === 'clickhouse') {
           entries.push(...(await clickhouseLogs(target, scoped)));
           origins.add('clickhouse');

@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import type { CheckResult } from '@/core/checks/model';
+import { GapLine } from '@/features/resources/components/collect-error';
 import type { CheckRow } from '@/services/checks/manage';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -113,6 +114,7 @@ export function ChecksView({ project, rows, resources, canOperate, canConfigure 
                           {row.resourceName ? ` · ${row.resourceName}` : ''}
                         </div>
                         {row.lastError && row.lastOk === false ? <div className="xs error-text mono">{row.lastError}</div> : null}
+                        {row.lastOk === null ? <GapLine error={row.lastError} /> : null}
                       </td>
                       <td className="small">
                         {row.lastRunAt ? format.ago(row.lastRunAt) : '—'}

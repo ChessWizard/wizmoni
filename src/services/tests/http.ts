@@ -1,6 +1,7 @@
 import type { ApiConfig, ApiSecret, EndpointConfig, EndpointSecret, TlsConfig } from '@/core/resources/kinds';
 import { apiConfigSchema, endpointConfigSchema } from '@/core/resources/kinds';
 import { authOf } from '@/services/endpoints/probe';
+import { isTunnelledUrl } from '@/services/net/dial';
 import type { TlsMaterial } from '@/services/net/http';
 import { authHeaders, httpCall } from '@/services/net/http';
 import { apiSecretOf, endpointSecretOf } from '@/services/resources/repo';
@@ -77,7 +78,7 @@ async function readCapped(response: Response): Promise<string> {
 
 export async function sendHttp(request: HttpRequest): Promise<HttpAnswer> {
   const started = performance.now();
-  if (needsNode(request.tls)) {
+  if (needsNode(request.tls) || isTunnelledUrl(request.url)) {
     if (request.signal?.aborted) throw new Error('Stopped.');
     const result = await httpCall(request.url, { method: request.method, headers: request.headers, body: request.body, tls: request.tls ?? undefined, timeoutMs: request.timeoutMs, maxBytes: MAX_BODY_BYTES });
     return { status: result.status, headers: flatten(result.headers), body: result.body, ms: performance.now() - started };

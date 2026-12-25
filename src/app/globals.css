@@ -2510,6 +2510,8 @@ details.person-block[open] > summary { margin-bottom: var(--space-3); }
 .op-access svg { flex: none; }
 .op-notes { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-2); }
 .op-download { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+.op-command { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+li > .op-command + .op-command { margin-top: var(--space-2); }
 .op-choices { margin: 0; padding: 0; border: 0; }
 .op-choices > legend { margin-bottom: 6px; padding: 0; }
 .op-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); }
@@ -2577,6 +2579,30 @@ details.person-block[open] > summary { margin-bottom: var(--space-3); }
 .op-services { display: flex; flex-direction: column; gap: 2px; max-height: 264px; overflow-y: auto; }
 .op-services > li { display: flex; align-items: center; gap: var(--space-2); min-height: 26px; padding-left: 4px; }
 .op-services > li > .xs { flex: none; }
+.op-how > summary { cursor: pointer; color: var(--text-2); }
+.op-how[open] > summary { margin-bottom: var(--space-4); }
+.op-remote-body { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); align-items: start; gap: var(--space-5) var(--space-6); }
+.op-remote-body[data-single] { grid-template-columns: minmax(0, 1fr); }
+.op-remote-body > section { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.op-remote-services { display: flex; flex-direction: column; list-style: none; margin: 0; padding: 0; }
+.op-remote-services > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding: 10px 0; border-bottom: 1px solid var(--line-1); }
+.op-remote-services > li:last-child { border-bottom: 0; }
+.op-remote-services > li > svg { flex: none; color: var(--text-3); }
+.op-remote-services > li > .chip { max-width: 100%; overflow-wrap: anywhere; }
+.op-remote-name { display: flex; flex-direction: column; flex: 1 1 180px; min-width: 0; font-size: var(--text-sm); }
+.op-remote-acts { flex: none; flex-wrap: wrap; margin-left: auto; }
+.op-remote-add { justify-content: space-between; }
+.op-remote-add > .grow { flex: 1 1 260px; }
+.op-code { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); }
+.op-code-value { padding: var(--space-3) var(--space-4); border: 1px dashed var(--line-3); border-radius: var(--radius-md); background: var(--bg-1); font-size: clamp(16px, 4.6vw, 24px); font-weight: 700; letter-spacing: .06em; line-height: 1.5; overflow-wrap: anywhere; user-select: all; }
+.op-output { max-height: 360px; margin: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.op-log { display: flex; flex-direction: column; list-style: none; margin: 0; padding: 0; }
+.op-log > li { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--line-1); }
+.op-log > li:last-child { border-bottom: 0; }
+.op-log > li[data-refused] { padding-left: var(--space-3); border-left: 3px solid var(--crit); }
+.op-log .op-output { max-height: 160px; font-size: var(--text-xs); }
+@media (max-width: 1100px) { .op-remote-body { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) { .op-remote-acts { margin-left: 0; } }
 .op-mail { --mark: var(--accent); display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; padding: var(--space-5); border: 1px solid var(--line-2); border-top: 3px solid var(--mark); border-radius: var(--radius-md); background: var(--bg-1); }
 .op-mail[data-tone="ok"] { --mark: var(--ok); }
 .op-mail[data-tone="warn"] { --mark: var(--warn); }

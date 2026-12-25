@@ -77,6 +77,7 @@ Bazı açık portlar bilerek bırakılmıştır; örneğin bir bastion sunucusu 
 | CI/CD sağlayıcı token'ları | Teslimat bağlantılarının GitHub, GitLab ve Argo CD token'ları | — | Bağlantı eklenirken ya da güncellenirken sağlayıcının bildirdiği bitiş tarihi: GitHub'ın token bitiş başlığı, GitLab'ın `expires_at` değeri, Argo CD token'ının `exp` değeri; yoksa bitiş yok demektir |
 | Veri alım token'ları | Projenin izler, dağıtım raporları ve yük testleri için kullandığı token'lar | Oluşturulma anı | Token oluşturulurken seçilen bitiş tarihi |
 | Müşteri sunucularının bağlantıları | Projedeki [kurulumun](43-onprem.md) bağlı her sunucusunun token'ı | Bağlandığı an | Yok; sen sunucunun bağlantısını kesene kadar açık kalır |
+| Müşteri sunucularına uzaktan erişim | Projedeki açık her [uzaktan erişim](44-remote-access.md), en son kullanıldığı zamanla | Açıldığı gün | Burada gösterilmez; müşterinin koyduğu bitiş tarihi **Uzaktan erişim** sekmesindedir. Müşteri ya da sen kapatınca biter |
 | Saklanan gizli bilgiler | Kaynaklardaki, bağlantılardaki ve yedek hedeflerindeki parolalar, anahtarlar ve token'lar | Gizli bilginin son değiştiği an | — |
 
 Her öge şu durumlardan birindedir:

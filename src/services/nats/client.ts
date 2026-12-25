@@ -6,6 +6,7 @@ import { describeError } from '@/core/format/errors';
 import { checkServerIdentity } from 'node:tls';
 import type { PeerCertificate } from 'node:tls';
 import { isIP } from 'node:net';
+import { isTunnelledUrl, withForward } from '@/services/net/dial';
 
 export function serverNameOptions(serverName: string): { servername?: string; checkServerIdentity?: (host: string, cert: PeerCertificate) => Error | undefined } {
   const name = serverName.trim().replace(/^\[|\]$/g, '').replace(/\.$/, '');
@@ -38,6 +39,11 @@ export function natsConnectOptions(config: NatsConfig, secret: NatsSecret): Node
   };
 }
 
+export function withNatsForward<T>(config: NatsConfig, connections: number, work: (near: NatsConfig) => Promise<T>): Promise<T> {
+  const url = new URL(config.serverUrl);
+  return withForward({ host: url.hostname, port: Number(url.port) || 4222 }, connections, (near) => work({ ...config, serverUrl: `nats://${near.host}:${near.port}`, authMode: 'none', clientTls: { ca: '', cert: '', serverName: '', insecure: false } }));
+}
+
 /**
  * A short-lived client connection for what the monitoring endpoints cannot answer: the
  * subjects inside a stream and the headers of its newest messages. Opened per request,
@@ -49,6 +55,7 @@ async function open(config: NatsConfig, secret: NatsSecret): Promise<NatsConnect
 }
 
 export async function withNats<T>(config: NatsConfig, secret: NatsSecret, work: (nc: NatsConnection) => Promise<T>): Promise<T> {
+  if (isTunnelledUrl(config.serverUrl)) return withNatsForward(config, 1, (near) => withNats(near, {}, work));
   const nc = await open(config, secret);
   try {
     return await work(nc);

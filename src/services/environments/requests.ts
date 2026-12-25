@@ -60,6 +60,23 @@ export async function describeChange(environment: EnvironmentWithStore, change: 
 export interface AppliedChange {
   names: string[];
   detail: Record<string, unknown>;
+  later?: Promise<AppliedChange>;
+}
+
+export const requestTiming = { answerMs: 40_000 };
+
+async function within(work: Promise<AppliedChange>, ms: number): Promise<AppliedChange> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<AppliedChange>((resolve) => {
+        timer = setTimeout(() => resolve({ names: [], detail: {}, later: work }), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export async function applyChange(environment: EnvironmentWithStore, change: EnvChange, actor: string | null): Promise<AppliedChange> {
@@ -72,8 +89,8 @@ export async function applyChange(environment: EnvironmentWithStore, change: Env
     return { names: [...outcome.created, ...outcome.changed], detail: { created: outcome.created.length, changed: outcome.changed.length, kept: outcome.kept.length } };
   }
   if (change.op === 'deliver') {
-    const outcome = await deliverTarget(change.targetId, actor);
-    return { names: outcome.changes.map((item) => item.name), detail: { deliveryId: outcome.id, changes: outcome.changes.length } };
+    const work = deliverTarget(change.targetId, actor).then((outcome) => ({ names: outcome.changes.map((item) => item.name), detail: { deliveryId: outcome.id, changes: outcome.changes.length } }));
+    return within(work, requestTiming.answerMs);
   }
   if (change.op === 'delete') {
     const entries = await entriesOf(environment, change.ids);
@@ -123,16 +140,20 @@ export async function decideRequest(projectId: string, id: string, user: { id: s
   const claimed = await prisma.envRequest.updateMany({ where: { id, status: 'OPEN' }, data: { status: approve ? 'APPLIED' : 'REJECTED', decidedById: user.id, decidedBy: user.name, decidedAt: now, decisionNote: note, ...(approve ? {} : { payload: null }) } });
   if (!claimed.count) throw new EnvError('env.request.error.closed');
   if (!approve) return { request, applied: null };
+  const fail = async (error: unknown): Promise<EnvError> => {
+    const failure = envFailure(error, 'env.error.save');
+    await prisma.envRequest.update({ where: { id }, data: { status: 'FAILED', payload: null, error: failure.detail ? `${failure.key}|${failure.detail}` : failure.key } });
+    return new EnvError(failure.key, failure.detail);
+  };
   try {
     const change = decryptJson<EnvChange>(request.payload);
     if (!change) throw new EnvError('env.error.unreadable');
     const applied = await applyChange(await environmentOf(projectId, request.environmentId), change, request.requestedBy);
     await prisma.envRequest.update({ where: { id }, data: { payload: null } });
+    applied.later?.catch(fail).catch(() => undefined);
     return { request, applied };
   } catch (error) {
-    const failure = envFailure(error, 'env.error.save');
-    await prisma.envRequest.update({ where: { id }, data: { status: 'FAILED', payload: null, error: failure.detail ? `${failure.key}|${failure.detail}` : failure.key } });
-    throw new EnvError(failure.key, failure.detail);
+    throw await fail(error);
   }
 }
 

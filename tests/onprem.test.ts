@@ -387,14 +387,16 @@ describe('server reports', () => {
     expect(parsed).not.toHaveProperty('hostname');
     expect(parsed).not.toHaveProperty('logs');
     expect(parsed.version).toBe('1.5.0');
+    expect([undefined, false, true, 'yes'].map((answers) => factsOf(reportSchema.parse({ answers })).answers)).toEqual([null, false, true, null]);
     expect(troubled(factsOf(parsed).services).map((service) => service.name)).toEqual(['db']);
     expect(reportSchema.safeParse({ os: '<script>' }).success).toBe(false);
   });
 
   it('reads a report file carried by hand', () => {
-    const file = { kind: 'wizmoni-onprem-report', installation: 'i1', server: 's1', at: '2026-12-23T10:00:00Z', version: '1.5.0' };
+    const file = { kind: 'onprem-report', installation: 'i1', server: 's1', at: '2026-12-23T10:00:00Z', version: '1.5.0' };
     expect(parseReportFile(JSON.stringify(file))).toMatchObject({ installation: 'i1', version: '1.5.0' });
-    expect(parseReportFile(JSON.stringify({ ...file, kind: 'other' }))).toBeNull();
+    for (const kind of ['wizmoni-onprem-report', 'orders-onprem-report']) expect(parseReportFile(JSON.stringify({ ...file, kind })), kind).toMatchObject({ installation: 'i1' });
+    for (const kind of ['other', 'report', '-onprem-report', 'onprem-setup']) expect(parseReportFile(JSON.stringify({ ...file, kind })), kind).toBeNull();
     expect(parseReportFile('nope')).toBeNull();
   });
 });
@@ -402,7 +404,7 @@ describe('server reports', () => {
 describe('what needs attention', () => {
   const offer: Offer = { newest: null, target: null, next: null, path: [], fresh: null, blocked: null, behind: 0, security: null, deadline: null };
   const licence = { serial: 'LIC-1', state: 'active' as const, startsAt: NOW - DAY_MS, expiresAt: NOW + 300 * DAY_MS, updatesUntil: NOW + 300 * DAY_MS, servers: 2, machines: [] };
-  const server = { name: 'app-1', connected: true, lastSeenAt: NOW - 60_000, version: '1.6.0', licence: 'LIC-1', machine: 'm1', machineChanged: false, troubled: 0 };
+  const server = { name: 'app-1', connected: true, lastSeenAt: NOW - 60_000, version: '1.6.0', licence: 'LIC-1', machine: 'm1', machineChanged: false, troubled: 0, answers: null, remote: null };
   const input: AttentionInput = { access: 'connected', version: '1.6.0', withdrawn: false, support: 'current', offer, licence, withdrawnLicence: null, servers: [server], approval: null, failed: null };
   const keys = (rest: Partial<AttentionInput>) => attentionOf({ ...input, ...rest }, NOW).map((item) => item.key);
 
@@ -427,6 +429,22 @@ describe('what needs attention', () => {
   it('warns about servers beyond the licence and never more than warns', () => {
     const many = attentionOf({ ...input, servers: [server, { ...server, name: 'app-2' }, { ...server, name: 'app-3', machine: 'm3', machineChanged: true }], licence: { ...licence, machines: ['m1'] } }, NOW);
     expect(many.map((item) => [item.key, item.tone])).toEqual([['tooManyServers', 'warn'], ['machineNotCovered', 'warn'], ['machineChanged', 'warn']]);
+  });
+
+  it('asks to compare the code of a new remote access and says when one stops answering', () => {
+    const found = attentionOf({ ...input, servers: [{ ...server, remote: 'waiting' }, { ...server, name: 'app-2', remote: 'away' }] }, NOW);
+    expect(found).toEqual([
+      { key: 'remoteConfirm', tone: 'warn', tab: 'remote', params: { servers: 'app-1' } },
+      { key: 'remoteAway', tone: 'warn', tab: 'remote', params: { servers: 'app-2' } },
+    ]);
+  });
+
+  it('counts services with problems, and names a health address without an answer only when no service explains it', () => {
+    const found = attentionOf({ ...input, servers: [{ ...server, answers: true }, { ...server, name: 'app-2', answers: false }, { ...server, name: 'app-3', troubled: 2, answers: false }], licence: { ...licence, servers: 3 } }, NOW);
+    expect(found).toEqual([
+      { key: 'unhealthy', tone: 'warn', tab: 'servers', params: { servers: 'app-3', count: 2 } },
+      { key: 'noAnswer', tone: 'warn', tab: 'servers', params: { servers: 'app-2' } },
+    ]);
   });
 
   it('does not expect reports from a customer without access', () => {

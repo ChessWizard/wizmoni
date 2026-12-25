@@ -9,10 +9,10 @@ export type EntryKind = (typeof ENTRY_KINDS)[number];
 export const ENTRY_TYPES = ['config', 'password', 'connection', 'token', 'signing', 'certificate', 'ci'] as const;
 export type EntryType = (typeof ENTRY_TYPES)[number];
 
-export const TARGET_KINDS = ['github', 'gitlab', 'cloud_run', 'kubernetes', 'docker', 'env_file'] as const;
+export const TARGET_KINDS = ['github', 'gitlab', 'cloud_run', 'kubernetes', 'docker', 'env_file', 'customer_server'] as const;
 export type TargetKind = (typeof TARGET_KINDS)[number];
 
-export const RUNTIME_TARGETS: readonly TargetKind[] = ['cloud_run', 'kubernetes', 'docker'];
+export const RUNTIME_TARGETS: readonly TargetKind[] = ['cloud_run', 'kubernetes', 'docker', 'customer_server'];
 export const CI_TARGETS: readonly TargetKind[] = ['github', 'gitlab'];
 
 export const STORE_KINDS = ['gcp', 'vault'] as const;
@@ -113,6 +113,8 @@ export const envFileTargetSchema = z.object({
   format: z.enum(ENV_FILE_FORMATS).default('dotenv'),
 });
 
+export const customerServerTargetSchema = z.object({});
+
 export const TARGET_SCHEMAS = {
   github: githubTargetSchema,
   gitlab: gitlabTargetSchema,
@@ -120,6 +122,7 @@ export const TARGET_SCHEMAS = {
   kubernetes: kubernetesTargetSchema,
   docker: dockerTargetSchema,
   env_file: envFileTargetSchema,
+  customer_server: customerServerTargetSchema,
 } as const;
 
 export type GithubTargetConfig = z.infer<typeof githubTargetSchema>;

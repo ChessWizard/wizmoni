@@ -1,7 +1,7 @@
 import type { ChildProcess } from 'node:child_process';
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import { createHash, sign } from 'node:crypto';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage } from 'node:http';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -12,6 +12,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import type { LicencePayload } from '@/core/onprem/licence';
 import { parseManifest, releaseWarnings } from '@/core/onprem/release';
 import { parseReportFile, reportSchema } from '@/core/onprem/report';
+import { carriedCommand, enrolCommand, fetchCommand, pasteCommand, scriptUrl, setupCommand } from '@/core/onprem/tool';
 import { progressSchema } from '@/core/onprem/upgrade';
 import { compareVersions } from '@/core/onprem/version';
 import type { CheckReply } from '@/services/onprem/checkin';
@@ -19,7 +20,7 @@ import { fingerprintOf, kidOf, newKeyPair, signLicence, spkiOf } from '@/service
 import { tarOf } from '@/services/onprem/tar';
 
 const PUBLIC = path.join(process.cwd(), 'public');
-const TOOL = readFileSync(path.join(PUBLIC, 'wizmoni-onprem.sh'), 'utf8');
+const TOOL = readFileSync(path.join(PUBLIC, 'onprem-server.sh'), 'utf8');
 const has = (...names: string[]) => names.every((name) => spawnSync('sh', ['-c', `command -v ${name}`]).status === 0);
 const ready = process.platform !== 'win32' && has('sh', 'openssl', 'awk', 'tar', 'curl', 'cut', 'sed');
 
@@ -56,13 +57,31 @@ case $1 in
     ;;
   buildx) if [ "$2" = imagetools ]; then cat "$STUB/raw/\${last##*:}"; fi ;;
   logs) echo "last words of $last" ;;
+  service)
+    [ -f "$STUB/services" ] || exit 1
+    case $2 in
+      ls) echo svc-1 ;;
+      ps) echo 'events_api.1: Rejected "No such image"' ;;
+      inspect)
+        head -n 1 "$STUB/services"
+        if [ "$(wc -l <"$STUB/services")" -gt 1 ]; then sed 1d "$STUB/services" >"$STUB/services.new"; mv "$STUB/services.new" "$STUB/services"; fi
+        ;;
+    esac
+    ;;
   inspect)
     case $* in
       *Config.Image*) ref=registry.example.test/orders/api:\${last#id-}; printf '%s %s\\n' "$ref" "$(held "$ref")" ;;
       *) echo 'connection refused' ;;
     esac
     ;;
-  stop) sed 's/|running|.*/|exited|Exited (0) 1 second ago/' "$STUB/containers" >"$STUB/containers.new"; mv "$STUB/containers.new" "$STUB/containers" ;;
+  stop | start)
+    verb=$1
+    shift
+    for id in "$@"; do
+      awk -F '|' -v OFS='|' -v id="$id" -v verb="$verb" '$1 == id { $2 = verb == "stop" ? "exited" : "running"; $3 = verb == "stop" ? "Exited (0) 1 second ago" : "Up 3 minutes" } { print }' "$STUB/containers" >"$STUB/containers.new"
+      mv "$STUB/containers.new" "$STUB/containers"
+    done
+    ;;
   compose)
     if [ "$2" = version ]; then echo 5.0.0; exit 0; fi
     tag=$(sed -n 's/^IMAGE_TAG=//p' .env 2>/dev/null)
@@ -71,7 +90,7 @@ case $1 in
     if grep -qx "$tag" "$STUB/broken" 2>/dev/null; then echo 'port is already allocated' >&2; exit 1; fi
     health=healthy
     if grep -qx "$tag" "$STUB/sick" 2>/dev/null; then health=unhealthy; fi
-    printf '%s|False|id-%s|api|running|Up 3 seconds (%s)\\n' "$(pwd -P)" "$tag" "$health" >"$STUB/containers"
+    printf 'id-%s|running|Up 3 seconds (%s)|orders-api-1||False|api|orders|||%s|\\n' "$tag" "$health" "$(pwd -P)" >"$STUB/containers"
     ;;
 esac
 `;
@@ -113,11 +132,11 @@ interface Release {
   bundle: Uint8Array;
 }
 
-function releaseOf(version: string, { files = {}, signer = releaseKey, ...rest }: { files?: Record<string, string>; signer?: typeof releaseKey } & Record<string, unknown> = {}): Release {
+function releaseOf(version: string, { files = {}, signer = releaseKey, ...rest }: { files?: Record<string, string | null>; signer?: typeof releaseKey } & Record<string, unknown> = {}): Release {
   const image = imageOf(version);
   const bundle = gzipSync(
     tarOf(
-      Object.entries({ 'compose.yaml': `# ${version}\n`, 'scripts/migrate.sh': '#!/bin/sh\necho "$WIZMONI_FROM>$WIZMONI_TO as $WIZMONI_ROLE" >>migrations.txt\n', ...files }).map(([name, data]) => ({ name, data: text(data), mode: name.endsWith('.sh') ? 0o755 : 0o644 })),
+      Object.entries({ 'compose.yaml': `# ${version}\n`, 'scripts/migrate.sh': '#!/bin/sh\necho "$RELEASE_FROM>$RELEASE_TO as $RELEASE_ROLE" >>migrations.txt\n', ...files }).flatMap(([name, data]) => (data === null ? [] : [{ name, data: text(data), mode: name.endsWith('.sh') ? 0o755 : 0o644 }])),
       0,
     ),
   );
@@ -148,7 +167,7 @@ function releaseOf(version: string, { files = {}, signer = releaseKey, ...rest }
 }
 
 const profile = (rest: Record<string, unknown> = {}) => ({
-  kind: 'wizmoni-onprem-setup',
+  kind: 'onprem-setup',
   installation: { id: 'inst-1', customer: 'Örnek Şirket', product: 'orders-suite', name: 'Orders Suite', language: 'en' },
   servers: [{ id: 'srv-1', name: 'app-1', role: 'app' }],
   keys: { licence: [wire(LK, licenceKey)], release: [wire(RK, releaseKey)] },
@@ -158,7 +177,7 @@ const profile = (rest: Record<string, unknown> = {}) => ({
 function packageOf(release: Release | null, { setup = profile(), token = licence() }: { setup?: unknown; token?: string } = {}): Uint8Array {
   return tarOf([
     { name: 'installation.json', data: text(JSON.stringify(setup)) },
-    { name: 'wizmoni-onprem.sh', data: text(TOOL), mode: 0o755 },
+    { name: 'onprem.sh', data: text(TOOL), mode: 0o755 },
     { name: 'licence.jwt', data: text(`${token}\n`) },
     ...(release ? [{ name: 'release.json', data: text(release.manifest) }, { name: 'release.json.sig', data: text(`${release.signature}\n`) }, { name: 'bundle.tar.gz', data: release.bundle }] : []),
   ]);
@@ -171,7 +190,7 @@ interface World {
   app: string;
   usb: string;
   stub: string;
-  run: (args: string[], env?: Record<string, string>) => Promise<{ code: number; out: string }>;
+  run: (args: string[], env?: Record<string, string>, cwd?: string) => Promise<{ code: number; out: string }>;
   tool: (...args: string[]) => Promise<{ code: number; out: string }>;
   start: (...args: string[]) => { child: ChildProcess; ended: Promise<{ code: number | null; out: string }> };
   read: (name: string) => string;
@@ -186,12 +205,12 @@ function world(): World {
   const [app, usb, stub, bin, temp] = ['app', 'usb', 'stub', 'bin', 'tmp'].map((name) => path.join(root, name));
   for (const folder of [app, usb, path.join(stub, 'raw'), bin, temp]) mkdirSync(folder, { recursive: true });
   writeFileSync(path.join(bin, 'docker'), DOCKER, { mode: 0o755 });
-  writeFileSync(path.join(app, 'wizmoni-onprem.sh'), TOOL, { mode: 0o755 });
+  writeFileSync(path.join(app, 'onprem.sh'), TOOL, { mode: 0o755 });
   const setting = { PATH: `${bin}:${process.env.PATH}`, HOME: root, TMPDIR: temp, LANG: 'C', STUB: stub, NODE_ENV: 'test' as const };
   const images = path.join(stub, 'images');
-  const run: World['run'] = (args, env = {}) =>
+  const run: World['run'] = (args, env = {}, cwd = app) =>
     new Promise((resolve) => {
-      execFile('sh', args, { cwd: app, env: { ...setting, ...env } }, (error, stdout, stderr) => resolve({ code: error ? Number(error.code ?? 1) : 0, out: `${stdout}${stderr}` }));
+      execFile('sh', args, { cwd, env: { ...setting, ...env } }, (error, stdout, stderr) => resolve({ code: error ? Number(error.code ?? 1) : 0, out: `${stdout}${stderr}` }));
     });
   return {
     root,
@@ -199,9 +218,9 @@ function world(): World {
     usb,
     stub,
     run,
-    tool: (...args) => run(['wizmoni-onprem.sh', ...args]),
+    tool: (...args) => run(['onprem.sh', ...args]),
     start: (...args) => {
-      const child = spawn('sh', ['wizmoni-onprem.sh', ...args], { cwd: app, env: setting, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+      const child = spawn('sh', ['onprem.sh', ...args], { cwd: app, env: setting, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
       let out = '';
       [child.stdout, child.stderr].forEach((stream) => stream.on('data', (part: Buffer) => (out += part.toString('utf8'))));
       return { child, ended: new Promise((resolve) => child.on('close', (code) => resolve({ code, out }))) };
@@ -240,7 +259,7 @@ interface Vendor {
 const servers: (() => void)[] = [];
 
 const checkReply = (rest: Partial<CheckReply> = {}): CheckReply => ({
-  installation: { id: 'inst-1', customer: 'Örnek Şirket', product: 'orders-suite', name: 'Orders Suite', language: 'en' },
+  installation: { id: 'inst-1', customer: 'Örnek Şirket', product: 'orders-suite', name: 'Orders Suite', language: 'en', tool: 'onprem.sh' },
   server: { id: 'srv-1', name: 'app-1', role: 'app', version: null },
   licence: null,
   withdrawn: false,
@@ -273,6 +292,7 @@ async function vendor(): Promise<Vendor> {
       if (at === 'registry') return void json(200, { login: { host: 'registry.example.test', username: 'oauth2accesstoken', password: 'short-lived' } });
       if (at === 'runs') return void json(200, { id: 'run-1', turn: true, waitFor: null, before: [] });
       if (at.startsWith('runs/')) return void json(200, { ok: true });
+      if (at.startsWith('tool/server/')) return void response.writeHead(200).end(TOOL);
       const [, version, file] = at.split('/');
       const release = state.releases.get(version);
       if (!release) return void json(404, { error: 'No such release.', code: 'missing' });
@@ -360,7 +380,7 @@ echo "print $(fingerprint "$STATE/keys/licence/${LK}.pem")"
     const setup = await site.tool('setup', `${site.usb}/setup.tar`);
     expect(setup.out).toContain(fingerprintOf(releaseKey.publicKey));
     expect(setup.out).toContain('LIC-AAAA-BBBB-CCCC');
-    expect(statSync(path.join(site.app, '.wizmoni-onprem')).mode & 0o777).toBe(0o700);
+    expect(statSync(path.join(site.app, '.onprem')).mode & 0o777).toBe(0o700);
 
     const bare = await site.tool('install', '--bundle', `${site.usb}/without-images.tar`, '--yes');
     expect(bare).toMatchObject({ code: 1, out: expect.stringContaining('-images.tar') });
@@ -399,7 +419,7 @@ echo "print $(fingerprint "$STATE/keys/licence/${LK}.pem")"
     writeFileSync(path.join(site.usb, 'setup.tar'), packageOf(null));
     await site.tool('setup', `${site.usb}/setup.tar`);
     expect(await site.tool('install', '--bundle', carry('now', now, now.image.config), '--yes')).toMatchObject({ code: 0 });
-    const state = () => [site.read('.env'), site.read('compose.yaml'), site.read('.wizmoni-onprem/config').split('\n').filter((line) => !line.startsWith('change_')).sort()];
+    const state = () => [site.read('.env'), site.read('compose.yaml'), site.read('.onprem/config').split('\n').filter((line) => !line.startsWith('change_')).sort()];
     const before = state();
     const tries: [string, string, string][] = [
       ['a changed manifest', carry('manifest', { ...next, manifest: next.manifest.replace('"feature"', '"security"') }, next.image.digest), 'signature'],
@@ -441,8 +461,8 @@ echo "print $(fingerprint "$STATE/keys/licence/${LK}.pem")"
     const said = seller.of('runs/run-1').map((call) => call.body);
     said.forEach((body) => expect(progressSchema.safeParse(body).success).toBe(true));
     expect(said.at(-1)).toMatchObject({ state: 'rolledback', reason: 'health' });
-    const logs = readdirSync(path.join(site.app, '.wizmoni-onprem', 'log'));
-    const kept = logs.map((name) => site.read(`.wizmoni-onprem/log/${name}`)).join('');
+    const logs = readdirSync(path.join(site.app, '.onprem', 'log'));
+    const kept = logs.map((name) => site.read(`.onprem/log/${name}`)).join('');
     expect(kept).toContain('last words of id-1.7.0');
     expect(kept).toContain('connection refused');
     expect(JSON.stringify(seller.calls)).not.toMatch(/last words|connection refused|mine/);
@@ -460,7 +480,7 @@ echo "print $(fingerprint "$STATE/keys/licence/${LK}.pem")"
     writeFileSync(path.join(site.usb, 'without-images.tar'), packageOf(first));
     await site.tool('setup', `${site.usb}/without-images.tar`);
     for (const release of [first, second]) expect(await site.tool(release === first ? 'install' : 'upgrade', '--bundle', `${site.usb}/${release.version}.tar`, '--yes')).toMatchObject({ code: 0 });
-    const files = () => [site.read('.env'), site.read('compose.yaml'), site.read('extra.conf'), site.read('.wizmoni-onprem/config').split('\n').filter((line) => /^(version|previous|change)=/.test(line)).sort()];
+    const files = () => [site.read('.env'), site.read('compose.yaml'), site.read('extra.conf'), site.read('.onprem/config').split('\n').filter((line) => /^(version|previous|change)=/.test(line)).sort()];
     const now = ['IMAGE_TAG=1.7.0\n', '# 1.7.0\n', 'new\n', ['change=', 'previous=1.6.0', 'version=1.7.0']];
     expect((await site.tool('status')).out).toContain('1.6.0 (rollback is possible)');
 
@@ -480,7 +500,7 @@ echo "print $(fingerprint "$STATE/keys/licence/${LK}.pem")"
     ] as const) {
       expect(await site.tool('rollback', '--yes', ...args)).toMatchObject({ code: 1, out: expect.stringContaining(says) });
       expect(files()).toEqual(now);
-      expect(existsSync(path.join(site.app, '.wizmoni-onprem', 'present'))).toBe(false);
+      expect(existsSync(path.join(site.app, '.onprem', 'present'))).toBe(false);
     }
     expect(await site.tool('rollback', '--yes', '--bundle', `${site.usb}/1.6.0.tar`)).toMatchObject({ code: 0, out: expect.stringContaining('Version 1.6.0 is running.') });
     expect(files()).toEqual(['IMAGE_TAG=1.6.0\n', '# 1.6.0\n', '', ['change=', 'previous=', 'version=1.6.0']]);
@@ -488,7 +508,7 @@ echo "print $(fingerprint "$STATE/keys/licence/${LK}.pem")"
 
   it('tells the start script which version to start, on the way back as well', { timeout: WAIT }, async () => {
     const [desk, site] = [world(), world()];
-    const up = '#!/bin/sh\necho "$WIZMONI_FROM>$WIZMONI_TO" >>starts.txt\necho "IMAGE_TAG=$WIZMONI_TO" >.env\ndocker compose up -d\n';
+    const up = '#!/bin/sh\necho "$RELEASE_FROM>$RELEASE_TO" >>starts.txt\necho "IMAGE_TAG=$RELEASE_TO" >.env\ndocker compose up -d\n';
     for (const version of ['1.6.0', '1.7.0']) {
       const release = releaseOf(version, { start: 'scripts/up.sh', env: {}, files: { 'scripts/up.sh': up } });
       desk.offer(release);
@@ -501,7 +521,7 @@ echo "print $(fingerprint "$STATE/keys/licence/${LK}.pem")"
       writeFileSync(path.join(site.stub, 'broken'), `${broken}\n`);
       writeFileSync(path.join(site.app, 'starts.txt'), '');
       const { code, out } = await site.tool(...args, '--yes');
-      return [code, /Version (\S+) is running/.exec(out)?.[1], readFileSync(path.join(site.stub, 'containers'), 'utf8').split('|')[2], site.read('starts.txt').trim().split('\n')];
+      return [code, /Version (\S+) is running/.exec(out)?.[1], readFileSync(path.join(site.stub, 'containers'), 'utf8').split('|')[0], site.read('starts.txt').trim().split('\n')];
     };
     const upgrade = ['upgrade', '--bundle', `${site.usb}/1.7.0.tar`];
 
@@ -609,7 +629,7 @@ echo "print $(fingerprint "$STATE/keys/licence/${LK}.pem")"
     const step = (cause: string, rest = '') => `#!/bin/sh\nif [ -f ${cause} ]; then exit 3; fi\n${rest}`;
     const next = releaseOf('1.6.0', {
       reversible: false,
-      files: { 'scripts/backup.sh': step('full', 'echo "$WIZMONI_FROM" >>"$WIZMONI_BACKUP/data"\n'), 'scripts/migrate.sh': step('locked') },
+      files: { 'scripts/backup.sh': step('full', 'echo "$RELEASE_FROM" >>"$RELEASE_BACKUP/data"\n'), 'scripts/migrate.sh': step('locked') },
       steps: [
         { name: 'Stop', do: 'stop' },
         { name: 'Back up', run: 'scripts/backup.sh', changes: false },
@@ -625,11 +645,11 @@ echo "print $(fingerprint "$STATE/keys/licence/${LK}.pem")"
     writeFileSync(path.join(site.usb, 'setup.tar'), packageOf(null));
     writeFileSync(path.join(site.app, 'compose.yaml'), '# by hand\n');
     site.hold(first.version);
-    writeFileSync(path.join(site.stub, 'containers'), `${site.app}|False|id-1.5.0|api|running|Up 3 days (healthy)\n`);
+    writeFileSync(path.join(site.stub, 'containers'), `id-1.5.0|running|Up 3 days (healthy)|orders-api-1||False|api|orders|||${site.app}|\n`);
     await site.tool('setup', `${site.usb}/setup.tar`);
     await site.tool('set-version', '1.5.0');
     const upgrade = () => site.tool('upgrade', '--yes', '--bundle', `${site.usb}/next.tar`);
-    const running = () => readFileSync(path.join(site.stub, 'containers'), 'utf8').split('|').slice(2, 5);
+    const running = () => [0, 6, 1].map((index) => readFileSync(path.join(site.stub, 'containers'), 'utf8').split('|')[index]);
 
     writeFileSync(path.join(site.app, 'full'), '');
     expect(await upgrade()).toMatchObject({ code: 1, out: expect.stringContaining('Version 1.5.0 is running again.') });
@@ -640,12 +660,12 @@ echo "print $(fingerprint "$STATE/keys/licence/${LK}.pem")"
     expect(await upgrade()).toMatchObject({ code: 1, out: expect.stringContaining('cannot be undone by going back, so nothing was reverted') });
     expect(await site.tool('rollback', '--yes')).toMatchObject({ code: 1, out: expect.stringContaining('it cannot be undone by going back') });
     expect((await site.tool('status')).out).toContain('The upgrade to 1.6.0 did not finish. Run upgrade again.');
-    expect([running(), site.read('.wizmoni-onprem/backup/1.5.0/data')]).toEqual([['id-1.5.0', 'api', 'exited'], '1.5.0\n']);
+    expect([running(), site.read('.onprem/backup/1.5.0/data')]).toEqual([['id-1.5.0', 'api', 'exited'], '1.5.0\n']);
     rmSync(path.join(site.app, 'locked'));
 
     const again = await upgrade();
     expect(again).toMatchObject({ code: 0, out: expect.stringContaining('Back up: kept from the first try') });
-    expect([running(), site.read('.wizmoni-onprem/backup/1.5.0/data')]).toEqual([['id-1.6.0', 'api', 'running'], '1.5.0\n']);
+    expect([running(), site.read('.onprem/backup/1.5.0/data')]).toEqual([['id-1.6.0', 'api', 'running'], '1.5.0\n']);
     expect(await site.tool('rollback', '--yes')).toMatchObject({ code: 1, out: expect.stringContaining('There is no previous version') });
     expect((await site.tool('status')).out).not.toContain('did not finish');
   });
@@ -677,13 +697,13 @@ echo "print $(fingerprint "$STATE/keys/licence/${LK}.pem")"
 
     seller.answers.set('enroll', { status: 401, body: { error: 'The connection code is wrong.', code: 'code' } });
     expect(await site.tool('enroll', seller.url, 'WRONG')).toMatchObject({ code: 1, out: expect.stringContaining('The connection code is wrong.') });
-    expect(existsSync(path.join(site.app, '.wizmoni-onprem'))).toBe(false);
+    expect(existsSync(path.join(site.app, '.onprem'))).toBe(false);
     seller.answers.clear();
     expect(await site.tool('enroll', seller.url, 'abcd-efgh')).toMatchObject({ code: 0 });
     const [asked] = seller.of('enroll').slice(-1);
     expect(asked.body).toMatchObject({ code: 'abcdefgh' });
     expect(reportSchema.safeParse((asked.body as { report: unknown }).report).success).toBe(true);
-    expect(statSync(path.join(site.app, '.wizmoni-onprem', 'token')).mode & 0o777).toBe(0o600);
+    expect(statSync(path.join(site.app, '.onprem', 'token')).mode & 0o777).toBe(0o600);
     expect(await site.tool('install', '--yes')).toMatchObject({ code: 0 });
     expect(readFileSync(path.join(site.stub, 'password'), 'utf8')).toBe('short-lived');
     expect(readFileSync(path.join(site.stub, 'calls'), 'utf8')).not.toContain('short-lived');
@@ -696,7 +716,7 @@ echo "print $(fingerprint "$STATE/keys/licence/${LK}.pem")"
     expect(site.read('licence/licence.jwt').trim()).toBe(renewed);
     seller.reply = checkReply({ keys: { licence: [wire(LK2, nextLicenceKey)] } });
     await site.tool('check', '--quiet');
-    expect(readdirSync(path.join(site.app, '.wizmoni-onprem', 'keys', 'licence'))).toEqual([`${LK2}.pem`]);
+    expect(readdirSync(path.join(site.app, '.onprem', 'keys', 'licence'))).toEqual([`${LK2}.pem`]);
 
     seller.calls.length = 0;
     expect(await site.tool('allow-managed', 'yes')).toMatchObject({ code: 0 });
@@ -717,7 +737,7 @@ echo "print $(fingerprint "$STATE/keys/licence/${LK}.pem")"
     seller.answers.set('runs/run-7', { status: 503, body: {} });
     expect(await site.tool('check', '--quiet')).toMatchObject({ code: 0, out: '' });
     expect(site.read('.env')).toBe('IMAGE_TAG=1.7.0\n');
-    expect(readdirSync(path.join(site.app, '.wizmoni-onprem', 'keys', 'release')).sort()).toEqual([`${RK}.pem`, `${RK2}.pem`].sort());
+    expect(readdirSync(path.join(site.app, '.onprem', 'keys', 'release')).sort()).toEqual([`${RK}.pem`, `${RK2}.pem`].sort());
 
     seller.answers.clear();
     seller.calls.length = 0;
@@ -728,7 +748,7 @@ echo "print $(fingerprint "$STATE/keys/licence/${LK}.pem")"
     seller.answers.set('check', { status: 401, body: { error: 'The connection of this server is no longer valid.', code: 'token' } });
     seller.reply = checkReply();
     expect(await site.tool('check')).toMatchObject({ code: 1, out: expect.stringContaining('no longer valid') });
-    writeFileSync(path.join(site.app, '.wizmoni-onprem', 'config'), site.read('.wizmoni-onprem/config').replace('language=en', 'language=tr'));
+    writeFileSync(path.join(site.app, '.onprem', 'config'), site.read('.onprem/config').replace('language=en', 'language=tr'));
     expect(await site.tool('check')).toMatchObject({ code: 1, out: expect.stringContaining('Bu sunucunun bağlantısı artık geçerli değil') });
   });
 
@@ -738,22 +758,414 @@ echo "print $(fingerprint "$STATE/keys/licence/${LK}.pem")"
     const results = await Promise.all(
       ['99.0.0', '0.0.1'].map(async (version) => {
         const site = world();
-        const release = releaseOf('1.6.0', { files: { 'wizmoni-onprem.sh': marked(version) } });
+        const release = releaseOf('1.6.0', { files: { 'onprem.sh': marked(version) } });
         site.offer(release);
         writeFileSync(path.join(site.usb, 'one.tar'), packageOf(release));
         await site.tool('setup', `${site.usb}/one.tar`);
         const { code } = await site.tool('install', '--bundle', `${site.usb}/one.tar`, '--yes');
-        return [code, /^TOOL_VERSION=(.*)$/m.exec(site.read('wizmoni-onprem.sh'))?.[1]];
+        return [code, /^TOOL_VERSION=(.*)$/m.exec(site.read('onprem.sh'))?.[1]];
       }),
     );
     expect(results).toEqual([[0, '99.0.0'], [0, held]]);
   });
 });
 
+const HELD = /^TOOL_VERSION=(.*)$/m.exec(TOOL)?.[1] ?? '';
+const marked = (version: string) => TOOL.replace(`TOOL_VERSION=${HELD}`, `TOOL_VERSION=${version}`);
+const row = (name: string, { service = '', project = '', stack = '', folder = '' } = {}) => ['id-' + name, 'running', 'Up 3 minutes', name, '', '', service, project, stack ? `${stack}_${service}` : '', stack, folder, ''].join('|');
+
+const STARTS = `#!/bin/sh
+echo "$RELEASE_FROM>$RELEASE_TO" >>starts.txt
+grep -v '|orders-api|' "$STUB/containers" >"$STUB/others"
+{ printf '%s\\n' '${row('orders-api')}' | sed "s/^id-orders-api/&-$RELEASE_TO/"; cat "$STUB/others"; } >"$STUB/containers"
+`;
+
+const SYSTEMCTL = `#!/bin/sh
+printf '%s\\n' "$*" >>"$STUB/systemctl"
+asked=$*
+verb=$1
+while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done
+[ $# -eq 0 ] || shift
+if [ "$verb" = restart ] || [ "$verb" = stop ]; then
+  for unit in "$@"; do
+    unit=\${unit%.service}.service
+    awk -F '|' -v OFS='|' -v unit="$unit" -v state="$([ "$verb" = stop ] && echo inactive || echo active)" '$1 == unit { $2 = state } { print }' "$STUB/units" >"$STUB/units.new"
+    mv "$STUB/units.new" "$STUB/units"
+  done
+fi
+if [ "$verb" = show ]; then
+  for unit in "$@"; do
+    unit=\${unit%.service}.service
+    state=$(awk -F '|' -v unit="$unit" '$1 == unit { print $2 }' "$STUB/units")
+    case $asked in
+      *'-p Id'*) printf 'Id=%s\\nLoadState=%s\\nActiveState=%s\\nSubState=%s\\nType=simple\\nUnitFileState=enabled\\nExecMainStatus=0\\n\\n' "$unit" "\${state:+loaded}" "$state" "$([ "$state" = active ] && echo running || echo dead)" ;;
+      *) echo "LoadState=\${state:+loaded}" ;;
+    esac
+  done
+fi
+`;
+const NEEDED = ['sh', 'awk', 'basename', 'cat', 'chmod', 'cmp', 'cp', 'curl', 'cut', 'date', 'df', 'dirname', 'env', 'find', 'fold', 'grep', 'gzip', 'head', 'hostname', 'id', 'ln', 'ls', 'mkdir', 'mktemp', 'mv', 'od', 'openssl', 'ps', 'readlink', 'rm', 'rmdir', 'sed', 'sleep', 'sort', 'stat', 'tail', 'tar', 'touch', 'tr', 'uname', 'uniq', 'wc', 'xargs'];
+
+function withoutDocker(site: World): string {
+  const folder = path.join(site.root, 'plain');
+  mkdirSync(folder);
+  for (const name of NEEDED) {
+    const found = spawnSync('sh', ['-c', `command -v ${name}`]).stdout.toString().trim();
+    if (found.startsWith('/')) symlinkSync(found, path.join(folder, name));
+  }
+  writeFileSync(path.join(folder, 'systemctl'), SYSTEMCTL, { mode: 0o755 });
+  return folder;
+}
+
+describe.skipIf(!ready).concurrent('any name, any place, any way of running', () => {
+  it('puts the script where it was asked to and never over another file', { timeout: WAIT }, async () => {
+    const site = world();
+    const from = path.join(site.usb, 'shop.sh.new');
+    writeFileSync(from, TOOL);
+    const target = path.join(site.root, 'opt', 'shop', 'scripts', 'shop.sh');
+    const place = (to: string, ...more: string[]) => site.run([from, 'place', to, ...more]);
+    expect(await place(target)).toEqual({ code: 0, out: `The script is in place: ${target} (${HELD})\n` });
+    expect([readFileSync(target, 'utf8') === TOOL, statSync(target).mode & 0o777, statSync(path.dirname(target)).mode & 0o777]).toEqual([true, 0o755, 0o755]);
+
+    writeFileSync(path.join(site.app, 'mine.sh'), '#!/bin/sh\necho mine\n');
+    expect(await place(path.join(site.app, 'mine.sh'), '--force')).toMatchObject({ code: 1, out: expect.stringContaining('mine.sh is another file. Nothing was changed.') });
+    expect(site.read('mine.sh')).toBe('#!/bin/sh\necho mine\n');
+
+    writeFileSync(target, marked('99.0.0'));
+    expect(await place(target)).toMatchObject({ code: 1, out: expect.stringContaining('is newer than this one: 99.0.0. Nothing was changed.') });
+    expect(await place(target, '--force')).toMatchObject({ code: 0 });
+    expect(readFileSync(target, 'utf8')).toBe(TOOL);
+
+    writeFileSync(target, marked('0.9.0'));
+    const link = path.join(site.app, 'link.sh');
+    symlinkSync(target, link);
+    expect(await place(link)).toMatchObject({ code: 0, out: expect.stringContaining(target) });
+    expect([lstatSync(link).isSymbolicLink(), readFileSync(target, 'utf8') === TOOL]).toEqual([true, true]);
+    expect(await place(site.app)).toMatchObject({ code: 0, out: expect.stringContaining(path.join(site.app, 'shop.sh.new')) });
+  });
+
+  it('works under its own name in a subfolder and says where it lies', { timeout: WAIT }, async () => {
+    const [site, seller] = [world(), await vendor()];
+    rmSync(path.join(site.app, 'onprem.sh'));
+    writeFileSync(path.join(site.app, 'compose.yaml'), 'services: {}\n');
+    mkdirSync(path.join(site.app, 'scripts'));
+    writeFileSync(path.join(site.app, 'scripts', 'shop.sh'), TOOL);
+    expect(await site.run(['scripts/shop.sh', 'enroll', seller.url, 'abcd-efgh'])).toMatchObject({ code: 0, out: expect.stringContaining('sudo sh scripts/shop.sh timer on') });
+    expect(seller.of('check').at(-1)?.body).toMatchObject({ tool: HELD, file: 'scripts/shop.sh', folder: site.app });
+    expect(readdirSync(site.app).filter((name) => name.endsWith('.sh'))).toEqual([]);
+
+    const link = path.join(site.root, 'current');
+    symlinkSync(site.app, link);
+    const elsewhere = await site.run([path.join(link, 'scripts', 'shop.sh'), 'status'], {}, site.root);
+    expect(elsewhere).toMatchObject({ code: 0, out: expect.stringContaining('Orders Suite') });
+    expect(await site.run([path.join('scripts', 'shop.sh'), 'report', 'report.json'])).toMatchObject({ code: 0 });
+    expect(parseReportFile(site.read('report.json'))).toMatchObject({ file: 'scripts/shop.sh', folder: site.app });
+  });
+
+  it('takes the suggested name when it was started from elsewhere, and only when that name is free and safe', { timeout: WAIT }, async () => {
+    const landed = async (tool: string, before: Record<string, string> = {}) => {
+      const [site, seller] = [world(), await vendor()];
+      rmSync(path.join(site.app, 'onprem.sh'));
+      Object.entries(before).forEach(([name, data]) => writeFileSync(path.join(site.app, name), data));
+      seller.reply = checkReply({ installation: { ...checkReply().installation, tool } });
+      writeFileSync(path.join(site.usb, 'carried.sh'), TOOL);
+      const { code } = await site.run([path.join(site.usb, 'carried.sh'), 'enroll', seller.url, 'abcd-efgh', '--app', site.app]);
+      const { file } = seller.of('check').at(-1)?.body ?? {};
+      return [code, file, typeof file === 'string' && site.read(file) === TOOL, Object.entries(before).every(([name, data]) => site.read(name) === data)];
+    };
+    expect(await Promise.all([landed('ops/orders.sh'), landed('orders.sh', { 'orders.sh': 'echo mine\n' }), ...['../up.sh', '/etc/up.sh', 'licence/up.sh', '.onprem/up.sh', '-x.sh', 'a b.sh'].map((name) => landed(name))])).toEqual([[0, 'ops/orders.sh', true, true], ...Array.from({ length: 7 }, () => [0, 'carried.sh', true, true])]);
+  });
+
+  it('takes a new name in an installation that is there already, also in one with an older folder of its own', { timeout: WAIT }, async () => {
+    const site = world();
+    writeFileSync(path.join(site.usb, 'setup.tar'), packageOf(null));
+    expect(await site.tool('setup', `${site.usb}/setup.tar`)).toMatchObject({ code: 0 });
+    renameSync(path.join(site.app, '.onprem'), path.join(site.app, '.shop-onprem'));
+    writeFileSync(path.join(site.usb, 'new.sh'), marked('99.0.0'));
+    const { code, out } = await site.run([path.join(site.usb, 'new.sh'), 'place', path.join(site.app, 'orders.sh')], {}, site.usb);
+    expect([code, out]).toEqual([0, expect.stringMatching(/The script is in place: .*orders\.sh \(99\.0\.0\)[\s\S]*can be deleted:\n {2}.*onprem\.sh\n$/)]);
+    expect(site.read('.shop-onprem/config')).toContain('tool=orders.sh\n');
+    expect(site.read('.shop-onprem/tool.sh')).toBe(marked('99.0.0'));
+    const status = await site.run(['orders.sh', 'status']);
+    expect(status).toMatchObject({ code: 0, out: expect.stringContaining('LIC-AAAA-BBBB-CCCC') });
+    expect(existsSync(path.join(site.app, '.onprem'))).toBe(false);
+  });
+
+  it('counts what runs elsewhere as part of the product once it was named', { timeout: WAIT }, async () => {
+    const [site, empty, seller] = [world(), world(), await vendor()];
+    const rows = [row('shop-web-1', { service: 'web', project: 'shop', folder: '/srv/shop' }), row('events_nats.1.abc', { service: 'nats', stack: 'events' }), row('orders-api'), row('orders-cache'), row('payroll')];
+    writeFileSync(path.join(site.stub, 'containers'), `${rows.join('\n')}\n`);
+    const names = () => (seller.of('check').at(-1)?.body?.services as { name: string }[]).map(({ name }) => name);
+    expect(await site.tool('enroll', seller.url, 'abcd-efgh', '--services', 'shop,events,orders-*')).toMatchObject({ code: 0 });
+    expect(site.read('.onprem/config')).toContain('members=project:shop stack:events container:orders-*\n');
+    expect(names()).toEqual(['web', 'nats', 'orders-api', 'orders-cache']);
+    expect(await site.tool('services', 'add', 'payroll')).toMatchObject({ code: 0 });
+    expect(names()).toContain('payroll');
+    expect(await site.tool('services', 'remove', 'payroll')).toMatchObject({ code: 0, out: expect.stringContaining('container:payroll') });
+    expect(names()).not.toContain('payroll');
+    expect(await site.tool('services', 'add', 'nothing')).toMatchObject({ code: 1, out: expect.stringContaining('nothing is not a Compose project') });
+
+    expect(await empty.tool('enroll', seller.url, 'abcd-efgh', '--services', 'shop')).toMatchObject({ code: 1 });
+    expect(existsSync(path.join(empty.app, '.onprem'))).toBe(false);
+    const { out, code } = await empty.tool('enroll', seller.url, 'abcd-efgh', '--services', 'project:shop,unit:orders-api.service');
+    expect([code, empty.read('.onprem/config')]).toEqual([0, expect.stringContaining('members=project:shop unit:orders-api.service\n')]);
+    expect(out).toContain('Nothing of the product was found');
+  });
+
+  it('installs and watches a product that runs as a systemd service, without Docker', { timeout: WAIT }, async () => {
+    const [site, seller] = [world(), await vendor()];
+    const PATH = withoutDocker(site);
+    const run = (...args: string[]) => site.run(['onprem.sh', ...args], { PATH });
+    writeFileSync(path.join(site.stub, 'units'), 'orders-api.service|active\npayroll.service|active\n');
+    const pulse = { down: false, late: 0 };
+    seller.answers.set('/healthz', {
+      get status() {
+        if (site.read('app/server.txt') === 'broken\n') pulse.late = 3;
+        return pulse.down || pulse.late-- > 0 ? 503 : 200;
+      },
+      body: {},
+    });
+    const url = `${seller.url}/healthz`;
+    for (const [version, text] of [['1.6.0', 'new\n'], ['1.7.0', 'broken\n']]) {
+      writeFileSync(path.join(site.usb, `${version}.tar`), packageOf(releaseOf(version, { images: [], env: {}, files: { 'compose.yaml': null, 'app/server.txt': text }, health: { seconds: 5, url } })));
+    }
+    expect(await run('pack', `${site.usb}/1.6.0.tar`)).toEqual({ code: 0, out: expect.stringContaining('This release has no images to add.') });
+    writeFileSync(path.join(site.usb, 'setup.tar'), packageOf(null, { setup: profile({ installation: { ...profile().installation, version: '1.4.0' }, servers: [{ id: 'srv-2', name: 'app-2', role: 'app', version: '1.4.0' }, { id: 'srv-1', name: 'app-1', role: 'app', version: '1.5.0' }] }) }));
+    const ready = await run('setup', `${site.usb}/setup.tar`, '--server', 'app-1', '--services', 'orders-api');
+    expect(ready).toEqual({ code: 0, out: expect.stringContaining('is set up in') });
+    expect(ready.out).toContain('Version 1.5.0 is recorded here, as your vendor entered it.');
+    expect(site.read('.onprem/config')).toContain('members=unit:orders-api\n');
+    const first = await run('upgrade', '--bundle', `${site.usb}/1.6.0.tar`, '--yes');
+    expect(first).toMatchObject({ code: 0, out: expect.stringContaining('Version 1.6.0 is running.') });
+    expect(first.out).not.toContain('images');
+    expect(site.read('.onprem/config')).toContain(`previous_url=${url}\n`);
+    expect([site.read('app/server.txt'), site.read('migrations.txt')]).toEqual(['new\n', '1.5.0>1.6.0 as app\n']);
+    expect(readFileSync(path.join(site.stub, 'systemctl'), 'utf8')).toMatch(/^restart -- orders-api(\.service)?$/m);
+    expect(readFileSync(path.join(site.stub, 'systemctl'), 'utf8')).not.toContain('payroll');
+    await run('report', 'report.json');
+    expect(parseReportFile(site.read('report.json'))).toMatchObject({ version: '1.6.0', docker: '', answers: true, services: [{ name: 'orders-api', state: 'running' }] });
+    expect((await run('status')).out).toMatch(new RegExp(`${url} +answers\n`));
+
+    pulse.down = true;
+    await run('report', 'ill.json');
+    expect(parseReportFile(site.read('ill.json'))).toMatchObject({ answers: false });
+    expect((await run('status')).out).toMatch(new RegExp(`${url} +does not answer\n`));
+    expect(await run('upgrade', '--bundle', `${site.usb}/1.7.0.tar`, '--yes')).toMatchObject({ code: 1, out: expect.stringContaining(`${url} does not answer now, so the upgrade was not started.`) });
+    expect(site.read('app/server.txt')).toBe('new\n');
+
+    pulse.down = false;
+    const failed = await run('upgrade', '--bundle', `${site.usb}/1.7.0.tar`, '--yes');
+    expect(failed).toMatchObject({ code: 1, out: expect.stringContaining('Version 1.6.0 is running again.\n') });
+    expect(failed.out).toContain('The new version did not become healthy in time.\n');
+    expect([site.read('app/server.txt'), pulse.late < 0]).toEqual(['new\n', true]);
+    expect(existsSync(path.join(site.stub, 'calls'))).toBe(false);
+  });
+
+  it('upgrades single containers with the start script of the release', { timeout: WAIT }, async () => {
+    const site = world();
+    const steps = [{ name: 'Stop', do: 'stop' }, { name: 'Prepare', run: 'prepare.sh' }, { name: 'Update the files', do: 'files' }, { name: 'Start', do: 'up' }];
+    const release = (version: string, { prepare = '', ...rest }: Record<string, unknown> = {}) => packageOf(releaseOf(version, { images: [], env: {}, steps, start: 'start.sh', formerStart: 'start.sh', files: { 'compose.yaml': null, 'prepare.sh': `#!/bin/sh\n${prepare}\n`, 'start.sh': STARTS }, ...rest }), { setup: profile({ installation: { ...profile().installation, version: '1.5.0' } }) });
+    const [api, cache, payroll] = [row('orders-api'), row('cache-1', { service: 'cache', project: 'data', folder: '/opt/data' }), row('payroll')];
+    writeFileSync(path.join(site.stub, 'containers'), `${api}\n${cache}\n${payroll}\n`);
+    writeFileSync(path.join(site.usb, '1.6.0.tar'), release('1.6.0'));
+    writeFileSync(path.join(site.usb, '1.7.0.tar'), release('1.7.0', { start: undefined, steps: steps.filter((step) => !step.run) }));
+    writeFileSync(path.join(site.usb, '1.8.0.tar'), release('1.8.0', { prepare: 'exit 5' }));
+    const running = () => readFileSync(path.join(site.stub, 'containers'), 'utf8').trim().split('\n').filter((line) => line.split('|')[1] === 'running').map((line) => line.split('|')[0]).sort();
+    const calls = (word: string) => readFileSync(path.join(site.stub, 'calls'), 'utf8').split('\n').filter((line) => line.startsWith(`${word} `));
+    const upgrade = (version: string) => site.tool('upgrade', '--bundle', `${site.usb}/${version}.tar`, '--yes');
+
+    const ready = await site.tool('setup', `${site.usb}/1.6.0.tar`, '--services', 'orders-*,data');
+    expect(ready).toMatchObject({ code: 0, out: expect.stringContaining('Version 1.5.0 is recorded here') });
+    expect(site.read('.onprem/config')).toContain('members=container:orders-* project:data\n');
+    expect(await upgrade('1.6.0')).toMatchObject({ code: 0, out: expect.stringContaining('Version 1.6.0 is running.') });
+    expect([calls('stop'), calls('start')]).toEqual([['stop id-orders-api id-cache-1'], ['start id-cache-1']]);
+    expect([running(), existsSync(path.join(site.app, '.onprem/stopped'))]).toEqual([['id-cache-1', 'id-orders-api-1.6.0', 'id-payroll'], false]);
+
+    const nameless = await upgrade('1.7.0');
+    expect(nameless).toMatchObject({ code: 1, out: expect.stringContaining('the release names no start script ("start"). Nothing was changed.') });
+    expect([calls('stop').length, running()]).toEqual([1, ['id-cache-1', 'id-orders-api-1.6.0', 'id-payroll']]);
+
+    const failed = await upgrade('1.8.0');
+    expect(failed).toMatchObject({ code: 1, out: expect.stringContaining('Version 1.6.0 is running again.') });
+    expect(running()).toEqual(['id-cache-1', 'id-orders-api-1.6.0', 'id-payroll']);
+    expect(await site.tool('rollback', '--yes')).toMatchObject({ code: 0, out: expect.stringContaining('Version 1.5.0 is running') });
+    expect(running()).toEqual(['id-cache-1', 'id-orders-api-1.5.0', 'id-payroll']);
+    expect(site.read('starts.txt').trim().split('\n')).toEqual(['1.5.0>1.6.0', '1.8.0>1.6.0', '1.6.0>1.5.0']);
+  });
+
+  it('lets a Docker stack take the new version over before it judges it, and never starts it with Compose', { timeout: WAIT }, async () => {
+    const site = world();
+    const events = (id: string) => row('events_api.1.abc', { service: 'api', stack: 'events' }).replace(/^[^|]+/, id);
+    writeFileSync(path.join(site.app, 'compose.yaml'), '# the stack\n');
+    writeFileSync(path.join(site.stub, 'containers'), `${events('id-old')}\n`);
+    writeFileSync(path.join(site.stub, 'services'), 'events_api|rollback_completed|long ago\n');
+    const deploy = `#!/bin/sh\necho "$RELEASE_TO" >>deployed.txt\nprintf '%s\\n' '${events('id-new')}' >"$STUB/containers"\nend=completed\n[ "$RELEASE_TO" != 1.9.0 ] || end=paused\nprintf "events_api|%s|$RELEASE_TO\\n" updating updating "$end" >"$STUB/services"\n`;
+    const steps = [{ name: 'Start', do: 'up' }];
+    for (const [version, rest] of Object.entries({ '1.6.0': {}, '1.7.0': { start: 'deploy.sh', formerStart: 'deploy.sh' }, '1.8.0': { start: 'deploy.sh', steps: [{ name: 'Stop', do: 'stop' }, ...steps] }, '1.9.0': { start: 'deploy.sh', steps } })) {
+      writeFileSync(path.join(site.usb, `${version}.tar`), packageOf(releaseOf(version, { images: [], env: {}, health: { seconds: 4 }, files: { 'deploy.sh': deploy }, ...rest }), { setup: profile({ installation: { ...profile().installation, version: '1.5.0' } }) }));
+    }
+    const upgrade = (version: string) => site.tool('upgrade', '--bundle', `${site.usb}/${version}.tar`, '--yes');
+    await site.tool('setup', `${site.usb}/1.6.0.tar`, '--services', 'events');
+    expect(site.read('.onprem/config')).toContain('members=stack:events\n');
+    expect(await upgrade('1.6.0')).toMatchObject({ code: 1, out: expect.stringContaining('the release names no start script ("start"). Nothing was changed.') });
+    expect(await upgrade('1.7.0')).toMatchObject({ code: 0, out: expect.stringContaining('Version 1.7.0 is running.') });
+    const refused = await upgrade('1.8.0');
+    expect(refused).toMatchObject({ code: 1, out: expect.stringContaining('A Swarm starts the services of a stack again by itself') });
+    expect(refused.out).toContain('Version 1.7.0 is running again.');
+    const paused = await upgrade('1.9.0');
+    expect(paused).toMatchObject({ code: 1, out: expect.stringContaining('The new version did not become healthy in time.\n  events_api: paused\n') });
+    expect(paused.out).toContain('events_api.1: Rejected "No such image"');
+    expect(paused.out).toContain('Version 1.7.0 is running again.');
+    expect(await site.tool('rollback', '--yes')).toMatchObject({ code: 0, out: expect.stringContaining('Version 1.5.0 is running.') });
+    expect(site.read('deployed.txt').trim().split('\n')).toEqual(['1.7.0', '1.7.0', '1.9.0', '1.7.0', '1.5.0']);
+    expect(readFileSync(path.join(site.stub, 'services'), 'utf8')).toBe('events_api|completed|1.5.0\n');
+    expect(readFileSync(path.join(site.stub, 'calls'), 'utf8')).not.toMatch(/^compose up/m);
+  });
+
+  it('goes back without a start script only while the containers are still the same ones', { timeout: WAIT }, async () => {
+    const around = async (files: Record<string, string>) => {
+      const site = world();
+      writeFileSync(path.join(site.stub, 'containers'), `${row('orders-api')}\n${row('orders-worker')}\n`);
+      const steps = [{ name: 'Stop', do: 'stop' }, { name: 'Prepare', run: 'prepare.sh' }, { name: 'Update the files', do: 'files' }, { name: 'Start', do: 'up' }];
+      writeFileSync(path.join(site.usb, '1.6.0.tar'), packageOf(releaseOf('1.6.0', { images: [], env: {}, steps, start: 'start.sh', files: { 'compose.yaml': null, 'prepare.sh': '#!/bin/sh\n', 'start.sh': STARTS, ...files } }), { setup: profile({ installation: { ...profile().installation, version: '1.5.0' } }) }));
+      await site.tool('setup', `${site.usb}/1.6.0.tar`, '--services', 'orders-*');
+      const { code, out } = await site.tool('upgrade', '--bundle', `${site.usb}/1.6.0.tar`, '--yes');
+      const [log] = readdirSync(path.join(site.app, '.onprem/log'));
+      return { code, out, status: (await site.tool('status')).out, back: await site.tool('rollback', '--yes'), log: site.read(`.onprem/log/${log}`), states: readFileSync(path.join(site.stub, 'containers'), 'utf8').trim().split('\n').map((line) => line.split('|').slice(0, 2).join(' ')) };
+    };
+    const [same, replaced, moved] = await Promise.all([around({ 'prepare.sh': '#!/bin/sh\nexit 5\n' }), around({ 'start.sh': `${STARTS}exit 6\n` }), around({})]);
+    expect(same).toMatchObject({ code: 1, out: expect.stringContaining('Version 1.5.0 is running again.'), states: ['id-orders-api running', 'id-orders-worker running'] });
+    expect(replaced).toMatchObject({ code: 1, out: expect.stringContaining('Version 1.5.0 did not become healthy either.'), log: expect.stringContaining('Name the start script of the former version in the release ("formerStart").') });
+    expect(replaced.out).not.toContain('is running again');
+    expect(moved).toMatchObject({ code: 0, back: { code: 1, out: expect.stringContaining('There is no previous version this server can go back to.') } });
+    expect(moved.status).not.toContain('rollback is possible');
+  });
+
+  it('does not take a container that keeps crashing for a healthy one', { timeout: WAIT }, async () => {
+    const site = world();
+    writeFileSync(path.join(site.stub, 'containers'), `${row('orders-api')}\n`);
+    writeFileSync(path.join(site.usb, '1.6.0.tar'), packageOf(releaseOf('1.6.0', { images: [], env: {}, start: 'start.sh', formerStart: 'start.sh', files: { 'compose.yaml': null, 'start.sh': `${STARTS}[ "$RELEASE_TO" = 1.5.0 ] || sed 's/|Up 3 minutes|/|Up 1 second|/' "$STUB/containers" >"$STUB/fresh"\n[ ! -f "$STUB/fresh" ] || mv "$STUB/fresh" "$STUB/containers"\n` }, health: { seconds: 1 } }), { setup: profile({ installation: { ...profile().installation, version: '1.5.0' } }) }));
+    await site.tool('setup', `${site.usb}/1.6.0.tar`, '--services', 'orders-*');
+    const began = Date.now();
+    const { code, out } = await site.tool('upgrade', '--bundle', `${site.usb}/1.6.0.tar`, '--yes');
+    expect(Date.now() - began).toBeGreaterThan(10_000);
+    expect({ code, out }).toEqual({ code: 1, out: expect.stringContaining('The new version did not become healthy in time.\n  orders-api: Up 1 second\n') });
+    expect(out).toContain('Version 1.5.0 is running again.');
+  });
+
+  it('judges a product that runs in yet another way by its health address alone', { timeout: WAIT }, async () => {
+    const [site, seller] = [world(), await vendor()];
+    const PATH = withoutDocker(site);
+    const run = (...args: string[]) => site.run(['onprem.sh', ...args], { PATH });
+    seller.answers.set('/healthz', {
+      get status() {
+        return site.read('running.txt') === '1.7.0\n' ? 500 : 200;
+      },
+      body: {},
+    });
+    const files = { 'compose.yaml': null, 'start.sh': '#!/bin/sh\necho "$RELEASE_TO" >running.txt\n' };
+    for (const version of ['1.6.0', '1.7.0']) {
+      writeFileSync(path.join(site.usb, `${version}.tar`), packageOf(releaseOf(version, { images: [], env: {}, start: 'start.sh', files, health: { seconds: 3, url: `${seller.url}/healthz` } })));
+    }
+    const hint = 'Nothing of the product was found';
+    expect(await run('setup', `${site.usb}/1.6.0.tar`)).toMatchObject({ code: 0, out: expect.stringContaining(hint) });
+    const first = await run('install', '--bundle', `${site.usb}/1.6.0.tar`, '--yes');
+    const failed = await run('upgrade', '--bundle', `${site.usb}/1.7.0.tar`, '--yes');
+    expect(first).toMatchObject({ code: 0, out: expect.stringContaining('Version 1.6.0 is running.') });
+    expect(failed).toMatchObject({ code: 1, out: expect.stringContaining('Version 1.6.0 is running again.') });
+    expect([first.out, failed.out].join('')).not.toContain(hint);
+    expect(site.read('running.txt')).toBe('1.6.0\n');
+    await run('report', 'report.json');
+    expect(parseReportFile(site.read('report.json'))).toMatchObject({ version: '1.6.0', docker: '', answers: true, services: [] });
+  });
+
+  it('goes back to a version that knew nothing of this script', { timeout: WAIT }, async () => {
+    const up = (name: string) => `#!/bin/sh\necho "${name} $RELEASE_TO" >>starts.txt\necho "IMAGE_TAG=$RELEASE_TO" >.env\ndocker compose up -d\n`;
+    const around = async (formerStart: string, broken: string) => {
+      const [desk, site] = [world(), world()];
+      const release = releaseOf('1.6.0', { start: 'scripts/start.sh', formerStart, env: {}, files: { 'scripts/start.sh': up('start') } });
+      desk.offer(release);
+      writeFileSync(path.join(desk.app, '1.6.0.tar'), packageOf(release));
+      await desk.tool('pack', '1.6.0.tar');
+      mkdirSync(path.join(site.app, 'scripts'));
+      writeFileSync(path.join(site.app, 'scripts', 'up.sh'), up('up'), { mode: 0o755 });
+      writeFileSync(path.join(site.app, 'compose.yaml'), '# 1.5.0\n');
+      site.hold('1.5.0');
+      writeFileSync(path.join(site.stub, 'broken'), `${broken}\n`);
+      await site.tool('setup', path.join(desk.app, '1.6.0.tar'), '--version', '1.5.0');
+      const first = await site.tool('upgrade', '--bundle', path.join(desk.app, '1.6.0-images.tar'), '--yes');
+      const last = broken ? first : await site.tool('rollback', '--yes');
+      expect(last.out).toContain('Version 1.5.0 is running');
+      return [first.code, last.code, site.read('starts.txt').trim().split('\n'), existsSync(path.join(site.app, 'scripts/start.sh')), site.read('.env').trim()];
+    };
+    const [own, failed, returned] = await Promise.all([around('scripts/up.sh', '1.6.0'), around('scripts/start.sh', '1.6.0'), around('scripts/start.sh', '')]);
+    expect(own).toEqual([1, 1, ['start 1.6.0', 'up 1.5.0'], false, 'IMAGE_TAG=1.5.0']);
+    expect(failed).toEqual([1, 1, ['start 1.6.0', 'start 1.5.0'], false, 'IMAGE_TAG=1.5.0']);
+    expect(returned).toEqual([0, 0, ['start 1.6.0', 'start 1.5.0'], false, 'IMAGE_TAG=1.5.0']);
+  });
+
+  it('refuses the code of another installation and leaves everything as it was', { timeout: WAIT }, async () => {
+    const [site, seller] = [world(), await vendor()];
+    expect(await site.tool('enroll', seller.url, 'abcd-efgh')).toMatchObject({ code: 0 });
+    expect(seller.of('enroll').at(-1)?.body).not.toHaveProperty('installation');
+    const before = [site.read('.onprem/token'), site.read('.onprem/config').replace(/^checked=.*$/m, '')];
+    seller.answers.set('enroll', { status: 200, body: { ...checkReply({ installation: { ...checkReply().installation, id: 'inst-2' } }), token: 'wzs_other', keys: { licence: [wire(LK, licenceKey)], release: [] } } });
+    expect(await site.tool('enroll', seller.url, 'ijkl-mnop')).toMatchObject({ code: 1, out: expect.stringContaining('This folder belongs to another installation. Nothing was changed here.') });
+    expect(seller.of('enroll').at(-1)?.body).toMatchObject({ installation: 'inst-1' });
+    expect([site.read('.onprem/token'), site.read('.onprem/config').replace(/^checked=.*$/m, '')]).toEqual(before);
+  });
+
+  it('arrives the same by download, as a file and as pasted text, and not at all when it was changed', { timeout: WAIT }, async () => {
+    const seller = await vendor();
+    const sum = sha(TOOL);
+    const packed = gzipSync(TOOL, { level: 9 }).toString('base64');
+    const shells = ['sh', 'bash', 'dash', 'zsh'].filter((name) => has(name));
+    const arrive = async (command: (place: { folder: string; script: string }) => string, shell = 'sh', prepare: (site: World) => void = () => undefined) => {
+      const site = world();
+      const place = { folder: path.join(site.root, 'opt', 'shop'), script: 'tools/shop.sh' };
+      writeFileSync(path.join(site.root, 'bin', 'sudo'), '#!/bin/sh\nexec "$@"\n', { mode: 0o755 });
+      if (process.platform === 'darwin' || !has('sha256sum')) writeFileSync(path.join(site.root, 'bin', 'sha256sum'), '#!/bin/sh\nexec shasum -a 256 "$@"\n', { mode: 0o755 });
+      prepare(site);
+      writeFileSync(path.join(site.usb, 'typed'), command(place));
+      await site.run(['-c', `exec ${shell} <typed`], {}, site.usb);
+      const target = path.join(place.folder, place.script);
+      return { same: existsSync(target) && readFileSync(target, 'utf8') === TOOL, left: readdirSync(site.usb).filter((name) => name !== 'typed'), temp: readdirSync(path.join(site.root, 'tmp')) };
+    };
+    const carry = (data: string) => (site: World) => writeFileSync(path.join(site.usb, 'shop.sh'), data);
+    const clean = { same: true, left: [], temp: [] };
+    expect(await arrive((place) => fetchCommand(scriptUrl(seller.url, 'server', 'shop.sh'), sum, place))).toEqual(clean);
+    expect(seller.calls.at(-1)?.path).toBe('tool/server/shop.sh');
+    expect(await arrive((place) => fetchCommand(scriptUrl(seller.url, 'server', 'shop.sh'), sha('other'), place))).toEqual({ same: false, left: ['shop.sh.new'], temp: [] });
+    expect(await arrive((place) => carriedCommand(sum, place), 'sh', carry(TOOL))).toEqual({ same: true, left: ['shop.sh'], temp: [] });
+    expect(await arrive((place) => carriedCommand(sum, place), 'sh', carry(`${TOOL}\n`))).toMatchObject({ same: false });
+    for (const shell of shells) expect(await arrive((place) => pasteCommand(packed, sum, place), shell), shell).toEqual(clean);
+    expect(await arrive((place) => pasteCommand(`${packed.slice(0, 4000)}${packed.slice(4004)}`, sum, place))).toMatchObject({ same: false, temp: [] });
+  });
+
+  it('connects and prepares with the very commands that are shown', { timeout: WAIT }, async () => {
+    const [connected, carried, seller] = [world(), world(), await vendor()];
+    const typed = (site: World, command: string, cwd: string) => {
+      writeFileSync(path.join(site.root, 'bin', 'sudo'), '#!/bin/sh\nexec "$@"\n', { mode: 0o755 });
+      return site.run(['-c', command], {}, cwd);
+    };
+    const place = { folder: connected.app, script: 'onprem.sh' };
+    expect(await typed(connected, enrolCommand(place, seller.url, 'ABCD-EFGH', { keys: [fingerprintOf(releaseKey.publicKey)], services: ['project:shop'] }), connected.root)).toMatchObject({ code: 0 });
+    expect(connected.read('.onprem/config')).toContain('members=project:shop\n');
+    expect(readdirSync(path.join(connected.app, '.onprem', 'keys', 'release'))).toEqual([`${RK}.pem`]);
+
+    const folder = path.join(carried.root, 'opt', 'shop');
+    writeFileSync(path.join(carried.usb, 'orders-suite-setup.tar'), packageOf(null, { setup: profile({ installation: { ...profile().installation, tool: 'scripts/onprem.sh' }, servers: [{ id: 'srv-1', name: 'app-1', role: 'app' }, { id: 'srv-2', name: 'db 1', role: 'db' }] }) }));
+    expect(await typed(carried, setupCommand({ folder, script: 'scripts/onprem.sh' }, 'orders-suite-setup.tar', { server: 'db 1', services: ['unit:orders-db'] }), carried.usb)).toMatchObject({ code: 0 });
+    const config = readFileSync(path.join(folder, '.onprem', 'config'), 'utf8');
+    for (const line of ['server=srv-2', 'tool=scripts/onprem.sh', 'members=unit:orders-db']) expect(config).toContain(`${line}\n`);
+    expect(readFileSync(path.join(folder, 'scripts', 'onprem.sh'), 'utf8')).toBe(TOOL);
+  });
+});
+
 describe.skipIf(!ready || !has('jq'))('the tool in CI', () => {
   it('prepares, signs, checks and publishes a release', { timeout: WAIT }, async () => {
     const [desk, seller] = [world(), await vendor()];
-    const release = (...args: string[]) => desk.run([path.join(PUBLIC, 'wizmoni-release.sh'), ...args], { WIZMONI_RELEASE_TOKEN: 'wzr_secret' });
+    const release = (...args: string[]) => desk.run([path.join(PUBLIC, 'onprem-release.sh'), ...args], { RELEASE_TOKEN: 'wzr_secret' });
     const image = imageOf('1.6.0');
     writeFileSync(path.join(desk.stub, 'raw', '1.6.0'), image.raw);
     const deploy = path.join(desk.app, 'deploy');
@@ -798,7 +1210,7 @@ describe.skipIf(!ready || !has('jq'))('the tool in CI', () => {
     expect(Object.keys(JSON.parse(state))).toEqual(Object.keys(JSON.parse(shown('tr')[1])));
     writeFileSync(path.join(desk.app, 'release.json'), example);
     writeFileSync(path.join(desk.stub, 'raw', '1.6.0'), imageOf('1.6.0').raw);
-    const prepare = () => desk.run([path.join(PUBLIC, 'wizmoni-release.sh'), 'prepare', 'release.json', '--version', '1.6.0', '--files', 'deploy']);
+    const prepare = () => desk.run([path.join(PUBLIC, 'onprem-release.sh'), 'prepare', 'release.json', '--version', '1.6.0', '--files', 'deploy']);
     mkdirSync(path.join(desk.app, 'deploy', 'scripts'), { recursive: true });
     writeFileSync(path.join(desk.app, 'deploy', 'scripts', 'backup.sh'), '#!/bin/sh\n');
     expect(await prepare()).toMatchObject({ code: 1, out: expect.stringContaining('scripts/migrate.sh, but the folder deploy does not hold it') });

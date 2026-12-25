@@ -1,6 +1,5 @@
 import { X509Certificate } from 'node:crypto';
 import type { Socket } from 'node:net';
-import { connect as netConnect } from 'node:net';
 import type { ConnectionOptions, DetailedPeerCertificate, SecureContext, TLSSocket } from 'node:tls';
 import tls from 'node:tls';
 import type { OcspStatus } from '@/core/certs/der';
@@ -8,6 +7,7 @@ import { ocspStatus } from '@/core/certs/der';
 import { failureStage } from '@/core/certs/problems';
 import type { CertificateProtocol } from '@/core/certs/targets';
 import type { CheckFailureStage } from '@/core/certs/types';
+import { dial } from '@/services/net/dial';
 import { defaultRoots } from './x509';
 
 export interface ProbeOptions {
@@ -92,7 +92,7 @@ export function probe(options: ProbeOptions): Promise<ProbeResult> {
     let tlsFirst = false;
     let infoTimer: NodeJS.Timeout | null = null;
     let ocspDer: Buffer | null = null;
-    const plain: Socket = netConnect({ host: options.host, port: options.port });
+    const plain: Socket = dial({ host: options.host, port: options.port });
 
     const closeGracefully = (socket: Socket | TLSSocket, done: () => void) => {
       let finished = false;

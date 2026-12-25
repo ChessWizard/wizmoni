@@ -4,8 +4,10 @@ import type { CertificateTarget } from '@/core/certs/targets';
 import { addressOf, certificateTargets, identityOf } from '@/core/certs/targets';
 import type { CertificateCheck, CheckFailureStage } from '@/core/certs/types';
 import { daysLeft, isGoogleManaged, needsConfirmation, outcomeSignature } from '@/core/certs/types';
+import { accessGap, classifyFailure } from '@/core/insights/reach';
 import type { ResourceRecord } from '@/services/resources/repo';
 import { getResource, rawSecretOf } from '@/services/resources/repo';
+import { inProject } from '@/services/remote/context';
 import type { PeerReading } from './probe';
 import { probe } from './probe';
 import type { Attempted, UploadedMaterial } from './readings';
@@ -193,10 +195,9 @@ function sharedKey(target: CertificateTarget, material: CheckMaterial): string {
     .digest('hex');
 }
 
-function withStreak(check: CertificateCheck, previous: CertificateCheck[]): CertificateCheck {
+function withStreak(check: CertificateCheck, before: CertificateCheck | undefined): CertificateCheck {
   const signature = outcomeSignature(check);
   if (signature === 'valid') return { ...check, streak: 0 };
-  const before = previous.find((item) => item.address === check.address && item.role === check.role);
   const prior = before && typeof before.streak === 'number' && outcomeSignature({ status: before.status ?? (before.ok ? 'valid' : 'unreachable'), problems: before.problems ?? [], failure: before.failure ?? null }) === signature ? before.streak : 0;
   return { ...check, streak: prior + 1 };
 }
@@ -217,7 +218,10 @@ export async function checkTargets(targets: CertificateTarget[], material: Check
         shared.set(key, { at: now, result: pending });
       }
       const outcome = await pending;
-      return outcome ? { ...outcome, check: withStreak(outcome.check, previous) } : null;
+      if (!outcome) return null;
+      const before = previous.find((item) => item.address === outcome.check.address && item.role === outcome.check.role);
+      if (before && accessGap(classifyFailure(outcome.check.error))) return { check: before, facts: null };
+      return { ...outcome, check: withStreak(outcome.check, before) };
     }),
   );
   return results.filter((item): item is Attempted => item !== null);
@@ -233,7 +237,7 @@ export async function checkResourceCertificates(resource: ResourceRecord, option
   }
   const secret: Record<string, unknown> = await rawSecretOf(resource.id).catch(() => ({}));
   const uploads = await uploadedMaterial(resource.projectId, resource.id, resource.clusterId ?? null).catch(() => ({ trust: [], client: null }));
-  const results = await checkTargets(targets, { secret, ...uploads }, previous, options);
+  const results = await inProject(resource.projectId, () => checkTargets(targets, { secret, ...uploads }, previous, options));
   const alerts = await persistReadings(resource, results).catch(() => new Map<string, CertificateCheck['alert']>());
   return results.map((result) => ({ ...result.check, alert: alerts.get(result.check.address) ?? previous.find((item) => item.address === result.check.address)?.alert ?? null }));
 }

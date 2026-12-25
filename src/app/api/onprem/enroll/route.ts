@@ -6,7 +6,7 @@ import { enrolServer } from '@/services/onprem/checkin';
 
 export const dynamic = 'force-dynamic';
 
-const enrolSchema = z.object({ code: z.string().min(1).max(60), report: reportSchema.default(() => reportSchema.parse({})) });
+const enrolSchema = z.object({ code: z.string().min(1).max(60), installation: z.string().max(40).nullable().default(null), report: reportSchema.default(() => reportSchema.parse({})) });
 
 export async function POST(request: Request): Promise<Response> {
   const body = await jsonBody(request);
@@ -15,7 +15,7 @@ export async function POST(request: Request): Promise<Response> {
   if (!parsed.success) return refuse('The code and the report of the server are required.', 400, 'request');
   const address = addressOf(request);
   try {
-    const enrolled = await enrolServer(parsed.data.code, parsed.data.report, address);
+    const enrolled = await enrolServer(parsed.data.code, parsed.data.report, address, parsed.data.installation);
     if (!enrolled) {
       if (firstInWindow(`enrol:${address}`)) await audit('onprem.server.refused', { address, reason: 'code' });
       return refuse('The connection code is wrong, already used or has expired. Ask your vendor for a new one.', 401, 'code');

@@ -3,7 +3,7 @@ import { describeError } from '@/core/format/errors';
 import { logsHref } from '@/core/logs/query';
 import { audit } from '@/services/audit/log';
 import { readLogs } from '@/services/logs/read';
-import { listResources } from '@/services/resources/repo';
+import { visibleResources } from './visible';
 import { translateDynamic } from '@/shared/i18n/translate';
 import type { ChatTools } from './engines';
 
@@ -39,7 +39,7 @@ export function logTools(project: { id: string; slug: string }, userId: string |
       const parsed = searchLogsSchema.safeParse(input);
       if (!parsed.success) return { content: `Invalid input: ${parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; ')}`, isError: true };
       const wanted = parsed.data.resource.toLowerCase();
-      const resource = (await listResources(project.id)).find((item) => item.name.toLowerCase() === wanted || item.id === parsed.data.resource);
+      const resource = (await visibleResources(project.id)).find((item) => item.name.toLowerCase() === wanted || item.id === parsed.data.resource);
       if (!resource) return { content: `No resource named "${parsed.data.resource}" in this project.`, isError: true };
       const query = toolLogQuery(parsed.data, Date.now());
       const full = parsed.data.detail === 'full';

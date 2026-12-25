@@ -18,8 +18,8 @@ import { activateKeyAction, addReleaseKeyAction, createLicenceKeyAction, createP
 
 const KEY_TONE: Record<KeyState, Tone> = { next: 'info', active: 'ok', accepted: 'accent', retired: 'muted' };
 
-const addressOf = (product: ProductView) => product.address ?? 'https://wizmoni.example.com';
-const download = (product: ProductView) => `curl -fsSLO ${addressOf(product)}/api/onprem/tool/${product.tool}`;
+const addressOf = (product: ProductView) => product.address ?? 'https://updates.example.com';
+const download = (product: ProductView) => `curl -fsSLO ${addressOf(product)}/api/onprem/tool/release/${product.tool}`;
 
 function KeyRow({ product, row, canConfigure, onFlash }: { product: ProductView; row: KeyView; canConfigure: boolean; onFlash: (flash: Flash) => void }) {
   const t = useTranslator();

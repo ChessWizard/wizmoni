@@ -1,6 +1,7 @@
 import type { ClientConfig, FieldDef, QueryResultRow } from 'pg';
 import pg from 'pg';
 import type { PostgresConfig, PostgresSecret, PostgresSslMode, TlsConfig } from '@/core/resources/kinds';
+import { isTunnelled, newTunnelSocket } from '@/services/net/dial';
 
 export interface PostgresAccess {
   address: string;
@@ -51,6 +52,7 @@ function clientConfig(access: PostgresAccess, mode: PostgresSslMode, timeoutMs: 
     connectionTimeoutMillis: access.timeoutMs,
     query_timeout: timeoutMs,
     application_name: 'wizmoni',
+    ...(isTunnelled(access.address) ? { stream: () => newTunnelSocket() } : {}),
   };
 }
 

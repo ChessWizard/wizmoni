@@ -19,6 +19,7 @@ export const DIGEST_KEYS: Record<ResourceKind, string[]> = {
   api: ['api.request_rate', 'api.error_pct', 'api.latency_p95', 'api.instances', 'platform.cpu'],
   redis: ['redis.ops_rate', 'redis.mem_pct', 'redis.hit_ratio', 'redis.latency_ms', 'redis.clients', 'redis.evicted_rate'],
   endpoint: ['endpoint.latency_ms', 'endpoint.up'],
+  machine: ['machine.cpu_pct', 'machine.mem_pct', 'machine.disk_pct', 'machine.load', 'machine.containers_down'],
 };
 
 /** How to read a metric name, for Claude. */

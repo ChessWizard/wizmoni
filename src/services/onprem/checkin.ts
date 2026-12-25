@@ -15,6 +15,7 @@ import type { RegistryLogin } from './registry';
 import { registryLogin } from './registry';
 import type { ReleaseFile } from './releases';
 import { noteFor, releaseFile } from './releases';
+import { placeFor } from './tool';
 import type { PlannedWindow, Task } from './upgrades';
 import { plannedFor, standingOf, taskFor } from './upgrades';
 
@@ -39,7 +40,7 @@ export interface WireOffer {
 }
 
 export interface CheckReply {
-  installation: { id: string; customer: string; product: string; name: string; language: string };
+  installation: { id: string; customer: string; product: string; name: string; language: string; tool: string };
   server: { id: string; name: string; role: string; version: string | null };
   licence: { serial: string; token: string } | null;
   withdrawn: boolean;
@@ -97,7 +98,7 @@ export async function replyTo(server: ConnectedServer, held: string | null, now 
   const fresh = licence && licence.serial !== held ? licence : null;
   if (fresh) await markDelivered(fresh);
   return {
-    installation: { id: installation.id, customer: installation.customer, product: installation.product.slug, name: installation.product.name, language: installation.language },
+    installation: { id: installation.id, customer: installation.customer, product: installation.product.slug, name: installation.product.name, language: installation.language, tool: placeFor(installation).script },
     server: { id: server.id, name: server.name, role: server.role, version: server.version },
     licence: fresh ? { serial: fresh.serial, token: fresh.token } : null,
     withdrawn: !licence && gone !== null,
@@ -110,8 +111,8 @@ export async function replyTo(server: ConnectedServer, held: string | null, now 
   };
 }
 
-export async function enrolServer(code: string, report: ServerReport, address: string | null): Promise<{ server: ConnectedServer; reply: CheckReply & { token: string; keys: { licence: WireKey[]; release: WireKey[] } } } | null> {
-  const redeemed = await redeemCode(code, report, address);
+export async function enrolServer(code: string, report: ServerReport, address: string | null, installationId: string | null = null): Promise<{ server: ConnectedServer; reply: CheckReply & { token: string; keys: { licence: WireKey[]; release: WireKey[] } } } | null> {
+  const redeemed = await redeemCode(code, report, address, installationId);
   if (!redeemed) return null;
   const server = await reload(redeemed.server.id);
   const reply = await replyTo(server, null);

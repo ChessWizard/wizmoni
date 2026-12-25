@@ -117,6 +117,7 @@ export const KIND_ICON = {
   worker: 'worker',
   api: 'api',
   endpoint: 'globe',
+  machine: 'server',
   cluster: 'cluster',
 } as const satisfies Record<string, IconName>;
 

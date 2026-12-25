@@ -24,7 +24,8 @@ export function needsAttention(entry: EntryView): boolean {
   return entry.warnings.length > 0 || entry.age !== 'fresh';
 }
 
-const TARGET_TECH: Record<Exclude<TargetKind, 'env_file'>, Tech> = { github: 'github', gitlab: 'gitlab', cloud_run: 'gcp', kubernetes: 'kubernetes', docker: 'docker' };
+const TARGET_ICON: Partial<Record<TargetKind, IconName>> = { env_file: 'terminal', customer_server: 'server' };
+const TARGET_TECH: Partial<Record<TargetKind, Tech>> = { github: 'github', gitlab: 'gitlab', cloud_run: 'gcp', kubernetes: 'kubernetes', docker: 'docker' };
 
 export function useAgo(): (at: number) => string {
   const t = useTranslator();
@@ -33,7 +34,8 @@ export function useAgo(): (at: number) => string {
 }
 
 export function TargetMark({ kind, size = 18 }: { kind: TargetKind; size?: number }) {
-  return kind === 'env_file' ? <Icon name="terminal" size={size} /> : <TechLogo tech={TARGET_TECH[kind]} size={size} />;
+  const tech = TARGET_TECH[kind];
+  return tech ? <TechLogo tech={tech} size={size} /> : <Icon name={TARGET_ICON[kind] ?? 'terminal'} size={size} />;
 }
 
 export function StageDot({ stage }: { stage: Stage }) {
@@ -116,7 +118,7 @@ export function useChange(data: EnvironmentsData, environment: EnvironmentView, 
         return;
       }
       if ('requested' in outcome) onDone({ tone: 'info', text: t('env.requested') });
-      else onDone({ tone: 'ok', text: t(outcome.ok as MessageKey) });
+      else onDone({ tone: outcome.ok === 'env.delivering' ? 'info' : 'ok', text: t(outcome.ok as MessageKey) });
       setOptions(NO_OPTIONS);
       done?.(outcome);
     });

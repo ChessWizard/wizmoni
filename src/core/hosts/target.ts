@@ -12,17 +12,23 @@ export type HostTarget =
   | { type: 'cloud_run_worker_pool'; project: string; region: string; name: string }
   | { type: 'cloud_run_job'; project: string; region: string; name: string }
   | { type: 'kubernetes'; namespace: string; workload: 'deployment' | 'statefulset' | 'cronjob'; name: string; container: string }
-  | { type: 'docker'; container: string; composeProject: string; composeService: string }
+  | { type: 'docker'; container: string; composeProject: string; composeService: string; unit?: boolean }
   | { type: 'memorystore'; project: string; region: string; instance: string }
   | { type: 'none' };
 
 export type HostType = HostTarget['type'];
 
+export function shownHost(host: HostTarget): HostType | 'systemd' {
+  return host.type === 'docker' && host.unit ? 'systemd' : host.type;
+}
+
+function dockerHost({ container, composeProject, composeService, unit }: ServerHostConfig['docker']): HostTarget {
+  return { type: 'docker', container, composeProject, composeService, ...(unit ? { unit } : {}) };
+}
+
 function serverHost(config: Partial<ServerHostConfig>): HostTarget {
   if (config.host === 'gce' && config.gce) return { type: 'gce', ...config.gce };
-  if (config.host === 'docker' && config.docker) {
-    return { type: 'docker', container: config.docker.container, composeProject: config.docker.composeProject, composeService: config.docker.composeService };
-  }
+  if (config.host === 'docker' && config.docker) return dockerHost(config.docker);
   if (config.host === 'kubernetes' && config.kubernetes) {
     const target = config.kubernetes;
     return { type: 'kubernetes', namespace: target.namespace || 'default', workload: target.workload, name: target.name, container: target.container };
@@ -41,7 +47,7 @@ function platformHost(config: WorkerConfig | ApiConfig): HostTarget {
     case 'kubernetes':
       return { type: 'kubernetes', namespace: config.kubernetes.namespace || 'default', workload: config.kubernetes.workload, name: config.kubernetes.name, container: config.kubernetes.container };
     case 'docker':
-      return { type: 'docker', container: config.docker.container, composeProject: config.docker.composeProject, composeService: config.docker.composeService };
+      return dockerHost(config.docker);
     default:
       return { type: 'none' };
   }

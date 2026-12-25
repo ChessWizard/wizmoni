@@ -69,7 +69,7 @@ export const progressSchema = z.object({
   stepState: z.enum(STEP_STATES).optional(),
   seconds: z.number().int().min(0).max(86_400).optional(),
   code: z.number().int().min(0).max(255).optional(),
-  reason: z.enum(['signature', 'licence', 'path', 'disk', 'docker', 'files', 'images', 'step', 'health', 'interrupted', 'app']).optional(),
+  reason: z.enum(['signature', 'licence', 'path', 'disk', 'docker', 'files', 'start', 'images', 'step', 'health', 'interrupted', 'app']).optional(),
   version: z.string().max(60).optional(),
 });
 export type Progress = z.infer<typeof progressSchema>;

@@ -79,6 +79,7 @@ export interface RuleContext<P extends RuleParams = RuleParams> {
   relations?: RelationView[];
   reach?: ReachContext;
   active?: ReadonlySet<string>;
+  watched?: ReadonlySet<string>;
   params: P;
 }
 

@@ -149,6 +149,10 @@ describe('reading a failure', () => {
       ['WRONGPASS invalid username-password pair or user is disabled.', 'auth'],
       ['self-signed certificate in certificate chain', 'tls'],
       ['Internal error encountered.', 'server'],
+      ['The agent on the customer’s server is not connected.', 'agent'],
+      ['cache is not one of the services that may be reached.', 'policy'],
+      ['Port 6380 of cache may not be reached.', 'policy'],
+      ['Reading the state of this server is not allowed.', 'policy'],
       ['something odd happened', 'other'],
     ];
     for (const [error, expected] of cases) expect(classifyFailure(error), error).toBe(expected);
@@ -284,6 +288,13 @@ describe('API health', () => {
     expect(runApi([refused(at(0)), refused(at(1)), refused(at(2))], idle).map(health)).toEqual([[], ['api.down:CRIT'], ['api.down:CRIT']]);
     expect(runApi([refused(at(0)), refused(at(1))], () => null).map(health)[1]).toEqual(['api.down:CRIT']);
     expect(runApi([refused(at(0)), refused(at(1))], caseATraffic).map(health)[1]).toEqual(['api.health.failing:WARN']);
+  });
+
+  it('knows nothing about an API whose customer is not connected, and says nothing', () => {
+    const away = (at: number): EndpointProbe => ({ at, ok: false, latencyMs: null, statusCode: null, error: 'The agent on the customer’s server is not connected.', certificate: null });
+    expect(runApi([away(T0), away(T0 + 30 * SEC), away(T0 + 60 * SEC)], caseATraffic).map(health)).toEqual([[], [], []]);
+    expect(Object.keys(flattenApi(apiAt(away(T0), null))).filter((key) => key.startsWith('health.'))).toEqual([]);
+    expect(flattenApi(apiAt(refused(T0), null))['health.up']).toBe(0);
   });
 
   it('never calls a flapping health check down', () => {

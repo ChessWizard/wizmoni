@@ -1,7 +1,7 @@
-import { connect } from 'node:net';
 import type { EndpointProbe } from '@/core/endpoints/derive';
 import { schemeOf, statusMatches } from '@/core/endpoints/derive';
 import type { EndpointConfig, EndpointSecret } from '@/core/resources/kinds';
+import { dial } from '@/services/net/dial';
 import type { HttpAuth } from '@/services/net/http';
 import { httpCall } from '@/services/net/http';
 import { describeError } from '@/core/format/errors';
@@ -10,7 +10,7 @@ function tcpProbe(target: string, timeoutMs: number): Promise<EndpointProbe> {
   const url = new URL(target);
   const started = Date.now();
   return new Promise((resolve) => {
-    const socket = connect({ host: url.hostname.replace(/^\[|\]$/g, ''), port: Number(url.port) });
+    const socket = dial({ host: url.hostname.replace(/^\[|\]$/g, ''), port: Number(url.port) });
     const finish = (error: string | null) => {
       socket.destroy();
       resolve({ at: started, ok: error === null, latencyMs: error === null ? Date.now() - started : null, statusCode: null, error, certificate: null });

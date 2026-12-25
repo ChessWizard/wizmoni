@@ -3,6 +3,9 @@ import type { ClickHouseDerived } from '../clickhouse/derive';
 import type { PostgresDerived } from '../postgres/derive';
 import type { ClusterDerived } from '../clusters/derive';
 import type { EndpointDerived } from '../endpoints/derive';
+import { accessGap, classifyFailure } from '../insights/reach';
+import type { MachineDerived } from '../machines/derive';
+import { fullestDisk, troubledContainers } from '../machines/derive';
 import type { NatsDerived } from '../nats/derive';
 import type { RedisDerived } from '../redis/derive';
 import type { WorkerDerived } from '../workers/derive';
@@ -251,7 +254,7 @@ export function flattenApi(derived: ApiDerived): Frame {
   put(frame, 'api.concurrency_peak', derived.capacity.peak);
   put(frame, 'api.concurrency_pct', derived.capacity.utilization === null ? null : derived.capacity.utilization * 100);
   put(frame, 'api.in_flight', derived.capacity.inFlight);
-  if (derived.health) {
+  if (derived.health && !accessGap(classifyFailure(derived.health.error))) {
     put(frame, 'health.up', derived.health.up ? 1 : 0);
     put(frame, 'health.latency_ms', derived.health.latencyMs);
     put(frame, 'health.status', derived.health.statusCode);
@@ -339,6 +342,34 @@ export function flattenEndpoint(derived: EndpointDerived): Frame {
   put(frame, 'endpoint.latency_p50', derived.rolling.p50);
   put(frame, 'endpoint.latency_p95', derived.rolling.p95);
   put(frame, 'endpoint.latency_p99', derived.rolling.p99);
+  return frame;
+}
+
+export function flattenMachine(derived: MachineDerived): Frame {
+  const frame: Frame = {};
+  put(frame, 'machine.up', 1);
+  put(frame, 'machine.latency_ms', derived.latencyMs);
+  put(frame, 'machine.uptime', derived.uptimeSec);
+  put(frame, 'machine.cpu_pct', derived.cpuPct);
+  put(frame, 'machine.steal_pct', derived.stealPct);
+  put(frame, 'machine.load', derived.load?.[0]);
+  put(frame, 'machine.mem_used', derived.memory.used);
+  put(frame, 'machine.mem_total', derived.memory.total);
+  put(frame, 'machine.mem_pct', derived.memory.usedPct);
+  put(frame, 'machine.swap_used', derived.memory.swapUsed);
+  put(frame, 'machine.disk_pct', fullestDisk(derived)?.usedPct);
+  put(frame, 'machine.containers', derived.containers.filter((container) => container.state === 'running').length);
+  put(frame, 'machine.containers_down', troubledContainers(derived).length);
+  for (const disk of derived.disks) {
+    put(frame, `machine.disk.${disk.name}.free`, disk.free);
+    put(frame, `machine.disk.${disk.name}.used_pct`, disk.usedPct);
+    put(frame, `machine.disk.${disk.name}.inodes_pct`, disk.inodesPct);
+  }
+  for (const container of derived.containers) {
+    put(frame, `container.${container.name}.cores`, container.cores);
+    put(frame, `container.${container.name}.memory`, container.memory);
+    put(frame, `container.${container.name}.restarts`, container.restarts);
+  }
   return frame;
 }
 

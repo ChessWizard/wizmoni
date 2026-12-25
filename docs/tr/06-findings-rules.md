@@ -45,6 +45,8 @@ Her kuralın okuma (**Okuma**) ve dakika (**Dakika**) cinsinden bir doğrulama s
 - **Cluster üyesi çöktü**, üyenin süresi boyunca okunamamasını *ve* diğer üyelerin onu artık peer olarak görmemesini ya da üyenin kendisinin bağlantıları reddetmesini ister. Aksi halde **wizmoni bir cluster üyesini okuyamıyor** olur. **Çoğunluk kaybı** yalnızca çöktüğü doğrulanan üyeleri sayar.
 - En az üç kaynak aynı anda ağ hatasıyla başarısız olduğunda ve bunlar wizmoni'nin son iki dakikada okuduklarının en az yarısı olduğunda sorun büyük olasılıkla wizmoni'nin kendi ağı ya da DNS'idir: bu hataların her biri, kaç kaynağın başarısız olduğunu söyleyen bilgi seviyesinde bir "okuyamıyor" bulgusuna dönüşür ve hiçbiri kesinti gibi okunmaz.
 
+- Müşteri sunucusundaki bir kaynak ([uzaktan erişim](44-remote-access.md)), sunucu bağlı değilken ya da müşteri okunmasına izin vermiyorken çökmüş değil, bilinmiyor sayılır. Bu bulguların hiçbirini açmaz; projeye 15 dakika sonra tek bir bildirim gelir.
+
 İzleme bulguları (**İzleme** kategorisi) wizmoni'nin bir şeyi gözden kaçırdığını söyler, bozulduğunu değil. Uyarı seviyesindeyken diğer bulgular gibi duyurulurlar ama asla olay açmazlar.
 
 ### Çözmek, arşivlemek, yeniden açmak
@@ -141,7 +143,7 @@ Listede **Açık**, **Çözülenler** ve **Arşiv** sekmeleri vardır. Bulgular�
 | `redis.replication.link_down` | Bir kopyanın birincile bağlantısının kopması | — |
 | `redis.replication.lag` | Bir kopyanın geride kalması | süreklilik |
 | `redis.persistence.failed` | Son RDB ya da AOF yazımının başarısız olması | — |
-| `redis.latency.high` | wizmoni'den gidiş-dönüşün hedeften yavaş olması | uyarı 20 ms, kritik 100 ms |
+| `redis.latency.high` | wizmoni'den gidiş-dönüşün hedeften yavaş olması; müşteri sunucusundaki bir Redis için değerlendirilmez, çünkü ajandan geçen yol da süreye dahildir | uyarı 20 ms, kritik 100 ms |
 | `redis.commands.slow` | p99'u 10 ms'yi aşan ve çağrıların gerçek bir payını alan bir komut | p99 10 ms, çağrıların %5'i |
 | `redis.cpu.high` | Ana iş parçacığının çoğu zaman meşgul olması | süreklilik |
 | `redis.restarted` | Sunucunun yeniden başlaması | — |
@@ -189,6 +191,13 @@ Listede **Açık**, **Çözülenler** ve **Arşiv** sekmeleri vardır. Bulgular�
 | `postgres.rollbacks.high` | Geri alınan transaction payı | 1 tx/sn ve üzerinde %10 |
 | `postgres.temp.high` | Saniyede yazılan geçici dosya | 20 MB/sn |
 | `postgres.tables.bloat` | Büyük bir tablodaki ölü satırlar | %20 ve 100.000 satır |
+| `machine.down` | Makinedeki ajan bağlıyken makinenin okunamaması, doğrulanmış | 3 okuma, 1 dk |
+| `machine.unreadable` | wizmoni'nin makineyi bağlantı ve izinler dışında bir nedenle okuyamaması | izleme |
+| `machine.disk.full` | Ürün dosyalarının ya da Docker verilerinin durduğu diskin kullanılan alanı ya da inode'ları | uyarı %85, kritik %95 |
+| `machine.memory.high` | Kullanılan bellek ve en çok kullanan container | uyarı %90, kritik %96, 5 toplama; 10 dakika içinde 3 kez doğrulanır |
+| `machine.cpu.high` | İşlemci kullanımı ve en yoğun container | %90, 10 toplama; 10 dakika içinde 3 kez doğrulanır |
+| `machine.container.down` | Çalışması gerekirken duran, sürekli yeniden başlayan ya da sağlık kontrolünden geçemeyen bir container. Burada worker ya da API olarak izlenen container'ın kendi bulgusu vardır; onun için yalnızca geçilemeyen sağlık kontrolü sayılır | 3 okuma, 1 dk |
+| `machine.container.restarting` | Burada worker ya da API olarak izlenmeyen bir container'ın yeniden başlama sayısının artması | 30 toplamada 3 |
 | `cluster.member.down` | Süresi boyunca okunamayan ve diğer üyelerin artık görmediği ya da bağlantıyı reddeden bir üye | 3 okuma, 1 dk |
 | `cluster.member.unreadable` | wizmoni'nin okuyamadığı ama durduğunu gösteren bir şey olmayan bir üye | izleme; 3 okuma, 5 dk |
 | `cluster.quorum.lost` | Ayaktaki üyelerin quorum'dan az olması; yalnızca çöktüğü doğrulanan üyeler sayılır | 3 okuma, 1 dk |

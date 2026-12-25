@@ -1,5 +1,6 @@
 import type { TargetKind } from '@/core/environments/model';
 import { cloudRunEnvTarget } from './cloud-run';
+import { customerServerTarget } from './customer-server';
 import { dockerEnvTarget } from './docker';
 import { envFileTarget } from './env-file';
 import { githubTarget } from './github';
@@ -14,6 +15,7 @@ const ADAPTERS: Record<TargetKind, TargetAdapter> = {
   kubernetes: kubernetesEnvTarget,
   docker: dockerEnvTarget,
   env_file: envFileTarget,
+  customer_server: customerServerTarget,
 };
 
 export function adapterFor(kind: string): TargetAdapter {

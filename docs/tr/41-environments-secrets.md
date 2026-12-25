@@ -85,6 +85,7 @@ Yalnızca tek oturum açmayla (SSO) giren birinin wizmoni'de şifresi yoktur; bi
 | Kubernetes | Bir iş yükü için kendi Secret ve ConfigMap'i | İkisini de iş yüküne bağlar (`envFrom`) ve pod'ları sırayla yeniden başlatır | Hesabı secret ve config map'lerde `get`, `create` ve `patch`, iş yükünde `get` ve `patch` yapabilen bir Kubernetes kaynağı |
 | Docker | Bir container'ın değişkenleri | Aynı ayarlarla yeni bir container başlatır ve eskisini durdurur; çünkü çalışan bir container'ın değişkenleri değiştirilemez | Bir Docker kaynağı |
 | Sunucudaki `.env` dosyası | Docker Compose, systemd ya da bir kabuk betiği için bir dosyadaki satırlar | SSH üzerinden yalnızca kendi satırlarını değiştirir ve dosyayı tek adımda yeniler | Bir SSH anahtarı ve dosyayı yazabilen bir kullanıcı |
+| Müşteri sunucusu | [Uzaktan erişimi](44-remote-access.md#ayarlar) açık bir sunucuda ürününüzün ayarları | Sunucudaki betik ayarları yazar, değişen servisleri yeniden başlatır; bir servis sağlıklı açılmazsa eski ayarlara döner | Kaynak olarak eklenmiş sunucu ve müşterinin `settings` izni |
 
 Bir hedef, sonradan ekledikleriniz dahil ortamdaki her şeyi ya da yalnızca seçtiklerinizi alır. **Gizli değerleri de gönder** kapatılırsa hedefe yalnızca düz değişkenler gider. **Burada silineni oradan da kaldır**, wizmoni'de sildiğiniz bir değeri hedeften de kaldırır; yalnızca wizmoni'nin gönderdiği değerler kaldırılır.
 
@@ -176,7 +177,7 @@ Buna iki alan karar verir ([Roller](12-settings-security.md#roller)): düz deği
 | İşlem yap | Düz değişkenleri ekler, değiştirir ve siler; hedeflere gönderir | Gizli değerleri ekler, yeniler, içe aktarır ve geri getirir; hedeflere gönderir |
 | Yapılandır | Ortamları ve hedefleri oluşturur, değiştirir ve siler; GitHub koruma kurallarını ayarlar | Bir değeri gösterir, gizli değerleri ve sürümleri siler, depo bağlar, sunucular için anahtar oluşturur, istekleri onaylar; bir ortamın onay, gösterme ve depo ayarlarını değiştirir |
 
-Cloud Run'a, Kubernetes'e ya da Docker'a göndermek bir servisi yeniden başlatır; bu yüzden Kaynaklar alanında da **İşlem yap** düzeyi gerekir. Sahipler ve yöneticiler her şeyle başlar, geliştiriciler iki alanda da işlem yapar; editörler, destek ve izleyiciler sayfayı görmez.
+Cloud Run'a, Kubernetes'e, Docker'a ya da müşteri sunucusuna göndermek bir servisi yeniden başlatır; bu yüzden Kaynaklar alanında da **İşlem yap** düzeyi gerekir. Sahipler ve yöneticiler her şeyle başlar, geliştiriciler iki alanda da işlem yapar; editörler, destek ve izleyiciler sayfayı görmez.
 
 Asistan "staging'de hangi gizli değerler eksik?" ya da "neyin yenilenme zamanı geldi?" gibi soruları cevaplayabilir. Kişinin erişimi içinde adları, uyarıları, hedefleri ve bekleyen istekleri görür; hiçbir değeri, düz olanları bile, görmez.
 

@@ -1,9 +1,11 @@
 import { z } from 'zod';
+import { cleanFolder, cleanScript } from './tool';
 import { cleanVersion } from './version';
 
 const PLAIN = /^[^\u0000-\u001f\u007f<>]*$/;
 const plain = (max: number) => z.string().max(max).regex(PLAIN);
 const count = z.number().int().min(0).max(1_000_000_000).nullable().default(null);
+const checked = (clean: (value: string) => string | null) => z.string().nullable().default(null).catch(null).transform((value) => (value === null ? '' : (clean(value) ?? '')));
 const version = z
   .string()
   .max(60)
@@ -16,6 +18,8 @@ export const SERVICE_HEALTH = ['healthy', 'unhealthy', 'starting', 'none'] as co
 
 export const reportSchema = z.object({
   tool: plain(20).default(''),
+  file: checked(cleanScript),
+  folder: checked(cleanFolder),
   version,
   previous: version,
   machine: z.string().regex(/^[0-9a-f]{16,64}$/).nullable().default(null),
@@ -27,6 +31,7 @@ export const reportSchema = z.object({
   compose: plain(40).default(''),
   diskFreeMb: count,
   memoryMb: count,
+  answers: z.boolean().nullable().default(null).catch(null),
   services: z
     .array(z.object({ name: plain(80), state: z.enum(SERVICE_STATES).catch('dead'), health: z.enum(SERVICE_HEALTH).catch('none'), code: z.number().int().min(0).max(255).nullable().default(null) }))
     .max(200)
@@ -37,18 +42,21 @@ export type ServiceReport = ServerReport['services'][number];
 
 export interface ServerFacts {
   tool: string;
+  file: string;
+  folder: string;
   os: string;
   arch: string;
   docker: string;
   compose: string;
   diskFreeMb: number | null;
   memoryMb: number | null;
+  answers: boolean | null;
   previous: string | null;
   services: ServiceReport[];
 }
 
 export function factsOf(report: ServerReport): ServerFacts {
-  return { tool: report.tool, os: report.os, arch: report.arch, docker: report.docker, compose: report.compose, diskFreeMb: report.diskFreeMb, memoryMb: report.memoryMb, previous: report.previous, services: report.services };
+  return { tool: report.tool, file: report.file, folder: report.folder, os: report.os, arch: report.arch, docker: report.docker, compose: report.compose, diskFreeMb: report.diskFreeMb, memoryMb: report.memoryMb, answers: report.answers, previous: report.previous, services: report.services };
 }
 
 export function storedFacts(value: unknown): ServerFacts {
@@ -61,7 +69,7 @@ export function troubled(services: readonly ServiceReport[]): ServiceReport[] {
 }
 
 export const reportFileSchema = reportSchema.extend({
-  kind: z.literal('wizmoni-onprem-report'),
+  kind: z.string().regex(/^(?:[a-z0-9-]{1,40}-)?onprem-report$/),
   installation: z.string().max(40),
   server: z.string().max(40).default(''),
   at: z.string().max(40),

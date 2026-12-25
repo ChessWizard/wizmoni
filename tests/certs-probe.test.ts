@@ -122,6 +122,17 @@ async function checkOne(item: CertificateTarget, trust: string[] = [], previous:
 }
 
 describe('certificate probe', () => {
+  it('keeps the last reading while the customer whose server it is on is not connected', async () => {
+    const { port } = await natsServer(ipCert, 'info');
+    const read = await checkOne(target(port, 'nats'), [ca.pem]);
+    const host = 'events.abcdefghjkmnpq.agent.internal';
+    const away = await checkOne(target(4222, 'nats', { host }));
+    expect(away).toMatchObject({ status: 'unreachable', streak: 1 });
+    const before = { ...read, address: `${host}:4222` };
+    expect(await checkOne(target(4222, 'nats', { host }), [], [before])).toEqual(before);
+    expect(await checkOne(target(4222, 'nats', { host }), [], [away])).toEqual(away);
+  });
+
   it('matches an IP address against the IP SANs without SNI over the NATS INFO path', async () => {
     const { port, recorder } = await natsServer(ipCert, 'info');
     const check = await checkOne(target(port, 'nats'), [ca.pem]);

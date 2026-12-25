@@ -33,6 +33,9 @@ The bell in the top bar shows the unread count and the latest notifications; **N
 | | Upgrade finished / failed or was undone | The servers report the result, or a planned window passes without a server starting |
 | | Customer server stopped reporting | A connected server has sent nothing for a day; told once |
 | | Customer server moved to other hardware | A server reports another machine ID |
+| | Remote access waits for confirmation | A customer opened [remote access](44-remote-access.md) on a server, and its check code has to be compared; a warning |
+| | Remote access changed | The customer allowed more or less, paused, resumed or closed it, or its time ran out |
+| | The access agent is not connected | A server with remote access has not been connected for 15 minutes; told once, in place of a finding for each of its resources |
 | — | Page | An escalation step or a person pages this channel; it goes only to the channels paged, whatever their filters |
 | — | Test | Someone sends a test; always delivered |
 

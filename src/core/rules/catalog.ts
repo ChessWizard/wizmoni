@@ -8,6 +8,7 @@ import { CLICKHOUSE_RULES } from './clickhouse-rules';
 import { POSTGRES_RULES } from './postgres-rules';
 import { CLUSTER_RULES } from './cluster-rules';
 import { ENDPOINT_RULES } from './endpoint-rules';
+import { MACHINE_RULES } from './machine-rules';
 import { NATS_RULES } from './nats-rules';
 import { REDIS_RULES } from './redis-rules';
 import type { RuleCategory, RuleContext, RuleDefinition, RuleHit, RuleParams } from './types';
@@ -29,6 +30,7 @@ export const RULES: RuleDefinition[] = [
   ...WORKER_RULES,
   ...API_RULES,
   ...ENDPOINT_RULES,
+  ...MACHINE_RULES,
   ...CLUSTER_RULES,
   ...CERT_RULES,
   ...BACKUP_RULES,

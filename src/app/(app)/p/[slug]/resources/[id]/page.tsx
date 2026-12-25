@@ -1,5 +1,6 @@
 import { permits } from '@/core/auth/claims';
 import { notFound } from 'next/navigation';
+import { describesRemote } from '@/core/remote/model';
 import type { ClusterConfig, ConsumesConfig, NatsConfig } from '@/core/resources/kinds';
 import { requireUser } from '@/services/auth/guard';
 import { resourceLive } from '@/services/live/views';
@@ -8,6 +9,7 @@ import { getResource, listResources } from '@/services/resources/repo';
 import { loadProjectArea } from '@/features/projects/load';
 import { ApiScreen } from '@/features/apis/components/api-screen';
 import { EndpointScreen } from '@/features/endpoints/components/endpoint-screen';
+import { MachineScreen } from '@/features/machines/components/machine-screen';
 import { NatsScreen } from '@/features/nats/components/nats-screen';
 import { RedisScreen } from '@/features/redis/components/redis-screen';
 import { WorkerScreen } from '@/features/workers/components/worker-screen';
@@ -61,14 +63,16 @@ export default async function ResourcePage({ params }: { params: Promise<{ slug:
     const users = relations.filter((relation) => relation.toId === id && relation.kind === 'uses').map((relation) => nameOf[relation.fromId] ?? '');
     return <RedisScreen {...shared} users={users.filter(Boolean)} />;
   }
+  if (resource.kind === 'machine') return <MachineScreen {...shared} />;
   if (resource.kind === 'endpoint') {
     const callers = relations.filter((relation) => relation.toId === id && relation.kind === 'calls').map((relation) => nameOf[relation.fromId] ?? '');
     return <EndpointScreen {...shared} callers={callers.filter(Boolean)} />;
   }
   const natsNames = Object.fromEntries(resources.filter((item) => item.kind === 'nats' || (item.kind === 'cluster' && (item.config as { memberKind?: string }).memberKind === 'nats')).map((item) => [item.id, item.name]));
+  const elsewhere = describesRemote((resource.config as { docker?: { host?: string } }).docker?.host) ? { href: permits(project.access, 'onprem', 'view') ? `/p/${project.slug}/onprem?tab=remote` : null } : null;
   if (resource.kind === 'api') {
     const callers = relations.filter((relation) => relation.toId === id && relation.kind === 'calls').map((relation) => nameOf[relation.fromId] ?? '');
-    return <ApiScreen {...shared} natsNames={natsNames} callers={callers.filter(Boolean)} />;
+    return <ApiScreen {...shared} natsNames={natsNames} callers={callers.filter(Boolean)} elsewhere={elsewhere} />;
   }
-  return <WorkerScreen {...shared} natsNames={natsNames} />;
+  return <WorkerScreen {...shared} natsNames={natsNames} elsewhere={elsewhere} />;
 }

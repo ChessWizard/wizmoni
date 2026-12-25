@@ -143,3 +143,14 @@ export function Advanced({ title, open, children }: { title: string; open: boole
     </details>
   );
 }
+
+export function RemotePlaceField({ label, name, unit }: { label: string; name: string; unit?: boolean }) {
+  const t = useTranslator();
+  return (
+    <div className="field full">
+      <span className="label">{label}</span>
+      <span>{t(unit ? 'remote.place.unit' : 'remote.place.container', { name })}</span>
+      <span className="hint">{t('remote.place.fixed')}</span>
+    </div>
+  );
+}

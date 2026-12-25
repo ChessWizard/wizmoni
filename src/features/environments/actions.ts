@@ -18,7 +18,7 @@ import { adoptValues, foundValues, targetRow, validateDelivery } from '@/service
 import { EnvError, envFailure } from '@/services/environments/errors';
 import { createEnvironment, deleteEnvironment, deleteStore, environmentOf, saveStore, saveTarget, updateEnvironment } from '@/services/environments/manage';
 import { revealValue } from '@/services/environments/reveal';
-import type { ChangeSummary, EnvChange } from '@/services/environments/requests';
+import type { AppliedChange, ChangeSummary, EnvChange } from '@/services/environments/requests';
 import { applyChange, cancelRequest, decideRequest, describeChange, openRequest } from '@/services/environments/requests';
 import { storeClient } from '@/services/environments/stores';
 import { readGithubRules, saveGithubRules } from '@/services/environments/targets/github';
@@ -134,7 +134,13 @@ export async function changeEnvironmentAction(projectId: string, environmentId: 
       await audit('env.bypassed', { ...detail, reason: chosen.data.note }, { projectId, userId: user.id });
     }
     const applied = await applyChange(environment, change, user.name);
-    await audit(change.op === 'deliver' ? 'env.delivered' : `env.values.${change.op}`, { ...detail, names: applied.names.slice(0, 50), count: applied.names.length, ...applied.detail }, { projectId, userId: user.id });
+    const record = (outcome: AppliedChange) => audit(change.op === 'deliver' ? 'env.delivered' : `env.values.${change.op}`, { ...detail, names: outcome.names.slice(0, 50), count: outcome.names.length, ...outcome.detail }, { projectId, userId: user.id });
+    if (applied.later) {
+      void applied.later.then(record, (error: unknown) => audit('env.deliver.failed', { target: summary.targetId, error: failed(error, 'env.error.save').error }, { projectId, userId: user.id }));
+      refresh();
+      return { ok: 'env.delivering', names: [], detail: {} };
+    }
+    await record(applied);
     refresh();
     return { ok: change.op === 'deliver' ? (applied.names.length ? 'env.delivered' : 'env.alreadyCurrent') : change.op === 'delete' ? 'env.valuesDeleted' : 'form.saved', names: applied.names, detail: applied.detail };
   } catch (error) {
@@ -370,8 +376,9 @@ export async function decideRequestAction(projectId: string, requestId: string, 
   try {
     const { request, applied } = await decideRequest(projectId, requestId, user, approve, note.trim().slice(0, 500));
     await audit(approve ? 'env.request.approved' : 'env.request.rejected', { request: requestId, kind: request.kind, requestedBy: request.requestedBy, names: applied?.names.slice(0, 50) ?? [], ...(applied?.detail ?? {}) }, { projectId, userId: user.id });
+    applied?.later?.catch((error: unknown) => audit('env.deliver.failed', { request: requestId, error: failed(error, 'env.error.save').error }, { projectId, userId: user.id }));
     refresh();
-    return { ok: approve ? 'env.request.applied' : 'env.request.rejected' };
+    return { ok: applied?.later ? 'env.delivering' : approve ? 'env.request.applied' : 'env.request.rejected' };
   } catch (error) {
     refresh();
     return failed(error, 'env.error.save');

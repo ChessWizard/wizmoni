@@ -18,6 +18,7 @@ import { AskClaudeButton } from '@/features/assistant/components/ask-claude';
 import type { ChartPreset } from '@/features/nats/components/history-chart';
 import { HistoryChart } from '@/features/nats/components/history-chart';
 import { collectNowAction } from '@/features/resources/actions';
+import { CollectNotice } from '@/features/resources/components/collect-error';
 
 /**
  * A ClickHouse server as an operator reads one: the real query and insert load (wizmoni's own
@@ -62,7 +63,7 @@ export function ClickHouseScreen({
     return (
       <div className="page">
         <PageHead eyebrow={<Trail steps={[{ label: t('nav.resources'), href: `/p/${project.slug}/resources` }]} />} title={live.name} actions={actions} />
-        {live.error ? <Notice tone="crit">{t('resources.lastError', { error: live.error })}</Notice> : null}
+        <CollectNotice error={live.error} />
         <div className="panel">
           <Empty title={t('resources.waiting.title')} body={t('resources.waiting.body', { interval: live.intervalSec })} />
         </div>
@@ -110,7 +111,7 @@ export function ClickHouseScreen({
         }
         actions={actions}
       />
-      {live.error ? <Notice tone="crit">{t('resources.lastError', { error: live.error })}</Notice> : null}
+      <CollectNotice error={live.error} />
       {derived.server.restarted ? <Notice tone="warn">{t('clickhouse.notice.restarted')}</Notice> : null}
       {replication.keeperSession === false ? <Notice tone="crit">{t('clickhouse.notice.keeper')}</Notice> : null}
       {replication.readonly > 0 ? <Notice tone="crit">{t('clickhouse.notice.readonly', { count: replication.readonly })}</Notice> : null}
