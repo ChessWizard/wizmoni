@@ -4,7 +4,7 @@ import { describeError } from '@/core/format/errors';
 import { windowPlan } from '@/core/metrics/tiers';
 import { isResourceKind } from '@/core/resources/kinds';
 import { listRelations } from '@/services/relations/repo';
-import { listResources } from '@/services/resources/repo';
+import { visibleResources } from './visible';
 import { firstRecordAt, latestKeys, readWindow } from '@/services/metrics/store';
 import type { ChatTools } from './engines';
 
@@ -32,7 +32,7 @@ const digestCache = new Map<string, { at: number; digest: HistoryDigest }>();
 export async function historyDigest(projectId: string, now = Date.now()): Promise<HistoryDigest> {
   const cached = digestCache.get(projectId);
   if (cached && now - cached.at < DIGEST_TTL_MS) return cached.digest;
-  const resources = (await listResources(projectId)).filter((resource) => resource.enabled && isResourceKind(resource.kind));
+  const resources = (await visibleResources(projectId)).filter((resource) => resource.enabled && isResourceKind(resource.kind));
   const blocks = await Promise.all(
     resources.map(async (resource) => {
       const keys = DIGEST_KEYS[resource.kind as keyof typeof DIGEST_KEYS] ?? [];
@@ -64,13 +64,13 @@ export async function historyDigest(projectId: string, now = Date.now()): Promis
 }
 
 async function findResource(projectId: string, name: string) {
-  const resources = await listResources(projectId);
+  const resources = await visibleResources(projectId);
   const wanted = name.trim().toLowerCase();
   return resources.find((resource) => resource.name.toLowerCase() === wanted || resource.id === name.trim()) ?? null;
 }
 
 async function relationLegend(projectId: string): Promise<Record<string, string>> {
-  const [resources, relations] = await Promise.all([listResources(projectId), listRelations(projectId)]);
+  const [resources, relations] = await Promise.all([visibleResources(projectId), listRelations(projectId)]);
   const names = new Map(resources.map((resource) => [resource.id, resource.name]));
   return Object.fromEntries(
     relations.map((relation) => {

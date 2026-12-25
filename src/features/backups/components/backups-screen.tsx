@@ -294,6 +294,7 @@ function list(value: string): string[] {
 /** Why a resource has nothing to back up, in words that say what to do instead. */
 function noStrategyKey(resource: BackupResourceOption): MessageKey {
   if (resource.kind === 'endpoint') return 'backup.noStrategy.endpoint';
+  if (resource.kind === 'machine') return 'backup.noStrategy.machine';
   if (resource.kind === 'cluster') return 'backup.noStrategy.cluster';
   return 'backup.noStrategy.host';
 }

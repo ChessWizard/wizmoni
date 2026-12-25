@@ -221,6 +221,7 @@ p { margin: 0; }
 .panel.pad { padding: var(--space-5); }
 .panel-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--panel-head-pad, var(--space-4) var(--space-5)); border-bottom: var(--panel-head-line, 1px solid var(--line-1)); border-radius: var(--panel-radius, var(--radius-lg)) var(--panel-radius, var(--radius-lg)) 0 0; background: var(--panel-head-bg, transparent); }
 .panel-head h3 { font-size: var(--panel-title); display: flex; align-items: center; gap: var(--space-2); }
+.panel-head > .row { min-width: 0; max-width: 100%; }
 .panel-body { padding: var(--panel-pad, var(--space-5)); }
 .panel-body.tight { padding: var(--space-3) var(--space-4); }
 .panel-body.stack > :is(.btn, .chip, .segmented) { align-self: flex-start; }

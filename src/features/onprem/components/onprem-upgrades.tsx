@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { can } from '@/core/onprem/access';
 import { installWay } from '@/core/onprem/mail';
+import { baseName, likelyPlace } from '@/core/onprem/tool';
 import type { StepRecord } from '@/core/onprem/upgrade';
 import { isOpenUpgrade } from '@/core/onprem/upgrade';
 import type { InstallationView, OnpremView, UpgradeView } from '@/services/onprem/view';
@@ -19,7 +20,7 @@ import type { MailRequest } from '../actions';
 import { cancelUpgradeAction } from '../actions';
 import { MailDialog } from './mail-dialog';
 import type { Flash, Rights } from './onprem-bits';
-import { DownloadButton, KindChip, Notes, ReleaseChip, SupportChip, UpgradeChip, useConfirmed, useSince, useWhen } from './onprem-bits';
+import { DownloadButton, KindChip, Notes, ReleaseChip, SupportChip, ToolCommand, UpgradeChip, useConfirmed, useSince, useWhen } from './onprem-bits';
 import { ApprovalDialog, AskAgainDialog, PlanDialog } from './plan-dialog';
 
 const KNOWN_STEPS: Record<string, MessageKey> = {
@@ -33,9 +34,10 @@ const KNOWN_STEPS: Record<string, MessageKey> = {
 const STEP_ICON: Record<StepRecord['state'], IconName> = { running: 'refresh', done: 'check', failed: 'alert', skipped: 'minus' };
 const TURN_ICON: Record<string, IconName> = { waiting: 'clock', running: 'refresh', done: 'check', failed: 'alert', rolledback: 'undo' };
 
-const stepName = (t: Translator, name: string) => (KNOWN_STEPS[name] ? t(KNOWN_STEPS[name]) : name);
+type StepNames = InstallationView['stepNames'];
+const stepName = (t: Translator, names: StepNames, name: string) => (Object.hasOwn(KNOWN_STEPS, name) ? t(KNOWN_STEPS[name]) : ((Object.hasOwn(names, name) ? names[name][t.locale] : undefined) ?? name));
 
-function ServerRuns({ upgrade }: { upgrade: UpgradeView }) {
+function ServerRuns({ upgrade, names }: { upgrade: UpgradeView; names: StepNames }) {
   const t = useTranslator();
   const format = useFormat();
   const over = !isOpenUpgrade(upgrade.state);
@@ -58,7 +60,7 @@ function ServerRuns({ upgrade }: { upgrade: UpgradeView }) {
               {server.steps.map((step, index) => (
                 <li key={index} data-state={step.state}>
                   <Icon name={STEP_ICON[step.state]} size={12} className={step.state === 'running' ? 'spin' : undefined} />
-                  <span className="break">{stepName(t, step.name)}</span>
+                  <span className="break">{stepName(t, names, step.name)}</span>
                   <span className="faint">{step.state === 'failed' && step.code !== null ? t('onprem.step.code', { code: step.code }) : step.seconds === null ? '' : step.seconds < 1 ? `< ${format.duration(1)}` : format.duration(step.seconds)}</span>
                 </li>
               ))}
@@ -92,7 +94,7 @@ function OpenUpgrade({ data, installation, upgrade, rights, onOpen, onFlash }: {
             ...(upgrade.note ? ([[t('onprem.plan.note'), upgrade.note]] as [string, string][]) : []),
           ]}
         />
-        <ServerRuns upgrade={upgrade} />
+        <ServerRuns upgrade={upgrade} names={installation.stepNames} />
         {rights.operate ? (
           <div className="row wrap">
             {upgrade.state === 'planned' ? (
@@ -153,33 +155,34 @@ function VersionPath({ installation }: { installation: InstallationView }) {
   );
 }
 
-function PackageSteps({ data, installation, version, command }: { data: OnpremView; installation: InstallationView; version: string; command: 'install' | 'upgrade' | 'rollback' }) {
+function PackageSteps({ installation, release, command }: { installation: InstallationView; release: InstallationView['releases'][number]; command: 'install' | 'upgrade' | 'rollback' }) {
   const t = useTranslator();
-  const file = `${installation.product.slug}-${version}`;
-  const packed = !can(installation.access, 'images');
+  const file = `${installation.product.slug}-${release.version}`;
+  const script = baseName(likelyPlace(installation.place, null, installation.servers.map((server) => server.facts)).script);
+  const packed = release.images > 0 && !can(installation.access, 'images');
   return (
     <ol className="steps op-numbered">
       {packed ? (
         <li>
           <p className="small">{t('onprem.how.pack')}</p>
-          <CommandBlock command={`sh ${data.tool.name} pack ${file}.tar`} />
+          <CommandBlock command={`tar -xf ${file}.tar ${script} &&\nsh ${script} pack ${file}.tar`} />
         </li>
       ) : null}
       <li>
         <p className="small">{t(command === 'install' ? 'onprem.how.packageFirst' : 'onprem.how.packageRun')}</p>
-        <CommandBlock command={`sudo sh ${data.tool.name} ${command} --bundle ${file}${packed ? '-images' : ''}.tar`} />
+        <ToolCommand installation={installation} lines={[`${command} --bundle ${file}${packed ? '-images' : ''}.tar`]} />
       </li>
       {can(installation.access, 'reports') ? null : (
         <li>
           <p className="small">{t('onprem.how.report')}</p>
-          <CommandBlock command={`sudo sh ${data.tool.name} report`} />
+          <ToolCommand installation={installation} lines={['report']} />
         </li>
       )}
     </ol>
   );
 }
 
-function HowTo({ data, installation, rights, onOpen }: { data: OnpremView; installation: InstallationView; rights: Rights; onOpen: (open: Open) => void }) {
+function HowTo({ installation, rights, onOpen }: { installation: InstallationView; rights: Rights; onOpen: (open: Open) => void }) {
   const t = useTranslator();
   const { offer } = installation;
   const first = offer.next === null && offer.fresh !== null;
@@ -197,7 +200,7 @@ function HowTo({ data, installation, rights, onOpen }: { data: OnpremView; insta
       {way === 'command' ? (
         <>
           <p className="small muted">{t(first ? 'onprem.how.firstHint' : 'onprem.how.commandHint')}</p>
-          <CommandBlock command={`sudo sh ${data.tool.name} ${first ? 'install' : 'upgrade'}`} />
+          <ToolCommand installation={installation} lines={[first ? 'install' : 'upgrade']} />
           {order.length > 1 ? <p className="xs muted">{t('onprem.how.order', { servers: order.join(' → ') })}</p> : null}
         </>
       ) : null}
@@ -208,13 +211,13 @@ function HowTo({ data, installation, rights, onOpen }: { data: OnpremView; insta
             <Notice tone="warn">
               <div className="stack">
                 <span>{t('onprem.how.notAllowed', { servers: closed.map((server) => server.name).join(', ') })}</span>
-                <CommandBlock command={`sudo sh ${data.tool.name} allow-managed yes`} />
+                <ToolCommand installation={installation} servers={closed} lines={['allow-managed yes']} />
               </div>
             </Notice>
           ) : null}
         </>
       ) : null}
-      {way === 'package' ? <PackageSteps data={data} installation={installation} version={version} command={first ? 'install' : 'upgrade'} /> : null}
+      {way === 'package' ? <PackageSteps installation={installation} release={release} command={first ? 'install' : 'upgrade'} /> : null}
       {rights.operate ? (
         <div className="row wrap">
           {way === 'managed' && !first ? (
@@ -259,13 +262,13 @@ function Standing({ data, installation, rights, onOpen }: { data: OnpremView; in
             </div>
           </Notice>
         ) : null}
-        <HowTo data={data} installation={installation} rights={rights} onOpen={onOpen} />
+        <HowTo installation={installation} rights={rights} onOpen={onOpen} />
         {back ? (
           <details className="env-details">
             <summary>{t('onprem.back.title', { version: back })}</summary>
             <div className="stack">
               <p className="small muted">{t('onprem.back.body', { version: back, installed: installation.version ?? '' })}</p>
-              <CommandBlock command={`sudo sh ${data.tool.name} rollback`} />
+              <ToolCommand installation={installation} lines={['rollback']} />
               {installation.mode === 'managed' && can(installation.access, 'managed') && rights.operate ? (
                 <div>
                   <button type="button" className="btn btn-sm" disabled={installation.open !== null} onClick={() => onOpen({ kind: 'plan', way: 'rollback', version: back })}>
@@ -277,7 +280,7 @@ function Standing({ data, installation, rights, onOpen }: { data: OnpremView; in
               {former ? (
                 <>
                   <p className="small muted">{t('onprem.back.package', { version: back })}</p>
-                  <PackageSteps data={data} installation={installation} version={back} command="rollback" />
+                  <PackageSteps installation={installation} release={former} command="rollback" />
                   {rights.operate ? (
                     <div>
                       <DownloadButton path={`/api/installations/${installation.id}/package?release=${former.id}`} name={`${installation.product.slug}-${back}.tar`}>
@@ -367,7 +370,7 @@ function Releases({ data, installation, rights, onOpen }: { data: OnpremView; in
   );
 }
 
-function History({ upgrades }: { upgrades: UpgradeView[] }) {
+function History({ upgrades, names }: { upgrades: UpgradeView[]; names: StepNames }) {
   const t = useTranslator();
   const since = useSince();
   const when = useWhen();
@@ -385,7 +388,7 @@ function History({ upgrades }: { upgrades: UpgradeView[] }) {
               {upgrade.servers.some((server) => server.steps.length) ? (
                 <details className="env-details">
                   <summary>{t('onprem.history.steps')}</summary>
-                  <ServerRuns upgrade={upgrade} />
+                  <ServerRuns upgrade={upgrade} names={names} />
                 </details>
               ) : null}
             </div>
@@ -414,7 +417,7 @@ export function OnpremUpgrades({ data, installation, rights, onFlash }: { data: 
       <div className="split">
         <div className="stack-lg">
           <Standing data={data} installation={installation} rights={rights} onOpen={setOpen} />
-          {past.length ? <History upgrades={past} /> : null}
+          {past.length ? <History upgrades={past} names={installation.stepNames} /> : null}
         </div>
         <Releases data={data} installation={installation} rights={rights} onOpen={setOpen} />
       </div>

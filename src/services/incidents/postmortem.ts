@@ -13,6 +13,7 @@ import { readyAgentFor } from '@/services/agent/registry';
 import { buildContext } from '@/services/claude/context';
 import type { StructuredTarget } from '@/services/claude/engines';
 import { structuredCall } from '@/services/claude/engines';
+import { visibleFindings } from '@/services/claude/visible';
 import { prisma } from '@/services/db/client';
 import { notify } from '@/services/notifications/notify';
 import { projectClaude } from '@/services/settings/project-claude';
@@ -86,8 +87,9 @@ async function timelineOf(incident: Incident, locale: Locale): Promise<{ at: str
 }
 
 export async function incidentReport(incident: Incident): Promise<Record<string, unknown>> {
+  const seen = await visibleFindings(incident.projectId);
   const [findings, events, resources] = await Promise.all([
-    prisma.finding.findMany({ where: { incidentId: incident.id }, orderBy: { firstSeenAt: 'asc' }, take: 60 }),
+    prisma.finding.findMany({ where: { incidentId: incident.id, ...seen }, orderBy: { firstSeenAt: 'asc' }, take: 60 }),
     prisma.incidentEvent.findMany({ where: { incidentId: incident.id }, orderBy: { at: 'asc' }, take: 400 }),
     prisma.resource.findMany({ where: { projectId: incident.projectId }, select: { id: true, name: true, kind: true } }),
   ]);

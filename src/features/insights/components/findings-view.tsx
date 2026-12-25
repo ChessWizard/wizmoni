@@ -83,6 +83,7 @@ const LINK_ICON: Record<FindingLink['kind'], IconName> = {
   revisions: 'split',
   backups: 'backups',
   cluster: 'cluster',
+  remote: 'server',
 };
 
 export function FindingsView({

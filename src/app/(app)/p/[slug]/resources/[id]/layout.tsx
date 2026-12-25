@@ -38,6 +38,7 @@ export default async function ResourceLayout({ children, params }: { children: R
           canOperate={permits(project.access, 'resources', 'operate')}
           canConfigure={permits(project.access, 'resources', 'configure')}
           clusterHref={frame.cluster ? `/p/${project.slug}/resources/${frame.cluster.id}` : null}
+          remoteHref={frame.remote && permits(project.access, 'onprem', 'view') ? `/p/${project.slug}/onprem?tab=remote` : null}
         />
       }
     >

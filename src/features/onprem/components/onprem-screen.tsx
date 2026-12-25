@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import type { AttentionTab } from '@/core/onprem/attention';
 import type { OnpremView } from '@/services/onprem/view';
+import type { RemoteServerView } from '@/services/remote/view';
 import { useTranslator } from '@/shared/i18n/provider';
 import { useNow } from '@/shared/lib/clock';
 import { AutoRefresh } from '@/shared/ui/auto-refresh';
@@ -16,11 +17,12 @@ import type { Flash, Rights } from './onprem-bits';
 import { AccessMark, ChannelChip, FlashNote } from './onprem-bits';
 import { OnpremLicence } from './onprem-licence';
 import { OnpremOverview } from './onprem-overview';
+import { OnpremRemote } from './onprem-remote';
 import { OnpremServers } from './onprem-servers';
 import { OnpremSettings } from './onprem-settings';
 import { OnpremUpgrades } from './onprem-upgrades';
 
-const TAB_ICON: Record<OnpremTab, IconName> = { overview: 'overview', licence: 'shield', upgrades: 'rocket', servers: 'server', settings: 'settings' };
+const TAB_ICON: Record<OnpremTab, IconName> = { overview: 'overview', licence: 'shield', upgrades: 'rocket', servers: 'server', remote: 'link', settings: 'settings' };
 
 function SetUp({ data, rights, onFlash }: { data: OnpremView; rights: Rights; onFlash: (flash: Flash) => void }) {
   const t = useTranslator();
@@ -60,7 +62,7 @@ function SetUp({ data, rights, onFlash }: { data: OnpremView; rights: Rights; on
   );
 }
 
-export function OnpremScreen({ data, tab, rights }: { data: OnpremView; tab: OnpremTab; rights: Rights }) {
+export function OnpremScreen({ data, remote, tab, rights }: { data: OnpremView; remote: RemoteServerView[]; tab: OnpremTab; rights: Rights }) {
   const t = useTranslator();
   const now = useNow();
   const [note, setNote] = useState<{ tab: OnpremTab; flash: Flash } | null>(null);
@@ -85,7 +87,7 @@ export function OnpremScreen({ data, tab, rights }: { data: OnpremView; tab: Onp
           ) : undefined
         }
       />
-      <AutoRefresh when={live} everyMs={5000} />
+      <AutoRefresh when={live || (installation !== null && tab === 'remote')} everyMs={5000} />
       {installation ? (
         <TabNav
           label={t('onprem.title')}
@@ -108,6 +110,7 @@ export function OnpremScreen({ data, tab, rights }: { data: OnpremView; tab: Onp
       {installation && tab === 'licence' ? <OnpremLicence data={data} installation={installation} rights={rights} onFlash={onFlash} /> : null}
       {installation && tab === 'upgrades' ? <OnpremUpgrades data={data} installation={installation} rights={rights} onFlash={onFlash} /> : null}
       {installation && tab === 'servers' ? <OnpremServers data={data} installation={installation} rights={rights} onFlash={onFlash} /> : null}
+      {installation && tab === 'remote' ? <OnpremRemote data={data} installation={installation} servers={remote} rights={rights} onFlash={onFlash} /> : null}
       {installation && tab === 'settings' ? <OnpremSettings data={data} installation={installation} rights={rights} onFlash={onFlash} /> : null}
     </div>
   );

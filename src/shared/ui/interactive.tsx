@@ -4,6 +4,7 @@ import { useEffect, useState, useSyncExternalStore, useTransition } from 'react'
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslator } from '@/shared/i18n/provider';
+import { copyText } from '@/shared/lib/clipboard';
 import { cn } from '@/shared/lib/cn';
 import type { IconName } from './icons';
 import { Icon } from './icons';
@@ -150,22 +151,22 @@ export function ConfirmButton({
   );
 }
 
-export function CopyButton({ text, label }: { text: string; label?: ReactNode }) {
+export function CopyButton({ text, label, primary = false }: { text: string; label?: ReactNode; primary?: boolean }) {
   const t = useTranslator();
   const [copied, setCopied] = useState(false);
   return (
     <button
       type="button"
-      className="btn btn-sm btn-ghost"
+      className={cn('btn btn-sm', primary ? 'btn-primary' : 'btn-ghost')}
       onClick={async () => {
-        await navigator.clipboard.writeText(text);
+        if (!(await copyText(text))) return;
         setCopied(true);
         setTimeout(() => setCopied(false), 1400);
       }}
       title={t('common.copy')}
     >
       <Icon name={copied ? 'check' : 'copy'} size={14} />
-      {label ?? (copied ? t('common.copied') : t('common.copy'))}
+      {copied && label !== '' ? t('common.copied') : (label ?? t('common.copy'))}
     </button>
   );
 }

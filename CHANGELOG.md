@@ -4,6 +4,37 @@ What each release brings, newest first. The image for every version is on Docker
 
 [Türkçe](CHANGELOG.tr.md)
 
+## 0.1.0-beta.18
+
+### New
+
+- **Remote access to customers' servers** — with the customer's permission you see and operate their server like one of your own: resources with metrics, findings, logs, queries, checks and backups, restarts, settings and the commands of your product. The customer opens it with one command, chooses what it allows and until when, and can pause or end it at any moment ([Remote access](docs/en/44-remote-access.md)).
+- **Safe by design** — a small agent on the customer's server opens the connection itself, so no port is opened there. It checks every request against the customer's choices, reads databases with users that can only read, keeps all passwords on the server and writes a log the customer can read. The connection has its own encryption, and nothing is answered before you have compared a check code with the customer ([How the server is protected](docs/en/44-remote-access.md#how-the-server-is-protected)).
+- **Machines** — a new kind of resource for a customer's server: processor, memory, disks and the product's containers, with findings for a disk that fills up, memory that runs out and containers that stop or keep restarting ([Projects and resources](docs/en/03-projects-resources.md#resource-kinds)).
+- **Settings on a customer's server** — an environment can send its values to it. The server keeps the old settings, restarts what changed and returns to them when a service does not come back healthy ([Settings](docs/en/44-remote-access.md#settings)).
+- **Your own name for the script on customers' servers** — `wizmoni-onprem.sh` is no longer a fixed name. A product says what the script is called, also in a subfolder, and where the product lies; a customer can have its own. Commands, packages and e-mails follow, and a server reports where its script really is ([The script on the servers](docs/en/43-onprem.md#the-script-on-the-servers)).
+- **Get the script** — hand it over in three ways: the server downloads it, you copy it as a file, or you paste one command into a terminal. Each way checks that it arrived unchanged, puts it in place and never overwrites another file ([Connecting the servers](docs/en/43-onprem.md#connecting-the-servers)).
+- **Products of every kind** — besides Docker Compose, the script now watches and upgrades Compose projects in other folders, Docker stacks, single containers and systemd services. Docker is needed only when the product uses it, and a product that runs in yet another way, such as on Kubernetes, is judged by its health address ([How the product runs](docs/en/43-onprem.md#how-the-product-runs)).
+
+### Improved
+
+- **The health address** of a release is now checked before an upgrade, waited for on the way back and shown on the server's card.
+- **A service that keeps crashing** no longer passes for healthy after an upgrade: one without a health check of its own has to stay up for ten seconds.
+- **The first upgrade with the script** can go back even when the installed version knew nothing of it: a release names the start script for that with `formerStart` ([Publishing a release](docs/en/43-onprem.md#publishing-a-release)).
+- **In closed networks** the package's `README.txt` lists the exact commands for each server and leaves the images out when the release has none.
+- **Claude** reads a customer's server only when that customer allowed it; otherwise its resources are left out of every question and analysis ([What Claude sees](docs/en/44-remote-access.md#what-claude-sees)).
+- **Notifications** tell you when a customer opens, changes or closes remote access, and when their server is not connected ([Notifications](docs/en/10-notifications.md)).
+
+### Upgrade notes
+
+- Three database migrations (`20261231220000_remote_access`, `20261231230000_product_script`, `20261231231000_installation_place`), applied when the container starts. They add one table and four columns and change no data.
+- Servers that are connected already keep working: their script, its name `wizmoni-onprem.sh`, their folder `.wizmoni-onprem` and the old download addresses all stay valid. New servers get `onprem.sh` and `.onprem` unless you choose otherwise under **Products → Settings → Script on the servers**.
+- Those servers have an older script that cannot do what is new here. Each server's card says so, and **Script** there shows the commands that replace it once ([Keeping the script current](docs/en/43-onprem.md#keeping-the-script-current)).
+- Scripts in your releases now find their values in `RELEASE_FROM`, `RELEASE_TO`, `RELEASE_ROLE`, `RELEASE_APP`, `RELEASE_BUNDLE` and `RELEASE_BACKUP`. An older script on a server knows only the former names that begin with `WIZMONI_`, and a new server only the new ones, so write `${RELEASE_TO:-$WIZMONI_TO}` while you have both.
+- In your CI, the release script is now called `onprem-release.sh` and reads `RELEASE_KEY` and `RELEASE_TOKEN`. A file still named `wizmoni-release.sh` keeps reading `WIZMONI_RELEASE_KEY` and `WIZMONI_RELEASE_TOKEN`.
+- Nothing opens by itself. For remote access, bring the current script to your customers' servers, and add `access/profile.json` to a release if you like ([Preparing your product](docs/en/44-remote-access.md#preparing-your-product)).
+- The new addresses are below `/api/onprem/access/`, so a domain that passes on `/api/onprem/` needs no change. A proxy in front of wizmoni must allow a request to wait for 30 seconds.
+
 ## 0.1.0-beta.17
 
 ### New

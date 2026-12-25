@@ -1,11 +1,10 @@
 import { createWriteStream } from 'node:fs';
 import { rm } from 'node:fs/promises';
-import { connect as connectTcp } from 'node:net';
 import type { Socket } from 'node:net';
-import { connect as connectTls } from 'node:tls';
 import type { SyncHeader } from '@/core/backups/formats';
 import { parseSyncHeader } from '@/core/backups/formats';
 import type { RedisConfig, RedisSecret } from '@/core/resources/kinds';
+import { dial, dialTls } from '@/services/net/dial';
 
 /**
  * Just enough of the Redis protocol (RESP2) for read-only monitoring: one connection, the
@@ -73,16 +72,17 @@ function openSocket(config: RedisConfig, secret: RedisSecret): Promise<Socket> {
   const secure = url.protocol === 'rediss:';
   return new Promise((resolve, reject) => {
     const socket = secure
-      ? connectTls({
-          host,
-          port,
-          ca: config.tls.ca || undefined,
-          cert: config.tls.cert || undefined,
-          key: secret.key || undefined,
-          servername: config.tls.serverName || host,
-          rejectUnauthorized: !config.tls.insecure,
-        })
-      : connectTcp({ host, port });
+      ? dialTls(
+          { host, port },
+          {
+            ca: config.tls.ca || undefined,
+            cert: config.tls.cert || undefined,
+            key: secret.key || undefined,
+            servername: config.tls.serverName || host,
+            rejectUnauthorized: !config.tls.insecure,
+          },
+        )
+      : dial({ host, port });
     const fail = (error: Error) => {
       socket.destroy();
       reject(error);

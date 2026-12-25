@@ -1,7 +1,9 @@
-export const FAILURE_CLASSES = ['timeout', 'refused', 'unreachable', 'server', 'http', 'dns', 'network', 'tls', 'auth', 'other'] as const;
+export const FAILURE_CLASSES = ['agent', 'policy', 'timeout', 'refused', 'unreachable', 'server', 'http', 'dns', 'network', 'tls', 'auth', 'other'] as const;
 export type FailureClass = (typeof FAILURE_CLASSES)[number];
 
 const PATTERNS: [FailureClass, RegExp][] = [
+  ['agent', /agent on the customer.s server|connection to the customer.s server was lost|through the agent|check code of this server/i],
+  ['policy', /not allowed on this server|(reading|taking|changing|running) .* is not allowed|access is paused on the server|access of the server has ended|may not be reached|not one of the services that may be reached|what is allowed on the server has changed/i],
   ['auth', /answered (401|403|407)\b|NOAUTH|WRONGPASS|permission|denied|not enough privileges|unauthori[sz]ed|forbidden|authentication failed|access denied|invalid credentials|token exchange failed|credential/i],
   ['dns', /ENOTFOUND|EAI_AGAIN|EAI_NONAME|EAI_FAIL|getaddrinfo|name resolution|could not resolve/i],
   ['refused', /ECONNREFUSED|connection refused/i],
@@ -27,6 +29,10 @@ export function classifyFailure(error: string | null | undefined, statusCode: nu
 
 export function targetSide(failure: FailureClass | null): boolean {
   return failure === 'refused' || failure === 'server' || failure === 'timeout' || failure === 'unreachable';
+}
+
+export function accessGap(failure: FailureClass | null): boolean {
+  return failure === 'agent' || failure === 'policy';
 }
 
 export function networkish(failure: FailureClass | null): boolean {

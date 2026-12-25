@@ -1,6 +1,7 @@
 import { backupSubject, strategiesFor } from '@/core/backups/types';
 import type { BackupPolicyView, BackupView, RelationView } from '@/core/rules/types';
-import type { ResourceConfig, ResourceKind } from '@/core/resources/kinds';
+import { watchedOn } from '@/core/remote/drafts';
+import type { MachineConfig, ResourceConfig, ResourceKind } from '@/core/resources/kinds';
 import { prisma } from '@/services/db/client';
 
 /** How long a project's backup policies and relations are reused between collections. */
@@ -9,7 +10,7 @@ const FRESH_MS = 30_000;
 interface ProjectData {
   policies: Map<string, BackupPolicyView[]>;
   relations: { id: string; kind: string; fromId: string; toId: string }[];
-  resources: Map<string, { name: string; clusterId: string | null }>;
+  resources: Map<string, { name: string; clusterId: string | null; kind: string; enabled: boolean; config: unknown }>;
 }
 
 const store = globalThis as typeof globalThis & { __wizmoniRuleData?: Map<string, { at: number; value: Promise<ProjectData> }> };
@@ -23,7 +24,7 @@ async function load(projectId: string): Promise<ProjectData> {
       select: { id: true, name: true, enabled: true, strategy: true, everyMinutes: true, resourceId: true, runs: { orderBy: { startedAt: 'desc' }, take: 10, select: { status: true, startedAt: true, error: true } } },
     }),
     prisma.relation.findMany({ where: { projectId }, select: { id: true, kind: true, fromId: true, toId: true } }),
-    prisma.resource.findMany({ where: { projectId }, select: { id: true, name: true, clusterId: true } }),
+    prisma.resource.findMany({ where: { projectId }, select: { id: true, name: true, clusterId: true, kind: true, enabled: true, config: true } }),
   ]);
   const byResource = new Map<string, BackupPolicyView[]>();
   for (const policy of policies) {
@@ -38,7 +39,7 @@ async function load(projectId: string): Promise<ProjectData> {
     });
     byResource.set(policy.resourceId, list);
   }
-  return { policies: byResource, relations, resources: new Map(resources.map((resource) => [resource.id, { name: resource.name, clusterId: resource.clusterId }])) };
+  return { policies: byResource, relations, resources: new Map(resources.map(({ id, ...resource }) => [id, resource])) };
 }
 
 function projectData(projectId: string): Promise<ProjectData> {
@@ -54,7 +55,7 @@ function projectData(projectId: string): Promise<ProjectData> {
  * What the rules know about a resource beyond its own readings: the backup strategies that fit
  * it with its policies and their latest runs, and the relations that end at it or at its members.
  */
-export async function ruleData(resource: { id: string; projectId: string; kind: ResourceKind; config: ResourceConfig }): Promise<{ backups: BackupView; relations: RelationView[] }> {
+export async function ruleData(resource: { id: string; projectId: string; kind: ResourceKind; config: ResourceConfig }): Promise<{ backups: BackupView; relations: RelationView[]; watched?: ReadonlySet<string> }> {
   const data = await projectData(resource.projectId);
   const named = (id: string) => ({ id, name: data.resources.get(id)?.name ?? id });
   const relations = data.relations
@@ -63,5 +64,6 @@ export async function ruleData(resource: { id: string; projectId: string; kind: 
   return {
     backups: { strategies: strategiesFor(backupSubject(resource.kind, resource.config)), policies: data.policies.get(resource.id) ?? [] },
     relations,
+    ...(resource.kind === 'machine' ? { watched: watchedOn((resource.config as MachineConfig).address, [...data.resources.values()].filter((other) => other.enabled)) } : {}),
   };
 }

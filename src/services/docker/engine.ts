@@ -2,6 +2,7 @@ import { dirname } from 'node:path';
 import type { PlatformInfo } from '@/core/workers/derive';
 import { EMPTY_PLATFORM } from '@/core/workers/derive';
 import type { WorkerConfig, WorkerSecret } from '@/core/resources/kinds';
+import { isTunnelledUrl } from '@/services/net/dial';
 import { httpCall, httpJson } from '@/services/net/http';
 import { run } from '@/services/shell/exec';
 import { withSecretFiles } from '@/services/shell/secret-files';
@@ -99,6 +100,7 @@ export async function dockerWorkerInfo(target: DockerTarget, secret: WorkerSecre
 /** `docker compose up --scale`, against the local engine or the remote one through DOCKER_HOST and its TLS files. */
 export async function scaleCompose(target: DockerTarget, secret: WorkerSecret, instances: number): Promise<string> {
   if (!target.composeService) throw new Error('Scaling needs a compose service name.');
+  if (isTunnelledUrl(target.host)) throw new Error('The number of containers on a customer’s server is changed on that server, not from here.');
   const args = ['compose'];
   if (target.composeProject) args.push('-p', target.composeProject);
   if (target.composeFile) args.push('-f', target.composeFile);

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { LogEntry, LogLevel, LogLevelFilter, LogPage } from '@/core/logs/query';
 import { LOG_LEVEL_FILTERS, LOG_WINDOWS, logQueryParams } from '@/core/logs/query';
+import { gapOf } from '@/features/resources/components/collect-error';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { withBasePath } from '@/shared/lib/base-path';
@@ -31,6 +32,12 @@ export interface LogsInitial {
 
 const LEVEL_TONE: Record<LogLevel, 'crit' | 'warn' | 'info' | 'muted'> = { error: 'crit', warn: 'warn', info: 'info', debug: 'muted' };
 const LIMITS = [100, 200, 500, 1000];
+
+function noteText(t: ReturnType<typeof useTranslator>, error: string): string {
+  const gap = gapOf(error);
+  if (gap) return t(`remote.card.${gap}`);
+  return /^logs\.[a-zA-Z.]+$/.test(error) ? t(error as MessageKey) : error;
+}
 
 function toLocalInput(at: number): string {
   const date = new Date(at - new Date(at).getTimezoneOffset() * 60_000);
@@ -262,7 +269,7 @@ export function LogsScreen({ resource, slug, initial }: { resource: { id: string
           <div className="stack">
             {page.notes.map((note) => (
               <Notice key={`${note.source}-${note.error}`} tone="warn">
-                {note.source}: {/^logs\.[a-zA-Z.]+$/.test(note.error) ? t(note.error as MessageKey) : note.error}
+                {note.source}: {noteText(t, note.error)}
               </Notice>
             ))}
             {page.truncated ? <Notice>{t('logs.truncated', { limit })}</Notice> : null}

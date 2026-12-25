@@ -135,6 +135,10 @@ export function readContent(value: unknown): ReleaseContent {
   return { images: content.images ?? [], steps: content.steps ?? [], start: content.start ?? null, env: content.env ?? {}, health: content.health ?? { seconds: 180 }, diskMb: content.diskMb ?? null, bundle: content.bundle ?? false };
 }
 
+export function stepNamesOf(contents: readonly unknown[]): Record<string, Record<string, string>> {
+  return Object.fromEntries(contents.flatMap((content) => readContent(content).steps.flatMap((step) => (step.names ? [[step.name, step.names]] : []))));
+}
+
 export function readNotes(value: unknown): { en: string; tr: string } {
   const notes = (value ?? {}) as { en?: string; tr?: string };
   return { en: notes.en ?? '', tr: notes.tr ?? '' };

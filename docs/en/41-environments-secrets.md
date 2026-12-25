@@ -85,6 +85,7 @@ Someone who signs in only with single sign-on has no password in wizmoni, so the
 | Kubernetes | A Secret and a ConfigMap of its own for a workload | Connects both to the workload (`envFrom`) and restarts its pods one after another | A Kubernetes resource whose account may `get`, `create` and `patch` secrets and config maps, and `get` and `patch` the workload |
 | Docker | The variables of a container | Starts a new container with the same settings and stops the old one, because a running container's variables cannot change | A Docker resource |
 | `.env` file on a server | Lines in a file, for Docker Compose, systemd or a shell script | Changes only its own lines over SSH and replaces the file in one step | An SSH key and a user that may write the file |
+| Customer's server | The settings of your product on a server with [remote access](44-remote-access.md#settings) | The script on the server writes them, restarts what changed and returns to the old settings when a service does not come back healthy | The server added as a resource, and the customer's `settings` permission |
 
 A target gets everything in the environment, including values you add later, or only the ones you choose. **Send secrets too** can be turned off, so that a target gets plain variables only. **Remove what is deleted here** takes a value away from the target after you delete it in wizmoni; only values that wizmoni sent are ever removed.
 
@@ -176,7 +177,7 @@ Two areas decide it ([Roles](12-settings-security.md#roles)): **Environments** f
 | Operate | Add, change and delete plain variables; send to targets | Add, renew, import and bring back secrets; send them to targets |
 | Configure | Create, change and delete environments and targets; GitHub protection rules | Show a value, delete secrets and erase versions, connect a store, make keys for servers, approve requests, and change an environment's approval, showing and store settings |
 
-Sending to Cloud Run, Kubernetes or Docker restarts a service, so it also needs **Operate** on Resources. Owners and admins start with everything, developers operate both areas, and editors, support and viewers do not see the page.
+Sending to Cloud Run, Kubernetes, Docker or a customer's server restarts a service, so it also needs **Operate** on Resources. Owners and admins start with everything, developers operate both areas, and editors, support and viewers do not see the page.
 
 The assistant can answer questions such as "which secrets are missing in staging?" or "what is due for a new value?". It sees names, warnings, targets and waiting requests within the person's access, and never a value, not even a plain one.
 

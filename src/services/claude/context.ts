@@ -6,6 +6,7 @@ import type { ClusterDerived } from '@/core/clusters/derive';
 import { queriesFor, settingsContext } from '@/core/explorer/catalog';
 import { logsReadable } from '@/core/logs/query';
 import type { EndpointDerived } from '@/core/endpoints/derive';
+import type { MachineDerived } from '@/core/machines/derive';
 import type { NatsDerived } from '@/core/nats/derive';
 import type { RedisDerived } from '@/core/redis/derive';
 import type { ResourceDerived } from '@/core/resources/derived';
@@ -16,7 +17,7 @@ import { prisma } from '@/services/db/client';
 import { operationsDigest } from './operations-digest';
 import { peekLive } from '@/services/live/cache';
 import { listRelations } from '@/services/relations/repo';
-import { listResources } from '@/services/resources/repo';
+import { visibleFindings, visibleResources } from './visible';
 import { describeError } from '@/core/format/errors';
 import { historyDigest } from './metric-history';
 import { translateDynamic } from '@/shared/i18n/translate';
@@ -335,6 +336,18 @@ function clusterSummary(derived: ClusterDerived) {
   };
 }
 
+function machineSummary(derived: MachineDerived) {
+  return {
+    system: { kernel: derived.kernel, arch: derived.arch, cores: derived.cores, uptimeSec: derived.uptimeSec },
+    cpuPct: r(derived.cpuPct),
+    stealPct: r(derived.stealPct),
+    load: derived.load,
+    memory: { ...derived.memory, usedPct: r(derived.memory.usedPct) },
+    disks: derived.disks.map((disk) => ({ name: disk.name, totalBytes: disk.total, freeBytes: disk.free, usedPct: r(disk.usedPct), inodesPct: r(disk.inodesPct) })),
+    containers: derived.containers.map((container) => ({ name: container.name, image: container.image, state: container.state, health: container.health, trouble: container.trouble, restarts: container.restarts, exitCode: container.exitCode, cpuCores: r(container.cores, 2), memoryBytes: container.memory })),
+  };
+}
+
 function summaryOf(derived: ResourceDerived) {
   switch (derived.kind) {
     case 'postgres':
@@ -353,6 +366,8 @@ function summaryOf(derived: ResourceDerived) {
       return apiSummary(derived);
     case 'endpoint':
       return endpointSummary(derived);
+    case 'machine':
+      return machineSummary(derived);
   }
 }
 
@@ -385,10 +400,10 @@ export async function buildContext(input: { projectId: string; resourceId?: stri
   const project = await prisma.project.findUnique({ where: { id: input.projectId } });
   if (!project) return '';
   const [resources, relations, findings, flowRuns, backupRuns, releaseRuns, releaseSchedules, operations] = await Promise.all([
-    listResources(project.id),
+    visibleResources(project.id),
     listRelations(project.id),
     prisma.finding.findMany({
-      where: { projectId: project.id, status: { in: ['OPEN', 'ACKNOWLEDGED'] } },
+      where: { projectId: project.id, status: { in: ['OPEN', 'ACKNOWLEDGED'] }, ...(await visibleFindings(project.id)) },
       orderBy: [{ severity: 'desc' }, { lastSeenAt: 'desc' }],
       take: 30,
     }),

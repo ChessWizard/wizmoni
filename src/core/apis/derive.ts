@@ -2,7 +2,8 @@ import type { EndpointProbe } from '../endpoints/derive';
 import { deriveEndpoint } from '../endpoints/derive';
 import type { Percentiles } from '../metrics/percentiles';
 import type { NatsDerived } from '../nats/derive';
-import type { ApiConfig, ApiHealthConfig, EndpointConfig, WorkerConfig } from '../resources/kinds';
+import type { ApiConfig, ApiHealthConfig, EndpointConfig, ShownPlatform, WorkerConfig } from '../resources/kinds';
+import { shownPlatform } from '../resources/kinds';
 import type { ConsumePerf, PlatformInfo, ProducePerf, RelationInput, WorkerDerived } from '../workers/derive';
 import { deriveWorker } from '../workers/derive';
 
@@ -48,7 +49,7 @@ export interface ApiCapacity {
 export interface ApiDerived {
   kind: 'api';
   at: number;
-  platform: ApiConfig['platform'];
+  platform: ShownPlatform;
   platformInfo: PlatformInfo;
   instances: number | null;
   instancesSource: WorkerDerived['instancesSource'];
@@ -123,7 +124,7 @@ export function deriveApi(input: {
   return {
     kind: 'api',
     at: input.at,
-    platform: config.platform,
+    platform: shownPlatform(config),
     platformInfo: platform,
     instances: base.instances,
     instancesSource: base.instancesSource,

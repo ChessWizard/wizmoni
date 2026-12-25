@@ -4,6 +4,7 @@ import { evictsWhenFull } from '../redis/derive';
 import type { ForecastParams } from './forecast';
 import { FORECAST_DEFAULTS, forecastTo, trendEvidence } from './forecast';
 import { CONFIRM_REPEAT, CONFIRM_STATE } from '../insights/confirm';
+import { describesRemote } from '../remote/model';
 import { downRule, unreadableRule } from './failure';
 import type { RuleDefinition, RuleHit } from './types';
 import { lastValues, sustainedMin } from './types';
@@ -292,9 +293,9 @@ export const redisLatencyHigh: RuleDefinition<{ warnMs: number; critMs: number; 
   category: 'performance',
   defaults: { warnMs: 20, critMs: 100, windowFrames: 6 },
   fixes: 3,
-  evaluate({ derived, history, params }) {
+  evaluate({ derived, history, params, resource }) {
     const current = redis(derived);
-    if (!current) return [];
+    if (!current || describesRemote(resource.config)) return [];
     const lowest = sustainedMin(history, 'redis.latency_ms', params.windowFrames);
     if (lowest === null || lowest < params.warnMs) return [];
     return [

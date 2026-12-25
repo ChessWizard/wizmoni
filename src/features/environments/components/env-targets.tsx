@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useEffect, useState } from 'react';
 import type { EnvironmentView, EnvironmentsData, TargetView } from '@/services/environments/view';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -40,7 +41,7 @@ function TargetCard({ data, environment, target, onOpen, onFlash }: { data: Envi
             {t(`env.target.${target.kind}`)} · {target.place}
           </p>
         </div>
-        <StateChip state={target.state} count={target.state === 'drift' ? target.drift.length : target.waiting.length} />
+        {target.busy ? <Chip tone="info">{t('env.target.busy')}</Chip> : <StateChip state={target.state} count={target.state === 'drift' ? target.drift.length : target.waiting.length} />}
       </header>
       <div className="env-target-body">
         <p className="small">
@@ -59,7 +60,7 @@ function TargetCard({ data, environment, target, onOpen, onFlash }: { data: Envi
             <NameList names={target.drift} max={5} />
           </div>
         ) : null}
-        {target.state === 'failed' ? <ErrorLine error={target.error ?? 'env.error.deliver'} /> : null}
+        {target.state === 'failed' && !target.busy ? <ErrorLine error={target.error ?? 'env.error.deliver'} /> : null}
         <p className="xs muted">
           {target.deliveredAt ? t('env.target.delivered', { time: ago(target.deliveredAt) }) : t('env.target.never')}
           {target.checkedAt ? ` · ${t('env.target.checked', { time: ago(target.checkedAt) })}` : ''}
@@ -107,7 +108,14 @@ function TargetCard({ data, environment, target, onOpen, onFlash }: { data: Envi
 
 export function EnvTargets({ data, environment, onFlash }: { data: EnvironmentsData; environment: EnvironmentView; onFlash: (flash: Flash) => void }) {
   const t = useTranslator();
+  const router = useRouter();
   const [open, setOpen] = useState<Open>(null);
+  const sending = environment.targets.some((target) => target.busy);
+  useEffect(() => {
+    if (!sending) return;
+    const timer = window.setInterval(() => router.refresh(), 4_000);
+    return () => window.clearInterval(timer);
+  }, [router, sending]);
   const close = () => setOpen(null);
   const done = (flash: Flash) => {
     close();

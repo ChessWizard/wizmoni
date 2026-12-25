@@ -189,6 +189,16 @@ describe.skipIf(!url)('on-premises installations on PostgreSQL', () => {
     return { id: saved.id, code: opened.code, token: String(reply.body.token), reply: reply.body };
   };
 
+  const unpacked = (tar: Buffer): Record<string, string> => {
+    const files: Record<string, string> = {};
+    for (let at = 0; at + 512 <= tar.length && tar[at]; ) {
+      const size = Number.parseInt(tar.subarray(at + 124, at + 135).toString().trim(), 8);
+      files[tar.subarray(at, at + 100).toString().replace(/\0.*$/s, '')] = tar.subarray(at + 512, at + 512 + size).toString();
+      at += 512 + Math.ceil(size / 512) * 512;
+    }
+    return files;
+  };
+
   it('opens for on-premises and hybrid projects, and keeps the type while an installation exists', async () => {
     const cloud = await start({ environment: 'CLOUD' });
     expect(cloud.setUp).toMatchObject({ error: 'onprem.error.projectType' });
@@ -484,19 +494,21 @@ describe.skipIf(!url)('on-premises installations on PostgreSQL', () => {
     const packed = await from(`?release=${row.id}`);
     expect(packed.headers.get('content-disposition')).toContain(`${slug}-1.6.0.tar`);
     const tar = Buffer.from(await packed.arrayBuffer());
-    const names: string[] = [];
-    for (let at = 0; at + 512 <= tar.length && tar[at]; ) {
-      const size = Number.parseInt(tar.subarray(at + 124, at + 135).toString().trim(), 8);
-      names.push(tar.subarray(at, at + 100).toString().replace(/\0.*$/s, ''));
-      at += 512 + Math.ceil(size / 512) * 512;
-    }
-    expect(names).toEqual(['installation.json', 'wizmoni-onprem.sh', 'licence.jwt', 'release.json', 'release.json.sig', 'bundle.tar.gz', 'README.txt']);
+    expect(Object.keys(unpacked(tar))).toEqual(['installation.json', 'onprem.sh', 'licence.jwt', 'release.json', 'release.json.sig', 'bundle.tar.gz', 'README.txt']);
     expect(tar.toString('latin1')).not.toContain('PRIVATE KEY');
+    const guide = unpacked(tar)['README.txt'];
+    expect(guide).toContain(`sudo sh /opt/${slug}/onprem.sh upgrade --bundle ${slug}-1.6.0.tar\n`);
+    expect(guide).not.toMatch(/ pack |-images/);
+    const heavy = manifest(slug, '1.7.0', { images: [{ name: 'app', ref: 'registry.example.com/app', tag: '1.7.0', digest: `sha256:${'a'.repeat(64)}`, roles: [] }] });
+    await publish(issued.token, heavy, signed(heavy));
+    const next = await prisma.productRelease.findFirstOrThrow({ where: { productId: product, version: '1.7.0' } });
+    await (await load()).products.moveReleaseAction(product, next.id, 'stable', '');
+    expect(unpacked(Buffer.from(await (await from(`?release=${next.id}`)).arrayBuffer()))['README.txt']).toContain(`sh onprem.sh pack ${slug}-1.7.0.tar\n`);
 
     const saved = await onprem.saveServerAction(project.id, null, { name: 'app-1', role: '', position: 0, version: '1.5.0' });
     if (!('id' in saved)) throw new Error('no server');
     expect(await prisma.upgrade.findMany({ where: { installationId: installation.id }, select: { mode: true, toVersion: true, createdBy: true } })).toEqual([{ mode: 'typed', toVersion: '1.5.0', createdBy: owner.name }]);
-    const file = (over: Record<string, unknown> = {}) => JSON.stringify({ kind: 'wizmoni-onprem-report', installation: installation.id, server: saved.id, at: new Date().toISOString(), ...report({ version: '1.6.0' }), ...over });
+    const file = (over: Record<string, unknown> = {}) => JSON.stringify({ kind: 'onprem-report', installation: installation.id, server: saved.id, at: new Date().toISOString(), ...report({ version: '1.6.0' }), ...over });
     expect(await onprem.importReportAction(project.id, 'not a report', null)).toMatchObject({ error: 'onprem.error.reportFile' });
     expect(await onprem.importReportAction(project.id, file({ installation: 'someone-else' }), null)).toMatchObject({ error: 'onprem.error.reportOther' });
     expect(await onprem.importReportAction(project.id, file({ at: '2099-01-01T00:00:00Z' }), null)).toMatchObject({ error: 'onprem.error.reportFuture' });
@@ -504,6 +516,8 @@ describe.skipIf(!url)('on-premises installations on PostgreSQL', () => {
     expect(await onprem.importReportAction(project.id, file({ at: '2026-01-01T00:00:00Z' }), null)).toMatchObject({ error: 'onprem.error.reportOld' });
     expect(await prisma.installation.findUniqueOrThrow({ where: { id: installation.id } })).toMatchObject({ version: '1.6.0', versionFrom: 'bundle' });
     const { onpremView } = await import('@/services/onprem/view');
+    expect((await onpremView(project)).installation?.releases.map(({ version, images }) => [version, images])).toEqual([['1.7.0', 1], ['1.6.0', 0]]);
+    await (await load()).products.moveReleaseAction(product, next.id, 'withdrawn', 'only for the package');
     expect((await onpremView(project)).installation).toMatchObject({ attention: [], back: null });
 
     expect(await onprem.importReportAction(project.id, file({ previous: '1.5.0' }), null)).toMatchObject({ ok: 'onprem.saved.report' });
@@ -514,6 +528,85 @@ describe.skipIf(!url)('on-premises installations on PostgreSQL', () => {
     await typed('1.5.0');
     await typed('1.6.0');
     expect((await onpremView(project)).installation).toMatchObject({ version: '1.6.0', back: null });
+  });
+
+  it('names and places the script as the product says, as one customer needs it, and as each server has it', async () => {
+    const { prisma, onprem, products, project, installation, product, slug } = await start();
+    const { onpremView, productView } = await load().then(({ view }) => view);
+    const { buildPackage } = await import('@/services/onprem/package');
+    const { installationOf } = await import('@/services/onprem/installations');
+    const view = async () => {
+      const { installation: shown } = await onpremView(project);
+      if (!shown) throw new Error('no installation');
+      return shown;
+    };
+    const files = async () => unpacked(Buffer.from((await buildPackage(await installationOf(project.id), null)).data));
+    const mail = async () => {
+      const made = await onprem.previewMailAction(project.id, { kind: 'release', releaseId: (await prisma.productRelease.findFirstOrThrow({ where: { productId: product } })).id });
+      if (!('message' in made)) throw new Error(JSON.stringify(made));
+      return made.message.code.map(({ text }) => text);
+    };
+    await released(product, slug, '1.6.0');
+    expect(await view()).toMatchObject({ ownPlace: false, place: { script: 'onprem.sh', folder: `/opt/${slug}`, services: [] } });
+
+    expect(await products.savePlaceAction(product, { script: '../x.sh', folder: '' })).toEqual({ error: 'products.error.script' });
+    expect(await products.savePlaceAction(product, { script: 'orders.sh', folder: 'srv' })).toEqual({ error: 'products.error.folder' });
+    expect(await products.savePlaceAction(product, { script: 'orders.sh', folder: '', services: [{ kind: 'unit', name: 'a b' }] })).toEqual({ error: 'products.error.services' });
+    expect(await products.savePlaceAction(product, { script: 'tools/orders.sh', folder: '/srv/orders', services: [{ kind: 'project', name: 'orders' }] })).toMatchObject({ ok: 'form.saved' });
+    expect(await productView(product)).toMatchObject({ place: { script: 'tools/orders.sh', folder: '/srv/orders', services: ['project:orders'] } });
+    expect((await view()).place).toEqual({ script: 'tools/orders.sh', folder: '/srv/orders', services: ['project:orders'] });
+    expect(await mail()).toEqual(['sudo sh /srv/orders/tools/orders.sh upgrade']);
+
+    const server = await join(project.id, 'app-1');
+    expect(server.reply.installation).toMatchObject({ tool: 'tools/orders.sh' });
+    const packed = await files();
+    expect(Object.keys(packed)).toEqual(['installation.json', 'orders.sh', 'licence.jwt', 'README.txt']);
+    expect(JSON.parse(packed['installation.json'])).toMatchObject({ kind: 'onprem-setup', installation: { tool: 'tools/orders.sh', version: '1.5.0' }, servers: [{ name: 'app-1', version: '1.5.0' }] });
+    expect(packed['README.txt']).toContain(`sudo sh orders.sh setup ${slug}-setup.tar --app /srv/orders --services project:orders\n`);
+    expect(packed['README.txt']).toContain('sudo sh /srv/orders/tools/orders.sh report\n');
+
+    expect(await onprem.saveOwnPlaceAction(project.id, { script: 'acme.sh', folder: '/data/acme', services: [{ kind: 'unit', name: 'orders-api' }] })).toMatchObject({ ok: 'form.saved' });
+    expect(await view()).toMatchObject({ ownPlace: true, place: { script: 'acme.sh', folder: '/data/acme', services: ['unit:orders-api'] }, product: { place: { script: 'tools/orders.sh' } } });
+    expect((await api('check', server.token, report())).body.installation).toMatchObject({ tool: 'acme.sh' });
+    expect(await prisma.auditEvent.findFirstOrThrow({ where: { kind: 'onprem.installation.place', projectId: project.id } })).toMatchObject({ detail: { customer: 'Acme', own: true, script: 'acme.sh', folder: '/data/acme' } });
+
+    await api('check', server.token, report({ tool: '1.1.0', file: 'ops/mine.sh', folder: '/home/ops/orders' }));
+    await onprem.saveServerAction(project.id, null, { name: 'db-1', role: 'db', position: 1, version: '' });
+    expect(await mail()).toEqual(['sudo sh /home/ops/orders/ops/mine.sh upgrade']);
+    const both = await files();
+    expect(Object.keys(both)).toContain('mine.sh');
+    for (const name of ['app-1', 'db-1']) expect(both['README.txt']).toContain(`sudo sh mine.sh setup ${slug}-setup.tar --app /home/ops/orders --server ${name} --services unit:orders-api\n`);
+
+    expect(await onprem.saveOwnPlaceAction(project.id, null)).toMatchObject({ ok: 'form.saved' });
+    expect(await view()).toMatchObject({ ownPlace: false, place: { script: 'tools/orders.sh' } });
+    expect(await prisma.installation.findUniqueOrThrow({ where: { id: installation.id }, select: { place: true } })).toEqual({ place: null });
+  });
+
+  it('hands out the script to who may see the installation and lets only its keepers change where it goes', async () => {
+    const { onprem, products, project, product } = await start();
+    const place = { script: 'orders.sh', folder: '', services: [] };
+    signIn(await person('watcher', 'VIEWER', { onprem: 'view', products: 'view' }));
+    const given = await onprem.scriptTextAction(project.id);
+    if (!('text' in given)) throw new Error('no script');
+    expect(given.text).toBe(readFileSync('public/onprem-server.sh', 'utf8'));
+    expect(createHash('sha256').update(given.text).digest('hex')).toBe(given.sha256);
+    for (const claims of [{ onprem: 'view', products: 'view' }, { onprem: 'operate', products: 'operate' }]) {
+      signIn(await person(`keeper-${claims.onprem}`, 'VIEWER', claims));
+      await expect(onprem.saveOwnPlaceAction(project.id, place)).rejects.toThrow();
+      await expect(products.savePlaceAction(product, place)).rejects.toThrow();
+    }
+    signIn(await person('outsider', 'VIEWER', { onprem: 'none', products: 'none' }));
+    await expect(onprem.scriptTextAction(project.id)).rejects.toThrow();
+  });
+
+  it('shows the steps of an upgrade in the words the release has for them', async () => {
+    const { project, product, slug, view } = await start();
+    const steps = [{ name: 'Stop the workers', do: 'stop' as const, roles: [], once: false, names: { tr: 'Servisler durduruluyor' } }, { name: 'Start', do: 'up' as const, roles: [], once: false }];
+    await released(product, slug, '1.6.0', { steps });
+    const server = await join(project.id, 'app-1');
+    const run = String((await api('runs', server.token, { version: '1.6.0' })).body.id);
+    await api(`runs/${run}`, server.token, { state: 'running', step: 'Stop the workers', stepState: 'running' });
+    expect((await view.onpremView(project)).installation?.stepNames).toEqual({ 'Stop the workers': { tr: 'Servisler durduruluyor' } });
   });
 
   it('keeps a key in a secret store, changes keys without a gap and cleans up with the product', async () => {

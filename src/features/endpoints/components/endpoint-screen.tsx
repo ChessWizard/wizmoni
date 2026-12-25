@@ -15,6 +15,7 @@ import { AskClaudeButton } from '@/features/assistant/components/ask-claude';
 import type { ChartPreset } from '@/features/nats/components/history-chart';
 import { HistoryChart } from '@/features/nats/components/history-chart';
 import { collectNowAction } from '@/features/resources/actions';
+import { CollectNotice } from '@/features/resources/components/collect-error';
 import { ResourceMark } from '@/shared/ui/tech-logos';
 
 /** An address checked on an interval: reachable or not, how fast, what it answered, and when its certificate runs out. */
@@ -53,7 +54,7 @@ export function EndpointScreen({
     return (
       <div className="page">
         <PageHead eyebrow={<Trail steps={[{ label: t('nav.resources'), href: `/p/${project.slug}/resources` }]} />} title={live.name} actions={actions} />
-        {live.error ? <Notice tone="crit">{t('resources.lastError', { error: live.error })}</Notice> : null}
+        <CollectNotice error={live.error} />
         <div className="panel">
           <Empty title={t('resources.waiting.title')} body={t('resources.waiting.body', { interval: live.intervalSec })} />
         </div>

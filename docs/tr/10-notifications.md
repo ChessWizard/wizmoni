@@ -33,6 +33,9 @@ wizmoni'nin söylediği her şey projenin gelen kutusuna düşer; Slack'e, kendi
 | | Yükseltme tamamlandı / başarısız oldu ya da geri alındı | Sunucular sonucu bildirir ya da planlanan pencere hiçbir sunucu başlamadan geçer |
 | | Müşteri sunucusundan bilgi gelmiyor | Bağlı bir sunucu bir gündür hiçbir şey göndermemiştir; bir kez bildirilir |
 | | Müşteri sunucusunun donanımı değişti | Bir sunucu başka bir makine kimliği bildirir |
+| | Uzaktan erişim onay bekliyor | Müşteri bir sunucuda [uzaktan erişimi](44-remote-access.md) açmıştır ve kontrol kodunun karşılaştırılması gerekir; uyarı seviyesindedir |
+| | Uzaktan erişim değişti | Müşteri izinleri artırır ya da azaltır, erişimi duraklatır, sürdürür ya da kapatır veya süresi dolar |
+| | Erişim ajanı bağlı değil | Uzaktan erişimi açık bir sunucu 15 dakikadır bağlı değildir; her kaynağı için ayrı bulgu yerine bir kez bildirilir |
 | — | Çağrı | Bir eskalasyon adımı ya da bir kişi bu kanalı çağırır; süzgeçleri ne olursa olsun yalnızca çağrılan kanallara gider |
 | — | Test | Biri test gönderir; her zaman iletilir |
 

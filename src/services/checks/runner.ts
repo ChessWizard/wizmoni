@@ -6,9 +6,10 @@ import { checkSeries } from '@/core/observe/rules';
 import { decryptJson } from '@/services/auth/crypto';
 import { prisma } from '@/services/db/client';
 import { reconcileScope } from '@/services/insights/findings';
-import { classifyFailure, networkish } from '@/core/insights/reach';
+import { accessGap, classifyFailure, networkish } from '@/core/insights/reach';
 import { currentOutage } from '@/services/collectors/reach';
 import { writeFrame } from '@/services/metrics/store';
+import { inProject } from '@/services/remote/context';
 import { executeCheck } from './execute';
 
 const CONCURRENCY = 6;
@@ -47,6 +48,10 @@ async function prune(checkId: string): Promise<void> {
 }
 
 export async function recordResult(row: SyntheticCheck, result: CheckResult): Promise<number> {
+  if (!result.ok && accessGap(classifyFailure(result.error))) {
+    await prisma.syntheticCheck.update({ where: { id: row.id }, data: { lastRunAt: new Date(result.at), lastOk: null, lastLatencyMs: null, lastError: result.error, lastResult: result as unknown as object } });
+    return row.failures;
+  }
   await writeFrame(checkSeries(row.id), result.at, { up: result.ok ? 1 : 0, ...(result.latencyMs !== null ? { ms: result.latencyMs } : {}) }).catch((error) => log('check metrics were not stored', error));
   const failures = nextFailures(row.failures, result.ok);
   const changed = row.lastOk === null || row.lastOk !== result.ok;
@@ -83,7 +88,7 @@ export async function recordResult(row: SyntheticCheck, result: CheckResult): Pr
 }
 
 export async function runCheck(row: SyntheticCheck): Promise<CheckResult> {
-  const result = await executeRow(row);
+  const result = await inProject(row.projectId, () => executeRow(row));
   await recordResult(row, result);
   return result;
 }

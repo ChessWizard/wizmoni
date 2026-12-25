@@ -25,15 +25,18 @@ export const ATTENTION_KEYS = [
   'supportEnding',
   'silent',
   'unhealthy',
+  'noAnswer',
   'tooManyServers',
   'machineChanged',
   'machineNotCovered',
+  'remoteConfirm',
+  'remoteAway',
   'approval',
   'upgradeFailed',
 ] as const;
 export type AttentionKey = (typeof ATTENTION_KEYS)[number];
 export type AttentionTone = 'crit' | 'warn' | 'info';
-export type AttentionTab = 'licence' | 'upgrades' | 'servers';
+export type AttentionTab = 'licence' | 'upgrades' | 'servers' | 'remote';
 
 export interface Attention {
   key: AttentionKey;
@@ -51,6 +54,8 @@ export interface AttentionServer {
   machine: string | null;
   machineChanged: boolean;
   troubled: number;
+  answers: boolean | null;
+  remote: 'waiting' | 'away' | null;
 }
 
 export interface AttentionInput {
@@ -108,8 +113,14 @@ export function attentionOf(input: AttentionInput, now: number): Attention[] {
   if (silent.length) add('silent', 'warn', 'servers', { servers: silent.map((server) => server.name).join(', ') });
   const sick = connected.filter((server) => server.troubled > 0);
   if (sick.length) add('unhealthy', 'warn', 'servers', { servers: sick.map((server) => server.name).join(', '), count: sick.reduce((sum, server) => sum + server.troubled, 0) });
+  const mute = connected.filter((server) => server.answers === false && !server.troubled);
+  if (mute.length) add('noAnswer', 'warn', 'servers', { servers: mute.map((server) => server.name).join(', ') });
   const moved = servers.filter((server) => server.machineChanged);
   if (moved.length) add('machineChanged', 'warn', 'servers', { servers: moved.map((server) => server.name).join(', ') });
+  const waiting = servers.filter((server) => server.remote === 'waiting');
+  if (waiting.length) add('remoteConfirm', 'warn', 'remote', { servers: waiting.map((server) => server.name).join(', ') });
+  const away = servers.filter((server) => server.remote === 'away');
+  if (away.length) add('remoteAway', 'warn', 'remote', { servers: away.map((server) => server.name).join(', ') });
   if (input.approval) add('approval', 'info', 'upgrades', { version: input.approval.version });
 
   return out.map((item, index) => ({ item, index })).sort((a, b) => TONES[a.item.tone] - TONES[b.item.tone] || a.index - b.index).map(({ item }) => item);

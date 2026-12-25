@@ -5,7 +5,10 @@ import type { ReactNode } from 'react';
 import type { InstallAccess } from '@/core/onprem/access';
 import type { LicenceState } from '@/core/onprem/licence';
 import type { Channel, ReleaseKind, ReleaseState, SupportState } from '@/core/onprem/release';
+import type { ToolPlace } from '@/core/onprem/tool';
+import { placesOf, scriptPath, toolCommand } from '@/core/onprem/tool';
 import type { UpgradeState } from '@/core/onprem/upgrade';
+import type { InstallationView, ServerView } from '@/services/onprem/view';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useNumberLocale, useTranslator } from '@/shared/i18n/provider';
 import { withBasePath } from '@/shared/lib/base-path';
@@ -14,6 +17,7 @@ import { cn } from '@/shared/lib/cn';
 import { useFormat } from '@/shared/lib/format';
 import type { IconName } from '@/shared/ui/icons';
 import { Icon } from '@/shared/ui/icons';
+import { CommandBlock } from '@/shared/ui/interactive';
 import type { Tone } from '@/shared/ui/primitives';
 import { Chip } from '@/shared/ui/primitives';
 
@@ -25,6 +29,7 @@ export interface Rights {
   operate: boolean;
   products: boolean;
   productSetup: boolean;
+  resources: boolean;
 }
 
 export const LICENCE_TONE: Record<LicenceState, Tone> = { waiting: 'info', active: 'ok', expiring: 'warn', expired: 'crit', replaced: 'muted', withdrawn: 'crit' };
@@ -143,6 +148,23 @@ export function DownloadButton({ path, name, children, primary = false, disabled
       </button>
       <Problem failure={failure} />
     </span>
+  );
+}
+
+export const commandsAt = (place: ToolPlace, lines: readonly string[]) => lines.map((words) => toolCommand(place, words)).join('\n');
+
+export function ToolCommand({ installation, lines, servers = installation.servers }: { installation: InstallationView; lines: readonly string[]; servers?: readonly ServerView[] }) {
+  const t = useTranslator();
+  const places = placesOf(installation.place, servers, lines);
+  return (
+    <>
+      {places.map((place) => (
+        <div key={scriptPath(place)} className="op-command">
+          {places.length > 1 ? <span className="xs muted break">{t('onprem.script.on', { servers: place.servers.join(', ') })}</span> : null}
+          <CommandBlock command={commandsAt(place, lines)} />
+        </div>
+      ))}
+    </>
   );
 }
 

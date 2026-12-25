@@ -2,6 +2,8 @@ import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { NatsConfig, NatsSecret } from '@/core/resources/kinds';
 import type { Binary } from '@/services/shell/exec';
+import { isTunnelledUrl } from '@/services/net/dial';
+import { withNatsForward } from '@/services/nats/client';
 import { run } from '@/services/shell/exec';
 import { withSecretFiles } from '@/services/shell/secret-files';
 
@@ -12,6 +14,7 @@ import { withSecretFiles } from '@/services/shell/secret-files';
  */
 /** The `nats` CLI's own environment for a resource, with key material written to private files for the length of the command. */
 export async function withNatsCli<T>(config: NatsConfig, secret: NatsSecret, work: (env: Record<string, string>) => Promise<T>): Promise<T> {
+  if (isTunnelledUrl(config.serverUrl)) return withNatsForward(config, 4, (near) => withNatsCli(near, {}, work));
   const files = {
     creds: config.authMode === 'creds' ? secret.creds : undefined,
     'user.nk': config.authMode === 'nkey' ? secret.nkeySeed : undefined,

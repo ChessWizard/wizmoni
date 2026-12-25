@@ -17,7 +17,8 @@ import { AnalyseButton, AskClaudeButton } from '@/features/assistant/components/
 import type { ChartPreset } from '@/features/nats/components/history-chart';
 import { HistoryChart } from '@/features/nats/components/history-chart';
 import { collectNowAction } from '@/features/resources/actions';
-import { ScaleControl } from './scale-control';
+import { CollectNotice } from '@/features/resources/components/collect-error';
+import { ScaleControl, ScaledElsewhere } from './scale-control';
 import { ResourceMark } from '@/shared/ui/tech-logos';
 
 const SOURCE_TONE = { measured: 'ok', configured: 'info', 'lower-bound': 'warn', unknown: 'muted' } as const;
@@ -28,12 +29,14 @@ export function WorkerScreen({
   canOperate,
   canConfigure,
   natsNames,
+  elsewhere,
 }: {
   project: { id: string; slug: string; name: string };
   initial: ResourceLive;
   canOperate: boolean;
   canConfigure: boolean;
   natsNames: Record<string, string>;
+  elsewhere: { href: string | null } | null;
 }) {
   const t = useTranslator();
   const format = useFormat();
@@ -57,7 +60,7 @@ export function WorkerScreen({
     return (
       <div className="page">
         <PageHead eyebrow={<Trail steps={[{ label: t('nav.resources'), href: `/p/${project.slug}/resources` }]} />} title={live.name} actions={actions} />
-        {live.error ? <Notice tone="crit">{t('resources.lastError', { error: live.error })}</Notice> : null}
+        <CollectNotice error={live.error} />
         <div className="panel">
           <Empty title={t('resources.waiting.title')} body={t('resources.waiting.body', { interval: live.intervalSec })} />
         </div>
@@ -93,7 +96,7 @@ export function WorkerScreen({
         lede={t(`worker.platform.${derived.platform}` as MessageKey)}
         actions={actions}
       />
-      {live.error ? <Notice tone="crit">{t('resources.lastError', { error: live.error })}</Notice> : null}
+      <CollectNotice error={live.error} />
       {derived.platform !== 'none' && !info.reachable ? <Notice tone="warn">{t('worker.platformError', { error: info.error ?? '' })}</Notice> : null}
       {info.cpuThrottled ? <Notice tone="warn">{t('worker.cpuThrottled')}</Notice> : null}
 
@@ -243,7 +246,7 @@ export function WorkerScreen({
             {canOperate && derived.platform !== 'none' && !info.job ? (
               <div className="stack" style={{ marginTop: 14 }}>
                 <span className="label">{t('worker.scale.label')}</span>
-                <ScaleControl workerId={live.id} current={derived.instances} />
+                {elsewhere ? <ScaledElsewhere href={elsewhere.href} /> : <ScaleControl workerId={live.id} current={derived.instances} />}
               </div>
             ) : null}
           </Panel>

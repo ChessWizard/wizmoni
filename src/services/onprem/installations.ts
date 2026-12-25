@@ -1,14 +1,17 @@
-import type { Installation, InstallationServer, Prisma, Product, Project } from '@prisma/client';
-import { modeFor } from '@/core/onprem/access';
+import type { Installation, InstallationServer, Product, Project } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+import { can, modeFor } from '@/core/onprem/access';
 import type { InstallationInput, ServerInput } from '@/core/onprem/model';
 import { CODE_LENGTH, SERVER_PREFIX, normaliseCode, versionOrNull } from '@/core/onprem/model';
 import type { ServerReport } from '@/core/onprem/report';
 import { factsOf, parseReportFile, storedFacts } from '@/core/onprem/report';
+import type { PlaceSettings } from '@/core/onprem/tool';
 import type { UpgradeOrigin } from '@/core/onprem/upgrade';
 import { OPEN_UPGRADES } from '@/core/onprem/upgrade';
 import { isNewer, lowestVersion } from '@/core/onprem/version';
 import { projectHas } from '@/core/projects/traits';
 import { prisma } from '@/services/db/client';
+import { closeInstallation, endLink } from '@/services/remote/links';
 import { digestOf, newCode, newToken } from './crypto';
 import { OnpremError } from './errors';
 import { markInstalled } from './licences';
@@ -59,11 +62,19 @@ export async function updateInstallation(projectId: string, input: InstallationI
     if (licences) throw new OnpremError('onprem.error.productFixed');
     if (!(await prisma.product.findUnique({ where: { id: input.productId }, select: { id: true } }))) throw new OnpremError('onprem.error.product');
   }
-  return prisma.installation.update({ where: { id: row.id }, data: { ...fields(input), productId: input.productId } });
+  const saved = await prisma.installation.update({ where: { id: row.id }, data: { ...fields(input), productId: input.productId } });
+  if (!can(saved.access, 'remote')) await closeInstallation(row.id);
+  return saved;
+}
+
+export async function saveOwnPlace(projectId: string, place: PlaceSettings | null): Promise<Installation> {
+  const row = await installationOf(projectId);
+  return prisma.installation.update({ where: { id: row.id }, data: { place: place ? { ...place } : Prisma.DbNull } });
 }
 
 export async function removeInstallation(projectId: string): Promise<Installation> {
   const row = await installationOf(projectId);
+  await closeInstallation(row.id);
   return prisma.installation.delete({ where: { id: row.id } });
 }
 
@@ -124,6 +135,7 @@ export async function updateServer(projectId: string, id: string, input: ServerI
 export async function removeServer(projectId: string, id: string): Promise<InstallationServer> {
   const installation = await installationOf(projectId);
   await serverOf(installation.id, id);
+  await endLink(id, null);
   return prisma.installationServer.delete({ where: { id } });
 }
 
@@ -139,17 +151,20 @@ export async function openConnection(projectId: string, id: string, hours: numbe
 export async function closeConnection(projectId: string, id: string): Promise<InstallationServer> {
   const installation = await installationOf(projectId);
   await serverOf(installation.id, id);
+  await endLink(id, null);
   return prisma.installationServer.update({ where: { id }, data: { tokenHash: null, prefix: null, codeHash: null, codeExpiresAt: null, connectedAt: null, revokedAt: new Date(), managed: false } });
 }
 
 export type ConnectedServer = InstallationServer & { installation: InstallationWithProduct };
 
-export async function redeemCode(input: string, report: ServerReport, address: string | null, now = new Date()): Promise<{ server: ConnectedServer; token: string } | null> {
+export async function redeemCode(input: string, report: ServerReport, address: string | null, installationId: string | null = null, now = new Date()): Promise<{ server: ConnectedServer; token: string } | null> {
   const code = normaliseCode(input);
   if (code.length !== CODE_LENGTH) return null;
+  const valid = { codeHash: digestOf(code), codeExpiresAt: { gt: now } };
+  if (installationId && (await prisma.installationServer.count({ where: { ...valid, installationId: { not: installationId } } }))) throw new OnpremError('onprem.error.codeOther');
   const token = newToken(SERVER_PREFIX);
   const claimed = await prisma.installationServer.updateMany({
-    where: { codeHash: digestOf(code), codeExpiresAt: { gt: now } },
+    where: valid,
     data: { codeHash: null, codeExpiresAt: null, tokenHash: digestOf(token), prefix: token.slice(0, SERVER_PREFIX.length + 6), connectedAt: now, revokedAt: null },
   });
   if (claimed.count !== 1) return null;

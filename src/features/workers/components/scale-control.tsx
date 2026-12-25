@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useTranslator } from '@/shared/i18n/provider';
 import { ConfirmButton } from '@/shared/ui/interactive';
+import { ButtonLink } from '@/shared/ui/primitives';
 import { scaleWorkerAction } from '../actions';
 
 /** Set how many instances a worker or an API runs, after a confirmation that names the current and the new count. */
@@ -22,5 +23,21 @@ export function ScaleControl({ workerId, current }: { workerId: string; current:
         onConfirm={() => scaleWorkerAction(workerId, value)}
       />
     </div>
+  );
+}
+
+export function ScaledElsewhere({ href }: { href: string | null }) {
+  const t = useTranslator();
+  return (
+    <>
+      <span className="muted small">{t('remote.place.scale')}</span>
+      {href ? (
+        <div className="row">
+          <ButtonLink href={href} small icon="server">
+            {t('onprem.tab.remote')}
+          </ButtonLink>
+        </div>
+      ) : null}
+    </>
   );
 }

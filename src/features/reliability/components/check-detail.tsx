@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { GapLine } from '@/features/resources/components/collect-error';
 import type { CheckDetail } from '@/services/checks/manage';
 import { useTranslator } from '@/shared/i18n/provider';
 import { useFormat } from '@/shared/lib/format';
@@ -31,6 +32,7 @@ export function CheckDetailView({ project, detail, resources, markers, canOperat
             [t('check.lastRun'), detail.lastRunAt ? format.dateTime(detail.lastRunAt) : '—'],
           ]}
         />
+        {detail.lastOk === null ? <GapLine error={detail.lastError} /> : null}
       </Panel>
       <div className="grid cols-2">
         <Panel title={t('check.availabilityChart')} icon="activity">

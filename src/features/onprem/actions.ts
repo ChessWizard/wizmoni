@@ -6,7 +6,8 @@ import { z } from 'zod';
 import { can } from '@/core/onprem/access';
 import { licenceInputSchema } from '@/core/onprem/licence';
 import type { CustomerMessage, MailKind } from '@/core/onprem/mail';
-import { CODE_HOURS, formatCode, installationSchema, registryOf, serverSchema } from '@/core/onprem/model';
+import type { PlaceInput } from '@/core/onprem/model';
+import { CODE_HOURS, formatCode, installationSchema, placeSchema, registryOf, serverSchema } from '@/core/onprem/model';
 import { UPGRADE_KINDS, planInputSchema } from '@/core/onprem/upgrade';
 import { audit } from '@/services/audit/log';
 import { requireAccess } from '@/services/auth/guard';
@@ -14,11 +15,13 @@ import { prisma } from '@/services/db/client';
 import { serverAddress } from '@/services/onprem/address';
 import { OnpremError, onpremFailure } from '@/services/onprem/errors';
 import type { InstallationWithProduct } from '@/services/onprem/installations';
-import { acceptMachine, addServer, closeConnection, importReport, installationOf, openConnection, removeInstallation, removeServer, setUpInstallation, updateInstallation, updateServer } from '@/services/onprem/installations';
+import { acceptMachine, addServer, closeConnection, importReport, installationOf, openConnection, removeInstallation, removeServer, saveOwnPlace, setUpInstallation, updateInstallation, updateServer } from '@/services/onprem/installations';
 import { currentLicence, issueLicence, withdrawLicence } from '@/services/onprem/licences';
 import { approvalMessage, endingMessage, licenceForMail, licenceMessage, recipientsOf, releaseMessage, sendCustomerMail } from '@/services/onprem/mails';
 import { licenceIssued } from '@/services/onprem/notices';
 import { registryLogin } from '@/services/onprem/registry';
+import type { ScriptText } from '@/services/onprem/tool';
+import { scriptText, toolPlaces } from '@/services/onprem/tool';
 import { cancelUpgrade, planUpgrade, recordApproval, renewApproval } from '@/services/onprem/upgrades';
 import { projectById } from '@/services/projects/repo';
 import type { FormResult } from '@/features/settings/actions';
@@ -65,6 +68,25 @@ export async function updateInstallationAction(projectId: string, input: z.input
   } catch (error) {
     return onpremFailure(error, 'onprem.error.save');
   }
+}
+
+export async function saveOwnPlaceAction(projectId: string, input: PlaceInput | null): Promise<FormResult> {
+  const user = await requireAccess('onprem', 'configure', projectId);
+  const parsed = placeSchema.nullable().safeParse(input);
+  if (!parsed.success) return issue(parsed.error);
+  try {
+    const installation = await saveOwnPlace(projectId, parsed.data);
+    await audit('onprem.installation.place', { customer: installation.customer, own: parsed.data !== null, ...parsed.data }, { projectId, userId: user.id });
+    refresh();
+    return { ok: 'form.saved' };
+  } catch (error) {
+    return onpremFailure(error, 'onprem.error.save');
+  }
+}
+
+export async function scriptTextAction(projectId: string): Promise<Failure | ScriptText> {
+  await requireAccess('onprem', 'view', projectId);
+  return (await scriptText()) ?? { error: 'onprem.error.toolMissing' };
 }
 
 export async function removeInstallationAction(projectId: string, customer: string): Promise<FormResult> {
@@ -193,10 +215,10 @@ async function composed(installation: InstallationWithProduct, request: MailRequ
   if (request.kind === 'release') {
     const release = await prisma.productRelease.findFirst({ where: { id: request.releaseId, productId: installation.productId } });
     if (!release || release.state === 'draft' || release.state === 'withdrawn') throw new OnpremError('products.error.releaseMissing');
-    return { kind: 'release', about: release.version, message: releaseMessage(installation, release, await currentLicence(installation.id)) };
+    return { kind: 'release', about: release.version, message: releaseMessage(installation, release, await currentLicence(installation.id), await toolPlaces(installation)) };
   }
   const licence = await licenceForMail(installation);
-  if (request.kind === 'licence') return { kind: 'licence', about: licence.serial, message: licenceMessage(installation, licence) };
+  if (request.kind === 'licence') return { kind: 'licence', about: licence.serial, message: licenceMessage(installation, licence, await toolPlaces(installation)) };
   return { kind: request.kind, about: `${licence.serial}:manual`, message: endingMessage(installation, licence, request.kind) };
 }
 

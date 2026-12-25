@@ -15,7 +15,7 @@ import { withdrawLicenceAction } from '../actions';
 import { LicenceDialog } from './licence-dialog';
 import { MailDialog } from './mail-dialog';
 import type { Flash, Rights } from './onprem-bits';
-import { DownloadButton, LicenceChip, Problem, useRun } from './onprem-bits';
+import { DownloadButton, LicenceChip, Problem, ToolCommand, useRun } from './onprem-bits';
 
 function share(from: number, to: number, at: number): number {
   return to <= from ? 1 : Math.min(1, Math.max(0, (at - from) / (to - from)));
@@ -84,7 +84,7 @@ function WithdrawDialog({ projectId, licence, onClose, onDone }: { projectId: st
 
 type Open = { kind: 'issue' } | { kind: 'withdraw' } | { kind: 'mail'; request: MailRequest } | null;
 
-function Current({ data, installation, licence, rights, onOpen }: { data: OnpremView; installation: InstallationView; licence: LicenceView; rights: Rights; onOpen: (open: Open) => void }) {
+function Current({ installation, licence, rights, onOpen }: { installation: InstallationView; licence: LicenceView; rights: Rights; onOpen: (open: Open) => void }) {
   const t = useTranslator();
   const format = useFormat();
   const file = installation.access !== 'connected';
@@ -154,7 +154,8 @@ function Current({ data, installation, licence, rights, onOpen }: { data: Onprem
             ) : null}
           </div>
         ) : null}
-        {file ? <p className="xs muted">{t('onprem.licence.fileHelp', { command: `sudo sh ${data.tool.name} licence install licence.jwt` })}</p> : <p className="xs muted">{t('onprem.licence.selfHelp')}</p>}
+        <p className="xs muted">{t(file ? 'onprem.licence.fileHelp' : 'onprem.licence.selfHelp')}</p>
+        {file ? <ToolCommand installation={installation} lines={['licence install licence.jwt']} /> : null}
       </div>
     </Panel>
   );
@@ -212,7 +213,7 @@ export function OnpremLicence({ data, installation, rights, onFlash }: { data: O
         </Notice>
       ) : null}
       {licence ? (
-        <Current data={data} installation={installation} licence={licence} rights={rights} onOpen={setOpen} />
+        <Current installation={installation} licence={licence} rights={rights} onOpen={setOpen} />
       ) : (
         <div className="panel">
           <Empty

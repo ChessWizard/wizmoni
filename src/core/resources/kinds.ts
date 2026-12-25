@@ -1,11 +1,12 @@
 import { z } from 'zod';
+import { isAgentAddress } from '../remote/model';
 
 /**
  * The resource types wizmoni can watch and how they fit together. A new type adds its schema
  * and its traits here, a collector, a deriver, rules and a screen; every exhaustive switch over
  * `ResourceKind` that does not handle it fails to compile, which lists what is left to do.
  */
-export const RESOURCE_KINDS = ['nats', 'redis', 'clickhouse', 'postgres', 'worker', 'api', 'endpoint', 'cluster'] as const;
+export const RESOURCE_KINDS = ['nats', 'redis', 'clickhouse', 'postgres', 'worker', 'api', 'endpoint', 'machine', 'cluster'] as const;
 export type ResourceKind = (typeof RESOURCE_KINDS)[number];
 
 /** Every kind but `cluster`: what a cluster groups, and what a relation's ends resolve to. */
@@ -25,9 +26,9 @@ export function isClusterableKind(value: string): value is ClusterableKind {
 
 /**
  * Where a kind sits in a topology: hubs carry channels, services read and write them, call
- * endpoints and other services, and use stores such as a cache or a database.
+ * endpoints and other services, use stores such as a cache or a database, and run on hosts.
  */
-export type KindRole = 'hub' | 'service' | 'endpoint' | 'store';
+export type KindRole = 'hub' | 'service' | 'endpoint' | 'store' | 'host';
 
 export const RELATION_KINDS = ['consumes', 'produces', 'calls', 'uses', 'depends'] as const;
 export type RelationKind = (typeof RELATION_KINDS)[number];
@@ -57,6 +58,7 @@ export const KIND_TRAITS: Record<MemberKind, KindTraits> = {
   worker: { role: 'service', clusterable: false, starts: ['consumes', 'produces', 'calls', 'uses', 'depends'], accepts: ['calls', 'depends'], channels: false, messages: false, intervalSec: 30 },
   api: { role: 'service', clusterable: false, starts: ['consumes', 'produces', 'calls', 'uses', 'depends'], accepts: ['calls', 'depends'], channels: false, messages: false, intervalSec: 30 },
   endpoint: { role: 'endpoint', clusterable: false, starts: ['depends'], accepts: ['calls', 'depends'], channels: false, messages: false, intervalSec: 30 },
+  machine: { role: 'host', clusterable: false, starts: [], accepts: ['depends'], channels: false, messages: false, intervalSec: 60 },
 };
 
 export const KIND_ROLE: Record<MemberKind, KindRole> = Object.fromEntries(Object.entries(KIND_TRAITS).map(([kind, traits]) => [kind, traits.role])) as Record<MemberKind, KindRole>;
@@ -142,7 +144,7 @@ function kubernetesTarget<const W extends readonly [string, ...string[]]>(worklo
 const kubernetesTargetSchema = kubernetesTarget(KUBERNETES_WORKLOADS);
 const workerKubernetesTargetSchema = kubernetesTarget(WORKER_KUBERNETES_WORKLOADS);
 
-const dockerTargetSchema = z
+export const dockerTargetSchema = z
   .object({
     host: z.string().trim().default(''),
     socketPath: z.string().trim().default('/var/run/docker.sock'),
@@ -150,6 +152,7 @@ const dockerTargetSchema = z
     composeProject: z.string().trim().default(''),
     composeService: z.string().trim().default(''),
     composeFile: z.string().trim().default(''),
+    unit: z.boolean().optional(),
     tls: tlsSchema.default(TLS_DEFAULT),
   })
   .default({ host: '', socketPath: '/var/run/docker.sock', container: '', composeProject: '', composeService: '', composeFile: '', tls: TLS_DEFAULT });
@@ -217,6 +220,11 @@ export type NatsSecret = z.infer<typeof natsSecretSchema>;
 
 export const WORKER_PLATFORMS = ['none', 'cloud_run_service', 'cloud_run_worker_pool', 'cloud_run_job', 'kubernetes', 'docker'] as const;
 export type WorkerPlatform = (typeof WORKER_PLATFORMS)[number];
+export type ShownPlatform = WorkerPlatform | 'systemd';
+
+export function shownPlatform(config: { platform: WorkerPlatform; docker?: { unit?: boolean } }): ShownPlatform {
+  return config.platform === 'docker' && config.docker?.unit ? 'systemd' : config.platform;
+}
 
 export const workerConfigSchema = z.object({
   platform: z.enum(WORKER_PLATFORMS).default('none'),
@@ -466,8 +474,19 @@ export const apiSecretSchema = z.object({
 });
 export type ApiSecret = z.infer<typeof apiSecretSchema>;
 
-export type ResourceConfig = NatsConfig | RedisConfig | ClickHouseConfig | PostgresConfig | WorkerConfig | ApiConfig | EndpointConfig | ClusterConfig;
-export type ResourceSecret = NatsSecret | RedisSecret | ClickHouseSecret | PostgresSecret | WorkerSecret | ApiSecret | EndpointSecret | ClusterSecret;
+export const machineConfigSchema = z.object({
+  address: z
+    .string()
+    .trim()
+    .refine((value) => isAgentAddress(value), { message: 'A machine is read through the agent that runs on it' }),
+});
+export type MachineConfig = z.infer<typeof machineConfigSchema>;
+
+export const machineSecretSchema = z.object({});
+export type MachineSecret = z.infer<typeof machineSecretSchema>;
+
+export type ResourceConfig = NatsConfig | RedisConfig | ClickHouseConfig | PostgresConfig | WorkerConfig | ApiConfig | EndpointConfig | MachineConfig | ClusterConfig;
+export type ResourceSecret = NatsSecret | RedisSecret | ClickHouseSecret | PostgresSecret | WorkerSecret | ApiSecret | EndpointSecret | MachineSecret | ClusterSecret;
 
 export function configSchemaFor(kind: ResourceKind) {
   switch (kind) {
@@ -487,6 +506,8 @@ export function configSchemaFor(kind: ResourceKind) {
       return apiConfigSchema;
     case 'endpoint':
       return endpointConfigSchema;
+    case 'machine':
+      return machineConfigSchema;
     default:
       return assertNever(kind);
   }
@@ -510,6 +531,8 @@ export function secretSchemaFor(kind: ResourceKind) {
       return apiSecretSchema;
     case 'endpoint':
       return endpointSecretSchema;
+    case 'machine':
+      return machineSecretSchema;
     default:
       return assertNever(kind);
   }
@@ -537,6 +560,7 @@ export const SECRET_FIELDS: Record<ResourceKind, readonly string[]> = {
   worker: Object.keys(workerSecretSchema.shape),
   api: Object.keys(apiSecretSchema.shape),
   endpoint: Object.keys(endpointSecretSchema.shape),
+  machine: [],
 };
 
 /** A resource may change kind only within its role, where its relations stay valid: a service modelled as a worker can become an API. */

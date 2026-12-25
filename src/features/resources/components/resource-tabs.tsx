@@ -3,16 +3,31 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useId } from 'react';
+import { shownHost } from '@/core/hosts/target';
 import type { ResourceKind } from '@/core/resources/kinds';
 import type { ResourceFrame } from '@/services/hosts/frame';
+import type { RemotePlace } from '@/services/remote/view';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { cn } from '@/shared/lib/cn';
 import type { IconName } from '@/shared/ui/icons';
 import { Icon } from '@/shared/ui/icons';
 import { pathOf, usePendingHref } from '@/shared/ui/navigation-pending';
+import { Notice } from '@/shared/ui/primitives';
 import { routeSkeleton } from '@/shared/ui/route-skeleton';
 import { BodySkeleton } from '@/shared/ui/skeleton';
+
+function RemoteLimits({ place, page }: { place: RemotePlace; page: 'explorer' | 'logs' | null }) {
+  const t = useTranslator();
+  if (place.standing !== 'closed' && !place.confirmed) return <Notice tone="warn">{t('remote.place.unconfirmed')}</Notice>;
+  if (place.standing !== 'connected') return <Notice tone="warn">{t(`remote.standing.${place.standing}Hint`)}</Notice>;
+  if (!place.allow.includes('observe')) return <Notice tone="warn">{t('remote.place.observe')}</Notice>;
+  if (!place.shown) return <Notice tone="warn">{t('remote.place.hidden')}</Notice>;
+  if (page === 'explorer' && place.kept) return <Notice>{t('remote.place.kept')}</Notice>;
+  if (page === 'explorer' && !place.allow.includes('data')) return <Notice>{t('remote.place.data')}</Notice>;
+  if (page === 'logs' && !place.allow.includes('logs')) return <Notice>{t('remote.place.logs')}</Notice>;
+  return null;
+}
 
 /**
  * The tabs over every page of a resource, with where it runs and the cluster it belongs to.
@@ -25,6 +40,7 @@ export function ResourceTabs({
   canOperate,
   canConfigure,
   clusterHref,
+  remoteHref,
 }: {
   base: string;
   kind: ResourceKind;
@@ -32,6 +48,7 @@ export function ResourceTabs({
   canOperate: boolean;
   canConfigure: boolean;
   clusterHref: string | null;
+  remoteHref: string | null;
 }) {
   const t = useTranslator();
   const scope = useId();
@@ -46,7 +63,7 @@ export function ResourceTabs({
     { href: `${base}/certificates`, label: 'resourceTab.certificates', icon: 'lock', show: frame.tabs.certificates },
     { href: `${base}/revisions`, label: 'resourceTab.revisions', icon: 'split', show: frame.tabs.revisions },
     { href: `${base}/executions`, label: 'resourceTab.executions', icon: 'play', show: frame.tabs.executions },
-    { href: `${base}/costs`, label: 'resourceTab.costs', icon: 'coins', show: kind !== 'endpoint' },
+    { href: `${base}/costs`, label: 'resourceTab.costs', icon: 'coins', show: kind !== 'endpoint' && kind !== 'machine' },
     { href: `${base}/edit`, label: 'resourceTab.settings', icon: 'settings', show: canConfigure },
   ];
   const active = (href: string) => (href === base ? pathname.replace(/\/$/, '').endsWith(base) : pathname.startsWith(href));
@@ -80,10 +97,21 @@ export function ResourceTabs({
             {t('resourceTab.members', { count: frame.members.length })}
           </span>
         ) : null}
+        {frame.remote && remoteHref ? (
+          <Link href={remoteHref} className="chip accent">
+            <Icon name="server" size={12} />
+            {t('remote.place.server', { server: frame.remote.server })}
+          </Link>
+        ) : frame.remote ? (
+          <span className="chip">
+            <Icon name="server" size={12} />
+            {t('remote.place.server', { server: frame.remote.server })}
+          </span>
+        ) : null}
         {frame.host.type !== 'none' ? (
           <span className={cn('chip', frame.hostReady ? 'info' : 'warn')} title={frame.hostReady ? undefined : t('resourceTab.hostIncomplete')}>
             <Icon name="cloud" size={12} />
-            {t(`host.type.${frame.host.type}` as MessageKey)}
+            {t(`host.type.${shownHost(frame.host)}` as MessageKey)}
           </span>
         ) : null}
         {frame.consoleLinks.map((link) => (
@@ -94,6 +122,7 @@ export function ResourceTabs({
         ))}
       </div>
     </nav>
+    {frame.remote ? <RemoteLimits place={frame.remote} page={pathname.startsWith(`${base}/explorer`) ? 'explorer' : pathname.startsWith(`${base}/logs`) ? 'logs' : null} /> : null}
     {pending ? <BodySkeleton layout={routeSkeleton(pending).layout} /> : null}
     </>
   );

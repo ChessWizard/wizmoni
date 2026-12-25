@@ -20,6 +20,7 @@ import { decryptJson } from '@/services/auth/crypto';
 import { prisma } from '@/services/db/client';
 import { notify } from '@/services/notifications/notify';
 import { recordLoadTest } from '@/services/planning/loadtests';
+import { inProject } from '@/services/remote/context';
 import type { HttpAnswer, ResourceHttp } from './http';
 import { NO_RESOURCE_HTTP, credentialsFor, resourceHttp, sendHttp } from './http';
 import { protocolDriver } from './protocol';
@@ -554,8 +555,7 @@ export async function executeRun(runId: string): Promise<void> {
   const recorder = new Recorder(run.id, run, controller);
   recorder.start();
   try {
-    if (planOf(run).target === 'sandbox') await runSandbox(run, recorder, controller);
-    else await runExisting(run, recorder, controller);
+    await inProject(run.projectId, () => (planOf(run).target === 'sandbox' ? runSandbox(run, recorder, controller) : runExisting(run, recorder, controller)));
   } catch (error) {
     log(`test run ${runId} failed`, error);
     recorder.log('error', describeError(error));

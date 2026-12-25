@@ -1,12 +1,14 @@
 import type { Licence, ProductRelease, Severity, Upgrade } from '@prisma/client';
 import { daysUntil } from '@/core/onprem/dates';
 import type { CustomerMessage, MailKind } from '@/core/onprem/mail';
+import type { RemoteState } from '@/core/remote/model';
 import type { NotificationKind } from '@/core/notifications/types';
 import { audit } from '@/services/audit/log';
 import { prisma } from '@/services/db/client';
 import { notify } from '@/services/notifications/notify';
 import type { InstallationWithProduct } from './installations';
 import { alreadyMailed, canMail, endingMessage, licenceMessage, releaseMessage, resultMessage, sendCustomerMail } from './mails';
+import { toolPlaces } from './tool';
 
 type Params = Record<string, string | number>;
 
@@ -24,7 +26,7 @@ export async function mailQuietly(installation: InstallationWithProduct, kind: M
 }
 
 export async function licenceIssued(installation: InstallationWithProduct, licence: Licence): Promise<void> {
-  await mailQuietly(installation, 'licence', licence.serial, licenceMessage(installation, licence));
+  await mailQuietly(installation, 'licence', licence.serial, licenceMessage(installation, licence, await toolPlaces(installation)));
 }
 
 export async function licenceEnding(installation: InstallationWithProduct, licence: Licence, about: 'expiry' | 'updates', threshold: number, now = Date.now()): Promise<void> {
@@ -43,7 +45,7 @@ export async function releaseOffered(installation: InstallationWithProduct, rele
   const security = release.kind === 'security';
   const params = { version: release.version, installed: installation.version ?? '—' };
   await tell(installation, 'release.available', security ? 'WARN' : 'INFO', security ? 'notif.release.security.title' : 'notif.release.available.title', 'notif.release.available.body', params, 'upgrades');
-  await mailQuietly(installation, 'release', release.version, releaseMessage(installation, release, licence));
+  await mailQuietly(installation, 'release', release.version, releaseMessage(installation, release, licence, await toolPlaces(installation)));
 }
 
 export async function approvalDecided(installation: InstallationWithProduct, upgrade: Upgrade, decision: 'approve' | 'decline', name: string): Promise<void> {
@@ -64,4 +66,22 @@ export async function installationSilent(installation: InstallationWithProduct, 
 
 export async function machineChanged(installation: InstallationWithProduct, server: string): Promise<void> {
   await tell(installation, 'installation.machine', 'WARN', 'notif.installation.machine.title', 'notif.installation.machine.body', { server }, 'servers');
+}
+
+export async function remoteOpened(installation: InstallationWithProduct, server: string): Promise<void> {
+  await tell(installation, 'remote.opened', 'WARN', 'notif.remote.opened.title', 'notif.remote.opened.body', { server }, 'remote');
+}
+
+export async function remoteClosed(installation: InstallationWithProduct, server: string): Promise<void> {
+  await tell(installation, 'remote.changed', 'INFO', 'notif.remote.closed.title', 'notif.remote.closed.body', { server }, 'remote');
+}
+
+export async function remoteChanged(installation: InstallationWithProduct, server: string, before: RemoteState, state: RemoteState): Promise<void> {
+  if (state.paused !== before.paused) return tell(installation, 'remote.changed', 'INFO', `notif.remote.${state.paused ? 'paused' : 'resumed'}.title`, `notif.remote.${state.paused ? 'paused' : 'resumed'}.body`, { server }, 'remote');
+  if (state.ended !== before.ended && state.ended) return tell(installation, 'remote.changed', 'INFO', 'notif.remote.ended.title', 'notif.remote.ended.body', { server }, 'remote');
+  await tell(installation, 'remote.changed', 'INFO', 'notif.remote.changed.title', 'notif.remote.changed.body', { server }, 'remote');
+}
+
+export async function remoteAway(installation: InstallationWithProduct, server: string, minutes: number): Promise<void> {
+  await tell(installation, 'remote.away', 'WARN', 'notif.remote.away.title', 'notif.remote.away.body', { server, minutes }, 'remote');
 }

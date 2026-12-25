@@ -4,6 +4,7 @@ import type { HostType } from '../hosts/target';
 import { hostAbilities, hostOf } from '../hosts/target';
 import type { LogLevelFilter } from '../logs/query';
 import { logsHref, logsReadable } from '../logs/query';
+import { describesRemote } from '../remote/model';
 import type { Severity } from '../rules/types';
 
 /**
@@ -12,7 +13,7 @@ import type { Severity } from '../rules/types';
  * the page that fixes it (certificates, revisions, backups, the cluster). Every link is a path
  * inside wizmoni and only offered when the resource can answer it.
  */
-export const FINDING_LINK_KINDS = ['logs', 'explorer', 'certificates', 'revisions', 'backups', 'cluster'] as const;
+export const FINDING_LINK_KINDS = ['logs', 'explorer', 'certificates', 'revisions', 'backups', 'cluster', 'remote'] as const;
 export type FindingLinkKind = (typeof FINDING_LINK_KINDS)[number];
 
 export interface FindingLink {
@@ -164,5 +165,6 @@ export function findingLinks(slug: string, finding: FindingRef, resource: Findin
     links.push({ kind: 'revisions', href: `${base}/revisions` });
   }
   if (finding.ruleKey === 'cluster.relations.members') links.push({ kind: 'cluster', href: base });
+  if (/\.(down|restarting|not_ready|restarts)$/.test(finding.ruleKey) && targets.some((target) => describesRemote(target.config))) links.push({ kind: 'remote', href: `/p/${slug}/onprem?tab=remote` });
   return links;
 }

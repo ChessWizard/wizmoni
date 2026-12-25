@@ -6,6 +6,7 @@ import { chQuery, clickhouseAccess } from '@/services/clickhouse/client';
 import type { Reachable } from '@/services/hosts/access';
 import { reachableTargets } from '@/services/hosts/access';
 import { pgQuery, postgresAccess } from '@/services/postgres/client';
+import { inProject } from '@/services/remote/context';
 import { getResource } from '@/services/resources/repo';
 
 const TTL_MS = 5 * 60_000;
@@ -129,7 +130,7 @@ export async function querySchema(resourceId: string, input: { database?: string
   const target = targets.find((item) => !input.member || item.id === input.member || item.name === input.member);
   if (!target) return { error: 'explorer.error.noMember' };
   try {
-    const value = dialect === 'postgres' ? await postgresSchema(target, database) : await clickhouseSchema(target);
+    const value = await inProject(resource.projectId, () => (dialect === 'postgres' ? postgresSchema(target, database) : clickhouseSchema(target)));
     remember(key, value);
     return value;
   } catch (error) {

@@ -42,6 +42,9 @@ export const NOTIFICATION_KINDS = [
   'upgrade.failed',
   'installation.silent',
   'installation.machine',
+  'remote.opened',
+  'remote.changed',
+  'remote.away',
   'channel.test',
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
@@ -57,7 +60,7 @@ export const NOTIFICATION_GROUPS: readonly { key: string; kinds: readonly Notifi
   { key: 'delivery', kinds: ['delivery.approval', 'delivery.failed', 'delivery.deployed', 'delivery.regression'] },
   { key: 'environments', kinds: ['environment.approval', 'environment.drift'] },
   { key: 'tests', kinds: ['test.failed', 'test.skipped'] },
-  { key: 'onprem', kinds: ['licence.ending', 'licence.ended', 'release.available', 'upgrade.approval', 'upgrade.failed', 'upgrade.done', 'installation.silent', 'installation.machine'] },
+  { key: 'onprem', kinds: ['licence.ending', 'licence.ended', 'release.available', 'upgrade.approval', 'upgrade.failed', 'upgrade.done', 'installation.silent', 'installation.machine', 'remote.opened', 'remote.changed', 'remote.away'] },
 ];
 
 export const SELECTABLE_KINDS: readonly NotificationKind[] = NOTIFICATION_GROUPS.flatMap((group) => group.kinds);

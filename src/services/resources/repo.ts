@@ -21,6 +21,7 @@ import { invalidateProjectGraph } from '@/services/incidents/graph';
 import { decryptJson, encryptJson } from '@/services/auth/crypto';
 import { forgetLive } from '@/services/live/cache';
 import { deleteResourceMetrics } from '@/services/metrics/store';
+import { foreignAddress } from '@/services/remote/addresses';
 
 export interface ResourceRecord {
   id: string;
@@ -272,6 +273,7 @@ function clampInterval(value: number): number {
 }
 
 export async function createResource(projectId: string, input: ResourceInput): Promise<ResourceRecord> {
+  if (await foreignAddress(projectId, input.config)) throw new Error('remote.error.otherProject');
   const row = await prisma.resource.create({
     data: {
       projectId,
@@ -304,8 +306,9 @@ async function carryFindings(resourceId: string, from: ResourceKind, to: Resourc
 }
 
 export async function updateResource(id: string, input: ResourceInput): Promise<ResourceRecord> {
-  const current = await prisma.resource.findUnique({ where: { id }, select: { kind: true } });
+  const current = await prisma.resource.findUnique({ where: { id }, select: { kind: true, projectId: true } });
   if (!current) throw new Error('resource.error.missing');
+  if (await foreignAddress(current.projectId, input.config)) throw new Error('remote.error.otherProject');
   const from = isResourceKind(current.kind) ? current.kind : input.kind;
   if (!canSwitchKind(from, input.kind)) throw new Error('resource.error.kind');
   const stored = await secretRow(id);

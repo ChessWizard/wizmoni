@@ -45,6 +45,8 @@ Related rules share one candidate, so a server that first times out and then ref
 - **Cluster member down** needs the member to be unreadable for its window *and* the other members to stop seeing it as a peer, or the member to refuse connections itself. Otherwise it is **wizmoni cannot read a cluster member**. **Quorum lost** counts only members confirmed down.
 - When at least three resources fail with network errors at the same moment and they are at least half of what wizmoni read in the last two minutes, the problem is most likely wizmoni's own network or DNS: every such failure becomes an informational "cannot read" finding that names how many resources failed, and none of them reads as an outage.
 
+- A resource on a customer's server ([remote access](44-remote-access.md)) counts as unknown, not as down, while that server is not connected or the customer does not allow reading it. It opens none of these findings; the project gets one notification after 15 minutes.
+
 Monitoring findings (category **Monitoring**) say that wizmoni lost sight of something, not that it broke. They are announced like other findings when they are warnings, but they never open an incident.
 
 ### Resolve, archive, reopen
@@ -141,7 +143,7 @@ The list has **Open**, **Resolved** and **Archived** tabs. Tick findings, or **S
 | `redis.replication.link_down` | A replica's link to its primary down | — |
 | `redis.replication.lag` | A replica falling behind | sustained |
 | `redis.persistence.failed` | The last RDB or AOF write failed | — |
-| `redis.latency.high` | Round trip from wizmoni slower than the target | warn 20 ms, crit 100 ms |
+| `redis.latency.high` | Round trip from wizmoni slower than the target; not judged for a Redis on a customer's server, where the way through the agent is part of the time | warn 20 ms, crit 100 ms |
 | `redis.commands.slow` | A command with p99 above 10 ms that takes a real share of the calls | p99 10 ms, 5% of calls |
 | `redis.cpu.high` | The main thread busy most of the time | sustained |
 | `redis.restarted` | The server restarted | — |
@@ -189,6 +191,13 @@ The list has **Open**, **Resolved** and **Archived** tabs. Tick findings, or **S
 | `postgres.rollbacks.high` | Share of transactions rolled back | 10% at 1 tx/s or more |
 | `postgres.temp.high` | Temp files written per second | 20 MB/s |
 | `postgres.tables.bloat` | Dead rows in a large table | 20% and 100,000 rows |
+| `machine.down` | The agent on a machine connected, but failing to read the machine, confirmed | 3 readings, 1 min |
+| `machine.unreadable` | wizmoni failing to read the machine for another reason than the connection or the permissions | monitoring |
+| `machine.disk.full` | The used space, or the used inodes, of the disk with the product's files or with Docker's data | warn 85%, critical 95% |
+| `machine.memory.high` | Memory in use, with the container that uses most | warn 90%, critical 96%, 5 collections; confirmed 3 times within 10 min |
+| `machine.cpu.high` | Processor use, with the busiest container | 90%, 10 collections; confirmed 3 times within 10 min |
+| `machine.container.down` | A container that should run and has stopped, keeps restarting or fails its health check. One that is a worker or an API here has its own finding, so only a failing health check counts for it | 3 readings, 1 min |
+| `machine.container.restarting` | The restarts of a container growing that is not a worker or an API here | 3 within 30 collections |
 | `cluster.member.down` | A member unreadable for its window that the other members no longer see, or that refuses connections | 3 readings, 1 min |
 | `cluster.member.unreadable` | A member wizmoni cannot read while nothing shows it stopped | monitoring; 3 readings, 5 min |
 | `cluster.quorum.lost` | Fewer members up than the quorum, counting only members confirmed down | 3 readings, 1 min |

@@ -59,6 +59,7 @@ export const WATCH_KEYS: Record<ResourceKind, string[]> = {
   postgres: ['pg.up', 'pg.latency_ms', 'pg.tps'],
   clickhouse: ['ch.up', 'ch.latency_ms', 'ch.insert_rate'],
   endpoint: ['endpoint.up', 'endpoint.latency_ms'],
+  machine: ['machine.up', 'machine.cpu_pct', 'machine.mem_pct'],
 };
 
 export interface RunPlan {

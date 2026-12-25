@@ -4,6 +4,7 @@ import type { WorkerSecret } from '@/core/resources/kinds';
 import { decryptSecret, encryptSecret } from '@/services/auth/crypto';
 import { prisma } from '@/services/db/client';
 import type { PlatformTarget } from '@/services/platforms/workers';
+import { foreignAddress } from '@/services/remote/addresses';
 
 /**
  * Connections to engines a project runs on, other than Google Cloud keys: a Docker engine
@@ -26,6 +27,7 @@ export function connectionLabel(kind: string, meta: Record<string, unknown>): st
 
 export async function createConnection(projectId: string, input: ConnectionInput) {
   const meta = input.kind === 'docker-engine' ? { docker: dockerConnectionSchema.parse(input.docker) } : { kubernetes: kubernetesConnectionSchema.parse(input.kubernetes) };
+  if (await foreignAddress(projectId, meta)) throw new Error('remote.error.otherProject');
   return prisma.credential.create({
     data: {
       projectId,

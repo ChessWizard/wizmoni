@@ -4,13 +4,12 @@ umask 077
 LC_ALL=C
 export LC_ALL
 
-TOOL=wizmoni-release.sh
+TOOL=${0##*/}
 TMP=''
 
 usage() {
+  printf '%s - sign a release in CI and publish it to your update server\n\n' "$TOOL"
   cat <<'EOF'
-wizmoni-release.sh - sign a release in CI and publish it to wizmoni
-
   keygen [--out release-key.pem]            create the key pair that signs releases
   prepare <release.json> [--version 1.6.0] [--files folder] [--add-key new.pub.pem] [--out dist]
                                             fill in the version (also for {version} in env), the day, the image
@@ -18,11 +17,11 @@ wizmoni-release.sh - sign a release in CI and publish it to wizmoni
   sign [--out dist] [--key release-key.pem | --signature file]
                                             write release.json.sig
   verify --public release-key.pub.pem [--out dist]
-  publish --to https://wizmoni.example.com [--out dist]
+  publish --to https://updates.example.com [--out dist]
 
 Environment:
-  WIZMONI_RELEASE_KEY     the private key (PEM), when --key is not given
-  WIZMONI_RELEASE_TOKEN   the publishing token of the product, for publish
+  RELEASE_KEY     the private key (PEM), when --key is not given
+  RELEASE_TOKEN   the publishing token of the product, for publish
 
 prepare needs jq, and docker buildx when an image has no digest yet.
 EOF
@@ -42,6 +41,12 @@ need() {
   for tool in "$@"; do command -v "$tool" >/dev/null 2>&1 || die "$tool is needed and was not found."; done
 }
 
+given() {
+  value=$(printenv "RELEASE_$1" || :)
+  if [ -z "$value" ]; then value=$(printenv "$(printf '%s' "${TOOL%.sh}" | tr '[:lower:]' '[:upper:]' | tr -c 'A-Z0-9' _)_$1" || :); fi
+  printf '%s' "$value"
+}
+
 sha256() {
   openssl dgst -sha256 -r "$1" | cut -d ' ' -f 1
 }
@@ -58,7 +63,7 @@ cmd_keygen() {
   chmod 600 "$key"
   openssl pkey -in "$key" -pubout -out "$public"
   chmod 644 "$public"
-  printf '%s\n' "Private key: $key" "  Keep it in the secrets of your CI or in a key management service. Never put it in wizmoni or in a repository." "Public key:  $public" "  Add it to the product in wizmoni, under Keys." "Fingerprint: SHA256 $(openssl pkey -pubin -in "$public" -outform DER | openssl dgst -sha256 -r | cut -d ' ' -f 1)"
+  printf '%s\n' "Private key: $key" "  Keep it in the secrets of your CI or in a key management service. Never put it on the update server or in a repository." "Public key:  $public" "  Add it to the product on the update server, under Keys." "Fingerprint: SHA256 $(openssl pkey -pubin -in "$public" -outform DER | openssl dgst -sha256 -r | cut -d ' ' -f 1)"
 }
 
 pack_files() {
@@ -123,8 +128,9 @@ cmd_sign() {
   if [ -n "$SIGNATURE" ]; then cp "$SIGNATURE" "$TMP/sig"
   else
     if [ -z "$KEY" ]; then
-      [ -n "${WIZMONI_RELEASE_KEY:-}" ] || die 'Give the private key with --key or in WIZMONI_RELEASE_KEY.'
-      printf '%s\n' "$WIZMONI_RELEASE_KEY" >"$TMP/key.pem"
+      given KEY >"$TMP/key.pem"
+      [ -s "$TMP/key.pem" ] || die 'Give the private key with --key or in RELEASE_KEY.'
+      printf '\n' >>"$TMP/key.pem"
       KEY=$TMP/key.pem
     fi
     openssl dgst -sha256 -sign "$KEY" -out "$TMP/sig" "$OUT/release.json" 2>/dev/null || die 'The private key cannot be used.'
@@ -147,9 +153,10 @@ cmd_verify() {
 
 cmd_publish() {
   need curl openssl
-  [ -n "$TO" ] || die 'Say where to publish with --to https://wizmoni.example.com'
+  [ -n "$TO" ] || die 'Say where to publish with --to https://updates.example.com'
   case $TO in https://* | http://localhost* | http://127.0.0.1*) ;; *) die 'The address must start with https://.' ;; esac
-  [ -n "${WIZMONI_RELEASE_TOKEN:-}" ] || die 'Set WIZMONI_RELEASE_TOKEN to the publishing token of the product.'
+  token=$(given TOKEN)
+  [ -n "$token" ] || die 'Set RELEASE_TOKEN to the publishing token of the product.'
   [ -f "$OUT/release.json.sig" ] || die 'The release is not signed yet. Run sign first.'
   {
     printf '{"manifest":"'
@@ -164,10 +171,10 @@ cmd_publish() {
     fi
     printf '}'
   } >"$TMP/body"
-  status=$(printf 'header = "Authorization: Bearer %s"\n' "$WIZMONI_RELEASE_TOKEN" | curl -sS --max-time 300 -o "$TMP/reply" -w '%{http_code}' -H 'Content-Type: application/json' -A "$TOOL" --data-binary "@$TMP/body" -K - "${TO%/}/api/onprem/releases") || die 'wizmoni could not be reached.'
+  status=$(printf 'header = "Authorization: Bearer %s"\n' "$token" | curl -sS --max-time 300 -o "$TMP/reply" -w '%{http_code}' -H 'Content-Type: application/json' -A onprem-release --data-binary "@$TMP/body" -K - "${TO%/}/api/onprem/releases") || die 'The update server could not be reached.'
   cat "$TMP/reply"
   printf '\n'
-  case $status in 2??) printf '%s\n' 'Published. It stays a draft until someone rolls it out in wizmoni.' ;; *) exit 1 ;; esac
+  case $status in 2??) printf '%s\n' 'Published. It stays a draft until someone rolls it out there.' ;; *) exit 1 ;; esac
 }
 
 COMMAND=''
@@ -205,7 +212,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-TMP=$(mktemp -d 2>/dev/null || mktemp -d -t wizmoni)
+TMP=$(mktemp -d 2>/dev/null || mktemp -d -t release)
 if [ "$COMMAND" != keygen ]; then OUT=${OUT:-dist}; fi
 case $COMMAND in
   keygen) need openssl; cmd_keygen ;;

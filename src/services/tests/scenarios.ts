@@ -12,6 +12,7 @@ import { scenarioRisk, scheduleAllowed } from '@/core/tests/risk';
 import { checkSpec } from '@/core/tests/sandbox';
 import { decryptJson, encryptJson } from '@/services/auth/crypto';
 import { prisma } from '@/services/db/client';
+import { foreignAddress } from '@/services/remote/addresses';
 import { factsFor } from './facts';
 import { parseSettings, parseSteps, planOf, stepKey } from './runner';
 
@@ -156,6 +157,7 @@ export async function saveScenario(projectId: string, id: string | null, input: 
     const resource = await prisma.resource.findFirst({ where: { id: input.resourceId, projectId }, select: { id: true } });
     if (!resource) throw new ScenarioError('tests.error.resource');
   }
+  if (await foreignAddress(projectId, [input.steps, input.settings])) throw new ScenarioError('remote.error.otherProject');
   const existing = id ? await prisma.testScenario.findFirst({ where: { id, projectId } }) : null;
   if (id && !existing) throw new ScenarioError('tests.error.scenario');
   const secrets = mergeSecrets(existing ? secretsOf(existing) : {}, input.secrets);

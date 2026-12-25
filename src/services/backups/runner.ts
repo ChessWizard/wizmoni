@@ -8,6 +8,7 @@ import { decryptJson } from '@/services/auth/crypto';
 import { deleteSnapshot } from '@/services/gcp/compute';
 import { notify } from '@/services/notifications/notify';
 import { underHome } from '@/services/paths';
+import { forExport, inProject } from '@/services/remote/context';
 import type { ResourceRecord } from '@/services/resources/repo';
 import { getResource } from '@/services/resources/repo';
 import { describeError } from '@/core/format/errors';
@@ -138,7 +139,7 @@ export async function runPolicy(policyId: string, trigger: 'schedule' | 'manual'
       for (const id of missing) log.push(`copy target ${id} no longer exists; skipped`);
       const raw = join(staging, 'raw');
       await mkdir(raw, { recursive: true, mode: 0o700 });
-      items = await produceFiles(strategy, { resource, options: policy.options, keepEnv: everyEncrypts([primary, ...copies]), raw, log });
+      items = await inProject(policy.projectId, () => forExport(() => produceFiles(strategy, { resource, options: policy.options, keepEnv: everyEncrypts([primary, ...copies]), raw, log })));
 
       const groups = new Map<string, { passphrase: string | null; targets: TargetRecord[] }>();
       for (const target of [primary, ...copies]) {
@@ -168,7 +169,7 @@ export async function runPolicy(policyId: string, trigger: 'schedule' | 'manual'
       items = items.map((item) => ({ ...item, location: `${location}/${item.location}` }));
     } else {
       const target = STRATEGY_STORAGE[strategy] === 'bucket' ? await targetRecord(policy.targetId) : null;
-      const result = await produceInPlace(strategy, { resource, options: policy.options, keepEnv: false, policyId: policy.id, projectSlug: policy.project.slug, stamp, target, log });
+      const result = await inProject(policy.projectId, () => forExport(() => produceInPlace(strategy, { resource, options: policy.options, keepEnv: false, policyId: policy.id, projectSlug: policy.project.slug, stamp, target, log })));
       items = result.items;
       location = result.location;
       destinations.push(...result.destinations);

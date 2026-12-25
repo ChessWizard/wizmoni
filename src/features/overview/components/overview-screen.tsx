@@ -18,6 +18,7 @@ import { SeverityChip, StatusChip, StatusDot } from '@/shared/ui/status';
 import type { Positions } from '@/core/topology/layout';
 import { TopologyMap } from '@/features/topology/components/topology-map';
 import { OnpremCard } from '@/features/onprem/components/onprem-card';
+import { CollectLine } from '@/features/resources/components/collect-error';
 import { InvalidResourcesNotice } from '@/features/resources/components/invalid-resources';
 
 export interface OverviewFinding {
@@ -246,7 +247,7 @@ export function OverviewScreen({
                       <StatusDot status={resource.status} />
                       <b>{resource.name}</b>
                     </Link>
-                    {resource.error ? <div className="error-text xs trunc" title={resource.error}>{resource.error}</div> : null}
+                    <CollectLine error={resource.error} />
                   </td>
                   <td>
                     <span className="row small">
@@ -268,6 +269,8 @@ export function OverviewScreen({
                           ? format.rate(resource.headline.queryRate as number | null)
                         : resource.kind === 'postgres'
                           ? format.rate(resource.headline.tps as number | null)
+                        : resource.kind === 'machine'
+                          ? format.percent(resource.headline.cpuPct === null || resource.headline.cpuPct === undefined ? null : (resource.headline.cpuPct as number) / 100, 0)
                         : resource.kind === 'endpoint'
                         ? resource.headline.latencyMs === null || resource.headline.latencyMs === undefined
                           ? '—'

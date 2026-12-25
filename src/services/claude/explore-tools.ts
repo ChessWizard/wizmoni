@@ -11,7 +11,7 @@ import { prisma } from '@/services/db/client';
 import { explorerOffer, runExplorer } from '@/services/explorer/run';
 import { querySchema } from '@/services/explorer/schema';
 import { notificationsPage } from '@/services/notifications/list';
-import { listResources } from '@/services/resources/repo';
+import { visibleResources } from './visible';
 import { localInventory } from '@/services/security/inventory';
 import { searchTraces, traceDetail, traceServices } from '@/services/traces/read';
 import { translateDynamic } from '@/shared/i18n/translate';
@@ -42,7 +42,7 @@ function limit(input: Input, max: number, fallback: number): number {
 async function resourceOf(project: Project, wanted: string | null) {
   if (!wanted) return null;
   const lower = wanted.toLowerCase();
-  return (await listResources(project.id)).find((item) => item.id === wanted || item.name.toLowerCase() === lower) ?? null;
+  return (await visibleResources(project.id)).find((item) => item.id === wanted || item.name.toLowerCase() === lower) ?? null;
 }
 
 function paramsOf(input: Input): Record<string, unknown> {

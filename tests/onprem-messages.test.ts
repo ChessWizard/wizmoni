@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Licence, ProductRelease, Upgrade } from '@prisma/client';
 import type { CustomerMessage } from '@/core/onprem/mail';
 import { htmlMessage, plainMessage } from '@/core/onprem/mail';
+import type { ServerPlace } from '@/core/onprem/tool';
 import { UPGRADE_STATES } from '@/core/onprem/upgrade';
 import type { InstallationWithProduct } from '@/services/onprem/installations';
 import type { Approval } from '@/services/onprem/upgrades';
@@ -19,6 +20,8 @@ const release = (over: Partial<ProductRelease> = {}) =>
   ({ version: '1.6.0', kind: 'feature', reversible: true, downtimeMin: 10, deadline: at('2027-01-15T23:59:59Z'), releasedAt: at('2026-12-01T00:00:00Z'), notes: { en: 'Faster <search>', tr: 'Daha hızlı <arama>' }, ...over }) as unknown as ProductRelease;
 const upgrade = (over: Partial<Upgrade> = {}) =>
   ({ id: 'u1', kind: 'upgrade', state: 'planned', fromVersion: '1.5.0', toVersion: '1.6.0', note: 'After the stock count', startsAt: at('2026-12-24T19:00:00Z'), endsAt: at('2026-12-24T21:00:00Z'), approvedBy: 'Ada', approvedAt: at('2026-12-23T12:00:00Z'), ...over }) as Upgrade;
+
+const PLACES: ServerPlace[] = [{ folder: '/opt/orders-suite', script: 'orders.sh', servers: [] }];
 
 const RAW = /\{\w+\}|customer(?:Mail|Page|Package)\.|(?:^|[\s>])(?:licence|expiry|updates|release|approval|result|fact|state)\.(?!jwt)[a-z]/m;
 
@@ -40,15 +43,15 @@ describe('messages to a customer', () => {
       for (const access of ['connected', 'limited', 'offline']) {
         for (const mode of ['customer', 'managed', 'bundle']) {
           const row = installation({ language, access, mode });
-          clean(mails.licenceMessage(row, licence()));
-          clean(mails.licenceMessage(row, licence({ expiresAt: null, updatesUntil: null, planName: '', servers: null })));
+          clean(mails.licenceMessage(row, licence(), PLACES));
+          clean(mails.licenceMessage(row, licence({ expiresAt: null, updatesUntil: null, planName: '', servers: null }), PLACES));
           for (const kind of ['expiry', 'updates'] as const) {
             clean(mails.endingMessage(row, licence(), kind, NOW));
             clean(mails.endingMessage(row, licence(), kind, NOW + 30 * 86_400_000));
           }
           for (const covered of [licence(), null]) {
-            clean(mails.releaseMessage(row, release(), covered, NOW));
-            clean(mails.releaseMessage(row, release({ kind: 'security', reversible: false, downtimeMin: null, deadline: null }), covered, NOW));
+            clean(mails.releaseMessage(row, release(), covered, PLACES, NOW));
+            clean(mails.releaseMessage(row, release({ kind: 'security', reversible: false, downtimeMin: null, deadline: null }), covered, PLACES, NOW));
           }
           clean(mails.approvalMessage(row, upgrade(), release(), 'https://updates.example.com/api/onprem/approvals/abc'));
           clean(mails.approvalMessage(row, upgrade({ kind: 'rollback', fromVersion: null }), null, 'https://updates.example.com/api/onprem/approvals/abc'));
@@ -60,19 +63,34 @@ describe('messages to a customer', () => {
 
   it('carry the licence file only when the servers cannot fetch it', async () => {
     const { licenceMessage } = await import('@/services/onprem/mails');
-    expect(plainMessage(licenceMessage(installation(), licence()))).not.toContain('aaa.bbb.ccc');
-    const file = plainMessage(licenceMessage(installation({ access: 'offline', mode: 'bundle' }), licence()));
+    expect(plainMessage(licenceMessage(installation(), licence(), PLACES))).not.toContain('aaa.bbb.ccc');
+    const file = plainMessage(licenceMessage(installation({ access: 'offline', mode: 'bundle' }), licence(), PLACES));
     expect(file).toContain('aaa.bbb.ccc');
-    expect(file).toContain('licence install licence.jwt');
+    expect(file).toContain('sudo sh /opt/orders-suite/orders.sh licence install licence.jwt');
+  });
+
+  it('name the script and its folder as they are on each server', async () => {
+    const { releaseMessage } = await import('@/services/onprem/mails');
+    const places: ServerPlace[] = [
+      { folder: '/opt/orders-suite', script: 'orders.sh', servers: ['app-1', 'app-2'] },
+      { folder: '/srv/orders', script: 'tools/orders.sh', servers: ['db-1'] },
+      { folder: null, script: 'former.sh', servers: ['old-1'] },
+    ];
+    for (const language of ['en', 'tr']) {
+      const message = releaseMessage(installation({ language }), release(), licence(), places, NOW);
+      const text = clean(message);
+      expect(text).toMatch(/app-1, app-2[\s\S]*sudo sh \/opt\/orders-suite\/orders\.sh upgrade[\s\S]*db-1[\s\S]*sudo sh \/srv\/orders\/tools\/orders\.sh upgrade[\s\S]*old-1[\s\S]*sudo sh former\.sh upgrade/);
+      expect(clean(releaseMessage(installation({ language }), release(), licence(), PLACES, NOW))).not.toContain('app-1');
+    }
   });
 
   it('give the command only to a customer who may run it now', async () => {
     const { releaseMessage } = await import('@/services/onprem/mails');
-    const command = /sudo sh wizmoni-onprem\.sh upgrade/;
-    expect(plainMessage(releaseMessage(installation(), release(), licence(), NOW))).toMatch(command);
-    expect(plainMessage(releaseMessage(installation({ mode: 'managed' }), release(), licence(), NOW))).not.toMatch(command);
-    expect(plainMessage(releaseMessage(installation({ access: 'offline', mode: 'bundle' }), release(), licence(), NOW))).not.toMatch(command);
-    expect(plainMessage(releaseMessage(installation(), release(), licence({ updatesUntil: at('2026-06-30T23:59:59Z') }), NOW))).not.toMatch(command);
+    const command = /sudo sh \/opt\/orders-suite\/orders\.sh upgrade/;
+    expect(plainMessage(releaseMessage(installation(), release(), licence(), PLACES, NOW))).toMatch(command);
+    expect(plainMessage(releaseMessage(installation({ mode: 'managed' }), release(), licence(), PLACES, NOW))).not.toMatch(command);
+    expect(plainMessage(releaseMessage(installation({ access: 'offline', mode: 'bundle' }), release(), licence(), PLACES, NOW))).not.toMatch(command);
+    expect(plainMessage(releaseMessage(installation(), release(), licence({ updatesUntil: at('2026-06-30T23:59:59Z') }), PLACES, NOW))).not.toMatch(command);
   });
 });
 

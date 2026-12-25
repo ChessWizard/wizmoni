@@ -4,6 +4,37 @@ Her sürümün getirdikleri, en yenisi önce. Her sürümün imajı Docker Hub'd
 
 [English](CHANGELOG.md)
 
+## 0.1.0-beta.18
+
+### Yeni
+
+- **Müşteri sunucularına uzaktan erişim** — müşteri izin verdiğinde onun sunucusunu da kendi sunucularınız gibi görür ve yönetirsiniz: ölçümleri, bulguları, logları, sorguları, kontrolleri ve yedekleriyle kaynaklar; yeniden başlatma, ayarlar ve ürününüzün komutları. Müşteri erişimi tek komutla açar, nelere ve ne zamana kadar izin verdiğini seçer, istediği an duraklatır ya da kapatır ([Uzaktan erişim](docs/tr/44-remote-access.md)).
+- **Güvenli tasarım** — müşterinin sunucusundaki küçük bir ajan bağlantıyı kendisi açar; bu yüzden orada port açılmaz. Her isteği müşterinin seçimlerine göre denetler, veritabanlarını yalnızca okuyabilen kullanıcılarla okur, bütün parolaları sunucuda bırakır ve müşterinin okuyabildiği bir kayıt tutar. Bağlantının ayrıca kendi şifrelemesi vardır; müşteriyle kontrol kodunu karşılaştırmadan hiçbir şeye yanıt verilmez ([Sunucu nasıl korunur](docs/tr/44-remote-access.md#sunucu-nasıl-korunur)).
+- **Makineler** — müşteri sunucusu için yeni bir kaynak türü: işlemci, bellek, diskler ve ürünün konteynerleri; dolan disk, biten bellek, duran ya da sürekli yeniden başlayan konteynerler için bulgularla ([Projeler ve kaynaklar](docs/tr/03-projects-resources.md#kaynak-türleri)).
+- **Müşteri sunucusunda ayarlar** — bir ortam, değerlerini oraya gönderebilir. Sunucu eski ayarları saklar, değişen servisleri yeniden başlatır ve bir servis sağlıklı açılmazsa eskilerine döner ([Ayarlar](docs/tr/44-remote-access.md#ayarlar)).
+- **Müşteri sunucularındaki betiğe kendi adınız** — `wizmoni-onprem.sh` artık zorunlu bir ad değil. Betiğin adını, isterseniz bir alt klasörle birlikte, ve ürünün hangi klasörde durduğunu ürün belirler; bir müşteriye özel olanı da girebilirsiniz. Komutlar, paketler ve e-postalar buna uyar, sunucu da betiğinin gerçekten nerede olduğunu bildirir ([Sunuculardaki betik](docs/tr/43-onprem.md#sunuculardaki-betik)).
+- **Betiği al** — betiği üç yolla verebilirsiniz: sunucu indirir, siz dosya olarak kopyalarsınız ya da tek bir komutu terminale yapıştırırsınız. Her yol, betiğin değişmeden geldiğini doğrular, onu yerine koyar ve başka bir dosyanın üzerine asla yazmaz ([Sunucuları bağlamak](docs/tr/43-onprem.md#sunucuları-bağlamak)).
+- **Her türden ürün** — betik artık Docker Compose'un yanında başka klasörlerdeki Compose projelerini, Docker stack'lerini, tek tek konteynerleri ve systemd servislerini de izler ve yükseltir. Docker yalnızca ürün onu kullanıyorsa gerekir; Kubernetes gibi bambaşka bir yerde çalışan ürün, sağlık adresiyle değerlendirilir ([Ürün nasıl çalışıyor](docs/tr/43-onprem.md#ürün-nasıl-çalışıyor)).
+
+### İyileştirmeler
+
+- Bir sürümün **sağlık adresi** artık yükseltmeden önce denetleniyor, geri dönüşte bekleniyor ve sunucunun kartında görünüyor.
+- **Durmadan çöken bir servis** yükseltmeden sonra artık sağlıklı sayılmıyor: kendi sağlık kontrolü olmayan bir servisin on saniye ayakta kalması gerekiyor.
+- **Betikle yapılan ilk yükseltme**, kurulu sürüm betiği hiç tanımasa bile geri dönebiliyor: sürüm, bunun için gereken başlatma betiğini `formerStart` ile gösterir ([Sürüm yayınlamak](docs/tr/43-onprem.md#sürüm-yayınlamak)).
+- **Kapalı ağlarda** paketin `README.txt` dosyası her sunucunun komutlarını birebir sıralıyor; sürümde imaj yoksa imaj adımını yazmıyor.
+- **Claude**, bir müşterinin sunucusunu yalnızca o müşteri izin verdiyse okur; izin yoksa kaynakları her sorunun ve analizin dışında kalır ([Claude ne görür](docs/tr/44-remote-access.md#claude-ne-görür)).
+- **Bildirimler**, müşteri uzaktan erişimi açtığında, değiştirdiğinde ya da kapattığında ve sunucusu bağlı olmadığında haber verir ([Bildirimler](docs/tr/10-notifications.md)).
+
+### Yükseltme notları
+
+- Üç veritabanı migration'ı (`20261231220000_remote_access`, `20261231230000_product_script`, `20261231231000_installation_place`) konteyner açılırken uygulanır. Bir tablo ve dört kolon ekler, veri değiştirmez.
+- Bağlı sunucular çalışmaya devam eder: betikleri, `wizmoni-onprem.sh` adı, `.wizmoni-onprem` klasörü ve eski indirme adresleri geçerli kalır. Yeni sunucular, **Ürünler → Ayarlar → Sunuculardaki betik** altında başka bir şey seçmezseniz `onprem.sh` ve `.onprem` kullanır.
+- O sunuculardaki betik eskidir ve buradaki yenilikleri yapamaz. Her sunucunun kartı bunu söyler; oradaki **Betik**, onu bir kez yenileyen komutları gösterir ([Betiği güncel tutmak](docs/tr/43-onprem.md#betiği-güncel-tutmak)).
+- Sürümlerinizdeki betikler değerleri artık `RELEASE_FROM`, `RELEASE_TO`, `RELEASE_ROLE`, `RELEASE_APP`, `RELEASE_BUNDLE` ve `RELEASE_BACKUP` değişkenlerinde bulur. Sunucudaki eski betik yalnızca `WIZMONI_` ile başlayan eski adları, yeni bir sunucu ise yalnızca yenilerini bilir; ikisi bir aradayken `${RELEASE_TO:-$WIZMONI_TO}` yazın.
+- CI'ınızda sürüm betiğinin adı artık `onprem-release.sh`; `RELEASE_KEY` ve `RELEASE_TOKEN` değişkenlerini okur. Adı hâlâ `wizmoni-release.sh` olan bir dosya `WIZMONI_RELEASE_KEY` ve `WIZMONI_RELEASE_TOKEN` değişkenlerini okumayı sürdürür.
+- Hiçbir şey kendiliğinden açılmaz. Uzaktan erişim için güncel betiği müşterilerinizin sunucularına koyun; isterseniz bir sürüme `access/profile.json` dosyasını da ekleyin ([Ürününüzü hazırlamak](docs/tr/44-remote-access.md#ürününüzü-hazırlamak)).
+- Yeni adresler `/api/onprem/access/` altındadır; yalnızca `/api/onprem/` yolunu ileten bir alan adında değişiklik gerekmez. wizmoni'nin önündeki proxy, bir isteğin 30 saniye beklemesine izin vermelidir.
+
 ## 0.1.0-beta.17
 
 ### Yeni

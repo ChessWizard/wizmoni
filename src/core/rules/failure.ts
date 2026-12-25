@@ -1,6 +1,6 @@
 import type { FailureClass, ReachContext } from '../insights/reach';
 import { CONFIRM_GAP, CONFIRM_STATE } from '../insights/confirm';
-import { classifyFailure, failureParams, verdictOf } from '../insights/reach';
+import { accessGap, classifyFailure, failureParams, verdictOf } from '../insights/reach';
 import type { ResourceKind } from '../resources/kinds';
 import type { RuleDefinition, RuleHit, Severity } from './types';
 
@@ -47,7 +47,7 @@ export function unreadableRule(kind: ResourceKind, fixes: number): RuleDefinitio
     evaluate({ error, reach }) {
       if (!error) return [];
       const failure = failureOf(error);
-      if (verdictOf(failure, reach) !== 'unreadable') return [];
+      if (accessGap(failure) || verdictOf(failure, reach) !== 'unreadable') return [];
       const params = failureParams(error, failure, reach);
       const why = reach?.outage ? 'outage' : reach?.peerSeen === true ? 'peers' : 'direct';
       return [{ subject: 'server', severity: unreadableSeverity(reach), params: { ...params, why: `msg:reach.why.${why}` }, evidence: { error, failure, outage: reach?.outage ?? null, peerSeen: reach?.peerSeen ?? null } }];
@@ -64,6 +64,7 @@ export function platformGap(current: PlatformView | null, error: string | null, 
   const reason = error ?? (current && current.platform !== 'none' && !current.platformInfo.reachable ? current.platformInfo.error || '—' : null);
   if (reason === null) return [];
   const failure = failureOf(reason);
+  if (accessGap(failure)) return [];
   return [
     {
       subject: 'platform',

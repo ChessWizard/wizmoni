@@ -36,6 +36,7 @@ import { END_REASONS, FAULT_TYPES, RUN_STATUSES, VERDICTS } from '@/core/plannin
 import { FAILURE_BEHAVIOURS } from '@/core/planning/dependencies';
 import { FORECAST_KEYS } from '@/core/planning/forecast';
 import { LOAD_FORMATS, LOAD_SIGNALS } from '@/core/planning/loadtest';
+import { GRANTS, REMOTE_TYPES } from '@/core/remote/model';
 import { RESOURCE_KINDS, WORKER_PLATFORMS } from '@/core/resources/kinds';
 import { RULES } from '@/core/rules/catalog';
 import { SEVERITIES } from '@/core/rules/types';
@@ -210,6 +211,14 @@ describe('keys chosen at runtime', () => {
       ['statusPage.incident.', ['investigating', 'identified', 'monitoring', 'resolved']],
       ['mobile.scope.', ['all', 'mine']],
       ['onprem.tab.', ONPREM_TABS],
+      ['remote.grant.', GRANTS.flatMap((grant) => [grant, `${grant}Hint`])],
+      ['remote.type.', REMOTE_TYPES],
+      ['remote.service.', ['external', 'missing']],
+      ['remote.standing.', ['none', 'waiting', 'connected', 'closed', 'away', 'awayHint', 'paused', 'pausedHint', 'ended', 'endedHint', 'connectedHint', 'closedHint']],
+      ['remote.container.', ['restart', 'stop', 'start'].flatMap((action) => [action, `${action}Title`, `${action}Body`])],
+      ['remote.saved.', ['confirmed', 'ended', 'added', 'restart', 'stop', 'start']],
+      ['remote.task.', ['waiting', 'running', 'done', 'failed']],
+      ['remote.error.', ['away', 'refused', 'lost', 'failed']],
       ['onprem.access.', INSTALL_ACCESS.flatMap((access) => [access, `${access}Hint`])],
       ['onprem.ability.', ACCESS_ABILITIES.flatMap((ability) => [ability, `${ability}.self`, `${ability}.hand`])],
       ['onprem.mode.', UPGRADE_MODES.flatMap((mode) => [mode, `${mode}Hint`])],
@@ -229,6 +238,7 @@ describe('keys chosen at runtime', () => {
       ['onprem.path.partly.', ['version', 'licence', 'path']],
       ['onprem.connect.hours.', CODE_HOURS.map(String)],
       ['onprem.mails.kind.', MAIL_KINDS],
+      ['onprem.mail.title.', ['licence', 'expiry', 'updates', 'release']],
       ['products.tab.', PRODUCT_TABS],
       ['products.releaseState.', RELEASE_STATES.flatMap((state) => [state, `${state}Hint`])],
       ['products.releaseKind.', RELEASE_KINDS.flatMap((kind) => [kind, `${kind}Hint`])],
@@ -301,9 +311,9 @@ describe('keys chosen at runtime', () => {
 
   it('cover every on-premises and product error the code can return', () => {
     const keys = new Set<string>();
-    const files = ['src/core/onprem', 'src/services/onprem', 'src/features/onprem', 'src/features/products', 'src/app/api/installations', 'src/app/api/products'].flatMap(sources);
+    const files = ['src/core/onprem', 'src/services/onprem', 'src/features/onprem', 'src/features/products', 'src/app/api/installations', 'src/app/api/products', 'src/services/remote', 'src/core/remote', 'src/services/environments/targets'].flatMap(sources);
     for (const file of files) {
-      for (const match of readFileSync(file, 'utf8').matchAll(/'((?:onprem|products)\.(?:error|saved)\.[\w-]+)'/g)) keys.add(match[1]);
+      for (const match of readFileSync(file, 'utf8').matchAll(/'((?:onprem|products|remote|env)\.(?:error|saved)\.[\w-]+)'/g)) keys.add(match[1]);
     }
     expect(keys.size).toBeGreaterThan(80);
     for (const key of keys) expect(EN, key).toHaveProperty([key]);

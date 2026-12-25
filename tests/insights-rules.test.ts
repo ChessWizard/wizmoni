@@ -189,6 +189,9 @@ describe('finding links', () => {
     expect(links[1].href).toBe('/p/demo/resources/api/explorer?q=cloudrun.revisions');
     const nowhere = { id: 'w', kind: 'worker' as const, config: { platform: 'none' } };
     expect(findingLinks('demo', finding('worker.not_ready', 'service'), nowhere, now)).toEqual([]);
+    const machine = { id: 'm', kind: 'machine' as const, config: { address: 'http://agent.k3k3k3k3k3k3k3.agent.internal' } };
+    expect(findingLinks('demo', finding('machine.container.down', 'container:web'), machine, now)).toEqual([{ kind: 'remote', href: '/p/demo/onprem?tab=remote' }]);
+    expect(findingLinks('demo', finding('machine.disk.full', 'disk:root'), machine, now)).toEqual([]);
   });
 
   it('points certificate, backup and relation findings at the page that fixes them', () => {

@@ -9,6 +9,7 @@ import { describeError } from '@/core/format/errors';
 import { audit } from '@/services/audit/log';
 import type { Reachable } from '@/services/hosts/access';
 import { reachableTargets } from '@/services/hosts/access';
+import { inProject } from '@/services/remote/context';
 import type { ResourceRecord } from '@/services/resources/repo';
 import { getResource } from '@/services/resources/repo';
 import { clickhouseQuery } from './clickhouse';
@@ -117,12 +118,12 @@ export async function runExplorer(input: {
   }
   try {
     if (query.scope === 'shared') {
-      const result = await natsSharedQuery(query.id, targets, checked.params);
+      const result = await inProject(resource.projectId, () => natsSharedQuery(query.id, targets, checked.params));
       return { result, ms: Date.now() - started, ranOn: targets.map((target) => target.name), failures: [] };
     }
     const runnable = targets.filter((target) => canRun(query, target) && (!input.member || target.id === input.member || target.name === input.member));
     if (!runnable.length) return { error: 'explorer.error.noMember', status: 400 };
-    const settled = await Promise.allSettled(runnable.map((target) => runOn(query.id, target, checked.params)));
+    const settled = await Promise.allSettled(runnable.map((target) => inProject(resource.projectId, () => runOn(query.id, target, checked.params))));
     const results: { member: string; result: ExplorerResult }[] = [];
     const failures: { member: string; error: string }[] = [];
     settled.forEach((outcome, index) => {

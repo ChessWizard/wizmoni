@@ -11,12 +11,14 @@ import { readyAgentFor } from '@/services/agent/registry';
 import { prisma } from '@/services/db/client';
 import { onFinding } from '@/services/insights/findings';
 import { notify } from '@/services/notifications/notify';
+import { hiddenFromAssistant } from '@/services/remote/addresses';
 import { projectClaude } from '@/services/settings/project-claude';
 import { anthropicKey, assistantSettings } from '@/services/settings/settings';
 import { buildContext } from './context';
 import type { AnalysisOutcome } from './engines';
 import { agentAnalysis, apiAnalysis, cliAnalysis } from './engines';
 import { findingParams, planOf, playbookFor, storePlaybook } from './playbooks';
+import { NOT_ALLOWED } from './visible';
 
 /**
  * An analysis is a one-shot reading that returns a summary and a prioritised list of
@@ -97,6 +99,10 @@ export async function startAnalysis(input: StartAnalysis): Promise<string> {
       where: { id: row.id },
       data: { status: 'FAILED', finishedAt: new Date(), error: 'You have no paired machine online with Claude Code. Pair one under Settings and start the agent, or choose another engine for analysis.' },
     });
+    return row.id;
+  }
+  if (row.resourceId && (await hiddenFromAssistant(input.projectId)).has(row.resourceId)) {
+    await prisma.analysis.update({ where: { id: row.id }, data: { status: 'FAILED', finishedAt: new Date(), error: NOT_ALLOWED } });
     return row.id;
   }
   void execute(row.id, agent ? { id: agent.id, name: agent.name } : null);

@@ -146,6 +146,7 @@ export type ReleaseImage = z.infer<typeof imageSchema>;
 const stepSchema = z
   .object({
     name: z.string().min(1).max(80).regex(PRINTABLE),
+    names: z.record(z.string().regex(/^[a-z]{2}$/), z.string().min(1).max(80).regex(PRINTABLE)).optional(),
     run: z.string().max(200).regex(BUNDLE_PATH).optional(),
     do: z.enum(RELEASE_ACTIONS).optional(),
     roles,
@@ -176,6 +177,7 @@ export const manifestSchema = z.object({
   images: z.array(imageSchema).max(100).default([]),
   bundle: z.object({ sha256: z.string().regex(/^[0-9a-f]{64}$/) }).optional(),
   start: z.string().max(200).regex(BUNDLE_PATH).optional(),
+  formerStart: z.string().max(200).regex(BUNDLE_PATH).optional(),
   env: z.record(z.string().regex(ENV_NAME), z.string().regex(ENV_VALUE)).default({}),
   steps: z.array(stepSchema).max(40).default([]),
   health: z.object({ url: z.string().max(400).regex(HEALTH_URL).optional(), seconds: z.number().int().min(10).max(3600).default(180) }).default({ seconds: 180 }),

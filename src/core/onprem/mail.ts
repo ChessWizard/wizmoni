@@ -18,9 +18,6 @@ export interface CustomerMessage {
   footer: string;
 }
 
-export const TOOL_FILE = 'wizmoni-onprem.sh';
-export const RELEASE_TOOL_FILE = 'wizmoni-release.sh';
-
 export type DeliveryWay = 'self' | 'file';
 
 export function licenceWay(access: InstallAccess): DeliveryWay {

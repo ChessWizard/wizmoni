@@ -1,10 +1,9 @@
 import { Resolver } from 'node:dns/promises';
-import { connect as tcpConnect } from 'node:net';
-import { connect as tlsConnect } from 'node:tls';
 import type { Assertion, AssertionOutcome, CheckConfig, CheckResult, DnsCheck, HttpCheck, HttpStep, StepResult, TcpCheck } from '@/core/checks/model';
 import { evaluateAssertion, fillTemplate, readPath, stepError, summarise, textOf } from '@/core/checks/model';
 import { statusMatches } from '@/core/endpoints/derive';
 import { describeError } from '@/core/format/errors';
+import { dial, dialTls } from '@/services/net/dial';
 import { httpCall } from '@/services/net/http';
 
 const REDIRECTS = [301, 302, 303, 307, 308];
@@ -138,8 +137,8 @@ function connectOnce(config: TcpCheck, timeoutMs: number): Promise<{ latencyMs: 
     const started = performance.now();
     const host = config.host.replace(/^\[|\]$/g, '');
     const socket = config.tls
-      ? tlsConnect({ host, port: config.port, servername: config.serverName || (/^[\d.:]+$/.test(host) ? undefined : host), rejectUnauthorized: !config.insecure })
-      : tcpConnect({ host, port: config.port });
+      ? dialTls({ host, port: config.port }, { servername: config.serverName || (/^[\d.:]+$/.test(host) ? undefined : host), rejectUnauthorized: !config.insecure })
+      : dial({ host, port: config.port });
     let settled = false;
     const finish = (error: Error | null) => {
       if (settled) return;

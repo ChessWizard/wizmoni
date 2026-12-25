@@ -25,7 +25,7 @@ import { executionsOf } from '@/services/executions/read';
 import { reachable } from '@/services/hosts/access';
 import { onpremView } from '@/services/onprem/view';
 import type { UpgradeView } from '@/services/onprem/view';
-import { listResources } from '@/services/resources/repo';
+import { visibleResources } from './visible';
 import { testsOverview } from '@/services/tests/runs';
 import { translateDynamic } from '@/shared/i18n/translate';
 
@@ -66,7 +66,7 @@ async function repositoryId(projectId: string, wanted: string | null): Promise<s
 async function resourceOf(projectId: string, wanted: string | null) {
   if (!wanted) return null;
   const lower = wanted.toLowerCase();
-  return (await listResources(projectId)).find((item) => item.name.toLowerCase() === lower || item.id === wanted) ?? null;
+  return (await visibleResources(projectId)).find((item) => item.name.toLowerCase() === lower || item.id === wanted) ?? null;
 }
 
 const RUN_FILTER: Record<string, RunFilter> = { all: 'all', active: 'active', deploys: 'deploys', failed: 'failed' };
@@ -192,7 +192,7 @@ async function listTestRuns(project: Project, input: Input) {
 }
 
 async function listJobRuns(project: Project, input: Input) {
-  const resources = await listResources(project.id);
+  const resources = await visibleResources(project.id);
   const jobs = [];
   for (const resource of resources) {
     if (resource.kind === 'cluster') continue;
@@ -399,6 +399,7 @@ async function getInstallation(project: Project, userId: string) {
       allowsUpgradesFromHere: server.managed,
       hardwareChanged: server.machineBefore !== null,
       servicesInTrouble: server.troubled,
+      healthAddressAnswers: server.facts.answers,
       diskFreeMb: server.facts.diskFreeMb,
     })),
     openUpgrade: item.open && installationUpgrade(item.open),

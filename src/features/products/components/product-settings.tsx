@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import type { RegistryKind } from '@/core/onprem/model';
 import { REGISTRY_KINDS } from '@/core/onprem/model';
+import { checkDraft, chosenPlace, draftOf, scriptPath } from '@/core/onprem/tool';
 import type { PlaceChoice, ProductView } from '@/services/onprem/view';
 import { useTranslator } from '@/shared/i18n/provider';
 import { Icon } from '@/shared/ui/icons';
@@ -12,7 +13,8 @@ import { Kv, Notice, Panel } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
 import type { Flash } from '@/features/onprem/components/onprem-bits';
 import { Choices, Problem, useRun } from '@/features/onprem/components/onprem-bits';
-import { deleteProductAction, saveRegistryAction, saveServerAddressAction } from '../actions';
+import { PlaceFields } from '@/features/onprem/components/place-fields';
+import { deleteProductAction, savePlaceAction, saveRegistryAction, saveServerAddressAction } from '../actions';
 import { ProductForm } from './product-form';
 
 function RegistryForm({ product, credentials, onSaved }: { product: ProductView; credentials: PlaceChoice[]; onSaved: (flash: Flash) => void }) {
@@ -83,6 +85,35 @@ function RegistryForm({ product, credentials, onSaved }: { product: ProductView;
       <Problem failure={failure} />
       <div className="row">
         <button type="submit" className="btn btn-primary" disabled={pending || (draft.kind === 'gcp' && !draft.credentialId)}>
+          <Icon name={pending ? 'refresh' : 'check'} size={15} className={pending ? 'spin' : undefined} />
+          {t('common.save')}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function PlaceForm({ product, onSaved }: { product: ProductView; onSaved: (flash: Flash) => void }) {
+  const t = useTranslator();
+  const [draft, setDraft] = useState(() => draftOf(product.place));
+  const { pending, failure, run } = useRun();
+  const { wrong } = checkDraft(product.slug, draft);
+  return (
+    <form
+      className="form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        run(
+          () => savePlaceAction(product.id, draft).then((outcome) => outcome ?? { ok: '' }),
+          () => onSaved({ tone: 'ok', text: t('form.saved') }),
+        );
+      }}
+    >
+      <p className="small muted">{t('products.place.about')}</p>
+      <PlaceFields id="product-place" slug={product.slug} draft={draft} wrong={wrong} onChange={setDraft} />
+      <Problem failure={failure} />
+      <div className="row">
+        <button type="submit" className="btn btn-primary" disabled={pending || wrong.length > 0}>
           <Icon name={pending ? 'refresh' : 'check'} size={15} className={pending ? 'spin' : undefined} />
           {t('common.save')}
         </button>
@@ -178,6 +209,7 @@ export function ProductSettings({ product, credentials, canConfigure, onFlash }:
             [t('products.field.name'), product.name],
             [t('products.field.lines'), String(product.supportedLines)],
             [t('products.registry.title'), t(`products.registry.${product.registry.kind}`)],
+            [t('onprem.place.title'), <span key="script" className="mono break">{scriptPath(chosenPlace(product.slug, product.place))}</span>],
             [t('products.address.label'), product.address ?? '—'],
           ]}
         />
@@ -187,6 +219,9 @@ export function ProductSettings({ product, credentials, canConfigure, onFlash }:
     <>
       <Panel title={t('products.settings.title')} icon="settings">
         <ProductForm product={product} onSaved={onFlash} />
+      </Panel>
+      <Panel title={t('onprem.place.title')} icon="terminal">
+        <PlaceForm product={product} onSaved={onFlash} />
       </Panel>
       <Panel title={t('products.registry.title')} icon="package">
         <RegistryForm product={product} credentials={credentials} onSaved={onFlash} />

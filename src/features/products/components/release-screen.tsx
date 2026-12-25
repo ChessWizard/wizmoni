@@ -245,7 +245,7 @@ function Contents({ release }: { release: ReleaseView }) {
           <ol className="op-plan-steps">
             {content.steps.map((step, index) => (
               <li key={index}>
-                <span className="small break">{step.name}</span>
+                <span className="small break">{step.names?.[t.locale] ?? step.name}</span>
                 <span className="row wrap">
                   {step.run ? <code className="xs">{step.run}</code> : <Chip>{t(`products.contents.do.${step.do ?? 'up'}`)}</Chip>}
                   {step.roles.map((role) => (

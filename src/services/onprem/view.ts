@@ -6,13 +6,14 @@ import { attentionOf } from '@/core/onprem/attention';
 import type { LicenceLimit, LicencePlan, LicenceState } from '@/core/onprem/licence';
 import { plansOf } from '@/core/onprem/licence';
 import type { MailKind } from '@/core/onprem/mail';
-import { RELEASE_TOOL_FILE, TOOL_FILE } from '@/core/onprem/mail';
 import type { Contact, CustomerLanguage, KeyPurpose, KeyState, RegistrySettings } from '@/core/onprem/model';
 import { contactsOf, registryOf } from '@/core/onprem/model';
 import type { Channel, Offer, ReleaseContent, ReleaseFacts, ReleaseKind, ReleaseState, ReleaseWarning, SupportState } from '@/core/onprem/release';
 import { coversRelease, offerFor, offeredTo, parseManifest, releaseWarnings, supportOf } from '@/core/onprem/release';
 import type { ServerFacts } from '@/core/onprem/report';
 import { storedFacts, troubled } from '@/core/onprem/report';
+import type { ChosenPlace, PlaceSettings } from '@/core/onprem/tool';
+import { RELEASE_SCRIPT, chosenPlace } from '@/core/onprem/tool';
 import type { StepRecord, UpgradeKind, UpgradeOrigin, UpgradeState } from '@/core/onprem/upgrade';
 import { isOpenUpgrade, shownSteps } from '@/core/onprem/upgrade';
 import { compareVersions, isNewer } from '@/core/onprem/version';
@@ -30,8 +31,8 @@ import { licencesSignedBy } from './keys';
 import type { CoveredMachine } from './licences';
 import { entitlementFor, limitsOf, machinesOf, stateNow } from './licences';
 import { recipientsOf } from './mails';
-import { factsOfRelease, readContent, readNotes } from './releases';
-import { readTool } from './tool';
+import { factsOfRelease, readContent, readNotes, stepNamesOf } from './releases';
+import { placeFor, scriptFacts } from './tool';
 import type { UpgradeRow } from './upgrades';
 import { canGoBack, historyOf } from './upgrades';
 
@@ -244,7 +245,9 @@ export interface InstallationView {
   versionAt: number | null;
   versionFrom: string | null;
   createdAt: number;
-  product: { id: string; name: string; slug: string; supportedLines: number; plans: LicencePlan[]; registry: RegistrySettings['kind']; signs: boolean; verifies: boolean; releaseKeys: string[] };
+  product: { id: string; name: string; slug: string; supportedLines: number; plans: LicencePlan[]; registry: RegistrySettings['kind']; signs: boolean; verifies: boolean; releaseKeys: string[]; place: ChosenPlace };
+  place: ChosenPlace;
+  ownPlace: boolean;
   support: SupportState;
   offer: Offer;
   attention: Attention[];
@@ -254,7 +257,8 @@ export interface InstallationView {
   servers: ServerView[];
   open: UpgradeView | null;
   history: UpgradeView[];
-  releases: (ReleaseLine & { covered: boolean; newer: boolean })[];
+  stepNames: Record<string, Record<string, string>>;
+  releases: (ReleaseLine & { covered: boolean; newer: boolean; images: number })[];
   mails: MailView[];
   back: string | null;
 }
@@ -265,21 +269,28 @@ export interface OnpremView {
   installation: InstallationView | null;
   address: string | null;
   mailReady: boolean;
-  tool: { name: string; sha256: string | null };
+  script: { sha256: string; version: string; size: number } | null;
+}
+
+function remoteNeed(link: { confirmedAt: Date | null; awayAt: Date | null; endedAt: Date | null } | null): 'waiting' | 'away' | null {
+  if (!link || link.endedAt) return null;
+  if (!link.confirmedAt) return 'waiting';
+  return link.awayAt ? 'away' : null;
 }
 
 const LINES = { manifest: true, signature: true, content: true } as const;
 
 async function installationView(installation: InstallationWithProduct, now: number): Promise<InstallationView> {
   const [servers, licences, upgrades, releases, mails, keys, back] = await Promise.all([
-    prisma.installationServer.findMany({ where: { installationId: installation.id }, orderBy: [{ position: 'asc' }, { name: 'asc' }] }),
+    prisma.installationServer.findMany({ where: { installationId: installation.id }, orderBy: [{ position: 'asc' }, { name: 'asc' }], include: { remote: { select: { confirmedAt: true, awayAt: true, endedAt: true } } } }),
     prisma.licence.findMany({ where: { installationId: installation.id }, orderBy: { createdAt: 'desc' }, take: 50 }),
     historyOf(installation.id),
-    prisma.productRelease.findMany({ where: { productId: installation.productId }, omit: LINES }),
+    prisma.productRelease.findMany({ where: { productId: installation.productId }, omit: { manifest: true, signature: true } }),
     prisma.customerMail.findMany({ where: { installationId: installation.id }, orderBy: { sentAt: 'desc' }, take: 30 }),
     prisma.productKey.findMany({ where: { productId: installation.productId, state: 'active' }, select: { purpose: true, publicKey: true }, orderBy: { createdAt: 'asc' } }),
     canGoBack(installation),
   ]);
+  const named = await prisma.productRelease.findMany({ where: { productId: installation.productId, version: { in: [...new Set(upgrades.map((upgrade) => upgrade.toVersion))] } }, orderBy: { releasedAt: 'asc' }, select: { content: true } });
   const active = licences.find((licence) => licence.state === 'active') ?? null;
   const facts = releases.map(factsOfRelease);
   const entitlement = entitlementFor(active, now);
@@ -300,7 +311,7 @@ async function installationView(installation: InstallationWithProduct, now: numb
       offer,
       licence: licence ? { serial: licence.serial, state: licence.state, startsAt: licence.startsAt, expiresAt: licence.expiresAt, updatesUntil: licence.updatesUntil, servers: licence.servers, machines: licence.machines.map((item) => item.machine) } : null,
       withdrawnLicence,
-      servers: servers.map((server, index) => ({ name: server.name, connected: rows[index].connected, lastSeenAt: rows[index].lastSeenAt, version: server.version, licence: server.licence, machine: server.machine, machineChanged: server.machineBefore !== null, troubled: rows[index].troubled })),
+      servers: servers.map((server, index) => ({ name: server.name, connected: rows[index].connected, lastSeenAt: rows[index].lastSeenAt, version: server.version, licence: server.licence, machine: server.machine, machineChanged: server.machineBefore !== null, troubled: rows[index].troubled, answers: rows[index].facts.answers, remote: remoteNeed(server.remote) })),
       approval: open?.state === 'planned' ? { version: open.to } : null,
       failed: last && (last.state === 'failed' || last.state === 'rolledback') ? { version: last.to, state: last.state } : null,
     },
@@ -330,7 +341,10 @@ async function installationView(installation: InstallationWithProduct, now: numb
       signs: keys.some((key) => key.purpose === 'licence'),
       verifies: keys.some((key) => key.purpose === 'release'),
       releaseKeys: keys.flatMap((key) => (key.purpose === 'release' ? [fingerprintOf(key.publicKey)] : [])),
+      place: chosenPlace(installation.product.slug, installation.product),
     },
+    place: placeFor(installation),
+    ownPlace: installation.place !== null,
     support,
     offer,
     attention,
@@ -340,23 +354,24 @@ async function installationView(installation: InstallationWithProduct, now: numb
     servers: rows,
     open,
     history,
+    stepNames: stepNamesOf(named.map((release) => release.content)),
     releases: releases
       .filter((release) => offeredTo(installation.channel, release.state as ReleaseState) || release.version === installation.version)
       .sort((a, b) => compareVersions(b.version, a.version))
       .slice(0, 60)
-      .map((release) => ({ ...releaseLine(release), covered: coversRelease(entitlement, release.releasedAt.getTime()), newer: !installation.version || isNewer(release.version, installation.version) })),
+      .map((release) => ({ ...releaseLine(release), covered: coversRelease(entitlement, release.releasedAt.getTime()), newer: !installation.version || isNewer(release.version, installation.version), images: readContent(release.content).images.length })),
     mails: mails.map(mailView),
     back,
   };
 }
 
 export async function onpremView(project: { id: string; slug: string; name: string }, now = Date.now()): Promise<OnpremView> {
-  const [installation, products, address, mailReady, tool] = await Promise.all([
+  const [installation, products, address, mailReady, script] = await Promise.all([
     prisma.installation.findUnique({ where: { projectId: project.id }, include: { product: true } }),
     prisma.product.findMany({ orderBy: { name: 'asc' }, select: { id: true, name: true, supportedLines: true } }),
     serverAddress(),
     mailConfigured(),
-    readTool(TOOL_FILE),
+    scriptFacts(),
   ]);
   return {
     project,
@@ -364,7 +379,7 @@ export async function onpremView(project: { id: string; slug: string; name: stri
     installation: installation ? await installationView(installation, now) : null,
     address: address.address,
     mailReady,
-    tool: { name: TOOL_FILE, sha256: tool?.sha256 ?? null },
+    script,
   };
 }
 
@@ -550,6 +565,7 @@ export interface ProductView {
   name: string;
   description: string;
   supportedLines: number;
+  place: PlaceSettings;
   plans: LicencePlan[];
   registry: RegistrySettings;
   registryCredential: { id: string; name: string } | null;
@@ -581,6 +597,7 @@ export async function productView(id: string): Promise<ProductView | null> {
     name: product.name,
     description: product.description,
     supportedLines: product.supportedLines,
+    place: { script: product.script, folder: product.folder, services: product.services },
     plans: plansOf(product.plans),
     registry: registryOf(product.registry),
     registryCredential: product.credential,
@@ -592,7 +609,7 @@ export async function productView(id: string): Promise<ProductView | null> {
     keys: await Promise.all(keys.map(keyView)),
     address: address.address,
     ownAddress: address.own,
-    tool: RELEASE_TOOL_FILE,
+    tool: RELEASE_SCRIPT,
   };
 }
 

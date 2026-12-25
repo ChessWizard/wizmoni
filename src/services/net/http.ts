@@ -2,6 +2,7 @@ import type { IncomingHttpHeaders } from 'node:http';
 import { request as plainRequest } from 'node:http';
 import { request as tlsRequest } from 'node:https';
 import type { TLSSocket } from 'node:tls';
+import { httpConnection } from './dial';
 
 /**
  * One HTTP client for every call wizmoni makes to something it watches: NATS monitoring,
@@ -87,6 +88,7 @@ export function httpCall(url: string, options: HttpOptions = {}): Promise<HttpRe
   const headers: Record<string, string> = { accept: 'application/json, */*', ...options.headers, ...authHeaders(options.auth) };
   if (options.body !== undefined) headers['content-length'] = String(Buffer.byteLength(options.body));
   const tls = options.tls ?? {};
+  const tlsOptions = secure ? { ca: tls.ca || undefined, cert: tls.cert || undefined, key: tls.key || undefined, servername: tls.serverName || undefined, rejectUnauthorized: !tls.insecure } : {};
   return new Promise((resolve, reject) => {
     const send = secure ? tlsRequest : plainRequest;
     const request = send(
@@ -98,15 +100,8 @@ export function httpCall(url: string, options: HttpOptions = {}): Promise<HttpRe
         method: options.method ?? 'GET',
         headers,
         socketPath: options.socketPath,
-        ...(secure
-          ? {
-              ca: tls.ca || undefined,
-              cert: tls.cert || undefined,
-              key: tls.key || undefined,
-              servername: tls.serverName || undefined,
-              rejectUnauthorized: !tls.insecure,
-            }
-          : {}),
+        ...tlsOptions,
+        ...(options.socketPath ? {} : httpConnection(target, tlsOptions)),
       },
       (response) => {
         const certificate = secure ? certificateOf(response.socket) : null;

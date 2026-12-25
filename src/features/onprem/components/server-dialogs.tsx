@@ -1,7 +1,10 @@
 'use client';
 
 import { useState } from 'react';
+import { can } from '@/core/onprem/access';
 import { CODE_HOURS } from '@/core/onprem/model';
+import type { ToolPlace } from '@/core/onprem/tool';
+import { enrolCommand, placeOf } from '@/core/onprem/tool';
 import type { InstallationView, OnpremView, ServerView } from '@/services/onprem/view';
 import { useTranslator } from '@/shared/i18n/provider';
 import { Icon } from '@/shared/ui/icons';
@@ -10,15 +13,8 @@ import { ButtonLink, Notice } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
 import { connectServerAction, imageLoginAction, importReportAction, saveServerAction } from '../actions';
 import type { Flash, Rights } from './onprem-bits';
-import { Problem, useRun, useWhen } from './onprem-bits';
-
-export const folderOf = (installation: InstallationView) => `/opt/${installation.product.slug}`;
-const quoted = (text: string) => (/^[A-Za-z0-9._-]+$/.test(text) ? text : `'${text.replace(/'/g, `'\\''`)}'`);
-
-export function setupCommands(data: OnpremView, installation: InstallationView, server: string | null): string {
-  const file = `${installation.product.slug}-setup.tar`;
-  return [`tar -xf ${file} ${data.tool.name}`, `sudo sh ${data.tool.name} setup ${file} --app ${folderOf(installation)}${server ? ` --server ${quoted(server)}` : ''}`].join('\n');
-}
+import { Problem, ToolCommand, commandsAt, useRun, useWhen } from './onprem-bits';
+import { ScriptExport, usePlaceEditor } from './script-export';
 
 export function ServerDialog({ data, installation, server, onClose, onDone }: { data: OnpremView; installation: InstallationView; server: ServerView | null; onClose: () => void; onDone: (flash: Flash, id: string) => void }) {
   const t = useTranslator();
@@ -69,38 +65,41 @@ export function ServerDialog({ data, installation, server, onClose, onDone }: { 
   );
 }
 
-function TimerStep({ data, installation }: { data: OnpremView; installation: InstallationView }) {
+function Afterwards({ installation, place }: { installation: InstallationView; place: ToolPlace | null }) {
   const t = useTranslator();
+  const managed = installation.mode === 'managed';
   return (
     <>
-      <p className="small">{t(installation.mode === 'managed' ? 'onprem.connect.timerManaged' : 'onprem.connect.timer')}</p>
-      <CommandBlock command={`sudo sh ${data.tool.name} timer on${installation.mode === 'managed' ? `\nsudo sh ${data.tool.name} allow-managed yes` : ''}`} />
+      <li>
+        <p className="small">{t(managed ? 'onprem.connect.timerManaged' : 'onprem.connect.timer')}</p>
+        {place ? <CommandBlock command={commandsAt(place, ['timer on', ...(managed ? ['allow-managed yes'] : [])])} /> : null}
+      </li>
+      {can(installation.access, 'remote') ? (
+        <li>
+          <p className="small">{t('onprem.connect.remote')}</p>
+          {place ? <CommandBlock command={commandsAt(place, ['access enable'])} /> : null}
+        </li>
+      ) : null}
     </>
   );
 }
 
-function ConnectSteps({ data, installation, code }: { data: OnpremView; installation: InstallationView; code: string }) {
+function ConnectSteps({ data, installation, server, address, code }: { data: OnpremView; installation: InstallationView; server: ServerView; address: string; code: string }) {
   const t = useTranslator();
-  const keys = installation.product.releaseKeys.map((key) => ` --key ${key}`).join('');
+  const editor = usePlaceEditor(installation, server);
+  const { place } = editor;
+  const keys = installation.product.releaseKeys;
   return (
     <ol className="steps op-numbered">
       <li>
-        <p className="small">{t('onprem.connect.download', { folder: folderOf(installation) })}</p>
-        <CommandBlock command={`cd ${folderOf(installation)}\ncurl -fsSLO ${data.address}/api/onprem/tool/${data.tool.name}`} />
-      </li>
-      {data.tool.sha256 ? (
-        <li>
-          <p className="small">{t('onprem.connect.verify')}</p>
-          <CommandBlock command={`echo "${data.tool.sha256}  ${data.tool.name}" | sha256sum -c`} />
-        </li>
-      ) : null}
-      <li>
-        <p className="small">{t(keys ? 'onprem.connect.enrollKey' : 'onprem.connect.enroll')}</p>
-        <CommandBlock command={`sudo sh ${data.tool.name} enroll ${data.address} ${code}${keys}`} />
+        <p className="small">{t('onprem.connect.place')}</p>
+        <ScriptExport data={data} installation={installation} server={server} editor={editor} connecting />
       </li>
       <li>
-        <TimerStep data={data} installation={installation} />
+        <p className="small">{t(keys.length ? 'onprem.connect.enrollKey' : 'onprem.connect.enroll')}</p>
+        {place ? <CommandBlock command={enrolCommand(place, address, code, { keys, services: place.services })} /> : null}
       </li>
+      <Afterwards installation={installation} place={place} />
     </ol>
   );
 }
@@ -156,9 +155,9 @@ export function ConnectDialog({ data, installation, server, rights, onClose }: {
             {arrived ? (
               <>
                 <Notice tone="ok">{t('onprem.connect.arrived', { server: server.name })}</Notice>
-                <div>
-                  <TimerStep data={data} installation={installation} />
-                </div>
+                <ol className="steps op-numbered">
+                  <Afterwards installation={installation} place={placeOf(installation.place, server.facts)} />
+                </ol>
               </>
             ) : (
               <>
@@ -166,7 +165,7 @@ export function ConnectDialog({ data, installation, server, rights, onClose }: {
                   <Icon name="refresh" size={14} className="spin" />
                   {t('onprem.connect.waiting', { at: when(issued.expiresAt) })}
                 </p>
-                <ConnectSteps data={data} installation={installation} code={issued.code} />
+                <ConnectSteps data={data} installation={installation} server={server} address={data.address} code={issued.code} />
                 <p className="xs muted">{t('onprem.connect.once')}</p>
               </>
             )}
@@ -208,7 +207,7 @@ export function ReportDialog({ data, installation, onClose, onDone }: { data: On
         }}
       >
         <p className="small muted">{t('onprem.report.body')}</p>
-        <CommandBlock command={`sudo sh ${data.tool.name} report`} />
+        <ToolCommand installation={installation} lines={['report']} />
         <div className="field">
           <label htmlFor="op-report-file">{t('onprem.report.file')}</label>
           <input id="op-report-file" className="input" type="file" accept=".json,application/json" required onChange={(event) => void read(event.target.files?.[0])} />

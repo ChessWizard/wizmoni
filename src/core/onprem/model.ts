@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { INSTALL_ACCESS, UPGRADE_MODES } from './access';
 import { CHANNELS, ROLE } from './release';
+import type { PlaceSettings } from './tool';
+import { DEFAULT_SCRIPT, SERVICE_KINDS, cleanFolder, cleanScript, cleanServices } from './tool';
 import { cleanVersion } from './version';
 
 export const LANGUAGES = ['en', 'tr'] as const;
@@ -71,6 +73,38 @@ export const productSchema = z.object({
   supportedLines: z.number('products.error.lines').int('products.error.lines').min(1, 'products.error.lines').max(20, 'products.error.lines').default(3),
 });
 export type ProductInput = z.infer<typeof productSchema>;
+
+const cleaned = (clean: (value: string) => string | null, error: string, empty: string) =>
+  z
+    .string()
+    .default('')
+    .transform((value, context) => {
+      const kept = value.trim() ? clean(value) : empty;
+      if (kept === null) context.addIssue({ code: 'custom', message: error });
+      return kept ?? empty;
+    });
+
+export const placeSchema = z.object({
+  script: cleaned(cleanScript, 'products.error.script', DEFAULT_SCRIPT),
+  folder: cleaned(cleanFolder, 'products.error.folder', ''),
+  services: z
+    .array(z.object({ kind: z.enum(SERVICE_KINDS), name: z.string().max(300) }))
+    .max(200)
+    .default([])
+    .transform((value, context) => {
+      const kept = cleanServices(value);
+      if (kept === null) context.addIssue({ code: 'custom', message: 'products.error.services' });
+      return kept ?? [];
+    }),
+});
+export type PlaceInput = z.input<typeof placeSchema>;
+
+const ownPlaceSchema = z.object({ script: z.string(), folder: z.string(), services: z.array(z.string()) });
+
+export function ownPlaceOf(value: unknown): PlaceSettings | null {
+  const parsed = ownPlaceSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
 
 export const KEY_PURPOSES = ['licence', 'release'] as const;
 export type KeyPurpose = (typeof KEY_PURPOSES)[number];

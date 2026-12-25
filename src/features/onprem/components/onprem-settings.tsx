@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { checkDraft, draftOf, scriptPath } from '@/core/onprem/tool';
 import type { InstallationView, MailView, OnpremView } from '@/services/onprem/view';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -8,10 +9,11 @@ import { Icon } from '@/shared/ui/icons';
 import { Modal } from '@/shared/ui/interactive';
 import type { Tone } from '@/shared/ui/primitives';
 import { Chip, Kv, Panel } from '@/shared/ui/primitives';
-import { removeInstallationAction } from '../actions';
+import { removeInstallationAction, saveOwnPlaceAction } from '../actions';
 import { InstallationForm } from './installation-form';
 import type { Flash, Rights } from './onprem-bits';
-import { AccessMark, Problem, useRun, useSince, useWhen } from './onprem-bits';
+import { AccessMark, Choices, Problem, useRun, useSince, useWhen } from './onprem-bits';
+import { PlaceFields } from './place-fields';
 
 const MAIL_TONE: Record<MailView['kind'], Tone> = { licence: 'ok', expiry: 'warn', updates: 'warn', release: 'accent', approval: 'info', result: 'muted' };
 
@@ -102,8 +104,50 @@ function Facts({ installation }: { installation: InstallationView }) {
         [t('onprem.field.mode'), t(`onprem.mode.${installation.mode}`)],
         [t('onprem.field.channel'), t(`onprem.channel.${installation.channel}`)],
         [t('onprem.field.autoMail'), t((installation.autoMail ? 'onprem.field.on' : 'onprem.field.off') satisfies MessageKey)],
+        [t('onprem.place.title'), <span key="script" className="mono break">{scriptPath(installation.place)}</span>],
       ]}
     />
+  );
+}
+
+function OwnPlace({ projectId, installation, onSaved }: { projectId: string; installation: InstallationView; onSaved: (flash: Flash) => void }) {
+  const t = useTranslator();
+  const [which, setWhich] = useState<'product' | 'own'>(installation.ownPlace ? 'own' : 'product');
+  const [draft, setDraft] = useState(() => draftOf(installation.place));
+  const { pending, failure, run } = useRun();
+  const { slug, place } = installation.product;
+  const { wrong } = checkDraft(slug, draft);
+  return (
+    <form
+      className="form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        run(
+          () => saveOwnPlaceAction(projectId, which === 'own' ? draft : null).then((outcome) => outcome ?? { ok: '' }),
+          () => onSaved({ tone: 'ok', text: t('form.saved') }),
+        );
+      }}
+    >
+      <p className="small muted">{t('onprem.place.about')}</p>
+      <Choices
+        name="op-place-which"
+        label={t('onprem.place.which')}
+        value={which}
+        onChange={setWhich}
+        options={[
+          { value: 'product', title: t('onprem.place.product'), about: <span className="mono break">{scriptPath(place)}</span> },
+          { value: 'own', title: t('onprem.place.own'), about: t('onprem.place.ownHint') },
+        ]}
+      />
+      {which === 'own' ? <PlaceFields id="op-own" slug={slug} draft={draft} wrong={wrong} onChange={setDraft} /> : null}
+      <Problem failure={failure} />
+      <div className="row">
+        <button type="submit" className="btn btn-primary" disabled={pending || (which === 'own' && wrong.length > 0)}>
+          <Icon name={pending ? 'refresh' : 'check'} size={15} className={pending ? 'spin' : undefined} />
+          {t('common.save')}
+        </button>
+      </div>
+    </form>
   );
 }
 
@@ -115,6 +159,11 @@ export function OnpremSettings({ data, installation, rights, onFlash }: { data: 
       <Panel title={t('onprem.settings.title')} icon="settings">
         {rights.configure ? <InstallationForm key={`${installation.id}:${installation.access}:${installation.mode}`} data={data} onSaved={onFlash} /> : <Facts installation={installation} />}
       </Panel>
+      {rights.configure ? (
+        <Panel title={t('onprem.place.title')} icon="terminal">
+          <OwnPlace key={`${installation.product.id}:${installation.ownPlace}`} projectId={data.project.id} installation={installation} onSaved={onFlash} />
+        </Panel>
+      ) : null}
       <Mails mails={installation.mails} />
       {rights.configure ? (
         <Panel title={t('onprem.remove.panel')} icon="alert">

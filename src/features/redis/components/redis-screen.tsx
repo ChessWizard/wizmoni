@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import useSWR from 'swr';
 import type { RedisDerived } from '@/core/redis/derive';
 import { evictsWhenFull } from '@/core/redis/derive';
+import { readableAddress } from '@/core/remote/model';
 import type { ResourceLive } from '@/services/live/views';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -19,6 +20,7 @@ import { AnalyseButton, AskClaudeButton } from '@/features/assistant/components/
 import type { ChartPreset } from '@/features/nats/components/history-chart';
 import { HistoryChart } from '@/features/nats/components/history-chart';
 import { collectNowAction } from '@/features/resources/actions';
+import { CollectNotice } from '@/features/resources/components/collect-error';
 
 /**
  * A Redis server as an operator reads one: how busy it is, how full, how well it caches,
@@ -62,7 +64,7 @@ export function RedisScreen({
     return (
       <div className="page">
         <PageHead eyebrow={<Trail steps={[{ label: t('nav.resources'), href: `/p/${project.slug}/resources` }]} />} title={live.name} actions={actions} />
-        {live.error ? <Notice tone="crit">{t('resources.lastError', { error: live.error })}</Notice> : null}
+        <CollectNotice error={live.error} />
         <div className="panel">
           <Empty title={t('resources.waiting.title')} body={t('resources.waiting.body', { interval: live.intervalSec })} />
         </div>
@@ -108,14 +110,14 @@ export function RedisScreen({
         }
         lede={
           <span className="row wrap" style={{ gap: 8 }}>
-            <span className="mono">{derived.address}</span>
+            <span className="mono">{readableAddress(derived.address)}</span>
             <span className="faint">·</span>
             <span>{t('redis.versionRole', { version: derived.version ?? '—', role: derived.replication.role ?? '—' })}</span>
           </span>
         }
         actions={actions}
       />
-      {live.error ? <Notice tone="crit">{t('resources.lastError', { error: live.error })}</Notice> : null}
+      <CollectNotice error={live.error} />
       {(rates.oom ?? 0) > 0 ? <Notice tone="crit">{t('redis.notice.oom')}</Notice> : null}
       {persistenceFailed ? <Notice tone="crit">{t('redis.notice.persistence')}</Notice> : null}
       {derived.restarted ? <Notice tone="warn">{t('redis.notice.restarted')}</Notice> : null}

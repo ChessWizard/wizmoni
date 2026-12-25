@@ -7,6 +7,7 @@ import { encryptJson } from '@/services/auth/crypto';
 import { prisma } from '@/services/db/client';
 import { clearScope } from '@/services/insights/findings';
 import { deleteResourceMetrics, readWindow } from '@/services/metrics/store';
+import { foreignAddress } from '@/services/remote/addresses';
 import { executeCheck } from './execute';
 import { checkSecretsOf, runCheck } from './runner';
 
@@ -61,6 +62,7 @@ export async function saveCheck(projectId: string, id: string | null, input: Che
     }
   }
   const { config, secrets } = prepared(input, existingSecrets);
+  if (await foreignAddress(projectId, config)) throw new CheckError('remote.error.otherProject');
   const data = {
     name: input.name,
     resourceId: input.resourceId,
