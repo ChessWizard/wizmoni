@@ -16,6 +16,8 @@ A flow is a trigger, an optional condition and an action. New flows start **disa
 | External call | When something calls the flow's secret URL |
 | Deploy regression | When the [regression watch](34-delivery.md#regression-watch) confirms a regression after a deploy to one of the chosen servers, or to any server when none is chosen |
 | Deploy | When a new deploy lands on one of the chosen servers, or on any server when none is chosen: a pipeline deploy, a deploy sent through the API, or a version change the platform reports. A notification message and the inputs of *Start a pipeline* can use `{{deploy.version}}`, `{{deploy.revision}}`, `{{deploy.image}}` and `{{deploy.resource}}`. |
+| Attack | When an [attack](31-security.md#attacks) starts on one of the chosen resources, or on any watched resource, and again when it gets worse. Choose the kinds, the lowest severity and how far it must have got. |
+| Security scan | When a [scan](31-security.md#scans) ends with a new or worse problem of the chosen severity. Choose the plans, or leave them empty for every scan. |
 
 A schedule needs nothing outside wizmoni, so it works the same in a cloud and on premises. If wizmoni was down at a scheduled minute, the run happens when it is back, as long as that is within three hours; older missed runs are skipped rather than fired in a burst.
 
@@ -41,10 +43,21 @@ Optional, and one of two kinds:
 | Start a pipeline | Starts a workflow of a connected repository on a branch or tag, with the inputs filled in the same form as **Run a pipeline** under Delivery. With *On a schedule*, this is a scheduled deploy. |
 | Roll back a deploy | Re-runs the previous successful deploy of a server's link, as **Roll back** does under Delivery. With *On deploy regression*, choose *The deploy that caused the regression* to roll back whichever server regressed. |
 | Adjust an SLO limit | Sets the limit of a threshold SLO from a metric's recent average, as described below |
+| Block the attackers | Blocks the source addresses of the attack with the method chosen in the [security settings](31-security.md#blocking-addresses), and lifts the block when the time is up. Needs the *Attack* trigger. |
+| Start a security scan | Starts one of your scan plans, a standard scan of the project, or one of the attacked resource only |
 
 CPU is given in cores (`1`, `2`) or millicores (`500m`), memory with a unit (`512Mi`, `2Gi`). Cloud Run accepts only certain pairs (2 CPU needs at least 1 GiB); the platform's refusal is recorded on the run.
 
 A pipeline or rollback flow needs GitHub connected under Delivery, and its runs show on the Pipelines tab like any other. GitHub's approvals and environment rules still apply, so a workflow that waits for a reviewer waits for one when a flow starts it too.
+
+## Reacting to attacks and scans
+
+**Security → Attacks → Automation** has ready-made examples, and you can build your own from the two triggers above. They work with every action: call a webhook, start a pipeline, scale a service, send a message.
+
+- **Block the attackers** leaves addresses alone that sent fewer attack requests than the limit you set (20 by default), and blocks at most ten per run. Trusted and private addresses are never blocked, and all automatic blocks together stop at the hourly limit in the security settings.
+- Leave the hours empty to use the length from the security settings; 0 keeps a block until somebody lifts it.
+- In messages, webhook addresses and pipeline inputs, the *Attack* trigger fills `{{attack.type}}`, `{{attack.resource}}`, `{{attack.severity}}`, `{{attack.stage}}`, `{{attack.requests}}`, `{{attack.addresses}}`, `{{attack.sources}}` and `{{attack.link}}`.
+- A finished scan cannot start another scan; that would never end.
 
 ## Rolling back a deploy that regressed
 

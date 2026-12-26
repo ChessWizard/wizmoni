@@ -194,6 +194,29 @@ describe('finding links', () => {
     expect(findingLinks('demo', finding('machine.disk.full', 'disk:root'), machine, now)).toEqual([]);
   });
 
+  it('sends findings of web servers, sites and ZITADEL to the question that answers them', () => {
+    const docker = { host: 'docker', platform: 'docker', docker: { container: 'edge', composeProject: '', composeService: '' } };
+    const proxy = { id: 'px', kind: 'proxy' as const, config: { engine: 'nginx', statusUrl: 'http://edge/status', sites: [{ url: 'https://shop.example.com', expectStatus: '200-399' }], accessLog: true, ...docker } };
+    const query = (rule: string, resource: Parameters<typeof findingLinks>[2]) => findingLinks('demo', finding(rule, 'x'), resource, now).find((link) => link.kind === 'explorer')?.href;
+    expect(query('proxy.errors.high', proxy)).toBe('/p/demo/resources/px/explorer?q=req.paths&p.status=5xx');
+    expect(query('proxy.client_errors.high', proxy)).toBe('/p/demo/resources/px/explorer?q=req.clients&p.status=4xx');
+    expect(query('proxy.site.down', proxy)).toBe('/p/demo/resources/px/explorer?q=px.sites');
+    const site = { id: 'web', kind: 'webapp' as const, config: { url: 'https://shop.example.com', pages: [], ...docker } };
+    expect(query('webapp.page.down', site)).toBe('/p/demo/resources/web/explorer?q=web.page');
+    const zitadel = { id: 'zt', kind: 'zitadel' as const, config: { hosting: 'self_hosted', url: 'https://auth.example.com', metrics: true, ...docker }, secrets: ['token'] };
+    expect(query('zitadel.projections.lag', zitadel)).toMatch(/^\/p\/demo\/resources\/zt\/explorer\?q=zt\./);
+    expect(query('security.attack.identity', zitadel)).toMatch(/q=zt\.logins$/);
+  });
+
+  it('opens the security page at the right tab', () => {
+    const href = (rule: string, resource: Parameters<typeof findingLinks>[2] = null) => findingLinks('demo', finding(rule, 'x'), resource, now).find((link) => link.kind === 'security')?.href;
+    const api = { id: 'api', kind: 'api' as const, config: { platform: 'none' } };
+    expect(href('security.attack.scanner', api)).toBe('/p/demo/security?tab=attacks&resource=api');
+    expect(href('security.exposure')).toBe('/p/demo/security?tab=exposure');
+    expect(href('security.rotation')).toBe('/p/demo/security?tab=keys');
+    expect(href('security.web.headers', api)).toMatch(/^\/p\/demo\//);
+  });
+
   it('points certificate, backup and relation findings at the page that fixes them', () => {
     expect(findingLinks('demo', finding('cert.expiry', 'cert:api.example.com'), { id: 'e', kind: 'endpoint', config: { url: 'https://api.example.com' } }, now).map((link) => link.kind)).toEqual([
       'certificates',

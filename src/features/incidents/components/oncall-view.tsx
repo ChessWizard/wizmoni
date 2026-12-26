@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from 'react';
 import type { Shift } from '@/core/incidents/oncall';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { IncidentDirectory, ScheduleRow } from '@/services/incidents/read';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -24,7 +25,8 @@ function todayIn(timeZone: string, at: number): string {
   }
 }
 
-export function OnCallView({ project, rows, directory, canOperate, canConfigure }: { project: { id: string }; rows: ScheduleRow[]; directory: IncidentDirectory; canOperate: boolean; canConfigure: boolean }) {
+export function OnCallView({ project, rows, directory }: { project: { id: string }; rows: ScheduleRow[]; directory: IncidentDirectory }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const [editing, setEditing] = useState<ScheduleRow | 'new' | null>(null);
@@ -39,7 +41,7 @@ export function OnCallView({ project, rows, directory, canOperate, canConfigure 
         title={t('oncall.title')}
         icon="calendar"
         actions={
-          canConfigure ? (
+          allowed('incidents.oncall.manage') ? (
             <button type="button" className="btn btn-sm btn-primary" onClick={() => setEditing('new')}>
               <Icon name="plus" size={13} />
               {t('oncall.new')}
@@ -63,13 +65,13 @@ export function OnCallView({ project, rows, directory, canOperate, canConfigure 
                     <span className="faint xs mono">{row.timeZone}</span>
                   </span>
                   <span className="row wrap" style={{ gap: 6 }}>
-                    {canOperate ? (
+                    {allowed('incidents.oncall.override') ? (
                       <button type="button" className="btn btn-sm" onClick={() => setOverriding(row)}>
                         <Icon name="users" size={13} />
                         {t('oncall.override')}
                       </button>
                     ) : null}
-                    {canConfigure ? (
+                    {allowed('incidents.oncall.manage') ? (
                       <>
                         <button type="button" className="btn btn-sm btn-ghost" onClick={() => setEditing(row)}>
                           <Icon name="edit" size={13} />
@@ -124,7 +126,7 @@ export function OnCallView({ project, rows, directory, canOperate, canConfigure 
                           {format.dateTime(item.from)} → {format.dateTime(item.to)}
                         </span>
                         {item.note ? <span className="muted xs">{item.note}</span> : null}
-                        {canOperate ? (
+                        {allowed('incidents.oncall.override') ? (
                           <ConfirmButton label={t('common.delete')} small variant="ghost" title={t('oncall.removeOverride')} body={t('oncall.removeOverrideBody')} confirmLabel={t('common.delete')} onConfirm={() => removeOverrideAction(row.id, item.from, item.userId)} />
                         ) : null}
                       </div>

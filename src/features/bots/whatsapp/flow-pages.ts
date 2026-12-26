@@ -2,10 +2,11 @@ import { stepById } from '@/core/botflow/model';
 import { fill } from '@/core/botflow/text';
 import { channelById } from '@/services/bots/channels';
 import type { FlowLink } from '@/services/bots/flow-tokens';
-import { liveFlows, runById } from '@/services/bots/flows';
+import { runById } from '@/services/bots/flows';
 import { whatsappLink } from '@/services/whatsapp/link';
 import type { Locale } from '@/shared/i18n/config';
 import { translateDynamic } from '@/shared/i18n/translate';
+import { sceneOf } from './flows';
 
 export type VerifyState = 'ask' | 'wrong' | 'done' | 'closed';
 
@@ -28,7 +29,7 @@ export async function verifyPage(link: FlowLink): Promise<VerifyPage | null> {
   const stored = await runById(link.run);
   const row = stored ? await channelById(stored.channelId) : null;
   if (!stored || !row) return null;
-  const flows = await liveFlows(stored.botId);
+  const { flows } = await sceneOf(stored);
   const flow = flows.get(link.flow);
   const step = flow ? stepById(flow.definition, link.step) : null;
   if (step?.kind !== 'verify') return null;

@@ -49,8 +49,14 @@ A kind declares its traits, and the map, relations, live views, rules, the Explo
 5. What it can be asked: questions in `src/core/explorer/catalog.ts` answered in `src/services/explorer/`; its TLS addresses in `src/core/certs/targets.ts`; its own logs, if the host does not have them, in `src/services/logs/read.ts`; its backup strategies in `strategiesFor` (`src/core/backups/types.ts`) and `src/services/backups/strategies.ts`.
 6. If it can form clusters, how members merge in `src/core/clusters/derive.ts`.
 7. Form fields in `features/resources/components/resource-form.tsx`, a screen, an icon in `KIND_ICON`, and the `kind.*` texts.
+8. How it is recognised on a server: its images, names, settings and ports in `src/core/resources/recognize.ts`, and in `public/onprem-access.mjs` when the access agent has to open a door of its own for it.
+9. What the security scan checks on it: its checks in `src/core/security/checks.ts`, and its log for the attack watch, when it has one.
 
-The endpoint and API kinds are smaller examples; the API kind also shows a kind that shares a role with another (`canSwitchKind`).
+The endpoint and API kinds are smaller examples; the API kind also shows a kind that shares a role with another (`canSwitchKind`, `src/core/resources/convert.ts`).
+
+## Adding a permission
+
+Everything a person can open or do is a permission in `src/core/auth/features.ts`: a dotted key under its area with the level that brings it, such as `resources.explorer.sql`. A key below another one closes with it. Add the key, its texts (`claims.feature.*` for the name, `claims.featureHint.*` for the explanation behind the question mark), and ask for it where it counts: `requireFeature` in the server action or page, `apiFeature` in the route, and `useAllowed()` in the component only to hide the button. `tests/access-features.test.ts` and `tests/security.test.ts` find missing texts and unguarded actions.
 
 ## Adding a flow action
 

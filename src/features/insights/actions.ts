@@ -5,7 +5,7 @@ import { ruleByKey } from '@/core/rules/catalog';
 import type { RuleParams } from '@/core/rules/types';
 import { prisma } from '@/services/db/client';
 import { audit } from '@/services/audit/log';
-import { requireAccess } from '@/services/auth/guard';
+import { requireAccess, requireFeature } from '@/services/auth/guard';
 import type { Page } from '@/services/db/cursor';
 import { ARCHIVE_MODES, BULK_MAX, FINDING_BULK_ACTIONS, RESOLVE_NOTE_MAX } from '@/core/insights/lifecycle';
 import { acknowledgeFinding, archiveFindings, invalidateOverrides, reopenFinding, reopenFindings, resolveFindings } from '@/services/insights/findings';
@@ -21,12 +21,12 @@ import { analysesPage, playbooksPage } from '@/services/claude/history';
 import { systemModel } from '@/services/system/model';
 
 export async function loadAnalysesAction(projectId: string, filter: AnalysisFilter, cursor: string): Promise<Page<AnalysisItem>> {
-  await requireAccess('insights', 'view', projectId);
+  await requireFeature('insights.analyses', projectId);
   return analysesPage(projectId, filter, cursor);
 }
 
 export async function loadPlaybooksAction(projectId: string, cursor: string): Promise<Page<PlaybookItem>> {
-  await requireAccess('insights', 'view', projectId);
+  await requireFeature('insights.analyses', projectId);
   return playbooksPage(projectId, cursor);
 }
 
@@ -48,7 +48,7 @@ const systemAsk = z.object({
  * whatever the browser sent.
  */
 export async function analyseSystemAction(projectId: string, input: z.input<typeof systemAsk>): Promise<{ id: string }> {
-  const user = await requireAccess('insights', 'operate', projectId);
+  const user = await requireFeature(['insights.system', 'insights.claude'], projectId);
   const ask = systemAsk.parse(input);
   const model = await systemModel(projectId);
   const report = systemReport(model, ask);
@@ -80,7 +80,7 @@ const lifecycleSchema = z.object({
 });
 
 export async function findingLifecycleAction(projectId: string, input: z.input<typeof lifecycleSchema>): Promise<{ done: number } | { error: string }> {
-  const user = await requireAccess('insights', 'operate', projectId);
+  const user = await requireFeature('insights.act', projectId);
   const parsed = lifecycleSchema.safeParse(input);
   if (!parsed.success) return { error: 'form.error.invalid' };
   const rows = await prisma.finding.findMany({ where: { projectId, id: { in: parsed.data.ids } }, select: { id: true, ruleKey: true, subject: true, status: true } });
@@ -105,13 +105,13 @@ export async function findingLifecycleAction(projectId: string, input: z.input<t
 }
 
 export async function acknowledgeAction(findingId: string): Promise<void> {
-  const user = await requireAccess('insights', 'operate', { finding: findingId });
+  const user = await requireFeature('insights.act', { finding: findingId });
   await acknowledgeFinding(findingId, user.id);
   revalidatePath('/p', 'layout');
 }
 
 export async function reopenAction(findingId: string): Promise<void> {
-  await requireAccess('insights', 'operate', { finding: findingId });
+  await requireFeature('insights.act', { finding: findingId });
   await reopenFinding(findingId);
   revalidatePath('/p', 'layout');
 }
@@ -131,7 +131,7 @@ function cleanParams(ruleKey: string, params: Record<string, unknown>): RulePara
 }
 
 export async function saveRuleAction(projectId: string, ruleKey: string, enabled: boolean, params: Record<string, unknown>): Promise<void> {
-  const user = await requireAccess('insights', 'configure', projectId);
+  const user = await requireFeature('insights.rules.manage', projectId);
   if (!ruleByKey(ruleKey)) throw new Error('unknown rule');
   const clean = cleanParams(ruleKey, params);
   await prisma.ruleOverride.upsert({
@@ -145,7 +145,7 @@ export async function saveRuleAction(projectId: string, ruleKey: string, enabled
 }
 
 export async function resetRuleAction(projectId: string, ruleKey: string): Promise<void> {
-  const user = await requireAccess('insights', 'configure', projectId);
+  const user = await requireFeature('insights.rules.manage', projectId);
   await prisma.ruleOverride.deleteMany({ where: { projectId, ruleKey } });
   invalidateOverrides(projectId);
   await audit('rule.reset', { ruleKey }, { projectId, userId: user.id });

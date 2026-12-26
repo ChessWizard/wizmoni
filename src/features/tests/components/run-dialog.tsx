@@ -10,6 +10,7 @@ import type { RiskLevel, RiskReason } from '@/core/tests/risk';
 import { EXISTING_CAPS, effectiveCaps, isRisky } from '@/core/tests/risk';
 import type { Note } from '@/core/tests/sandbox';
 import { checkSpec, placeholdersOf } from '@/core/tests/sandbox';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { useFormat } from '@/shared/lib/format';
@@ -64,7 +65,8 @@ function SandboxReadiness({ projectId, spec }: { projectId: string; spec: unknow
   );
 }
 
-export function RunDialog({ project, subject, canConfigure, onClose }: { project: { id: string; slug: string }; subject: RunSubject; canConfigure: boolean; onClose: () => void }) {
+export function RunDialog({ project, subject, onClose }: { project: { id: string; slug: string }; subject: RunSubject; onClose: () => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const router = useRouter();
   const format = useFormat();
@@ -78,7 +80,7 @@ export function RunDialog({ project, subject, canConfigure, onClose }: { project
   const caps = effectiveCaps(target, subject.settings.guardrails);
   const stages = isLoadType(subject.type) ? capStages(loadStages(subject.type, subject.settings.load), caps) : null;
   const guarded = target === 'existing' && risky;
-  const blocked = pending || (guarded && (!canConfigure || confirm.trim() !== subject.expected)) || (target === 'sandbox' && !spec?.ok);
+  const blocked = pending || (guarded && (!allowed('tests.runs.production') || confirm.trim() !== subject.expected)) || (target === 'sandbox' && !spec?.ok);
 
   const run = () =>
     start(async () => {
@@ -160,7 +162,7 @@ export function RunDialog({ project, subject, canConfigure, onClose }: { project
               })}
             </p>
             <span className="hint">{t('tests.run.capsLimit', { rps: format.number(EXISTING_CAPS.maxRps), duration: seconds(EXISTING_CAPS.maxDurationSec) })}</span>
-            {!canConfigure ? (
+            {!allowed('tests.runs.production') ? (
               <Notice tone="crit">{t('tests.error.riskyRole')}</Notice>
             ) : (
               <div className="field">

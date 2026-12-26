@@ -3,7 +3,6 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { useCallback, useRef, useState } from 'react';
-import type { Area } from '@/core/auth/claims';
 import type { LookLayout } from '@/core/appearance/looks';
 import { useTranslator } from '@/shared/i18n/provider';
 import { cn } from '@/shared/lib/cn';
@@ -20,10 +19,11 @@ interface NavProject {
   slug: string;
   name: string;
   environment?: string;
-  areas?: Area[];
+  segments?: string[];
+  views?: boolean;
 }
 
-export function useNavSections(project: NavProject | null, consoleAreas: Area[] | undefined, pathname: string): NavSection[] {
+export function useNavSections(project: NavProject | null, consoleAreas: readonly string[] | undefined, pathname: string): NavSection[] {
   const t = useTranslator();
   const pinned = usePinnedEntries(project);
   const sections: NavSection[] = [];

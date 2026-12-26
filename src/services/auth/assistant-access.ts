@@ -1,13 +1,14 @@
 import { Prisma } from '@prisma/client';
 import type { AssistantGrants, AssistantOverrides } from '@/core/claude/access';
-import { ASSISTANT_GRANTS, assistantOf, assistantOverridesAgainst, parseAssistant, roleAssistant } from '@/core/claude/access';
-import type { EditableRole } from '@/core/auth/claims';
-import { isEditableRole, parseClaims } from '@/core/auth/claims';
+import { ASSISTANT_GRANTS, assistantOf, assistantOverridesAgainst, parseAssistant, roleAssistant, withinClaims } from '@/core/claude/access';
+import type { ClaimOverrides, EditableRole } from '@/core/auth/claims';
+import { isEditableRole, parseClaims, shutBy } from '@/core/auth/claims';
+import type { Feature } from '@/core/auth/features';
 import type { Role } from '@/core/auth/roles';
 import { ROLES } from '@/core/auth/roles';
 import { prisma } from '@/services/db/client';
-import { projectRoleOf } from './access';
-import { holdsPermission } from './claims';
+import { projectStanding } from './access';
+import { holdsPermission, roleTemplates } from './claims';
 
 const TTL = 15_000;
 type Templates = Partial<Record<Role, AssistantOverrides>>;
@@ -41,12 +42,27 @@ export async function assistantGrantsOf(userId: string): Promise<AssistantGrants
   return assistantGrantsFor(user, user.role);
 }
 
-export async function projectAssistantGrants(userId: string, projectId: string): Promise<{ role: Role; grants: AssistantGrants; consoleAdmin: boolean } | null> {
+export interface AssistantStanding {
+  role: Role;
+  grants: AssistantGrants;
+  consoleAdmin: boolean;
+  shut: (feature: Feature) => boolean;
+}
+
+export async function projectAssistantGrants(userId: string, projectId: string): Promise<AssistantStanding | null> {
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, role: true, assistant: true, claims: true } });
   if (!user) return null;
-  const role = await projectRoleOf(user, projectId);
-  if (!role) return null;
-  return { role, grants: await assistantGrantsFor(user, role), consoleAdmin: await holdsPermission({ role: user.role, claims: parseClaims(user.claims) }, 'admin') };
+  const standing = await projectStanding(user, projectId);
+  if (!standing) return null;
+  const claims = parseClaims(user.claims);
+  const templates = await roleTemplates();
+  const layers: ClaimOverrides[] = standing.role === 'OWNER' ? [] : [{ ...templates[standing.role], ...claims, ...standing.own }, standing.limits];
+  return {
+    role: standing.role,
+    grants: withinClaims(await assistantGrantsFor(user, standing.role), layers),
+    consoleAdmin: await holdsPermission({ role: user.role, claims }, 'admin'),
+    shut: (feature) => layers.some((layer) => shutBy(layer, feature)),
+  };
 }
 
 function clean(grants: AssistantGrants): AssistantGrants {

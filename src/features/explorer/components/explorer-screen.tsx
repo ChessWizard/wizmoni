@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { BrowsedMessage, DecodedBody, ExplorerColumn, ExplorerResult, QueryGroup } from '@/core/explorer/catalog';
-import { explorerHref, linkParams, QUERY_GROUPS } from '@/core/explorer/catalog';
+import { explorerFeature, explorerHref, linkParams, QUERY_GROUPS } from '@/core/explorer/catalog';
 import { logsHref } from '@/core/logs/query';
+import { EVENT_GROUPS } from '@/core/zitadel/events';
 import { gapOf } from '@/features/resources/components/collect-error';
 import type { ExplorerRun, QueryOffer } from '@/services/explorer/run';
 import type { MessageKey } from '@/shared/i18n/translate';
@@ -16,6 +17,7 @@ import { CopyButton } from '@/shared/ui/interactive';
 import { ButtonLink, Chip, Empty, Notice, PageHead, Panel, Trail } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
 import { rawText } from '@/core/explorer/detail';
+import { useAllowed } from '@/features/access/components/access-provider';
 import { useCell } from './cell';
 import { RowDetail } from './row-detail';
 
@@ -33,11 +35,11 @@ interface Initial {
 
 type Outcome = ({ ok: true } & ExplorerRun) | { ok: false; error: string };
 
-const WORD_OPTIONS = new Set(['all', 'any', 'slow', 'failed']);
+const WORD_OPTIONS = new Set(['all', 'any', 'slow', 'failed', 'ok', 'active', 'inactive', 'locked', 'initial', 'human', 'machine', ...EVENT_GROUPS]);
 
 function errorText(t: ReturnType<typeof useTranslator>, error: string): string {
   if (gapOf(error) === 'agent') return t('remote.card.agent');
-  return /^(explorer|logs)\.[A-Za-z.]+$/.test(error) ? t(error as MessageKey) : error;
+  return /^(?:explorer|logs)\.[A-Za-z.]+$|^(?:zitadel|weblog|proxy|web)\.error\.[A-Za-z.]+$/.test(error) ? t(error as MessageKey) : error;
 }
 
 function csvOf(columns: ExplorerColumn[], rows: Record<string, unknown>[]): string {
@@ -55,7 +57,6 @@ function ResultTable({
   onLink,
   slug,
   resourceId,
-  canOperate,
 }: {
   result: Extract<ExplorerResult, { type: 'table' }>;
   queryId: string;
@@ -63,8 +64,8 @@ function ResultTable({
   onLink: (query: string, params: Record<string, string>) => void;
   slug: string;
   resourceId: string;
-  canOperate: boolean;
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const cell = useCell();
   const [filter, setFilter] = useState('');
@@ -101,7 +102,7 @@ function ResultTable({
           {t(`explorer.link.${link.query}` as MessageKey)}
         </button>
       ))}
-      {logsFor && canOperate ? <ButtonLink small variant={compact ? 'ghost' : undefined} icon="logs" href={logsHref(slug, resourceId, { source: String(row.name ?? ''), window: 60 })}>{t('explorer.link.logs')}</ButtonLink> : null}
+      {logsFor && allowed('resources.logs') ? <ButtonLink small variant={compact ? 'ghost' : undefined} icon="logs" href={logsHref(slug, resourceId, { source: String(row.name ?? ''), window: 60 })}>{t('explorer.link.logs')}</ButtonLink> : null}
     </>
   );
   const open = (index: number) => {
@@ -128,7 +129,7 @@ function ResultTable({
             <thead>
               <tr>
                 {result.columns.map((column) => (
-                  <th key={column.key} className={cn(column.unit && column.unit !== 'text' && column.unit !== 'code' && column.unit !== 'time' && column.unit !== 'bool' && 'num')}>
+                  <th key={column.key} lang="en" className={cn(column.unit && column.unit !== 'text' && column.unit !== 'code' && column.unit !== 'time' && column.unit !== 'bool' && 'num')}>
                     <button type="button" className="th-sort" onClick={() => setSort((current) => (current?.key === column.key ? { key: column.key, desc: !current.desc } : { key: column.key, desc: column.unit !== 'text' && column.unit !== 'code' && column.unit !== undefined }))}>
                       {column.key}
                       {sort?.key === column.key ? <Icon name="chevron" size={11} style={{ transform: sort.desc ? 'rotate(90deg)' : 'rotate(-90deg)' }} /> : null}
@@ -315,16 +316,15 @@ export function ExplorerScreen({
   slug,
   queries,
   members,
-  canOperate,
   initial,
 }: {
   resource: { id: string; name: string; kind: string };
   slug: string;
   queries: QueryOffer[];
   members: { id: string; name: string; host: string }[];
-  canOperate: boolean;
   initial: Initial;
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const first = queries.find((query) => query.id === initial.query) ?? queries[0] ?? null;
   const [queryId, setQueryId] = useState<string | null>(first?.id ?? null);
@@ -336,7 +336,7 @@ export function ExplorerScreen({
   const [listParams, setListParams] = useState<Record<string, string> | null>(null);
   const started = useRef(false);
   const query = queries.find((item) => item.id === queryId) ?? null;
-  const locked = query ? query.permission === 'operate' && !canOperate : false;
+  const locked = query ? !allowed(explorerFeature(query)) : false;
 
   const run = useCallback(
     async (id: string, params: Record<string, string>, on: string) => {
@@ -362,20 +362,20 @@ export function ExplorerScreen({
 
   useEffect(() => {
     if (started.current || !initial.query || !first || first.id !== initial.query) return;
-    if (first.permission === 'operate' && !canOperate) return;
+    if (!allowed(explorerFeature(first))) return;
     const timer = setTimeout(() => {
       started.current = true;
       void run(first.id, initial.params, initial.member ?? '');
     }, 0);
     return () => clearTimeout(timer);
-  }, [first, initial, canOperate, run]);
+  }, [first, initial, allowed, run]);
 
   const choose = (id: string, params: Record<string, string> = {}, autorun = false) => {
     setQueryId(id);
     setValues(params);
     setOutcome(null);
     const next = queries.find((item) => item.id === id);
-    if (autorun && next && !(next.permission === 'operate' && !canOperate)) void run(id, params, member);
+    if (autorun && next && allowed(explorerFeature(next))) void run(id, params, member);
   };
 
   if (!queries.length) {
@@ -417,7 +417,7 @@ export function ExplorerScreen({
               {items.map((item) => (
                 <button key={item.id} type="button" className={cn('explorer-item', item.id === queryId && 'active')} onClick={() => choose(item.id)}>
                   <span>{t(`explorer.q.${item.id}.title` as MessageKey)}</span>
-                  {item.permission === 'operate' ? <Icon name={canOperate ? 'eye' : 'lock'} size={12} className="faint" /> : null}
+                  {explorerFeature(item) === 'resources.explorer' ? null : <Icon name={allowed(explorerFeature(item)) ? 'eye' : 'lock'} size={12} className="faint" />}
                 </button>
               ))}
             </div>
@@ -533,7 +533,6 @@ export function ExplorerScreen({
                       onLink={(next, params) => choose(next, params, true)}
                       slug={slug}
                       resourceId={resource.id}
-                      canOperate={canOperate}
                     />
                   ) : outcome.result.type === 'json' ? (
                     <div className="stack">
@@ -542,6 +541,15 @@ export function ExplorerScreen({
                         <CopyButton text={JSON.stringify(outcome.result.value, null, 2)} label={t('explorer.copyJson')} />
                       </div>
                       <pre className="code explorer-pre">{JSON.stringify(outcome.result.value, null, 2)}</pre>
+                    </div>
+                  ) : outcome.result.type === 'text' ? (
+                    <div className="stack">
+                      {outcome.result.note ? <Notice>{t(outcome.result.note as MessageKey)}</Notice> : null}
+                      <div className="row wrap" style={{ justifyContent: 'space-between' }}>
+                        <span className="mono xs faint">{outcome.result.name}</span>
+                        <CopyButton text={outcome.result.text} />
+                      </div>
+                      <pre className="code explorer-pre">{outcome.result.text || '∅'}</pre>
                     </div>
                   ) : outcome.result.type === 'messages' ? (
                     <MessagesView

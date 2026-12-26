@@ -91,8 +91,13 @@ Aynı kaydı siz de **Erişim kaydı** düğmesiyle görürsünüz. O anda sunuc
 |---|---|
 | Sunucunun kendisi | Makine: işlemcisi, belleği, diskleri ve ürünün servisleri |
 | PostgreSQL, ClickHouse, Redis, NATS | O türde bir kaynak |
-| Sağlık adresi olan bir servis | API |
+| nginx, Traefik, Caddy, HAProxy, Envoy, Apache | Web sunucusu / proxy; trafiği erişim logundan okunur |
+| Next.js ya da React uygulaması gibi bir site | Web uygulaması |
+| ZITADEL | ZITADEL sunucusu; bulunamazsa kullanıcıların giriş yaptığı adresi yazın |
+| İsteklere yanıt veren bir servis | API |
 | Diğer servisler | Worker |
+
+wizmoni bunları imajından, ayarlarından, adından ve portlarından tanır, nedenini söyler ve eklemeden önce türü değiştirmenize izin verir ([Türü tanımak ve değiştirmek](03-projects-resources.md#türü-tanımak-ve-değiştirmek)). Yalnızca diğerlerini hazırlayan ya da kontrol eden konteynerler yardımcı olarak işaretlenir ve seçili gelmez. İmajları ve portları ajan bildirir. 0.1.0-beta.19 öncesinden kalan bir ajan bunları bildirmez; sunucudaki betik güncellenene kadar wizmoni adlara bakar.
 
 Sayfaları, bulguları, sorguları, logları, kontrolleri ve yedekleri kendi kaynaklarınızdakiyle aynıdır. Farklı olanlar şunlardır:
 
@@ -202,7 +207,7 @@ Bu dosya yoksa sunucu ajanı wizmoni'den indirir.
 | İşlem yap | Servisleri yeniden başlatır, durdurur, başlatır ve komut çalıştırır; Kaynaklar alanında **Yapılandır** düzeyi de varsa kaynak ekler |
 | Yapılandır | Kontrol kodunu onaylar, erişimi kapatır, konsolu kullanır |
 
-Bir kaynakla yaptığınız işler kendi alanına bağlıdır ([Roller](12-settings-security.md#roller)): ölçümler, loglar ve sorgular Kaynaklar'a, kopyalar Yedekler'e, ayarlar Ortamlar ile Gizli değerler'e. Sunucuyu değiştiren her şey denetim kaydına yazılır.
+Bir kaynakla yaptığınız işler kendi alanına bağlıdır ([Roller](12-settings-security.md#roller-ve-izinler)): ölçümler, loglar ve sorgular Kaynaklar'a, kopyalar Yedekler'e, ayarlar Ortamlar ile Gizli değerler'e. Sunucuyu değiştiren her şey denetim kaydına yazılır.
 
 Erişimi siz de sonlandırabilirsiniz: **Erişimi kapat** bağlantıyı hemen keser, yenisini yalnızca müşteri açabilir. Eklediğiniz kaynaklar geçmişleriyle birlikte kalır.
 
@@ -226,5 +231,5 @@ Erişimi siz de sonlandırabilirsiniz: **Erişimi kapat** bağlantıyı hemen ke
 | *Burada systemd veya cron yok* | Bu sunucuda ayarlar ve komutlar çalışmaz; geri kalan her şey çalışır |
 
 <!-- foot -->
-← Önceki: [On-prem müşteriler](43-onprem.md) · [Dokümantasyon](README.md)
+← Önceki: [On-prem müşteriler](43-onprem.md) · [Dokümantasyon](README.md) · Sonraki: [Web sunucularını ve web uygulamalarını izlemek](45-web.md) →
 <!-- /foot -->

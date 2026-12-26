@@ -27,7 +27,7 @@ export function EnvironmentDialog({ data, environment, onClose, onDone }: { data
   const [typed, setTyped] = useState('');
   const [failure, setFailure] = useState<{ error: string; detail?: string } | null>(null);
   const [pending, start] = useTransition();
-  const lockedSecrets = !data.rights.secretsConfigure;
+  const lockedSecrets = !data.rights.protect;
   const secrets = environment?.entries.filter((entry) => entry.kind === 'secret').length ?? 0;
   const movesStore = environment !== null && (environment.storeId ?? '') !== storeId && secrets > 0;
 
@@ -121,7 +121,7 @@ export function EnvironmentDialog({ data, environment, onClose, onDone }: { data
           </div>
           <div className="field">
             <label htmlFor="env-store">{t('env.field.store')}</label>
-            <SelectBox id="env-store" className="select" value={storeId} disabled={lockedSecrets} onChange={(event) => setStoreId(event.target.value)}>
+            <SelectBox id="env-store" className="select" value={storeId} disabled={!data.rights.stores} onChange={(event) => setStoreId(event.target.value)}>
               <option value="">{t('env.store.builtin')}</option>
               {data.stores.map((store) => (
                 <option key={store.id} value={store.id}>

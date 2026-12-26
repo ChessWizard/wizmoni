@@ -2,7 +2,7 @@
 
 import { customWindow, reportScheduleSchema, sendReportSchema } from '@/core/reports/model';
 import { audit } from '@/services/audit/log';
-import { requireAccess } from '@/services/auth/guard';
+import { requireFeature } from '@/services/auth/guard';
 import { dashboardOf } from '@/services/dashboards/manage';
 import type { ReportOverview } from '@/services/reports/schedules';
 import type { RunView } from '@/services/reports/schedules';
@@ -21,20 +21,20 @@ async function attempt(projectId: string, dashboardId: string, work: () => Promi
 }
 
 export async function reportOverviewAction(projectId: string, dashboardId: string): Promise<Outcome> {
-  await requireAccess('dashboards', 'operate', projectId);
+  await requireFeature('dashboards.reports', projectId);
   if (!(await dashboardOf(projectId, dashboardId))) return { error: 'dashboards.error.missing' };
   return { overview: await reportOverview(projectId, dashboardId) };
 }
 
 export async function reportRunsAction(projectId: string, dashboardId: string, cursor: string): Promise<{ items: RunView[]; next: string | null }> {
-  await requireAccess('dashboards', 'operate', projectId);
+  await requireFeature('dashboards.reports', projectId);
   if (typeof cursor !== 'string' || !cursor || cursor.length > 512) return { items: [], next: null };
   if (!(await dashboardOf(projectId, dashboardId))) return { items: [], next: null };
   return reportRunsPage(dashboardId, cursor);
 }
 
 export async function sendReportAction(projectId: string, dashboardId: string, input: unknown): Promise<(Outcome & { sent?: boolean; failure?: string | null }) | { error: string }> {
-  const user = await requireAccess('dashboards', 'operate', projectId);
+  const user = await requireFeature('dashboards.reports', projectId);
   const parsed = sendReportSchema.safeParse(input);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? 'dashboards.report.error.invalid' };
   const { startDate, endDate, ...request } = parsed.data;
@@ -54,7 +54,7 @@ export async function sendReportAction(projectId: string, dashboardId: string, i
 }
 
 export async function saveReportScheduleAction(projectId: string, dashboardId: string, id: string | null, input: unknown): Promise<Outcome> {
-  const user = await requireAccess('dashboards', 'operate', projectId);
+  const user = await requireFeature('dashboards.reports', projectId);
   const parsed = reportScheduleSchema.safeParse(input);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? 'dashboards.report.error.invalid' };
   const dashboard = await dashboardOf(projectId, dashboardId);
@@ -66,13 +66,13 @@ export async function saveReportScheduleAction(projectId: string, dashboardId: s
 }
 
 export async function toggleReportScheduleAction(projectId: string, dashboardId: string, id: string, enabled: boolean): Promise<Outcome> {
-  await requireAccess('dashboards', 'operate', projectId);
+  await requireFeature('dashboards.reports', projectId);
   if (!(await dashboardOf(projectId, dashboardId))) return { error: 'dashboards.error.missing' };
   return attempt(projectId, dashboardId, () => setScheduleEnabled(dashboardId, id, enabled === true));
 }
 
 export async function deleteReportScheduleAction(projectId: string, dashboardId: string, id: string): Promise<Outcome> {
-  const user = await requireAccess('dashboards', 'operate', projectId);
+  const user = await requireFeature('dashboards.reports', projectId);
   const dashboard = await dashboardOf(projectId, dashboardId);
   if (!dashboard) return { error: 'dashboards.error.missing' };
   return attempt(projectId, dashboardId, async () => {

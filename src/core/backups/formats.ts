@@ -147,6 +147,67 @@ export function cleanDefinition(host: DefinitionHost, value: Record<string, unkn
   return out;
 }
 
+const TOOLS: Record<string, string> = {
+  'nats-stream-backup': 'the nats CLI and network access to the NATS server',
+  'redis-rdb': 'redis-cli and access to the folder Redis keeps its data in',
+  'clickhouse-export': 'clickhouse-client and network access to the ClickHouse server',
+  'postgres-dump': 'pg_restore and psql and network access to the PostgreSQL server',
+  'zitadel-export': 'curl and network access to the ZITADEL instance',
+  'proxy-config': 'access to the web server the files belong to',
+  'platform-config': 'the command-line tool of the platform the workload runs on',
+  'stack-set': 'the tools the commands below use and network access to the servers of the product',
+};
+
+export function restoreSteps(manifest: { resource: string; project: string; policy: string; strategy: string; createdAt: string; encrypted: boolean; items: { name: string; restoreCommand?: string }[] }, suffix: string, iterations: number): string {
+  const streams = manifest.items.some((item) => item.restoreCommand?.includes('nats stream restore'));
+  const lines = [
+    `wizmoni backup of ${manifest.resource} (${manifest.project}), policy "${manifest.policy}", taken ${manifest.createdAt}.`,
+    '',
+    `1. Copy this whole folder to a machine with ${TOOLS[manifest.strategy] ?? 'network access to the server'}.`,
+    '2. Check that nothing was damaged or changed:',
+    '     sha256sum -c SHA256SUMS        (on macOS: shasum -a 256 -c SHA256SUMS)',
+  ];
+  if (manifest.encrypted) {
+    lines.push(
+      '3. Decrypt every file with the target\'s passphrase (keep it outside wizmoni):',
+      '     export WIZMONI_BACKUP_KEY=\'<passphrase>\'',
+      `     find . -name '*${suffix}' -exec sh -c 'for f; do openssl enc -d -aes-256-cbc -pbkdf2 -iter ${iterations} -md sha256 -in "$f" -out "${'$'}{f%${suffix}}" -pass env:WIZMONI_BACKUP_KEY && rm "$f"; done' _ {} +`,
+      '   manifest.json lists the SHA-256 each decrypted file must have (plainSha256).',
+    );
+  }
+  lines.push(`${manifest.encrypted ? '4' : '3'}. Restore each item${streams ? ', pointing NATS_URL (and credentials) at the target server' : ''}:`);
+  for (const item of manifest.items) {
+    if (!item.restoreCommand) continue;
+    lines.push('', `   ${item.name}`, ...item.restoreCommand.split('\n').map((line) => `     ${line}`));
+  }
+  if (streams) lines.push('', 'A stream that still exists must be deleted or renamed first; nats stream restore refuses to overwrite one.');
+  return `${lines.join('\n')}\n`;
+}
+
+export function inFolder(folder: string, command: string | undefined): string | undefined {
+  return command ? `cd ${shellQuote(folder)}\n${command}` : undefined;
+}
+
+export function zitadelImportCommand(issuer: string, file: string): string {
+  return [
+    '# ZITADEL_TOKEN is the access token of a service account with the IAM Owner role on the new instance.',
+    `curl -X POST -H "Authorization: Bearer $ZITADEL_TOKEN" -H "Content-Type: application/json" --data @${shellQuote(file)} ${shellQuote(`${issuer.replace(/\/+$/, '')}/admin/v1/import`)}`,
+  ].join('\n');
+}
+
+export function proxyRestoreCommand(place: { source: 'admin' | 'docker' | 'kubernetes'; engine: string; container: string; directory: string; folder: string }, masked: boolean): string {
+  const lines = masked ? ['# Secrets were masked (•••): put the real values into the files first.'] : [];
+  if (place.source === 'kubernetes') lines.push(`kubectl apply -f ${shellQuote(place.folder)}`);
+  else if (place.source === 'docker') {
+    lines.push(`docker cp ${shellQuote(`${place.folder}/.`)} ${shellQuote(`${place.container || '<container>'}:${place.directory}/`)}`);
+    if (place.engine.startsWith('nginx')) lines.push(`docker exec ${shellQuote(place.container || '<container>')} nginx -t && docker exec ${shellQuote(place.container || '<container>')} nginx -s reload`);
+    else lines.push(`docker restart ${shellQuote(place.container || '<container>')}`);
+    lines.push('# Files the container mounts from its host are restored on the host instead.');
+  } else if (place.engine === 'caddy') lines.push(`curl -X POST -H "Content-Type: application/json" --data @${shellQuote(`${place.folder}/config.json`)} http://localhost:2019/load`);
+  else lines.push('# This is what the server had loaded, for reference: its own files are where a change belongs.');
+  return lines.join('\n');
+}
+
 export type DefinitionPlace =
   | { type: 'cloud_run_service' | 'cloud_run_worker_pool'; project: string; region: string; name: string }
   | { type: 'kubernetes' }

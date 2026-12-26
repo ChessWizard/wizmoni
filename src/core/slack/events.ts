@@ -1,3 +1,4 @@
+import type { SharedFile } from '../bots/files';
 import type { SlackSettings } from './model';
 
 export type ChannelType = 'im' | 'channel' | 'group' | 'mpim';
@@ -15,6 +16,7 @@ export interface SlackMessage {
   ts: string;
   threadTs: string | null;
   mention: boolean;
+  files?: SharedFile[];
 }
 
 export interface SlackAction {
@@ -43,15 +45,39 @@ function channelType(value: unknown, channel: string): ChannelType {
   return channel.startsWith('D') ? 'im' : channel.startsWith('G') ? 'group' : 'channel';
 }
 
+const FILE_HOST = 'files.slack.com';
+
+export function slackFileUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && url.host === FILE_HOST;
+  } catch {
+    return false;
+  }
+}
+
+function readFiles(value: unknown): SharedFile[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    const file = record(item);
+    const id = text(file?.id);
+    if (!file || !id || file.mode === 'tombstone' || file.mode === 'hidden_by_limit') return [];
+    const url = text(file.url_private_download) ?? text(file.url_private);
+    const hosted = file.is_external !== true && file.mode !== 'external' && url !== null && slackFileUrl(url);
+    return [{ id, name: (text(file.name) ?? text(file.title) ?? '').slice(0, 300), mediaType: text(file.mimetype) ?? '', size: typeof file.size === 'number' ? Math.max(0, Math.round(file.size)) : null, ...(hosted ? { url } : {}) }];
+  });
+}
+
 function readMessage(event: Record<string, unknown>, eventId: string, botUserId: string | null): SlackMessage | null {
   const type = event.type;
   if (type !== 'app_mention' && type !== 'message') return null;
-  if (event.subtype !== undefined || event.bot_id !== undefined || event.hidden === true) return null;
+  if ((event.subtype !== undefined && event.subtype !== 'file_share') || event.bot_id !== undefined || event.hidden === true) return null;
   const user = text(event.user);
   const channel = text(event.channel);
   const ts = text(event.ts);
   const body = typeof event.text === 'string' ? event.text : '';
   if (!user || !channel || !ts) return null;
+  const files = readFiles(event.files);
   if (botUserId && user === botUserId) return null;
   const kind = channelType(event.channel_type, channel);
   const mentions = botUserId ? body.includes(`<@${botUserId}>`) : false;
@@ -66,6 +92,7 @@ function readMessage(event: Record<string, unknown>, eventId: string, botUserId:
     ts,
     threadTs: text(event.thread_ts),
     mention: type === 'app_mention' || mentions,
+    ...(files.length ? { files } : {}),
   };
 }
 

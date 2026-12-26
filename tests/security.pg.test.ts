@@ -83,7 +83,7 @@ describe.skipIf(!url)('security on PostgreSQL', () => {
   }
 
   async function user(name: string, role: 'OWNER' | 'ADMIN' | 'DEVELOPER' | 'EDITOR' | 'SUPPORT' | 'VIEWER') {
-    const created = await prisma.user.create({ data: { email: `${name}-${suffix}@example.test`, name, passwordHash: 'x', role } });
+    const created = await prisma.user.create({ data: { email: `${name}-${suffix}@example.test`, name, passwordHash: 'x', allProjects: true, role } });
     users.push(created.id);
     return { id: created.id, email: created.email, name: created.name, role, locale: null };
   }

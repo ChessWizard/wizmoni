@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import type { Access } from '@/core/auth/claims';
-import { permits } from '@/core/auth/claims';
+import { allows, permits } from '@/core/auth/claims';
 import type { ValueWarning } from '@/core/environments/classify';
 import { readFacts, warningsOf } from '@/core/environments/classify';
 import type { EntryAge, EntryKind, EntryType, RequestStatus, Stage, StoreKind, TargetKind } from '@/core/environments/model';
@@ -153,11 +153,19 @@ export interface EnvironmentChoices {
 
 export interface EnvironmentRights {
   view: boolean;
-  operate: boolean;
-  configure: boolean;
+  history: boolean;
+  values: boolean;
+  sync: boolean;
+  targets: boolean;
+  protect: boolean;
+  manage: boolean;
   secretsView: boolean;
-  secretsOperate: boolean;
-  secretsConfigure: boolean;
+  secretValues: boolean;
+  secretDelete: boolean;
+  secretTargets: boolean;
+  reveal: boolean;
+  stores: boolean;
+  tokens: boolean;
   runtime: boolean;
   owner: boolean;
 }
@@ -186,12 +194,20 @@ type TargetWithPlace = EnvironmentRow['targets'][number];
 export function rightsOf(access: Access, role: string): EnvironmentRights {
   return {
     view: permits(access, 'environments', 'view'),
-    operate: permits(access, 'environments', 'operate'),
-    configure: permits(access, 'environments', 'configure'),
+    history: allows(access, 'environments.history'),
+    values: allows(access, 'environments.values'),
+    sync: allows(access, 'environments.sync'),
+    targets: allows(access, 'environments.targets'),
+    protect: allows(access, 'environments.protection') && permits(access, 'secrets', 'configure'),
+    manage: allows(access, 'environments.manage'),
     secretsView: permits(access, 'secrets', 'view'),
-    secretsOperate: permits(access, 'secrets', 'operate'),
-    secretsConfigure: permits(access, 'secrets', 'configure'),
-    runtime: permits(access, 'resources', 'operate'),
+    secretValues: allows(access, 'secrets.values'),
+    secretDelete: allows(access, 'secrets.values.delete'),
+    secretTargets: allows(access, 'secrets.targets'),
+    reveal: allows(access, 'secrets.reveal'),
+    stores: allows(access, 'secrets.stores'),
+    tokens: allows(access, 'secrets.tokens'),
+    runtime: allows(access, 'resources.revisions.change'),
     owner: role === 'OWNER',
   };
 }

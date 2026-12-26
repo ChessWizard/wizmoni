@@ -13,14 +13,17 @@ import type { MessageKey } from '@/shared/i18n/translate';
 import { hasKey } from '@/shared/i18n/translate';
 import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
+import { InlineMarkdown } from '@/shared/ui/markdown';
 import { ConfirmButton, Segmented } from '@/shared/ui/interactive';
 import { Chip, Notice, Panel } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
 import type { FormResult } from '@/features/settings/actions';
 import { FormResultLine } from '@/features/settings/components/form-result';
 import { draftBotAction, saveBotAction } from '../actions';
+import { decideAdviceStepAction } from '../advisor-actions';
 import { FIELD_LABEL } from './bot-bits';
 import { BotBehaviourFields } from './bot-fields';
+import { useAttachments } from '@/features/claude-files/use-attachments';
 import { ReferenceField } from './reference-field';
 
 export interface DraftProjectOption {
@@ -28,6 +31,11 @@ export interface DraftProjectOption {
   slug: string;
   name: string;
   open: boolean;
+}
+
+export interface DraftStart {
+  stepId: string;
+  prompt: string;
 }
 
 const EXAMPLES = ['support', 'team', 'meetings', 'reporter'] as const satisfies readonly BotPurpose[];
@@ -111,11 +119,12 @@ function DraftKnowledge({ entries, onChange }: { entries: BotDraft['knowledge'];
   );
 }
 
-export function BotDrafter({ projects, canGrant }: { projects: DraftProjectOption[]; canGrant: boolean }) {
+export function BotDrafter({ projects, canGrant, start = null }: { projects: DraftProjectOption[]; canGrant: boolean; start?: DraftStart | null }) {
   const t = useTranslator();
   const router = useRouter();
-  const [prompt, setPrompt] = useState('');
+  const [prompt, setPrompt] = useState(start?.prompt.slice(0, MAX_DESIGN_PROMPT) ?? '');
   const [reference, setReference] = useState('');
+  const attachments = useAttachments('bots', null);
   const [draft, setDraft] = useState<BotDraft | null>(null);
   const [earlier, setEarlier] = useState<string[]>([]);
   const [answers, setAnswers] = useState<Record<number, string>>({});
@@ -139,7 +148,7 @@ export function BotDrafter({ projects, canGrant }: { projects: DraftProjectOptio
       setError(null);
       setResult(null);
       try {
-        const answer = await draftBotAction({ prompt: text, reference, earlier: current ? earlier : [], current });
+        const answer = await draftBotAction({ prompt: text, reference, files: attachments.ids, earlier: current ? earlier : [], current });
         if ('error' in answer) return setError(answer.error);
         setDraft(answer.draft);
         setChanged(current ? draftChanges(current, answer.draft) : null);
@@ -164,7 +173,10 @@ export function BotDrafter({ projects, canGrant }: { projects: DraftProjectOptio
       try {
         const saved = await saveBotAction(null, formOfDraft(draft), grants, draft.knowledge);
         setResult(saved);
-        if (saved && 'ok' in saved && saved.id) router.push(`/bots/${saved.id}`);
+        if (saved && 'ok' in saved && saved.id) {
+          if (start) await decideAdviceStepAction(start.stepId, 'done', [{ id: saved.id, name: draft.name }]).catch(() => null);
+          router.push(`/bots/${saved.id}`);
+        }
       } catch (failed) {
         setResult({ error: 'bots.error.notCreated', detail: describeError(failed) });
       }
@@ -214,9 +226,9 @@ export function BotDrafter({ projects, canGrant }: { projects: DraftProjectOptio
               ))}
             </div>
           </div>
-          <ReferenceField value={reference} disabled={busy} onChange={setReference} />
+          <ReferenceField value={reference} disabled={busy} onChange={setReference} attachments={attachments} />
           <div className="row wrap">
-            <button type="submit" className="btn btn-primary" disabled={busy || (!prompt.trim() && !reference.trim())}>
+            <button type="submit" className="btn btn-primary" disabled={busy || attachments.busy || (!prompt.trim() && !reference.trim() && !attachments.ids.length)}>
               <Icon name={running ? 'refresh' : 'assistant'} size={16} className={running ? 'spin' : undefined} />
               {running ? t('bots.design.running') : t('bots.draft.run')}
             </button>
@@ -321,7 +333,7 @@ export function BotDrafter({ projects, canGrant }: { projects: DraftProjectOptio
               send(followUp, draft);
             }}
           >
-            {draft.summary ? <p className="small bot-drafter-summary">{draft.summary}</p> : null}
+            {draft.summary ? <p className="small bot-drafter-summary"><InlineMarkdown text={draft.summary} /></p> : null}
             {changed ? (
               <div className="row wrap bot-drafter-changed">
                 <span className="xs muted">{t(changed.length ? 'bots.draft.changed' : 'bots.draft.unchanged')}</span>
@@ -347,8 +359,8 @@ export function BotDrafter({ projects, canGrant }: { projects: DraftProjectOptio
               <label htmlFor="bot-drafter-more">{t('bots.draft.more')}</label>
               <textarea id="bot-drafter-more" className="input" rows={3} value={more} disabled={busy} placeholder={t('bots.draft.morePlaceholder')} onChange={(event) => setMore(event.target.value)} />
             </div>
-            <ReferenceField value={reference} disabled={busy} onChange={setReference} />
-            <button type="submit" className="btn" disabled={busy || !followUp || followUp.length > MAX_DESIGN_PROMPT}>
+            <ReferenceField value={reference} disabled={busy} onChange={setReference} attachments={attachments} />
+            <button type="submit" className="btn" disabled={busy || attachments.busy || (!followUp && !attachments.ids.length) || followUp.length > MAX_DESIGN_PROMPT}>
               <Icon name={running ? 'refresh' : 'assistant'} size={15} className={running ? 'spin' : undefined} />
               {running ? t('bots.design.running') : t('bots.draft.update')}
             </button>

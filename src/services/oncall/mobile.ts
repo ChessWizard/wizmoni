@@ -1,5 +1,6 @@
 import type { Severity } from '@prisma/client';
-import { permits } from '@/core/auth/claims';
+import { allows, permits } from '@/core/auth/claims';
+import type { Feature } from '@/core/auth/features';
 import { onCallAt, scheduleViewOf, shiftsBetween } from '@/core/incidents/oncall';
 import { silenceMatchersSchema } from '@/core/incidents/silence';
 import type { ClaimedUser } from '@/services/auth/claims';
@@ -10,7 +11,7 @@ export interface OnCallProject {
   id: string;
   slug: string;
   name: string;
-  canOperate: boolean;
+  may: { incidents: boolean; findings: boolean; silences: boolean };
 }
 
 export interface OnCallShift {
@@ -85,9 +86,9 @@ export async function onCallPayload(user: ClaimedUser & { name: string }, now = 
   const ids = [...accesses].flatMap(([id, access]) => (permits(access, 'incidents', 'view') ? [id] : []));
   const empty: OnCallPayload = { at: now, me: { id: user.id, name: user.name }, projects: [], shifts: [], next: null, incidents: [], alerts: [], silences: [] };
   if (!ids.length) return empty;
-  const canActOn = (id: string) => {
+  const may = (id: string, feature: Feature) => {
     const access = accesses.get(id);
-    return Boolean(access && permits(access, 'incidents', 'operate'));
+    return Boolean(access && allows(access, feature));
   };
   const at = new Date(now);
   const [projects, schedules, incidents, findings, silences] = await Promise.all([
@@ -149,7 +150,7 @@ export async function onCallPayload(user: ClaimedUser & { name: string }, now = 
   return {
     at: now,
     me: { id: user.id, name: user.name },
-    projects: projects.map((project) => ({ ...project, canOperate: canActOn(project.id) })),
+    projects: projects.map((project) => ({ ...project, may: { incidents: may(project.id, 'incidents.act'), findings: may(project.id, 'insights.act'), silences: may(project.id, 'incidents.silences.manage') } })),
     shifts: shifts.sort((a, b) => Number(b.me) - Number(a.me) || a.scheduleName.localeCompare(b.scheduleName)),
     next,
     incidents: incidents

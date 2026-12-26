@@ -1,16 +1,12 @@
 import { notFound } from 'next/navigation';
-import { permits } from '@/core/auth/claims';
-import { accessFor } from '@/services/auth/claims';
-import { requireUser } from '@/services/auth/guard';
 import { conversationDetail } from '@/services/bots/conversations';
 import { botById } from '@/services/bots/repo';
 import { prisma } from '@/services/db/client';
+import { loadConsoleFeature } from '@/features/access/load';
 import { ConversationView } from '@/features/bots/components/conversation-view';
 
 export default async function BotConversationPage({ params }: { params: Promise<{ id: string; cid: string }> }) {
-  const user = await requireUser();
-  const access = await accessFor(user, user.role);
-  if (!permits(access, 'bots', 'view')) notFound();
+  await loadConsoleFeature('bots.conversations');
   const { id, cid } = await params;
   const [bot, detail] = await Promise.all([botById(id), conversationDetail(id, cid)]);
   if (!bot || !detail) notFound();

@@ -137,6 +137,7 @@ p { margin: 0; }
 .break { overflow-wrap: anywhere; }
 .trunc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.num .btn { font-family: var(--font-sans); }
 .right { text-align: right; }
 .center { text-align: center; }
 .hidden { display: none !important; }

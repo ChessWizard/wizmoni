@@ -1,18 +1,23 @@
-import type { ApiSecret, ClickHouseSecret, ClusterConfig, EndpointSecret, NatsSecret, PostgresSecret, RedisSecret, ResourceConfig, ResourceKind, WorkerSecret } from '@/core/resources/kinds';
+import type { ApiSecret, ClickHouseSecret, ClusterConfig, EndpointSecret, NatsSecret, PostgresSecret, ProxySecret, RedisSecret, ResourceConfig, ResourceKind, StackConfig, WorkerSecret, ZitadelSecret } from '@/core/resources/kinds';
 import {
   apiSecretSchema,
   canSwitchKind,
   clickhouseSecretSchema,
   configIssue,
+  effectiveKind,
   postgresSecretSchema,
   endpointSecretSchema,
   isResourceKind,
   mergeSecret,
   natsSecretSchema,
   parseConfig,
+  proxySecretSchema,
   redisSecretSchema,
+  relationKindsBetween,
   SECRET_FIELDS,
+  UNSTACKABLE_KINDS,
   workerSecretSchema,
+  zitadelSecretSchema,
 } from '@/core/resources/kinds';
 import { ruleByKey } from '@/core/rules/catalog';
 import { fingerprintOf } from '@/core/rules/types';
@@ -34,6 +39,8 @@ export interface ResourceRecord {
   secretFields: string[];
   credentialId: string | null;
   clusterId: string | null;
+  stackId: string | null;
+  kindKept: boolean;
   intervalSec: number;
   enabled: boolean;
 }
@@ -77,6 +84,8 @@ function draftOf(row: NonNullable<Row>): ResourceDraft {
     secretFields: Object.keys(secret).filter((key) => secret[key]),
     credentialId: row.credentialId,
     clusterId: row.clusterId,
+    stackId: row.stackId,
+    kindKept: row.kindKept,
     intervalSec: row.intervalSec,
     enabled: row.enabled,
   };
@@ -156,6 +165,39 @@ export async function clickhouseSecretOf(resourceId: string): Promise<ClickHouse
   return clickhouseSecretSchema.parse(await secretRow(resourceId));
 }
 
+export async function proxySecretOf(resourceId: string): Promise<ProxySecret> {
+  return proxySecretSchema.parse(await secretRow(resourceId));
+}
+
+export async function zitadelSecretOf(resourceId: string): Promise<ZitadelSecret> {
+  return zitadelSecretSchema.parse(await secretRow(resourceId));
+}
+
+export async function stackMembers(stackId: string): Promise<ResourceRecord[]> {
+  const rows = await prisma.resource.findMany({ where: { stackId }, orderBy: [{ kind: 'asc' }, { name: 'asc' }] });
+  return validRecords(rows);
+}
+
+export async function setStackMembers(stackId: string, memberIds: string[]): Promise<void> {
+  const stack = await prisma.resource.findUnique({ where: { id: stackId } });
+  if (!stack || stack.kind !== 'stack') throw new Error('stack.error.missing');
+  const wanted = [...new Set(memberIds)];
+  const rows = await prisma.resource.findMany({ where: { id: { in: wanted } } });
+  for (const row of rows) {
+    if (row.projectId !== stack.projectId || (UNSTACKABLE_KINDS as readonly string[]).includes(row.kind)) throw new Error('stack.error.memberKind');
+    if (row.stackId && row.stackId !== stackId) throw new Error('stack.error.otherStack');
+    if (row.clusterId) throw new Error('stack.error.inCluster');
+  }
+  const kept = rows.map((row) => row.id);
+  const config = parseConfig('stack', stack.config) as StackConfig;
+  await prisma.$transaction([
+    prisma.resource.updateMany({ where: { stackId, id: { notIn: kept } }, data: { stackId: null } }),
+    prisma.resource.updateMany({ where: { id: { in: kept } }, data: { stackId } }),
+    prisma.resource.update({ where: { id: stackId }, data: { config: { ...config, optional: config.optional.filter((id) => kept.includes(id)) } } }),
+  ]);
+  invalidateProjectGraph(stack.projectId);
+}
+
 /** The members of a cluster resource. */
 export async function clusterMembers(clusterId: string): Promise<ResourceRecord[]> {
   const rows = await prisma.resource.findMany({ where: { clusterId }, orderBy: { name: 'asc' } });
@@ -176,9 +218,13 @@ export async function setClusterMembers(clusterId: string, memberIds: string[]):
     if (row.projectId !== cluster.projectId || row.kind !== config.memberKind) throw new Error('cluster.error.memberKind');
     if (row.clusterId && row.clusterId !== clusterId) throw new Error('cluster.error.otherCluster');
   }
+  const stacks = new Set([cluster.stackId, ...rows.map((row) => row.stackId)].filter((id) => id !== null));
+  if (stacks.size > 1) throw new Error('cluster.error.otherStack');
+  const stackId = [...stacks][0] ?? null;
   await prisma.$transaction([
     prisma.resource.updateMany({ where: { clusterId, id: { notIn: wanted } }, data: { clusterId: null } }),
-    prisma.resource.updateMany({ where: { id: { in: rows.map((row) => row.id) } }, data: { clusterId } }),
+    prisma.resource.updateMany({ where: { id: { in: rows.map((row) => row.id) } }, data: { clusterId, stackId: null } }),
+    ...(stackId === cluster.stackId ? [] : [prisma.resource.update({ where: { id: clusterId }, data: { stackId } })]),
   ]);
   invalidateProjectGraph(cluster.projectId);
 }
@@ -305,12 +351,20 @@ async function carryFindings(resourceId: string, from: ResourceKind, to: Resourc
   }
 }
 
+async function relationsFit(id: string, to: ResourceKind): Promise<boolean> {
+  const end = { select: { kind: true, config: true } } as const;
+  const relations = await prisma.relation.findMany({ where: { OR: [{ fromId: id }, { toId: id }] }, select: { kind: true, fromId: true, toId: true, from: end, to: end } });
+  const kindAt = (own: boolean, row: { kind: string; config: unknown }) => effectiveKind(own ? to : (row.kind as ResourceKind), (row.config as { memberKind?: string } | null)?.memberKind);
+  return relations.every((relation) => (relationKindsBetween(kindAt(relation.fromId === id, relation.from), kindAt(relation.toId === id, relation.to)) as string[]).includes(relation.kind));
+}
+
 export async function updateResource(id: string, input: ResourceInput): Promise<ResourceRecord> {
   const current = await prisma.resource.findUnique({ where: { id }, select: { kind: true, projectId: true } });
   if (!current) throw new Error('resource.error.missing');
   if (await foreignAddress(current.projectId, input.config)) throw new Error('remote.error.otherProject');
   const from = isResourceKind(current.kind) ? current.kind : input.kind;
   if (!canSwitchKind(from, input.kind)) throw new Error('resource.error.kind');
+  if (from !== input.kind && !(await relationsFit(id, input.kind))) throw new Error('resource.error.kindRelations');
   const stored = await secretRow(id);
   const row = await prisma.resource.update({
     where: { id },
@@ -324,6 +378,7 @@ export async function updateResource(id: string, input: ResourceInput): Promise<
       credentialId: input.credentialId || null,
       intervalSec: clampInterval(input.intervalSec),
       enabled: input.enabled,
+      ...(from === input.kind ? {} : { kindKept: true }),
     },
   });
   if (from !== input.kind) {

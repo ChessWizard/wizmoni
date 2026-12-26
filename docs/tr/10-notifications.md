@@ -21,6 +21,10 @@ wizmoni'nin söylediği her şey projenin gelen kutusuna düşer; Slack'e, kendi
 | | Postmortem hazır | Claude, çözülen bir olayın postmortem taslağını yazdı |
 | Claude analizleri | Aksiyon planı hazır | Claude, açılan bir bulgu için adımları yazdı (otomatik analiz) |
 | | Periyodik inceleme | Proje incelemesi seçilen riske ulaşır |
+| Güvenlik | Olası ihlal | Bir saldırının amacına ulaştığını düşündüren işaretler; örneğin çok sayıda hatalı denemeden sonra gelen bir giriş (bkz. [Güvenlik](31-security.md)) |
+| | Saldırı | Bir saldırı fark edilir ya da bilinen bir saldırı büyür; güvenlik ayarlarında seçilen önemden itibaren |
+| | Tarama sonucu | Bir güvenlik taraması tamamlanır ya da başarısız olur; hangi sonuçların bildirileceğini tarama planı belirler |
+| | Güvenlik bulgusu | Bir tarama ya da canlı izleme, daha önce bilinmeyen bir zayıf nokta bulur |
 | Yedekler | Yedek başarısız / gecikti / başarılı | Bir çalışma biter ya da iki aralık boyunca hiçbiri başarılı olmaz; *Yedeği olmayan veri* ve *Yedekler üst üste başarısız* bulgu olarak gelir |
 | Akışlar | Akış başarısız / uygulandı / deneme | Bir akış başarısız olur, eylemini çalıştırır ya da deneme modunda karar verir |
 | Testler | Zamanlanmış test başarısız / çalışmadı | Zamanlanmış bir test geçtikten sonra ya da ilk çalıştırmasında başarısız olur ve yeniden geçene kadar tekrar duyurulmaz; ya da zamanlanmış bir çalıştırma başlayamaz veya bir şey değerlendiremeden biter, her neden için bir kez (bkz. [Testler](37-tests.md#zamanlamalar)) |

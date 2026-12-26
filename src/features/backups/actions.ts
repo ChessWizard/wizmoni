@@ -15,10 +15,11 @@ import {
   strategiesFor,
   targetSecretSchema,
 } from '@/core/backups/types';
+import { backupScope, policiesIn } from '@/core/backups/coverage';
 import { prisma } from '@/services/db/client';
 import { audit } from '@/services/audit/log';
 import { encryptJson } from '@/services/auth/crypto';
-import { requirePermission, requireAccess } from '@/services/auth/guard';
+import { requirePermission, requireAccess, requireFeature } from '@/services/auth/guard';
 import type { BackupRunView } from '@/services/backups/history';
 import { backupRunsPage } from '@/services/backups/history';
 import type { BackupPlan } from '@/services/backups/runner';
@@ -36,7 +37,7 @@ const targetSchema = z.discriminatedUnion('kind', [
 ]);
 
 export async function saveTargetAction(projectId: string, input: z.input<typeof targetSchema>): Promise<{ error: string } | undefined> {
-  const user = await requireAccess('backups', 'configure', projectId);
+  const user = await requireFeature('backups.targets', projectId);
   const parsed = targetSchema.safeParse(input);
   if (!parsed.success) return { error: 'form.error.invalid' };
   const data = parsed.data;
@@ -60,7 +61,7 @@ export async function saveTargetAction(projectId: string, input: z.input<typeof 
 }
 
 export async function deleteTargetAction(id: string): Promise<void> {
-  const user = await requireAccess('backups', 'configure', { backupTarget: id });
+  const user = await requireFeature('backups.targets', { backupTarget: id });
   const target = await prisma.backupTarget.delete({ where: { id } });
   await audit('backup.target_deleted', { name: target.name }, { projectId: target.projectId, userId: user.id });
   revalidatePath('/p', 'layout');
@@ -108,7 +109,7 @@ async function validatePolicy(projectId: string, input: unknown): Promise<{ erro
 }
 
 export async function savePolicyAction(projectId: string, policyId: string | null, input: z.input<typeof policySchema>): Promise<{ error: string } | undefined> {
-  const user = await requireAccess('backups', 'configure', projectId, policyId ? { backupPolicy: policyId } : null);
+  const user = await requireFeature('backups.policies', projectId, policyId ? { backupPolicy: policyId } : null);
   const checked = await validatePolicy(projectId, input);
   if ('error' in checked) return checked;
   const { data, options } = checked;
@@ -131,7 +132,7 @@ export async function savePolicyAction(projectId: string, policyId: string | nul
 
 /** The dry run of a policy that is not saved yet: what it would back up, with nothing written. */
 export async function checkDraftAction(projectId: string, input: z.input<typeof policySchema>): Promise<{ plan: BackupPlan } | { error: string }> {
-  await requireAccess('backups', 'configure', projectId);
+  await requireFeature('backups.policies', projectId);
   const checked = await validatePolicy(projectId, input);
   if ('error' in checked) return checked;
   try {
@@ -143,7 +144,7 @@ export async function checkDraftAction(projectId: string, input: z.input<typeof 
 
 /** The dry run of a saved policy. */
 export async function checkPolicyAction(policyId: string): Promise<{ plan: BackupPlan } | { error: string }> {
-  await requireAccess('backups', 'operate', { backupPolicy: policyId });
+  await requireFeature('backups.run', { backupPolicy: policyId });
   try {
     return { plan: await planPolicy(policyId) };
   } catch (error) {
@@ -152,14 +153,14 @@ export async function checkPolicyAction(policyId: string): Promise<{ plan: Backu
 }
 
 export async function setPolicyEnabledAction(id: string, enabled: boolean): Promise<void> {
-  const user = await requireAccess('backups', 'configure', { backupPolicy: id });
+  const user = await requireFeature('backups.policies', { backupPolicy: id });
   const policy = await prisma.backupPolicy.update({ where: { id }, data: { enabled } });
   await audit(enabled ? 'backup.policy_enabled' : 'backup.policy_disabled', { name: policy.name, strategy: policy.strategy }, { projectId: policy.projectId, userId: user.id });
   revalidatePath('/p', 'layout');
 }
 
 export async function deletePolicyAction(id: string): Promise<void> {
-  const user = await requireAccess('backups', 'configure', { backupPolicy: id });
+  const user = await requireFeature('backups.policies', { backupPolicy: id });
   const policy = await prisma.backupPolicy.delete({ where: { id } });
   await audit('backup.policy_deleted', { name: policy.name }, { projectId: policy.projectId, userId: user.id });
   revalidatePath('/p', 'layout');
@@ -179,7 +180,7 @@ export async function scanHostKeysAction(host: string, port: number): Promise<{ 
 }
 
 export async function verifyRunAction(runId: string): Promise<{ ok: boolean; lines: string[] }> {
-  await requireAccess('backups', 'operate', { backupRun: runId });
+  await requireFeature('backups.verify', { backupRun: runId });
   const result = await verifyRun(runId);
   revalidatePath('/p', 'layout');
   return result;
@@ -187,16 +188,24 @@ export async function verifyRunAction(runId: string): Promise<{ ok: boolean; lin
 
 /** Starts the run and returns; the screen follows it in the history. */
 export async function runPolicyNowAction(id: string): Promise<void> {
-  const user = await requireAccess('backups', 'operate', { backupPolicy: id });
+  const user = await requireFeature('backups.run', { backupPolicy: id });
   void runPolicy(id, 'manual', user.id);
   await new Promise((resolve) => setTimeout(resolve, 400));
   revalidatePath('/p', 'layout');
 }
 
-const runsQuery = z.object({ policyId: z.string().min(1).max(64).nullable().default(null), cursor: z.string().min(1).max(512) });
+const runsQuery = z.object({ policyId: z.string().min(1).max(64).nullable().default(null), resourceId: z.string().min(1).max(64).nullable().default(null), cursor: z.string().min(1).max(512) });
 
-export async function backupRunsAction(projectId: string, input: { policyId?: string | null; cursor: string }): Promise<{ items: BackupRunView[]; next: string | null }> {
+async function policyIdsOf(projectId: string, resourceId: string): Promise<string[]> {
+  const [policies, resources] = await Promise.all([
+    prisma.backupPolicy.findMany({ where: { projectId }, select: { id: true, resourceId: true, strategy: true, options: true } }),
+    prisma.resource.findMany({ where: { projectId }, select: { id: true, kind: true, clusterId: true, stackId: true } }),
+  ]);
+  return policiesIn(backupScope(resourceId, resources), policies, resources).map((policy) => policy.id);
+}
+
+export async function backupRunsAction(projectId: string, input: { policyId?: string | null; resourceId?: string | null; cursor: string }): Promise<{ items: BackupRunView[]; next: string | null }> {
   const parsed = runsQuery.parse(input);
   await requireAccess('backups', 'view', projectId, parsed.policyId ? { backupPolicy: parsed.policyId } : null);
-  return backupRunsPage(projectId, { policyId: parsed.policyId, cursor: parsed.cursor });
+  return backupRunsPage(projectId, { policyId: parsed.policyId, policyIds: parsed.resourceId ? await policyIdsOf(projectId, parsed.resourceId) : null, cursor: parsed.cursor });
 }

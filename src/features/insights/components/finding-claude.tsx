@@ -114,7 +114,7 @@ export function FindingClaude({
               <AnalysisDetailView id={item.id} onFinished={finished} hideMeta />
             </div>
           ))}
-          {lastDone ? <FollowUpComposer parentId={lastDone} choice={choice} pick={pick} onPick={setPick} onStarted={() => void refreshRoot()} disabled={busy} /> : null}
+          {lastDone ? <FollowUpComposer parentId={lastDone} projectId={projectId} choice={choice} pick={pick} onPick={setPick} onStarted={() => void refreshRoot()} disabled={busy} /> : null}
           {error ? <div className="error-text xs">{error}</div> : null}
         </section>
       ) : null}

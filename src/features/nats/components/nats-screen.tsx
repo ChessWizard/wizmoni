@@ -2,6 +2,7 @@
 
 import useSWR from 'swr';
 import type { NatsDerived } from '@/core/nats/derive';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { ResourceLive } from '@/services/live/views';
 import { useTranslator } from '@/shared/i18n/provider';
 import { fetchJson } from '@/shared/lib/fetcher';
@@ -23,18 +24,15 @@ import { TechLogo } from '@/shared/ui/tech-logos';
 export function NatsScreen({
   project,
   initial,
-  canOperate,
-  canConfigure,
   hasClient,
   workerNames,
 }: {
   project: { id: string; slug: string; name: string };
   initial: ResourceLive;
-  canOperate: boolean;
-  canConfigure: boolean;
   hasClient: boolean;
   workerNames: Record<string, string>;
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const { data } = useSWR<ResourceLive>(`/api/resources/${initial.id}/live`, fetchJson, { refreshInterval: 2000, fallbackData: initial });
@@ -44,13 +42,13 @@ export function NatsScreen({
 
   const actions = (
     <>
-      {canConfigure ? <ButtonLink href={`/p/${project.slug}/resources/${live.id}/edit`} icon="settings">{t('common.edit')}</ButtonLink> : null}
-      {canOperate ? (
+      {allowed('resources.manage') ? <ButtonLink href={`/p/${project.slug}/resources/${live.id}/edit`} icon="settings">{t('common.edit')}</ButtonLink> : null}
+      {allowed('resources.collect') ? (
         <ActionButton action={() => collectNowAction(live.id)} icon="refresh">
           {t('resources.collectNow')}
         </ActionButton>
       ) : null}
-      {canOperate ? <AskClaudeButton projectId={project.id} slug={project.slug} resourceId={live.id} title={live.name} /> : null}
+      {allowed('assistant.chat') ? <AskClaudeButton projectId={project.id} slug={project.slug} resourceId={live.id} title={live.name} /> : null}
     </>
   );
 
@@ -340,7 +338,7 @@ export function NatsScreen({
                   </td>
                   <td className="num">{format.bytes(stream.projectedBytes)}</td>
                   <td>
-                    <StreamTools resourceId={live.id} stream={stream.name} canOperate={canOperate} hasClient={hasClient} />
+                    <StreamTools resourceId={live.id} stream={stream.name} hasClient={hasClient} />
                   </td>
                 </tr>
               ))}
@@ -425,7 +423,7 @@ export function NatsScreen({
           <HistoryChart resourceId={live.id} presets={presets} />
         </Panel>
         <Panel title={t('analysis.title')} icon="assistant">
-          {canOperate ? <AnalyseButton projectId={project.id} resourceId={live.id} /> : <span className="muted small">{t('analysis.noPermission')}</span>}
+          {allowed('assistant.analyses') ? <AnalyseButton projectId={project.id} resourceId={live.id} /> : <span className="muted small">{t('analysis.noPermission')}</span>}
         </Panel>
       </div>
 

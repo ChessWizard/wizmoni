@@ -7,6 +7,7 @@ import type { CostSplit, RateInput } from '@/core/costs/rates';
 import { rateRows } from '@/core/costs/rates';
 import { hostOf } from '@/core/hosts/target';
 import type { ResourceKind } from '@/core/resources/kinds';
+import { withMembers } from '@/core/stacks/members';
 import { cpuCores, memoryBytes } from '@/core/workers/quantity';
 import { prisma } from '@/services/db/client';
 
@@ -15,6 +16,7 @@ export interface CostResource {
   name: string;
   kind: ResourceKind;
   clusterId: string | null;
+  stackId: string | null;
   credentialId: string | null;
 }
 
@@ -65,21 +67,19 @@ export async function sourceStatuses(projectId: string): Promise<CostSourceStatu
 
 export function membersOf(resources: CostResource[], ids: string[]): Set<string> | null {
   if (!ids.length) return null;
-  const out = new Set<string>(ids);
-  for (const resource of resources) if (resource.clusterId && out.has(resource.clusterId)) out.add(resource.id);
-  return out;
+  return withMembers(ids, resources);
 }
 
 export async function costRows(projectId: string, from: string, to: string, today: string): Promise<{ rows: CostRow[]; resources: CostResource[]; rates: number }> {
   const [resourceRows, sources, lines, rates, assignments, credentials] = await Promise.all([
-    prisma.resource.findMany({ where: { projectId }, select: { id: true, name: true, kind: true, config: true, clusterId: true, credentialId: true, state: { select: { derived: true } } } }),
+    prisma.resource.findMany({ where: { projectId }, select: { id: true, name: true, kind: true, config: true, clusterId: true, stackId: true, credentialId: true, state: { select: { derived: true } } } }),
     prisma.costSource.findMany({ where: { projectId }, select: { id: true, name: true } }),
     prisma.costLine.findMany({ where: { projectId, day: { gte: new Date(dayAt(from)), lte: new Date(dayAt(to)) } } }),
     prisma.costRate.findMany({ where: { projectId } }),
     prisma.costAssignment.findMany({ where: { projectId } }),
     prisma.credential.findMany({ where: { projectId }, select: { id: true, name: true } }),
   ]);
-  const resources: CostResource[] = resourceRows.map((row) => ({ id: row.id, name: row.name, kind: row.kind as ResourceKind, clusterId: row.clusterId, credentialId: row.credentialId }));
+  const resources: CostResource[] = resourceRows.map((row) => ({ id: row.id, name: row.name, kind: row.kind as ResourceKind, clusterId: row.clusterId, stackId: row.stackId, credentialId: row.credentialId }));
   const byId = new Map(resources.map((resource) => [resource.id, resource]));
   const owners: CostOwner[] = resourceRows.map((row) => ({ resourceId: row.id, host: hostOf(row.kind as ResourceKind, row.config) })).filter((owner) => owner.host.type !== 'none');
   const sourceName = new Map(sources.map((source) => [source.id, source.name]));

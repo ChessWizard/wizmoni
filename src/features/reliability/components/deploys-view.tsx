@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useState, useTransition } from 'react';
 import type { DeployView } from '@/core/deploys/model';
 import { shortImage } from '@/core/deploys/model';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { useFormat } from '@/shared/lib/format';
@@ -132,17 +133,14 @@ export function DeploysView({
   resources,
   graceMin,
   endpoint,
-  canOperate,
-  canConfigure,
 }: {
   project: { id: string; slug: string };
   initial: { items: DeployView[]; next: string | null };
   resources: { id: string; name: string }[];
   graceMin: number;
   endpoint: string | null;
-  canOperate: boolean;
-  canConfigure: boolean;
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const origin = useConsoleOrigin(endpoint);
@@ -183,7 +181,7 @@ export function DeploysView({
                 </option>
               ))}
             </SelectBox>
-            {canOperate ? (
+            {allowed('reliability.deploys.add') ? (
               <button type="button" className="btn btn-primary btn-sm" onClick={() => setAdding(true)}>
                 <Icon name="plus" size={14} />
                 {t('deploy.add')}
@@ -223,7 +221,7 @@ export function DeploysView({
                       {deploy.author ? <div className="xs faint">{deploy.author}</div> : null}
                     </td>
                     <td>
-                      {canConfigure ? (
+                      {allowed('reliability.deploys.delete') ? (
                         <ConfirmButton
                           label={t('common.delete')}
                           icon="trash"

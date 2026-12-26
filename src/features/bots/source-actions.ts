@@ -7,7 +7,7 @@ import type { SourceFormInput, SourceUseKind } from '@/core/bots/sources';
 import { SOURCE_USE_KINDS, hostOf, sourceFormSchema } from '@/core/bots/sources';
 import { describeError } from '@/core/format/errors';
 import { audit } from '@/services/audit/log';
-import { requireAccess } from '@/services/auth/guard';
+import { requireFeature } from '@/services/auth/guard';
 import { botById } from '@/services/bots/repo';
 import type { SourceUseView } from '@/services/bots/source-log';
 import { listSourceUses } from '@/services/bots/source-log';
@@ -39,7 +39,7 @@ function firstIssue(error: z.ZodError): string {
 }
 
 export async function saveSourceAction(botId: string, id: string | null, input: SourceFormInput): Promise<Saved> {
-  const user = await requireAccess('bots', 'configure');
+  const user = await requireFeature('bots.sources.manage');
   const parsed = sourceFormSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   const bot = await botById(botId);
@@ -63,7 +63,7 @@ export interface ProbeResult {
 }
 
 export async function probeMcpAction(botId: string, id: string | null, input: SourceFormInput): Promise<ProbeResult | { error: string; detail?: string }> {
-  await requireAccess('bots', 'configure');
+  await requireFeature('bots.sources.manage');
   const parsed = sourceFormSchema.safeParse({ ...input, kind: 'mcp', name: input.name?.trim() || 'mcp' });
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   if (!(await botById(botId))) return { error: 'bots.error.missing' };
@@ -75,7 +75,7 @@ export async function probeMcpAction(botId: string, id: string | null, input: So
 }
 
 export async function setSourceEnabledAction(botId: string, id: string, enabled: boolean): Promise<FormResult> {
-  const user = await requireAccess('bots', 'configure');
+  const user = await requireFeature('bots.sources.manage');
   const row = await setSourceEnabled(botId, id, enabled);
   if (!row) return { error: 'bots.sources.error.missing' };
   if (enabled && row.status === 'pending') syncLater(row.id);
@@ -85,7 +85,7 @@ export async function setSourceEnabledAction(botId: string, id: string, enabled:
 }
 
 export async function syncSourceAction(botId: string, id: string): Promise<FormResult> {
-  const user = await requireAccess('bots', 'configure');
+  const user = await requireFeature('bots.sources.manage');
   const row = await botSource(botId, id);
   if (!row) return { error: 'bots.sources.error.missing' };
   if (row.status === 'syncing') return { error: 'bots.sources.error.busy' };
@@ -97,7 +97,7 @@ export async function syncSourceAction(botId: string, id: string): Promise<FormR
 }
 
 export async function deleteSourceAction(botId: string, id: string): Promise<FormResult> {
-  const user = await requireAccess('bots', 'configure');
+  const user = await requireFeature('bots.sources.manage');
   const row = await deleteSource(botId, id);
   if (!row) return { error: 'bots.sources.error.missing' };
   await audit('bots.source.deleted', { botId, source: row.name, kind: row.kind }, { userId: user.id });
@@ -117,7 +117,7 @@ const searchSchema = z.object({
 });
 
 export async function searchSourcesAction(botId: string, input: { query: string; language?: string | null }): Promise<{ hits: SourceHit[] } | { error: string; detail?: string }> {
-  await requireAccess('bots', 'configure');
+  await requireFeature('bots.sources.manage');
   const parsed = searchSchema.safeParse({ query: input.query, language: input.language || null });
   if (!parsed.success) return { error: 'bots.sources.error.query' };
   if (!(await botById(botId))) return { error: 'bots.error.missing' };
@@ -136,7 +136,7 @@ const useFilter = z.object({
 });
 
 export async function listSourceUsesAction(botId: string, filter: { kind?: SourceUseKind | null; sourceId?: string | null; cursor?: string | null }): Promise<{ items: SourceUseView[]; next: string | null } | { error: string }> {
-  await requireAccess('bots', 'view');
+  await requireFeature('bots.sources');
   const parsed = useFilter.safeParse(filter);
   if (!parsed.success) return { error: 'bots.sources.error.invalid' };
   return listSourceUses(botId, { ...parsed.data, take: 30 });

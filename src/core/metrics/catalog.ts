@@ -1,4 +1,4 @@
-export const METRIC_FAMILIES = ['api', 'health', 'endpoint', 'platform', 'worker', 'relIn', 'relOut', 'server', 'jetstream', 'total', 'stream', 'consumer', 'cluster', 'member', 'redis', 'redisCmd', 'postgres', 'clickhouse', 'chDisk', 'machine', 'machineDisk', 'container', 'other'] as const;
+export const METRIC_FAMILIES = ['api', 'health', 'endpoint', 'platform', 'worker', 'relIn', 'relOut', 'server', 'jetstream', 'total', 'stream', 'consumer', 'cluster', 'member', 'redis', 'redisCmd', 'postgres', 'clickhouse', 'chDisk', 'proxy', 'proxySite', 'proxyRoute', 'webapp', 'webPage', 'zitadel', 'ztProjection', 'stack', 'machine', 'machineDisk', 'container', 'other'] as const;
 export type MetricFamily = (typeof METRIC_FAMILIES)[number];
 
 export interface MetricDoc {
@@ -8,14 +8,30 @@ export interface MetricDoc {
   name: string | null;
 }
 
-type FixedFamily = 'api' | 'health' | 'endpoint' | 'platform' | 'worker' | 'server' | 'jetstream' | 'total' | 'cluster' | 'redis' | 'postgres' | 'clickhouse' | 'machine';
-type NamedFamily = 'stream' | 'consumer' | 'member' | 'redisCmd' | 'chDisk' | 'machineDisk' | 'container' | 'relIn' | 'relOut';
+type FixedFamily = 'api' | 'health' | 'endpoint' | 'platform' | 'worker' | 'server' | 'jetstream' | 'total' | 'cluster' | 'redis' | 'postgres' | 'clickhouse' | 'machine' | 'proxy' | 'webapp' | 'zitadel' | 'stack';
+type NamedFamily = 'proxySite' | 'proxyRoute' | 'webPage' | 'ztProjection' | 'stream' | 'consumer' | 'member' | 'redisCmd' | 'chDisk' | 'machineDisk' | 'container' | 'relIn' | 'relOut';
 
 const FIXED: readonly { family: FixedFamily; prefix: string; measures: readonly string[] }[] = [
   { family: 'api', prefix: 'api', measures: ['request_rate', 'latency_p50', 'latency_p95', 'latency_p99', 'latency_mean', 'error_pct', 'client_error_pct', 'concurrency', 'concurrency_peak', 'concurrency_pct', 'in_flight', 'instances'] },
   { family: 'health', prefix: 'health', measures: ['up', 'latency_ms', 'status', 'cert_days_left', 'latency_p50', 'latency_p95', 'latency_p99'] },
   { family: 'endpoint', prefix: 'endpoint', measures: ['up', 'latency_ms', 'status', 'cert_days_left', 'latency_p50', 'latency_p95', 'latency_p99'] },
   { family: 'machine', prefix: 'machine', measures: ['up', 'latency_ms', 'uptime', 'cpu_pct', 'steal_pct', 'load', 'mem_used', 'mem_total', 'mem_pct', 'swap_used', 'disk_pct', 'containers', 'containers_down'] },
+  {
+    family: 'proxy',
+    prefix: 'px',
+    measures: [
+      'up', 'status_ms', 'uptime', 'request_rate', 'error_pct', 'client_error_pct', 'latency_p50', 'latency_p95', 'latency_mean', 'in_bytes_rate', 'out_bytes_rate', 'clients', 'connections', 'connections_pct', 'waiting', 'accept_rate', 'dropped_rate', 'workers_busy_pct', 'backends', 'backends_down', 'sites', 'sites_down', 'cert_days_left',
+    ],
+  },
+  { family: 'webapp', prefix: 'web', measures: ['up', 'latency_ms', 'latency_p50', 'latency_p95', 'pages', 'pages_down', 'page_bytes', 'assets_bytes', 'script_bytes', 'style_bytes', 'assets_broken', 'headers_pct'] },
+  {
+    family: 'zitadel',
+    prefix: 'zt',
+    measures: [
+      'up', 'latency_ms', 'latency_p50', 'latency_p95', 'request_rate', 'error_pct', 'client_error_pct', 'request_p95_ms', 'request_mean_ms', 'memory_bytes', 'cpu', 'goroutines', 'uptime', 'pool_used', 'pool_pct', 'pool_waits_rate', 'projection_lag_sec', 'failed_events', 'event_rate', 'logins', 'logins_failed', 'login_fail_pct', 'mfa_failed', 'locked', 'new_users', 'credentials', 'role_changes', 'organizations', 'users', 'sessions', 'cert_days_left',
+    ],
+  },
+  { family: 'stack', prefix: 'stack', measures: ['ok', 'size', 'up', 'degraded', 'down', 'unknown'] },
   { family: 'platform', prefix: 'platform', measures: ['cpu', 'memory', 'min_instances', 'max_instances', 'restarts', 'ready'] },
   { family: 'worker', prefix: 'worker', measures: ['instances', 'ack_rate', 'arrival_rate', 'backlog'] },
   {
@@ -55,6 +71,10 @@ const NAMED: readonly { family: NamedFamily; prefix: string; measures: readonly 
   { family: 'member', prefix: 'member', measures: ['up', 'in'] },
   { family: 'redisCmd', prefix: 'redis.cmd', measures: ['p50', 'p99', 'usec'] },
   { family: 'chDisk', prefix: 'ch.disk', measures: ['free', 'used_pct'] },
+  { family: 'proxySite', prefix: 'px.site', measures: ['up', 'latency_ms'] },
+  { family: 'proxyRoute', prefix: 'px.route', measures: ['request_rate', 'error_pct'] },
+  { family: 'webPage', prefix: 'web.page', measures: ['up', 'latency_ms'] },
+  { family: 'ztProjection', prefix: 'zt.projection', measures: ['lag_sec'] },
   { family: 'machineDisk', prefix: 'machine.disk', measures: ['free', 'used_pct', 'inodes_pct'] },
   { family: 'container', prefix: 'container', measures: ['cores', 'memory', 'restarts'] },
   { family: 'relIn', prefix: 'rel', measures: ['ack_rate', 'arrival_rate', 'backlog', 'utilization', 'required_instances', 'per_instance_rate'] },

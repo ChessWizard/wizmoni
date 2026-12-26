@@ -3,20 +3,21 @@
 import { connectionKindsFor } from '@/core/providers/registry';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
-import type { ApiConfig, ClickHouseConfig, ClusterConfig, EndpointConfig, MachineConfig, NatsConfig, PostgresConfig, RedisConfig, ResourceConfig, ResourceKind, ServerHost, TlsConfig, WorkerConfig } from '@/core/resources/kinds';
+import { convertConfig } from '@/core/resources/convert';
+import type { ApiConfig, ClickHouseConfig, ClusterConfig, EndpointConfig, MachineConfig, NatsConfig, PostgresConfig, ProxyConfig, RedisConfig, ResourceConfig, ResourceKind, ServerHost, StackConfig, TlsConfig, WebappConfig, WorkerConfig, ZitadelConfig } from '@/core/resources/kinds';
 import {
   API_HEALTH_DEFAULT,
-  API_PLATFORMS,
+  canSwitchKind,
   CLUSTERABLE_KINDS,
   DEFAULT_INTERVAL_SEC,
   HTTP_AUTH_DEFAULT,
   POSTGRES_SSL_MODES,
   REDIS_PLATFORMS,
   RESOURCE_KINDS,
-  roleOf,
   SECRET_FIELDS,
   SERVER_HOST_DEFAULT,
   TLS_DEFAULT,
+  UNSTACKABLE_KINDS,
   WORKER_PLATFORMS,
 } from '@/core/resources/kinds';
 import type { MessageKey } from '@/shared/i18n/translate';
@@ -27,9 +28,15 @@ import { SelectBox } from '@/shared/ui/select-box';
 import type { TestResult } from '../actions';
 import { saveResourceAction, testResourceAction } from '../actions';
 import { Advanced, HttpAuthFields, SecretInput, TlsFields } from './access-fields';
+import { HttpServiceFields } from './http-fields';
+import { KindPicker } from './kind-picker';
 import type { PlatformValue } from './platform-fields';
 import { PlatformFields } from './platform-fields';
+import { ProxyFields } from './proxy-fields';
 import { ServerHostFields } from './server-host-fields';
+import { StackFields } from './stack-fields';
+import { WebappFields } from './webapp-fields';
+import { ZitadelFields } from './zitadel-fields';
 
 export interface ResourceFormValue {
   id: string | null;
@@ -110,13 +117,36 @@ const POSTGRES_DEFAULT: PostgresConfig = {
 
 const CLUSTER_DEFAULT: ClusterConfig = { memberKind: 'nats', quorum: null, note: '', entryStreams: [] };
 
-/** A resource that can be a cluster member, for the cluster's member list. */
+const WEBAPP_DEFAULT: WebappConfig = { ...API_DEFAULT, framework: 'auto', url: '', pages: [], slowMs: 2_000, assets: true, budgetKb: 1_500 };
+
+const PROXY_DEFAULT: ProxyConfig = {
+  engine: 'nginx',
+  statusUrl: '',
+  statusAuth: HTTP_AUTH_DEFAULT,
+  statusTls: TLS_DEFAULT,
+  sites: [],
+  siteTls: TLS_DEFAULT,
+  accessLog: true,
+  timeoutMs: 5_000,
+  latencyMs: 2_000,
+  errorPct: 1,
+  ...SERVER_HOST_DEFAULT,
+};
+
+const ZITADEL_DEFAULT: ZitadelConfig = { hosting: 'self_hosted', url: '', internalUrl: '', metrics: true, tls: TLS_DEFAULT, timeoutMs: 10_000, ...SERVER_HOST_DEFAULT };
+
+const STACK_DEFAULT: StackConfig = { template: 'custom', note: '', optional: [] };
+
+/** A resource that can be a member of a cluster or a product group, for their member lists. */
 export interface MemberCandidate {
   id: string;
   name: string;
-  kind: string;
+  kind: ResourceKind;
+  variant: string | null;
   clusterId: string | null;
   clusterName: string | null;
+  stackId: string | null;
+  stackName: string | null;
 }
 
 const ENDPOINT_DEFAULT: EndpointConfig = {
@@ -159,16 +189,18 @@ export function ResourceForm({
   candidates = [],
   initialMembers = [],
   initialKind,
+  initialStack,
 }: {
   projectId: string;
   slug: string;
   initial?: ResourceFormValue;
   credentials: { id: string; name: string; label: string; kind: string }[];
-  /** Resources that could be members of a cluster. */
+  /** Resources that could be members of a cluster or a product group. */
   candidates?: MemberCandidate[];
   initialMembers?: string[];
   /** The kind a new resource starts as, from the page's address. */
   initialKind?: ResourceKind;
+  initialStack?: Partial<StackConfig>;
 }) {
   const t = useTranslator();
   const router = useRouter();
@@ -187,9 +219,13 @@ export function ResourceForm({
   const [clickhouse, setClickHouse] = useState<ClickHouseConfig>(initial?.kind === 'clickhouse' ? { ...CLICKHOUSE_DEFAULT, ...(initial.config as Partial<ClickHouseConfig>) } : CLICKHOUSE_DEFAULT);
   const [cluster, setCluster] = useState<ClusterConfig>(initial?.kind === 'cluster' ? { ...CLUSTER_DEFAULT, ...(initial.config as Partial<ClusterConfig>) } : CLUSTER_DEFAULT);
   const machine = initial?.kind === 'machine' ? (initial.config as MachineConfig) : null;
+  const [webapp, setWebapp] = useState<WebappConfig>(initial?.kind === 'webapp' ? { ...WEBAPP_DEFAULT, ...(initial.config as Partial<WebappConfig>) } : WEBAPP_DEFAULT);
+  const [proxy, setProxy] = useState<ProxyConfig>(initial?.kind === 'proxy' ? { ...PROXY_DEFAULT, ...(initial.config as Partial<ProxyConfig>) } : PROXY_DEFAULT);
+  const [zitadel, setZitadel] = useState<ZitadelConfig>(initial?.kind === 'zitadel' ? { ...ZITADEL_DEFAULT, ...(initial.config as Partial<ZitadelConfig>) } : ZITADEL_DEFAULT);
+  const [stack, setStack] = useState<StackConfig>(initial?.kind === 'stack' ? { ...STACK_DEFAULT, ...(initial.config as Partial<StackConfig>) } : { ...STACK_DEFAULT, ...initialStack });
   const [members, setMembers] = useState<string[]>(initialMembers);
   const [headersText, setHeadersText] = useState(endpoint.headers.map((header) => `${header.name}: ${header.value}`).join('\n'));
-  const [healthHeadersText, setHealthHeadersText] = useState(api.health.headers.map((header) => `${header.name}: ${header.value}`).join('\n'));
+  const [healthHeadersText, setHealthHeadersText] = useState((initial?.kind === 'webapp' ? webapp : api).health.headers.map((header) => `${header.name}: ${header.value}`).join('\n'));
   const [secrets, setSecrets] = useState<Record<string, string>>({});
   const [clearSecret, setClearSecret] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -216,6 +252,14 @@ export function ResourceForm({
         return worker;
       case 'api':
         return { ...api, health: { ...api.health, headers: headerLines(healthHeadersText) } };
+      case 'webapp':
+        return { ...webapp, health: { ...webapp.health, headers: headerLines(healthHeadersText) } };
+      case 'proxy':
+        return { ...proxy, sites: proxy.sites.filter((site) => site.url.trim()) };
+      case 'zitadel':
+        return zitadel;
+      case 'stack':
+        return { ...stack, optional: stack.optional.filter((id) => members.includes(id)) };
       case 'machine':
         return machine ?? { address: '' };
       default:
@@ -233,6 +277,7 @@ export function ResourceForm({
     intervalSec: Number(intervalSec),
     enabled,
     ...(kind === 'cluster' ? { members: members.filter((id) => candidates.some((candidate) => candidate.id === id && candidate.kind === cluster.memberKind)) } : {}),
+    ...(kind === 'stack' ? { members: members.filter((id) => candidates.some((candidate) => candidate.id === id && !(UNSTACKABLE_KINDS as readonly string[]).includes(candidate.kind))) } : {}),
   });
 
   const patchNats = (patch: Partial<NatsConfig>) => setNats((current) => ({ ...current, ...patch }));
@@ -240,23 +285,29 @@ export function ResourceForm({
   const patchEndpoint = (patch: Partial<EndpointConfig>) => setEndpoint((current) => ({ ...current, ...patch }));
   const patchApi = (patch: Partial<ApiConfig>) => setApi((current) => ({ ...current, ...patch }));
   const patchRedis = (patch: Partial<RedisConfig>) => setRedis((current) => ({ ...current, ...patch }));
-  const patchHealth = (patch: Partial<ApiConfig['health']>) => setApi((current) => ({ ...current, health: { ...current.health, ...patch } }));
+  const patchWebapp = (patch: Partial<WebappConfig>) => setWebapp((current) => ({ ...current, ...patch }));
+  const patchProxy = (patch: Partial<ProxyConfig>) => setProxy((current) => ({ ...current, ...patch }));
+  const patchZitadel = (patch: Partial<ZitadelConfig>) => setZitadel((current) => ({ ...current, ...patch }));
+  const patchStack = (patch: Partial<StackConfig>) => setStack((current) => ({ ...current, ...patch }));
   const patchClickHouse = (patch: Partial<ClickHouseConfig>) => setClickHouse((current) => ({ ...current, ...patch }));
   const patchPostgres = (patch: Partial<PostgresConfig>) => setPostgres((current) => ({ ...current, ...patch }));
   const patchCluster = (patch: Partial<ClusterConfig>) => setCluster((current) => ({ ...current, ...patch }));
-  const serviceKinds = initial && roleOf(initial.kind) === 'service';
+  const switchable = initial ? RESOURCE_KINDS.filter((value) => canSwitchKind(initial.kind, value)) : [];
   const hostCredential = (prefix: string) => (host: ServerHost) => credentialSelect(`${prefix}-cred`, host === 'gce' ? null : host);
 
-  /** A service changing between worker and API keeps where it runs and how it is reached; the platform must be one the new kind has. */
+  /** A service that changes kind keeps where it runs and how it is reached, as far as the new kind can use it. */
   const switchService = (next: ResourceKind) => {
     if (next === kind) return;
-    if (next === 'api') {
-      const cron = worker.kubernetes.workload === 'cronjob';
-      const platform = (API_PLATFORMS as readonly string[]).includes(worker.platform) && !(cron && worker.platform === 'kubernetes') ? (worker.platform as ApiConfig['platform']) : 'none';
-      const kubernetes = { ...worker.kubernetes, workload: cron ? 'deployment' : worker.kubernetes.workload } as ApiConfig['kubernetes'];
-      setApi((current) => ({ ...current, platform, cloudRun: worker.cloudRun, kubernetes, docker: worker.docker, natsConnectionName: worker.natsConnectionName }));
-    } else if (next === 'worker') {
-      setWorker((current) => ({ ...current, platform: api.platform, cloudRun: api.cloudRun, kubernetes: api.kubernetes, docker: api.docker, natsConnectionName: api.natsConnectionName }));
+    const carried = convertConfig(kind, config(), next);
+    const known = Object.fromEntries(Object.entries(carried).filter(([, value]) => value !== undefined));
+    if (next === 'worker') setWorker((current) => ({ ...current, ...known }));
+    if (next === 'proxy') setProxy((current) => ({ ...current, ...known }));
+    if (next === 'zitadel') setZitadel((current) => ({ ...current, ...known }));
+    if (next === 'api' || next === 'webapp') {
+      const health = { ...API_HEALTH_DEFAULT, ...(known.health as Partial<ApiConfig['health']> | undefined) };
+      setHealthHeadersText(health.headers.map((header) => `${header.name}: ${header.value}`).join('\n'));
+      if (next === 'api') setApi((current) => ({ ...current, ...known, health }));
+      else setWebapp((current) => ({ ...current, ...known, health }));
     }
     setKind(next);
   };
@@ -302,28 +353,22 @@ export function ResourceForm({
       {!initial ? (
         <div className="field">
           <span className="label">{t('resources.field.kind')}</span>
-          <Segmented
+          <KindPicker
             value={kind}
+            kinds={RESOURCE_KINDS.filter((value) => value !== 'machine' || kind === 'machine')}
             onChange={(value) => {
               setKind(value);
               setIntervalSec(DEFAULT_INTERVAL_SEC[value]);
               setSecrets({});
+              setMembers([]);
             }}
-            options={RESOURCE_KINDS.filter((value) => value !== 'machine' || kind === 'machine').map((value) => ({ value, label: t(`kind.${value}`) }))}
           />
           <span className="hint">{t(`resources.kindHint.${kind}`)}</span>
         </div>
-      ) : serviceKinds ? (
+      ) : switchable.length > 1 ? (
         <div className="field">
           <span className="label">{t('resources.field.kind')}</span>
-          <Segmented
-            value={kind}
-            onChange={switchService}
-            options={[
-              { value: 'worker', label: t('kind.worker') },
-              { value: 'api', label: t('kind.api') },
-            ]}
-          />
+          <KindPicker value={kind} kinds={switchable} onChange={switchService} />
           <span className="hint">{kind !== initial.kind ? t('resources.kindSwitch.changing', { from: t(`kind.${initial.kind}`), to: t(`kind.${kind}`) }) : t('resources.kindSwitch.hint')}</span>
         </div>
       ) : null}
@@ -659,118 +704,21 @@ export function ResourceForm({
       ) : null}
 
       {kind === 'api' ? (
+        <HttpServiceFields value={api} onChange={patchApi} secret={secret} stored={stored} onSecret={setSecret} credential={(platform) => credentialSelect('a-cred', platform)} connected={connectedFor} headersText={healthHeadersText} onHeadersText={setHealthHeadersText} />
+      ) : null}
+
+      {kind === 'webapp' ? (
         <>
-          <div className="form-grid">
-            <PlatformFields
-              value={api}
-              platforms={API_PLATFORMS}
-              hintPrefix="api.platformHint"
-              nameLabel="api.field.serviceName"
-              onChange={(patch: Partial<PlatformValue>) => patchApi(patch as Partial<ApiConfig>)}
-              secret={secret}
-              stored={stored}
-              onSecret={setSecret}
-              credential={credentialSelect('a-cred', api.platform)}
-              connected={connectedFor(api.platform)}
-            />
-            <div className="field">
-              <label htmlFor="a-latency">{t('api.field.latency')}</label>
-              <input id="a-latency" className="input" type="number" min={1} max={600_000} value={api.latencyMs} onChange={(event) => patchApi({ latencyMs: Number(event.target.value) || 1 })} />
-              <span className="hint">{t('api.field.latencyHint')}</span>
-            </div>
-            <div className="field">
-              <label htmlFor="a-errors">{t('api.field.errorPct')}</label>
-              <input id="a-errors" className="input" type="number" min={0.01} max={100} step="any" value={api.errorPct} onChange={(event) => patchApi({ errorPct: Number(event.target.value) || 1 })} />
-              <span className="hint">{t('api.field.errorPctHint')}</span>
-            </div>
-            {api.platform !== 'cloud_run_service' ? (
-              <div className="field">
-                <label htmlFor="a-concurrency">{t('api.field.concurrency')}</label>
-                <input
-                  id="a-concurrency"
-                  className="input"
-                  type="number"
-                  min={1}
-                  value={api.concurrency ?? ''}
-                  onChange={(event) => patchApi({ concurrency: event.target.value ? Number(event.target.value) : undefined })}
-                />
-                <span className="hint">{t('api.field.concurrencyHint')}</span>
-              </div>
-            ) : null}
-            <div className="field">
-              <label htmlFor="a-rate">{t('api.field.perInstanceRate')}</label>
-              <input
-                id="a-rate"
-                className="input"
-                type="number"
-                min={0}
-                step="any"
-                value={api.perInstanceRate ?? ''}
-                onChange={(event) => patchApi({ perInstanceRate: Number(event.target.value) > 0 ? Number(event.target.value) : undefined })}
-              />
-              <span className="hint">{t('api.field.perInstanceRateHint')}</span>
-            </div>
-            <div className="field">
-              <label htmlFor="a-conn">{t('worker.field.connectionName')}</label>
-              <input id="a-conn" className="input mono" value={api.natsConnectionName} onChange={(event) => patchApi({ natsConnectionName: event.target.value })} />
-              <span className="hint">{t('api.field.connectionNameHint')}</span>
-            </div>
-          </div>
-          <div className="form-grid">
-            <div className="field full">
-              <span className="label">{t('api.health.section')}</span>
-              <span className="hint">{t('api.health.sectionHint')}</span>
-            </div>
-            <div className="field full">
-              <label htmlFor="a-health">{t('api.field.healthTarget')}</label>
-              <input id="a-health" className="input mono" value={api.health.target} onChange={(event) => patchHealth({ target: event.target.value })} />
-              <span className="hint">{t('api.field.healthTargetHint')}</span>
-            </div>
-            {api.health.target ? (
-              <>
-                <div className="field">
-                  <label htmlFor="a-hmethod">{t('endpoint.field.method')}</label>
-                  <SelectBox id="a-hmethod" className="select" value={api.health.method} onChange={(event) => patchHealth({ method: event.target.value as ApiConfig['health']['method'] })}>
-                    <option value="GET">GET</option>
-                    <option value="HEAD">HEAD</option>
-                  </SelectBox>
-                </div>
-                <div className="field">
-                  <label htmlFor="a-hexpect">{t('endpoint.field.expect')}</label>
-                  <input id="a-hexpect" className="input mono" value={api.health.expectStatus} onChange={(event) => patchHealth({ expectStatus: event.target.value })} />
-                  <span className="hint">{t('endpoint.field.expectHint')}</span>
-                </div>
-                <div className="field">
-                  <label htmlFor="a-hbody">{t('endpoint.field.bodyContains')}</label>
-                  <input id="a-hbody" className="input mono" value={api.health.bodyContains} onChange={(event) => patchHealth({ bodyContains: event.target.value })} placeholder='"status":"ok"' />
-                </div>
-                <div className="field">
-                  <label htmlFor="a-htimeout">{t('endpoint.field.timeout')}</label>
-                  <input id="a-htimeout" className="input" type="number" min={100} max={60_000} value={api.health.timeoutMs} onChange={(event) => patchHealth({ timeoutMs: Number(event.target.value) })} />
-                </div>
-              </>
-            ) : null}
-          </div>
-          {api.health.target ? (
-            <Advanced title={t('access.requestSection')} open={api.health.auth.mode !== 'none' || tlsSet(api.health.tls) || Boolean(healthHeadersText)}>
-              <div className="field full">
-                <label htmlFor="a-hheaders">{t('endpoint.field.headers')}</label>
-                <textarea id="a-hheaders" className="textarea" value={healthHeadersText} onChange={(event) => setHealthHeadersText(event.target.value)} placeholder="Accept: application/json" spellCheck={false} />
-                <span className="hint">{t('endpoint.field.headersHint')}</span>
-              </div>
-              <HttpAuthFields
-                prefix="ha"
-                value={api.health.auth}
-                onChange={(value) => patchHealth({ auth: value })}
-                secret={{ password: secret('healthPassword'), token: secret('healthToken'), header: secret('healthHeader') }}
-                stored={{ password: stored.has('healthPassword'), token: stored.has('healthToken'), header: stored.has('healthHeader') }}
-                onSecret={(field, value) => setSecret(field === 'password' ? 'healthPassword' : field === 'token' ? 'healthToken' : 'healthHeader', value)}
-              />
-              <TlsFields prefix="ht" value={api.health.tls} onChange={(value) => patchHealth({ tls: value })} keyValue={secret('healthKey')} keyStored={stored.has('healthKey')} onKey={(value) => setSecret('healthKey', value)} />
-            </Advanced>
-          ) : null}
+          <WebappFields value={webapp} onChange={patchWebapp} />
+          <HttpServiceFields value={webapp} onChange={patchWebapp} secret={secret} stored={stored} onSecret={setSecret} credential={(platform) => credentialSelect('a-cred', platform)} connected={connectedFor} headersText={healthHeadersText} onHeadersText={setHealthHeadersText} />
         </>
       ) : null}
+
+      {kind === 'proxy' ? <ProxyFields value={proxy} onChange={patchProxy} secret={secret} stored={stored} onSecret={setSecret} host={<ServerHostFields prefix="px" value={proxy} onChange={patchProxy} credential={hostCredential('px')} />} /> : null}
+
+      {kind === 'zitadel' ? <ZitadelFields value={zitadel} onChange={patchZitadel} secret={secret} stored={stored} onSecret={setSecret} host={<ServerHostFields prefix="zt" value={zitadel} onChange={patchZitadel} credential={hostCredential('zt')} />} /> : null}
+
+      {kind === 'stack' ? <StackFields value={stack} onChange={patchStack} own={initial?.id ?? null} candidates={candidates} members={members} onMembers={setMembers} /> : null}
 
       {kind === 'machine' ? (
         <div className="form-grid">

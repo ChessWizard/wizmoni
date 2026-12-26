@@ -1,4 +1,4 @@
-import type { ApiConfig, ClickHouseConfig, EndpointConfig, NatsConfig, PostgresConfig, RedisConfig, ResourceConfig, ResourceKind, TlsConfig } from '../resources/kinds';
+import type { ApiConfig, ClickHouseConfig, EndpointConfig, NatsConfig, PostgresConfig, ProxyConfig, RedisConfig, ResourceConfig, ResourceKind, TlsConfig, WebappConfig, ZitadelConfig } from '../resources/kinds';
 import type { CertificateCheck } from './types';
 
 export type CertificateProtocol = 'tls' | 'nats' | 'postgres';
@@ -77,6 +77,24 @@ export function certificateTargets(kind: ResourceKind, config: ResourceConfig): 
     case 'api': {
       const api = config as ApiConfig;
       if (/^https:/i.test(api.health.target)) add(parse(api.health.target, 443), { role: 'health', protocol: 'tls', tls: api.health.tls, keyField: 'healthKey' });
+      break;
+    }
+    case 'webapp': {
+      const web = config as WebappConfig;
+      if (/^https:/i.test(web.health.target)) add(parse(web.health.target, 443), { role: 'health', protocol: 'tls', tls: web.health.tls, keyField: 'healthKey' });
+      if (/^https:/i.test(web.url)) add(parse(web.url, 443), { role: web.health.target ? 'http' : 'health', protocol: 'tls', tls: web.health.tls, keyField: 'healthKey' });
+      break;
+    }
+    case 'proxy': {
+      const proxy = config as ProxyConfig;
+      for (const site of proxy.sites) if (/^https:/i.test(site.url)) add(parse(site.url, 443), { role: 'http', protocol: 'tls', tls: proxy.siteTls, keyField: 'key' });
+      if (/^https:/i.test(proxy.statusUrl)) add(parse(proxy.statusUrl, 443), { role: 'monitor', protocol: 'tls', tls: proxy.statusTls, keyField: 'key' });
+      break;
+    }
+    case 'zitadel': {
+      const zitadel = config as ZitadelConfig;
+      if (/^https:/i.test(zitadel.url)) add(parse(zitadel.url, 443), { role: 'http', protocol: 'tls', tls: zitadel.tls, keyField: 'key' });
+      if (/^https:/i.test(zitadel.internalUrl)) add(parse(zitadel.internalUrl, 443), { role: 'http', protocol: 'tls', tls: zitadel.tls, keyField: 'key' });
       break;
     }
     case 'endpoint': {

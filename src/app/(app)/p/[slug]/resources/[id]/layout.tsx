@@ -1,4 +1,4 @@
-import { permits } from '@/core/auth/claims';
+import { allows, permits } from '@/core/auth/claims';
 import type { ReactNode } from 'react';
 import { notFound } from 'next/navigation';
 import { requireUser } from '@/services/auth/guard';
@@ -19,7 +19,7 @@ export default async function ResourceLayout({ children, params }: { children: R
     const draft = await getResourceDraft(id);
     if (!draft || draft.projectId !== project.id || !draft.configIssue) notFound();
     return (
-      <InvalidResourceGate slug={project.slug} resource={{ id: draft.id, name: draft.name, kind: draft.kind, issue: draft.configIssue }} canConfigure={permits(project.access, 'resources', 'configure')}>
+      <InvalidResourceGate slug={project.slug} resource={{ id: draft.id, name: draft.name, kind: draft.kind, issue: draft.configIssue }}>
         {children}
       </InvalidResourceGate>
     );
@@ -35,10 +35,11 @@ export default async function ResourceLayout({ children, params }: { children: R
           base={`/p/${project.slug}/resources/${resource.id}`}
           kind={resource.kind}
           frame={frame}
-          canOperate={permits(project.access, 'resources', 'operate')}
-          canConfigure={permits(project.access, 'resources', 'configure')}
           clusterHref={frame.cluster ? `/p/${project.slug}/resources/${frame.cluster.id}` : null}
-          remoteHref={frame.remote && permits(project.access, 'onprem', 'view') ? `/p/${project.slug}/onprem?tab=remote` : null}
+          stackHref={frame.stack ? `/p/${project.slug}/resources/${frame.stack.id}` : null}
+          backups={permits(project.access, 'backups', 'view')}
+          security={allows(project.access, 'resources.security') && permits(project.access, 'security', 'view')}
+          remoteHref={frame.remote && allows(project.access, 'onprem.remote') ? `/p/${project.slug}/onprem?tab=remote` : null}
         />
       }
     >

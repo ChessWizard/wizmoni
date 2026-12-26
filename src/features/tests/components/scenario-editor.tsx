@@ -8,6 +8,7 @@ import { SCENARIO_TYPES, isLoadType } from '@/core/tests/model';
 import { blankScenario, isProtocolKind, loadDefaults, protocolSteps } from '@/core/tests/generate';
 import { capStages, loadStages, peakRate, plannedRequests, stagesDuration } from '@/core/tests/load';
 import { EXISTING_CAPS, defaultTarget, effectiveCaps, isRisky, scenarioRisk, scheduleAllowed } from '@/core/tests/risk';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { RunRow } from '@/services/tests/runs';
 import type { ScenarioDetail } from '@/services/tests/scenarios';
 import type { MessageKey } from '@/shared/i18n/translate';
@@ -107,8 +108,6 @@ export function ScenarioEditor({
   initial,
   resources,
   runs,
-  canOperate,
-  canConfigure,
   openRun,
 }: {
   project: { id: string; slug: string };
@@ -116,10 +115,9 @@ export function ScenarioEditor({
   initial: ScenarioInput;
   resources: ResourceOption[];
   runs: RunRow[];
-  canOperate: boolean;
-  canConfigure: boolean;
   openRun: boolean;
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const router = useRouter();
   const format = useFormat();
@@ -188,7 +186,7 @@ export function ScenarioEditor({
             </span>
           ))}
         </div>
-        {canOperate ? (
+        {allowed('tests.scenarios.manage') ? (
           <div className="row wrap" style={{ gap: 8 }}>
             {saved ? <span className="small ok-text">{t('tests.editor.saved')}</span> : null}
             {scenario ? (
@@ -207,10 +205,12 @@ export function ScenarioEditor({
                 }}
               />
             ) : null}
-            <button type="button" className="btn btn-sm" disabled={!scenario || dirty || pending} title={dirty ? t('tests.editor.saveFirst') : undefined} onClick={() => setRunning(true)}>
-              <Icon name="play" size={14} />
-              {t('tests.scenarios.run')}
-            </button>
+            {allowed('tests.runs.start') ? (
+              <button type="button" className="btn btn-sm" disabled={!scenario || dirty || pending} title={dirty ? t('tests.editor.saveFirst') : undefined} onClick={() => setRunning(true)}>
+                <Icon name="play" size={14} />
+                {t('tests.scenarios.run')}
+              </button>
+            ) : null}
             <button type="button" className="btn btn-sm btn-primary" disabled={pending || !dirty} onClick={save}>
               <Icon name={pending ? 'refresh' : 'check'} size={14} className={pending ? 'spin' : undefined} />
               {t('common.save')}
@@ -228,13 +228,13 @@ export function ScenarioEditor({
               <label className="label" htmlFor="tests-name">
                 {t('tests.field.name')}
               </label>
-              <input id="tests-name" className="input" value={input.name} maxLength={120} onChange={(event) => update((current) => ({ ...current, name: event.target.value }))} disabled={!canOperate} />
+              <input id="tests-name" className="input" value={input.name} maxLength={120} onChange={(event) => update((current) => ({ ...current, name: event.target.value }))} disabled={!allowed('tests.scenarios.manage')} />
             </div>
             <div className="field">
               <label className="label" htmlFor="tests-resource">
                 {t('tests.field.resource')}
               </label>
-              <SelectBox id="tests-resource" className="select" value={input.resourceId ?? ''} onChange={(event) => update((current) => ({ ...current, resourceId: event.target.value || null }))} disabled={!canOperate}>
+              <SelectBox id="tests-resource" className="select" value={input.resourceId ?? ''} onChange={(event) => update((current) => ({ ...current, resourceId: event.target.value || null }))} disabled={!allowed('tests.scenarios.manage')}>
                 <option value="">{t('tests.field.noResource')}</option>
                 {resources.map((item) => (
                   <option key={item.id} value={item.id}>
@@ -247,7 +247,7 @@ export function ScenarioEditor({
               <label className="label" htmlFor="tests-type">
                 {t('tests.field.type')}
               </label>
-              <SelectBox id="tests-type" className="select" value={input.type} onChange={(event) => changeType(event.target.value as ScenarioType)} disabled={!canOperate}>
+              <SelectBox id="tests-type" className="select" value={input.type} onChange={(event) => changeType(event.target.value as ScenarioType)} disabled={!allowed('tests.scenarios.manage')}>
                 {SCENARIO_TYPES.map((type) => (
                   <option key={type} value={type}>
                     {typeLabel(t, type)}
@@ -273,7 +273,7 @@ export function ScenarioEditor({
                 <label className="label" htmlFor="tests-base">
                   {t('tests.field.baseUrl')}
                 </label>
-                <input id="tests-base" className="input mono" value={input.settings.baseUrl} onChange={(event) => setSettings({ baseUrl: event.target.value })} placeholder="https://orders-api.example.com" disabled={!canOperate} />
+                <input id="tests-base" className="input mono" value={input.settings.baseUrl} onChange={(event) => setSettings({ baseUrl: event.target.value })} placeholder="https://orders-api.example.com" disabled={!allowed('tests.scenarios.manage')} />
                 <span className="hint">{t('tests.field.baseUrlHint')}</span>
               </div>
             ) : null}
@@ -281,7 +281,7 @@ export function ScenarioEditor({
             <div className="field">
               <span className="label">{t('tests.field.onFailure')}</span>
               <label className="check small">
-                <input type="checkbox" checked={input.settings.stopOnFailure} onChange={(event) => setSettings({ stopOnFailure: event.target.checked })} disabled={!canOperate} />
+                <input type="checkbox" checked={input.settings.stopOnFailure} onChange={(event) => setSettings({ stopOnFailure: event.target.checked })} disabled={!allowed('tests.scenarios.manage')} />
                 {t('tests.field.stopOnFailure')}
               </label>
             </div>
@@ -304,7 +304,7 @@ export function ScenarioEditor({
               onMove={(by) => moveStep(index, by)}
             />
           ))}
-          {canOperate && input.steps.length < MAX_STEPS ? (
+          {allowed('tests.scenarios.manage') && input.steps.length < MAX_STEPS ? (
             <button type="button" className="btn btn-sm btn-ghost" style={{ alignSelf: 'flex-start' }} onClick={() => setSteps([...input.steps, newStep(input.type, resource?.kind ?? null)])}>
               <Icon name="plus" size={13} />
               {t('tests.steps.add')}
@@ -334,7 +334,7 @@ export function ScenarioEditor({
       ) : null}
 
       <Panel title={t('tests.sandbox.title')} icon="layers">
-        <SandboxEditor project={project} resourceId={input.resourceId} spec={input.settings.sandbox} onChange={(sandbox) => setSettings({ sandbox })} canOperate={canOperate} />
+        <SandboxEditor project={project} resourceId={input.resourceId} spec={input.settings.sandbox} onChange={(sandbox) => setSettings({ sandbox })} />
       </Panel>
 
       <div className="grid cols-2 align-start">
@@ -357,7 +357,7 @@ export function ScenarioEditor({
                 </button>
               </div>
             ))}
-            {canOperate && input.secrets.length < 20 ? (
+            {allowed('tests.scenarios.manage') && input.secrets.length < 20 ? (
               <button type="button" className="btn btn-sm btn-ghost" style={{ alignSelf: 'flex-start' }} onClick={() => update((current) => ({ ...current, secrets: [...current.secrets, { name: '', value: '' }] }))}>
                 <Icon name="plus" size={13} />
                 {t('tests.secrets.add')}
@@ -370,15 +370,15 @@ export function ScenarioEditor({
             <div className="form-grid">
               <div className="field">
                 <span className="label">{t('tests.schedule.cron')}</span>
-                <input className="input mono" value={input.schedule.cron} onChange={(event) => update((current) => ({ ...current, schedule: { ...current.schedule, cron: event.target.value } }))} placeholder="*/30 * * * *" disabled={!canOperate} />
+                <input className="input mono" value={input.schedule.cron} onChange={(event) => update((current) => ({ ...current, schedule: { ...current.schedule, cron: event.target.value } }))} placeholder="*/30 * * * *" disabled={!allowed('tests.scenarios.manage')} />
               </div>
               <div className="field">
                 <span className="label">{t('tests.schedule.timeZone')}</span>
-                <input className="input mono" value={input.schedule.timeZone} onChange={(event) => update((current) => ({ ...current, schedule: { ...current.schedule, timeZone: event.target.value } }))} placeholder={viewerZone} disabled={!canOperate} />
+                <input className="input mono" value={input.schedule.timeZone} onChange={(event) => update((current) => ({ ...current, schedule: { ...current.schedule, timeZone: event.target.value } }))} placeholder={viewerZone} disabled={!allowed('tests.scenarios.manage')} />
               </div>
             </div>
             <label className="check small">
-              <input type="checkbox" checked={input.schedule.enabled && canSchedule} disabled={!canSchedule || !canOperate} onChange={(event) => update((current) => ({ ...current, schedule: { ...current.schedule, enabled: event.target.checked } }))} />
+              <input type="checkbox" checked={input.schedule.enabled && canSchedule} disabled={!canSchedule || !allowed('tests.scenarios.manage')} onChange={(event) => update((current) => ({ ...current, schedule: { ...current.schedule, enabled: event.target.checked } }))} />
               {t('tests.schedule.enabled')}
             </label>
             {!canSchedule ? <span className="hint">{t('tests.schedule.riskyHint')}</span> : <span className="hint">{t('tests.schedule.hint')}</span>}
@@ -399,7 +399,7 @@ export function ScenarioEditor({
                     </span>
                   ))}
                 </div>
-                {canOperate ? (
+                {allowed('tests.runs.baselines') ? (
                   <div>
                     <ConfirmButton
                       small
@@ -441,7 +441,6 @@ export function ScenarioEditor({
         <RunDialog
           project={project}
           subject={{ id: scenario.id, name: input.name, type: input.type, level: risk.level, reasons: risk.reasons, target: input.target, expected: scenario.resourceName ?? scenario.name, settings: input.settings }}
-          canConfigure={canConfigure}
           onClose={() => setRunning(false)}
         />
       ) : null}

@@ -10,10 +10,14 @@ import { CLUSTER_RULES } from './cluster-rules';
 import { ENDPOINT_RULES } from './endpoint-rules';
 import { MACHINE_RULES } from './machine-rules';
 import { NATS_RULES } from './nats-rules';
+import { PROXY_RULES } from './proxy-rules';
 import { REDIS_RULES } from './redis-rules';
 import type { RuleCategory, RuleContext, RuleDefinition, RuleHit, RuleParams } from './types';
 import { OBSERVE_RULE_KEYS, observeRule } from '../observe/rules';
+import { STACK_RULES } from './stack-rules';
+import { WEBAPP_RULES } from './webapp-rules';
 import { WORKER_RULES } from './worker-rules';
+import { ZITADEL_RULES } from './zitadel-rules';
 import type { ConfirmSpec } from '../insights/confirm';
 import { CONFIRM_NOW, confirmDefaults, confirmSpec } from '../insights/confirm';
 
@@ -29,9 +33,13 @@ export const RULES: RuleDefinition[] = [
   ...POSTGRES_RULES,
   ...WORKER_RULES,
   ...API_RULES,
+  ...WEBAPP_RULES,
+  ...PROXY_RULES,
+  ...ZITADEL_RULES,
   ...ENDPOINT_RULES,
   ...MACHINE_RULES,
   ...CLUSTER_RULES,
+  ...STACK_RULES,
   ...CERT_RULES,
   ...BACKUP_RULES,
 ].map((rule) => withConfirm(rule as unknown as RuleDefinition));
@@ -54,7 +62,7 @@ export function rulesFor(kind: ResourceKind, target: RuleTarget = {}): RuleDefin
     const member = effectiveKind('cluster', target.memberKind);
     return RULES.filter((rule) => rule.appliesTo === 'cluster' || rule.appliesTo === 'any' || (rule.appliesTo === member && rule.scope === 'channel'));
   }
-  return RULES.filter((rule) => (rule.appliesTo === kind || rule.appliesTo === 'any') && !(target.inCluster && rule.scope === 'channel'));
+  return RULES.filter((rule) => (rule.appliesTo === kind || rule.appliesTo === 'any' || (kind === 'webapp' && rule.appliesTo === 'api')) && !(target.inCluster && rule.scope === 'channel'));
 }
 
 export function ruleByKey(key: string): RuleDefinition | undefined {

@@ -21,6 +21,10 @@ The bell in the top bar shows the unread count and the latest notifications; **N
 | | Postmortem ready | Claude has drafted the postmortem of a resolved incident |
 | Claude analyses | Action plan ready | Claude has written the steps for a finding that opened (automatic analysis) |
 | | Periodic review | The review of the project reaches the chosen risk |
+| Security | Possible breach | Signs that an attack got through, such as a sign-in after many failed tries (see [Security](31-security.md)) |
+| | Attack | An attack is noticed, or a known one gets worse; from the severity chosen in the security settings |
+| | Scan result | A security scan finishes or fails; the scan plan decides which results are told |
+| | Security finding | A scan or the live watch finds a weak spot that was not known before |
 | Backups | Backup failed / overdue / succeeded | A run ends, or nothing has succeeded for two intervals; *Data without a backup* and *Backups keep failing* arrive as findings |
 | Flows | Flow failed / acted / dry run | A flow fails, runs its action, or decides in dry run |
 | Tests | Scheduled test failed / did not run | A scheduled test fails after passing or on its first run, and is not announced again until it passes; or a scheduled run cannot start or ends before it can judge anything, once per reason (see [Tests](37-tests.md#schedules)) |

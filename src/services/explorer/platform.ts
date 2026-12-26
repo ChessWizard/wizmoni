@@ -1,6 +1,7 @@
 import type { ExplorerResult } from '@/core/explorer/catalog';
 import { healthEndpointConfig } from '@/core/apis/derive';
 import type { ApiConfig, ApiSecret, EndpointConfig, EndpointSecret } from '@/core/resources/kinds';
+import { servesHttp } from '@/core/resources/kinds';
 import { describeError } from '@/core/format/errors';
 import { containersOf, dockerGet } from '@/services/docker/engine';
 import { authOf } from '@/services/endpoints/probe';
@@ -194,9 +195,10 @@ export async function platformQuery(id: string, target: Reachable, params: Recor
       return { type: 'json', value: instance };
     }
     case 'http.probe': {
-      const config = target.kind === 'api' ? healthEndpointConfig((target.config as ApiConfig).health) : (target.config as EndpointConfig);
+      const serves = servesHttp(target.kind);
+      const config = serves ? healthEndpointConfig((target.config as ApiConfig).health) : (target.config as EndpointConfig);
       const api = target.secret as ApiSecret;
-      const secret: EndpointSecret = target.kind === 'api' ? { password: api.healthPassword, token: api.healthToken, header: api.healthHeader, key: api.healthKey } : (target.secret as EndpointSecret);
+      const secret: EndpointSecret = serves ? { password: api.healthPassword, token: api.healthToken, header: api.healthHeader, key: api.healthKey } : (target.secret as EndpointSecret);
       if (!/^https?:\/\//i.test(config.target)) throw new Error('Only http:// and https:// addresses can be probed from the explorer.');
       try {
         const result = await httpCall(config.target, {

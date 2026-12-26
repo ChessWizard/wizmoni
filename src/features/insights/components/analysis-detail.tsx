@@ -7,6 +7,7 @@ import { assessmentSchema } from '@/core/claude/assessment';
 import { analysisSchema, isOutputLanguage } from '@/core/claude/prompts';
 import { describeError } from '@/core/format/errors';
 import type { MessageKey } from '@/shared/i18n/translate';
+import { hasKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
@@ -14,6 +15,9 @@ import { Markdown } from '@/shared/ui/markdown';
 import { Chip } from '@/shared/ui/primitives';
 import type { AnalysisPick, ModelChoice } from '@/features/assistant/components/ask-claude';
 import { ModelPicker } from '@/features/assistant/components/ask-claude';
+import { AttachButton, AttachmentList, DropArea } from '@/features/claude-files/components/attach';
+import { FileCards } from '@/features/claude-files/components/file-cards';
+import { filesPasted, useAttachments } from '@/features/claude-files/use-attachments';
 import type { DetailPayload } from '../claude-actions';
 import { analysisDetailAction, followUpAction, retryAnalysisAction } from '../claude-actions';
 import { AssessmentBody, FailureBox, ResultBody, RISK_TONE, SourceTag } from './claude-parts';
@@ -79,7 +83,7 @@ function Body({ data }: { data: DetailPayload }) {
   if (assessment.success) return <AssessmentBody assessment={assessment.data} />;
   return (
     <div className="stack analysis-body">
-      {data.summary && !data.text ? <p className="analysis-summary">{data.summary}</p> : null}
+      {data.summary && !data.text ? <div className="analysis-summary"><Markdown text={data.summary} /></div> : null}
       {data.text ? <Markdown text={data.text} /> : null}
       {data.actions !== null && data.actions !== undefined ? (
         <details className="raw-details">
@@ -142,10 +146,11 @@ export function AnalysisDetailView({
   return (
     <div className="stack analysis-detail">
       {hideMeta ? null : <Meta data={data} />}
-      {data.question ? (
+      {data.question || data.files.length ? (
         <div className="followup-question">
           <span className="eyebrow">{t('analysisDetail.question')}</span>
-          <div className="small analysis-text">{data.question}</div>
+          {data.question ? <div className="small analysis-text">{data.question}</div> : null}
+          <FileCards files={data.files} />
         </div>
       ) : null}
       {data.status === 'RUNNING' ? <Running data={data} /> : null}
@@ -187,19 +192,22 @@ export function ThreadLinks({ data, base }: { data: DetailPayload; base: string 
   );
 }
 
-export function FollowUpComposer({ parentId, choice, pick, onPick, onStarted, disabled }: { parentId: string; choice: ModelChoice; pick: AnalysisPick; onPick: (next: AnalysisPick) => void; onStarted: (id: string) => void; disabled?: boolean }) {
+export function FollowUpComposer({ parentId, projectId, choice, pick, onPick, onStarted, disabled }: { parentId: string; projectId: string; choice: ModelChoice; pick: AnalysisPick; onPick: (next: AnalysisPick) => void; onStarted: (id: string) => void; disabled?: boolean }) {
   const t = useTranslator();
   const [question, setQuestion] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const attachments = useAttachments('analysis', projectId);
+  const ready = !pending && !disabled && !attachments.busy && Boolean(question.trim() || attachments.ids.length);
   const send = () =>
     start(async () => {
       setProblem(null);
       try {
-        const result = await followUpAction(parentId, question, pick);
-        if ('error' in result) setProblem(t(result.error as MessageKey));
+        const result = await followUpAction(parentId, question, pick, attachments.ids);
+        if ('error' in result) setProblem(hasKey(result.error) ? t(result.error as MessageKey) : result.error);
         else {
           setQuestion('');
+          attachments.clear();
           onStarted(result.id);
         }
       } catch (failed) {
@@ -207,40 +215,45 @@ export function FollowUpComposer({ parentId, choice, pick, onPick, onStarted, di
       }
     });
   return (
-    <form
-      className="followup-form stack"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (question.trim() && !pending && !disabled) send();
-      }}
-    >
-      <label className="label" htmlFor={`followup-${parentId}`}>
-        {t('claudeAsk.followUp')}
-      </label>
-      <textarea
-        id={`followup-${parentId}`}
-        className="input followup-input"
-        rows={2}
-        maxLength={2000}
-        value={question}
-        placeholder={t('claudeAsk.followUpPlaceholder')}
-        onChange={(event) => setQuestion(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && question.trim() && !pending && !disabled) {
-            event.preventDefault();
-            send();
-          }
+    <DropArea attachments={attachments}>
+      <form
+        className="followup-form stack"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (ready) send();
         }}
-      />
-      <div className="row wrap" style={{ gap: 8 }}>
-        <ModelPicker choice={choice} value={pick} onChange={onPick} />
-        <button type="submit" className="btn btn-sm btn-primary" disabled={pending || disabled || !question.trim()}>
-          {pending ? <Icon name="refresh" size={13} className="spin" /> : <Icon name="send" size={13} />}
-          {t('claudeAsk.send')}
-        </button>
-      </div>
-      {disabled ? <div className="xs faint">{t('claudeAsk.waitHint')}</div> : null}
-      {problem ? <div className="error-text xs">{problem}</div> : null}
-    </form>
+      >
+        <label className="label" htmlFor={`followup-${parentId}`}>
+          {t('claudeAsk.followUp')}
+        </label>
+        <textarea
+          id={`followup-${parentId}`}
+          className="input followup-input"
+          rows={2}
+          maxLength={2000}
+          value={question}
+          placeholder={t('claudeAsk.followUpPlaceholder')}
+          onChange={(event) => setQuestion(event.target.value)}
+          onPaste={(event) => filesPasted(event, attachments)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && ready) {
+              event.preventDefault();
+              send();
+            }
+          }}
+        />
+        <AttachmentList attachments={attachments} />
+        <div className="row wrap" style={{ gap: 8 }}>
+          <AttachButton attachments={attachments} disabled={pending} />
+          <ModelPicker choice={choice} value={pick} onChange={onPick} />
+          <button type="submit" className="btn btn-sm btn-primary" disabled={!ready}>
+            {pending ? <Icon name="refresh" size={13} className="spin" /> : <Icon name="send" size={13} />}
+            {t('claudeAsk.send')}
+          </button>
+        </div>
+        {disabled ? <div className="xs faint">{t('claudeAsk.waitHint')}</div> : null}
+        {problem ? <div className="error-text xs">{problem}</div> : null}
+      </form>
+    </DropArea>
   );
 }

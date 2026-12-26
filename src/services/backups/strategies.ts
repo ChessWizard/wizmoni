@@ -1,34 +1,41 @@
-import { open, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, open, readFile, rm, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import type { DefinitionHost, DefinitionPlace } from '@/core/backups/formats';
 import {
   chIdentifier,
   cleanDefinition,
   definitionRestoreCommand,
   holdsData,
+  inFolder,
   nativeBackupStatement,
   nativeRestoreStatement,
+  proxyRestoreCommand,
   rdbProblem,
   safeFileName,
   schemaOrder,
   shellQuote,
   tableRestoreCommand,
+  zitadelImportCommand,
 } from '@/core/backups/formats';
 import type { BackupStrategy } from '@/core/backups/types';
 import {
+  backupSubject,
   clickhouseExportOptionsSchema,
   clickhouseNativeOptionsSchema,
   diskSnapshotOptionsSchema,
   gceName,
   gcsTargetSchema,
+  partStrategies,
   postgresDumpOptionsSchema,
+  stackSetOptionsSchema,
   streamBackupOptionsSchema,
+  zitadelExportOptionsSchema,
 } from '@/core/backups/types';
 import { describeError } from '@/core/format/errors';
 import { maskEnv } from '@/core/hosts/mask';
 import { pairs, parseInfo } from '@/core/redis/info';
-import type { ClickHouseConfig, NatsConfig, PostgresConfig, RedisConfig } from '@/core/resources/kinds';
-import { clickhouseSecretSchema, postgresSecretSchema, redisSecretSchema } from '@/core/resources/kinds';
+import type { ClickHouseConfig, NatsConfig, PostgresConfig, ProxyConfig, RedisConfig, StackConfig, ZitadelConfig } from '@/core/resources/kinds';
+import { clickhouseSecretSchema, postgresSecretSchema, redisSecretSchema, zitadelSecretSchema } from '@/core/resources/kinds';
 import { restoreCommand as pgRestoreCommand } from '@/core/postgres/sql';
 import { pgQuery, postgresAccess } from '@/services/postgres/client';
 import { dumpDatabase, dumpGlobals, pgDumpTool } from '@/services/postgres/dump';
@@ -43,9 +50,13 @@ import { listObjects } from '@/services/gcp/storage';
 import { reachable } from '@/services/hosts/access';
 import { kubeJson, workloadPath } from '@/services/kubernetes/api';
 import { backupStream } from '@/services/nats/backup';
+import { copyProxyConfig } from '@/services/proxies/config';
 import { redisCommands, redisRdbDump } from '@/services/redis/client';
 import type { ResourceRecord } from '@/services/resources/repo';
-import { clusterMembers, natsSecretOf, rawSecretOf } from '@/services/resources/repo';
+import { clusterMembers, natsSecretOf, rawSecretOf, stackMembers } from '@/services/resources/repo';
+import { stateOf } from '@/services/live/views';
+import { zitadelApi, zitadelExport } from '@/services/zitadel/client';
+import { instanceSettings } from '@/services/zitadel/settings';
 import type { Destination, TargetRecord } from './destinations';
 
 /**
@@ -93,6 +104,7 @@ export interface InPlaceResult {
 /** One line of a dry run: a catalogue key, its tone, its values, and a size the screen formats. */
 export interface PlanNote {
   key: string;
+  about?: string;
   tone: 'info' | 'warn';
   params?: Record<string, string | number>;
   size?: number;
@@ -386,6 +398,125 @@ async function platformFiles({ resource, raw, log, keepEnv }: FileRun): Promise<
   return [{ name: definition.file, bytes: Buffer.byteLength(body), location: definition.file, restoreCommand: definitionRestoreCommand(definition.place, definition.file, masked) }];
 }
 
+const EXPORT_FILE = 'zitadel-export.json';
+const SETTINGS_FILE = 'zitadel-settings.json';
+const COUNTED_BYTES = 256 * 1024 * 1024;
+
+async function zitadelAccess(resource: ResourceRecord) {
+  return { config: resource.config as ZitadelConfig, secret: zitadelSecretSchema.parse(await rawSecretOf(resource.id)) };
+}
+
+interface ExportedOrg {
+  projects?: unknown[];
+  humanUsers?: unknown[];
+  machineUsers?: unknown[];
+}
+
+async function exportedCounts(file: string, bytes: number): Promise<{ organizations: number; users: number; projects: number } | null> {
+  if (bytes > COUNTED_BYTES) return null;
+  const { dataOrgs } = JSON.parse(await readFile(file, 'utf8')) as { dataOrgs?: { orgs?: ExportedOrg[] } };
+  const orgs = dataOrgs?.orgs ?? [];
+  const sum = (read: (org: ExportedOrg) => unknown[] | undefined) => orgs.reduce((total, org) => total + (read(org)?.length ?? 0), 0);
+  return { organizations: orgs.length, users: sum((org) => org.humanUsers) + sum((org) => org.machineUsers), projects: sum((org) => org.projects) };
+}
+
+async function zitadelFiles({ resource, options, raw, log, keepEnv }: FileRun): Promise<BackupItem[]> {
+  const parsed = zitadelExportOptionsSchema.parse(options ?? {});
+  if ((parsed.passwords || parsed.otp) && !keepEnv) throw new Error('An export with password hashes or one-time code secrets goes only to targets that encrypt what they store.');
+  const { config, secret } = await zitadelAccess(resource);
+  const file = join(raw, EXPORT_FILE);
+  const { bytes } = await zitadelExport(config, secret, parsed, file);
+  const counts = await exportedCounts(file, bytes);
+  if (counts && !counts.organizations) throw new Error('ZITADEL answered the export without any organization in it.');
+  log.push(`POST /admin/v1/export → ${EXPORT_FILE}${counts ? ` (${counts.organizations} organizations, ${counts.users} users, ${counts.projects} projects)` : ''}`);
+  const items: BackupItem[] = [{ name: EXPORT_FILE, bytes, location: EXPORT_FILE, restoreCommand: zitadelImportCommand(config.url, EXPORT_FILE) }];
+  if (!parsed.settings) return items;
+  const { settings, unreadable } = await instanceSettings(config, secret);
+  for (const [name, reason] of Object.entries(unreadable)) log.push(`settings: ${name} could not be read: ${reason}`);
+  if (!Object.keys(settings).length) return items;
+  const body = `${JSON.stringify(settings, null, 2)}\n`;
+  await writeFile(join(raw, SETTINGS_FILE), body, { mode: 0o600 });
+  items.push({ name: SETTINGS_FILE, bytes: Buffer.byteLength(body), location: SETTINGS_FILE, restoreCommand: '# The settings of the instance, for reference: the import does not cover them, so set them again on the new instance.' });
+  return items;
+}
+
+const CONFIG_FOLDER = 'config';
+
+function under(root: string, path: string): string {
+  return join(/*turbopackIgnore: true*/ root, ...path.split(/[\\/]+/).filter((part) => part && part !== '.' && part !== '..'));
+}
+
+async function proxyFiles({ resource, raw, log, keepEnv }: FileRun): Promise<BackupItem[]> {
+  const copy = await copyProxyConfig(await reachable(resource), !keepEnv);
+  if (!copy.files.length) throw new Error('No configuration files were found on the web server.');
+  let bytes = 0;
+  for (const file of copy.files) {
+    const path = under(join(raw, CONFIG_FOLDER), file.path);
+    await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+    await writeFile(path, file.body, { mode: 0o600 });
+    bytes += file.body.length;
+  }
+  const { engine } = resource.config as ProxyConfig;
+  log.push(`${copy.files.length} configuration files from ${copy.source === 'docker' ? `${copy.container}:${copy.directory}` : copy.source}${copy.masked ? ' (secrets masked)' : ''}`);
+  if (copy.leftOut.length) log.push(`left out: ${copy.leftOut.join(', ')}`);
+  return [{ name: CONFIG_FOLDER, bytes, location: CONFIG_FOLDER, restoreCommand: proxyRestoreCommand({ source: copy.source, engine, container: copy.container, directory: copy.directory, folder: CONFIG_FOLDER }, copy.masked) }];
+}
+
+interface StackPart {
+  resource: ResourceRecord;
+  folder: string;
+  strategies: BackupStrategy[];
+  skipped: string | null;
+}
+
+async function notReady(resource: ResourceRecord): Promise<string | null> {
+  if (resource.kind === 'zitadel') return (await rawSecretOf(resource.id)).token ? null : 'noToken';
+  if (resource.kind === 'nats' || resource.kind === 'cluster') return (await natsSources(resource)).length ? null : 'noClient';
+  return null;
+}
+
+async function stackParts({ resource, options }: StrategyInput): Promise<StackPart[]> {
+  const parsed = stackSetOptionsSchema.parse(options ?? {});
+  const direct = await stackMembers(resource.id);
+  const members = (await Promise.all(direct.map(async (member) => (member.kind === 'cluster' && !partStrategies(backupSubject(member.kind, member.config), parsed.definitions).length ? clusterMembers(member.id) : [member])))).flat();
+  const chosen = parsed.members.length ? members.filter((member) => parsed.members.includes(member.id) || (member.clusterId && parsed.members.includes(member.clusterId))) : members;
+  const taken = new Set<string>();
+  const parts: StackPart[] = [];
+  for (const member of chosen) {
+    const strategies = partStrategies(backupSubject(member.kind, member.config), parsed.definitions);
+    if (!strategies.length) continue;
+    const base = safeFileName(member.name);
+    let folder = base;
+    for (let next = 2; taken.has(folder.toLowerCase()); next += 1) folder = `${base}-${next}`;
+    taken.add(folder.toLowerCase());
+    const reason = await notReady(member);
+    const ready = reason ? strategies.filter((strategy) => strategy === 'platform-config') : strategies;
+    parts.push({ resource: member, folder, strategies: ready, skipped: reason });
+  }
+  return parts;
+}
+
+async function stackFiles(run: FileRun): Promise<BackupItem[]> {
+  const parts = await stackParts(run);
+  const items: BackupItem[] = [];
+  for (const part of parts) {
+    if (part.skipped) run.log.push(`${part.resource.name}: its data was left out (${part.skipped === 'noToken' ? 'no API token is set' : 'no client address is set'})`);
+    if (!part.strategies.length) continue;
+    const raw = join(run.raw, part.folder);
+    await mkdir(raw, { recursive: true, mode: 0o700 });
+    for (const strategy of part.strategies) {
+      const log: string[] = [];
+      const made = await produceFiles(strategy, { resource: part.resource, options: {}, keepEnv: run.keepEnv, raw, log }).catch((error: unknown) => {
+        throw new Error(`${part.resource.name}: ${describeError(error)}`);
+      });
+      run.log.push(...log.map((line) => `${part.resource.name}: ${line}`));
+      items.push(...made.map((item) => ({ ...item, name: `${part.resource.name} · ${item.name}`, location: `${part.folder}/${item.location}`, restoreCommand: inFolder(part.folder, item.restoreCommand) })));
+    }
+  }
+  if (!items.length) throw new Error('Nothing in this product group can be backed up yet: it has no member with data or a definition to save.');
+  return items;
+}
+
 async function diskSnapshots({ resource, options, stamp, policyId, log }: InPlaceRun): Promise<InPlaceResult> {
   const parsed = diskSnapshotOptionsSchema.parse(options ?? {});
   const items: BackupItem[] = [];
@@ -457,6 +588,12 @@ export function produceFiles(strategy: BackupStrategy, run: FileRun): Promise<Ba
       return postgresFiles(run);
     case 'platform-config':
       return platformFiles(run);
+    case 'zitadel-export':
+      return zitadelFiles(run);
+    case 'proxy-config':
+      return proxyFiles(run);
+    case 'stack-set':
+      return stackFiles(run);
     default:
       throw new Error(`${strategy} does not write files.`);
   }
@@ -559,6 +696,7 @@ async function planPostgres({ resource, options }: StrategyInput): Promise<Backu
   if (blocked.length) notes.push({ key: 'backup.plan.pgNoConnect', tone: 'warn', params: { names: blocked.map((database) => database.name).join(', ') } });
   if (parsed.globals) notes.push({ key: 'backup.plan.pgGlobals', tone: 'info' });
   notes.push({ key: 'backup.plan.pgSizeOnDisk', tone: 'info' });
+  if ((await reachable(resource)).product === 'zitadel') notes.push({ key: 'backup.plan.zitadelMasterkey', tone: 'warn' });
   const items = chosen.map((database) => ({ name: database.name, bytes: database.bytes, rows: null }));
   if (parsed.globals) items.unshift({ name: 'globals.sql', bytes: null, rows: null });
   return { items, notes };
@@ -571,6 +709,58 @@ async function planPlatform({ resource, keepEnv }: StrategyInput): Promise<Backu
   if (masked) notes.push({ key: 'backup.plan.envMasked', tone: 'warn' });
   else if (keepEnv) notes.push({ key: 'backup.plan.envKept', tone: 'info' });
   return { items: [{ name: definition.file, bytes: Buffer.byteLength(body), rows: null }], notes };
+}
+
+async function planZitadel({ resource, options, keepEnv }: StrategyInput): Promise<BackupPlan> {
+  const parsed = zitadelExportOptionsSchema.parse(options ?? {});
+  const { config, secret } = await zitadelAccess(resource);
+  await zitadelApi(config, secret, '/admin/v1/instances/me');
+  const { derived } = await stateOf(resource.id);
+  const counts = derived?.kind === 'zitadel' ? derived.counts : null;
+  const notes: PlanNote[] = [];
+  if (counts?.organizations && counts.users !== null) notes.push({ key: 'backup.plan.zitadelCounts', tone: 'info', params: { organizations: counts.organizations, users: counts.users } });
+  if ((parsed.passwords || parsed.otp) && !keepEnv) notes.push({ key: 'backup.plan.zitadelHashes', tone: 'warn' });
+  else if (!parsed.passwords) notes.push({ key: 'backup.plan.zitadelNoPasswords', tone: 'warn' });
+  notes.push({ key: 'backup.plan.zitadelNoEvents', tone: 'info' });
+  const items: PlanItem[] = [{ name: EXPORT_FILE, bytes: null, rows: counts?.users ?? null }];
+  if (parsed.settings) items.push({ name: SETTINGS_FILE, bytes: null, rows: null });
+  return { items, notes };
+}
+
+async function planProxy({ resource, keepEnv }: StrategyInput): Promise<BackupPlan> {
+  const copy = await copyProxyConfig(await reachable(resource), !keepEnv);
+  const notes: PlanNote[] = [copy.masked ? { key: 'backup.plan.secretsMasked', tone: 'warn' } : keepEnv ? { key: 'backup.plan.keysKept', tone: 'info' } : { key: 'backup.plan.noSecretsFound', tone: 'info' }];
+  if (copy.leftOut.length) notes.push({ key: 'backup.plan.filesLeftOut', tone: 'warn', params: { files: copy.leftOut.slice(0, 20).join(', ') } });
+  if (copy.source === 'admin' && (resource.config as ProxyConfig).engine !== 'caddy') notes.push({ key: 'backup.plan.proxyLoadedOnly', tone: 'info' });
+  return { items: copy.files.map((file) => ({ name: file.path, bytes: file.body.length, rows: null })), notes };
+}
+
+async function planStack(input: StrategyInput): Promise<BackupPlan> {
+  const parts = await stackParts(input);
+  const items: PlanItem[] = [];
+  const notes: PlanNote[] = [];
+  if (!parts.some((part) => part.strategies.length)) notes.push({ key: 'backup.plan.stackEmpty', tone: 'warn' });
+  if ((input.resource.config as StackConfig).template === 'zitadel') notes.push({ key: 'backup.plan.zitadelMasterkey', tone: 'warn' });
+  const plans = await Promise.all(
+    parts.map(async (part) => {
+      const out: BackupPlan = { items: [], notes: part.skipped ? [{ key: `backup.plan.member.${part.skipped}`, tone: 'warn' }] : [] };
+      for (const strategy of part.strategies) {
+        try {
+          const plan = await planBackup(strategy, { resource: part.resource, options: {}, keepEnv: input.keepEnv, target: null });
+          out.items.push(...plan.items);
+          out.notes.push(...plan.notes.filter((note) => note.tone === 'warn' && note.key !== 'backup.plan.zitadelMasterkey'));
+        } catch (error) {
+          out.notes.push({ key: 'backup.plan.member.failed', tone: 'warn', params: { error: describeError(error) } });
+        }
+      }
+      return { name: part.resource.name, ...out };
+    }),
+  );
+  for (const plan of plans) {
+    items.push(...plan.items.map((item) => ({ ...item, name: `${plan.name} · ${item.name}` })));
+    notes.push(...plan.notes.map((note) => ({ ...note, about: plan.name })));
+  }
+  return { items, notes };
 }
 
 /** The dry run: what a run of the strategy would cover, read from the source, with nothing written anywhere. */
@@ -591,5 +781,11 @@ export function planBackup(strategy: BackupStrategy, input: StrategyInput & { ta
       return planPostgres(input);
     case 'platform-config':
       return planPlatform(input);
+    case 'zitadel-export':
+      return planZitadel(input);
+    case 'proxy-config':
+      return planProxy(input);
+    case 'stack-set':
+      return planStack(input);
   }
 }

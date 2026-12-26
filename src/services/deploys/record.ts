@@ -13,7 +13,10 @@ const latestCache = new Map<string, { at: number; marker: Pick<DeployMarker, 'id
 const LATEST_TTL_MS = 15_000;
 
 export function versionOf(derived: ResourceDerived | null | undefined): VersionInfo | null {
-  if (!derived || (derived.kind !== 'worker' && derived.kind !== 'api')) return null;
+  if (!derived) return null;
+  if ((derived.kind === 'proxy' || derived.kind === 'zitadel') && derived.platformInfo === null) return derived.version ? { revision: derived.version, image: null } : null;
+  if (derived.kind === 'webapp' && derived.platform === 'none') return derived.web?.buildId ? { revision: derived.web.buildId, image: null } : null;
+  if (derived.kind !== 'worker' && derived.kind !== 'api' && derived.kind !== 'webapp' && derived.kind !== 'proxy' && derived.kind !== 'zitadel') return null;
   const info = derived.platformInfo;
   if (!info?.reachable) return null;
   if (!info.revision && !info.image) return null;

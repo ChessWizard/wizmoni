@@ -114,6 +114,8 @@ setAnnouncer(async (finding, kind, params, link, extra) => {
     link,
     findingId: finding.id,
     incidentId: extra?.incidentId,
+    channelIds: extra?.channelIds,
+    direct: extra?.channelIds !== undefined,
     analysisId: reused?.analysisId,
     actions: reused ? planOf(reused.result, 'playbook', playbook?.model ?? null, true) : null,
   });

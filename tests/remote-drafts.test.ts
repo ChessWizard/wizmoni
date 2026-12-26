@@ -48,7 +48,7 @@ describe('the resources of a customer’s server', () => {
   it('says systemd where a service runs without a container', () => {
     const units = draftsOf(readState({ services: [service('orders-api', 'app', [{ port: 8080, guard: 'http' }], { unit: true, project: '' }), service('mailer', 'app', [], { unit: true, project: '' }), service('web', 'app', [])] }), KEY).slice(1);
     const read = (draft: (typeof units)[number]) => configSchemaFor(draft.kind).parse(draft.config) as WorkerConfig | ApiConfig;
-    expect(units.map((draft) => [draft.kind, read(draft).platform, shownPlatform(read(draft))])).toEqual([['api', 'docker', 'systemd'], ['worker', 'docker', 'systemd'], ['worker', 'docker', 'docker']]);
+    expect(units.map((draft) => [draft.kind, read(draft).platform, shownPlatform(read(draft))])).toEqual([['api', 'docker', 'systemd'], ['worker', 'docker', 'systemd'], ['webapp', 'docker', 'docker']]);
   });
 
   it('knows which containers of a server are resources of their own', () => {

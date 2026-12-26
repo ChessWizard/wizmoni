@@ -5,8 +5,9 @@ import type { ChannelDraft, ChannelEditView, ChannelKind } from '@/core/notifica
 import { CHANNEL_KINDS, CHANNEL_LABEL } from '@/core/notifications/channels';
 import type { NotificationKind } from '@/core/notifications/types';
 import { NOTIFICATION_GROUPS, SELECTABLE_KINDS } from '@/core/notifications/types';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { MessageKey } from '@/shared/i18n/translate';
-import { useTranslator } from '@/shared/i18n/provider';
+import { useLocale, useTranslator } from '@/shared/i18n/provider';
 import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
 import { ConfirmButton, CopyButton, Modal, Segmented } from '@/shared/ui/interactive';
@@ -48,7 +49,11 @@ interface Draft {
   enabled: boolean;
 }
 
-function draftOf(channel: ChannelRow | null): Draft {
+export function channelLabel(kind: string, t: ReturnType<typeof useTranslator>): string {
+  return kind === 'email' ? t('mail.title') : (CHANNEL_LABEL[kind as ChannelKind] ?? kind);
+}
+
+function draftOf(channel: ChannelRow | null, locale: Draft['locale']): Draft {
   const kinds = (channel?.kinds ?? []).filter((kind): kind is NotificationKind => (SELECTABLE_KINDS as readonly string[]).includes(kind));
   const config = channel?.config ?? null;
   return {
@@ -60,7 +65,7 @@ function draftOf(channel: ChannelRow | null): Draft {
     headers: config?.kind === 'webhook' ? config.headers.map((header) => ({ name: header.name, value: '', kept: header.hasValue })) : [],
     region: config?.kind === 'opsgenie' ? config.region : 'us',
     to: config?.kind === 'email' ? config.to.join(', ') : '',
-    locale: channel?.locale ?? 'en',
+    locale: channel?.locale ?? locale,
     minSeverity: channel?.minSeverity ?? 'WARN',
     mode: kinds.length ? 'only' : 'all',
     kinds,
@@ -90,9 +95,11 @@ function sameDraft(a: Draft, b: Draft): boolean {
  * severity up and which kinds of event. Used both to add a channel and to change one.
  */
 export function ChannelDialog({ projectId, channel, open, onClose, mailReady }: { projectId: string; channel: ChannelRow | null; open: boolean; onClose: () => void; mailReady: boolean }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
-  const initial = draftOf(channel);
+  const locale = useLocale();
+  const initial = draftOf(channel, locale);
   const [draft, setDraft] = useState<Draft>(initial);
   const [error, setError] = useState<string | null>(null);
   const [tested, setTested] = useState<{ ok: boolean; error: string | null } | null>(null);
@@ -123,7 +130,7 @@ export function ChannelDialog({ projectId, channel, open, onClose, mailReady }: 
         <span className="row" style={{ gap: 8 }}>
           <Icon name="send" size={16} />
           {channel ? channel.name : t('channel.add')}
-          <Chip tone="accent">{CHANNEL_LABEL[draft.channelKind]}</Chip>
+          <Chip tone="accent">{channelLabel(draft.channelKind, t)}</Chip>
         </span>
       }
       footer={
@@ -147,7 +154,7 @@ export function ChannelDialog({ projectId, channel, open, onClose, mailReady }: 
                 <button
                   type="button"
                   className="btn btn-sm"
-                  disabled={pending || dirty}
+                  disabled={pending || dirty || !allowed('notifications.channels.test')}
                   title={dirty ? t('channel.testSaveFirst') : undefined}
                   onClick={() =>
                     start(async () => {
@@ -197,7 +204,7 @@ export function ChannelDialog({ projectId, channel, open, onClose, mailReady }: 
           </div>
           <div className="field full">
             <span className="label">{t('channel.field.kind')}</span>
-            <Segmented<ChannelKind> value={draft.channelKind} onChange={(value) => set('channelKind', value)} options={CHANNEL_KINDS.map((value) => ({ value, label: CHANNEL_LABEL[value] }))} />
+            <Segmented<ChannelKind> value={draft.channelKind} onChange={(value) => set('channelKind', value)} options={CHANNEL_KINDS.map((value) => ({ value, label: channelLabel(value, t) }))} />
             <span className="hint">{t(`channel.kindHint.${draft.channelKind}` as MessageKey)}</span>
           </div>
           <TargetFields draft={draft} set={set} saved={channel?.config ?? null} mailReady={mailReady} />

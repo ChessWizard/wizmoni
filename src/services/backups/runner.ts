@@ -12,6 +12,7 @@ import { forExport, inProject } from '@/services/remote/context';
 import type { ResourceRecord } from '@/services/resources/repo';
 import { getResource } from '@/services/resources/repo';
 import { describeError } from '@/core/format/errors';
+import { translateDynamic } from '@/shared/i18n/translate';
 import type { Destination, TargetRecord } from './destinations';
 import { deliver, removeDestination, verifyDestination, verifyProviderFiles } from './destinations';
 import type { BackupManifest } from './package';
@@ -200,7 +201,8 @@ export async function runPolicy(policyId: string, trigger: 'schedule' | 'manual'
       link: `/p/${policy.project.slug}/backups`,
     });
   } catch (failure) {
-    const message = describeError(failure);
+    const told = describeError(failure);
+    const message = translateDynamic('en', told, {}, told);
     for (const destination of destinations) {
       const target = await targetRecord(destination.targetId);
       if (target) await removeDestination(target, destination).catch(() => undefined);

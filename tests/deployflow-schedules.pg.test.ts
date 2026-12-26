@@ -33,7 +33,7 @@ describe.skipIf(!url)('scheduled deploys on PostgreSQL', () => {
   async function setup(tag: string) {
     const project = await prisma.project.create({ data: { slug: `ds-${tag}-${suffix}`, name: `Schedules ${tag} ${suffix}` } });
     projects.push(project.id);
-    const user = await prisma.user.create({ data: { email: `ds-${tag}-${suffix}@example.test`, name: `Night ${tag}`, passwordHash: 'x', role: 'ADMIN' } });
+    const user = await prisma.user.create({ data: { email: `ds-${tag}-${suffix}@example.test`, name: `Night ${tag}`, passwordHash: 'x', allProjects: true, role: 'ADMIN' } });
     users.push(user.id);
     const credential = await prisma.credential.create({ data: { projectId: project.id, kind: 'github', name: 'GitHub' } });
     const make = async (name: string) => {

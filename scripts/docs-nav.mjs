@@ -61,6 +61,8 @@ export const SECTIONS = [
   { slug: '42-whatsapp-flows', en: 'WhatsApp flows', tr: 'WhatsApp akışları' },
   { slug: '43-onprem', en: 'On-premises customers', tr: 'On-prem müşteriler' },
   { slug: '44-remote-access', en: 'Remote access', tr: 'Uzaktan erişim' },
+  { slug: '45-web', en: 'Watching web servers and web apps', tr: 'Web sunucularını ve web uygulamalarını izlemek' },
+  { slug: '46-zitadel', en: 'Watching ZITADEL', tr: "ZITADEL'i izlemek" },
 ];
 
 const WORDS = {

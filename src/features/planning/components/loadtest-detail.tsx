@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { LoadSeries, LoadTestRow } from '@/services/planning/loadtests';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -18,16 +19,13 @@ export function LoadTestDetail({
   row,
   series,
   configured,
-  canOperate,
-  canConfigure,
 }: {
   project: { id: string; slug: string };
   row: LoadTestRow;
   series: LoadSeries | null;
   configured: number | null;
-  canOperate: boolean;
-  canConfigure: boolean;
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const router = useRouter();
@@ -66,12 +64,12 @@ export function LoadTestDetail({
         icon="gauge"
         actions={
           <div className="row" style={{ gap: 6 }}>
-            {canOperate ? (
+            {allowed('tests.loadTests.import') ? (
               <ActionButton small icon="refresh" action={async () => void (await reanalyseLoadTestAction(project.id, row.id))}>
                 {t('loadtest.reanalyse')}
               </ActionButton>
             ) : null}
-            {canConfigure ? (
+            {allowed('tests.loadTests.manage') ? (
               <ConfirmButton
                 small
                 variant="danger"
@@ -112,7 +110,7 @@ export function LoadTestDetail({
             <CapacityChip kind={analysis.capacityKind} />
             <span className="small muted">{analysis.capacityKind === 'measured' ? t('loadtest.measuredHint') : analysis.capacityKind === 'lower-bound' ? t('loadtest.lowerBoundHint') : t('loadtest.noRateHint')}</span>
           </div>
-          {row.resourceId && analysis.perInstanceRate && canConfigure ? (
+          {row.resourceId && analysis.perInstanceRate && allowed('tests.loadTests.manage') ? (
             <div>
               <ConfirmButton
                 variant="primary"

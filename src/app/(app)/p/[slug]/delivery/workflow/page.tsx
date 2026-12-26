@@ -1,4 +1,3 @@
-import { permits } from '@/core/auth/claims';
 import { WORKFLOW_PATH, templatesFor } from '@/core/delivery/workflows';
 import { hostOf } from '@/core/hosts/target';
 import type { ResourceKind } from '@/core/resources/kinds';
@@ -13,7 +12,7 @@ import type { MessageKey } from '@/shared/i18n/translate';
 import { ButtonLink, Empty, Notice, PageHead, Trail } from '@/shared/ui/primitives';
 import type { StudioInitial, StudioResource } from '@/features/delivery/components/workflow-studio';
 import { WorkflowStudio } from '@/features/delivery/components/workflow-studio';
-import { loadProjectArea } from '@/features/projects/load';
+import { loadProjectFeature } from '@/features/projects/load';
 
 function errorKey(error: unknown): string {
   if (error instanceof DeliveryError) return error.key;
@@ -23,7 +22,7 @@ function errorKey(error: unknown): string {
 export default async function WorkflowPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ repo?: string; path?: string; from?: string }> }) {
   const { slug } = await params;
   const query = await searchParams;
-  const [, project, t] = await Promise.all([requireUser(), loadProjectArea(slug, 'delivery'), serverTranslator()]);
+  const [, project, t] = await Promise.all([requireUser(), loadProjectFeature(slug, 'delivery.workflows'), serverTranslator()]);
   const base = `/p/${project.slug}/delivery`;
   const [repositories, resources] = await Promise.all([
     prisma.codeRepository.findMany({ where: { projectId: project.id, provider: 'github' }, select: { id: true, owner: true, name: true, defaultBranch: true, url: true, links: { select: { resourceId: true } } }, orderBy: [{ owner: 'asc' }, { name: 'asc' }] }),
@@ -91,8 +90,6 @@ export default async function WorkflowPage({ params, searchParams }: { params: P
         branches={branches}
         resources={studioResources}
         initial={initial}
-        canOperate={permits(project.access, 'delivery', 'operate')}
-        canConfigure={permits(project.access, 'delivery', 'configure')}
       />
     </div>
   );

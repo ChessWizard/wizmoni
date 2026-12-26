@@ -80,6 +80,7 @@ export interface SystemNode {
   status: NodeStatus;
   enabled: boolean;
   platform: string | null;
+  variant?: string | null;
   throughput: Throughput;
   /** Time to serve one unit of work at p95, where it is measured. */
   latencyMs: number | null;
@@ -428,8 +429,12 @@ function addKnown(total: number | null, value: number | null | undefined): numbe
  * after a request is counted once, as the request; a queue counts only what arrives from
  * outside the model; dead-letter queues are not incoming work.
  */
+const PASSING: ReadonlySet<ResourceKind> = new Set(['proxy', 'zitadel']);
+
 export function workSummary(model: SystemModel): WorkSummary {
   const nodes = model.nodes.filter((node) => node.enabled);
+  const calling = new Set(model.edges.filter((edge) => edge.kind === 'calls').map((edge) => edge.from));
+  const measured = nodes.some((node) => node.role === 'service' && !PASSING.has(node.kind) && node.throughput.rate !== null);
   const called = new Set(model.edges.filter((edge) => edge.kind === 'calls').map((edge) => edge.to));
   const consuming = new Set(model.edges.filter((edge) => edge.kind === 'consumes').map((edge) => edge.from));
   const producedHubs = new Set(model.edges.filter((edge) => edge.kind === 'produces').map((edge) => edge.to));
@@ -443,7 +448,8 @@ export function workSummary(model: SystemModel): WorkSummary {
   for (const node of nodes) {
     if (node.role === 'service') {
       processed = addKnown(processed, node.throughput.completed);
-      if (!called.has(node.id) && !consuming.has(node.id)) {
+      const passing = PASSING.has(node.kind) && measured && !(node.kind === 'proxy' && calling.has(node.id));
+      if (!passing && !called.has(node.id) && !consuming.has(node.id)) {
         if (node.throughput.rate !== null) incoming = addKnown(incoming, node.throughput.rate);
         else for (const edge of model.edges) if (edge.from === node.id && edge.kind === 'produces' && !edge.isDlq) incoming = addKnown(incoming, edge.rate);
       }

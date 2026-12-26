@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import type { DashboardRange, WidgetKind } from '@/core/dashboards/model';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { hasKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -16,6 +17,8 @@ import type { PlanFailure } from './board-planner';
 import { PlanFailureNotice, PlanPrompt, PlanThinking } from './board-planner';
 import { KIND_ICON } from './widget-editor';
 import { settled } from '@/features/assistant/deferred';
+import { AttachField } from '@/features/claude-files/components/attach';
+import { useAttachments } from '@/features/claude-files/use-attachments';
 
 export interface DashboardCard {
   id: string;
@@ -30,23 +33,25 @@ export interface DashboardCard {
 }
 
 function CreateDialog({ projectId, slug, onClose }: { projectId: string; slug: string; onClose: () => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const router = useRouter();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [origin, setOrigin] = useState<'starter' | 'blank' | 'claude'>('starter');
   const [prompt, setPrompt] = useState('');
+  const attachments = useAttachments('dashboard', projectId);
   const [error, setError] = useState<string | null>(null);
   const [failure, setFailure] = useState<PlanFailure | null>(null);
   const [pending, start] = useTransition();
-  const ready = origin === 'claude' ? Boolean(prompt.trim()) : Boolean(name.trim());
+  const ready = origin === 'claude' ? !attachments.busy && Boolean(prompt.trim()) : Boolean(name.trim());
   const create = () => {
     if (pending || !ready) return;
     start(async () => {
       setError(null);
       setFailure(null);
       if (origin === 'claude') {
-        const planned = await settled(await planDashboardAction(projectId, { prompt, mode: 'new' }));
+        const planned = await settled(await planDashboardAction(projectId, { prompt, mode: 'new', files: attachments.ids }));
         if ('error' in planned) {
           setError(planned.error);
           setFailure(planned);
@@ -117,14 +122,21 @@ function CreateDialog({ projectId, slug, onClose }: { projectId: string; slug: s
               <b>{t('dashboards.start.blank')}</b> <span className="xs faint">{t('dashboards.start.blankHint')}</span>
             </span>
           </label>
-          <label className="check">
-            <input type="radio" name="dash-start" checked={origin === 'claude'} onChange={() => setOrigin('claude')} />
-            <span>
-              <b>{t('dashboards.start.claude')}</b> <span className="xs faint">{t('dashboards.start.claudeHint')}</span>
-            </span>
-          </label>
+          {allowed('dashboards.edit.claude') ? (
+            <label className="check">
+              <input type="radio" name="dash-start" checked={origin === 'claude'} onChange={() => setOrigin('claude')} />
+              <span>
+                <b>{t('dashboards.start.claude')}</b> <span className="xs faint">{t('dashboards.start.claudeHint')}</span>
+              </span>
+            </label>
+          ) : null}
         </div>
-        {origin === 'claude' ? <PlanPrompt id="new-dash-prompt" value={prompt} onChange={setPrompt} onSubmit={create} /> : null}
+        {origin === 'claude' ? (
+          <>
+            <PlanPrompt id="new-dash-prompt" value={prompt} onChange={setPrompt} onSubmit={create} />
+            <AttachField attachments={attachments} disabled={pending} hint={t('dashboards.plan.files')} />
+          </>
+        ) : null}
         {pending && origin === 'claude' ? <PlanThinking /> : failure && origin === 'claude' ? <PlanFailureNotice failure={failure} /> : null}
         <button type="submit" hidden />
       </form>
@@ -137,14 +149,14 @@ export function DashboardList({
   dashboards,
   me,
   canCreate,
-  canConfigure,
+  canChangeOthers,
   openNew,
 }: {
   project: { id: string; slug: string; name: string };
   dashboards: DashboardCard[];
   me: string;
   canCreate: boolean;
-  canConfigure: boolean;
+  canChangeOthers: boolean;
   openNew: boolean;
 }) {
   const t = useTranslator();
@@ -172,7 +184,7 @@ export function DashboardList({
       {dashboards.length ? (
         <div className="dash-cards">
           {dashboards.map((dashboard) => {
-            const mayChange = canCreate && (dashboard.createdById === me || canConfigure);
+            const mayChange = canCreate && (dashboard.createdById === me || canChangeOthers);
             return (
               <article key={dashboard.id} className="panel dash-card">
                 <Link href={`/p/${project.slug}/dashboards/${dashboard.id}`} className="dash-card-main">

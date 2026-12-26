@@ -53,6 +53,20 @@ export const FORECAST_METRICS: Record<ResourceKind, ForecastMetric[]> = {
   ],
   worker: [{ key: 'worker.arrival_rate', unit: 'rate', limit: { type: 'capacity' } }, { key: 'worker.backlog', unit: 'count', limit: null }, ...PLATFORM],
   api: [{ key: 'api.request_rate', unit: 'rate', limit: { type: 'capacity' } }, { key: 'api.concurrency_pct', unit: 'pct', limit: { type: 'const', value: 100 } }, ...PLATFORM],
+  webapp: [{ key: 'api.request_rate', unit: 'rate', limit: { type: 'capacity' } }, { key: 'web.assets_bytes', unit: 'bytes', limit: null }, ...PLATFORM],
+  proxy: [
+    { key: 'px.request_rate', unit: 'rate', limit: null },
+    { key: 'px.connections_pct', unit: 'pct', limit: { type: 'const', value: 100 } },
+    { key: 'px.out_bytes_rate', unit: 'bytes', limit: null },
+    ...PLATFORM,
+  ],
+  zitadel: [
+    { key: 'zt.users', unit: 'count', limit: null },
+    { key: 'zt.request_rate', unit: 'rate', limit: null },
+    { key: 'zt.pool_pct', unit: 'pct', limit: { type: 'const', value: 100 } },
+    { key: 'zt.memory_bytes', unit: 'bytes', limit: null },
+  ],
+  stack: [],
   machine: [
     { key: 'machine.disk_pct', unit: 'pct', limit: { type: 'const', value: 100 } },
     { key: 'machine.mem_pct', unit: 'pct', limit: { type: 'const', value: 100 } },

@@ -1,5 +1,4 @@
 import { notFound } from 'next/navigation';
-import { permits } from '@/core/auth/claims';
 import { requireUser } from '@/services/auth/guard';
 import { helpCenterOf, pageDetailOf, pageOf } from '@/services/help/centers';
 import { helpUrl } from '@/services/help/public';
@@ -26,7 +25,6 @@ export default async function HelpPageEditor({ params, searchParams }: { params:
         pages: center.pages.map((item) => ({ id: item.id, slug: item.slug, title: item.title })),
         page,
         liveUrl: center.enabled && live ? helpUrl(center.route, { kind: 'page', page: page.slug }, language) : null,
-        canOperate: permits(project.access, 'help', 'operate'),
       }}
     />
   );

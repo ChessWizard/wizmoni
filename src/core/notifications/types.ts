@@ -45,6 +45,10 @@ export const NOTIFICATION_KINDS = [
   'remote.opened',
   'remote.changed',
   'remote.away',
+  'security.breach',
+  'security.attack',
+  'security.finding',
+  'security.scan',
   'channel.test',
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
@@ -53,6 +57,7 @@ export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 export const NOTIFICATION_GROUPS: readonly { key: string; kinds: readonly NotificationKind[] }[] = [
   { key: 'findings', kinds: ['finding.opened', 'finding.escalated', 'finding.resolved'] },
   { key: 'incidents', kinds: ['incident.opened', 'incident.escalated', 'incident.reopened', 'incident.acknowledged', 'incident.resolved', 'incident.update', 'postmortem.ready'] },
+  { key: 'security', kinds: ['security.breach', 'security.attack', 'security.scan', 'security.finding'] },
   { key: 'assistant', kinds: ['analysis.ready', 'assistant.review'] },
   { key: 'backups', kinds: ['backup.failed', 'backup.overdue', 'backup.succeeded'] },
   { key: 'flows', kinds: ['flow.failed', 'flow.acted', 'flow.dry_run'] },
@@ -72,11 +77,17 @@ const KIND_ALIAS: Partial<Record<NotificationKind, NotificationKind>> = {
   'incident.resolved': 'finding.resolved',
 };
 
+export function topicOf(ruleKey: string | null | undefined): NotificationKind | null {
+  if (!ruleKey?.startsWith('security.')) return null;
+  if (ruleKey === 'security.attack.breach') return 'security.breach';
+  return ruleKey.startsWith('security.attack.') ? 'security.attack' : 'security.finding';
+}
+
 /** Whether a channel with this filter takes a message of this kind and severity. */
-export function channelWants(channel: { minSeverity: Severity; kinds: readonly string[] }, kind: NotificationKind, severity: Severity): boolean {
+export function channelWants(channel: { minSeverity: Severity; kinds: readonly string[] }, kind: NotificationKind, severity: Severity, topic: NotificationKind | null = null): boolean {
   if (kind === 'channel.test' || kind === 'incident.page') return true;
   if (severityRank(severity) < severityRank(channel.minSeverity)) return false;
-  if (channel.kinds.length === 0 || channel.kinds.includes(kind)) return true;
+  if (channel.kinds.length === 0 || channel.kinds.includes(kind) || (topic !== null && channel.kinds.includes(topic))) return true;
   const alias = KIND_ALIAS[kind];
   return alias ? channel.kinds.includes(alias) : false;
 }

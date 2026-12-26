@@ -2,6 +2,7 @@ import type { FieldDef } from 'pg';
 import type { ColumnUnit, ExplorerColumn, ExplorerResult } from '@/core/explorer/catalog';
 import { postgresReadOnlyStatement } from '@/core/postgres/sql';
 import type { PostgresConfig, PostgresSecret } from '@/core/resources/kinds';
+import { maskPayload } from '@/core/zitadel/events';
 import type { Reachable } from '@/services/hosts/access';
 import { pgQuery, pgReadOnly, postgresAccess } from '@/services/postgres/client';
 import { POSTGRES_SETTINGS } from '@/services/postgres/monitor';
@@ -42,6 +43,14 @@ async function read(target: Reachable, sql: string, values: unknown[] = [], unit
   return { type: 'table', columns: columnsOf(result.fields, units), rows: plain(result.rows) };
 }
 
+async function eventstoreDatabase(target: Reachable): Promise<string | undefined> {
+  for (const database of [undefined, 'zitadel']) {
+    const found = await pgQuery<{ found: boolean }>(accessOf(target, database), `SELECT to_regclass('eventstore.events2') IS NOT NULL AS found`).catch(() => null);
+    if (found?.rows[0]?.found) return database;
+  }
+  throw new Error('explorer.error.eventstore');
+}
+
 const SECONDS = 'seconds' as const;
 const BYTES = 'bytes' as const;
 
@@ -72,6 +81,47 @@ export async function postgresQuery(id: string, target: Reachable, params: Recor
         { query_sec: SECONDS, transaction_sec: SECONDS, state_sec: SECONDS, pid: 'code' },
       );
     }
+    case 'pg.zt_events': {
+      const type = (params.type ?? '').trim();
+      const pattern = type.replace(/[\\%_]/g, '\\$&').replace(/\*/g, '%');
+      const result = await pgQuery(
+        accessOf(target, await eventstoreDatabase(target)),
+        `SELECT created_at, event_type, aggregate_type, aggregate_id, creator, owner, "sequence", instance_id, payload
+           FROM eventstore.events2
+          WHERE created_at >= now() - make_interval(mins => $1::int) AND ($2 = '' OR event_type LIKE $2) AND ($3 = '' OR aggregate_id = $3)
+          ORDER BY created_at DESC, "sequence" DESC LIMIT $4`,
+        [Number(params.minutes ?? 60), pattern, (params.aggregate ?? '').trim(), limit],
+        30_000,
+      );
+      return { type: 'table', columns: columnsOf(result.fields, { event_type: 'code', aggregate_id: 'code', creator: 'code', owner: 'code', instance_id: 'code', payload: 'code' }), rows: plain(result.rows).map((row) => ({ ...row, payload: maskPayload(row.payload) })), truncated: result.rows.length >= limit };
+    }
+    case 'pg.zt_activity':
+      return read(
+        target,
+        `SELECT event_type, count(*) AS events, count(DISTINCT aggregate_id) AS objects, min(created_at) AS first_at, max(created_at) AS last_at
+           FROM eventstore.events2 WHERE created_at >= now() - make_interval(mins => $1::int) GROUP BY event_type ORDER BY events DESC`,
+        [Number(params.minutes ?? 1440)],
+        { event_type: 'code' },
+        await eventstoreDatabase(target),
+      );
+    case 'pg.zt_projections':
+      return read(
+        target,
+        `SELECT projection_name, instance_id, last_updated, extract(epoch FROM now() - last_updated)::float8 AS updated_ago, event_date AS last_event_at, aggregate_type, aggregate_id, "sequence"
+           FROM projections.current_states ORDER BY last_updated NULLS FIRST, projection_name`,
+        [],
+        { projection_name: 'code', instance_id: 'code', aggregate_id: 'code', updated_ago: SECONDS },
+        await eventstoreDatabase(target),
+      );
+    case 'pg.zt_failed':
+      return read(
+        target,
+        `SELECT projection_name, failure_count, last_failed, error, aggregate_type, aggregate_id, event_creation_date, failed_sequence, instance_id
+           FROM projections.failed_events2 ORDER BY last_failed DESC NULLS LAST LIMIT $1`,
+        [limit],
+        { projection_name: 'code', aggregate_id: 'code', instance_id: 'code', error: 'code' },
+        await eventstoreDatabase(target),
+      );
     case 'pg.session': {
       const pid = Number(params.pid);
       if (!Number.isInteger(pid) || pid <= 0) throw new Error('explorer.error.number');

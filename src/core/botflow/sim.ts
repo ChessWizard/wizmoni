@@ -8,7 +8,7 @@ import { sampleData, sampleValues } from './templates';
 import type { TextFormat } from './text';
 import { fill, namesIn } from './text';
 
-export type SimNote = 'asleep' | 'request' | 'requestSample' | 'requestFailed' | 'claudeSample' | 'claudeEmpty' | 'claudeFailed' | 'notify' | 'handoff' | 'opened' | 'event' | 'skipped' | 'aside' | 'left' | 'done' | 'stopped' | 'failed' | 'wrong' | 'late' | 'ignored';
+export type SimNote = 'asleep' | 'request' | 'requestSample' | 'requestFailed' | 'claudeSample' | 'claudeEmpty' | 'claudeFailed' | 'notify' | 'handoff' | 'opened' | 'event' | 'part' | 'skipped' | 'aside' | 'left' | 'done' | 'stopped' | 'failed' | 'wrong' | 'late' | 'ignored';
 
 export type SimEntry =
   | { id: number; kind: 'out'; flow: string; step: string; out: OutMessage; at: number }
@@ -145,14 +145,28 @@ function copyOf(sim: SimState): SimState {
   return { ...sim, run: structuredClone(sim.run), entries: sim.entries };
 }
 
-export async function simEnter(setup: SimSetup, flow: string, step: string | null, answers: SimAnswers = {}, said = ''): Promise<SimState> {
+export interface SimBegin {
+  flow: string;
+  step?: string | null;
+  said?: string;
+  part?: string;
+  vars?: Readonly<Record<string, string>>;
+}
+
+export async function simBegin(setup: SimSetup, before: SimState | null, { flow, step = null, said = '', part = '', vars = {} }: SimBegin, answers: SimAnswers = {}): Promise<SimState> {
   const sim = simStart(setup, flow);
+  if (before) Object.assign(sim, { entries: before.entries, seq: before.seq, skew: before.skew });
   const view = step ? setup.flows.get(flow) : undefined;
-  if (view) sim.run.state.vars = { ...sim.run.state.vars, ...savedSamples(view) };
-  if (said) put(sim, { kind: 'in', text: said, at: setup.now() });
+  sim.run.state.vars = { ...sim.run.state.vars, ...(view ? savedSamples(view) : {}), ...vars };
+  if (part) note(sim, setup, 'part', part);
+  if (said) put(sim, { kind: 'in', text: said, at: setup.now() + sim.skew });
   await drive(enter(sim.run, step ?? '@start', simEnv(setup, sim)), sim, setup, answers);
   closing(sim, setup, 'active');
   return sim;
+}
+
+export async function simEnter(setup: SimSetup, flow: string, step: string | null, answers: SimAnswers = {}, said = ''): Promise<SimState> {
+  return simBegin(setup, null, { flow, step, said }, answers);
 }
 
 export function simContinues(setup: Pick<SimSetup, 'flows'>, sim: SimState, input: FlowInput): boolean {

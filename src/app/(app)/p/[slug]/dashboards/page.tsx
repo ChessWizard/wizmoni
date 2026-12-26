@@ -1,4 +1,4 @@
-import { permits } from '@/core/auth/claims';
+import { allows } from '@/core/auth/claims';
 import { requireUser } from '@/services/auth/guard';
 import { dashboardList } from '@/services/dashboards/manage';
 import { loadProjectArea } from '@/features/projects/load';
@@ -13,8 +13,8 @@ export default async function DashboardsPage({ params, searchParams }: { params:
       project={{ id: project.id, slug: project.slug, name: project.name }}
       dashboards={dashboards}
       me={user.id}
-      canCreate={permits(project.access, 'dashboards', 'operate')}
-      canConfigure={permits(project.access, 'dashboards', 'configure')}
+      canCreate={allows(project.access, 'dashboards.edit')}
+      canChangeOthers={allows(project.access, 'dashboards.edit.others')}
       openNew={query.new === '1'}
     />
   );

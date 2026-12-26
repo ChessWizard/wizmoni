@@ -168,12 +168,12 @@ describe('key, certificate and token states', () => {
 
 describe('project roles', () => {
   it('combines the console role, the project role and the restricted flag', () => {
-    expect(effectiveRole('OWNER', 'NONE', true)).toBe('OWNER');
-    expect(effectiveRole('ADMIN', 'NONE', false)).toBeNull();
-    expect(effectiveRole('VIEWER', 'DEVELOPER', false)).toBe('DEVELOPER');
-    expect(effectiveRole('ADMIN', 'VIEWER', false)).toBe('VIEWER');
-    expect(effectiveRole('DEVELOPER', null, false)).toBe('DEVELOPER');
-    expect(effectiveRole('DEVELOPER', null, true)).toBeNull();
+    expect(effectiveRole('OWNER', 'NONE', true, true)).toBe('OWNER');
+    expect(effectiveRole('ADMIN', 'NONE', false, true)).toBeNull();
+    expect(effectiveRole('VIEWER', 'DEVELOPER', false, true)).toBe('DEVELOPER');
+    expect(effectiveRole('ADMIN', 'VIEWER', false, true)).toBe('VIEWER');
+    expect(effectiveRole('DEVELOPER', null, false, true)).toBe('DEVELOPER');
+    expect(effectiveRole('DEVELOPER', null, true, true)).toBeNull();
   });
 
   it('lets admins grant roles below their own and never touch owners, admins or themselves', () => {
@@ -428,6 +428,7 @@ describe('access checks', () => {
     'src/features/settings/search-actions.ts:removeModelAction',
     'src/features/settings/search-actions.ts:reindexAction',
     'src/features/settings/search-actions.ts:testSearchAction',
+    'src/app/api/claude/files/[id]/route.ts:DELETE',
   ]);
 
   it('check the project role everywhere except console-wide actions', () => {
@@ -444,15 +445,20 @@ describe('access checks', () => {
     expect(found.filter((entry) => !CONSOLE_WIDE.has(entry))).toEqual([]);
   });
 
-  it('name a project for every area check except console-wide areas', () => {
+  it('name a project for every permission check except console-wide areas', () => {
     const loose: string[] = [];
     let checked = 0;
+    const isConsoleWide = (area: string) => (CONSOLE_AREAS as readonly string[]).includes(area);
     for (const file of [...files('src/features'), ...files('src/app/api')]) {
-      for (const line of readFileSync(file, 'utf8').split('\n')) {
-        for (const match of line.matchAll(/\b(?:requireAccess|apiAccess)\(\s*'(\w+)',\s*'[a-z]+'\s*(\))?/g)) {
-          checked += 1;
-          if (match[2] && !(CONSOLE_AREAS as readonly string[]).includes(match[1])) loose.push(`${file}: ${match[0]}`);
-        }
+      const text = readFileSync(file, 'utf8');
+      for (const match of text.matchAll(/\b(?:requireAccess|apiAccess)\(\s*'(\w+)',\s*'[a-z]+'\s*(\))?/g)) {
+        checked += 1;
+        if (match[2] && !isConsoleWide(match[1])) loose.push(`${file}: ${match[0]}`);
+      }
+      for (const match of text.matchAll(/\b(?:requireFeature|requireAnyFeature|apiFeature)\(\s*(\[[^\]]*\]|'[\w.]+')\s*(\))?/g)) {
+        checked += 1;
+        const areas = [...match[1].matchAll(/'(\w+)\./g)].map((item) => item[1]);
+        if (match[2] && !areas.every(isConsoleWide)) loose.push(`${file}: ${match[0]}`);
       }
     }
     expect(checked).toBeGreaterThan(300);

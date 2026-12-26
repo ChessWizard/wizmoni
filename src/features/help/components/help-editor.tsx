@@ -8,6 +8,9 @@ import type { HelpKind, HelpLanguage } from '@/core/help/model';
 import { HELP_KINDS, KIND_ICON, MAX_BODY } from '@/core/help/model';
 import type { HelpDraft } from '@/core/help/plan';
 import { LANGUAGE_INFO } from '@/core/languages/model';
+import { useAllowed } from '@/features/access/components/access-provider';
+import { AttachField } from '@/features/claude-files/components/attach';
+import { useAttachments } from '@/features/claude-files/use-attachments';
 import type { HelpPageDetail, HelpSectionView, HelpTranslationDetail } from '@/services/help/centers';
 import { useFormat } from '@/shared/lib/format';
 import { withBasePath } from '@/shared/lib/base-path';
@@ -34,7 +37,6 @@ export interface HelpEditorData {
   pages: { id: string; slug: string; title: string }[];
   page: HelpPageDetail;
   liveUrl: string | null;
-  canOperate: boolean;
 }
 
 type View = 'split' | 'edit' | 'preview';
@@ -126,10 +128,12 @@ function Preview({ form, data, t }: { form: Form; data: HelpEditorData; t: Trans
 }
 
 function ClaudeAssist({ data, form, onApply }: { data: HelpEditorData; form: Form; onApply: (draft: HelpDraft) => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const [mode, setMode] = useState<'write' | 'improve'>(form.body.trim() ? 'improve' : 'write');
   const [prompt, setPrompt] = useState('');
   const [reference, setReference] = useState('');
+  const attachments = useAttachments('help', data.project.id);
   const [draft, setDraft] = useState<HelpDraft | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -137,7 +141,7 @@ function ClaudeAssist({ data, form, onApply }: { data: HelpEditorData; form: For
   const run = () =>
     start(async () => {
       setError(null);
-      const result = await draftHelpPageAction(data.center.id, data.page.id, { mode, language: data.language, prompt, reference, current: { title: form.title || data.page.title, summary: form.summary, kind: form.kind, tags: tagsOf(form.tags), body: form.body } });
+      const result = await draftHelpPageAction(data.center.id, data.page.id, { mode, language: data.language, prompt, reference, files: attachments.ids, current: { title: form.title || data.page.title, summary: form.summary, kind: form.kind, tags: tagsOf(form.tags), body: form.body } });
       if ('error' in result) {
         setError(result.error);
         setDraft(null);
@@ -159,13 +163,14 @@ function ClaudeAssist({ data, form, onApply }: { data: HelpEditorData; form: For
           <label htmlFor="help-assist-prompt">{t('help.editor.claude.prompt')}</label>
           <textarea id="help-assist-prompt" className="textarea" rows={3} maxLength={4000} value={prompt} disabled={pending} placeholder={t(mode === 'write' ? 'help.editor.claude.writePlaceholder' : 'help.editor.claude.improvePlaceholder')} onChange={(event) => setPrompt(event.target.value)} />
         </div>
+        {allowed('help.claude') ? <AttachField attachments={attachments} disabled={pending} hint={t('help.claude.files')} /> : null}
         <details className="hc-assist-reference">
           <summary className="small">{t('help.editor.claude.reference')}</summary>
           <textarea className="textarea mono" rows={6} maxLength={60_000} value={reference} disabled={pending} placeholder={t('help.claude.referencePlaceholder')} aria-label={t('help.editor.claude.reference')} onChange={(event) => setReference(event.target.value)} />
         </details>
         <Notice>{t('help.claude.privacy')}</Notice>
         <div className="row wrap">
-          <button type="button" className="btn btn-primary" disabled={!data.canOperate || pending || (mode === 'improve' && !form.body.trim()) || (mode === 'write' && !prompt.trim() && !reference.trim() && !form.title.trim() && !data.page.title.trim())} onClick={run}>
+          <button type="button" className="btn btn-primary" disabled={!allowed('help.claude') || pending || attachments.busy || (mode === 'improve' && !form.body.trim()) || (mode === 'write' && !prompt.trim() && !reference.trim() && !attachments.ids.length && !form.title.trim() && !data.page.title.trim())} onClick={run}>
             <Icon name={pending ? 'refresh' : 'assistant'} size={16} className={pending ? 'spin' : undefined} />
             {pending ? t('help.editor.claude.working') : t('help.editor.claude.run')}
           </button>
@@ -245,6 +250,7 @@ function TranslationHelp({ data, onFill, disabled }: { data: HelpEditorData; onF
 }
 
 export function HelpEditor({ data }: { data: HelpEditorData }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const router = useRouter();
@@ -260,7 +266,7 @@ export function HelpEditor({ data }: { data: HelpEditorData }) {
   const [pending, start] = useTransition();
   const area = useRef<HTMLTextAreaElement>(null);
   const dirty = JSON.stringify(form) !== JSON.stringify(saved);
-  const readOnly = !data.canOperate;
+  const readOnly = !allowed('help.write');
   const back = centerPath(data.project.slug, data.center.id);
   const status = base ? data.page : translation;
   const state = status ? pageState({ live: status.live, changed: status.changed }) : { tone: 'muted' as const, key: 'help.state.missing' as MessageKey };
@@ -355,13 +361,13 @@ export function HelpEditor({ data }: { data: HelpEditorData }) {
                 {t('help.editor.viewLive')}
               </a>
             ) : null}
-            {data.canOperate ? (
+            {allowed('help.write') ? (
               <>
                 <button type="button" className={dirty ? 'btn btn-primary' : 'btn'} disabled={pending || !dirty} onClick={save}>
                   <Icon name={pending ? 'refresh' : 'check'} size={16} className={pending ? 'spin' : undefined} />
                   {t('help.editor.save')}
                 </button>
-                {!status?.live || status.changed || dirty ? (
+                {allowed('help.publish') && (!status?.live || status.changed || dirty) ? (
                   <button type="button" className="btn btn-primary" disabled={pending || !form.body.trim() || !form.title.trim()} onClick={() => publish(true)}>
                     <Icon name="send" size={16} />
                     {status?.live ? t('help.editor.publishChanges') : t('help.editor.publish')}
@@ -379,7 +385,7 @@ export function HelpEditor({ data }: { data: HelpEditorData }) {
         <Notice tone="warn">
           <span className="row wrap">
             <span className="grow">{t('help.editor.outdated', { original: t(`language.${data.center.language}`) })}</span>
-            {data.canOperate ? (
+            {allowed('help.translate') ? (
               <button type="button" className="btn btn-sm" disabled={pending || dirty} onClick={markSynced}>
                 <Icon name="check" size={14} />
                 {t('help.editor.markSynced')}
@@ -388,7 +394,7 @@ export function HelpEditor({ data }: { data: HelpEditorData }) {
           </span>
         </Notice>
       ) : null}
-      {!base && data.canOperate ? (
+      {!base && allowed('help.translate') ? (
         <TranslationHelp
           data={data}
           disabled={pending}
@@ -535,8 +541,8 @@ export function HelpEditor({ data }: { data: HelpEditorData }) {
           </div>
         ) : null}
       </div>
-      {data.canOperate ? <ClaudeAssist data={data} form={form} onApply={(draft) => setForm((current) => ({ ...current, title: draft.title, summary: draft.summary, tags: draft.tags.join(', '), body: draft.body }))} /> : null}
-      {data.canOperate ? (
+      {allowed('help.claude') ? <ClaudeAssist data={data} form={form} onApply={(draft) => setForm((current) => ({ ...current, title: draft.title, summary: draft.summary, tags: draft.tags.join(', '), body: draft.body }))} /> : null}
+      {allowed('help.publish') ? (
         <div className="row wrap">
           {status?.live ? (
             <ConfirmButton

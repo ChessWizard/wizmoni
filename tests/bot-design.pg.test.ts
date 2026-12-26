@@ -83,7 +83,7 @@ describe.skipIf(!url)('bot design with Claude on PostgreSQL', () => {
   });
 
   async function signIn(role: Role) {
-    const user = await prisma.user.create({ data: { email: `design-${role.toLowerCase()}-${suffix}-${users.length}@example.test`, name: `${role} ${suffix}`, passwordHash: 'x', role } });
+    const user = await prisma.user.create({ data: { email: `design-${role.toLowerCase()}-${suffix}-${users.length}@example.test`, name: `${role} ${suffix}`, passwordHash: 'x', allProjects: true, role } });
     users.push(user.id);
     fake.user = { id: user.id, email: user.email, name: user.name, role, locale: 'tr' };
     return user;

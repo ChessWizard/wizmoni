@@ -6,6 +6,7 @@ import { useState, useTransition } from 'react';
 import type { ExpirySteps } from '@/core/certs/types';
 import type { SecurityKind } from '@/core/security/inventory';
 import type { SecuritySettings } from '@/core/security/settings';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { Icon } from '@/shared/ui/icons';
@@ -96,7 +97,8 @@ function TokenDialog({ token, graceUntil, onClose }: { token: string; graceUntil
 
 const CERT_KINDS: SecurityKind[] = ['client-cert', 'ca-cert'];
 
-function AlertDialog({ projectId, slug, row, settings, certSteps, canConfigure, onClose }: { projectId: string; slug: string; row: SecurityRow; settings: SecuritySettings; certSteps: ExpirySteps; canConfigure: boolean; onClose: () => void }) {
+function AlertDialog({ projectId, slug, row, settings, certSteps, onClose }: { projectId: string; slug: string; row: SecurityRow; settings: SecuritySettings; certSteps: ExpirySteps; onClose: () => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const router = useRouter();
   const cert = CERT_KINDS.includes(row.kind);
@@ -107,7 +109,7 @@ function AlertDialog({ projectId, slug, row, settings, certSteps, canConfigure, 
         value={row.alert}
         defaults={defaults}
         slug={slug}
-        disabled={!canConfigure}
+        disabled={!allowed('security.settings')}
         defaultsLabel={cert ? t('certs.alert.defaults', { ...certSteps }) : t('security.keys.alertDefaults', { warn: settings.warnDays, crit: settings.critDays })}
         onSave={async (alert) => {
           const result = await setSecurityItemAlertAction(projectId, row.id, alert);
@@ -155,7 +157,8 @@ function SourceNote({ row }: { row: SecurityRow }) {
   return <div className="xs faint">{t('security.keys.iamAge', { date: isoDay(typeof row.detail.validAfter === 'number' ? row.detail.validAfter : null) })}</div>;
 }
 
-export function KeysView({ projectId, slug, rows, settings, certSteps, canOperate, canConfigure }: { projectId: string; slug: string; rows: SecurityRow[]; settings: SecuritySettings; certSteps: ExpirySteps; canOperate: boolean; canConfigure: boolean }) {
+export function KeysView({ projectId, slug, rows, settings, certSteps }: { projectId: string; slug: string; rows: SecurityRow[]; settings: SecuritySettings; certSteps: ExpirySteps }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const router = useRouter();
   const reason = useReason();
@@ -238,13 +241,13 @@ export function KeysView({ projectId, slug, rows, settings, certSteps, canOperat
                           </td>
                           <td className="right">
                             <div className="row wrap" style={{ gap: 4, justifyContent: 'flex-end' }}>
-                              {row.kind === 'sa-key' && canConfigure ? (
+                              {row.kind === 'sa-key' && allowed('security.keys.replace') ? (
                                 <button type="button" className="btn btn-sm" onClick={() => setReplacing(row)}>
                                   <Icon name="refresh" size={13} />
                                   {t('security.rotate.replaceKey')}
                                 </button>
                               ) : null}
-                              {row.kind === 'ingest-token' && canConfigure ? (
+                              {row.kind === 'ingest-token' && allowed('security.keys.replace') ? (
                                 <button type="button" className="btn btn-sm" disabled={pending} onClick={() => rotate(row)}>
                                   <Icon name="refresh" size={13} />
                                   {t('security.rotate.token')}
@@ -261,7 +264,7 @@ export function KeysView({ projectId, slug, rows, settings, certSteps, canOperat
                                   {t('common.open')}
                                 </Link>
                               ) : null}
-                              <AcceptControls projectId={projectId} row={row} canOperate={canOperate} onAccept={setAccepting} />
+                              <AcceptControls projectId={projectId} row={row} onAccept={setAccepting} />
                             </div>
                           </td>
                         </tr>
@@ -275,7 +278,7 @@ export function KeysView({ projectId, slug, rows, settings, certSteps, canOperat
       )}
       {accepting ? <AcceptDialog projectId={projectId} row={accepting} onClose={() => setAccepting(null)} /> : null}
       {replacing ? <ReplaceKeyDialog projectId={projectId} row={replacing} onClose={() => setReplacing(null)} /> : null}
-      {alerting ? <AlertDialog projectId={projectId} slug={slug} row={alerting} settings={settings} certSteps={certSteps} canConfigure={canConfigure} onClose={() => setAlerting(null)} /> : null}
+      {alerting ? <AlertDialog projectId={projectId} slug={slug} row={alerting} settings={settings} certSteps={certSteps} onClose={() => setAlerting(null)} /> : null}
       {issued ? <TokenDialog token={issued.token} graceUntil={issued.graceUntil} onClose={() => setIssued(null)} /> : null}
     </div>
   );

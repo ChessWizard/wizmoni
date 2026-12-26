@@ -1,12 +1,13 @@
 import { Prisma } from '@prisma/client';
 import type { BotConversation, BotMessage } from '@prisma/client';
+import { SHARED_LIMITS, sharedFiles } from '@/core/bots/files';
 import type { BotProvider, ConversationStatus } from '@/core/bots/model';
 import type { WhatsAppDelivery } from '@/core/whatsapp/events';
 import { deliveryAdvances } from '@/core/whatsapp/events';
 import { CONVERSATION_STATUSES, HISTORY_TURNS, dayKey } from '@/core/bots/model';
 import { authoredTurn } from '@/core/bots/prompt';
-import type { HistoryTurn } from '@/services/claude/engines';
 import { prisma } from '@/services/db/client';
+import type { RecentTurn } from './shared-files';
 import { recordSourceUses, sourcesOf } from './source-log';
 
 export const MESSAGE_ROLES = ['user', 'bot', 'agent', 'note'] as const;
@@ -22,6 +23,7 @@ export interface ConversationOpen {
   contactKey: string;
   userId: string | null;
   projectId: string | null;
+  testId?: string | null;
 }
 
 export async function openConversation(input: ConversationOpen): Promise<BotConversation> {
@@ -69,9 +71,13 @@ export async function messageSeen(conversationId: string, externalId: string): P
   return Boolean(await prisma.botMessage.findUnique({ where: { conversationId_externalId: { conversationId, externalId } }, select: { id: true } }));
 }
 
-export async function recentTurns(conversationId: string, limit = HISTORY_TURNS): Promise<HistoryTurn[]> {
-  const rows = await prisma.botMessage.findMany({ where: { conversationId, role: { in: ['user', 'bot', 'agent'] } }, orderBy: { createdAt: 'desc' }, take: limit, select: { role: true, author: true, text: true } });
-  const turns: HistoryTurn[] = rows.reverse().map((row) => (row.role === 'user' ? { role: 'user' as const, content: authoredTurn(row.author, row.text) } : { role: 'assistant' as const, content: row.text }));
+export async function recentTurns(conversationId: string, limit = HISTORY_TURNS, now = Date.now()): Promise<RecentTurn[]> {
+  const rows = await prisma.botMessage.findMany({ where: { conversationId, role: { in: ['user', 'bot', 'agent'] } }, orderBy: { createdAt: 'desc' }, take: limit, select: { role: true, author: true, text: true, meta: true, createdAt: true } });
+  const turns: RecentTurn[] = rows.reverse().map((row) => {
+    if (row.role !== 'user') return { role: 'assistant' as const, content: row.text };
+    const shared = now - row.createdAt.getTime() < SHARED_LIMITS.days * 86_400_000 ? sharedFiles(row.meta) : [];
+    return { role: 'user' as const, content: authoredTurn(row.author, row.text), ...(shared.length ? { shared } : {}) };
+  });
   while (turns[0]?.role === 'assistant') turns.shift();
   return turns;
 }
@@ -147,12 +153,13 @@ export interface ConversationListItem {
   createdAt: number;
 }
 
-export async function listConversations(botId: string, filter: { provider?: BotProvider | null; status?: ConversationStatus | null; query?: string | null; cursor?: string | null; take?: number }): Promise<{ items: ConversationListItem[]; next: string | null }> {
+export async function listConversations(botId: string, filter: { provider?: BotProvider | null; status?: ConversationStatus | null; tests?: boolean; query?: string | null; cursor?: string | null; take?: number }): Promise<{ items: ConversationListItem[]; next: string | null }> {
   const take = Math.min(100, Math.max(1, filter.take ?? 30));
   const query = filter.query?.trim();
   const rows = await prisma.botConversation.findMany({
     where: {
       botId,
+      testId: filter.tests ? { not: null } : null,
       ...(filter.provider ? { provider: filter.provider } : {}),
       ...(filter.status ? { status: filter.status } : {}),
       ...(query ? { OR: [{ title: { contains: query, mode: 'insensitive' } }, { contactName: { contains: query, mode: 'insensitive' } }, { messages: { some: { text: { contains: query, mode: 'insensitive' } } } }] } : {}),

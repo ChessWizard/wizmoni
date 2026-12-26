@@ -180,6 +180,48 @@ describe('the agent script stays in step with wizmoni', () => {
     }
     expect(agent.claudeFlagsFromHelp(HELP)).toEqual(core.claudeFlagsFromHelp(HELP));
   });
+
+  it('sends files the same way and refuses the same ones', () => {
+    const picture = { name: 'graph.png', mediaType: 'image/png', data: 'iVBORw0KGgo=' };
+    const pdf = { name: 'brief.pdf', mediaType: 'application/pdf', data: 'JVBERi0=' };
+    const withFiles = job({ files: [picture, pdf] });
+    for (const format of ['stream', 'json'] as const) expect(agent.claudeArgs({ ...withFiles, format }, ['--tools'])).toEqual(core.claudeArgs({ ...withFiles, format }, ['--tools']));
+    expect(core.claudeArgs(withFiles, []).slice(0, 5)).toEqual(['-p', '--input-format', 'stream-json', '--output-format', 'stream-json']);
+    expect(core.claudeArgs(withFiles, []).join(' ')).not.toContain('How healthy');
+    expect(agent.claudeStdin(withFiles)).toBe(core.claudeStdin(withFiles));
+    expect(core.claudeStdin(job())).toBe(job().input);
+    const sent = JSON.parse(core.claudeStdin(withFiles)) as { type: string; message: { role: string; content: { type: string; text?: string; title?: string }[] } };
+    expect(sent.type).toBe('user');
+    expect(sent.message.content.map((block) => block.type)).toEqual(['text', 'image', 'document', 'text']);
+    expect(sent.message.content[3].text).toContain('How healthy is the order pipeline?');
+    const bad = [
+      [{ ...picture, mediaType: 'text/html' }],
+      [{ ...picture, data: 'not base64!' }],
+      [{ ...picture, name: '' }],
+      Array.from({ length: 11 }, () => picture),
+      'nothing' as never,
+      [{ ...picture, data: 'A'.repeat(9_600_000) }],
+    ];
+    for (const files of bad) {
+      expect(core.refuseClaudeJob(job({ files: files as never }))).toBe('files');
+      expect(agent.refuseClaudeJob(job({ files: files as never }))).toBe('files');
+    }
+    expect(core.refuseClaudeJob(withFiles)).toBeNull();
+    expect(agent.refuseClaudeJob(withFiles)).toBeNull();
+  });
+
+  it('finds the result among the lines of a streamed answer', () => {
+    const line = JSON.stringify({ type: 'result', subtype: 'success', result: 'ok' });
+    const out = [JSON.stringify({ type: 'system' }), JSON.stringify({ type: 'assistant', text: '"result"' }), line, ''].join('\n');
+    expect(core.claudeResultLine(out)).toBe(line);
+    expect(agent.claudeResultLine(out)).toBe(line);
+    expect(core.claudeResultLine('plain text')).toBe('plain text');
+  });
+
+  it('knows which agents take files', () => {
+    expect(['1.3.0', '1.3.1', '1.10.0', '2.0.0'].map(core.agentTakesFiles)).toEqual([true, true, true, true]);
+    expect(['1.2.9', '0.9.0', '', null, undefined].map(core.agentTakesFiles)).toEqual([false, false, false, false, false]);
+  });
 });
 
 const SANDBOX_RUN = 'run7k2m9q4x';

@@ -45,7 +45,7 @@ function StoreCard({ data, store, onEdit, onFlash }: { data: EnvironmentsData; s
         </p>
         <ErrorLine error={failure?.error ?? store.error} detail={failure?.detail} />
       </div>
-      {data.rights.secretsConfigure ? (
+      {data.rights.stores ? (
         <div className="row wrap">
           <button type="button" className="btn btn-sm" disabled={pending} onClick={check}>
             <Icon name="refresh" size={14} className={pending ? 'spin' : undefined} />
@@ -251,7 +251,7 @@ function TokenRow({ data, token, onFlash }: { data: EnvironmentsData; token: Tok
           {token.expiresAt && !off ? ` · ${t('env.token.until', { date: format.date(token.expiresAt) })}` : ''}
         </p>
       </div>
-      {!off && data.rights.secretsConfigure ? (
+      {!off && data.rights.tokens ? (
         <ConfirmButton
           small
           variant="ghost"
@@ -282,7 +282,7 @@ export function EnvAccess({ data, onFlash }: { data: EnvironmentsData; onFlash: 
         title={t('env.store.title')}
         icon="lock"
         actions={
-          data.rights.secretsConfigure ? (
+          data.rights.stores ? (
             <button type="button" className="btn btn-sm" onClick={() => setStore('new')}>
               <Icon name="plus" size={14} />
               {t('env.store.new')}
@@ -314,7 +314,7 @@ export function EnvAccess({ data, onFlash }: { data: EnvironmentsData; onFlash: 
         title={t('env.token.title')}
         icon="key"
         actions={
-          data.rights.secretsConfigure && data.environments.length ? (
+          data.rights.tokens && data.environments.length ? (
             <button type="button" className="btn btn-sm" onClick={() => setMaking(true)}>
               <Icon name="plus" size={14} />
               {t('env.token.new')}

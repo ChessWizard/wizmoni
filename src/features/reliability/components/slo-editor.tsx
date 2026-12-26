@@ -31,6 +31,10 @@ const TEMPLATES: Template[] = [
   { id: 'apiAvailability', kind: 'ratio', totalKey: 'api.request_rate', badKey: 'api.error_pct', badIsPercent: true, resourceKind: 'api' },
   { id: 'apiLatency', kind: 'threshold', key: 'api.latency_p95', op: 'below', value: 500, resourceKind: 'api' },
   { id: 'endpointUp', kind: 'threshold', key: 'endpoint.up', op: 'above', value: 0.5, resourceKind: 'endpoint' },
+  { id: 'webappUp', kind: 'threshold', key: 'web.up', op: 'above', value: 0.5, resourceKind: 'webapp' },
+  { id: 'proxyErrors', kind: 'ratio', totalKey: 'px.request_rate', badKey: 'px.error_pct', badIsPercent: true, resourceKind: 'proxy' },
+  { id: 'zitadelUp', kind: 'threshold', key: 'zt.up', op: 'above', value: 0.5, resourceKind: 'zitadel' },
+  { id: 'stackOk', kind: 'threshold', key: 'stack.ok', op: 'above', value: 0.5, resourceKind: 'stack' },
   { id: 'workerBacklog', kind: 'threshold', key: 'worker.backlog', op: 'below', value: 1000, resourceKind: 'worker' },
   { id: 'checkSuccess', kind: 'check' },
   { id: 'traceErrors', kind: 'traces', mode: 'errors' },
@@ -184,7 +188,7 @@ export function SloEditor({ project, row, sources, services, onClose }: { projec
           <div className="stack" style={{ gap: 6 }}>
             <span className="label">{t('slo.templates')}</span>
             <div className="row wrap" style={{ gap: 6 }}>
-              {TEMPLATES.map((template) => (
+              {TEMPLATES.filter((template) => !template.resourceKind || sources.resources.some((resource) => resource.kind === template.resourceKind)).map((template) => (
                 <button key={template.id} type="button" className="btn btn-sm btn-ghost" onClick={() => applyTemplate(template)}>
                   {t(`slo.template.${template.id}` as MessageKey)}
                 </button>

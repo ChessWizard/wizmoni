@@ -4,6 +4,7 @@ import Link from 'next/link';
 import useSWR from 'swr';
 import type { ApiDerived, StatusClass } from '@/core/apis/derive';
 import { STATUS_CLASSES } from '@/core/apis/derive';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { ResourceLive } from '@/services/live/views';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -33,20 +34,17 @@ const CLASS_TONE: Record<StatusClass, 'ok' | 'accent' | 'warn' | 'crit'> = { '2x
 export function ApiScreen({
   project,
   initial,
-  canOperate,
-  canConfigure,
   natsNames,
   callers,
   elsewhere,
 }: {
   project: { id: string; slug: string; name: string };
   initial: ResourceLive;
-  canOperate: boolean;
-  canConfigure: boolean;
   natsNames: Record<string, string>;
   callers: string[];
   elsewhere: { href: string | null } | null;
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const { data } = useSWR<ResourceLive>(`/api/resources/${initial.id}/live`, fetchJson, { refreshInterval: 3000, fallbackData: initial });
@@ -56,13 +54,13 @@ export function ApiScreen({
 
   const actions = (
     <>
-      {canConfigure ? <ButtonLink href={`/p/${project.slug}/resources/${live.id}/edit`} icon="settings">{t('common.edit')}</ButtonLink> : null}
-      {canOperate ? (
+      {allowed('resources.manage') ? <ButtonLink href={`/p/${project.slug}/resources/${live.id}/edit`} icon="settings">{t('common.edit')}</ButtonLink> : null}
+      {allowed('resources.collect') ? (
         <ActionButton action={() => collectNowAction(live.id)} icon="refresh">
           {t('resources.collectNow')}
         </ActionButton>
       ) : null}
-      {canOperate ? <AskClaudeButton projectId={project.id} slug={project.slug} resourceId={live.id} title={live.name} /> : null}
+      {allowed('assistant.chat') ? <AskClaudeButton projectId={project.id} slug={project.slug} resourceId={live.id} title={live.name} /> : null}
     </>
   );
 
@@ -265,7 +263,7 @@ export function ApiScreen({
           ) : (
             <div className="stack">
               <span className="muted small">{t('api.health.none')}</span>
-              {canConfigure ? (
+              {allowed('resources.manage') ? (
                 <ButtonLink href={`/p/${project.slug}/resources/${live.id}/edit`} small icon="plus">
                   {t('api.health.add')}
                 </ButtonLink>
@@ -369,7 +367,7 @@ export function ApiScreen({
                 ],
               ]}
             />
-            {canOperate && derived.platform !== 'none' ? (
+            {allowed('resources.scale') && derived.platform !== 'none' ? (
               <div className="stack" style={{ marginTop: 14 }}>
                 <span className="label">{t('worker.scale.label')}</span>
                 {elsewhere ? <ScaledElsewhere href={elsewhere.href} /> : <ScaleControl workerId={live.id} current={derived.instances} />}
@@ -377,7 +375,7 @@ export function ApiScreen({
             ) : null}
           </Panel>
           <Panel title={t('analysis.title')} icon="assistant">
-            {canOperate ? <AnalyseButton projectId={project.id} resourceId={live.id} /> : <span className="muted small">{t('analysis.noPermission')}</span>}
+            {allowed('assistant.analyses') ? <AnalyseButton projectId={project.id} resourceId={live.id} /> : <span className="muted small">{t('analysis.noPermission')}</span>}
           </Panel>
         </div>
       </div>

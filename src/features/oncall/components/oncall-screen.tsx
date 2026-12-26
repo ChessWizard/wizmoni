@@ -147,7 +147,6 @@ function IncidentCard({ item, project, at, onSheet, onDone }: { item: OnCallInci
   const format = useFormat();
   const until = useUntil(at);
   const { pending, error, run } = useRunner(onDone);
-  const canOperate = Boolean(project?.canOperate);
   return (
     <article className={cn('oncall-card', `sev-${item.severity}`)}>
       <div className="row wrap" style={{ gap: 6 }}>
@@ -169,19 +168,19 @@ function IncidentCard({ item, project, at, onSheet, onDone }: { item: OnCallInci
       </div>
       <ErrorLine error={error} />
       <div className="oncall-actions">
-        {canOperate && item.status === 'OPEN' ? (
+        {project?.may.incidents && item.status === 'OPEN' ? (
           <button type="button" className="btn btn-primary" disabled={pending} onClick={() => run(() => acknowledgeIncidentAction(item.id))}>
             {pending ? <Icon name="refresh" size={16} className="spin" /> : <Icon name="check" size={16} />}
             {t('mobile.ack')}
           </button>
         ) : null}
-        {canOperate ? (
+        {project?.may.incidents ? (
           <button type="button" className="btn" disabled={pending} onClick={() => onSheet({ kind: 'resolve', incident: item })}>
             <Icon name="check" size={16} />
             {t('mobile.resolve')}
           </button>
         ) : null}
-        {canOperate ? (
+        {project?.may.silences ? (
           <button type="button" className="btn" disabled={pending} onClick={() => onSheet({ kind: 'silence', target: { type: 'incident', item } })}>
             <Icon name="mute" size={16} />
             {t('mobile.silence')}
@@ -203,7 +202,6 @@ function AlertCard({ item, project, onSheet, onDone }: { item: OnCallAlert; proj
   const locale = useLocale();
   const format = useFormat();
   const { pending, error, run } = useRunner(onDone);
-  const canOperate = Boolean(project?.canOperate);
   return (
     <article className={cn('oncall-card', `sev-${item.severity}`, item.silenced && 'is-silenced')}>
       <div className="row wrap" style={{ gap: 6 }}>
@@ -221,13 +219,13 @@ function AlertCard({ item, project, onSheet, onDone }: { item: OnCallAlert; proj
       <div className="xs muted">{[project?.name, item.resourceName, item.incidentNumber ? `#${item.incidentNumber}` : null].filter(Boolean).join(' · ')}</div>
       <ErrorLine error={error} />
       <div className="oncall-actions">
-        {canOperate && item.status === 'OPEN' ? (
+        {project?.may.findings && item.status === 'OPEN' ? (
           <button type="button" className="btn btn-primary" disabled={pending} onClick={() => run(() => acknowledgeAction(item.id))}>
             {pending ? <Icon name="refresh" size={16} className="spin" /> : <Icon name="check" size={16} />}
             {t('mobile.ack')}
           </button>
         ) : null}
-        {canOperate && !item.silenced ? (
+        {project?.may.silences && !item.silenced ? (
           <button type="button" className="btn" disabled={pending} onClick={() => onSheet({ kind: 'silence', target: { type: 'alert', item } })}>
             <Icon name="mute" size={16} />
             {t('mobile.silence')}
@@ -263,7 +261,7 @@ function SilenceCard({ item, project, at, onDone }: { item: OnCallSilence; proje
       </div>
       <div className="xs muted">{[project?.name, item.reason, item.createdBy ? t('mobile.by', { name: item.createdBy }) : null].filter(Boolean).join(' · ')}</div>
       <ErrorLine error={error} />
-      {project?.canOperate ? (
+      {project?.may.silences ? (
         <div className="oncall-actions">
           <button
             type="button"

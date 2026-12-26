@@ -6,7 +6,7 @@ import { isAgentAddress } from '../remote/model';
  * and its traits here, a collector, a deriver, rules and a screen; every exhaustive switch over
  * `ResourceKind` that does not handle it fails to compile, which lists what is left to do.
  */
-export const RESOURCE_KINDS = ['nats', 'redis', 'clickhouse', 'postgres', 'worker', 'api', 'endpoint', 'machine', 'cluster'] as const;
+export const RESOURCE_KINDS = ['nats', 'redis', 'clickhouse', 'postgres', 'worker', 'api', 'webapp', 'proxy', 'zitadel', 'endpoint', 'machine', 'cluster', 'stack'] as const;
 export type ResourceKind = (typeof RESOURCE_KINDS)[number];
 
 /** Every kind but `cluster`: what a cluster groups, and what a relation's ends resolve to. */
@@ -15,6 +15,12 @@ export type MemberKind = Exclude<ResourceKind, 'cluster'>;
 /** The kinds that run as servers several of which can form one cluster. */
 export const CLUSTERABLE_KINDS = ['nats', 'redis', 'clickhouse'] as const;
 export type ClusterableKind = (typeof CLUSTERABLE_KINDS)[number];
+
+export const GROUP_KINDS = ['cluster', 'stack'] as const;
+
+export function isGroup(kind: ResourceKind): boolean {
+  return (GROUP_KINDS as readonly string[]).includes(kind);
+}
 
 export function isResourceKind(value: string): value is ResourceKind {
   return (RESOURCE_KINDS as readonly string[]).includes(value);
@@ -28,7 +34,7 @@ export function isClusterableKind(value: string): value is ClusterableKind {
  * Where a kind sits in a topology: hubs carry channels, services read and write them, call
  * endpoints and other services, use stores such as a cache or a database, and run on hosts.
  */
-export type KindRole = 'hub' | 'service' | 'endpoint' | 'store' | 'host';
+export type KindRole = 'hub' | 'service' | 'endpoint' | 'store' | 'host' | 'group';
 
 export const RELATION_KINDS = ['consumes', 'produces', 'calls', 'uses', 'depends'] as const;
 export type RelationKind = (typeof RELATION_KINDS)[number];
@@ -57,8 +63,12 @@ export const KIND_TRAITS: Record<MemberKind, KindTraits> = {
   postgres: { role: 'store', clusterable: false, starts: ['depends'], accepts: ['uses', 'depends'], channels: false, messages: false, intervalSec: 30 },
   worker: { role: 'service', clusterable: false, starts: ['consumes', 'produces', 'calls', 'uses', 'depends'], accepts: ['calls', 'depends'], channels: false, messages: false, intervalSec: 30 },
   api: { role: 'service', clusterable: false, starts: ['consumes', 'produces', 'calls', 'uses', 'depends'], accepts: ['calls', 'depends'], channels: false, messages: false, intervalSec: 30 },
+  webapp: { role: 'service', clusterable: false, starts: ['consumes', 'produces', 'calls', 'uses', 'depends'], accepts: ['calls', 'depends'], channels: false, messages: false, intervalSec: 60 },
+  proxy: { role: 'service', clusterable: false, starts: ['calls', 'uses', 'depends'], accepts: ['calls', 'depends'], channels: false, messages: false, intervalSec: 30 },
+  zitadel: { role: 'service', clusterable: false, starts: ['calls', 'uses', 'depends'], accepts: ['calls', 'uses', 'depends'], channels: false, messages: false, intervalSec: 60 },
   endpoint: { role: 'endpoint', clusterable: false, starts: ['depends'], accepts: ['calls', 'depends'], channels: false, messages: false, intervalSec: 30 },
   machine: { role: 'host', clusterable: false, starts: [], accepts: ['depends'], channels: false, messages: false, intervalSec: 60 },
+  stack: { role: 'group', clusterable: false, starts: ['depends'], accepts: ['calls', 'uses', 'depends'], channels: false, messages: false, intervalSec: 30 },
 };
 
 export const KIND_ROLE: Record<MemberKind, KindRole> = Object.fromEntries(Object.entries(KIND_TRAITS).map(([kind, traits]) => [kind, traits.role])) as Record<MemberKind, KindRole>;
@@ -485,8 +495,125 @@ export type MachineConfig = z.infer<typeof machineConfigSchema>;
 export const machineSecretSchema = z.object({});
 export type MachineSecret = z.infer<typeof machineSecretSchema>;
 
-export type ResourceConfig = NatsConfig | RedisConfig | ClickHouseConfig | PostgresConfig | WorkerConfig | ApiConfig | EndpointConfig | MachineConfig | ClusterConfig;
-export type ResourceSecret = NatsSecret | RedisSecret | ClickHouseSecret | PostgresSecret | WorkerSecret | ApiSecret | EndpointSecret | MachineSecret | ClusterSecret;
+export const WEB_FRAMEWORKS = ['nextjs', 'react', 'vue', 'nuxt', 'angular', 'svelte', 'astro', 'remix', 'gatsby', 'static', 'other'] as const;
+export type WebFramework = (typeof WEB_FRAMEWORKS)[number];
+
+const webAddress = z
+  .string()
+  .trim()
+  .refine((value) => !value || isHttpAddress(value), { message: 'An address is http:// or https:// with a host' });
+
+export const PAGE_PATH = /^\/[^\s]{0,299}$/;
+
+export const webappConfigSchema = apiConfigSchema.extend({
+  framework: z.enum(['auto', ...WEB_FRAMEWORKS]).default('auto'),
+  url: webAddress.default(''),
+  pages: z.array(z.string().trim().regex(PAGE_PATH, { message: 'A page is a path that starts with /' })).max(20).default([]),
+  slowMs: z.number().int().min(50).max(60_000).default(2_000),
+  assets: z.boolean().default(true),
+  budgetKb: z.number().int().min(50).max(50_000).default(1_500),
+});
+export type WebappConfig = z.infer<typeof webappConfigSchema>;
+export const webappSecretSchema = apiSecretSchema;
+export type WebappSecret = ApiSecret;
+
+export const PROXY_ENGINES = ['nginx', 'nginx_plus', 'traefik', 'caddy', 'haproxy', 'envoy', 'apache', 'other'] as const;
+export type ProxyEngine = (typeof PROXY_ENGINES)[number];
+
+export const proxySiteSchema = z.object({
+  url: z
+    .string()
+    .trim()
+    .refine((value) => isHttpAddress(value), { message: 'A site is http:// or https:// with a host' }),
+  expectStatus: z.string().trim().default('200-399'),
+});
+export type ProxySite = z.infer<typeof proxySiteSchema>;
+
+export const proxyConfigSchema = z.object({
+  engine: z.enum(PROXY_ENGINES).default('nginx'),
+  statusUrl: webAddress.default(''),
+  statusAuth: httpAuthSchema.default(HTTP_AUTH_DEFAULT),
+  statusTls: tlsSchema.default(TLS_DEFAULT),
+  sites: z.array(proxySiteSchema).max(30).default([]),
+  siteTls: tlsSchema.default(TLS_DEFAULT),
+  accessLog: z.boolean().default(true),
+  timeoutMs: z.number().int().min(100).max(60_000).default(5_000),
+  latencyMs: z.number().int().min(1).max(600_000).default(2_000),
+  errorPct: z.number().min(0.01).max(100).default(1),
+  ...serverHostFields,
+});
+export type ProxyConfig = z.infer<typeof proxyConfigSchema>;
+
+const platformSecretFields = {
+  kubeToken: z.string().optional(),
+  kubeKey: z.string().optional(),
+  dockerKey: z.string().optional(),
+};
+
+export const proxySecretSchema = z.object({
+  password: z.string().optional(),
+  token: z.string().optional(),
+  header: z.string().optional(),
+  key: z.string().optional(),
+  ...platformSecretFields,
+});
+export type ProxySecret = z.infer<typeof proxySecretSchema>;
+
+export const ZITADEL_HOSTINGS = ['self_hosted', 'cloud'] as const;
+export type ZitadelHosting = (typeof ZITADEL_HOSTINGS)[number];
+
+export const zitadelConfigSchema = z.object({
+  hosting: z.enum(ZITADEL_HOSTINGS).default('self_hosted'),
+  url: z
+    .string()
+    .trim()
+    .refine((value) => isHttpAddress(value), { message: 'A ZITADEL address is http:// or https:// with a host, such as https://auth.example.com' }),
+  internalUrl: webAddress.default(''),
+  metrics: z.boolean().default(true),
+  tls: tlsSchema.default(TLS_DEFAULT),
+  timeoutMs: z.number().int().min(500).max(60_000).default(10_000),
+  ...serverHostFields,
+});
+export type ZitadelConfig = z.infer<typeof zitadelConfigSchema>;
+
+export const zitadelSecretSchema = z.object({
+  token: z.string().optional(),
+  key: z.string().optional(),
+  ...platformSecretFields,
+});
+export type ZitadelSecret = z.infer<typeof zitadelSecretSchema>;
+
+export const STACK_TEMPLATES = ['zitadel', 'keycloak', 'custom'] as const;
+export type StackTemplate = (typeof STACK_TEMPLATES)[number];
+
+export const stackConfigSchema = z.object({
+  template: z.enum(STACK_TEMPLATES).default('custom'),
+  note: z.string().trim().max(200).default(''),
+  optional: z.array(z.string()).max(100).default([]),
+});
+export type StackConfig = z.infer<typeof stackConfigSchema>;
+
+export const stackSecretSchema = z.object({});
+export type StackSecret = z.infer<typeof stackSecretSchema>;
+
+export const HTTP_KINDS = ['api', 'webapp'] as const;
+export type HttpKind = (typeof HTTP_KINDS)[number];
+
+export function servesHttp(kind: string): kind is HttpKind {
+  return kind === 'api' || kind === 'webapp';
+}
+
+export const PLATFORM_KINDS = ['worker', 'api', 'webapp'] as const;
+export type PlatformKind = (typeof PLATFORM_KINDS)[number];
+
+export function runsOnPlatform(kind: string): kind is PlatformKind {
+  return kind === 'worker' || kind === 'api' || kind === 'webapp';
+}
+
+export const UNSTACKABLE_KINDS: readonly ResourceKind[] = ['stack', 'machine'];
+
+export type ResourceConfig = NatsConfig | RedisConfig | ClickHouseConfig | PostgresConfig | WorkerConfig | ApiConfig | WebappConfig | ProxyConfig | ZitadelConfig | EndpointConfig | MachineConfig | ClusterConfig | StackConfig;
+export type ResourceSecret = NatsSecret | RedisSecret | ClickHouseSecret | PostgresSecret | WorkerSecret | ApiSecret | ProxySecret | ZitadelSecret | EndpointSecret | MachineSecret | ClusterSecret | StackSecret;
 
 export function configSchemaFor(kind: ResourceKind) {
   switch (kind) {
@@ -504,6 +631,14 @@ export function configSchemaFor(kind: ResourceKind) {
       return workerConfigSchema;
     case 'api':
       return apiConfigSchema;
+    case 'webapp':
+      return webappConfigSchema;
+    case 'proxy':
+      return proxyConfigSchema;
+    case 'zitadel':
+      return zitadelConfigSchema;
+    case 'stack':
+      return stackConfigSchema;
     case 'endpoint':
       return endpointConfigSchema;
     case 'machine':
@@ -529,6 +664,14 @@ export function secretSchemaFor(kind: ResourceKind) {
       return workerSecretSchema;
     case 'api':
       return apiSecretSchema;
+    case 'webapp':
+      return webappSecretSchema;
+    case 'proxy':
+      return proxySecretSchema;
+    case 'zitadel':
+      return zitadelSecretSchema;
+    case 'stack':
+      return stackSecretSchema;
     case 'endpoint':
       return endpointSecretSchema;
     case 'machine':
@@ -559,8 +702,12 @@ export const SECRET_FIELDS: Record<ResourceKind, readonly string[]> = {
   cluster: [],
   worker: Object.keys(workerSecretSchema.shape),
   api: Object.keys(apiSecretSchema.shape),
+  webapp: Object.keys(webappSecretSchema.shape),
+  proxy: Object.keys(proxySecretSchema.shape),
+  zitadel: Object.keys(zitadelSecretSchema.shape),
   endpoint: Object.keys(endpointSecretSchema.shape),
   machine: [],
+  stack: [],
 };
 
 /** A resource may change kind only within its role, where its relations stay valid: a service modelled as a worker can become an API. */

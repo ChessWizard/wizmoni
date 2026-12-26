@@ -43,7 +43,7 @@ describe.skipIf(!url)('dashboards, saved views, search, status page and on-call 
   }
 
   async function user(name: string, role: Role) {
-    const created = await prisma.user.create({ data: { email: `${name}-${suffix}@example.test`, name: `${name} ${suffix}`, passwordHash: 'x', role } });
+    const created = await prisma.user.create({ data: { email: `${name}-${suffix}@example.test`, name: `${name} ${suffix}`, passwordHash: 'x', allProjects: true, role } });
     users.push(created.id);
     return { id: created.id, email: created.email, name: created.name, role, locale: null };
   }
@@ -323,7 +323,7 @@ describe.skipIf(!url)('dashboards, saved views, search, status page and on-call 
 
     const payload = await onCallPayload(me, now);
     expect(payload.me).toEqual({ id: me.id, name: me.name });
-    expect(payload.projects.find((item) => item.id === a.id)).toMatchObject({ slug: a.slug, canOperate: true });
+    expect(payload.projects.find((item) => item.id === a.id)).toMatchObject({ slug: a.slug, may: { incidents: true, findings: true, silences: true } });
     expect(payload.projects.some((item) => item.id === hidden.id)).toBe(false);
     expect(payload.shifts.filter((item) => item.projectId === a.id).map((item) => [item.scheduleName, item.me, item.name])).toEqual([
       ['Primary', true, me.name],
@@ -351,7 +351,7 @@ describe.skipIf(!url)('dashboards, saved views, search, status page and on-call 
     expect(silences[1]).toMatchObject({ reason: null, incidentNumber: 2, findingRuleKey: null, createdBy: null });
 
     const asViewer = await onCallPayload(viewer, now);
-    expect(asViewer.projects.find((item) => item.id === a.id)).toMatchObject({ canOperate: false });
+    expect(asViewer.projects.find((item) => item.id === a.id)).toMatchObject({ may: { incidents: false, findings: false, silences: false } });
     expect(asViewer.shifts.filter((item) => item.projectId === a.id).every((item) => !item.me)).toBe(true);
     expect(asViewer.next).toBeNull();
   });

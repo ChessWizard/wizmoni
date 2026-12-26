@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from 'react';
 import { CONFIRM_KEYS } from '@/core/insights/confirm';
+import { useAllowed } from '@/features/access/components/access-provider';
 import { useLocale, useTranslator } from '@/shared/i18n/provider';
 import { translateDynamic } from '@/shared/i18n/translate';
 import { Icon } from '@/shared/ui/icons';
@@ -18,7 +19,8 @@ export interface RuleRow {
   overridden: boolean;
 }
 
-function RuleEditor({ projectId, rule, canConfigure }: { projectId: string; rule: RuleRow; canConfigure: boolean }) {
+function RuleEditor({ projectId, rule }: { projectId: string; rule: RuleRow }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const locale = useLocale();
   const [enabled, setEnabled] = useState(rule.enabled);
@@ -45,14 +47,14 @@ function RuleEditor({ projectId, rule, canConfigure }: { projectId: string; rule
       <div className="small muted">{translateDynamic(locale, `rule.${rule.key}.about`)}</div>
       <div className="row wrap" style={{ gap: 14 }}>
         <label className="check">
-          <input type="checkbox" checked={enabled} disabled={!canConfigure} onChange={(event) => setEnabled(event.target.checked)} />
+          <input type="checkbox" checked={enabled} disabled={!allowed('insights.rules.manage')} onChange={(event) => setEnabled(event.target.checked)} />
           {t('rules.enabled')}
         </label>
         {editable.map(([key, fallback]) => (
           <label key={key} className="row small" style={{ gap: 6 }}>
             <span className="mono xs">{key}</span>
             {typeof fallback === 'boolean' ? (
-              <input type="checkbox" checked={Boolean(params[key])} disabled={!canConfigure} onChange={(event) => setParams({ ...params, [key]: event.target.checked })} />
+              <input type="checkbox" checked={Boolean(params[key])} disabled={!allowed('insights.rules.manage')} onChange={(event) => setParams({ ...params, [key]: event.target.checked })} />
             ) : (
               <input
                 className="input"
@@ -60,7 +62,7 @@ function RuleEditor({ projectId, rule, canConfigure }: { projectId: string; rule
                 type={typeof fallback === 'number' ? 'number' : 'text'}
                 step="any"
                 value={String(params[key] ?? fallback)}
-                disabled={!canConfigure}
+                disabled={!allowed('insights.rules.manage')}
                 onChange={(event) => setParams({ ...params, [key]: typeof fallback === 'number' ? Number(event.target.value) : event.target.value })}
               />
             )}
@@ -82,14 +84,14 @@ function RuleEditor({ projectId, rule, canConfigure }: { projectId: string; rule
                 min={key === 'confirmFrames' ? 1 : 0}
                 step={1}
                 value={String(params[key] ?? fallback)}
-                disabled={!canConfigure}
+                disabled={!allowed('insights.rules.manage')}
                 onChange={(event) => setParams({ ...params, [key]: Number(event.target.value) })}
               />
             </label>
           ))}
         </div>
       ) : null}
-      {canConfigure ? (
+      {allowed('insights.rules.manage') ? (
         <div className="row">
           <button
             type="button"
@@ -128,14 +130,14 @@ function RuleEditor({ projectId, rule, canConfigure }: { projectId: string; rule
   );
 }
 
-export function RulesView({ projectId, rules, canConfigure }: { projectId: string; rules: RuleRow[]; canConfigure: boolean }) {
+export function RulesView({ projectId, rules }: { projectId: string; rules: RuleRow[] }) {
   const t = useTranslator();
   return (
     <Panel title={t('rules.title')} icon="shield">
       <div className="stack">
         <p className="muted small">{t('rules.lede')}</p>
         {rules.map((rule) => (
-          <RuleEditor key={rule.key} projectId={projectId} rule={rule} canConfigure={canConfigure} />
+          <RuleEditor key={rule.key} projectId={projectId} rule={rule} />
         ))}
       </div>
     </Panel>

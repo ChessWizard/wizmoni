@@ -11,16 +11,12 @@ export function SourcesTab({
   manage,
   status,
   resources,
-  canConfigure,
-  canOperate,
 }: {
   projectId: string;
   manage: CostsManage;
   status: CostSourceStatus[];
   resources: PickableResource[];
-  canConfigure: boolean;
-  canOperate: boolean;
 }) {
   const router = useRouter();
-  return <CostSources projectId={projectId} manage={manage} status={status} resources={resources} canConfigure={canConfigure} canOperate={canOperate} onChanged={() => router.refresh()} />;
+  return <CostSources projectId={projectId} manage={manage} status={status} resources={resources} onChanged={() => router.refresh()} />;
 }

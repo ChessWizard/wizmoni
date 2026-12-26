@@ -24,7 +24,7 @@ import { localInventory } from './inventory';
 
 export const SCAN_EVERY_MS = 24 * 3_600_000;
 
-const running = new Set<string>();
+const running = new Map<string, Promise<SecurityOutcome>>();
 
 export interface SecurityOutcome {
   found: number;
@@ -37,14 +37,14 @@ export async function securitySettings(projectId: string): Promise<SecuritySetti
   return readSecuritySettings(project?.securitySettings);
 }
 
-async function writeSettings(projectId: string, settings: SecuritySettings): Promise<void> {
-  await prisma.project.update({ where: { id: projectId }, data: { securitySettings: settings as unknown as Prisma.InputJsonValue } });
+export async function patchSecuritySettings(projectId: string, patch: Partial<SecuritySettings>): Promise<void> {
+  await prisma.$executeRaw`UPDATE "Project" SET "securitySettings" = coalesce("securitySettings", '{}'::jsonb) || ${JSON.stringify(patch)}::jsonb WHERE id = ${projectId}`;
 }
 
 export async function saveSecuritySettings(projectId: string, input: SecuritySettingsInput, now = Date.now()): Promise<SecuritySettings> {
   const current = await securitySettings(projectId);
   const next: SecuritySettings = { ...current, ...input };
-  await writeSettings(projectId, next);
+  await patchSecuritySettings(projectId, input);
   if (!next.exposureScan) await prisma.securityItem.deleteMany({ where: { projectId, kind: 'open-port' } });
   await refreshInventory(projectId, now);
   await evaluateSecurity(projectId, now);
@@ -140,50 +140,52 @@ function attention(items: SecurityItem[], settings: SecuritySettings, now: numbe
   return items.filter((row) => isSecurityKind(row.kind) && !isAccepted({ acceptedAt: row.acceptedAt?.getTime() ?? null, acceptedUntil: row.acceptedUntil?.getTime() ?? null }, now) && stateOf(factsOf(row.kind as SecurityKind, row.detail as Record<string, unknown>, row.expiresAt?.getTime() ?? null), settings, now).severity !== 'OK').length;
 }
 
-export async function scanSecurity(projectId: string, now = Date.now()): Promise<SecurityOutcome | null> {
-  if (running.has(projectId)) return null;
-  running.add(projectId);
-  try {
-    const settings = await securitySettings(projectId);
-    const local = await localInventory(projectId);
-    const errors: SecurityOutcome['errors'] = [];
-    const failed = new Set<string>();
-    const exposures: InventoryItem[] = [];
-    let accounts = 0;
-    if (settings.exposureScan) {
-      const [targets, declared] = await Promise.all([scanTargets(projectId), declaredPorts(projectId)]);
-      accounts = targets.length;
-      for (const target of targets) {
-        try {
-          const [firewalls, instances] = await Promise.all([listFirewalls(target.credentialId, target.account), listInstances(target.credentialId, target.account)]);
-          for (const exposure of exposuresOf(target.account, firewalls, instances, declared)) {
-            exposures.push({
-              key: exposure.key,
-              kind: 'open-port',
-              name: exposure.instance,
-              account: exposure.project,
-              resourceId: exposure.resourceIds[0] ?? null,
-              credentialId: null,
-              detail: { ...exposure, key: undefined },
-              expiresAt: null,
-            });
-          }
-        } catch (error) {
-          failed.add(target.account);
-          errors.push({ account: target.account, error: describeError(error).slice(0, 500) });
+export function scanSecurity(projectId: string, now = Date.now()): Promise<SecurityOutcome> {
+  const busy = running.get(projectId);
+  if (busy) return busy;
+  const work = takeInventory(projectId, now).finally(() => running.delete(projectId));
+  running.set(projectId, work);
+  return work;
+}
+
+async function takeInventory(projectId: string, now: number): Promise<SecurityOutcome> {
+  const settings = await securitySettings(projectId);
+  const local = await localInventory(projectId);
+  const errors: SecurityOutcome['errors'] = [];
+  const failed = new Set<string>();
+  const exposures: InventoryItem[] = [];
+  let accounts = 0;
+  if (settings.exposureScan) {
+    const [targets, declared] = await Promise.all([scanTargets(projectId), declaredPorts(projectId)]);
+    accounts = targets.length;
+    for (const target of targets) {
+      try {
+        const [firewalls, instances] = await Promise.all([listFirewalls(target.credentialId, target.account), listInstances(target.credentialId, target.account)]);
+        for (const exposure of exposuresOf(target.account, firewalls, instances, declared)) {
+          exposures.push({
+            key: exposure.key,
+            kind: 'open-port',
+            name: exposure.instance,
+            account: exposure.project,
+            resourceId: exposure.resourceIds[0] ?? null,
+            credentialId: null,
+            detail: { ...exposure, key: undefined },
+            expiresAt: null,
+          });
         }
+      } catch (error) {
+        failed.add(target.account);
+        errors.push({ account: target.account, error: describeError(error).slice(0, 500) });
       }
     }
-    await refreshKeys(local);
-    await store(projectId, [...local, ...exposures], (row) => row.kind === 'open-port' && settings.exposureScan && failed.has(row.account), settings, now);
-    const rows = await prisma.securityItem.findMany({ where: { projectId } });
-    const scan: SecurityScan = { at: now, found: attention(rows, settings, now), accounts, errors };
-    await writeSettings(projectId, { ...(await securitySettings(projectId)), lastScan: scan });
-    await evaluateSecurity(projectId, now);
-    return { found: scan.found, accounts, errors };
-  } finally {
-    running.delete(projectId);
   }
+  await refreshKeys(local);
+  await store(projectId, [...local, ...exposures], (row) => row.kind === 'open-port' && settings.exposureScan && failed.has(row.account), settings, now);
+  const rows = await prisma.securityItem.findMany({ where: { projectId } });
+  const scan: SecurityScan = { at: now, found: attention(rows, settings, now), accounts, errors };
+  await patchSecuritySettings(projectId, { lastScan: scan });
+  await evaluateSecurity(projectId, now);
+  return { found: scan.found, accounts, errors };
 }
 
 export async function refreshInventory(projectId: string, now = Date.now()): Promise<void> {

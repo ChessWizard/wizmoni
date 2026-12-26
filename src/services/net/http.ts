@@ -1,6 +1,9 @@
-import type { IncomingHttpHeaders } from 'node:http';
+import { createWriteStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import type { ClientRequest, IncomingHttpHeaders, IncomingMessage } from 'node:http';
 import { request as plainRequest } from 'node:http';
 import { request as tlsRequest } from 'node:https';
+import { pipeline } from 'node:stream/promises';
 import type { TLSSocket } from 'node:tls';
 import { httpConnection } from './dial';
 
@@ -33,6 +36,7 @@ export interface HttpOptions {
   timeoutMs?: number;
   socketPath?: string;
   maxBytes?: number;
+  cut?: boolean;
 }
 
 export interface PeerCertificateInfo {
@@ -78,13 +82,16 @@ function certificateOf(socket: unknown): PeerCertificateInfo | null {
   return { subject: name(peer.subject), issuer: name(peer.issuer), validTo: Date.parse(peer.valid_to) };
 }
 
-export function httpCall(url: string, options: HttpOptions = {}): Promise<HttpResult> {
+interface Opened {
+  request: ClientRequest;
+  response: IncomingMessage;
+}
+
+function open(url: string, options: HttpOptions, defaultTimeoutMs: number): Promise<Opened> {
   const target = new URL(url);
   const secure = target.protocol === 'https:';
   if (!secure && target.protocol !== 'http:') return Promise.reject(new Error(`Unsupported address ${target.protocol}//`));
-  const started = Date.now();
-  const timeoutMs = options.timeoutMs ?? 10_000;
-  const maxBytes = options.maxBytes ?? 64 * 1024 * 1024;
+  const timeoutMs = options.timeoutMs ?? defaultTimeoutMs;
   const headers: Record<string, string> = { accept: 'application/json, */*', ...options.headers, ...authHeaders(options.auth) };
   if (options.body !== undefined) headers['content-length'] = String(Buffer.byteLength(options.body));
   const tls = options.tls ?? {};
@@ -103,30 +110,69 @@ export function httpCall(url: string, options: HttpOptions = {}): Promise<HttpRe
         ...tlsOptions,
         ...(options.socketPath ? {} : httpConnection(target, tlsOptions)),
       },
-      (response) => {
-        const certificate = secure ? certificateOf(response.socket) : null;
-        const chunks: Buffer[] = [];
-        let size = 0;
-        response.on('data', (chunk: Buffer) => {
-          size += chunk.length;
-          if (size > maxBytes) {
-            request.destroy(new Error(`The response from ${target.host} is larger than ${Math.round(maxBytes / 1048576)} MB.`));
-            return;
-          }
-          chunks.push(chunk);
-        });
-        response.on('end', () => {
-          const raw = Buffer.concat(chunks);
-          resolve({ status: response.statusCode ?? 0, headers: response.headers, body: raw.toString('utf8'), raw, latencyMs: Date.now() - started, certificate });
-        });
-        response.on('error', reject);
-      },
+      (response) => resolve({ request, response }),
     );
     request.setTimeout(timeoutMs, () => request.destroy(new Error(`No answer from ${target.host} within ${timeoutMs} ms.`)));
     request.on('error', reject);
     if (options.body !== undefined) request.write(options.body);
     request.end();
   });
+}
+
+export async function httpCall(url: string, options: HttpOptions = {}): Promise<HttpResult> {
+  const started = Date.now();
+  const maxBytes = options.maxBytes ?? 64 * 1024 * 1024;
+  const { request, response } = await open(url, options, 10_000);
+  const certificate = certificateOf(response.socket);
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    const finish = () => {
+      const raw = Buffer.concat(chunks).subarray(0, maxBytes);
+      resolve({ status: response.statusCode ?? 0, headers: response.headers, body: raw.toString('utf8'), raw, latencyMs: Date.now() - started, certificate });
+    };
+    request.on('error', reject);
+    response.on('data', (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > maxBytes && options.cut) {
+        chunks.push(chunk);
+        finish();
+        request.destroy();
+        return;
+      }
+      if (size > maxBytes) {
+        request.destroy(new Error(`The response from ${new URL(url).host} is larger than ${Math.round(maxBytes / 1048576)} MB.`));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    response.on('end', finish);
+    response.on('error', reject);
+  });
+}
+
+export async function httpToFile(url: string, file: string, options: HttpOptions & { before?: string; after?: string } = {}): Promise<{ status: number; bytes: number; body: string }> {
+  const { response } = await open(url, options, 30 * 60_000);
+  const status = response.statusCode ?? 0;
+  if (status < 200 || status >= 300) {
+    const parts: Buffer[] = [];
+    let size = 0;
+    for await (const part of response) {
+      if (size < 64 * 1024) parts.push(part as Buffer);
+      size += (part as Buffer).length;
+    }
+    return { status, bytes: 0, body: Buffer.concat(parts).toString('utf8') };
+  }
+  await pipeline(
+    async function* () {
+      if (options.before) yield Buffer.from(options.before);
+      for await (const part of response) yield part as Buffer;
+      if (!response.complete) throw new Error(`The answer from ${new URL(url).host} was cut short.`);
+      if (options.after) yield Buffer.from(options.after);
+    },
+    createWriteStream(file, { mode: 0o600 }),
+  );
+  return { status, bytes: (await stat(file)).size, body: '' };
 }
 
 /** A JSON GET or write that throws with the server's own message on a non-2xx answer. */

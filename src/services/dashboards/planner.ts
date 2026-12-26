@@ -1,5 +1,6 @@
+import type { EngineFile } from '@/core/files/claude';
 import type { Access } from '@/core/auth/claims';
-import { permits } from '@/core/auth/claims';
+import { allows } from '@/core/auth/claims';
 import type { OutputLanguage } from '@/core/claude/prompts';
 import { resolveChoice } from '@/core/claude/processes';
 import { analysisEngine, languageOf } from '@/core/claude/scopes';
@@ -31,6 +32,7 @@ export interface PlanRequest {
   mode: PlanMode;
   current: Widget[];
   language: OutputLanguage;
+  files?: readonly EngineFile[];
 }
 
 export type PlanFailure = { error: string; dropped?: PlannedBoard['dropped']; gaps?: string[]; analysisId?: string };
@@ -145,7 +147,7 @@ export async function planDashboard(request: PlanRequest): Promise<PlanResult> {
     },
   });
   try {
-    const sqlAllowed = permits(request.access, 'resources', 'operate');
+    const sqlAllowed = allows(request.access, 'resources.explorer.sql') && allows(request.access, 'dashboards.edit.query');
     const [sources, queries] = await Promise.all([planSources(request.projectId), sqlAllowed ? planQuerySources(request.projectId) : Promise.resolve([] as PlanQuerySource[])]);
     const readable = queries.filter((source) => source.schema);
     const blocks = [await buildContext({ projectId: request.projectId, history: false }), planSourcesBlock(sources, explain)];
@@ -154,6 +156,7 @@ export async function planDashboard(request: PlanRequest): Promise<PlanResult> {
     blocks.push(`<dashboard_request>\n${request.prompt}\n</dashboard_request>`);
     const outcome = await structuredCall({
       target,
+      files: request.files,
       schema: dashboardPlanSchema,
       jsonSchema: DASHBOARD_PLAN_JSON_SCHEMA,
       jsonShape: DASHBOARD_PLAN_JSON_SHAPE,

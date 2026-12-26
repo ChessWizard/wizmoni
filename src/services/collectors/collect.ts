@@ -1,4 +1,4 @@
-import type { ApiDerived } from '@/core/apis/derive';
+import type { ApiDerived, ApiView } from '@/core/apis/derive';
 import { apiHealthFrom, deriveApi, healthEndpointConfig } from '@/core/apis/derive';
 import type { ClickHouseCounters, ClickHouseDerived } from '@/core/clickhouse/derive';
 import { deriveClickHouse } from '@/core/clickhouse/derive';
@@ -12,7 +12,7 @@ import { deriveMachine, troubledContainers } from '@/core/machines/derive';
 import type { NatsCounters, NatsDerived } from '@/core/nats/derive';
 import { deriveNats } from '@/core/nats/derive';
 import type { Frame } from '@/core/metrics/flatten';
-import { flattenApi, flattenClickHouse, flattenCluster, flattenEndpoint, flattenMachine, flattenNats, flattenPostgres, flattenRedis, flattenWorker } from '@/core/metrics/flatten';
+import { flattenApi, flattenClickHouse, flattenCluster, flattenEndpoint, flattenMachine, flattenNats, flattenPostgres, flattenProxy, flattenRedis, flattenStack, flattenWebapp, flattenWorker, flattenZitadel } from '@/core/metrics/flatten';
 import type { NatsSnapshot } from '@/core/nats/monitor';
 import { percentilesOf } from '@/core/metrics/percentiles';
 import type { RedisCounters, RedisDerived, RedisSnapshot } from '@/core/redis/derive';
@@ -22,8 +22,16 @@ import { evaluateRules } from '@/core/rules/catalog';
 import { activeKey } from '@/core/rules/types';
 import { servingRate } from '@/core/rules/api-rules';
 import { accessGap, classifyFailure, targetSide, verdictOf } from '@/core/insights/reach';
-import type { ApiConfig, ApiSecret, ClickHouseConfig, ClusterConfig, EndpointConfig, EndpointSecret, MachineConfig, NatsConfig, PostgresConfig, RedisConfig, WorkerConfig } from '@/core/resources/kinds';
+import type { ApiConfig, ApiSecret, ClickHouseConfig, ClusterConfig, EndpointConfig, EndpointSecret, MachineConfig, NatsConfig, PostgresConfig, ProxyConfig, RedisConfig, StackConfig, WebappConfig, WorkerConfig, ZitadelConfig } from '@/core/resources/kinds';
 import { assertNever } from '@/core/resources/kinds';
+import type { ProxyCounters } from '@/core/proxies/derive';
+import { deriveProxy, downPools, proxyReachable } from '@/core/proxies/derive';
+import type { StackMemberReading, StackMemberStatus } from '@/core/stacks/derive';
+import { deriveStack, stackStatus } from '@/core/stacks/derive';
+import type { WebappDerived } from '@/core/webapps/derive';
+import { deriveWeb } from '@/core/webapps/derive';
+import type { ZitadelCounters } from '@/core/zitadel/derive';
+import { deriveZitadel } from '@/core/zitadel/derive';
 import type { ResourceDerived } from '@/core/resources/derived';
 import type { RelationInput, WorkerDerived } from '@/core/workers/derive';
 import { deriveWorker } from '@/core/workers/derive';
@@ -37,7 +45,10 @@ import { collectNats } from '@/services/nats/monitor';
 import { platformInfo } from '@/services/platforms/workers';
 import { relationsOfWorker } from '@/services/relations/repo';
 import type { ResourceRecord } from '@/services/resources/repo';
-import { apiSecretOf, clickhouseSecretOf, clusterMembers, endpointSecretOf, getResource, natsSecretOf, postgresSecretOf, redisSecretOf, workerSecretOf } from '@/services/resources/repo';
+import { apiSecretOf, clickhouseSecretOf, clusterMembers, endpointSecretOf, getResource, natsSecretOf, postgresSecretOf, proxySecretOf, redisSecretOf, stackMembers, workerSecretOf, zitadelSecretOf } from '@/services/resources/repo';
+import { readProxy } from '@/services/proxies/monitor';
+import { PAGE_STATUS, readWeb } from '@/services/webapps/read';
+import { readZitadel } from '@/services/zitadel/monitor';
 import { collectClickHouse } from '@/services/clickhouse/monitor';
 import { collectPostgres } from '@/services/postgres/monitor';
 import { latestCertificates } from '@/services/certs/check';
@@ -245,7 +256,7 @@ async function memberReadings<D>(members: ResourceRecord[]): Promise<MemberReadi
 async function collectClusterResource(resource: ResourceRecord) {
   const config = resource.config as ClusterConfig;
   const members = (await clusterMembers(resource.id)).filter((member) => member.kind === config.memberKind);
-  if (!members.length) throw new Error('This cluster has no members yet: add its servers on the cluster page.');
+  if (!members.length) throw new Error('collect.error.cluster');
   const now = Date.now();
   let derived: ClusterDerived;
   if (config.memberKind === 'nats') {
@@ -318,7 +329,104 @@ async function collectApiResource(resource: ResourceRecord, entry: LiveEntry) {
   return { derived, frame: flattenApi(derived), status, latencyMs: derived.health?.latencyMs ?? null };
 }
 
-function apiHealthStatus(derived: ApiDerived): LiveStatus {
+async function collectWebappResource(resource: ResourceRecord, entry: LiveEntry) {
+  const config = resource.config as WebappConfig;
+  const secret = await apiSecretOf(resource.id);
+  const ownCheck = Boolean(config.health.target);
+  const [platform, side, settings, traffic, checked, web] = await Promise.all([
+    platformInfo(config, resource.credentialId, secret),
+    natsSide(resource.id),
+    consoleSettings(),
+    apiTraffic(resource.id, config, resource.credentialId),
+    ownCheck ? probeEndpoint(healthEndpointConfig(config.health), healthSecret(secret)) : Promise.resolve(null),
+    config.url ? readWeb(resource.id, config, secret) : Promise.resolve(null),
+  ]);
+  assertAccess(platform.error);
+  const home = web?.home ?? null;
+  const probe = checked ?? (home ? { at: web?.snapshot.at ?? Date.now(), ok: home.reading.ok, latencyMs: home.reading.latencyMs, statusCode: home.reading.statusCode, error: home.reading.error, certificate: home.certificate } : null);
+  if (classifyFailure(probe?.error) === 'agent') assertAccess(probe?.error);
+  const health = ownCheck ? config.health : { ...config.health, target: config.url, method: 'GET' as const, expectStatus: PAGE_STATUS, bodyContains: '' };
+  const base = deriveApi({
+    at: Date.now(),
+    config,
+    platform,
+    relations: side.inputs,
+    nats: side.nats,
+    targetUtilization: settings.targetUtilization,
+    traffic: traffic.traffic,
+    trafficError: traffic.error,
+    health: probe ? apiHealthFrom(health, probe, rolling(entry, 'health.latency_ms', probe.ok ? probe.latencyMs : null)) : null,
+  });
+  const derived: WebappDerived = { ...base, kind: 'webapp', web: web ? deriveWeb(config, web.snapshot, rolling(entry, 'web.latency_ms', home?.reading.ok ? home.reading.latencyMs : null)) : null };
+  const known = derived.web !== null || derived.health !== null || derived.traffic !== null || derived.instances !== null || platform.reachable;
+  let status: LiveStatus = known ? 'UP' : 'UNKNOWN';
+  const requestsPerMinute = (derived.traffic?.requestRate ?? 0) * 60;
+  if (derived.errorShare !== null && requestsPerMinute >= 10 && derived.errorShare * 100 >= config.errorPct) status = 'DEGRADED';
+  if (derived.web?.pages.some((page) => !page.up)) status = 'DEGRADED';
+  if (derived.health && !derived.health.up) status = apiHealthStatus(derived);
+  return { derived, frame: flattenWebapp(derived), status, latencyMs: home?.reading.latencyMs ?? derived.health?.latencyMs ?? null };
+}
+
+async function collectProxyResource(resource: ResourceRecord, entry: LiveEntry): Promise<Collected> {
+  const config = resource.config as ProxyConfig;
+  const snapshot = await readProxy(resource, await proxySecretOf(resource.id));
+  assertAccess(snapshot.statusError ?? snapshot.platform?.error);
+  const previous = entry.counters && 'proxyAt' in entry.counters ? (entry.counters as ProxyCounters) : null;
+  const { derived, counters } = deriveProxy(config, snapshot, previous);
+  entry.counters = counters;
+  if (!proxyReachable(derived)) throw new Error(snapshot.statusError ?? derived.sites.find((site) => site.error)?.error ?? snapshot.platform?.error ?? snapshot.logError ?? 'collect.error.proxy');
+  const failed = derived.sites.filter((site) => !site.up).length;
+  const requestsPerMinute = (derived.traffic.requestRate ?? 0) * 60;
+  const errors = derived.traffic.errorShare !== null && requestsPerMinute >= 10 && derived.traffic.errorShare * 100 >= config.errorPct;
+  let status: LiveStatus = 'UP';
+  if (errors || failed > 0 || downPools(derived).length > 0 || derived.configOk === false || (derived.status.configured && !derived.status.reachable) || derived.platformInfo?.ready === false) status = 'DEGRADED';
+  if ((derived.sites.length > 0 && failed === derived.sites.length) || (derived.platformInfo?.reachable && derived.platformInfo.instances === 0)) status = 'DOWN';
+  return { derived, frame: flattenProxy(derived), status, latencyMs: derived.traffic.latency.p95 ?? derived.status.latencyMs ?? derived.sites[0]?.latencyMs ?? null };
+}
+
+async function collectZitadelResource(resource: ResourceRecord, entry: LiveEntry): Promise<Collected> {
+  const config = resource.config as ZitadelConfig;
+  const secret = await zitadelSecretOf(resource.id);
+  const snapshot = await readZitadel(resource, secret);
+  const { discovery, ready } = snapshot;
+  if (discovery.statusCode === null && ready?.ok !== true && snapshot.metrics === null && snapshot.api === null) throw new Error(discovery.error ?? 'ZITADEL did not answer.');
+  assertAccess(discovery.error);
+  const previous = entry.counters && 'zitadelAt' in entry.counters ? (entry.counters as ZitadelCounters) : null;
+  const { derived, counters } = deriveZitadel(config, Boolean(secret.token), snapshot, previous, rolling(entry, 'zt.latency_ms', discovery.ok ? discovery.latencyMs : null));
+  entry.counters = counters;
+  let status: LiveStatus = 'UP';
+  if (derived.ready === false || derived.platformInfo?.ready === false || (derived.pool.share ?? 0) >= 0.95) status = 'DEGRADED';
+  if (!derived.up) status = discovery.statusCode !== null && discovery.statusCode < 500 ? 'DEGRADED' : 'DOWN';
+  return { derived, frame: flattenZitadel(derived), status, latencyMs: derived.latencyMs };
+}
+
+async function stackReadings(members: ResourceRecord[]): Promise<StackMemberReading[]> {
+  const readings = await memberReadings<ResourceDerived>(members);
+  return readings.map((reading, index) => {
+    const member = members[index];
+    return {
+      id: reading.id,
+      name: reading.name,
+      kind: member.kind as StackMemberReading['kind'],
+      memberKind: member.kind === 'cluster' ? (member.config as ClusterConfig).memberKind : null,
+      status: reading.status as StackMemberStatus,
+      enabled: reading.enabled,
+      collectedAt: reading.collectedAt,
+      intervalSec: reading.intervalSec,
+      error: reading.error,
+      derived: reading.derived,
+    };
+  });
+}
+
+async function collectStackResource(resource: ResourceRecord): Promise<Collected> {
+  const members = await stackMembers(resource.id);
+  if (!members.length) throw new Error('collect.error.stack');
+  const derived = deriveStack({ at: Date.now(), config: resource.config as StackConfig, members: await stackReadings(members) });
+  return { derived, frame: flattenStack(derived), status: stackStatus(derived), latencyMs: null };
+}
+
+function apiHealthStatus(derived: ApiView): LiveStatus {
   const failure = classifyFailure(derived.health?.error, derived.health?.statusCode ?? null) ?? 'other';
   const serving = servingRate(derived);
   if (serving !== null && serving > 0) return 'DEGRADED';
@@ -328,8 +436,10 @@ function apiHealthStatus(derived: ApiDerived): LiveStatus {
 
 function readFailure(derived: ResourceDerived | null): { error: string | null; statusCode: number | null } {
   if (derived?.kind === 'endpoint' && !derived.up) return { error: derived.error ?? 'failed', statusCode: derived.statusCode };
-  if (derived?.kind === 'api' && derived.health && !derived.health.up) return { error: derived.health.error ?? 'failed', statusCode: derived.health.statusCode };
-  if ((derived?.kind === 'api' || derived?.kind === 'worker') && derived.platform !== 'none' && !derived.platformInfo.reachable) return { error: derived.platformInfo.error ?? 'platform', statusCode: null };
+  if ((derived?.kind === 'api' || derived?.kind === 'webapp') && derived.health && !derived.health.up) return { error: derived.health.error ?? 'failed', statusCode: derived.health.statusCode };
+  if (derived?.kind === 'zitadel' && !derived.up) return { error: derived.error ?? 'failed', statusCode: derived.statusCode };
+  if (derived?.kind === 'proxy' && derived.status.configured && !derived.status.reachable) return { error: derived.status.error ?? 'failed', statusCode: null };
+  if ((derived?.kind === 'api' || derived?.kind === 'webapp' || derived?.kind === 'worker') && derived.platform !== 'none' && !derived.platformInfo.reachable) return { error: derived.platformInfo.error ?? 'platform', statusCode: null };
   return { error: null, statusCode: null };
 }
 
@@ -366,6 +476,14 @@ function collectByKind(resource: ResourceRecord, entry: LiveEntry): Promise<Coll
       return collectWorkerResource(resource);
     case 'api':
       return collectApiResource(resource, entry);
+    case 'webapp':
+      return collectWebappResource(resource, entry);
+    case 'proxy':
+      return collectProxyResource(resource, entry);
+    case 'zitadel':
+      return collectZitadelResource(resource, entry);
+    case 'stack':
+      return collectStackResource(resource);
     case 'endpoint':
       return collectEndpointResource(resource, entry);
     case 'machine':

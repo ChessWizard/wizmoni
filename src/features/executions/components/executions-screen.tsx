@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { Fragment, useEffect, useState, useTransition } from 'react';
 import type { ExecutionRow, ExecutionState, ExecutionTask, ExecutionsView, JobSchedule, RunOverrides } from '@/core/executions/model';
 import { argsFromText, canCancel, checkOverrides, durationSeconds, envFromText } from '@/core/executions/model';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { LogLine } from '@/services/executions/read';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -57,7 +58,8 @@ function LogView({ lines }: { lines: LogLine[] }) {
   );
 }
 
-function ExecutionDetail({ resourceId, row, platform, canOperate }: { resourceId: string; row: ExecutionRow; platform: ExecutionsView['platform']; canOperate: boolean }) {
+function ExecutionDetail({ resourceId, row, platform }: { resourceId: string; row: ExecutionRow; platform: ExecutionsView['platform'] }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const message = useMessage();
@@ -102,7 +104,7 @@ function ExecutionDetail({ resourceId, row, platform, canOperate }: { resourceId
                 <th>{t('executions.col.exitCode')}</th>
                 <th>{t(platform === 'cloud_run' ? 'executions.col.retries' : 'executions.col.restarts')}</th>
                 <th>{t('executions.col.message')}</th>
-                {canOperate ? <th /> : null}
+                {allowed('resources.executions.logs') ? <th /> : null}
               </tr>
             </thead>
             <tbody>
@@ -121,7 +123,7 @@ function ExecutionDetail({ resourceId, row, platform, canOperate }: { resourceId
                     <td className="xs explorer-cell" title={task.message ?? undefined}>
                       {task.message ?? (task.node ? t('executions.onNode', { node: task.node }) : '—')}
                     </td>
-                    {canOperate ? (
+                    {allowed('resources.executions.logs') ? (
                       <td>
                         <span className="row">
                           <button type="button" className="btn btn-sm btn-ghost" disabled={pending} onClick={() => readLogs(key, false)}>
@@ -145,7 +147,7 @@ function ExecutionDetail({ resourceId, row, platform, canOperate }: { resourceId
       ) : tasks ? (
         <span className="muted xs">{t('executions.noTasks')}</span>
       ) : null}
-      {canOperate ? (
+      {allowed('resources.executions.logs') ? (
         <div className="row wrap">
           <button type="button" className="btn btn-sm" disabled={pending} onClick={() => readLogs(null, false)}>
             <Icon name="logs" size={14} />
@@ -166,7 +168,8 @@ function ExecutionDetail({ resourceId, row, platform, canOperate }: { resourceId
   );
 }
 
-function SchedulesPanel({ resourceId, view, canOperate }: { resourceId: string; view: ExecutionsView; canOperate: boolean }) {
+function SchedulesPanel({ resourceId, view }: { resourceId: string; view: ExecutionsView }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const router = useRouter();
@@ -192,7 +195,7 @@ function SchedulesPanel({ resourceId, view, canOperate }: { resourceId: string; 
                   <th>{t('executions.col.state')}</th>
                   <th>{t('executions.col.lastRun')}</th>
                   {cron ? null : <th>{t('executions.col.nextRun')}</th>}
-                  {canOperate ? <th /> : null}
+                  {allowed('resources.executions.schedule') ? <th /> : null}
                 </tr>
               </thead>
               <tbody>
@@ -206,7 +209,7 @@ function SchedulesPanel({ resourceId, view, canOperate }: { resourceId: string; 
                     <td>{schedule.paused ? <Chip tone="warn">{t(cron ? 'executions.schedules.suspended' : 'executions.schedules.paused')}</Chip> : <Chip tone="ok">{t('executions.schedules.active')}</Chip>}</td>
                     <td className="xs">{schedule.lastRun ? format.dateTime(schedule.lastRun) : '—'}</td>
                     {cron ? null : <td className="xs">{schedule.nextRun ? format.dateTime(schedule.nextRun) : '—'}</td>}
-                    {canOperate ? (
+                    {allowed('resources.executions.schedule') ? (
                       <td>
                         {schedule.paused ? (
                           <ConfirmButton
@@ -344,7 +347,8 @@ function RunPanel({ resourceId, view }: { resourceId: string; view: ExecutionsVi
   );
 }
 
-export function ExecutionsScreen({ slug, resource, view, canOperate }: { slug: string; resource: { id: string; name: string }; view: ExecutionsView; canOperate: boolean }) {
+export function ExecutionsScreen({ slug, resource, view }: { slug: string; resource: { id: string; name: string }; view: ExecutionsView }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const router = useRouter();
@@ -374,7 +378,7 @@ export function ExecutionsScreen({ slug, resource, view, canOperate }: { slug: s
       <PageHead eyebrow={<Trail steps={[{ label: t('nav.resources'), href: `/p/${slug}/resources` }]} />} title={resource.name} lede={t(isRun ? 'executions.lede.cloudRun' : 'executions.lede.kubernetes')} />
       {view.error ? <Notice tone="crit">{view.error}</Notice> : null}
       {view.suspended ? <Notice tone="warn">{t('executions.suspendedNote')}</Notice> : null}
-      {canOperate ? <Notice>{t('executions.dryRunNote')}</Notice> : null}
+      {allowed('resources.executions.run') ? <Notice>{t('executions.dryRunNote')}</Notice> : null}
       <div className="split">
         <Panel title={t('executions.job.title')} icon="worker">
           {job ? (
@@ -396,7 +400,7 @@ export function ExecutionsScreen({ slug, resource, view, canOperate }: { slug: s
             <span className="muted xs">—</span>
           )}
         </Panel>
-        <SchedulesPanel resourceId={resource.id} view={view} canOperate={canOperate} />
+        <SchedulesPanel resourceId={resource.id} view={view} />
       </div>
       <Panel
         title={t('executions.history')}
@@ -451,7 +455,7 @@ export function ExecutionsScreen({ slug, resource, view, canOperate }: { slug: s
                             <Icon name={open === row.name ? 'chevron' : 'down'} size={14} />
                             {t('executions.details')}
                           </button>
-                          {canOperate && canCancel(row.state) ? (
+                          {allowed('resources.executions.run') && canCancel(row.state) ? (
                             <ConfirmButton
                               small
                               icon="stop"
@@ -462,7 +466,7 @@ export function ExecutionsScreen({ slug, resource, view, canOperate }: { slug: s
                               onConfirm={() => act('cancel', row.name)}
                             />
                           ) : null}
-                          {canOperate && !canCancel(row.state) ? (
+                          {allowed('resources.executions.run') && !canCancel(row.state) ? (
                             <ConfirmButton
                               small
                               variant="danger"
@@ -480,7 +484,7 @@ export function ExecutionsScreen({ slug, resource, view, canOperate }: { slug: s
                     {open === row.name ? (
                       <tr>
                         <td colSpan={7}>
-                          <ExecutionDetail resourceId={resource.id} row={row} platform={view.platform} canOperate={canOperate} />
+                          <ExecutionDetail resourceId={resource.id} row={row} platform={view.platform} />
                         </td>
                       </tr>
                     ) : null}
@@ -493,7 +497,7 @@ export function ExecutionsScreen({ slug, resource, view, canOperate }: { slug: s
           <Empty title={t(view.rows.length ? 'executions.emptyFilter' : 'executions.empty')} body={view.rows.length ? undefined : t(isRun ? 'executions.emptyBodyCloudRun' : 'executions.emptyBodyCron')} />
         )}
       </Panel>
-      {canOperate && !view.error ? <RunPanel resourceId={resource.id} view={view} /> : null}
+      {allowed('resources.executions.run') && !view.error ? <RunPanel resourceId={resource.id} view={view} /> : null}
     </div>
   );
 }

@@ -112,7 +112,7 @@ export function invalidateOverrides(projectId: string): void {
   overrideCache.delete(projectId);
 }
 
-type Hook = (finding: Finding, change: 'opened' | 'escalated') => Promise<void>;
+type Hook = (finding: Finding, change: 'opened' | 'escalated', quiet: boolean) => Promise<void>;
 const hooks: Hook[] = [];
 
 /** Flows and auto-analysis subscribe here, so this module does not import them. */
@@ -158,8 +158,17 @@ export async function reconcileScope(input: {
   resourceId: string | null;
   resourceName: string;
   hits: EvaluatedHit[];
-}): Promise<void> {
-  await reconcile({ ...input, collectionFailed: false });
+  only?: ReadonlySet<string>;
+  settled?: boolean;
+  quiet?: boolean;
+}): Promise<Reconciled> {
+  return reconcile({ ...input, collectionFailed: false });
+}
+
+export interface Reconciled {
+  opened: Finding[];
+  escalated: Finding[];
+  resolved: Finding[];
 }
 
 export async function clearScope(input: { projectId: string; projectSlug: string; source: string; scopeKey: string; resourceId: string | null; resourceName: string }): Promise<void> {
@@ -176,8 +185,18 @@ async function reconcile(input: {
   hits: EvaluatedHit[];
   collectionFailed: boolean;
   forceResolve?: boolean;
-}): Promise<void> {
+  only?: ReadonlySet<string>;
+  settled?: boolean;
+  quiet?: boolean;
+}): Promise<Reconciled> {
   const { projectId, resourceId, hits, source, scopeKey } = input;
+  const quietly = input.quiet === true;
+  const outcome: Reconciled = { opened: [], escalated: [], resolved: [] };
+  const raise = async (finding: Finding, change: 'opened' | 'escalated', kind: 'finding.opened' | 'finding.escalated', params: Record<string, string | number>) => {
+    outcome[change].push(finding);
+    if (!quietly) await announceFinding(finding, kind, params, `${link}?f=${finding.id}`);
+    for (const hook of hooks) await hook(finding, change, quietly).catch(() => undefined);
+  };
   const scope = scopeKey ?? resourceId ?? projectId;
   const active = await prisma.finding.findMany({
     where: { projectId, source, ...(scopeKey ? { scopeKey } : { resourceId }), status: { in: ['OPEN', 'ACKNOWLEDGED', 'ARCHIVED'] } },
@@ -230,6 +249,7 @@ async function reconcile(input: {
       const hitsSince = pendingHits.get(existing.id) ?? 0;
       pendingHits.delete(existing.id);
       const announce = worse && shouldAnnounce(hit.severity, existing.notifiedSeverity);
+      const noted = announce && !quietly;
       const back = await prisma.finding.update({
         where: { id: existing.id },
         data: {
@@ -244,13 +264,10 @@ async function reconcile(input: {
           lastSeenAt: now,
           missed: 0,
           occurrences: { increment: 1 + hitsSince },
-          ...(announce ? { notifiedSeverity: hit.severity as Severity } : {}),
+          ...(noted ? { notifiedSeverity: hit.severity as Severity } : {}),
         },
       });
-      if (announce) {
-        await announceFinding(back, 'finding.escalated', params, `${link}?f=${back.id}`);
-        for (const hook of hooks) await hook(back, 'escalated').catch(() => undefined);
-      }
+      if (announce) await raise(back, 'escalated', 'finding.escalated', params);
       continue;
     }
 
@@ -281,14 +298,11 @@ async function reconcile(input: {
             reopens: { increment: 1 },
             confirmedAt: now,
             confirmation,
-            ...(announce ? { notifiedSeverity: hit.severity as Severity } : quiet ? {} : { notifiedSeverity: null }),
+            ...(announce && !quietly ? { notifiedSeverity: hit.severity as Severity } : quiet && !quietly ? {} : { notifiedSeverity: null }),
           },
         });
-        if (announce) {
-          const kind = quiet ? 'finding.escalated' : 'finding.opened';
-          await announceFinding(reopened, kind, params, `${link}?f=${reopened.id}`);
-          for (const hook of hooks) await hook(reopened, quiet ? 'escalated' : 'opened').catch(() => undefined);
-        }
+        if (announce) await raise(reopened, quiet ? 'escalated' : 'opened', quiet ? 'finding.escalated' : 'finding.opened', params);
+        else if (quietly && !quiet) outcome.opened.push(reopened);
         continue;
       }
       const created = await prisma.finding.create({
@@ -308,11 +322,12 @@ async function reconcile(input: {
           occurrences: immediate(spec) ? 1 : Math.max(1, (confirmationOf(candidate, spec, at).seen)),
           confirmedAt: now,
           confirmation,
-          notifiedSeverity: hit.severity === 'INFO' ? null : (hit.severity as Severity),
+          notifiedSeverity: hit.severity === 'INFO' || quietly ? null : (hit.severity as Severity),
         },
       });
-      if (hit.severity !== 'INFO') await announceFinding(created, 'finding.opened', params, `${link}?f=${created.id}`);
-      for (const hook of hooks) await hook(created, 'opened').catch(() => undefined);
+      outcome.opened.push(created);
+      if (hit.severity !== 'INFO' && !quietly) await announceFinding(created, 'finding.opened', params, `${link}?f=${created.id}`);
+      for (const hook of hooks) await hook(created, 'opened', quietly).catch(() => undefined);
       continue;
     }
 
@@ -337,19 +352,17 @@ async function reconcile(input: {
         lastSeenAt: now,
         occurrences: { increment: 1 + hitsSince },
         missed: 0,
-        ...(announce ? { notifiedSeverity: hit.severity as Severity } : {}),
+        ...(announce && !quietly ? { notifiedSeverity: hit.severity as Severity } : {}),
         ...(announce && existing.status === 'ACKNOWLEDGED' ? { status: 'OPEN', acknowledgedAt: null, acknowledgedBy: null } : {}),
       },
     });
-    if (announce) {
-      await announceFinding(updated, 'finding.escalated', params, `${link}?f=${existing.id}`);
-      for (const hook of hooks) await hook(updated, 'escalated').catch(() => undefined);
-    }
+    if (announce) await raise(updated, 'escalated', 'finding.escalated', params);
   }
 
   for (const [group, held] of space) {
     if (sighted.has(group)) continue;
-    if (input.forceResolve) {
+    if (input.only && !input.only.has(group.split('|')[0])) continue;
+    if (input.forceResolve || input.settled) {
       space.delete(group);
       continue;
     }
@@ -363,11 +376,13 @@ async function reconcile(input: {
 
   for (const finding of active) {
     if (seen.has(finding.fingerprint)) continue;
+    if (input.only && !input.only.has(finding.ruleKey)) continue;
     if (finding.status === 'ARCHIVED' && !input.forceResolve) continue;
     if (input.collectionFailed && !ERROR_RULES.has(finding.ruleKey)) continue;
     escalations.delete(finding.fingerprint);
-    const missed = input.forceResolve ? Math.max(RESOLVE_AFTER, finding.missed + 1) : finding.missed + 1;
-    const quietMs = input.forceResolve ? 0 : windowMs(specOf(finding.ruleKey));
+    const atOnce = input.forceResolve || input.settled;
+    const missed = atOnce ? Math.max(RESOLVE_AFTER, finding.missed + 1) : finding.missed + 1;
+    const quietMs = atOnce ? 0 : windowMs(specOf(finding.ruleKey));
     if (missed < RESOLVE_AFTER || at - finding.lastSeenAt.getTime() < quietMs) {
       await prisma.finding.update({ where: { id: finding.id }, data: { missed } });
       continue;
@@ -378,15 +393,21 @@ async function reconcile(input: {
       where: { id: finding.id },
       data: { missed, status: 'RESOLVED', resolvedAt: now, resolvedBy: null, resolveNote: null, announcePending: false, archivedAt: null, archivedBy: null, archivedUntil: null, archivedSeverity: null, ...(hitsSince ? { occurrences: { increment: hitsSince } } : {}) },
     });
+    outcome.resolved.push(resolved);
     await settleResolved(finding, resolved, input.resourceName, input.projectSlug, null);
   }
+  return outcome;
 }
 
 async function settleResolved(before: Finding, resolved: Finding, resourceName: string, projectSlug: string, by: string | null): Promise<void> {
   const handled = await runResolvedHooks(resolved);
   if (handled || before.notifiedSeverity === null) return;
+  const route = await findingRoute(before);
+  if (route?.silent) return;
   await notify({
     projectId: before.projectId,
+    channelIds: route?.channelIds,
+    direct: route?.channelIds !== undefined,
     kind: 'finding.resolved',
     severity: before.notifiedSeverity,
     titleKey: `rule.${before.ruleKey}.title`,
@@ -403,6 +424,23 @@ export interface AnnounceExtra {
   titleKey?: string;
   incidentId?: string;
   params?: Record<string, string | number>;
+  channelIds?: string[];
+}
+
+export interface FindingRoute {
+  silent: boolean;
+  channelIds?: string[];
+}
+
+type RouteOf = (finding: Finding) => Promise<FindingRoute | null>;
+let routeOf: RouteOf | null = null;
+
+export function setFindingRoute(next: RouteOf): void {
+  routeOf = next;
+}
+
+export async function findingRoute(finding: Finding): Promise<FindingRoute | null> {
+  return routeOf ? routeOf(finding).catch(() => null) : null;
 }
 
 type Announcer = (finding: Finding, kind: AnnounceKind, params: Record<string, string | number>, link: string, extra?: AnnounceExtra) => Promise<void>;
@@ -419,6 +457,8 @@ let announcer: Announcer = async (finding, kind, params, link, extra) => {
     link,
     findingId: finding.id,
     incidentId: extra?.incidentId,
+    channelIds: extra?.channelIds,
+    direct: extra?.channelIds !== undefined,
   });
 };
 
@@ -442,7 +482,9 @@ export function setFindingRouter(next: Router): void {
 }
 
 async function announceFinding(finding: Finding, kind: 'finding.opened' | 'finding.escalated', params: Record<string, string | number>, link: string): Promise<void> {
-  const announce = (override?: AnnounceKind, overrideLink?: string, extra?: AnnounceExtra) => announcer(finding, override ?? kind, params, overrideLink ?? link, extra);
+  const route = await findingRoute(finding);
+  if (route?.silent) return;
+  const announce = (override?: AnnounceKind, overrideLink?: string, extra?: AnnounceExtra) => announcer(finding, override ?? kind, params, overrideLink ?? link, route?.channelIds ? { ...extra, channelIds: route.channelIds } : extra);
   if (router) {
     await router({ finding, kind, params, link, announce });
     return;

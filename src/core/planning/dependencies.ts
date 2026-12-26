@@ -35,6 +35,7 @@ export interface DependencyRow {
   name: string;
   kind: ResourceKind;
   platform: string | null;
+  variant: string | null;
   redundancy: Redundancy;
   spof: 'INFO' | 'WARN' | 'CRIT' | null;
   impacted: DependencyImpact[];
@@ -70,7 +71,7 @@ export function dependencyRows(model: SystemModel, resilience: Map<string, Resil
     const hard = direct.filter((item) => item.behaviour !== null && HARD.includes(item.behaviour)).length;
     const spof = spofs.get(node.id) ?? null;
     const risk = hard * 2 + (impacted.length - hard) + (spof === 'CRIT' ? 3 : spof === 'WARN' ? 2 : 0);
-    rows.push({ nodeId: node.id, name: node.name, kind: node.kind, platform: node.platform, redundancy: node.redundancy, spof, impacted, direct: direct.length, declared, hard, lastRun: lastRuns.get(node.id) ?? null, risk });
+    rows.push({ nodeId: node.id, name: node.name, kind: node.kind, platform: node.platform, variant: node.variant ?? null, redundancy: node.redundancy, spof, impacted, direct: direct.length, declared, hard, lastRun: lastRuns.get(node.id) ?? null, risk });
   }
   return rows.sort((a, b) => b.risk - a.risk || b.impacted.length - a.impacted.length || a.name.localeCompare(b.name));
 }

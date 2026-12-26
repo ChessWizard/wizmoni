@@ -1,9 +1,10 @@
 'use client';
 
-import Link from 'next/link';
 import useSWR from 'swr';
 import type { PostgresDerived } from '@/core/postgres/derive';
 import { explorerHref } from '@/core/explorer/catalog';
+import { useAllowed } from '@/features/access/components/access-provider';
+import { ExploreButton, ExploreText } from '@/features/explorer/components/explore-link';
 import type { ResourceLive } from '@/services/live/views';
 import { useTranslator } from '@/shared/i18n/provider';
 import { fetchJson } from '@/shared/lib/fetcher';
@@ -23,16 +24,13 @@ import { CollectNotice } from '@/features/resources/components/collect-error';
 export function PostgresScreen({
   project,
   initial,
-  canOperate,
-  canConfigure,
   users,
 }: {
   project: { id: string; slug: string; name: string };
   initial: ResourceLive;
-  canOperate: boolean;
-  canConfigure: boolean;
   users: string[];
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const { data } = useSWR<ResourceLive>(`/api/resources/${initial.id}/live`, fetchJson, { refreshInterval: 5000, fallbackData: initial });
@@ -42,14 +40,14 @@ export function PostgresScreen({
 
   const actions = (
     <>
-      {canConfigure ? <ButtonLink href={`/p/${project.slug}/resources/${live.id}/edit`} icon="settings">{t('common.edit')}</ButtonLink> : null}
-      <ButtonLink href={explore('pg.sql')} icon="terminal">{t('postgres.openSql')}</ButtonLink>
-      {canOperate ? (
+      {allowed('resources.manage') ? <ButtonLink href={`/p/${project.slug}/resources/${live.id}/edit`} icon="settings">{t('common.edit')}</ButtonLink> : null}
+      <ExploreButton large feature="resources.explorer.sql" href={explore('pg.sql')}>{t('postgres.openSql')}</ExploreButton>
+      {allowed('resources.collect') ? (
         <ActionButton action={() => collectNowAction(live.id)} icon="refresh">
           {t('resources.collectNow')}
         </ActionButton>
       ) : null}
-      {canOperate ? <AskClaudeButton projectId={project.id} slug={project.slug} resourceId={live.id} title={live.name} /> : null}
+      {allowed('assistant.chat') ? <AskClaudeButton projectId={project.id} slug={project.slug} resourceId={live.id} title={live.name} /> : null}
     </>
   );
 
@@ -192,7 +190,7 @@ export function PostgresScreen({
           <HistoryChart resourceId={live.id} presets={presets} />
         </Panel>
         <div className="stack-lg">
-          <Panel title={t('postgres.server')} icon="server" actions={<ButtonLink small variant="ghost" href={explore('pg.settings')}>{t('postgres.explore')}</ButtonLink>}>
+          <Panel title={t('postgres.server')} icon="server" actions={<ExploreButton href={explore('pg.settings')}>{t('postgres.explore')}</ExploreButton>}>
             <Kv
               items={[
                 [t('postgres.version'), <span key="v" className="mono">{server.version}</span>],
@@ -210,7 +208,7 @@ export function PostgresScreen({
               ]}
             />
           </Panel>
-          <Panel title={t('postgres.replication')} icon="layers" actions={<ButtonLink small variant="ghost" href={explore('pg.replication')}>{t('postgres.explore')}</ButtonLink>}>
+          <Panel title={t('postgres.replication')} icon="layers" actions={<ExploreButton href={explore('pg.replication')}>{t('postgres.explore')}</ExploreButton>}>
             {replication.standbys.length || replication.slots.length || replication.receiver ? (
               <div className="stack">
                 {replication.receiver ? (
@@ -267,7 +265,7 @@ export function PostgresScreen({
       </div>
 
       <div className="grid cols-2 align-start">
-        <Panel title={t('postgres.tables')} icon="columns" actions={<ButtonLink small variant="ghost" href={explore('pg.tables')}>{t('postgres.explore')}</ButtonLink>}>
+        <Panel title={t('postgres.tables')} icon="columns" actions={<ExploreButton href={explore('pg.tables')}>{t('postgres.explore')}</ExploreButton>}>
           {derived.tables.length ? (
             <div className="table-wrap">
               <table className="table">
@@ -284,7 +282,7 @@ export function PostgresScreen({
                   {derived.tables.slice(0, 12).map((table) => (
                     <tr key={`${table.schema}.${table.name}`}>
                       <td className="mono xs">
-                        <Link href={explore('pg.columns', { schema: table.schema, table: table.name })}>{`${table.schema}.${table.name}`}</Link>
+                        <ExploreText href={explore('pg.columns', { schema: table.schema, table: table.name })}>{`${table.schema}.${table.name}`}</ExploreText>
                       </td>
                       <td className="num">{format.compact(table.liveRows)}</td>
                       <td className={`num ${(table.deadShare ?? 0) >= 0.2 ? 'warn' : ''}`}>{format.percent(table.deadShare, 0)}</td>
@@ -300,7 +298,7 @@ export function PostgresScreen({
           )}
         </Panel>
         <div className="stack-lg">
-          <Panel title={t('postgres.databases')} icon="database" actions={<ButtonLink small variant="ghost" href={explore('pg.databases')}>{t('postgres.explore')}</ButtonLink>}>
+          <Panel title={t('postgres.databases')} icon="database" actions={<ExploreButton href={explore('pg.databases')}>{t('postgres.explore')}</ExploreButton>}>
             {derived.databases.length ? (
               <div className="table-wrap">
                 <table className="table">
@@ -328,7 +326,7 @@ export function PostgresScreen({
               <Empty title={t('postgres.noDatabases')} />
             )}
           </Panel>
-          <Panel title={t('postgres.statements')} icon="terminal" actions={<ButtonLink small variant="ghost" href={explore(derived.statements ? 'pg.statements' : 'pg.activity')}>{t('postgres.explore')}</ButtonLink>}>
+          <Panel title={t('postgres.statements')} icon="terminal" actions={<ExploreButton href={explore(derived.statements ? 'pg.statements' : 'pg.activity')}>{t('postgres.explore')}</ExploreButton>}>
             {derived.statements?.length ? (
               <div className="table-wrap">
                 <table className="table">

@@ -87,7 +87,7 @@ describe.skipIf(!url)('on-premises installations on PostgreSQL', () => {
 
   const person = async (name: string, role: Role, claims?: Record<string, string>) => {
     const { prisma } = await load();
-    return prisma.user.create({ data: { email: `${name}@${domain}`, name, role, passwordHash: 'x', ...(claims ? { claims } : {}) } });
+    return prisma.user.create({ data: { email: `${name}@${domain}`, name, role, passwordHash: 'x', allProjects: true, ...(claims ? { claims } : {}) } });
   };
   const signIn = (user: { id: string; role: string; claims: unknown; name: string }) => {
     session.user = { id: user.id, role: user.role, claims: user.claims ?? {}, name: user.name, email: '' };

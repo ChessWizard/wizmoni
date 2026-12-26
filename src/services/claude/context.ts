@@ -8,19 +8,26 @@ import { logsReadable } from '@/core/logs/query';
 import type { EndpointDerived } from '@/core/endpoints/derive';
 import type { MachineDerived } from '@/core/machines/derive';
 import type { NatsDerived } from '@/core/nats/derive';
+import type { ProxyDerived } from '@/core/proxies/derive';
 import type { RedisDerived } from '@/core/redis/derive';
 import type { ResourceDerived } from '@/core/resources/derived';
-import type { WorkerDerived } from '@/core/workers/derive';
+import { isGroup, stackConfigSchema } from '@/core/resources/kinds';
+import type { StackDerived } from '@/core/stacks/derive';
+import type { WebappDerived } from '@/core/webapps/derive';
+import type { PlatformInfo, WorkerDerived } from '@/core/workers/derive';
+import { zitadelAdvice } from '@/core/zitadel/derive';
+import type { ZitadelDerived } from '@/core/zitadel/derive';
 import { statusBoard } from '@/services/status/incidents';
 import { statusSettings } from '@/services/status/page';
 import { prisma } from '@/services/db/client';
 import { operationsDigest } from './operations-digest';
 import { peekLive } from '@/services/live/cache';
 import { listRelations } from '@/services/relations/repo';
+import { securityDigest } from '@/services/security/reads';
 import { visibleFindings, visibleResources } from './visible';
 import { describeError } from '@/core/format/errors';
 import { historyDigest } from './metric-history';
-import { translateDynamic } from '@/shared/i18n/translate';
+import { ownText, translateDynamic } from '@/shared/i18n/translate';
 
 const r = (value: number | null | undefined, digits = 2) =>
   value === null || value === undefined || !Number.isFinite(value) ? null : Math.round(value * 10 ** digits) / 10 ** digits;
@@ -348,7 +355,123 @@ function machineSummary(derived: MachineDerived) {
   };
 }
 
-function summaryOf(derived: ResourceDerived) {
+function hostSummary(info: PlatformInfo | null) {
+  if (!info) return null;
+  return {
+    reachable: info.reachable,
+    ready: info.ready,
+    instances: info.instances,
+    restarts: info.restarts,
+    cpu: r(info.cpuUtilization),
+    memory: r(info.memoryUtilization),
+    limits: { cpu: info.cpuLimit, memory: info.memoryLimit },
+    revision: info.revision,
+  };
+}
+
+function webappSummary(derived: WebappDerived) {
+  const web = derived.web;
+  return {
+    ...apiSummary({ ...derived, kind: 'api' }),
+    site: web
+      ? {
+          url: web.url,
+          framework: web.framework,
+          build: web.buildId,
+          developmentBuild: web.facts?.development ?? null,
+          title: web.facts?.title ?? null,
+          hiddenFromSearch: web.facts?.noindex ?? null,
+          filesFromOtherSites: web.facts?.thirdParty ?? null,
+          homePageMs: { p50: r(web.rolling.p50), p95: r(web.rolling.p95), target: web.slowMs },
+          pages: web.pages.slice(0, 20).map((page) => ({ path: page.path, up: page.up, slow: page.slow, latencyMs: page.latencyMs, statusCode: page.statusCode, htmlKb: page.kb, compressed: page.compressed, cache: page.cache, error: page.error })),
+          securityHeaders: web.headers.map((header) => ({ header: header.id, state: header.state })),
+          files: web.assets
+            ? {
+                checked: web.assets.checked,
+                notChecked: web.assets.skipped,
+                scriptKb: web.assets.scriptKb,
+                styleKb: web.assets.styleKb,
+                scriptAndStyleKb: web.assets.totalKb,
+                budgetKb: web.budgetKb,
+                broken: web.assets.broken.slice(0, 5),
+                withoutCompression: web.assets.uncompressed,
+                withoutLongCaching: web.assets.uncached,
+                publicSourceMaps: web.assets.sourceMaps.slice(0, 5),
+              }
+            : null,
+        }
+      : null,
+  };
+}
+
+function proxySummary(derived: ProxyDerived) {
+  const { traffic, connections } = derived;
+  const pct = (value: number | null) => (value === null ? null : r(value * 100));
+  return {
+    engine: derived.engine,
+    version: derived.version,
+    uptimeSec: r(derived.uptimeSec, 0),
+    statusPage: derived.status,
+    traffic: {
+      readFrom: traffic.source,
+      requestsPerSec: r(traffic.requestRate),
+      byClassPerSec: traffic.byClass ? Object.fromEntries(Object.entries(traffic.byClass).map(([item, rate]) => [item, r(rate)])) : null,
+      errorSharePct: pct(traffic.errorShare),
+      clientErrorSharePct: pct(traffic.clientErrorShare),
+      bytesInPerSec: r(traffic.bytesInRate, 0),
+      bytesOutPerSec: r(traffic.bytesOutRate, 0),
+      latencyMs: { p50: r(traffic.latency.p50), p95: r(traffic.latency.p95), mean: r(traffic.latency.mean) },
+      clientAddresses: traffic.clients,
+    },
+    targets: derived.slo,
+    connections: { ...connections, share: undefined, usedPct: pct(connections.share), acceptRate: r(connections.acceptRate), droppedRate: r(connections.droppedRate) },
+    lastConfigurationAccepted: derived.configOk,
+    sites: derived.sites.map((site) => ({ url: site.url, up: site.up, slow: site.slow, latencyMs: site.latencyMs, statusCode: site.statusCode, certificateDaysLeft: site.certificate?.daysLeft ?? null, error: site.error })),
+    routes: [...derived.routes].sort((a, b) => (b.requestRate ?? 0) - (a.requestRate ?? 0)).slice(0, 15).map((route) => ({ name: route.name, level: route.level, requestsPerSec: r(route.requestRate), errorSharePct: pct(route.errorShare), meanMs: r(route.meanMs) })),
+    serversBehind: derived.backends.slice(0, 30).map((backend) => ({ pool: backend.pool, address: backend.address, up: backend.up, state: backend.state, active: backend.active, failuresPerSec: r(backend.failureRate) })),
+    certificates: derived.certificates.slice(0, 10).map((item) => ({ name: item.name, daysLeft: item.daysLeft })),
+    accessLog: derived.log,
+    platform: hostSummary(derived.platformInfo),
+  };
+}
+
+function zitadelSummary(derived: ZitadelDerived) {
+  const pct = (value: number | null | undefined) => (value === null || value === undefined ? null : r(value * 100));
+  return {
+    hosting: derived.hosting,
+    url: derived.url,
+    version: derived.version,
+    instance: derived.instance,
+    up: derived.up,
+    ready: derived.ready,
+    error: derived.error,
+    checkMs: { now: derived.latencyMs, p50: r(derived.rolling.p50), p95: r(derived.rolling.p95) },
+    certificateDaysLeft: derived.certificate?.daysLeft ?? null,
+    processMetrics: derived.metrics,
+    apiAccess: { tokenSet: derived.access.token, error: derived.access.error, unreadable: derived.access.parts },
+    process: derived.process,
+    traffic: { requestsPerSec: r(derived.traffic.requestRate), errorSharePct: pct(derived.traffic.errorShare), clientErrorSharePct: pct(derived.traffic.clientErrorShare), latencyMs: { p50: r(derived.traffic.p50), p95: r(derived.traffic.p95), mean: r(derived.traffic.meanMs) } },
+    databasePool: { ...derived.pool, share: undefined, usedPct: pct(derived.pool.share) },
+    projections: { maxLagSec: r(derived.projections.maxLagSec), slowest: derived.projections.slowest, failedEventsLast24h: derived.projections.failed, failures: derived.projections.failures.slice(0, 5), items: derived.projections.items.filter((item) => (item.lagSec ?? 0) > 1 || (item.failedRate ?? 0) > 0).slice(0, 10) },
+    events: derived.events ? { perSec: r(derived.events.rate, 3), windowSec: derived.events.windowSec, countsInWindow: derived.events.counts, failedSignInSharePct: pct(derived.events.loginFailShare) } : null,
+    counts: derived.counts,
+    policies: derived.policies,
+    weakSettings: zitadelAdvice(derived).map((item) => item.id),
+    platform: hostSummary(derived.platformInfo),
+  };
+}
+
+function stackSummary(derived: StackDerived) {
+  return {
+    product: derived.template,
+    note: derived.note || null,
+    health: derived.health,
+    missingParts: derived.missing,
+    members: derived.members.map((member) => ({ name: member.name, kind: member.kind, role: member.role, status: member.status, required: member.required, fresh: member.fresh, error: member.error, facts: Object.fromEntries(member.facts.map((fact) => [fact.unit === 'text' || fact.unit === 'count' ? fact.id : `${fact.id}_${fact.unit}`, fact.value])) })),
+  };
+}
+
+export function summaryOf(derived: ResourceDerived) {
   switch (derived.kind) {
     case 'postgres':
       return postgresSummary(derived);
@@ -368,6 +491,14 @@ function summaryOf(derived: ResourceDerived) {
       return endpointSummary(derived);
     case 'machine':
       return machineSummary(derived);
+    case 'webapp':
+      return webappSummary(derived);
+    case 'proxy':
+      return proxySummary(derived);
+    case 'zitadel':
+      return zitadelSummary(derived);
+    case 'stack':
+      return stackSummary(derived);
   }
 }
 
@@ -420,21 +551,23 @@ export async function buildContext(input: { projectId: string; resourceId?: stri
       const live = peekLive(resource.id);
       const state = live ? null : await prisma.resourceState.findUnique({ where: { resourceId: resource.id } });
       const derived = (live?.derived ?? (state?.derived as ResourceDerived | null)) ?? null;
-      const members = resources.filter((item) => item.clusterId === resource.id);
-      const targets = resource.kind === 'cluster' ? members : [resource];
+      const members = resources.filter((item) => item.clusterId === resource.id || item.stackId === resource.id);
+      const targets = isGroup(resource.kind) ? members : [resource];
+      const product = resources.find((item) => item.id === resource.stackId || (resource.clusterId && item.id === resources.find((parent) => parent.id === resource.clusterId)?.stackId));
       const base = `/p/${project.slug}/resources/${resource.id}`;
       return {
         name: resource.name,
         kind: resource.kind,
-        ...(resource.kind === 'cluster' ? { members: members.map((member) => member.name) } : {}),
+        ...(isGroup(resource.kind) ? { members: members.map((member) => member.name) } : {}),
         ...(resource.clusterId ? { memberOf: nameOf.get(resource.clusterId) ?? null } : {}),
-        links: { page: base, logs: targets.some(logsReadable) ? `${base}/logs` : null, explorer: `${base}/explorer` },
-        explorerQueries: queriesFor(settingsContext(resource, members)).map(
+        ...(resource.stackId ? { partOfProduct: nameOf.get(resource.stackId) ?? null } : {}),
+        links: { page: base, logs: targets.some(logsReadable) ? `${base}/logs` : null, explorer: resource.kind === 'stack' ? null : `${base}/explorer` },
+        explorerQueries: (resource.kind === 'stack' ? [] : queriesFor(settingsContext({ ...resource, product: stackConfigSchema.safeParse(product?.config).data?.template ?? null }, members))).map(
           (query) => `${query.id}${query.params.length ? `(${query.params.map((param) => param.name).join(',')})` : ''}${query.permission === 'operate' ? ' [operate]' : ''}`,
         ),
         status: live?.status ?? state?.status ?? 'UNKNOWN',
         collectedAt: live?.collectedAt ? new Date(live.collectedAt).toISOString() : state?.lastCollectedAt?.toISOString() ?? null,
-        lastError: live?.error ?? state?.lastError ?? null,
+        lastError: ownText(live?.error ?? state?.lastError),
         data: derived ? summaryOf(derived) : null,
       };
     }),
@@ -475,6 +608,7 @@ export async function buildContext(input: { projectId: string; resourceId?: stri
       bytes: run.bytes === null ? null : Number(run.bytes),
       error: run.error,
     })),
+    security: await securityDigest(project, (id) => nameOf.has(id)).catch((error: unknown) => ({ unavailable: describeError(error) })),
     wizmoni: await consoleDigest(project, nameOf).catch((error: unknown) => ({ unavailable: describeError(error) })),
     focus: {
       resource: input.resourceId ? nameOf.get(input.resourceId) ?? null : null,
@@ -503,6 +637,7 @@ function scopedDoc<T extends { resources: { name: string; kind: string; status: 
   if (!scopes.has('tests')) delete out.tests;
   if (!scopes.has('costs')) delete out.costs;
   if (!scopes.has('dashboards')) delete out.dashboards;
+  if (!scopes.has('security')) delete out.security;
   const digest = doc.wizmoni && typeof doc.wizmoni === 'object' ? { ...(doc.wizmoni as Record<string, unknown>) } : null;
   if (digest) {
     if (!scopes.has('incidents')) delete digest.openIncidents;

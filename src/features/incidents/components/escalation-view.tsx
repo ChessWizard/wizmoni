@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from 'react';
 import type { EscalationStep, EscalationTarget } from '@/core/incidents/escalation';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { IncidentDirectory, PolicyRow } from '@/services/incidents/read';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -18,7 +19,8 @@ function targetKey(target: EscalationTarget): string {
   return `${target.type}:${target.id}`;
 }
 
-export function EscalationView({ project, rows, directory, canConfigure }: { project: { id: string; slug: string }; rows: PolicyRow[]; directory: IncidentDirectory; canConfigure: boolean }) {
+export function EscalationView({ project, rows, directory }: { project: { id: string; slug: string }; rows: PolicyRow[]; directory: IncidentDirectory }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const [editing, setEditing] = useState<PolicyRow | 'new' | null>(null);
@@ -29,7 +31,7 @@ export function EscalationView({ project, rows, directory, canConfigure }: { pro
         title={t('escalation.title')}
         icon="phone"
         actions={
-          canConfigure ? (
+          allowed('incidents.escalation.manage') ? (
             <button type="button" className="btn btn-sm btn-primary" onClick={() => setEditing('new')}>
               <Icon name="plus" size={13} />
               {t('escalation.new')}
@@ -64,7 +66,7 @@ export function EscalationView({ project, rows, directory, canConfigure }: { pro
                   {row.repeat ? t('escalation.repeats', { count: row.repeat }) : t('escalation.noRepeat')}
                   {row.preview.length ? ` · ${t('escalation.lastPage', { duration: format.duration(Math.round(row.preview[row.preview.length - 1].at / 1000)) })}` : ''}
                 </div>
-                {canConfigure ? (
+                {allowed('incidents.escalation.manage') ? (
                   <div className="row" style={{ gap: 6 }}>
                     <button type="button" className="btn btn-sm btn-ghost" onClick={() => setEditing(row)}>
                       <Icon name="edit" size={13} />

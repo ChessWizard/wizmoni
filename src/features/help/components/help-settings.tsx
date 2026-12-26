@@ -6,6 +6,7 @@ import type { CenterText, HelpLanguage, HelpLink, LanguageTexts } from '@/core/h
 import { HELP_LANGUAGES, MAX_LINKS } from '@/core/help/model';
 import { LANGUAGE_INFO } from '@/core/languages/model';
 import type { HelpTextStatus } from '@/core/help/status';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { HelpCenterView } from '@/services/help/centers';
 import { useTranslator } from '@/shared/i18n/provider';
 import type { MessageKey } from '@/shared/i18n/translate';
@@ -77,6 +78,7 @@ function LanguageTextFields({ code, text, links, contact, status, readOnly, onCh
 }
 
 export function HelpSettings({ data, center }: { data: HelpScreenData; center: HelpCenterView }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const router = useRouter();
   const [enabled, setEnabled] = useState(center.enabled);
@@ -93,7 +95,7 @@ export function HelpSettings({ data, center }: { data: HelpScreenData; center: H
   const [contact, setContact] = useState<HelpLink>(center.config.contact ?? { label: '', url: '' });
   const [result, setResult] = useState<{ tone: 'ok' | 'crit'; text: string } | null>(null);
   const [pending, start] = useTransition();
-  const readOnly = !data.canConfigure;
+  const readOnly = !allowed('help.centers');
   const previewAccent = ACCENT.test(accent) ? accent : null;
 
   const save = () =>
@@ -279,7 +281,7 @@ export function HelpSettings({ data, center }: { data: HelpScreenData; center: H
         </div>
       </Panel>
 
-      {data.canConfigure ? (
+      {allowed('help.centers') ? (
         <div className="row wrap">
           <button type="button" className="btn btn-primary" disabled={pending} onClick={save}>
             <Icon name={pending ? 'refresh' : 'check'} size={16} className={pending ? 'spin' : undefined} />

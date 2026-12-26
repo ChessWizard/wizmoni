@@ -7,6 +7,7 @@ import { ACCENT_COLOR, STATUS_LAYOUTS, STATUS_THEMES } from '@/core/status/desig
 import type { AutoIncidents, ComponentSource, StatusComponent } from '@/core/status/model';
 import { AUTO_INCIDENTS, COMPONENT_SOURCES, HISTORY_DAYS, MAX_COMPONENTS, UPTIME_DAYS, nextComponentId, statusPageInputSchema } from '@/core/status/model';
 import { defaultSignals } from '@/core/status/signals';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { DomainCheck } from '@/services/status/domains';
 import { useNow } from '@/shared/lib/clock';
 import { cn } from '@/shared/lib/cn';
@@ -89,7 +90,8 @@ function firstSource(sources: StatusSourcesView): { type: ComponentSource; id: s
   return null;
 }
 
-export function StatusPagePanel({ projectId, initial, sources, canConfigure }: { projectId: string; initial: StatusSettingsView; sources: StatusSourcesView; canConfigure: boolean }) {
+export function StatusPagePanel({ projectId, initial, sources }: { projectId: string; initial: StatusSettingsView; sources: StatusSourcesView }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const router = useRouter();
   const [enabled, setEnabled] = useState(initial.enabled);
@@ -137,7 +139,7 @@ export function StatusPagePanel({ projectId, initial, sources, canConfigure }: {
   const liveLevels = new Map((live.result?.explain ?? []).map((item) => [item.id, item.state.level]));
   const [result, setResult] = useState<{ error: string } | { ok: true } | null>(null);
   const [pending, start] = useTransition();
-  const readOnly = !canConfigure;
+  const readOnly = !allowed('reliability.statusPage.manage');
   const publicPath = `/status/${slug}`;
   const shownUrl = initial.url && slug === initial.slug ? initial.url : withBasePath(publicPath);
 
@@ -248,7 +250,7 @@ export function StatusPagePanel({ projectId, initial, sources, canConfigure }: {
               <div className="row wrap">
                 <code className="small">{`https://${initial.domain}/`}</code>
                 <CopyButton text={`https://${initial.domain}/`} />
-                {canConfigure ? (
+                {allowed('reliability.statusPage.manage') ? (
                   <button
                     type="button"
                     className="btn btn-sm"
@@ -467,7 +469,7 @@ export function StatusPagePanel({ projectId, initial, sources, canConfigure }: {
         </div>
       </Panel>
 
-      {canConfigure ? (
+      {allowed('reliability.statusPage.manage') ? (
         <div className="row">
           <button type="button" className="btn btn-primary" disabled={pending} onClick={save}>
             {pending ? <Icon name="refresh" size={16} className="spin" /> : <Icon name="check" size={16} />}

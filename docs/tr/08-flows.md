@@ -16,6 +16,8 @@ Bir flow; bir tetikleyici, isteğe bağlı bir koşul ve bir aksiyondur. Yeni fl
 | Dış çağrı | Bir şey flow'un gizli URL'ini çağırdığında |
 | Deploy regresyonu | [Regresyon izleme](34-delivery.md#regresyon-izleme), seçilen sunuculardan birine, hiçbiri seçilmediyse herhangi bir sunucuya yapılan bir deploy'dan sonra regresyonu doğruladığında |
 | Deploy | Seçilen sunuculardan birine, hiçbiri seçilmediyse herhangi bir sunucuya yeni bir deploy geldiğinde: pipeline deploy'u, API ile gönderilen bir deploy ya da platformun bildirdiği bir sürüm değişikliği. Bildirim mesajında ve *Pipeline başlat* girdilerinde `{{deploy.version}}`, `{{deploy.revision}}`, `{{deploy.image}}` ve `{{deploy.resource}}` kullanılabilir. |
+| Saldırı | Seçilen kaynaklardan birinde, hiçbiri seçilmediyse izlenen herhangi bir kaynakta bir [saldırı](31-security.md#saldırılar) başladığında ve kötüleştiğinde. Türleri, en düşük önemi ve ne kadar ilerlemiş olması gerektiğini seç. |
+| Güvenlik taraması | Bir [tarama](31-security.md#taramalar) seçilen önemde yeni ya da kötüleşmiş bir sorunla bittiğinde. Planları seç ya da her tarama için boş bırak. |
 
 Zamanlama wizmoni dışında hiçbir şeye ihtiyaç duymaz; bu yüzden bulutta da on-prem'de de aynı çalışır. wizmoni planlanan dakikada kapalıysa çalışma, üç saat içinde geri gelirse o an yapılır; daha eski kaçırılmış çalışmalar topluca ateşlenmez, atlanır.
 
@@ -41,10 +43,21 @@ Dış çağrı, `x-wizmoni-token: <token>` başlığıyla `/api/flows/<id>/trigg
 | Pipeline başlat | Bağlı bir reponun bir workflow'unu bir branch ya da tag üzerinde, girdileri Teslimat altındaki **Pipeline başlat** ile aynı formda doldurularak başlatır. *Zamanlanmış* tetikleyiciyle bu, zamanlanmış bir deploy'dur. |
 | Deploy'u geri al | Bir sunucunun bağının önceki başarılı deploy'unu, Teslimat altındaki **Geri al** gibi yeniden çalıştırır. *Deploy regresyonunda* tetikleyicisiyle, regresyon görülen sunucu hangisiyse onu geri almak için *Regresyona yol açan deploy*'u seç. |
 | SLO sınırını ayarla | Bir eşik SLO'sunun sınırını bir metriğin yakın ortalamasından belirler; aşağıda anlatıldığı gibi |
+| Saldırganları engelle | Saldırının kaynak adreslerini [güvenlik ayarlarında](31-security.md#adres-engelleme) seçilen yöntemle engeller, süre dolunca engeli kaldırır. *Saldırı* tetikleyicisini ister. |
+| Güvenlik taraması başlat | Tarama planlarından birini, projenin standart taramasını ya da yalnızca saldırıya uğrayan kaynağın taramasını başlatır |
 
 CPU çekirdek (`1`, `2`) ya da milicore (`500m`), bellek bir birimle (`512Mi`, `2Gi`) verilir. Cloud Run yalnızca belirli çiftleri kabul eder (2 CPU en az 1 GiB ister); platformun reddi çalışmaya kaydedilir.
 
 Pipeline ya da geri alma flow'u Teslimat altında bağlı bir GitHub ister ve çalıştırmaları diğerleri gibi Pipeline'lar sekmesinde görünür. GitHub'ın onayları ve environment kuralları yine geçerlidir; inceleyici bekleyen bir workflow'u bir flow başlattığında da inceleyici bekler.
+
+## Saldırılara ve taramalara tepki vermek
+
+**Güvenlik → Saldırılar → Otomasyon** hazır örnekler sunar; yukarıdaki iki tetikleyiciyle kendi flow'unu da kurabilirsin. Her aksiyonla çalışırlar: webhook çağırmak, pipeline başlatmak, bir servisi ölçeklemek, mesaj göndermek.
+
+- **Saldırganları engelle**, belirlediğin sınırdan (varsayılan 20) daha az saldırı isteği gönderen adreslere dokunmaz ve her çalışmada en fazla on adres engeller. Güvenilen ve özel adresler hiçbir zaman engellenmez; otomatik engellerin tamamı güvenlik ayarlarındaki saatlik sınırda durur.
+- Güvenlik ayarlarındaki süreyi kullanmak için saati boş bırak; 0, engeli biri kaldırana kadar tutar.
+- Mesajlarda, webhook adreslerinde ve pipeline girdilerinde *Saldırı* tetikleyicisi `{{attack.type}}`, `{{attack.resource}}`, `{{attack.severity}}`, `{{attack.stage}}`, `{{attack.requests}}`, `{{attack.addresses}}`, `{{attack.sources}}` ve `{{attack.link}}` değerlerini doldurur.
+- Biten bir tarama yeni bir tarama başlatamaz; bu hiç bitmezdi.
 
 ## Regresyona yol açan deploy'u geri almak
 

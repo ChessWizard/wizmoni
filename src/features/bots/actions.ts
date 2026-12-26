@@ -3,6 +3,7 @@
 import { Prisma } from '@prisma/client';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
+import { FILE_WITHOUT_WORDS } from '@/core/bots/files';
 import type { BotDesign } from '@/core/bots/design';
 import { DESIGN_AREAS, MAX_DESIGNED_ENTRIES, MAX_DESIGN_PROMPT, MAX_DESIGN_REFERENCE, botDesignSchema } from '@/core/bots/design';
 import type { BotDraft } from '@/core/bots/draft';
@@ -10,6 +11,8 @@ import { MAX_DRAFT_TURNS, botDraftSchema } from '@/core/bots/draft';
 import type { BotForm, BotProvider, ConversationStatus, Grant, KnowledgeInput } from '@/core/bots/model';
 import { BOT_NAME_MAX, BOT_PROVIDERS, CONVERSATION_STATUSES, botFormSchema, effectiveAccess, finalReply, grantProblem, grantsSchema, knowledgeKey, knowledgeSchema } from '@/core/bots/model';
 import { describeError } from '@/core/format/errors';
+import { fileIdsSchema, withRequestFiles } from '@/services/files/request';
+import { claimFiles, engineFiles } from '@/services/files/store';
 import type { MeetSettingsInput } from '@/core/meet/model';
 import { attendeeBase, meetSecretProblem, meetSecretSchema, meetSettingsProblem, meetSettingsSchema } from '@/core/meet/model';
 import type { SlackSettingsInput } from '@/core/slack/model';
@@ -19,7 +22,7 @@ import type { WhatsAppSettingsInput, WhatsAppVia } from '@/core/whatsapp/model';
 import { DEFAULT_GRAPH_VERSION, contactId, gatewaySecretSchema, phoneDigits, whatsappSecretSchema, whatsappSettingsProblem, whatsappSettingsSchema, whatsappStoredSchema } from '@/core/whatsapp/model';
 import { audit } from '@/services/audit/log';
 import { holdsPermission, projectAccesses } from '@/services/auth/claims';
-import { requireAccess, requirePermission } from '@/services/auth/guard';
+import { requirePermission, requireFeature } from '@/services/auth/guard';
 import type { AnswerMeta } from '@/services/bots/answer';
 import { answerAsBot } from '@/services/bots/answer';
 import { designBot, draftBot } from '@/services/bots/designer';
@@ -27,7 +30,9 @@ import { recordSourceUses } from '@/services/bots/source-log';
 import { channelById, channelSecret, channelSettings, channelTaken, deleteChannel, markChannelLive, saveChannel, setChannelEnabled, setChannelState } from '@/services/bots/channels';
 import { appendMessage, deleteConversation, listConversations, setConversationStatus } from '@/services/bots/conversations';
 import type { ConversationListItem } from '@/services/bots/conversations';
+import { seatOfConversation } from '@/services/bots/tests';
 import { KnowledgeLimit, botById, botGrants, botKnowledge, botNameTaken, createBot, deleteBot, deleteKnowledge, duplicateBot, moveKnowledge, saveGrants, saveKnowledge, setBotEnabled, updateBot } from '@/services/bots/repo';
+import type { HistoryTurn } from '@/services/claude/engines';
 import { prisma } from '@/services/db/client';
 import { GCP_CREDENTIAL_KINDS } from '@/services/gcp/auth';
 import { meetClient, meetDetail } from '@/services/meet/api';
@@ -70,7 +75,7 @@ async function checkGrants(audience: 'internal' | 'external', grants: readonly G
 const newKnowledgeSchema = z.array(knowledgeSchema.omit({ enabled: true })).max(MAX_DESIGNED_ENTRIES);
 
 export async function saveBotAction(id: string | null, input: BotForm, grants: Grant[] = [], knowledge: { title: string; content: string }[] = []): Promise<Saved> {
-  const user = await requireAccess('bots', 'configure');
+  const user = await requireFeature('bots.manage');
   const parsed = botFormSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error, 'bots.', 'bots.error.invalid') };
   const form = parsed.data;
@@ -107,7 +112,7 @@ export async function saveBotAction(id: string | null, input: BotForm, grants: G
 }
 
 export async function setBotEnabledAction(id: string, enabled: boolean): Promise<FormResult> {
-  const user = await requireAccess('bots', 'configure');
+  const user = await requireFeature('bots.manage');
   const bot = await botById(id);
   if (!bot) return { error: 'bots.error.missing' };
   await setBotEnabled(id, enabled);
@@ -117,7 +122,7 @@ export async function setBotEnabledAction(id: string, enabled: boolean): Promise
 }
 
 export async function duplicateBotAction(id: string, name: string): Promise<Saved> {
-  const user = await requireAccess('bots', 'configure');
+  const user = await requireFeature('bots.manage');
   const wanted = name.trim().slice(0, BOT_NAME_MAX);
   if (!wanted) return { error: 'bots.error.name' };
   if (await botNameTaken(wanted, null)) return { error: 'bots.error.nameTaken' };
@@ -134,7 +139,7 @@ export async function duplicateBotAction(id: string, name: string): Promise<Save
 }
 
 export async function deleteBotAction(id: string): Promise<FormResult> {
-  const user = await requireAccess('bots', 'configure');
+  const user = await requireFeature('bots.manage');
   const bot = await botById(id);
   if (!bot) return { error: 'bots.error.missing' };
   await deleteBot(id);
@@ -171,16 +176,17 @@ export async function saveGrantsAction(botId: string, grants: Grant[]): Promise<
 const designRequestSchema = z.object({
   prompt: z.string().trim().max(MAX_DESIGN_PROMPT, 'bots.design.error.prompt').default(''),
   reference: z.string().max(MAX_DESIGN_REFERENCE, 'bots.design.error.reference').default(''),
+  files: fileIdsSchema,
   areas: z.array(z.enum(DESIGN_AREAS)).min(1, 'bots.design.error.areas').max(DESIGN_AREAS.length),
 });
 
 export async function designBotAction(botId: string, input: unknown): Promise<{ design: BotDesign; model: string } | { error: string }> {
-  const user = await requireAccess('bots', 'configure');
+  const user = await requireFeature('bots.claude');
   const parsed = designRequestSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error, 'bots.', 'bots.error.invalid') };
-  if (!parsed.data.prompt && !parsed.data.reference.trim()) return { error: 'bots.design.error.empty' };
+  if (!parsed.data.prompt && !parsed.data.reference.trim() && !parsed.data.files.length) return { error: 'bots.design.error.empty' };
   const areas = DESIGN_AREAS.filter((area) => parsed.data.areas.includes(area));
-  const result = await designBot({ botId, userId: user.id, prompt: parsed.data.prompt, reference: parsed.data.reference, areas }).catch((error: unknown) => ({ error: describeError(error) }));
+  const result = await withRequestFiles(parsed.data.files, { ownerId: user.id, place: 'bots', projectId: null }, (files) => designBot({ botId, userId: user.id, prompt: parsed.data.prompt, reference: parsed.data.reference, areas, files })).catch((error: unknown) => ({ error: describeError(error) }));
   if ('error' in result) return { error: result.error };
   await audit('bots.designed', { bot: result.current.name, areas, knowledge: result.design.knowledge.length, model: result.model }, { userId: user.id });
   return { design: result.design, model: result.model };
@@ -192,12 +198,12 @@ const draftRequestSchema = designRequestSchema.omit({ areas: true }).extend({
 });
 
 export async function draftBotAction(input: unknown): Promise<{ draft: BotDraft; model: string } | { error: string }> {
-  const user = await requireAccess('bots', 'configure');
+  const user = await requireFeature('bots.claude');
   const parsed = draftRequestSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error, 'bots.', 'bots.error.invalid') };
-  if (!parsed.data.prompt && !parsed.data.reference.trim()) return { error: 'bots.design.error.empty' };
+  if (!parsed.data.prompt && !parsed.data.reference.trim() && !parsed.data.files.length) return { error: 'bots.design.error.empty' };
   const withProjects = await holdsPermission(user, 'admin');
-  const result = await draftBot({ ...parsed.data, userId: user.id, withProjects, fallbackName: 'Bot' }).catch((error: unknown) => ({ error: describeError(error) }));
+  const result = await withRequestFiles(parsed.data.files, { ownerId: user.id, place: 'bots', projectId: null }, (files) => draftBot({ ...parsed.data, userId: user.id, withProjects, fallbackName: 'Bot', files })).catch((error: unknown) => ({ error: describeError(error) }));
   if ('error' in result) return { error: result.error };
   await audit('bots.drafted', { name: result.draft.name, audience: result.draft.audience, projects: result.draft.projects.length, knowledge: result.draft.knowledge.length, revision: parsed.data.current !== null, model: result.model }, { userId: user.id });
   return result;
@@ -210,7 +216,7 @@ const applyDesignSchema = z.object({
 });
 
 export async function applyBotDesignAction(botId: string, input: unknown): Promise<FormResult & { fields?: number; knowledge?: number }> {
-  const user = await requireAccess('bots', 'configure');
+  const user = await requireFeature('bots.claude');
   const parsed = applyDesignSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error, 'bots.', 'bots.error.invalid') };
   const bot = await botById(botId);
@@ -246,7 +252,7 @@ export async function applyBotDesignAction(botId: string, input: unknown): Promi
 }
 
 export async function saveKnowledgeAction(botId: string, id: string | null, input: KnowledgeInput): Promise<Saved> {
-  const user = await requireAccess('bots', 'configure');
+  const user = await requireFeature('bots.knowledge');
   const bot = await botById(botId);
   if (!bot) return { error: 'bots.error.missing' };
   const parsed = knowledgeSchema.safeParse(input);
@@ -263,7 +269,7 @@ export async function saveKnowledgeAction(botId: string, id: string | null, inpu
 }
 
 export async function deleteKnowledgeAction(botId: string, id: string): Promise<FormResult> {
-  const user = await requireAccess('bots', 'configure');
+  const user = await requireFeature('bots.knowledge');
   const bot = await botById(botId);
   if (!bot) return { error: 'bots.error.missing' };
   if (!(await deleteKnowledge(botId, id))) return { error: 'bots.error.knowledgeMissing' };
@@ -273,7 +279,7 @@ export async function deleteKnowledgeAction(botId: string, id: string): Promise<
 }
 
 export async function moveKnowledgeAction(botId: string, id: string, direction: -1 | 1): Promise<FormResult> {
-  await requireAccess('bots', 'configure');
+  await requireFeature('bots.knowledge');
   await moveKnowledge(botId, id, direction === -1 ? -1 : 1);
   refresh(botId);
   return { ok: 'form.saved' };
@@ -292,7 +298,7 @@ async function slackTokens(channelId: string | null, botId: string, input: { bot
 }
 
 export async function saveSlackChannelAction(botId: string, channelId: string | null, input: { enabled: boolean; settings: SlackSettingsInput; botToken: string; appToken: string }): Promise<Saved> {
-  const user = await requireAccess('bots', 'configure');
+  const user = await requireFeature('bots.channels');
   const bot = await botById(botId);
   if (!bot) return { error: 'bots.error.missing' };
   const stored = channelId ? await channelById(channelId) : null;
@@ -334,7 +340,7 @@ export async function saveSlackChannelAction(botId: string, channelId: string | 
 }
 
 export async function testSlackChannelAction(botId: string, channelId: string | null, input: { botToken: string; appToken: string }): Promise<FormResult> {
-  await requireAccess('bots', 'configure');
+  await requireFeature('bots.channels');
   const tokens = await slackTokens(channelId, botId, input);
   if (!tokens) return { error: 'slack.error.tokens' };
   const secret = slackSecretSchema.safeParse(tokens);
@@ -380,7 +386,7 @@ export interface WhatsAppChannelInput {
 }
 
 export async function saveWhatsAppChannelAction(botId: string, channelId: string | null, input: WhatsAppChannelInput): Promise<Saved> {
-  const user = await requireAccess('bots', 'configure');
+  const user = await requireFeature('bots.channels');
   const bot = await botById(botId);
   if (!bot) return { error: 'bots.error.missing' };
   const stored = channelId ? await channelById(channelId) : null;
@@ -450,7 +456,7 @@ export async function saveWhatsAppChannelAction(botId: string, channelId: string
 }
 
 export async function testWhatsAppChannelAction(botId: string, channelId: string | null, input: { via?: WhatsAppVia; phoneNumberId?: string; graphVersion?: string; accessToken?: string; phone?: string; apiKey?: string }): Promise<FormResult> {
-  await requireAccess('bots', 'configure');
+  await requireFeature('bots.channels');
   if (input.via === 'gateway') {
     const phone = phoneDigits(input.phone ?? '');
     if (!/^[1-9]\d{7,14}$/.test(phone)) return { error: 'whatsapp.error.phone' };
@@ -494,7 +500,7 @@ function readMeetSettings(input: MeetSettingsInput) {
 }
 
 export async function saveMeetChannelAction(botId: string, channelId: string | null, input: { enabled: boolean; settings: MeetSettingsInput; apiKey: string; webhookSecret: string; statusSecret: string }): Promise<Saved> {
-  const user = await requireAccess('bots', 'configure');
+  const user = await requireFeature('bots.channels');
   const bot = await botById(botId);
   if (!bot) return { error: 'bots.error.missing' };
   const stored = channelId ? await channelById(channelId) : null;
@@ -535,7 +541,7 @@ export async function saveMeetChannelAction(botId: string, channelId: string | n
 }
 
 export async function testMeetChannelAction(botId: string, channelId: string | null, input: { settings: MeetSettingsInput; apiKey: string }): Promise<FormResult> {
-  await requireAccess('bots', 'configure');
+  await requireFeature('bots.channels');
   const parsed = readMeetSettings(input.settings);
   if (!parsed.success) return { error: firstIssue(parsed.error, 'meet.', 'meet.error.invalid') };
   if (parsed.data.backend === 'attendee' && !attendeeBase(parsed.data.baseUrl)) return { error: 'meet.error.baseUrl' };
@@ -550,7 +556,7 @@ export async function testMeetChannelAction(botId: string, channelId: string | n
 }
 
 export async function replyConversationAction(botId: string, conversationId: string, text: string): Promise<FormResult> {
-  const user = await requireAccess('bots', 'operate');
+  const user = await requireFeature('bots.conversations.reply');
   const body = text.trim();
   if (!body) return { error: 'bots.reply.empty' };
   if (body.length > 4000) return { error: 'bots.reply.tooLong' };
@@ -562,7 +568,8 @@ export async function replyConversationAction(botId: string, conversationId: str
   if (!channel || !link) return { error: 'bots.error.channelMissing' };
   const last = await prisma.botMessage.findFirst({ where: { conversationId, role: 'user' }, orderBy: { createdAt: 'desc' }, select: { meta: true } });
   const meta = (last?.meta ?? {}) as { from?: unknown; userId?: unknown };
-  const to = typeof meta.from === 'string' && meta.from ? meta.from : null;
+  const seat = conversation.testId ? await seatOfConversation(conversationId) : null;
+  const to = typeof meta.from === 'string' && meta.from ? meta.from : (seat?.target.phone ?? null);
   const recipient = typeof meta.userId === 'string' && meta.userId ? meta.userId : to ? null : conversation.contactKey;
   let first: string | null = null;
   try {
@@ -586,9 +593,10 @@ export async function replyConversationAction(botId: string, conversationId: str
 }
 
 export async function setChannelEnabledAction(botId: string, channelId: string, enabled: boolean): Promise<FormResult> {
-  const user = await requireAccess('bots', 'configure');
+  const user = await requireFeature('bots.channels');
   const channel = await channelById(channelId);
   if (!channel || channel.botId !== botId) return { error: 'bots.error.channelMissing' };
+  if (enabled && !channel.secret) return { error: 'bots.error.channelKeys' };
   await setChannelEnabled(channelId, enabled);
   await audit(enabled ? 'bots.channel.enabled' : 'bots.channel.disabled', { bot: channel.bot.name, provider: channel.provider }, { userId: user.id });
   refresh(botId);
@@ -596,7 +604,7 @@ export async function setChannelEnabledAction(botId: string, channelId: string, 
 }
 
 export async function deleteChannelAction(botId: string, channelId: string): Promise<FormResult> {
-  const user = await requireAccess('bots', 'configure');
+  const user = await requireFeature('bots.channels');
   const channel = await channelById(channelId);
   if (!channel || channel.botId !== botId) return { error: 'bots.error.channelMissing' };
   await deleteChannel(botId, channelId);
@@ -606,7 +614,7 @@ export async function deleteChannelAction(botId: string, channelId: string): Pro
 }
 
 export async function setConversationStatusAction(botId: string, conversationId: string, status: ConversationStatus): Promise<FormResult> {
-  const user = await requireAccess('bots', 'operate');
+  const user = await requireFeature('bots.conversations.reply');
   if (!(CONVERSATION_STATUSES as readonly string[]).includes(status)) return { error: 'bots.error.invalid' };
   const conversation = await prisma.botConversation.findFirst({ where: { id: conversationId, botId }, select: { id: true, status: true } });
   if (!conversation) return { error: 'bots.error.conversationMissing' };
@@ -620,7 +628,7 @@ export async function setConversationStatusAction(botId: string, conversationId:
 }
 
 export async function deleteConversationAction(botId: string, conversationId: string): Promise<FormResult> {
-  const user = await requireAccess('bots', 'configure');
+  const user = await requireFeature('bots.conversations.delete');
   if (!(await deleteConversation(botId, conversationId))) return { error: 'bots.error.conversationMissing' };
   await audit('bots.conversation.deleted', { botId, conversationId }, { userId: user.id });
   refresh(botId);
@@ -635,18 +643,19 @@ const conversationFilter = z.object({
 });
 
 export async function listConversationsAction(botId: string, filter: { provider?: BotProvider | null; status?: ConversationStatus | null; query?: string | null; cursor?: string | null }): Promise<{ items: ConversationListItem[]; next: string | null } | { error: string }> {
-  await requireAccess('bots', 'view');
+  await requireFeature('bots.conversations');
   const parsed = conversationFilter.safeParse(filter);
   if (!parsed.success) return { error: 'bots.error.invalid' };
   return listConversations(botId, { ...parsed.data, take: 30 });
 }
 
 const trySchema = z.object({
-  question: z.string().trim().min(1).max(4000),
+  question: z.string().trim().max(4000),
+  files: fileIdsSchema,
   asker: z.enum(['member', 'outside']),
   provider: z.enum(BOT_PROVIDERS),
   history: z
-    .array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().max(8000) }))
+    .array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().max(8000), files: fileIdsSchema }))
     .max(20)
     .default([]),
 });
@@ -659,26 +668,35 @@ export interface TryResult {
 }
 
 export async function tryBotAction(botId: string, input: z.input<typeof trySchema>): Promise<TryResult | { error: string }> {
-  const user = await requireAccess('bots', 'operate');
+  const user = await requireFeature('bots.try');
   const parsed = trySchema.safeParse(input);
-  if (!parsed.success) return { error: 'bots.error.invalid' };
+  if (!parsed.success || (!parsed.data.question && !parsed.data.files.length)) return { error: 'bots.error.invalid' };
   const bot = await botById(botId);
   if (!bot) return { error: 'bots.error.missing' };
   const member = parsed.data.asker === 'member';
   const [grants, knowledge] = await Promise.all([botGrants(botId), botKnowledge(botId, true)]);
   const access = effectiveAccess({ audience: bot.audience, actions: 'none', grants, member: member ? await projectAccesses(user) : null, membersOnly: member });
-  const result = await answerAsBot({
-    bot,
-    knowledge,
-    access,
-    provider: parsed.data.provider,
-    mode: 'chat',
-    asker: member ? { name: user.name, userId: user.id } : { name: 'Visitor', userId: null },
-    focus: access.length === 1 ? access[0] : null,
-    history: parsed.data.history,
-    question: parsed.data.question,
+  const claim = { ownerId: user.id, place: 'try', projectId: null } as const;
+  return withRequestFiles(parsed.data.files, claim, async (files) => {
+    const history: HistoryTurn[] = [];
+    for (const { role, content, files: earlier } of parsed.data.history) {
+      const kept = role === 'user' && earlier.length ? await engineFiles((await claimFiles(earlier, claim)).map((file) => file.id)) : [];
+      history.push({ role, content: content || FILE_WITHOUT_WORDS, ...(kept.length ? { files: kept } : {}) });
+    }
+    const result = await answerAsBot({
+      bot,
+      knowledge,
+      access,
+      provider: parsed.data.provider,
+      mode: 'chat',
+      asker: member ? { name: user.name, userId: user.id } : { name: 'Visitor', userId: null },
+      focus: access.length === 1 ? access[0] : null,
+      history,
+      question: parsed.data.question || FILE_WITHOUT_WORDS,
+      files,
+    });
+    await recordSourceUses({ botId: bot.id, sources: result.meta.sources });
+    await audit('bots.tried', { bot: bot.name, asker: parsed.data.asker, provider: parsed.data.provider, files: files.length, tools: result.meta.tools.length, error: result.error }, { userId: user.id });
+    return { text: finalReply(bot.config, result), handedOff: result.handedOff, error: result.error, meta: result.meta };
   });
-  await recordSourceUses({ botId: bot.id, sources: result.meta.sources });
-  await audit('bots.tried', { bot: bot.name, asker: parsed.data.asker, provider: parsed.data.provider, tools: result.meta.tools.length, error: result.error }, { userId: user.id });
-  return { text: finalReply(bot.config, result), handedOff: result.handedOff, error: result.error, meta: result.meta };
 }

@@ -5,6 +5,7 @@ import { useState } from 'react';
 import type { RegistryKind } from '@/core/onprem/model';
 import { REGISTRY_KINDS } from '@/core/onprem/model';
 import { checkDraft, chosenPlace, draftOf, scriptPath } from '@/core/onprem/tool';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { PlaceChoice, ProductView } from '@/services/onprem/view';
 import { useTranslator } from '@/shared/i18n/provider';
 import { Icon } from '@/shared/ui/icons';
@@ -198,10 +199,11 @@ function DeleteDialog({ product, onClose }: { product: ProductView; onClose: () 
   );
 }
 
-export function ProductSettings({ product, credentials, canConfigure, onFlash }: { product: ProductView; credentials: PlaceChoice[]; canConfigure: boolean; onFlash: (flash: Flash) => void }) {
+export function ProductSettings({ product, credentials, onFlash }: { product: ProductView; credentials: PlaceChoice[]; onFlash: (flash: Flash) => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const [removing, setRemoving] = useState(false);
-  if (!canConfigure)
+  if (!allowed('products.manage'))
     return (
       <Panel title={t('products.settings.title')} icon="settings">
         <Kv
@@ -224,7 +226,7 @@ export function ProductSettings({ product, credentials, canConfigure, onFlash }:
         <PlaceForm product={product} onSaved={onFlash} />
       </Panel>
       <Panel title={t('products.registry.title')} icon="package">
-        <RegistryForm product={product} credentials={credentials} onSaved={onFlash} />
+        {allowed('products.registry') ? <RegistryForm product={product} credentials={credentials} onSaved={onFlash} /> : <Kv items={[[t('products.registry.title'), t(`products.registry.${product.registry.kind}`)]]} />}
       </Panel>
       <Panel title={t('products.address.title')} icon="globe">
         <AddressForm product={product} onSaved={onFlash} />

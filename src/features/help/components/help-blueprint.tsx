@@ -7,11 +7,14 @@ import type { HelpBlueprint } from '@/core/help/plan';
 import type { HelpLanguageStyle, HelpPageStyle } from '@/core/help/routing';
 import { HELP_LANGUAGE_STYLES, HELP_PAGE_STYLES } from '@/core/help/routing';
 import { LANGUAGE_INFO } from '@/core/languages/model';
+import { AttachField } from '@/features/claude-files/components/attach';
+import { useAttachments } from '@/features/claude-files/use-attachments';
 import { useTranslator } from '@/shared/i18n/provider';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { hasKey } from '@/shared/i18n/translate';
 import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
+import { InlineMarkdown } from '@/shared/ui/markdown';
 import { Chip, Notice, Panel } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
 import { applyHelpBlueprintAction, blueprintHelpAction } from '../actions';
@@ -42,6 +45,7 @@ export function HelpBlueprintPanel({ projectId, center, onApplied }: { projectId
   const format = useFormat();
   const [prompt, setPrompt] = useState('');
   const [reference, setReference] = useState('');
+  const attachments = useAttachments('help', projectId);
   const [blueprint, setBlueprint] = useState<HelpBlueprint | null>(null);
   const [kept, setKept] = useState<Kept | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -51,7 +55,7 @@ export function HelpBlueprintPanel({ projectId, center, onApplied }: { projectId
   const propose = () =>
     startPlan(async () => {
       setError(null);
-      const result = await blueprintHelpAction(projectId, center?.id ?? null, { prompt, reference });
+      const result = await blueprintHelpAction(projectId, center?.id ?? null, { prompt, reference, files: attachments.ids });
       if ('error' in result) {
         setError(result.error);
         setBlueprint(null);
@@ -117,6 +121,7 @@ export function HelpBlueprintPanel({ projectId, center, onApplied }: { projectId
             <label htmlFor="help-blueprint-prompt">{t('help.blueprint.prompt')}</label>
             <textarea id="help-blueprint-prompt" className="textarea" rows={4} maxLength={MAX_PROMPT} value={prompt} disabled={planning} placeholder={t('help.blueprint.promptPlaceholder')} onChange={(event) => setPrompt(event.target.value)} />
           </div>
+          <AttachField attachments={attachments} disabled={planning} hint={t('help.claude.files')} />
           <details className="hc-assist-reference">
             <summary className="small">{t('help.claude.reference')}</summary>
             <textarea className="textarea mono" rows={6} maxLength={MAX_REFERENCE} value={reference} disabled={planning} placeholder={t('help.claude.referencePlaceholder')} aria-label={t('help.claude.reference')} onChange={(event) => setReference(event.target.value)} />
@@ -125,7 +130,7 @@ export function HelpBlueprintPanel({ projectId, center, onApplied }: { projectId
             </span>
           </details>
           <div className="row wrap">
-            <button type="button" className="btn btn-primary" disabled={planning || (!prompt.trim() && !reference.trim())} onClick={propose}>
+            <button type="button" className="btn btn-primary" disabled={planning || attachments.busy || (!prompt.trim() && !reference.trim() && !attachments.ids.length)} onClick={propose}>
               <Icon name={planning ? 'refresh' : 'assistant'} size={16} className={planning ? 'spin' : undefined} />
               {planning ? t('help.claude.planning') : t('help.blueprint.propose')}
             </button>
@@ -151,7 +156,7 @@ export function HelpBlueprintPanel({ projectId, center, onApplied }: { projectId
           }
         >
           <div className="stack">
-            {blueprint.summary ? <p className="small">{blueprint.summary}</p> : null}
+            {blueprint.summary ? <p className="small"><InlineMarkdown text={blueprint.summary} /></p> : null}
             <p className="xs faint">{t('help.blueprint.previewHint')}</p>
             <fieldset className="hc-blueprint-group">
               <legend>

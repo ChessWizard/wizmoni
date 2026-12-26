@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { after } from 'next/server';
 import { z } from 'zod';
-import { permits } from '@/core/auth/claims';
+import { allows } from '@/core/auth/claims';
 import { plansSchema } from '@/core/onprem/licence';
 import type { PlaceInput } from '@/core/onprem/model';
 import { looksPrivate, placeSchema, productSchema, registrySchema } from '@/core/onprem/model';
@@ -11,7 +11,7 @@ import type { ReleaseState } from '@/core/onprem/release';
 import { RELEASE_STATES, releaseInputSchema } from '@/core/onprem/release';
 import { audit } from '@/services/audit/log';
 import { projectAccesses } from '@/services/auth/claims';
-import { requireAccess } from '@/services/auth/guard';
+import { requireFeature } from '@/services/auth/guard';
 import { prisma } from '@/services/db/client';
 import { saveServerAddress } from '@/services/onprem/address';
 import { onpremFailure } from '@/services/onprem/errors';
@@ -37,7 +37,7 @@ function refresh(): void {
 }
 
 export async function saveProductAction(id: string | null, input: z.input<typeof productSchema>): Promise<Failure | { ok: string; id: string }> {
-  const user = await requireAccess('products', 'configure');
+  const user = await requireFeature('products.manage');
   const parsed = productSchema.safeParse(input);
   if (!parsed.success) return issue(parsed.error);
   try {
@@ -52,7 +52,7 @@ export async function saveProductAction(id: string | null, input: z.input<typeof
 }
 
 export async function savePlaceAction(id: string, input: PlaceInput): Promise<FormResult> {
-  const user = await requireAccess('products', 'configure');
+  const user = await requireFeature('products.manage');
   const parsed = placeSchema.safeParse(input);
   if (!parsed.success) return issue(parsed.error);
   try {
@@ -67,7 +67,7 @@ export async function savePlaceAction(id: string, input: PlaceInput): Promise<Fo
 }
 
 export async function deleteProductAction(id: string, name: string): Promise<FormResult> {
-  const user = await requireAccess('products', 'configure');
+  const user = await requireFeature('products.manage');
   try {
     const product = await productOf(id);
     if (name.trim() !== product.name) return { error: 'products.error.confirmName' };
@@ -81,7 +81,7 @@ export async function deleteProductAction(id: string, name: string): Promise<For
 }
 
 export async function savePlansAction(id: string, input: z.input<typeof plansSchema>): Promise<FormResult> {
-  const user = await requireAccess('products', 'configure');
+  const user = await requireFeature('products.plans');
   const parsed = plansSchema.safeParse(input);
   if (!parsed.success) return issue(parsed.error);
   try {
@@ -98,7 +98,7 @@ export async function savePlansAction(id: string, input: z.input<typeof plansSch
 const extraSchema = z.object({ credentialId: z.string().max(40).nullable().default(null), secret: z.string().max(10_000).nullable().default(null) });
 
 export async function saveRegistryAction(id: string, input: z.input<typeof registrySchema>, extra: z.input<typeof extraSchema>): Promise<FormResult> {
-  const user = await requireAccess('products', 'configure');
+  const user = await requireFeature('products.registry');
   const parsed = registrySchema.safeParse(input);
   const more = extraSchema.safeParse(extra);
   if (!parsed.success) return issue(parsed.error);
@@ -108,7 +108,7 @@ export async function saveRegistryAction(id: string, input: z.input<typeof regis
       const product = await productOf(id);
       const credential = await prisma.credential.findUnique({ where: { id: more.data.credentialId }, select: { projectId: true } });
       const access = credential ? (await projectAccesses(user)).get(credential.projectId) : undefined;
-      if (product.credentialId !== more.data.credentialId && !(access && permits(access, 'settings', 'configure'))) return { error: 'products.error.registryCredential' };
+      if (product.credentialId !== more.data.credentialId && !(access && allows(access, 'settings.credentials'))) return { error: 'products.error.registryCredential' };
     }
     const product = await saveRegistry(id, parsed.data, more.data);
     await audit('product.registry', { product: product.name, kind: parsed.data.kind, host: parsed.data.host }, { userId: user.id });
@@ -120,7 +120,7 @@ export async function saveRegistryAction(id: string, input: z.input<typeof regis
 }
 
 export async function createPublishTokenAction(id: string): Promise<Failure | { token: string }> {
-  const user = await requireAccess('products', 'configure');
+  const user = await requireFeature('products.registry');
   try {
     await productOf(id);
     const { token, product } = await createPublishToken(id);
@@ -133,7 +133,7 @@ export async function createPublishTokenAction(id: string): Promise<Failure | { 
 }
 
 export async function revokePublishTokenAction(id: string): Promise<FormResult> {
-  const user = await requireAccess('products', 'configure');
+  const user = await requireFeature('products.registry');
   try {
     const before = await productOf(id);
     await revokePublishToken(id);
@@ -146,13 +146,13 @@ export async function revokePublishTokenAction(id: string): Promise<FormResult> 
 }
 
 export async function createLicenceKeyAction(id: string, storeId: string | null): Promise<FormResult> {
-  const user = await requireAccess('products', 'configure');
+  const user = await requireFeature('products.keys');
   try {
     const product = await productOf(id);
     if (storeId) {
       const store = await prisma.secretStore.findUnique({ where: { id: storeId }, select: { projectId: true } });
       const access = store ? (await projectAccesses(user)).get(store.projectId) : undefined;
-      if (!access || !permits(access, 'secrets', 'configure')) return { error: 'env.error.forbidden' };
+      if (!access || !allows(access, 'secrets.stores')) return { error: 'env.error.forbidden' };
     }
     const key = await createLicenceKey(product, storeId, user.name);
     await audit('product.key.created', { product: product.name, purpose: 'licence', key: key.kid, state: key.state, store: key.place || null }, { userId: user.id });
@@ -164,7 +164,7 @@ export async function createLicenceKeyAction(id: string, storeId: string | null)
 }
 
 export async function activateKeyAction(id: string, keyId: string): Promise<FormResult> {
-  const user = await requireAccess('products', 'configure');
+  const user = await requireFeature('products.keys');
   try {
     const product = await productOf(id);
     const key = await activateLicenceKey(id, keyId);
@@ -177,7 +177,7 @@ export async function activateKeyAction(id: string, keyId: string): Promise<Form
 }
 
 export async function retireKeyAction(id: string, keyId: string): Promise<FormResult> {
-  const user = await requireAccess('products', 'configure');
+  const user = await requireFeature('products.keys');
   try {
     const product = await productOf(id);
     const key = await retireKey(product, keyId);
@@ -190,7 +190,7 @@ export async function retireKeyAction(id: string, keyId: string): Promise<FormRe
 }
 
 export async function addReleaseKeyAction(id: string, text: string): Promise<FormResult> {
-  const user = await requireAccess('products', 'configure');
+  const user = await requireFeature('products.keys');
   if (typeof text !== 'string' || text.length > 10_000) return { error: 'products.error.publicKey' };
   if (looksPrivate(text)) return { error: 'products.error.privateKey' };
   try {
@@ -205,7 +205,7 @@ export async function addReleaseKeyAction(id: string, text: string): Promise<For
 }
 
 export async function saveReleaseAction(productId: string, releaseId: string | null, input: z.input<typeof releaseInputSchema>): Promise<Failure | { ok: string; id: string }> {
-  const user = await requireAccess('products', 'operate');
+  const user = await requireFeature('products.releases');
   const parsed = releaseInputSchema.safeParse(input);
   if (!parsed.success) return issue(parsed.error);
   try {
@@ -220,7 +220,7 @@ export async function saveReleaseAction(productId: string, releaseId: string | n
 }
 
 export async function moveReleaseAction(productId: string, releaseId: string, to: ReleaseState, reason: string): Promise<FormResult> {
-  const user = await requireAccess('products', 'operate');
+  const user = await requireFeature('products.releases');
   if (!(RELEASE_STATES as readonly string[]).includes(to) || typeof reason !== 'string') return { error: 'form.error.invalid' };
   try {
     const product = await productOf(productId);
@@ -235,7 +235,7 @@ export async function moveReleaseAction(productId: string, releaseId: string, to
 }
 
 export async function deleteReleaseAction(productId: string, releaseId: string): Promise<FormResult> {
-  const user = await requireAccess('products', 'operate');
+  const user = await requireFeature('products.releases');
   try {
     const product = await productOf(productId);
     const release = await deleteRelease(productId, releaseId);
@@ -253,7 +253,7 @@ export interface TellOutcome {
 }
 
 export async function tellCustomersAction(productId: string, releaseId: string, installationIds: string[]): Promise<Failure | TellOutcome> {
-  const user = await requireAccess('products', 'operate');
+  const user = await requireFeature('products.releases.tell');
   const ids = z.array(z.string().max(40)).min(1).max(200).safeParse(installationIds);
   if (!ids.success) return { error: 'form.error.invalid' };
   try {
@@ -264,7 +264,7 @@ export async function tellCustomersAction(productId: string, releaseId: string, 
     const outcome: TellOutcome = { sent: [], failed: [] };
     for (const installation of rows) {
       const access = accesses.get(installation.projectId);
-      if (!access || !permits(access, 'onprem', 'operate')) continue;
+      if (!access || !allows(access, 'onprem.mail')) continue;
       try {
         const mail = await sendCustomerMail(installation, 'release', release.version, releaseMessage(installation, release, await currentLicence(installation.id), await toolPlaces(installation)), user.name);
         await audit('onprem.mail.sent', { kind: 'release', about: release.version, recipients: mail.recipients.length, ok: mail.error === null }, { projectId: installation.projectId, userId: user.id });
@@ -283,7 +283,7 @@ export async function tellCustomersAction(productId: string, releaseId: string, 
 }
 
 export async function saveServerAddressAction(address: string): Promise<FormResult> {
-  const user = await requireAccess('products', 'configure');
+  const user = await requireFeature('products.manage');
   if (typeof address !== 'string' || address.length > 300) return { error: 'products.error.address' };
   try {
     const saved = await saveServerAddress(address);

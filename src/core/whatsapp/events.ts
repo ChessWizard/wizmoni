@@ -8,7 +8,7 @@ export type WhatsAppReply =
   | { type: 'location'; lat: number; lng: number; address: string }
   | { type: 'contact'; name: string; phone: string }
   | { type: 'order'; items: string; total: string }
-  | { type: 'media'; media: string; id: string; caption: string };
+  | { type: 'media'; media: string; id: string; caption: string; name: string; mediaType: string };
 
 export interface WhatsAppIncoming {
   id: string;
@@ -22,6 +22,7 @@ export interface WhatsAppIncoming {
   username: string | null;
   at: number;
   group: boolean;
+  number: string;
   reply?: WhatsAppReply | null;
 }
 
@@ -33,7 +34,7 @@ const contactSchema = z.object({
   user_id: z.string().optional(),
 });
 
-const fileSchema = z.object({ id: z.string().optional(), caption: z.string().optional() });
+const fileSchema = z.object({ id: z.string().optional(), caption: z.string().optional(), filename: z.string().optional(), mime_type: z.string().optional() });
 
 const messageSchema = z.object({
   id: z.string().min(1),
@@ -203,7 +204,7 @@ function replyOf(message: ParsedMessage): WhatsAppReply | null {
     return { type: 'order', items: items.map((item) => `${item.quantity ?? 1} × ${item.product_retailer_id}`).join(', '), total: currencies.size === 1 && sum > 0 ? `${Math.round(sum * 100) / 100} ${[...currencies][0]}`.trim() : '' };
   }
   const file = message.type === 'image' || message.type === 'video' || message.type === 'audio' || message.type === 'document' || message.type === 'sticker' ? message[message.type] : undefined;
-  return file ? { type: 'media', media: message.type, id: file.id ?? '', caption: file.caption?.trim() ?? '' } : null;
+  return file ? { type: 'media', media: message.type, id: file.id ?? '', caption: file.caption?.trim() ?? '', name: file.filename?.trim() ?? '', mediaType: file.mime_type?.trim() ?? '' } : null;
 }
 
 export function incomingMessages(payload: unknown, number: string | NumberMatch): WhatsAppIncoming[] {
@@ -229,6 +230,7 @@ export function incomingMessages(payload: unknown, number: string | NumberMatch)
         username: contact?.profile?.username?.trim() || null,
         at: Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : Date.now(),
         group: Boolean(message.group_id),
+        number: value.metadata.phone_number_id,
         ...(reply ? { reply } : {}),
       });
     }

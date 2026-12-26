@@ -1,4 +1,3 @@
-import { permits } from '@/core/auth/claims';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { deployLabel } from '@/core/deploys/model';
@@ -10,14 +9,14 @@ import { serverTranslator } from '@/services/panel/translator';
 import { AutoRefresh } from '@/shared/ui/auto-refresh';
 import { PageHead, Trail } from '@/shared/ui/primitives';
 import { CheckDetailView } from '@/features/reliability/components/check-detail';
-import { loadProjectArea } from '@/features/projects/load';
+import { loadProjectFeature } from '@/features/projects/load';
 
 const RANGES = [6, 24, 72, 168] as const;
 
 export default async function CheckPage({ params, searchParams }: { params: Promise<{ slug: string; id: string }>; searchParams: Promise<{ hours?: string }> }) {
   const { slug, id } = await params;
   const query = await searchParams;
-  const [, project, t] = await Promise.all([requireUser(), loadProjectArea(slug, 'reliability'), serverTranslator()]);
+  const [, project, t] = await Promise.all([requireUser(), loadProjectFeature(slug, 'reliability.checks'), serverTranslator()]);
   const hours = RANGES.find((value) => String(value) === query.hours) ?? 24;
   const [detail, resources] = await Promise.all([checkDetail(project.id, id, hours), prisma.resource.findMany({ where: { projectId: project.id }, select: { id: true, name: true }, orderBy: { name: 'asc' } })]);
   if (!detail) notFound();
@@ -41,7 +40,7 @@ export default async function CheckPage({ params, searchParams }: { params: Prom
           </div>
         }
       />
-      <CheckDetailView project={{ id: project.id }} detail={detail} resources={resources} markers={markers} canOperate={permits(project.access, 'reliability', 'operate')} canConfigure={permits(project.access, 'reliability', 'configure')} />
+      <CheckDetailView project={{ id: project.id }} detail={detail} resources={resources} markers={markers} />
     </div>
   );
 }

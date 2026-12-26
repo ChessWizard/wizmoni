@@ -7,6 +7,8 @@ import useSWR from 'swr';
 import type { ClusterDerived, ReplicatedEntry } from '@/core/clusters/derive';
 import { entryRate } from '@/core/clusters/derive';
 import { explorerHref } from '@/core/explorer/catalog';
+import { useAllowed } from '@/features/access/components/access-provider';
+import { ExploreButton } from '@/features/explorer/components/explore-link';
 import type { ResourceLive } from '@/services/live/views';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -105,9 +107,9 @@ function ReplicatedTable({
                   </span>
                 </td>
                 <td>
-                  <ButtonLink small variant="ghost" icon="terminal" href={kind === 'stream' ? explorerHref(slug, clusterId, 'nats.stream', { stream }) : explorerHref(slug, clusterId, 'nats.consumer', { stream, consumer })}>
+                  <ExploreButton href={kind === 'stream' ? explorerHref(slug, clusterId, 'nats.stream', { stream }) : explorerHref(slug, clusterId, 'nats.consumer', { stream, consumer })}>
                     {t('cluster.explore')}
-                  </ButtonLink>
+                  </ExploreButton>
                 </td>
               </tr>
             );
@@ -121,20 +123,17 @@ function ReplicatedTable({
 export function ClusterScreen({
   project,
   initial,
-  canOperate,
-  canConfigure,
   workerNames,
   relationsOnMembers,
   entryStreams: savedEntry = [],
 }: {
   project: { id: string; slug: string; name: string };
   initial: ResourceLive;
-  canOperate: boolean;
-  canConfigure: boolean;
   workerNames: Record<string, string>;
   relationsOnMembers: number;
   entryStreams?: string[];
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const router = useRouter();
@@ -159,8 +158,8 @@ export function ClusterScreen({
 
   const actions = (
     <>
-      {canConfigure ? <ButtonLink href={`/p/${project.slug}/resources/${live.id}/edit`} icon="settings">{t('common.edit')}</ButtonLink> : null}
-      {canConfigure && relationsOnMembers > 0 ? (
+      {allowed('resources.manage') ? <ButtonLink href={`/p/${project.slug}/resources/${live.id}/edit`} icon="settings">{t('common.edit')}</ButtonLink> : null}
+      {allowed('resources.relations') && relationsOnMembers > 0 ? (
         <ConfirmButton
           icon="link"
           label={t('cluster.move.button', { count: relationsOnMembers })}
@@ -174,12 +173,12 @@ export function ClusterScreen({
           }}
         />
       ) : null}
-      {canOperate ? (
+      {allowed('resources.collect') ? (
         <ActionButton action={() => collectNowAction(live.id)} icon="refresh">
           {t('resources.collectNow')}
         </ActionButton>
       ) : null}
-      {canOperate ? <AskClaudeButton projectId={project.id} slug={project.slug} resourceId={live.id} title={live.name} /> : null}
+      {allowed('assistant.chat') ? <AskClaudeButton projectId={project.id} slug={project.slug} resourceId={live.id} title={live.name} /> : null}
     </>
   );
 
@@ -275,7 +274,7 @@ export function ClusterScreen({
               ) : (
                 <>
                   <span className="tile-value">—</span>
-                  <span className="tile-sub">{t(canConfigure ? 'cluster.kpi.entryNone' : 'cluster.kpi.entryNoneViewer')}</span>
+                  <span className="tile-sub">{t(allowed('resources.manage') ? 'cluster.kpi.entryNone' : 'cluster.kpi.entryNoneViewer')}</span>
                 </>
               )}
             </div>
@@ -425,7 +424,7 @@ export function ClusterScreen({
 
       {derived.natsCluster ? (
         <>
-          <Panel title={t('cluster.streams')} icon="layers" actions={<ButtonLink small variant="ghost" icon="terminal" href={explorerHref(project.slug, live.id, 'nats.streams')}>{t('cluster.explore')}</ButtonLink>}>
+          <Panel title={t('cluster.streams')} icon="layers" actions={<ExploreButton href={explorerHref(project.slug, live.id, 'nats.streams')}>{t('cluster.explore')}</ExploreButton>}>
             <div className="stack">
               <p className="muted small">{t('cluster.streamsAbout', { meta: derived.natsCluster.metaLeader ?? '—' })}</p>
               <p className="muted small">{t('cluster.entry.about')}</p>
@@ -436,7 +435,7 @@ export function ClusterScreen({
                 clusterId={live.id}
                 kind="stream"
                 rates={streamRates}
-                marking={{ streams: entryStreams, canConfigure, busy: entryBusy, toggle: toggleEntry }}
+                marking={{ streams: entryStreams, canConfigure: allowed('resources.manage'), busy: entryBusy, toggle: toggleEntry }}
               />
             </div>
           </Panel>

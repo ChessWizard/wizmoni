@@ -1,4 +1,4 @@
-import { permits } from '@/core/auth/claims';
+import { allows } from '@/core/auth/claims';
 import { notFound } from 'next/navigation';
 import { isDashboardRange } from '@/core/dashboards/model';
 import { isShareAccess } from '@/core/dashboards/share';
@@ -23,9 +23,9 @@ export default async function DashboardPage({ params, searchParams }: { params: 
   ]);
   const names = new Map(resources.map((resource) => [resource.id, resource.name]));
   const relations = links.map((link) => ({ id: link.id, label: relationName(link, names) }));
-  const canCreate = permits(project.access, 'dashboards', 'operate');
-  const canEdit = canCreate && (dashboard.createdById === user.id || permits(project.access, 'dashboards', 'configure'));
-  const canShare = permits(project.access, 'dashboards', 'configure');
+  const canCreate = allows(project.access, 'dashboards.edit');
+  const canEdit = canCreate && (dashboard.createdById === user.id || allows(project.access, 'dashboards.edit.others'));
+  const canShare = allows(project.access, 'dashboards.share');
   const share = canShare ? await prisma.dashboardShare.findUnique({ where: { dashboardId: dashboard.id }, select: { access: true } }) : null;
   return (
     <DashboardBoard

@@ -169,7 +169,7 @@ The answer carries an `ETag`: sent back as `If-None-Match`, it returns 304 while
 
 ## Who may do what
 
-Two areas decide it ([Roles](12-settings-security.md#roles)): **Environments** for plain variables and targets, and **Secrets** for everything secret.
+Two areas decide it ([Roles](12-settings-security.md#roles-and-permissions)): **Environments** for plain variables and targets, and **Secrets** for everything secret.
 
 | Level | Environments | Secrets |
 |---|---|---|

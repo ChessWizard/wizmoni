@@ -17,9 +17,9 @@ import { ProjectForm } from '@/features/projects/components/project-form';
 import type { FormResult } from '../actions';
 import { deleteCredentialAction, testCredentialAction } from '../actions';
 import type { ProjectTab } from '../project-tabs';
-import { PROJECT_TABS } from '../project-tabs';
 import { ConnectionForm } from './connection-forms';
 import type { IncidentSettings } from '@/core/incidents/settings';
+import { useAllowed } from '@/features/access/components/access-provider';
 import { IncidentSettingsForm } from '@/features/incidents/components/incident-settings-form';
 import { FormResultLine } from './form-result';
 import { IngestPanel } from './ingest-panel';
@@ -42,7 +42,8 @@ export interface CredentialRow {
 
 const TAB_ICON: Record<ProjectTab, IconName> = { general: 'layers', providers: 'key', incidents: 'incident', ingest: 'upload', status: 'globe', claude: 'assistant', danger: 'alert' };
 
-function ConnectionCard({ credential, canConfigure }: { credential: CredentialRow; canConfigure: boolean }) {
+function ConnectionCard({ credential }: { credential: CredentialRow }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const [result, setResult] = useState<FormResult | null>(null);
@@ -64,7 +65,7 @@ function ConnectionCard({ credential, canConfigure }: { credential: CredentialRo
         {t('credential.usedBy', { count: credential.usedBy })}
       </div>
       <FormResultLine result={result} />
-      {canConfigure ? (
+      {allowed('settings.credentials') ? (
         <div className="row">
           <button type="button" className="btn btn-sm" disabled={pending} onClick={() => start(async () => setResult((await testCredentialAction(credential.id)) ?? null))}>
             <Icon name={pending ? 'refresh' : 'zap'} size={14} className={pending ? 'spin' : undefined} />
@@ -86,7 +87,8 @@ function ConnectionCard({ credential, canConfigure }: { credential: CredentialRo
   );
 }
 
-function ProviderCard({ provider, environment, connections, canConfigure, onAdd }: { provider: Provider; environment: Environment; connections: CredentialRow[]; canConfigure: boolean; onAdd: () => void }) {
+function ProviderCard({ provider, environment, connections, onAdd }: { provider: Provider; environment: Environment; connections: CredentialRow[]; onAdd: () => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const planned = provider.status === 'planned';
   const suggested = !planned && provider.environments.includes(environment);
@@ -114,13 +116,13 @@ function ProviderCard({ provider, environment, connections, canConfigure, onAdd 
           {connections.length ? (
             <div className="stack" style={{ gap: 8 }}>
               {connections.map((credential) => (
-                <ConnectionCard key={credential.id} credential={credential} canConfigure={canConfigure} />
+                <ConnectionCard key={credential.id} credential={credential} />
               ))}
             </div>
           ) : (
             <div className="small muted">{t('provider.noConnection')}</div>
           )}
-          {canConfigure ? (
+          {allowed('settings.credentials') ? (
             <div className="row">
               <button type="button" className="btn btn-sm" onClick={onAdd}>
                 <Icon name="plus" size={14} />
@@ -141,8 +143,8 @@ export function ProjectSettingsScreen({
   credentials,
   counts,
   installation,
-  canConfigure,
   tab,
+  tabs,
   incidents,
   ingest,
   status,
@@ -152,16 +154,16 @@ export function ProjectSettingsScreen({
   credentials: CredentialRow[];
   counts: { resources: number; flows: number; policies: number };
   installation: { customer: string; licences: number; upgrades: number } | null;
-  canConfigure: boolean;
   tab: ProjectTab;
+  tabs: readonly ProjectTab[];
   incidents: { settings: IncidentSettings; apiReady: boolean } | null;
   ingest: Omit<ComponentProps<typeof IngestPanel>, 'projectId' | 'canConfigure'> | null;
-  status: { settings: StatusSettingsView; sources: StatusSourcesView; board: StatusBoard; canOperate: boolean } | null;
+  status: { settings: StatusSettingsView; sources: StatusSourcesView; board: StatusBoard } | null;
   claude: Omit<ComponentProps<typeof ClaudeProcessesPanel>, 'projectId' | 'canConfigure'> | null;
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const [adding, setAdding] = useState<ProviderId | null>(null);
-  const tabs = PROJECT_TABS.filter((item) => item !== 'danger' || canConfigure);
   const ordered = [...PROVIDERS].sort((a, b) => {
     const rank = (provider: Provider) => (provider.status === 'planned' ? 2 : provider.environments.includes(project.environment) ? 0 : 1);
     return rank(a) - rank(b);
@@ -174,7 +176,7 @@ export function ProjectSettingsScreen({
 
       {tab === 'general' ? (
         <Panel title={t('projectSettings.project')} icon="layers">
-          {canConfigure ? <ProjectForm project={project} /> : <div className="muted small">{t('common.readOnly')}</div>}
+          {allowed('settings.project') ? <ProjectForm project={project} /> : <div className="muted small">{t('common.readOnly')}</div>}
         </Panel>
       ) : null}
 
@@ -188,7 +190,6 @@ export function ProjectSettingsScreen({
                 provider={provider}
                 environment={project.environment}
                 connections={credentials.filter((credential) => providerOfConnection(credential.kind)?.id === provider.id)}
-                canConfigure={canConfigure}
                 onAdd={() => setAdding(provider.id)}
               />
             ))}
@@ -200,23 +201,23 @@ export function ProjectSettingsScreen({
         <Panel title={t('incidentSettings.title')} icon="incident">
           <div className="stack">
             <div className="small muted">{t('incidentSettings.lede')}</div>
-            <IncidentSettingsForm projectId={project.id} initial={incidents.settings} canConfigure={canConfigure} apiReady={incidents.apiReady} />
+            <IncidentSettingsForm projectId={project.id} initial={incidents.settings} apiReady={incidents.apiReady} />
           </div>
         </Panel>
       ) : null}
 
-      {tab === 'ingest' && ingest ? <IngestPanel projectId={project.id} canConfigure={canConfigure} {...ingest} /> : null}
+      {tab === 'ingest' && ingest ? <IngestPanel projectId={project.id} {...ingest} /> : null}
 
       {tab === 'status' && status ? (
         <div className="stack-lg">
-          <StatusIncidentsPanel projectId={project.id} slug={project.slug} board={status.board} components={status.settings.components} canOperate={status.canOperate} />
-          <StatusPagePanel projectId={project.id} initial={status.settings} sources={status.sources} canConfigure={canConfigure} />
+          <StatusIncidentsPanel projectId={project.id} slug={project.slug} board={status.board} components={status.settings.components} />
+          <StatusPagePanel projectId={project.id} initial={status.settings} sources={status.sources} />
         </div>
       ) : null}
 
-      {tab === 'claude' && claude ? <ClaudeProcessesPanel projectId={project.id} canConfigure={canConfigure} {...claude} /> : null}
+      {tab === 'claude' && claude ? <ClaudeProcessesPanel projectId={project.id} {...claude} /> : null}
 
-      {tab === 'danger' && canConfigure ? (
+      {tab === 'danger' && allowed('settings.project.delete') ? (
         <Panel title={t('projectSettings.danger')} icon="alert">
           <div className="stack">
             <div className="small muted">{t('projectSettings.deleteHint', counts)}</div>

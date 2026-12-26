@@ -1,5 +1,5 @@
-import type { ApiConfig, ApiSecret, EndpointConfig, EndpointSecret, TlsConfig } from '@/core/resources/kinds';
-import { apiConfigSchema, endpointConfigSchema } from '@/core/resources/kinds';
+import type { ApiSecret, EndpointConfig, EndpointSecret, TlsConfig } from '@/core/resources/kinds';
+import { endpointConfigSchema, servesHttp, webappConfigSchema } from '@/core/resources/kinds';
 import { authOf } from '@/services/endpoints/probe';
 import { isTunnelledUrl } from '@/services/net/dial';
 import type { TlsMaterial } from '@/services/net/http';
@@ -124,14 +124,14 @@ export async function resourceHttp(resource: { id: string; kind: string; config:
     const secret: EndpointSecret = await endpointSecretOf(resource.id);
     return { headers: { ...Object.fromEntries(config.headers.map((header) => [header.name.toLowerCase(), header.value])), ...authHeaders(authOf(config, secret)) }, tls: tlsOf(config.tls, secret.key), origin: originOfUrl(config.target) };
   }
-  if (resource.kind === 'api') {
-    const parsed = apiConfigSchema.safeParse(resource.config);
+  if (servesHttp(resource.kind)) {
+    const parsed = webappConfigSchema.safeParse(resource.config);
     if (!parsed.success) return NO_RESOURCE_HTTP;
-    const config: ApiConfig = parsed.data;
+    const config = parsed.data;
     const secret: ApiSecret = await apiSecretOf(resource.id);
     const health = config.health;
     const auth = authOf({ auth: health.auth } as EndpointConfig, { password: secret.healthPassword, token: secret.healthToken, header: secret.healthHeader, key: secret.healthKey });
-    return { headers: { ...Object.fromEntries(health.headers.map((header) => [header.name.toLowerCase(), header.value])), ...authHeaders(auth) }, tls: tlsOf(health.tls, secret.healthKey), origin: originOfUrl(health.target) };
+    return { headers: { ...Object.fromEntries(health.headers.map((header) => [header.name.toLowerCase(), header.value])), ...authHeaders(auth) }, tls: tlsOf(health.tls, secret.healthKey), origin: originOfUrl(health.target || config.url) };
   }
   return NO_RESOURCE_HTTP;
 }

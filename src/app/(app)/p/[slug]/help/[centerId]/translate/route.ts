@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { HELP_LANGUAGES } from '@/core/help/model';
 import { audit } from '@/services/audit/log';
-import { apiAccess } from '@/services/auth/guard';
+import { apiFeature } from '@/services/auth/guard';
 import { prisma } from '@/services/db/client';
 import { translateHelpItem } from '@/services/help/writer';
 
@@ -28,7 +28,7 @@ function sameOrigin(request: Request): boolean {
 export async function POST(request: Request, { params }: { params: Promise<{ slug: string; centerId: string }> }) {
   const { slug, centerId } = await params;
   if (!sameOrigin(request)) return new Response('forbidden', { status: 403 });
-  const user = await apiAccess('help', 'operate', { helpCenter: centerId });
+  const user = await apiFeature('help.translate', { helpCenter: centerId });
   if (!user) return new Response('unauthorized', { status: 401 });
   const center = await prisma.helpCenter.findUnique({ where: { id: centerId }, select: { projectId: true, project: { select: { slug: true } } } });
   if (!center || center.project.slug !== slug) return new Response('not found', { status: 404 });

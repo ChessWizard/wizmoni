@@ -1,4 +1,7 @@
 import type { AccessScope } from '@/core/bots/model';
+import type { Area, ClaimOverrides } from '@/core/auth/claims';
+import { shutBy } from '@/core/auth/claims';
+import type { Feature } from '@/core/auth/features';
 import type { Role } from '@/core/auth/roles';
 
 export const ASSISTANT_GRANTS = [
@@ -79,6 +82,38 @@ export function grantedList(grants: AssistantGrants): AssistantGrant[] {
   return ASSISTANT_GRANTS.filter((grant) => grants[grant]);
 }
 
+export const GRANT_DOORS: Record<AssistantGrant, readonly (Area | Feature)[]> = {
+  metrics: ['resources'],
+  resources: ['resources'],
+  logs: ['resources.logs'],
+  traces: ['resources.traces'],
+  explorer: ['resources.explorer'],
+  data: ['resources.explorer.performance', 'resources.explorer.contents', 'resources.explorer.sql'],
+  findings: ['insights'],
+  incidents: ['incidents'],
+  status: ['reliability'],
+  notifications: ['notifications'],
+  delivery: ['delivery'],
+  tests: ['tests'],
+  costs: ['costs'],
+  dashboards: ['dashboards'],
+  automation: ['flows', 'backups'],
+  security: ['security'],
+  help: ['help'],
+  bots: ['bots'],
+  audit: [],
+  changes: ['assistant.act'],
+};
+
+export function withinClaims(grants: AssistantGrants, layers: readonly ClaimOverrides[]): AssistantGrants {
+  const out = { ...grants };
+  for (const grant of ASSISTANT_GRANTS) {
+    const doors = GRANT_DOORS[grant];
+    if (doors.length && doors.every((door) => layers.some((layer) => shutBy(layer, door)))) out[grant] = false;
+  }
+  return out;
+}
+
 export function isFullAccess(grants: AssistantGrants): boolean {
   return ASSISTANT_GRANTS.every((grant) => grants[grant]);
 }
@@ -100,6 +135,7 @@ export function scopesOfGrants(grants: AssistantGrants): Set<AccessScope> {
   if (grants.tests) scopes.add('tests');
   if (grants.costs) scopes.add('costs');
   if (grants.dashboards) scopes.add('dashboards');
+  if (grants.security) scopes.add('security');
   return scopes;
 }
 

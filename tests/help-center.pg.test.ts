@@ -100,7 +100,7 @@ describe.skipIf(!url)('help center on PostgreSQL', () => {
   });
 
   async function signIn(role: Role) {
-    const user = await prisma.user.create({ data: { email: `help-${role.toLowerCase()}-${suffix}-${users.length}@example.test`, name: `${role} ${suffix}`, passwordHash: 'x', role } });
+    const user = await prisma.user.create({ data: { email: `help-${role.toLowerCase()}-${suffix}-${users.length}@example.test`, name: `${role} ${suffix}`, passwordHash: 'x', allProjects: true, role } });
     users.push(user.id);
     fake.user = { id: user.id, email: user.email, name: user.name, role, locale: 'tr' };
     return user;

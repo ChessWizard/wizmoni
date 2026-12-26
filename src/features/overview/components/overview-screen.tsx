@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import useSWR from 'swr';
-import type { ProjectLive } from '@/services/live/views';
+import type { ProjectLive, ResourceSummary } from '@/services/live/views';
 import type { InstallationSummary } from '@/services/onprem/view';
 import type { InvalidResource } from '@/services/resources/repo';
 import { translateDynamic } from '@/shared/i18n/translate';
@@ -12,7 +12,7 @@ import { fetchJson } from '@/shared/lib/fetcher';
 import { useFormat } from '@/shared/lib/format';
 import { AnimatedNumber, Gauge, Sparkline } from '@/shared/ui/charts';
 import { Icon } from '@/shared/ui/icons';
-import { ResourceMark } from '@/shared/ui/tech-logos';
+import { ResourceMark, variantOf } from '@/shared/ui/tech-logos';
 import { ButtonLink, Empty, PageHead, Panel } from '@/shared/ui/primitives';
 import { SeverityChip, StatusChip, StatusDot } from '@/shared/ui/status';
 import type { Positions } from '@/core/topology/layout';
@@ -49,7 +49,6 @@ export function OverviewScreen({
   initial,
   findings,
   invalid = [],
-  canConfigure = false,
   installation = null,
 }: {
   project: { id: string; slug: string; name: string; description: string | null };
@@ -57,12 +56,40 @@ export function OverviewScreen({
   initial: ProjectLive;
   findings: OverviewFinding[];
   invalid?: InvalidResource[];
-  canConfigure?: boolean;
   installation?: { summary: InstallationSummary | null } | null;
 }) {
   const t = useTranslator();
   const locale = useLocale();
   const format = useFormat();
+  const workOf = ({ kind, headline }: ResourceSummary): string => {
+    const value = (key: string) => (typeof headline[key] === 'number' ? (headline[key] as number) : null);
+    const millis = value('latencyMs') === null ? '—' : `${format.number(value('latencyMs'))} ms`;
+    switch (kind) {
+      case 'nats':
+      case 'cluster':
+        return format.rate(value('workRate'));
+      case 'api':
+      case 'proxy':
+        return format.rate(value('requestRate'));
+      case 'webapp':
+        return value('requestRate') === null ? millis : format.rate(value('requestRate'));
+      case 'redis':
+        return format.rate(value('opsRate'));
+      case 'clickhouse':
+        return format.rate(value('queryRate'));
+      case 'postgres':
+        return format.rate(value('tps'));
+      case 'machine':
+        return format.percent(value('cpuPct') === null ? null : (value('cpuPct') as number) / 100, 0);
+      case 'stack':
+        return value('size') === null ? '—' : `${format.number(value('up') ?? 0)}/${format.number(value('size'))}`;
+      case 'endpoint':
+      case 'zitadel':
+        return millis;
+      default:
+        return format.rate(value('ackRate'));
+    }
+  };
   const { data } = useSWR<ProjectLive>(`/api/projects/${project.id}/live`, fetchJson, {
     refreshInterval: 2500,
     fallbackData: initial,
@@ -76,7 +103,7 @@ export function OverviewScreen({
     return (
       <div className="page">
         <PageHead eyebrow={t('nav.overview')} title={project.name} lede={project.description ?? undefined} />
-        <InvalidResourcesNotice slug={project.slug} resources={invalid} canConfigure={canConfigure} />
+        <InvalidResourcesNotice slug={project.slug} resources={invalid} />
         {installation ? <OnpremCard slug={project.slug} summary={installation.summary} /> : null}
         <div className="panel">
           <Empty
@@ -103,7 +130,7 @@ export function OverviewScreen({
           </>
         }
       />
-      <InvalidResourcesNotice slug={project.slug} resources={invalid} canConfigure={canConfigure} />
+      <InvalidResourcesNotice slug={project.slug} resources={invalid} />
       {installation ? <OnpremCard slug={project.slug} summary={installation.summary} /> : null}
 
       <div className="grid cols-6">
@@ -251,7 +278,7 @@ export function OverviewScreen({
                   </td>
                   <td>
                     <span className="row small">
-                      <ResourceMark kind={resource.kind} platform={resource.headline.platform as string | null | undefined} size={15} />
+                      <ResourceMark kind={resource.kind} platform={resource.headline.platform as string | null | undefined} memberKind={resource.memberKind} variant={variantOf(resource.headline)} size={15} />
                       {t(`kind.${resource.kind}`)}
                     </span>
                   </td>
@@ -259,23 +286,7 @@ export function OverviewScreen({
                     <StatusChip status={resource.status} />
                   </td>
                   <td className="num">
-                    {resource.kind === 'nats' || resource.kind === 'cluster'
-                      ? format.rate(resource.headline.workRate as number | null)
-                      : resource.kind === 'api'
-                        ? format.rate(resource.headline.requestRate as number | null)
-                        : resource.kind === 'redis'
-                          ? format.rate(resource.headline.opsRate as number | null)
-                        : resource.kind === 'clickhouse'
-                          ? format.rate(resource.headline.queryRate as number | null)
-                        : resource.kind === 'postgres'
-                          ? format.rate(resource.headline.tps as number | null)
-                        : resource.kind === 'machine'
-                          ? format.percent(resource.headline.cpuPct === null || resource.headline.cpuPct === undefined ? null : (resource.headline.cpuPct as number) / 100, 0)
-                        : resource.kind === 'endpoint'
-                        ? resource.headline.latencyMs === null || resource.headline.latencyMs === undefined
-                          ? '—'
-                          : `${format.number(resource.headline.latencyMs as number)} ms`
-                        : format.rate(resource.headline.ackRate as number | null)}
+                    {workOf(resource)}
                   </td>
                   <td className="num">{format.compact(resource.headline.backlog as number | null)}</td>
                   <td className="num faint">{format.ago(resource.collectedAt)}</td>

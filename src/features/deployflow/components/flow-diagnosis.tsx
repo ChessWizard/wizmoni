@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import type { FlowDefinition } from '@/core/deployflow/model';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { FlowDiagnosisView } from '@/services/deployflow/diagnosis';
 import { useTranslator } from '@/shared/i18n/provider';
 import { useFormat } from '@/shared/lib/format';
@@ -12,10 +13,12 @@ import { ModelPicker, useModelChoice, useModelPick } from '@/features/assistant/
 import { settled } from '@/features/assistant/deferred';
 import { diagnoseFlowRunAction } from '../actions';
 import { useIssueText } from './flow-parts';
+import { InlineMarkdown } from '@/shared/ui/markdown';
 
 const RETRY_TONE: Record<'now' | 'afterFix' | 'no', Tone> = { now: 'ok', afterFix: 'warn', no: 'crit' };
 
-export function FlowDiagnosisPanel({ projectId, runId, definition, diagnoses, canOperate, onSelect }: { projectId: string; runId: string; definition: FlowDefinition; diagnoses: FlowDiagnosisView[]; canOperate: boolean; onSelect: (stepId: string) => void }) {
+export function FlowDiagnosisPanel({ projectId, runId, definition, diagnoses, onSelect }: { projectId: string; runId: string; definition: FlowDefinition; diagnoses: FlowDiagnosisView[]; onSelect: (stepId: string) => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const router = useRouter();
   const format = useFormat();
@@ -43,7 +46,7 @@ export function FlowDiagnosisPanel({ projectId, runId, definition, diagnoses, ca
       title={t('deployflow.diagnosis.title')}
       icon="assistant"
       actions={
-        canOperate ? (
+        allowed('delivery.deployFlows.claude') ? (
           <div className="flow-claude-actions">
             <ModelPicker choice={choice} value={pick} onChange={setPick} />
             <button type="button" className="btn btn-sm btn-primary" disabled={pending} onClick={run}>
@@ -68,14 +71,21 @@ export function FlowDiagnosisPanel({ projectId, runId, definition, diagnoses, ca
             ) : null}
           </div>
           <p className="small">
-            <strong>{result.summary}</strong>
+            <strong>
+              <InlineMarkdown text={result.summary} />
+            </strong>
           </p>
-          <p className="small">{result.explanation}</p>
+          <p className="small">
+            <InlineMarkdown text={result.explanation} />
+          </p>
           {result.actions.length ? (
             <ol className="small flow-actions">
               {result.actions.map((action, index) => (
                 <li key={`${action.title}-${index}`}>
-                  <strong>{action.title}</strong> — {action.detail}
+                  <strong>
+                    <InlineMarkdown text={action.title} />
+                  </strong>{' '}
+                  — <InlineMarkdown text={action.detail} />
                 </li>
               ))}
             </ol>

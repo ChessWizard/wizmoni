@@ -46,7 +46,7 @@ export function slackSettingsProblem(settings: Pick<SlackSettings, 'defaultProje
   return null;
 }
 
-export const SLACK_BOT_SCOPES = ['app_mentions:read', 'chat:write', 'im:history', 'im:read', 'im:write', 'channels:history', 'groups:history', 'users:read', 'users:read.email'] as const;
+export const SLACK_BOT_SCOPES = ['app_mentions:read', 'chat:write', 'im:history', 'im:read', 'im:write', 'channels:history', 'groups:history', 'users:read', 'users:read.email', 'files:read'] as const;
 export const SLACK_BOT_EVENTS = ['app_mention', 'message.im', 'message.channels', 'message.groups'] as const;
 
 export function slackManifest(name: string, description: string): Record<string, unknown> {

@@ -39,8 +39,8 @@ describe.skipIf(!url)('assistant access on PostgreSQL', () => {
     const project = await prisma.project.create({ data: { slug: `aa-${suffix}`, name: `AA ${suffix}` } });
     ids.project = project.id;
     await prisma.resource.create({ data: { projectId: project.id, kind: 'clickhouse', name: 'events-ch', config: { url: 'http://ch.invalid:8123' } } });
-    const support = await prisma.user.create({ data: { email: `aa-s-${suffix}@example.test`, name: 'Support', passwordHash: 'x', role: 'SUPPORT' } });
-    const admin = await prisma.user.create({ data: { email: `aa-a-${suffix}@example.test`, name: 'Admin', passwordHash: 'x', role: 'ADMIN' } });
+    const support = await prisma.user.create({ data: { email: `aa-s-${suffix}@example.test`, name: 'Support', passwordHash: 'x', allProjects: true, role: 'SUPPORT' } });
+    const admin = await prisma.user.create({ data: { email: `aa-a-${suffix}@example.test`, name: 'Admin', passwordHash: 'x', allProjects: true, role: 'ADMIN' } });
     ids.users.push(support.id, admin.id);
 
     const before = await access.projectAssistantGrants(support.id, project.id);

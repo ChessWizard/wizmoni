@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import type { Coverage, DependencyImpact, DependencyRow, FailureBehaviour } from '@/core/planning/dependencies';
 import { FAILURE_BEHAVIOURS } from '@/core/planning/dependencies';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { useFormat } from '@/shared/lib/format';
@@ -16,13 +17,14 @@ import { VerdictChip } from './shared';
 
 const BEHAVIOUR_TONE: Record<FailureBehaviour, 'crit' | 'warn' | 'ok' | 'info' | 'muted'> = { unknown: 'muted', fails: 'crit', degrades: 'warn', queues: 'info', unaffected: 'ok' };
 
-function BehaviourEditor({ project, item, canConfigure }: { project: { id: string }; item: DependencyImpact; canConfigure: boolean }) {
+function BehaviourEditor({ project, item }: { project: { id: string }; item: DependencyImpact }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const [behaviour, setBehaviour] = useState<FailureBehaviour>(item.behaviour ?? 'unknown');
   const [note, setNote] = useState(item.note);
   const [error, setError] = useState<string | null>(null);
   if (!item.relationId) return <span className="xs faint">{t('deps.indirect')}</span>;
-  if (!canConfigure)
+  if (!allowed('planning.dependencies.manage'))
     return (
       <span>
         <Chip tone={BEHAVIOUR_TONE[item.behaviour ?? 'unknown']}>{t(`deps.behaviour.${item.behaviour ?? 'unknown'}` as MessageKey)}</Chip>
@@ -57,7 +59,8 @@ function BehaviourEditor({ project, item, canConfigure }: { project: { id: strin
   );
 }
 
-function Detail({ project, row, names, canConfigure, chaosEnabled }: { project: { id: string; slug: string }; row: DependencyRow; names: Map<string, string>; canConfigure: boolean; chaosEnabled: boolean }) {
+function Detail({ project, row, names, chaosEnabled }: { project: { id: string; slug: string }; row: DependencyRow; names: Map<string, string>; chaosEnabled: boolean }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   return (
@@ -65,7 +68,7 @@ function Detail({ project, row, names, canConfigure, chaosEnabled }: { project: 
       title={t('deps.ifDown', { name: row.name })}
       icon="alert"
       actions={
-        canConfigure ? (
+        allowed('tests.chaos.manage') ? (
           <Link className="btn btn-sm" href={`/p/${project.slug}/tests?tab=chaos&target=${encodeURIComponent(row.nodeId)}`}>
             {t('deps.planExperiment')}
           </Link>
@@ -113,7 +116,7 @@ function Detail({ project, row, names, canConfigure, chaosEnabled }: { project: 
                     <td className="small">{t(`system.impact.${item.impact}` as MessageKey)}</td>
                     <td className="num">{item.rate === null ? '—' : format.rate(item.rate)}</td>
                     <td>
-                      <BehaviourEditor key={`${item.relationId}:${item.behaviour}:${item.note}`} project={project} item={item} canConfigure={canConfigure} />
+                      <BehaviourEditor key={`${item.relationId}:${item.behaviour}:${item.note}`} project={project} item={item} />
                     </td>
                   </tr>
                 ))}
@@ -127,7 +130,7 @@ function Detail({ project, row, names, canConfigure, chaosEnabled }: { project: 
   );
 }
 
-export function DependenciesView({ project, rows, coverage, canConfigure, chaosEnabled }: { project: { id: string; slug: string }; rows: DependencyRow[]; coverage: Coverage; canConfigure: boolean; chaosEnabled: boolean }) {
+export function DependenciesView({ project, rows, coverage, chaosEnabled }: { project: { id: string; slug: string }; rows: DependencyRow[]; coverage: Coverage; chaosEnabled: boolean }) {
   const t = useTranslator();
   const names = new Map(rows.map((row) => [row.nodeId, row.name]));
   const [selected, setSelected] = useState<string | null>(rows[0]?.nodeId ?? null);
@@ -183,7 +186,7 @@ export function DependenciesView({ project, rows, coverage, canConfigure, chaosE
                 <tr key={item.nodeId} className={item.nodeId === row?.nodeId ? 'selected' : undefined} onClick={() => setSelected(item.nodeId)} style={{ cursor: 'pointer' }}>
                   <td>
                     <span className="row" style={{ gap: 6 }}>
-                      <ResourceMark kind={item.kind} platform={item.platform} size={13} />
+                      <ResourceMark kind={item.kind} platform={item.platform} variant={item.variant} size={13} />
                       <b>{item.name}</b>
                       {item.spof === 'CRIT' || item.spof === 'WARN' ? <Chip tone={item.spof === 'CRIT' ? 'crit' : 'warn'}>{t('deps.spof')}</Chip> : null}
                     </span>
@@ -201,7 +204,7 @@ export function DependenciesView({ project, rows, coverage, canConfigure, chaosE
           {t('deps.riskHint')}
         </div>
       </Panel>
-      {row ? <Detail project={project} row={row} names={names} canConfigure={canConfigure} chaosEnabled={chaosEnabled} /> : null}
+      {row ? <Detail project={project} row={row} names={names} chaosEnabled={chaosEnabled} /> : null}
     </div>
   );
 }

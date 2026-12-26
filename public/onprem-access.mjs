@@ -14,7 +14,7 @@ import { Duplex, Readable } from 'node:stream';
 import tls from 'node:tls';
 import { pathToFileURL } from 'node:url';
 
-export const VERSION = '1.0.0';
+export const VERSION = '1.1.0';
 export const PROTOCOL = 1;
 export const FRAME = { open: 1, accept: 2, data: 3, credit: 4, end: 5, reset: 6, state: 7 };
 export const WINDOW = 1024 * 1024;
@@ -994,12 +994,14 @@ const IMAGE_TYPES = [
   ['redis', /(^|\/)(redis|redis-stack[\w-]*|valkey|keydb|dragonfly)([:@]|$)/i],
   ['clickhouse', /(^|\/)clickhouse[\w-]*([:@]|$)/i],
   ['nats', /(^|\/)nats([:@]|$)/i],
+  ['zitadel', /(^|\/)zitadel([:@]|$)/i],
 ];
 const UNIT_TYPES = [
   ['postgres', /^postgres(ql)?([@.-]|$)/i],
   ['redis', /^(redis|valkey|keydb)([@.-]|$)/i],
   ['clickhouse', /^clickhouse([@.-]|$)/i],
   ['nats', /^nats([@.-]|$)/i],
+  ['zitadel', /^zitadel([@.]|$)/i],
 ];
 const typeOf = (types, text) => types.find(([, pattern]) => pattern.test(text))?.[0] ?? 'app';
 const TYPE_PORTS = {
@@ -1010,6 +1012,7 @@ const TYPE_PORTS = {
     { port: 8222, guard: 'nats-monitor' },
     { port: 4222, guard: 'nats' },
   ],
+  zitadel: [{ port: 8080, guard: 'zitadel' }],
   app: [],
 };
 const TYPE_LOGIN = {
@@ -1444,6 +1447,17 @@ export class Places {
     const address = await container.engine.address(container, await this.inspect(container));
     if (!address) throw new Error(`${service.name} has no address on this server.`);
     return address;
+  }
+
+  async outside(service) {
+    const container = service.type === 'zitadel' ? (service.containers.find((item) => item.state === 'running') ?? service.containers[0]) : null;
+    const values = container ? envOf(await this.inspect(container)) : {};
+    const host = plainText(values.ZITADEL_EXTERNALDOMAIN ?? '', 200);
+    if (!/^[A-Za-z0-9.-]+$/.test(host)) return { host: '', url: '' };
+    const secure = !/^(false|f|0)$/i.test(values.ZITADEL_EXTERNALSECURE ?? '');
+    const port = Number(values.ZITADEL_EXTERNALPORT) || 8080;
+    const place = port === (secure ? 443 : 80) ? host : `${host}:${port}`;
+    return { host: place, url: `${secure ? 'https' : 'http'}://${place}` };
   }
 
   async login(service) {
@@ -2005,6 +2019,25 @@ const serveHttp = httpDoor(async ({ request, response, url, places, service, doo
   return relay({ host: await places.address(service), port: door.port }, response, { method: request.method, path: `${url.pathname}${url.search}`, headers: { host: door.hostname || `${service.host || 'localhost'}:${door.port}` }, timeoutMs: 30_000 });
 });
 
+const ZITADEL_PAGES = /^\/(?:debug\/(?:healthz|ready|metrics)|\.well-known\/openid-configuration|admin\/v1\/(?:healthz|instances\/me|smtp|policies\/[a-z_/-]{1,60})|v2\/features\/instance)$/;
+const ZITADEL_PEOPLE = /^\/v2\/users\/[A-Za-z0-9_-]{1,100}(?:\/authentication_methods)?$/;
+const ZITADEL_LISTS = /^\/(?:admin\/v1\/(?:[a-z_-]{1,40}\/){1,4}_search|v2\/(?:users|users\/(?:pats|keys)\/search|sessions\/search|organizations\/_search)|zitadel\.project\.v2\.ProjectService\/ListProjects|zitadel\.application\.v2\.ApplicationService\/ListApplications|zitadel\.internal_permission\.v2\.InternalPermissionService\/ListAdministrators)$/;
+
+const serveZitadel = httpDoor(async ({ request, response, url, places, service, door, allowed, note, exporting }) => {
+  const { method } = request;
+  const path = url.pathname;
+  const copy = method === 'POST' && path === '/admin/v1/export';
+  const personal = (method === 'GET' && ZITADEL_PEOPLE.test(path)) || (method === 'POST' && ZITADEL_LISTS.test(path));
+  if (!copy && !personal && !(method === 'GET' && ZITADEL_PAGES.test(path))) throw new Refused(`${method} ${plainText(path)} is not allowed.`);
+  if (copy && !exporting) throw new Refused('Taking a copy of ZITADEL needs the permission for copies.');
+  if (personal && !allowed.has('data')) throw new Refused('Reading the users and events of ZITADEL is not allowed on this server.');
+  const body = method === 'POST' ? await bodyOf(request) : undefined;
+  note(`${method} ${path}`);
+  const passed = Object.fromEntries(['authorization', 'accept', 'content-type', 'connect-protocol-version', 'x-forwarded-proto'].filter((name) => request.headers[name]).map((name) => [name, request.headers[name]]));
+  const host = request.headers['x-zitadel-instance-host'] || (await places.outside(service)).host;
+  return relay({ host: await places.address(service), port: door.port }, response, { method, path: `${path}${url.search}`, body, headers: { ...passed, ...(host ? { host, 'x-zitadel-instance-host': host } : {}) }, timeoutMs: copy ? 600_000 : 60_000 });
+});
+
 async function serveOpen(channel, { places, service, door, note }) {
   const socket = await connectTo(await places.address(service), door.port);
   note(`connection to port ${door.port}`);
@@ -2290,7 +2323,7 @@ export function openPolicy(value, now = Date.now()) {
   };
 }
 
-const GUARD_GRANT = { docker: 'observe', agent: null, postgres: 'observe', redis: 'observe', clickhouse: 'observe', nats: 'observe', 'nats-monitor': 'observe', http: 'observe', open: 'observe' };
+const GUARD_GRANT = { docker: 'observe', agent: null, postgres: 'observe', redis: 'observe', clickhouse: 'observe', nats: 'observe', 'nats-monitor': 'observe', zitadel: 'observe', http: 'observe', open: 'observe' };
 
 const ASSISTANT_GRANTS = ['observe', 'logs', 'data', 'assistant'];
 const HAND_OVER_MS = 20_000;
@@ -2336,6 +2369,7 @@ export class Agent {
       clickhouse: serveClickhouse,
       nats: serveNats,
       'nats-monitor': serveNatsMonitor,
+      zitadel: serveZitadel,
       http: serveHttp,
       open: serveOpen,
     };
@@ -2364,6 +2398,8 @@ export class Agent {
       problem = plainText(error.message, 300);
     }
     const settings = policy.allowed.has('settings') ? await this.settings().catch(() => null) : null;
+    const outside = Object.fromEntries(await Promise.all(services.filter((item) => item.type === 'zitadel').map(async (item) => [item.name, await this.places.outside(item).then(({ url }) => url, () => '')])));
+    const portsOf = (item) => [...new Set(item.containers.flatMap(({ raw }) => (raw?.Ports ?? []).filter((port) => port.Type !== 'udp' && port.PrivatePort).map((port) => port.PrivatePort)))].sort((a, b) => a - b).slice(0, 20);
     const databases = Object.fromEntries(await Promise.all(services.filter((item) => item.type === 'postgres').map(async (item) => [item.name, await this.places.login(item).then((login) => plainText(login.database, 80), () => '')])));
     return {
       agent: VERSION,
@@ -2374,7 +2410,7 @@ export class Agent {
       paused: policy.paused,
       console: policy.console,
       machine: { name: plainText(os.hostname(), 120), os: plainText(`${os.type()} ${os.release()}`, 120), arch: os.arch(), cores: os.cpus().length, memory: os.totalmem() },
-      services: services.slice(0, 200).map((item) => ({ name: item.name, title: item.title, type: item.type, container: item.container, project: plainText(item.project, 80), state: item.state, ...(item.kept ? { kept: true } : {}), ...(item.unit ? { unit: true } : {}), ports: item.ports.map((door) => ({ port: door.port, guard: door.guard, ...(door.paths ? { paths: door.paths.slice(0, 20) } : {}) })), database: databases[item.name] })),
+      services: services.slice(0, 200).map((item) => ({ name: item.name, title: item.title, type: item.type, image: plainText(item.containers[0]?.unit ? '' : (item.containers[0]?.image ?? ''), 300), address: outside[item.name] ?? '', exposes: portsOf(item), container: item.container, project: plainText(item.project, 80), state: item.state, ...(item.kept ? { kept: true } : {}), ...(item.unit ? { unit: true } : {}), ports: item.ports.map((door) => ({ port: door.port, guard: door.guard, ...(door.paths ? { paths: door.paths.slice(0, 20) } : {}) })), database: databases[item.name] })),
       commands: policy.allowed.has('commands') ? this.commands().map(({ name, title, note, args }) => ({ name, title, note, args })) : [],
       settings: settings ? { count: Object.keys(settings.names).length, at: settings.at } : null,
       problem,

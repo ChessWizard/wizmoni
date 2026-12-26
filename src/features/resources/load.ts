@@ -1,11 +1,18 @@
-import { CLUSTERABLE_KINDS } from '@/core/resources/kinds';
 import type { ResourceRecord } from '@/services/resources/repo';
+import { variantOf } from '@/shared/ui/tech-logos';
 import type { MemberCandidate } from './components/resource-form';
 
-/** The servers of a project that a cluster can group, with the cluster each is already in. */
+/** The resources of a project that a cluster or a product group can take, with the group each is already in. */
 export function memberCandidates(resources: ResourceRecord[]): MemberCandidate[] {
   const names = new Map(resources.map((resource) => [resource.id, resource.name]));
-  return resources
-    .filter((resource) => (CLUSTERABLE_KINDS as readonly string[]).includes(resource.kind))
-    .map((resource) => ({ id: resource.id, name: resource.name, kind: resource.kind, clusterId: resource.clusterId, clusterName: resource.clusterId ? (names.get(resource.clusterId) ?? null) : null }));
+  return resources.map((resource) => ({
+    id: resource.id,
+    name: resource.name,
+    kind: resource.kind,
+    variant: variantOf(resource.config as unknown as Record<string, unknown>),
+    clusterId: resource.clusterId,
+    clusterName: resource.clusterId ? (names.get(resource.clusterId) ?? null) : null,
+    stackId: resource.stackId,
+    stackName: resource.stackId ? (names.get(resource.stackId) ?? null) : null,
+  }));
 }

@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { SloRow, SloSources } from '@/services/slo/manage';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -24,7 +25,8 @@ export function burnTone(burn: number | null, threshold: number | null): 'crit' 
   return burn >= 1 ? 'warn' : 'muted';
 }
 
-export function SlosView({ project, rows, sources, services, canConfigure }: { project: { id: string; slug: string }; rows: SloRow[]; sources: SloSources; services: string[]; canConfigure: boolean }) {
+export function SlosView({ project, rows, sources, services }: { project: { id: string; slug: string }; rows: SloRow[]; sources: SloSources; services: string[] }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const [editing, setEditing] = useState<SloRow | 'new' | null>(null);
@@ -34,7 +36,7 @@ export function SlosView({ project, rows, sources, services, canConfigure }: { p
         title={t('slo.title')}
         icon="target"
         actions={
-          canConfigure ? (
+          allowed('reliability.slos.manage') ? (
             <button type="button" className="btn btn-primary btn-sm" onClick={() => setEditing('new')}>
               <Icon name="plus" size={14} />
               {t('slo.new')}
@@ -92,7 +94,7 @@ export function SlosView({ project, rows, sources, services, canConfigure }: { p
                     </span>
                   </div>
                   {row.hoursLeft !== null && row.hoursLeft < row.windowDays * 24 ? <div className="xs" style={{ color: 'var(--warn)' }}>{t('slo.exhaustsIn', { hours: format.number(row.hoursLeft, 1) })}</div> : null}
-                  {canConfigure ? (
+                  {allowed('reliability.slos.manage') ? (
                     <div className="row wrap" style={{ gap: 6 }}>
                       <button type="button" className="btn btn-sm btn-ghost" onClick={() => setEditing(row)}>
                         <Icon name="edit" size={13} />

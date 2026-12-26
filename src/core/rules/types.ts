@@ -47,6 +47,7 @@ export interface BackupPolicyView {
   enabled: boolean;
   strategy: string;
   everyMinutes: number;
+  shared?: boolean;
   runs: BackupRunView[];
 }
 

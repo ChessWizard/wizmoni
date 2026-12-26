@@ -38,7 +38,7 @@ function OpenRequest({ data, request, onFlash }: { data: EnvironmentsData; reque
   const [pending, start] = useTransition();
   const environment = data.environments.find((item) => item.targets.some((target) => target.id === request.summary.targetId));
   const target = environment?.targets.find((item) => item.id === request.summary.targetId);
-  const mayLook = target && data.rights.operate && (!target.secrets || data.rights.secretsView);
+  const mayLook = target && data.rights.sync && (!target.secrets || data.rights.secretsView);
   const act = (run: () => Promise<{ ok?: string; error?: string; detail?: string } | null | undefined>) =>
     start(async () => {
       setFailure(null);

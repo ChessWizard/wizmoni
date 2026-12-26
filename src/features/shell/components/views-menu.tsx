@@ -29,6 +29,7 @@ export interface ViewsProject {
   id: string;
   slug: string;
   name: string;
+  views?: boolean;
 }
 
 export function useProjectViews(projectId: string | null) {
@@ -288,7 +289,7 @@ export function ViewsMenu({ project, onSave, onEdit }: { project: ViewsProject; 
 export function usePinnedEntries(project: ViewsProject | null): NavEntry[] {
   const pathname = usePathname();
   const params = useSearchParams();
-  const { data } = useProjectViews(project?.id ?? null);
+  const { data } = useProjectViews(project && project.views !== false ? project.id : null);
   if (!project) return [];
   const query = params.toString();
   const here = viewOf(pathname, query ? `?${query}` : '', project.slug);

@@ -196,6 +196,10 @@ export const loadImportSchema = z.object({
 });
 export type LoadImport = z.infer<typeof loadImportSchema>;
 
+export function loadKind(kind: string | null | undefined): 'api' | 'worker' | null {
+  return kind === 'worker' ? 'worker' : kind === 'api' || kind === 'webapp' ? 'api' : null;
+}
+
 export interface ServerWindow {
   kind: 'api' | 'worker';
   rate: Sample[];

@@ -68,7 +68,7 @@ describe('assistant console', () => {
   it('expires proposals after a day and describes its tools and block to Claude', () => {
     expect(actionExpired(0, ACTION_TTL_MS)).toBe(false);
     expect(actionExpired(0, ACTION_TTL_MS + 1)).toBe(true);
-    expect(CONSOLE_TOOLS.map((tool) => tool.name)).toEqual(['list_findings', 'list_incidents', 'get_incident', 'get_status_page', 'list_releases', 'list_pipelines', 'list_pull_requests', 'list_deploy_checks', 'list_test_runs', 'list_job_runs', 'get_costs', 'list_dashboards', 'read_dashboard', 'list_environments', 'get_installation', 'list_rules', 'get_resource', 'propose_change']);
+    expect(CONSOLE_TOOLS.map((tool) => tool.name)).toEqual(['list_findings', 'list_incidents', 'get_incident', 'get_status_page', 'list_releases', 'list_pipelines', 'list_pull_requests', 'list_deploy_checks', 'list_test_runs', 'list_job_runs', 'get_costs', 'list_dashboards', 'read_dashboard', 'list_environments', 'get_installation', 'get_security', 'list_rules', 'get_resource', 'propose_change']);
     expect(CHAT_SYSTEM).toContain('wizmoni-action');
   });
 });

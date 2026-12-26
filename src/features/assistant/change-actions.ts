@@ -5,17 +5,26 @@ import { z } from 'zod';
 import type { ActionInput, ActionView } from '@/core/claude/console';
 import { actionInputSchema, mergeConfig, stableJson } from '@/core/claude/console';
 import { describeError } from '@/core/format/errors';
+import { flowTemplate } from '@/core/flows/templates';
 import { ruleByKey } from '@/core/rules/catalog';
 import type { ActionRefs } from '@/services/assistant/actions';
 import { actionSnapshot, actionView, patchComponent } from '@/services/assistant/actions';
 import { audit } from '@/services/audit/log';
-import { Forbidden, requireAccess } from '@/services/auth/guard';
+import { Forbidden, requireFeature } from '@/services/auth/guard';
 import { prisma } from '@/services/db/client';
+import { getLocale } from '@/services/panel/locale';
 import { getResource } from '@/services/resources/repo';
+import { securitySettings } from '@/services/security/scan';
 import { statusSettings } from '@/services/status/page';
+import { saveFlowAction } from '@/features/flows/actions';
 import { acknowledgeIncidentAction, resolveIncidentAction } from '@/features/incidents/actions';
 import { findingLifecycleAction, resetRuleAction, saveRuleAction } from '@/features/insights/actions';
 import { saveResourceAction } from '@/features/resources/actions';
+import type { Locale } from '@/shared/i18n/config';
+import { DEFAULT_LOCALE } from '@/shared/i18n/config';
+import { createTranslator, translateDynamic } from '@/shared/i18n/translate';
+import type { ScanActionResult } from '@/features/security/scan-actions';
+import { blockAction, closeAttackAction, liftBlockAction, startProfileAction, startScanAction } from '@/features/security/scan-actions';
 import { postStatusUpdateAction, saveStatusPageAction, setStatusDisplayAction } from '@/features/status/actions';
 
 interface Project {
@@ -25,6 +34,12 @@ interface Project {
 }
 
 const failed = (result: unknown): string | null => (result && typeof result === 'object' && 'error' in result && typeof result.error === 'string' ? result.error : null);
+
+const readerLocale = (): Promise<Locale> => getLocale().catch((): Locale => DEFAULT_LOCALE);
+
+async function said(result: ScanActionResult): Promise<string | null> {
+  return 'error' in result ? translateDynamic(await readerLocale(), result.error, result.params, result.error) : null;
+}
 
 async function run(project: Project, input: ActionInput, refs: ActionRefs): Promise<string | null> {
   if (input.kind === 'rule.update' || input.kind === 'statusPage.update' || input.kind === 'resource.update') {
@@ -104,6 +119,31 @@ async function run(project: Project, input: ActionInput, refs: ActionRefs): Prom
         }),
       );
     }
+    case 'security.scan':
+      return failed(
+        refs.profileId
+          ? await startProfileAction(project.id, refs.profileId)
+          : await startScanAction(project.id, { name: 'security.scan.onceName', scope: { depth: input.depth ?? 'standard', resourceIds: refs.resourceIds ?? [] }, notify: {} }),
+      );
+    case 'security.block': {
+      const { blocking } = await securitySettings(project.id);
+      return said(await blockAction(project.id, { addresses: refs.addresses ?? [], hours: input.hours ?? blocking.hours, reason: input.reason, attackId: refs.attackId ?? null }));
+    }
+    case 'security.unblock': {
+      for (const id of refs.blockIds ?? []) {
+        const problem = await said(await liftBlockAction(project.id, id));
+        if (problem) return problem;
+      }
+      return null;
+    }
+    case 'security.dismiss':
+      return failed(await closeAttackAction(project.id, refs.attackId ?? '', input.note));
+    case 'security.flow': {
+      const t = createTranslator(await readerLocale());
+      return failed(
+        await saveFlowAction(project.id, null, { name: input.name ?? t(`flow.template.${input.template}.name`), ...flowTemplate(input.template, t('flow.template.breach.message')), condition: null, dryRun: true, enabled: false }),
+      );
+    }
   }
 }
 
@@ -114,7 +154,7 @@ export async function decideAssistantActionAction(actionId: string, decision: 'a
   if (!choice.success) return { error: 'form.error.invalid' };
   const row = await prisma.assistantAction.findUnique({ where: { id: actionId } });
   if (!row) return { error: 'assistant.action.error.gone' };
-  const user = await requireAccess('assistant', 'operate', row.projectId);
+  const user = await requireFeature('assistant.act', row.projectId);
   const view = actionView(row);
   if (view.status !== 'PENDING') return { error: view.status === 'EXPIRED' ? 'assistant.action.error.expired' : 'assistant.action.error.decided' };
   const project = await prisma.project.findUnique({ where: { id: row.projectId }, select: { id: true, name: true, slug: true } });

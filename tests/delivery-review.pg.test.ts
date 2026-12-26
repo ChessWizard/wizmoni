@@ -179,7 +179,7 @@ describe.skipIf(!url)('Inline pull request review and the Claude code review on 
   const originalSecret = process.env.AUTH_SECRET;
 
   async function user(name: string, role: 'ADMIN' | 'DEVELOPER' | 'VIEWER') {
-    const made = await prisma.user.create({ data: { email: `${name}-${suffix}@example.test`, name: `${name} ${suffix}`, passwordHash: 'x', role } });
+    const made = await prisma.user.create({ data: { email: `${name}-${suffix}@example.test`, name: `${name} ${suffix}`, passwordHash: 'x', allProjects: true, role } });
     users.push(made.id);
     return { id: made.id, email: made.email, name: made.name, role, locale: null };
   }

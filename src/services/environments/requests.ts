@@ -1,10 +1,10 @@
 import type { EnvRequest } from '@prisma/client';
-import { parseClaims, permits } from '@/core/auth/claims';
+import { allows, parseClaims } from '@/core/auth/claims';
 import type { EntryInput, ImportInput, TargetKind } from '@/core/environments/model';
 import { canDecide } from '@/core/environments/model';
 import { restartsRuntime } from '@/core/environments/plan';
 import { projectMembers } from '@/services/auth/access';
-import { accessFor } from '@/services/auth/claims';
+import { accessWithin, roleTemplates } from '@/services/auth/claims';
 import { decryptJson, encryptJson } from '@/services/auth/crypto';
 import { prisma } from '@/services/db/client';
 import { notify } from '@/services/notifications/notify';
@@ -103,13 +103,13 @@ export async function applyChange(environment: EnvironmentWithStore, change: Env
 }
 
 export async function approversOf(projectId: string): Promise<string[]> {
-  const [{ members }, users] = await Promise.all([projectMembers(projectId), prisma.user.findMany({ where: { disabled: false }, select: { id: true, claims: true } })]);
+  const [{ members, limits }, users, templates] = await Promise.all([projectMembers(projectId), prisma.user.findMany({ where: { disabled: false }, select: { id: true, claims: true } }), roleTemplates()]);
   const claims = new Map(users.map((user) => [user.id, parseClaims(user.claims)]));
   const out: string[] = [];
   for (const member of members) {
     if (member.disabled || !member.effective) continue;
-    const access = await accessFor({ role: member.globalRole, claims: claims.get(member.userId) ?? {} }, member.effective);
-    if (permits(access, 'secrets', 'configure')) out.push(member.userId);
+    const access = accessWithin({ role: member.globalRole, claims: claims.get(member.userId) ?? {} }, { role: member.effective, own: member.own, limits }, templates);
+    if (allows(access, 'secrets.approve')) out.push(member.userId);
   }
   return out;
 }

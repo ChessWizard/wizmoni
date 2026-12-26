@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { ProductView } from '@/services/onprem/view';
 import { useTranslator } from '@/shared/i18n/provider';
 import { useFormat } from '@/shared/lib/format';
@@ -11,12 +12,13 @@ import { Chip, Empty, Panel } from '@/shared/ui/primitives';
 import { KindChip, ReleaseChip, SupportChip } from '@/features/onprem/components/onprem-bits';
 import { ReleaseDialog, UploadDialog } from './release-dialogs';
 
-export function ProductReleases({ product, canOperate }: { product: ProductView; canOperate: boolean }) {
+export function ProductReleases({ product }: { product: ProductView }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const router = useRouter();
   const [open, setOpen] = useState<'upload' | 'new' | null>(null);
-  const actions = canOperate ? (
+  const actions = allowed('products.releases') ? (
     <div className="row wrap">
       <button type="button" className="btn" onClick={() => setOpen('new')}>
         <Icon name="edit" size={15} />

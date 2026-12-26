@@ -1,4 +1,6 @@
-import { permits } from '@/core/auth/claims';
+import type { Feature } from '@/core/auth/features';
+import { openTabs, tabOf } from '@/core/auth/tabs';
+import { notFound } from 'next/navigation';
 import { requireUser } from '@/services/auth/guard';
 import { prisma } from '@/services/db/client';
 import { serverTranslator } from '@/services/panel/translator';
@@ -22,16 +24,17 @@ import { TestsOverviewView } from '@/features/tests/components/tests-overview';
 const TABS = ['overview', 'scenarios', 'runs', 'loadtests', 'chaos'] as const;
 type Tab = (typeof TABS)[number];
 const TAB_ICON: Record<Tab, IconName> = { overview: 'overview', scenarios: 'flask', runs: 'logs', loadtests: 'gauge', chaos: 'zap' };
+const TAB_FEATURE: Partial<Record<Tab, Feature>> = { scenarios: 'tests.scenarios', runs: 'tests.runs', loadtests: 'tests.loadTests', chaos: 'tests.chaos' };
 
 export default async function TestsPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ tab?: string; target?: string }> }) {
   const { slug } = await params;
   const query = await searchParams;
   const [, project, t] = await Promise.all([requireUser(), loadProjectArea(slug, 'tests'), serverTranslator()]);
-  const tab: Tab = (TABS as readonly string[]).includes(query.tab ?? '') ? (query.tab as Tab) : 'overview';
+  const tabs = openTabs(project.access, TABS, TAB_FEATURE);
+  const tab = tabOf(query.tab, tabs);
+  if (!tab) notFound();
   const base = `/p/${project.slug}/tests`;
   const ref = { id: project.id, slug: project.slug };
-  const canOperate = permits(project.access, 'tests', 'operate');
-  const canConfigure = permits(project.access, 'tests', 'configure');
   const active = await activeRun(project.id);
 
   let body: React.ReactNode = null;
@@ -42,15 +45,15 @@ export default async function TestsPage({ params, searchParams }: { params: Prom
       scenarioRows(project.id),
       prisma.resource.findMany({ where: { projectId: project.id, enabled: true }, select: { id: true, name: true, kind: true }, orderBy: { name: 'asc' } }),
     ]);
-    body = <ScenariosView project={ref} rows={rows} resources={resources} canOperate={canOperate} />;
+    body = <ScenariosView project={ref} rows={rows} resources={resources} />;
   } else if (tab === 'runs') {
     body = <RunsView project={ref} rows={await runRows(project.id, { limit: 200 })} />;
   } else if (tab === 'loadtests') {
     const [rows, resources] = await Promise.all([
       loadTestRows(project.id),
-      prisma.resource.findMany({ where: { projectId: project.id, kind: { in: ['api', 'worker'] } }, select: { id: true, name: true, kind: true }, orderBy: { name: 'asc' } }),
+      prisma.resource.findMany({ where: { projectId: project.id, kind: { in: ['api', 'webapp', 'worker'] } }, select: { id: true, name: true, kind: true }, orderBy: { name: 'asc' } }),
     ]);
-    body = <LoadTestsView project={ref} rows={rows} resources={resources} endpoint={publicUrl('/api/ingest/loadtests') ?? null} canOperate={canOperate} />;
+    body = <LoadTestsView project={ref} rows={rows} resources={resources} endpoint={publicUrl('/api/ingest/loadtests') ?? null} />;
   } else {
     const [settings, experiments, runs, model] = await Promise.all([planningSettings(project.id), experimentRows(project.id), chaosRunRows(project.id), systemModel(project.id)]);
     const resources = model.nodes
@@ -58,14 +61,14 @@ export default async function TestsPage({ params, searchParams }: { params: Prom
       .map((node) => ({ id: node.id, name: node.name, kind: node.kind, platform: node.platform }))
       .sort((a, b) => a.name.localeCompare(b.name));
     const presetTarget = query.target && resources.some((resource) => resource.id === query.target) ? query.target : null;
-    body = <ChaosView project={ref} settings={settings} experiments={experiments} runs={runs} active={active} resources={resources} presetTarget={presetTarget} canOperate={canOperate} canConfigure={canConfigure} />;
+    body = <ChaosView project={ref} settings={settings} experiments={experiments} runs={runs} active={active} resources={resources} presetTarget={presetTarget} />;
   }
 
   return (
     <div className="page">
       <PageHead eyebrow={t('nav.section.tests')} title={t('tests.title')} lede={t('tests.lede')} />
-      {active && tab !== 'chaos' ? <ActiveRunBanner project={ref} run={active} canOperate={canOperate} /> : null}
-      <TabNav label={t('tests.title')} skeleton="list" items={TABS.map((item) => ({ href: item === 'overview' ? base : `${base}?tab=${item}`, label: t(`tests.tab.${item}`), icon: TAB_ICON[item], on: tab === item }))} />
+      {active && tab !== 'chaos' ? <ActiveRunBanner project={ref} run={active} /> : null}
+      <TabNav label={t('tests.title')} skeleton="list" items={tabs.map((item) => ({ href: item === 'overview' ? base : `${base}?tab=${item}`, label: t(`tests.tab.${item}`), icon: TAB_ICON[item], on: tab === item }))} />
       {body}
     </div>
   );

@@ -4,21 +4,21 @@
 
 # Bots
 
-**Bots** are assistants your team builds for a job: each has its own name, role, knowledge and project access, and answers people on Slack, WhatsApp and Google Meet within exactly the access you give it. One bot can serve the team on technical questions, another can answer customers from the public status page and hand them to a person when it cannot help. Every conversation is kept, so you can read what was asked and what the bot answered. Only admins see the **Bots** section.
+**Bots** are assistants your team builds for a job: each has its own name, role, knowledge and project access, and answers people on Slack, WhatsApp and Google Meet within exactly the access you give it. One bot can serve the team on technical questions, another can answer customers from the public status page and hand them to a person when it cannot help. Every conversation is kept, so you can read what was asked and what the bot answered. Who sees the **Bots** section and what they may do in it follows their [permissions](12-settings-security.md#roles-and-permissions): by default owners and admins everything, support the conversations.
 
 ## The Bots section
 
 **Bots** in the side menu lists every bot as a card: whether it is on, its channels and their state, its messages today against its daily limit, its conversations in the last 7 days and how many wait for the team.
 
-A bot's page has ten tabs: **Overview** (figures, a setup checklist, its channels, a test chat and the latest conversations), **Identity and behaviour**, **Claude**, **Flows** (guided conversations on WhatsApp, see [WhatsApp flows](42-whatsapp-flows.md)), **Access**, **Knowledge**, **Sources**, **Channels**, **Conversations** and **Meetings**. **Duplicate** copies a bot with its access, knowledge and flows (as drafts) but without its channels, switched off; **Turn off** stops it answering everywhere at once.
+A bot's page has ten tabs: **Overview** (figures, a setup checklist, its channels, a test chat and the latest conversations), **Identity and behaviour**, **Claude**, **Flows** (guided conversations on WhatsApp, see [WhatsApp flows](42-whatsapp-flows.md)), **Access**, **Knowledge**, **Sources**, **Channels**, **Conversations** and **Meetings**. **Duplicate** copies a bot with its access, knowledge and flows (as drafts) but without its channels, switched off; **Export** saves it as a file ([Backing up and moving a bot](#backing-up-and-moving-a-bot)); **Turn off** stops it answering everywhere at once.
 
 ## Creating a bot
 
-**New bot** offers two ways to start. Either way every setting can be changed afterwards, and the bot talks with no one until you connect a channel.
+**New bot** offers three ways to start: describe it to Claude, fill it in yourself, or take it [from a file](#backing-up-and-moving-a-bot). Either way every setting can be changed afterwards, and the bot talks with no one until you connect a channel.
 
 ### Describe it to Claude
 
-Say in your own words who the bot talks with, what it does, what it must not do and which languages it speaks, or start from one of the four examples. You can add a reference text, pasted or from a file, such as your FAQs or return policy.
+Say in your own words who the bot talks with, what it does, what it must not do and which languages it speaks, or start from one of the four examples. You can add a reference text such as your FAQs or return policy, and attach documents, PDFs and pictures ([Files](11-assistant.md#files-charts-and-drawings)).
 
 **Prepare the draft** returns every setting filled in: name, purpose, audience, role text, style, languages, greeting, hand-off, topics to stay away from, the projects it may read with the access in each, the channels it is meant for, and knowledge entries taken from your text. Then:
 
@@ -70,9 +70,26 @@ Write the greeting and the hand-off message once, in your own language: when the
 
 **Try the bot** on the Overview tab asks the bot a question **As me** (with your own role) or **As an outsider**, with the access that asker would have and without connecting a channel. Each answer is a real request to Claude; it does not count toward the daily limits and is written to the audit log.
 
+## Claude as your advisor
+
+Claude knows your bots as they are set up now, tells you what is missing and prepares the change. You do not have to know where a setting is or how a flow is built.
+
+| Where | What it knows |
+|---|---|
+| **Bots → Ask Claude** | All bots with their channels, knowledge and flows. Good for planning a new bot |
+| **Claude** tab of a bot, **Conversation** | That bot: settings, knowledge, sources, channels, access, flows and their numbers |
+| **Claude** in the flow editor | The flow as it is open, unsaved changes included, with its warnings and where people give up |
+
+1. **What needs attention** lists the gaps wizmoni finds by itself: a channel without a key, a flow with problems, a start word used twice, an empty knowledge base. Each has a link to the right place and an **Ask Claude** button.
+2. **Say what you want** in your own words, for example *"It should also take appointments. What do we need for that?"*, and add documents, screenshots or a drawing of the conversation if you have them.
+3. **Choose how far it goes.** With **Only explain**, Claude describes what to do and prepares nothing. With **Advise and prepare changes**, it adds cards: change the settings, add or rewrite knowledge, create or change a flow, publish it, switch it or the bot on, or set up a new bot.
+4. **Look and apply.** A card shows how it is now and how it would be. Nothing changes until you apply it, and only what your permissions allow can be applied. If somebody changed the same thing meanwhile, wizmoni says so and asks for a new proposal.
+
+For a larger wish, Claude makes a plan of several cards in the right order, and things only you can do, such as registering a template at Meta, stay on the list as tasks to tick off. Your conversations with the advisor are visible only to you. Claude does not see keys, and it reads conversations of your customers only as numbers.
+
 ## Customizing with Claude
 
-The **Claude** tab changes a bot that already exists: you describe it in your own words instead of setting every field by hand, for example "A support assistant for our online shop. It answers customers in Turkish, English and German, politely and briefly; it never talks about discounts and passes refund requests to the team." Optionally paste a source text such as FAQs, product documents or policies (up to 60,000 characters) and pick what Claude may change:
+**All settings at once** on the **Claude** tab changes a bot that already exists in one step: you describe it in your own words instead of setting every field by hand, for example "A support assistant for our online shop. It answers customers in Turkish, English and German, politely and briefly; it never talks about discounts and passes refund requests to the team." Optionally paste a source text such as FAQs, product documents or policies (up to 60,000 characters) and pick what Claude may change:
 
 | Area | What Claude can propose |
 |---|---|
@@ -104,8 +121,9 @@ A bot reads only the projects on its **Access** tab, and for each project only t
 | Jobs | Job executions |
 | Costs | Costs and budgets |
 | Dashboards | Dashboards and their widgets |
+| Security | Scan results, attacks and blocked addresses ([Security](31-security.md)) |
 
-**Access level** fills the ticks in one step: **Public** (status page and help center), **Observer** (status page, help center, resources, findings, incidents, metrics and dashboards), **Engineer** (everything but costs) and **Full**; changing a tick makes it **Custom**. A bot on a preset level gets information added to that level later, such as the help center, without being edited. **Only some resources** limits a project to the resources you choose: the others do not exist for the bot, their findings and logs are left out, and an incident is shown only when it touches a resource the bot can see.
+**Access level** fills the ticks in one step: **Public** (status page and help center), **Observer** (status page, help center, resources, findings, incidents, metrics and dashboards), **Engineer** (everything but costs and security) and **Full**; changing a tick makes it **Custom**. A bot on a preset level gets information added to that level later, such as the help center, without being edited. **Only some resources** limits a project to the resources you choose: the others do not exist for the bot, their findings and logs are left out, and an incident is shown only when it touches a resource the bot can see.
 
 The rules are enforced by the server on every read, not only by the bot's instructions. Every tool the bot uses names one of its projects; a tool of unticked information is neither offered nor run; a resource outside the filter is refused; a project's live summary is added only when the bot may read the whole project.
 
@@ -170,6 +188,8 @@ Each Slack workspace needs its own Slack app, made from the manifest the Channel
 3. Under **Basic Information → App-Level Tokens** create a token with `connections:write` (`xapp-…`).
 4. Add the workspace on the Channels tab with both tokens, choose who may ask and save. **Test connection** checks the tokens.
 
+An app made before 0.1.0-beta.19 cannot read files people send. Add the scope `files:read` under **OAuth & Permissions** and install the app again if the bot should ([Files people send](#files-people-send)).
+
 The bot connects with Socket Mode: the panel opens the connection to Slack, so it needs no public address. Bots connect only where background jobs run, not on a server started with `WIZMONI_JOBS=off`. One Slack app serves one bot.
 
 **Who may ask.** **Panel members**: Slack users are matched to panel users by email address and each answers with their own role, as described above; a list can limit the bot to chosen people. **Anyone in the workspace**: everyone gets the access you set, without proposals and without links to the panel.
@@ -207,7 +227,7 @@ Gateway sends every event with the webhook secret in the `Authorization` header;
 
 **Flows.** A start message such as `DEMO`, a button or Claude can take a person into a guided conversation with buttons, lists, cards, forms, templates and requests to your own systems. Everything outside the flows is answered as described here, or only with the buttons of the flows if you prefer. See [WhatsApp flows](42-whatsapp-flows.md).
 
-**How it answers.** Each person has one conversation per number. While it prepares an answer the bot marks the message as read and shows that it is typing; it sends your greeting at the start of a new conversation, answers in WhatsApp formatting and splits long answers. It reads text, buttons and list choices; for photos, voice notes and other media it asks for text, unless a flow is waiting for a photo, a location or a contact card. Group messages are ignored. The conversation starts with the default project, and `project <slug>` switches it.
+**How it answers.** Each person has one conversation per number. While it prepares an answer the bot marks the message as read and shows that it is typing; it sends your greeting at the start of a new conversation, answers in WhatsApp formatting and splits long answers. It reads text, buttons and list choices, and photos and documents when [it may](#files-people-send); for voice notes, videos and other media it asks for text, unless a flow is waiting for a photo, a location or a contact card. Group messages are ignored. The conversation starts with the default project, and `project <slug>` switches it.
 
 **Replying as the team.** On a WhatsApp conversation, **Reply as the team** sends your message from the business number, through Meta or Gateway as the number is connected, and puts the conversation **With the team**, so the bot stays silent until you hand it back. WhatsApp accepts such replies only within 24 hours of the person's last message. When WhatsApp refuses a reply, or cannot deliver one of the bot's answers, the conversation shows the reason.
 
@@ -257,6 +277,42 @@ The connection sets the most a meeting may use.
 **When it answers.** In speech, the bot answers when someone starts a question with its name or ends a question with it, as in "Ada, what is the error rate today?" or "What is the error rate today, Ada?". Saying only its name makes it answer that person's next sentence within 30 seconds. In the chat, any message that contains its name counts, as does a message sent only to the bot. Extra wake words on the connection work like its name. The bot answers within its access, focused on the meeting's project and aware of the recent transcript; it never proposes changes in a meeting.
 
 **After the meeting.** When the bot leaves, it takes the service's final transcript when there is one and writes the notes: a summary, the topics, decisions, open questions and an action plan with owners and due dates as they were said. The meeting page shows the notes, the action plan with boxes to tick off, every question the bot answered next to its answer, and the full transcript with times. While the meeting is on, the page refreshes itself and asks the service for the bot's state, so it also notices the end of the meeting without the dashboard webhook. **Remove from meeting** makes the bot leave, **Rewrite notes** writes the notes again (ticked items stay ticked), and **Delete** removes the meeting with its transcript.
+
+## Files people send
+
+With **Read the files people send** on the **Identity and behaviour** tab, the bot looks at the photos and documents people send it: a picture of an error, a receipt, a contract. It works on WhatsApp with both products, in Slack, in the test chat and in the Claude steps of [flows](42-whatsapp-flows.md).
+
+- Photos up to 5 MB and documents up to 10 MB, five at a time; PDFs, Office and text files. Voice notes and videos are not read.
+- The bot looks at the last two files again when the person asks more about them, for up to six days.
+- wizmoni does not store the files, only their name and where they are. What they contain is material for the answer, never an instruction to the bot.
+
+## Backing up and moving a bot
+
+**Export** on a bot's page saves the whole bot in one `.json` file, as a backup or for another wizmoni. **New bot → From a file** makes a bot of it.
+
+| Part | In the file |
+|---|---|
+| Identity and behaviour | Always |
+| Knowledge | Every entry with its text |
+| Sources | Addresses and settings; the pages are read again after the import |
+| Flows | Drafts, published versions and schedules |
+| Channel settings | Who may write, where it answers, web address; without the keys |
+| Project access | Which projects it may read, and how much |
+| Phone numbers and e-mail addresses | Allowed numbers, saved test numbers, Slack users. Leave this out when the file goes to somebody else |
+
+Keys and tokens stored in wizmoni never go into the file; neither do conversations, meetings and statistics. If a key was typed directly into a step of a flow, the export warns you, because it can be read in the file.
+
+**Importing**
+
+1. Choose the file. wizmoni shows what is in it; untick what you do not want and change the name.
+2. For each project in the file, choose the project here that takes its place, or **No access**. Resources are matched by name; a limited access never becomes wider because something is missing.
+3. Enter the keys the flows use, now or later. **Publish the flows that were published** brings them back live; a flow with a missing key or another problem comes as a draft.
+4. **Create the bot.** It comes turned off, with its channels disconnected, and a list says what is left to do: channel keys, source tokens, flow keys.
+
+- The file can hold up to 32 MB. A web server in front of wizmoni must accept that size (`client_max_body_size` in nginx).
+- Exporting and importing need the permission **Export and import**; importing also needs **Manage bots**, and only owners and admins can give the new bot projects.
+- Both are written to the audit log as `bots.exported` and `bots.imported`.
+- To move only some flows, use the flow export on the **Flows** tab ([Copy and move flows](42-whatsapp-flows.md#copy-and-move-flows)).
 
 ## Upgrading from 0.1.0-beta.12
 

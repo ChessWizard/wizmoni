@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import type { EscalationTarget } from '@/core/incidents/escalation';
 import { describeEvent } from '@/core/incidents/events';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { IncidentDetail, IncidentDirectory, IncidentEventView, IncidentItem } from '@/services/incidents/read';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { translateDynamic } from '@/shared/i18n/translate';
@@ -47,6 +48,8 @@ import {
 import { IncidentStatusChip, incidentTitle } from './shared';
 import { ArchiveDialog } from '@/features/insights/components/finding-lifecycle';
 import { DeployChange } from '@/features/reliability/components/deploys-view';
+import { AttachField } from '@/features/claude-files/components/attach';
+import { useAttachments } from '@/features/claude-files/use-attachments';
 
 
 export function IncidentDetailScreen({
@@ -54,16 +57,13 @@ export function IncidentDetailScreen({
   detail,
   directory,
   mergeTargets,
-  canOperate,
-  canConfigure,
 }: {
   project: { id: string; slug: string };
   detail: IncidentDetail;
   directory: IncidentDirectory;
   mergeTargets: IncidentItem[];
-  canOperate: boolean;
-  canConfigure: boolean;
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const locale = useLocale();
   const format = useFormat();
@@ -74,7 +74,7 @@ export function IncidentDetailScreen({
   const end = detail.resolvedAt ?? now;
   const base = `/p/${project.slug}/incidents`;
 
-  const actions = canOperate ? (
+  const actions = allowed('incidents.act') ? (
     <>
       {detail.status === 'OPEN' ? (
         <ActionButton variant="primary" icon="check" action={() => acknowledgeIncidentAction(detail.id)}>
@@ -105,8 +105,8 @@ export function IncidentDetailScreen({
         items={[
           { key: 'edit', label: t('incident.edit'), icon: 'edit', onClick: () => setDialog('edit') },
           ...(detail.status !== 'RESOLVED' && !detail.archivedAt ? [{ key: 'archive', label: t('archive.action'), icon: 'eyeOff' as const, onClick: () => setDialog('archive') }] : []),
-          ...(detail.status !== 'RESOLVED' ? [{ key: 'page', label: t('incident.page'), icon: 'phone' as const, onClick: () => setDialog('page') }] : []),
-          ...(detail.status !== 'RESOLVED' ? [{ key: 'silence', label: t('incident.silence'), icon: 'mute' as const, onClick: () => setDialog('silence') }] : []),
+          ...(detail.status !== 'RESOLVED' && allowed('incidents.act.page') ? [{ key: 'page', label: t('incident.page'), icon: 'phone' as const, onClick: () => setDialog('page') }] : []),
+          ...(detail.status !== 'RESOLVED' && allowed('incidents.silences.manage') ? [{ key: 'silence', label: t('incident.silence'), icon: 'mute' as const, onClick: () => setDialog('silence') }] : []),
           ...(detail.status !== 'RESOLVED' && mergeTargets.length ? [{ key: 'merge', label: t('incident.merge'), icon: 'split' as const, onClick: () => setDialog('merge') }] : []),
         ]}
       />
@@ -145,18 +145,18 @@ export function IncidentDetailScreen({
         ) : null}
         <div className="split">
           <div className="stack-lg">
-            <FindingsPanel project={project} detail={detail} canOperate={canOperate} />
-            <TimelinePanel detail={detail} canOperate={canOperate} />
+            <FindingsPanel project={project} detail={detail} />
+            <TimelinePanel detail={detail} />
           </div>
           <div className="stack-lg">
-            <PeoplePanel detail={detail} directory={directory} canOperate={canOperate} />
+            <PeoplePanel detail={detail} directory={directory} />
             <ResourcesPanel project={project} detail={detail} />
             <ChangesPanel project={project} detail={detail} />
-            <RunbooksPanel project={project} detail={detail} canOperate={canOperate} canConfigure={canConfigure} />
+            <RunbooksPanel project={project} detail={detail} />
             <div id="postmortem">
-              <PostmortemPanel detail={detail} canOperate={canOperate} onEdit={() => setDialog('postmortem')} />
+              <PostmortemPanel detail={detail} projectId={project.id} onEdit={() => setDialog('postmortem')} />
             </div>
-            <PublicPanel detail={detail} canOperate={canOperate} />
+            <PublicPanel detail={detail} />
           </div>
         </div>
       </div>
@@ -204,7 +204,8 @@ function MoreMenu({ items }: { items: { key: string; label: string; icon: 'edit'
   );
 }
 
-function FindingsPanel({ project, detail, canOperate }: { project: { slug: string }; detail: IncidentDetail; canOperate: boolean }) {
+function FindingsPanel({ project, detail }: { project: { slug: string }; detail: IncidentDetail }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const locale = useLocale();
   const format = useFormat();
@@ -235,7 +236,7 @@ function FindingsPanel({ project, detail, canOperate }: { project: { slug: strin
                   <span>· {finding.subject}</span>
                   <span title={format.dateTime(finding.firstSeenAt)}>· {format.ago(finding.firstSeenAt)}</span>
                   {finding.resolvedAt ? <span>· {t('incident.clearedAgo', { ago: format.ago(finding.resolvedAt) })}</span> : null}
-                  {canOperate && detail.status !== 'RESOLVED' ? (
+                  {allowed('incidents.act') && detail.status !== 'RESOLVED' ? (
                     <ConfirmButton
                       label={t('incident.detach')}
                       small
@@ -317,11 +318,14 @@ function PagedList({ value }: { value: unknown }) {
   );
 }
 
-function TimelinePanel({ detail, canOperate }: { detail: IncidentDetail; canOperate: boolean }) {
+function TimelinePanel({ detail }: { detail: IncidentDetail }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const locale = useLocale();
   const format = useFormat();
-  const [mode, setMode] = useState<'note' | 'update'>('note');
+  const modes = (['note', 'update'] as const).filter((item) => allowed(item === 'note' ? 'incidents.act.notes' : 'incidents.act.publish'));
+  const [chosen, setMode] = useState<'note' | 'update'>('note');
+  const mode = modes.includes(chosen) ? chosen : (modes[0] ?? 'note');
   const [text, setText] = useState('');
   const [status, setStatus] = useState<'' | 'investigating' | 'identified' | 'monitoring' | 'resolved'>('');
   const [isPublic, setPublic] = useState(detail.public);
@@ -345,7 +349,7 @@ function TimelinePanel({ detail, canOperate }: { detail: IncidentDetail; canOper
       icon="clock"
       actions={<Segmented<'new' | 'old'> value={order} onChange={setOrder} options={[{ value: 'new', label: t('incident.newestFirst') }, { value: 'old', label: t('incident.oldestFirst') }]} />}
     >
-      {canOperate ? (
+      {modes.length ? (
         <form
           className="stack"
           style={{ marginBottom: 16 }}
@@ -354,7 +358,7 @@ function TimelinePanel({ detail, canOperate }: { detail: IncidentDetail; canOper
             submit();
           }}
         >
-          <Segmented<'note' | 'update'> value={mode} onChange={setMode} options={[{ value: 'note', label: t('incident.addNote') }, { value: 'update', label: t('incident.postUpdate') }]} />
+          <Segmented<'note' | 'update'> value={mode} onChange={setMode} options={modes.map((value) => ({ value, label: t(value === 'note' ? 'incident.addNote' : 'incident.postUpdate') }))} />
           <textarea className="input" rows={3} value={text} onChange={(event) => setText(event.target.value)} placeholder={t(mode === 'note' ? 'incident.notePlaceholder' : 'incident.updatePlaceholder')} maxLength={8000} />
           {mode === 'update' ? (
             <div className="row wrap" style={{ gap: 12 }}>
@@ -414,7 +418,8 @@ function TimelinePanel({ detail, canOperate }: { detail: IncidentDetail; canOper
   );
 }
 
-function PeoplePanel({ detail, directory, canOperate }: { detail: IncidentDetail; directory: IncidentDirectory; canOperate: boolean }) {
+function PeoplePanel({ detail, directory }: { detail: IncidentDetail; directory: IncidentDirectory }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const [pending, start] = useTransition();
@@ -427,7 +432,7 @@ function PeoplePanel({ detail, directory, canOperate }: { detail: IncidentDetail
       <div className="stack">
         <div className="field">
           <label htmlFor="inc-owner">{t('incident.owner')}</label>
-          <SelectBox id="inc-owner" className="select" disabled={!canOperate || pending} value={detail.ownerId ?? ''} onChange={(event) => start(() => setIncidentOwnerAction(detail.id, event.target.value || null))}>
+          <SelectBox id="inc-owner" className="select" disabled={!allowed('incidents.act') || pending} value={detail.ownerId ?? ''} onChange={(event) => start(() => setIncidentOwnerAction(detail.id, event.target.value || null))}>
             <option value="">{t('incident.noOwner')}</option>
             {directory.users.map((user) => (
               <option key={user.id} value={user.id}>
@@ -441,7 +446,7 @@ function PeoplePanel({ detail, directory, canOperate }: { detail: IncidentDetail
           <SelectBox
             id="inc-severity"
             className="select"
-            disabled={!canOperate || pending}
+            disabled={!allowed('incidents.act') || pending}
             value={detail.severityLocked ? detail.severity : 'auto'}
             onChange={(event) => start(() => setIncidentSeverityAction(detail.id, event.target.value === 'auto' ? null : event.target.value))}
           >
@@ -455,7 +460,7 @@ function PeoplePanel({ detail, directory, canOperate }: { detail: IncidentDetail
         </div>
         <div className="field">
           <label htmlFor="inc-policy-pick">{t('incident.field.policy')}</label>
-          <SelectBox id="inc-policy-pick" className="select" disabled={!canOperate || pending} value={detail.escalationChoice === 'policy' && detail.escalation ? detail.escalation.policyId : detail.escalationChoice === 'off' ? 'off' : 'default'} onChange={(event) => start(() => setIncidentPolicyAction(detail.id, event.target.value))}>
+          <SelectBox id="inc-policy-pick" className="select" disabled={!allowed('incidents.act') || pending} value={detail.escalationChoice === 'policy' && detail.escalation ? detail.escalation.policyId : detail.escalationChoice === 'off' ? 'off' : 'default'} onChange={(event) => start(() => setIncidentPolicyAction(detail.id, event.target.value))}>
             <option value="default">
               {t('incident.defaultPolicy')}
               {directory.policies.find((policy) => policy.isDefault) ? ` · ${directory.policies.find((policy) => policy.isDefault)?.name}` : ''}
@@ -562,7 +567,8 @@ function ChangesPanel({ project, detail }: { project: { slug: string }; detail: 
   );
 }
 
-function RunbooksPanel({ project, detail, canOperate, canConfigure }: { project: { id: string; slug: string }; detail: IncidentDetail; canOperate: boolean; canConfigure: boolean }) {
+function RunbooksPanel({ project, detail }: { project: { id: string; slug: string }; detail: IncidentDetail }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const locale = useLocale();
   const router = useRouter();
@@ -586,7 +592,7 @@ function RunbooksPanel({ project, detail, canOperate, canConfigure }: { project:
                   return (
                     <li key={step.id} className={`runbook-step${step.done ? ' is-done' : ''}`}>
                       <label className="check">
-                        <input type="checkbox" checked={step.done} disabled={!canOperate || pending} onChange={(event) => start(() => runbookStepAction(detail.id, runbook.id, step.id, event.target.checked))} />
+                        <input type="checkbox" checked={step.done} disabled={!allowed('incidents.runbooks.run') || pending} onChange={(event) => start(() => runbookStepAction(detail.id, runbook.id, step.id, event.target.checked))} />
                         <b className="small">{step.title}</b>
                       </label>
                       {step.body ? (
@@ -601,7 +607,7 @@ function RunbooksPanel({ project, detail, canOperate, canConfigure }: { project:
                           {t('runbook.openLink')}
                         </a>
                       ) : null}
-                      {step.action.type === 'flow' && canOperate ? (
+                      {step.action.type === 'flow' && allowed('incidents.runbooks.run') ? (
                         <button
                           type="button"
                           className="btn btn-sm"
@@ -618,7 +624,7 @@ function RunbooksPanel({ project, detail, canOperate, canConfigure }: { project:
                           {t('runbook.runFlow')}
                         </button>
                       ) : null}
-                      {step.action.type === 'analysis' && canOperate ? (
+                      {step.action.type === 'analysis' && allowed('incidents.claude') ? (
                         <button
                           type="button"
                           className="btn btn-sm"
@@ -653,7 +659,7 @@ function RunbooksPanel({ project, detail, canOperate, canConfigure }: { project:
               </li>
             ))}
           </ol>
-          {canConfigure ? (
+          {allowed('incidents.runbooks.manage') ? (
             <ActionButton
               small
               icon="book"
@@ -673,18 +679,21 @@ function RunbooksPanel({ project, detail, canOperate, canConfigure }: { project:
   );
 }
 
-function PostmortemPanel({ detail, canOperate, onEdit }: { detail: IncidentDetail; canOperate: boolean; onEdit: () => void }) {
+function PostmortemPanel({ detail, projectId, onEdit }: { detail: IncidentDetail; projectId: string; onEdit: () => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const locale = useLocale();
   const [language, setLanguage] = useState<'en' | 'tr'>(locale);
+  const attachments = useAttachments('incident', projectId);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const state = detail.postmortem.status;
   const draft = () =>
     start(async () => {
       setError(null);
-      const result = await draftPostmortemAction(detail.id, { model: null, effort: null, language });
+      const result = await draftPostmortemAction(detail.id, { model: null, effort: null, language, files: attachments.ids });
       if ('error' in result) setError(result.error);
+      else attachments.clear();
     });
   return (
     <Panel
@@ -707,16 +716,19 @@ function PostmortemPanel({ detail, canOperate, onEdit }: { detail: IncidentDetai
         ) : (
           <div className="small muted">{detail.status === 'RESOLVED' ? t('postmortem.none') : t('postmortem.afterResolve')}</div>
         )}
-        {canOperate ? (
+        {allowed('incidents.postmortems') && allowed('incidents.claude') && state !== 'drafting' ? <AttachField attachments={attachments} disabled={pending} hint={t('postmortem.files')} /> : null}
+        {allowed('incidents.postmortems') ? (
           <div className="row wrap" style={{ gap: 8 }}>
             <SelectBox className="select input-sm" value={language} onChange={(event) => setLanguage(event.target.value as 'en' | 'tr')} aria-label={t('postmortem.language')}>
               <option value="en">English</option>
               <option value="tr">Türkçe</option>
             </SelectBox>
-            <button type="button" className="btn btn-sm" disabled={pending || state === 'drafting'} onClick={draft}>
-              <Icon name="assistant" size={13} />
-              {t(detail.postmortem.markdown ? 'postmortem.redraft' : 'postmortem.draft')}
-            </button>
+            {allowed('incidents.claude') ? (
+              <button type="button" className="btn btn-sm" disabled={pending || attachments.busy || state === 'drafting'} onClick={draft}>
+                <Icon name="assistant" size={13} />
+                {t(detail.postmortem.markdown ? 'postmortem.redraft' : 'postmortem.draft')}
+              </button>
+            ) : null}
             {!detail.postmortem.markdown ? (
               <ActionButton small icon="book" action={() => templatePostmortemAction(detail.id, language)}>
                 {t('postmortem.template')}
@@ -735,7 +747,8 @@ function PostmortemPanel({ detail, canOperate, onEdit }: { detail: IncidentDetai
   );
 }
 
-function PublicPanel({ detail, canOperate }: { detail: IncidentDetail; canOperate: boolean }) {
+function PublicPanel({ detail }: { detail: IncidentDetail }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const [publicTitle, setPublicTitle] = useState(detail.publicTitle ?? '');
   const [pending, start] = useTransition();
@@ -743,14 +756,14 @@ function PublicPanel({ detail, canOperate }: { detail: IncidentDetail; canOperat
     <Panel title={t('incident.statusPage')} icon="globe">
       <div className="stack">
         <label className="check">
-          <input type="checkbox" checked={detail.public} disabled={!canOperate || pending} onChange={(event) => start(() => setIncidentPublicAction(detail.id, event.target.checked, publicTitle))} />
+          <input type="checkbox" checked={detail.public} disabled={!allowed('incidents.act.publish') || pending} onChange={(event) => start(() => setIncidentPublicAction(detail.id, event.target.checked, publicTitle))} />
           {t('incident.showOnStatusPage')}
         </label>
         <div className="field">
           <label htmlFor="inc-public-title">{t('incident.publicTitle')}</label>
           <div className="input-group">
-            <input id="inc-public-title" className="input" value={publicTitle} onChange={(event) => setPublicTitle(event.target.value)} maxLength={200} disabled={!canOperate} placeholder={t('incident.publicTitlePlaceholder')} />
-            {canOperate && publicTitle !== (detail.publicTitle ?? '') ? (
+            <input id="inc-public-title" className="input" value={publicTitle} onChange={(event) => setPublicTitle(event.target.value)} maxLength={200} disabled={!allowed('incidents.act.publish')} placeholder={t('incident.publicTitlePlaceholder')} />
+            {allowed('incidents.act.publish') && publicTitle !== (detail.publicTitle ?? '') ? (
               <button type="button" className="btn btn-sm" disabled={pending} onClick={() => start(() => setIncidentPublicAction(detail.id, detail.public, publicTitle))}>
                 {t('common.save')}
               </button>

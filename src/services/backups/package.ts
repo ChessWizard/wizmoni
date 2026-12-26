@@ -1,5 +1,6 @@
 import { readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
+import { restoreSteps } from '@/core/backups/formats';
 import { ENCRYPTED_SUFFIX, ENCRYPTION_ITERATIONS, encryptFile, sha256File } from './crypto';
 
 /**
@@ -42,28 +43,6 @@ export async function filesUnder(dir: string): Promise<string[]> {
   return out;
 }
 
-function restoreText(manifest: BackupManifest): string {
-  const lines = [
-    `wizmoni backup of ${manifest.resource} (${manifest.project}), policy "${manifest.policy}", taken ${manifest.createdAt}.`,
-    '',
-    '1. Copy this whole folder to a machine with the nats CLI and network access to the NATS server.',
-    '2. Check that nothing was damaged or changed:',
-    '     sha256sum -c SHA256SUMS        (on macOS: shasum -a 256 -c SHA256SUMS)',
-  ];
-  if (manifest.encrypted) {
-    lines.push(
-      '3. Decrypt every file with the target\'s passphrase (keep it outside wizmoni):',
-      '     export WIZMONI_BACKUP_KEY=\'<passphrase>\'',
-      `     for f in $(find . -name '*${ENCRYPTED_SUFFIX}'); do openssl enc -d -aes-256-cbc -pbkdf2 -iter ${ENCRYPTION_ITERATIONS} -md sha256 -in "$f" -out "${'$'}{f%.enc}" -pass env:WIZMONI_BACKUP_KEY && rm "$f"; done`,
-      '   manifest.json lists the SHA-256 each decrypted file must have (plainSha256).',
-    );
-  }
-  lines.push(`${manifest.encrypted ? '4' : '3'}. Restore each item, pointing NATS_URL (and credentials) at the target server:`);
-  for (const item of manifest.items) if (item.restoreCommand) lines.push(`     ${item.restoreCommand}`);
-  lines.push('', 'A stream that still exists must be deleted or renamed first; nats stream restore refuses to overwrite one.');
-  return `${lines.join('\n')}\n`;
-}
-
 export async function packageBackup(
   dir: string,
   manifest: Omit<BackupManifest, 'format' | 'files' | 'encrypted'>,
@@ -89,7 +68,7 @@ export async function packageBackup(
   const full: BackupManifest = { format: 'wizmoni-backup/1', ...manifest, encrypted: Boolean(passphrase), files };
   await writeFile(join(dir, MANIFEST), `${JSON.stringify(full, null, 2)}\n`);
   await writeFile(join(dir, CHECKSUMS), files.map((file) => `${file.sha256}  ${file.path}`).join('\n') + '\n');
-  await writeFile(join(dir, RESTORE), restoreText(full));
+  await writeFile(join(dir, RESTORE), restoreSteps(full, ENCRYPTED_SUFFIX, ENCRYPTION_ITERATIONS));
   return full;
 }
 

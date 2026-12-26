@@ -7,7 +7,7 @@ import { HELP_ICONS, HELP_KINDS, HELP_LANGUAGES, helpCenterInputSchema, helpDoma
 import type { HelpBlueprint, HelpDraft, PlannedSection } from '@/core/help/plan';
 import { HELP_LANGUAGE_STYLES, HELP_PAGE_STYLES, helpPagePathSchema, helpRoutingInputSchema } from '@/core/help/routing';
 import { audit } from '@/services/audit/log';
-import { requireAccess } from '@/services/auth/guard';
+import { requireFeature } from '@/services/auth/guard';
 import type { DomainCheck } from '@/services/status/domains';
 import type { PlanInput } from '@/services/help/centers';
 import {
@@ -44,6 +44,7 @@ import {
 import { checkHelpDomain } from '@/services/help/domains';
 import type { TranslateJobResult } from '@/services/help/writer';
 import { MAX_PROMPT, MAX_REFERENCE, blueprintHelpCenter, draftHelpPage, planHelpCenter, translateHelpPage, translationJobs, writePageDraft } from '@/services/help/writer';
+import { fileIdsSchema, withRequestFiles } from '@/services/files/request';
 
 type Result = { ok: true } | { error: string };
 
@@ -84,7 +85,7 @@ async function projectOfCenter(centerId: string): Promise<string> {
 }
 
 export async function createHelpCenterAction(projectId: string, input: unknown): Promise<{ ok: true; id: string; slug: string } | { error: string }> {
-  const user = await requireAccess('help', 'configure', projectId);
+  const user = await requireFeature('help.centers', projectId);
   const parsed = helpCenterInputSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   return guarded(async () => {
@@ -95,7 +96,7 @@ export async function createHelpCenterAction(projectId: string, input: unknown):
 }
 
 export async function saveHelpCenterAction(centerId: string, input: unknown): Promise<{ ok: true; slug: string } | { error: string }> {
-  const user = await requireAccess('help', 'configure', { helpCenter: centerId });
+  const user = await requireFeature('help.centers', { helpCenter: centerId });
   const parsed = helpCenterInputSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   return guarded(async () => {
@@ -106,7 +107,7 @@ export async function saveHelpCenterAction(centerId: string, input: unknown): Pr
 }
 
 export async function deleteHelpCenterAction(centerId: string): Promise<Result> {
-  const user = await requireAccess('help', 'configure', { helpCenter: centerId });
+  const user = await requireFeature('help.centers', { helpCenter: centerId });
   return guarded(async () => {
     const removed = await deleteHelpCenter(centerId);
     if (removed) await audit('help.deleted', { slug: removed.slug }, scopeOf(user, removed.projectId));
@@ -115,7 +116,7 @@ export async function deleteHelpCenterAction(centerId: string): Promise<Result> 
 }
 
 export async function duplicateHelpCenterAction(centerId: string, input: unknown): Promise<{ ok: true; id: string } | { error: string }> {
-  const user = await requireAccess('help', 'configure', { helpCenter: centerId });
+  const user = await requireFeature('help.centers', { helpCenter: centerId });
   const parsed = helpDuplicateInputSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   return guarded(async () => {
@@ -126,7 +127,7 @@ export async function duplicateHelpCenterAction(centerId: string, input: unknown
 }
 
 export async function moveHelpCenterAction(centerId: string, direction: unknown): Promise<Result> {
-  await requireAccess('help', 'configure', { helpCenter: centerId });
+  await requireFeature('help.centers', { helpCenter: centerId });
   const parsed = directionSchema.safeParse(direction);
   if (!parsed.success) return { error: 'form.error.invalid' };
   return guarded(async () => {
@@ -136,7 +137,7 @@ export async function moveHelpCenterAction(centerId: string, direction: unknown)
 }
 
 export async function saveHelpRoutingAction(centerId: string, input: unknown): Promise<Result> {
-  const user = await requireAccess('help', 'configure', { helpCenter: centerId });
+  const user = await requireFeature('help.centers.routing', { helpCenter: centerId });
   const parsed = helpRoutingInputSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   return guarded(async () => {
@@ -147,7 +148,7 @@ export async function saveHelpRoutingAction(centerId: string, input: unknown): P
 }
 
 export async function saveHelpGlossaryAction(centerId: string, input: unknown): Promise<Result> {
-  const user = await requireAccess('help', 'operate', { helpCenter: centerId });
+  const user = await requireFeature('help.translate', { helpCenter: centerId });
   const parsed = helpGlossaryInputSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   return guarded(async () => {
@@ -158,7 +159,7 @@ export async function saveHelpGlossaryAction(centerId: string, input: unknown): 
 }
 
 export async function addHelpDomainAction(centerId: string, input: unknown): Promise<Result> {
-  const user = await requireAccess('help', 'configure', { helpCenter: centerId });
+  const user = await requireFeature('help.centers.domains', { helpCenter: centerId });
   const parsed = helpDomainInputSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   return guarded(async () => {
@@ -171,7 +172,7 @@ export async function addHelpDomainAction(centerId: string, input: unknown): Pro
 const domainPatchSchema = z.object({ language: languageSchema.nullable().optional(), primary: z.literal(true).optional() });
 
 export async function updateHelpDomainAction(centerId: string, domainId: string, input: unknown): Promise<Result> {
-  const user = await requireAccess('help', 'configure', { helpCenter: centerId });
+  const user = await requireFeature('help.centers.domains', { helpCenter: centerId });
   const parsed = domainPatchSchema.safeParse(input);
   if (!parsed.success) return { error: 'form.error.invalid' };
   return guarded(async () => {
@@ -182,7 +183,7 @@ export async function updateHelpDomainAction(centerId: string, domainId: string,
 }
 
 export async function removeHelpDomainAction(centerId: string, domainId: string): Promise<Result> {
-  const user = await requireAccess('help', 'configure', { helpCenter: centerId });
+  const user = await requireFeature('help.centers.domains', { helpCenter: centerId });
   return guarded(async () => {
     const removed = await removeHelpDomain(centerId, domainId);
     if (removed) await audit('help.domain.removed', { host: removed.host }, scopeOf(user, await projectOfCenter(centerId)));
@@ -191,7 +192,7 @@ export async function removeHelpDomainAction(centerId: string, domainId: string)
 }
 
 export async function checkHelpDomainAction(centerId: string, domainId: string): Promise<DomainCheck | { error: string }> {
-  await requireAccess('help', 'configure', { helpCenter: centerId });
+  await requireFeature('help.centers.domains', { helpCenter: centerId });
   const domain = await domainOfCenter(centerId, domainId);
   if (!domain) return { error: 'help.error.noDomain' };
   const check = await checkHelpDomain(centerId, domain.host);
@@ -204,7 +205,7 @@ export async function checkHelpDomainAction(centerId: string, domainId: string):
 }
 
 export async function saveHelpSectionAction(centerId: string, id: string | null, input: unknown): Promise<{ ok: true; id: string } | { error: string }> {
-  const user = await requireAccess('help', 'operate', { helpCenter: centerId });
+  const user = await requireFeature('help.write', { helpCenter: centerId });
   const parsed = helpSectionInputSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   return guarded(async () => {
@@ -215,7 +216,7 @@ export async function saveHelpSectionAction(centerId: string, id: string | null,
 }
 
 export async function deleteHelpSectionAction(centerId: string, id: string): Promise<Result> {
-  const user = await requireAccess('help', 'operate', { helpCenter: centerId });
+  const user = await requireFeature('help.write', { helpCenter: centerId });
   return guarded(async () => {
     const removed = await deleteSection(centerId, id);
     if (removed) await audit('help.section.deleted', { slug: removed.slug, title: removed.title }, scopeOf(user, await projectOfCenter(centerId)));
@@ -224,7 +225,7 @@ export async function deleteHelpSectionAction(centerId: string, id: string): Pro
 }
 
 export async function moveHelpSectionAction(centerId: string, id: string, direction: unknown): Promise<Result> {
-  await requireAccess('help', 'operate', { helpCenter: centerId });
+  await requireFeature('help.write', { helpCenter: centerId });
   const parsed = directionSchema.safeParse(direction);
   if (!parsed.success) return { error: 'form.error.invalid' };
   return guarded(async () => {
@@ -234,7 +235,7 @@ export async function moveHelpSectionAction(centerId: string, id: string, direct
 }
 
 export async function saveHelpPageAction(centerId: string, id: string | null, input: unknown): Promise<{ ok: true; id: string } | { error: string }> {
-  const user = await requireAccess('help', 'operate', { helpCenter: centerId });
+  const user = await requireFeature('help.write', { helpCenter: centerId });
   const parsed = helpPageInputSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   return guarded(async () => {
@@ -245,7 +246,7 @@ export async function saveHelpPageAction(centerId: string, id: string | null, in
 }
 
 export async function deleteHelpPageAction(centerId: string, id: string): Promise<Result> {
-  const user = await requireAccess('help', 'operate', { helpCenter: centerId });
+  const user = await requireFeature('help.write', { helpCenter: centerId });
   return guarded(async () => {
     const removed = await deletePage(centerId, id);
     if (removed) await audit('help.page.deleted', { slug: removed.slug, title: removed.title }, scopeOf(user, await projectOfCenter(centerId)));
@@ -254,7 +255,7 @@ export async function deleteHelpPageAction(centerId: string, id: string): Promis
 }
 
 export async function moveHelpPageAction(centerId: string, id: string, direction: unknown): Promise<Result> {
-  await requireAccess('help', 'operate', { helpCenter: centerId });
+  await requireFeature('help.write', { helpCenter: centerId });
   const parsed = directionSchema.safeParse(direction);
   if (!parsed.success) return { error: 'form.error.invalid' };
   return guarded(async () => {
@@ -264,7 +265,7 @@ export async function moveHelpPageAction(centerId: string, id: string, direction
 }
 
 export async function publishHelpPageAction(centerId: string, id: string, live: boolean): Promise<Result> {
-  const user = await requireAccess('help', 'operate', { helpCenter: centerId });
+  const user = await requireFeature('help.publish', { helpCenter: centerId });
   return guarded(async () => {
     const saved = await publishPage(centerId, id, live === true);
     if (saved) await audit(live ? 'help.page.published' : 'help.page.unpublished', { slug: saved.slug, title: saved.title }, scopeOf(user, await projectOfCenter(centerId)));
@@ -273,7 +274,7 @@ export async function publishHelpPageAction(centerId: string, id: string, live: 
 }
 
 export async function saveHelpTranslationAction(centerId: string, pageId: string, language: unknown, input: unknown): Promise<Result> {
-  const user = await requireAccess('help', 'operate', { helpCenter: centerId });
+  const user = await requireFeature('help.translate', { helpCenter: centerId });
   const code = languageSchema.safeParse(language);
   if (!code.success) return { error: 'help.error.language' };
   const parsed = helpTranslationInputSchema.safeParse(input);
@@ -286,7 +287,7 @@ export async function saveHelpTranslationAction(centerId: string, pageId: string
 }
 
 export async function publishHelpTranslationAction(centerId: string, pageId: string, language: unknown, live: boolean): Promise<Result> {
-  const user = await requireAccess('help', 'operate', { helpCenter: centerId });
+  const user = await requireFeature('help.publish', { helpCenter: centerId });
   const code = languageSchema.safeParse(language);
   if (!code.success) return { error: 'help.error.language' };
   return guarded(async () => {
@@ -297,7 +298,7 @@ export async function publishHelpTranslationAction(centerId: string, pageId: str
 }
 
 export async function deleteHelpTranslationAction(centerId: string, pageId: string, language: unknown): Promise<Result> {
-  const user = await requireAccess('help', 'operate', { helpCenter: centerId });
+  const user = await requireFeature('help.translate', { helpCenter: centerId });
   const code = languageSchema.safeParse(language);
   if (!code.success) return { error: 'help.error.language' };
   return guarded(async () => {
@@ -308,7 +309,7 @@ export async function deleteHelpTranslationAction(centerId: string, pageId: stri
 }
 
 export async function publishHelpTranslationsAction(centerId: string, input: unknown): Promise<{ ok: true; count: number } | { error: string }> {
-  const user = await requireAccess('help', 'operate', { helpCenter: centerId });
+  const user = await requireFeature('help.publish', { helpCenter: centerId });
   const parsed = pairsSchema.safeParse(input);
   if (!parsed.success) return { error: 'form.error.invalid' };
   return guarded(async () => {
@@ -319,7 +320,7 @@ export async function publishHelpTranslationsAction(centerId: string, input: unk
 }
 
 export async function markHelpTranslationsSyncedAction(centerId: string, input: unknown): Promise<{ ok: true; count: number } | { error: string }> {
-  const user = await requireAccess('help', 'operate', { helpCenter: centerId });
+  const user = await requireFeature('help.translate', { helpCenter: centerId });
   const parsed = pairsSchema.safeParse(input);
   if (!parsed.success) return { error: 'form.error.invalid' };
   return guarded(async () => {
@@ -330,7 +331,7 @@ export async function markHelpTranslationsSyncedAction(centerId: string, input: 
 }
 
 export async function translateHelpPageAction(centerId: string, pageId: string, language: unknown): Promise<{ draft: HelpDraft; analysisId: string } | { error: string }> {
-  const user = await requireAccess('help', 'operate', { helpCenter: centerId });
+  const user = await requireFeature('help.translate', { helpCenter: centerId });
   const code = languageSchema.safeParse(language);
   if (!code.success) return { error: 'help.error.language' };
   if (!idSchema.safeParse(pageId).success) return { error: 'help.error.pageMissing' };
@@ -347,14 +348,14 @@ const jobsInputSchema = z.object({
 });
 
 export async function helpTranslationJobsAction(centerId: string, input: unknown): Promise<{ jobs: { item: TranslateJobResult['item']; language: TranslateJobResult['language'] }[] } | { error: string }> {
-  await requireAccess('help', 'operate', { helpCenter: centerId });
+  await requireFeature('help.translate', { helpCenter: centerId });
   const parsed = jobsInputSchema.safeParse(input);
   if (!parsed.success) return { error: 'form.error.invalid' };
   return { jobs: await translationJobs(centerId, parsed.data) };
 }
 
 export async function publishAllHelpAction(centerId: string): Promise<{ ok: true; count: number } | { error: string }> {
-  const user = await requireAccess('help', 'operate', { helpCenter: centerId });
+  const user = await requireFeature('help.publish', { helpCenter: centerId });
   return guarded(async () => {
     const count = await publishAll(centerId);
     if (count) await audit('help.published', { pages: count }, scopeOf(user, await projectOfCenter(centerId)));
@@ -365,25 +366,26 @@ export async function publishAllHelpAction(centerId: string): Promise<{ ok: true
 const claudeInputSchema = z.object({
   prompt: z.string().trim().max(MAX_PROMPT, 'help.claude.error.prompt').default(''),
   reference: z.string().max(MAX_REFERENCE, 'help.claude.error.reference').default(''),
+  files: fileIdsSchema,
 });
 
 export async function planHelpAction(centerId: string, input: unknown): Promise<{ sections: PlannedSection[]; summary: string; analysisId: string } | { error: string }> {
-  const user = await requireAccess('help', 'operate', { helpCenter: centerId });
+  const user = await requireFeature('help.claude', { helpCenter: centerId });
   const parsed = claudeInputSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
-  if (!parsed.data.prompt && !parsed.data.reference.trim()) return { error: 'help.claude.error.empty' };
-  const result = await planHelpCenter({ centerId, userId: user.id, prompt: parsed.data.prompt, reference: parsed.data.reference });
+  if (!parsed.data.prompt && !parsed.data.reference.trim() && !parsed.data.files.length) return { error: 'help.claude.error.empty' };
+  const result = await withRequestFiles(parsed.data.files, { ownerId: user.id, place: 'help', projectId: await projectOfCenter(centerId) }, (files) => planHelpCenter({ centerId, userId: user.id, prompt: parsed.data.prompt, reference: parsed.data.reference, files }));
   if ('error' in result) return { error: result.error };
   await audit('help.planned', { sections: result.sections.length, pages: result.sections.reduce((sum, section) => sum + section.pages.length, 0), analysisId: result.analysisId }, scopeOf(user, await projectOfCenter(centerId)));
   return { sections: result.sections, summary: result.summary, analysisId: result.analysisId };
 }
 
 export async function blueprintHelpAction(projectId: string, centerId: string | null, input: unknown): Promise<{ blueprint: HelpBlueprint; analysisId: string } | { error: string }> {
-  const user = centerId ? await requireAccess('help', 'configure', { helpCenter: centerId }, projectId) : await requireAccess('help', 'configure', projectId);
+  const user = centerId ? await requireFeature(['help.centers', 'help.claude'], { helpCenter: centerId }, projectId) : await requireFeature(['help.centers', 'help.claude'], projectId);
   const parsed = claudeInputSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
-  if (!parsed.data.prompt && !parsed.data.reference.trim()) return { error: 'help.claude.error.empty' };
-  const result = await blueprintHelpCenter({ projectId, centerId, userId: user.id, prompt: parsed.data.prompt, reference: parsed.data.reference });
+  if (!parsed.data.prompt && !parsed.data.reference.trim() && !parsed.data.files.length) return { error: 'help.claude.error.empty' };
+  const result = await withRequestFiles(parsed.data.files, { ownerId: user.id, place: 'help', projectId }, (files) => blueprintHelpCenter({ projectId, centerId, userId: user.id, prompt: parsed.data.prompt, reference: parsed.data.reference, files }));
   if ('error' in result) return { error: result.error };
   await audit('help.blueprinted', { centerId, sections: result.blueprint.sections.length, analysisId: result.analysisId }, scopeOf(user, projectId));
   return { blueprint: result.blueprint, analysisId: result.analysisId };
@@ -413,7 +415,7 @@ function planInputs(sections: z.infer<typeof planSchema>): PlanInput[] | { error
 }
 
 export async function applyHelpPlanAction(centerId: string, input: unknown): Promise<{ ok: true; sections: number; pages: number } | { error: string }> {
-  const user = await requireAccess('help', 'operate', { helpCenter: centerId });
+  const user = await requireFeature(['help.write', 'help.claude'], { helpCenter: centerId });
   const parsed = planSchema.min(1).safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   const sections = planInputs(parsed.data);
@@ -433,7 +435,7 @@ const blueprintApplySchema = z.object({
 });
 
 export async function applyHelpBlueprintAction(projectId: string, centerId: string | null, input: unknown): Promise<{ ok: true; id: string; sections: number; pages: number; domains: number; skipped: string[] } | { error: string }> {
-  const user = centerId ? await requireAccess('help', 'configure', { helpCenter: centerId }, projectId) : await requireAccess('help', 'configure', projectId);
+  const user = centerId ? await requireFeature(['help.centers', 'help.claude'], { helpCenter: centerId }, projectId) : await requireFeature(['help.centers', 'help.claude'], projectId);
   const parsed = blueprintApplySchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   const sections = planInputs(parsed.data.sections);
@@ -495,12 +497,12 @@ const draftInputSchema = claudeInputSchema.extend({
 });
 
 export async function draftHelpPageAction(centerId: string, pageId: string, input: unknown): Promise<{ draft: HelpDraft; analysisId: string } | { error: string }> {
-  const user = await requireAccess('help', 'operate', { helpCenter: centerId });
+  const user = await requireFeature('help.claude', { helpCenter: centerId });
   if (!idSchema.safeParse(pageId).success || !(await pageOf(centerId, pageId))) return { error: 'help.error.pageMissing' };
   const parsed = draftInputSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   if (parsed.data.mode === 'improve' && !parsed.data.current.body.trim()) return { error: 'help.claude.error.nothingToImprove' };
-  const result = await draftHelpPage({ centerId, userId: user.id, pageId, language: parsed.data.language, mode: parsed.data.mode, prompt: parsed.data.prompt, reference: parsed.data.reference, current: parsed.data.current });
+  const result = await withRequestFiles(parsed.data.files, { ownerId: user.id, place: 'help', projectId: await projectOfCenter(centerId) }, (files) => draftHelpPage({ centerId, userId: user.id, pageId, language: parsed.data.language, mode: parsed.data.mode, prompt: parsed.data.prompt, reference: parsed.data.reference, current: parsed.data.current, files }));
   if ('error' in result) return { error: result.error };
   await audit('help.drafted', { pageId, mode: parsed.data.mode, analysisId: result.analysisId }, scopeOf(user, await projectOfCenter(centerId)));
   return { draft: result.draft, analysisId: result.analysisId };
@@ -515,13 +517,13 @@ const writePageSchema = claudeInputSchema.extend({
 });
 
 export async function writeHelpPageAction(centerId: string, input: unknown): Promise<{ ok: true; id: string; notes: string } | { error: string }> {
-  const user = await requireAccess('help', 'operate', { helpCenter: centerId });
+  const user = await requireFeature('help.claude', { helpCenter: centerId });
   const parsed = writePageSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
-  if (!parsed.data.prompt && !parsed.data.reference.trim()) return { error: 'help.claude.error.empty' };
+  if (!parsed.data.prompt && !parsed.data.reference.trim() && !parsed.data.files.length) return { error: 'help.claude.error.empty' };
   const page = helpPageInputSchema.safeParse({ title: parsed.data.title, slug: parsed.data.slug, sectionId: parsed.data.sectionId, kind: parsed.data.kind, path: parsed.data.path });
   if (!page.success) return { error: firstIssue(page.error) };
-  const written = await writePageDraft({ centerId, userId: user.id, title: parsed.data.title, kind: parsed.data.kind, prompt: parsed.data.prompt, reference: parsed.data.reference });
+  const written = await withRequestFiles(parsed.data.files, { ownerId: user.id, place: 'help', projectId: await projectOfCenter(centerId) }, (files) => writePageDraft({ centerId, userId: user.id, title: parsed.data.title, kind: parsed.data.kind, prompt: parsed.data.prompt, reference: parsed.data.reference, files }));
   if ('error' in written) return { error: written.error };
   return guarded(async () => {
     const saved = await savePage(centerId, null, { ...page.data, title: written.draft.title, summary: written.draft.summary || null, tags: written.draft.tags, body: written.draft.body }, user.id);

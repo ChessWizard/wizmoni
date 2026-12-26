@@ -1,5 +1,5 @@
 import type { AgentJobChunk, AgentJobRequest, AgentJobResult, ClaudeJob } from '@/core/agent/protocol';
-import { refuseClaudeJob } from '@/core/agent/protocol';
+import { agentTakesFiles, refuseClaudeJob } from '@/core/agent/protocol';
 import type { SandboxJobRequest } from '@/core/agent/sandbox';
 import { refuseSandboxJob } from '@/core/agent/sandbox';
 import { prisma } from '@/services/db/client';
@@ -23,6 +23,10 @@ export class AgentJobError extends Error {
 export async function enqueueClaude(agentId: string, job: ClaudeJob, options: { label: string; timeoutMs: number }): Promise<string> {
   const refusal = refuseClaudeJob({ ...job, id: 'pending', kind: 'claude', timeoutMs: options.timeoutMs, label: options.label });
   if (refusal) throw new AgentJobError(`The request was refused before it left: ${refusal}.`);
+  if (job.files?.length) {
+    const agent = await prisma.agent.findUnique({ where: { id: agentId }, select: { version: true } });
+    if (!agentTakesFiles(agent?.version)) throw new AgentJobError('files.error.agentOld');
+  }
   const row = await prisma.agentJob.create({
     data: { agentId, kind: 'claude', label: options.label.slice(0, 200), request: job as unknown as object, timeoutMs: options.timeoutMs },
   });
@@ -64,7 +68,8 @@ export async function appendChunk(jobId: string, chunk: AgentJobChunk): Promise<
 /** Record the result and forget the context that was sent: it was only needed while the job ran. */
 export async function finishJob(jobId: string, result: AgentJobResult): Promise<void> {
   const job = await prisma.agentJob.findUnique({ where: { id: jobId }, select: { request: true } });
-  const request = (job?.request ?? {}) as Record<string, unknown>;
+  const request = { ...((job?.request ?? {}) as Record<string, unknown>) };
+  delete request.files;
   await prisma.agentJob.updateMany({
     where: { id: jobId, state: 'CLAIMED' },
     data: {

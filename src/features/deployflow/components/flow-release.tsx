@@ -3,8 +3,10 @@
 import { useEffect, useState, useTransition } from 'react';
 import type { ReleaseReview, StepChanges } from '@/core/deployflow/changes';
 import type { FlowDefinition } from '@/core/deployflow/model';
+import { useAllowed } from '@/features/access/components/access-provider';
 import { useTranslator } from '@/shared/i18n/provider';
 import { Icon } from '@/shared/ui/icons';
+import { InlineMarkdown } from '@/shared/ui/markdown';
 import type { Tone } from '@/shared/ui/primitives';
 import { Chip } from '@/shared/ui/primitives';
 import { ModelPicker, useModelChoice, useModelPick } from '@/features/assistant/components/ask-claude';
@@ -21,6 +23,7 @@ function short(revision: string | null): string {
 }
 
 export function ReleaseChanges({ projectId, flowId, definition, selection, onReview }: { projectId: string; flowId: string | null; definition: FlowDefinition; selection: string[]; onReview?: (review: ReleaseReview | null) => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const issueText = useIssueText();
   const key = selection.join(',');
@@ -123,7 +126,7 @@ export function ReleaseChanges({ projectId, flowId, definition, selection, onRev
         </div>
         <span className="hint">{t('deployflow.review.hint')}</span>
         <div className="row">
-          <button type="button" className="btn btn-sm" disabled={reviewing || !changed.length} onClick={runReview}>
+          <button type="button" className="btn btn-sm" disabled={reviewing || !changed.length || !allowed('delivery.deployFlows.claude')} onClick={runReview}>
             {reviewing ? t('deployflow.review.working') : current ? t('deployflow.review.again') : t('deployflow.review.run')}
           </button>
           {current ? <Chip tone={VERDICT_TONE[current.review.verdict]}>{t(`deployflow.review.verdict.${current.review.verdict}`)}</Chip> : null}
@@ -131,7 +134,9 @@ export function ReleaseChanges({ projectId, flowId, definition, selection, onRev
         {reviewError ? <span className="small error-text">{issueText({ key: reviewError })}</span> : null}
         {current ? (
           <div className="stack-xs">
-            <p className="small">{current.review.summary}</p>
+            <p className="small">
+              <InlineMarkdown text={current.review.summary} />
+            </p>
             {current.review.risks.length ? (
               <ul className="flow-issues">
                 {current.review.risks.map((risk, index) => (

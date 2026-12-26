@@ -25,14 +25,12 @@ export function ExposureView({
   rows,
   settings,
   resources,
-  canOperate,
 }: {
   projectId: string;
   slug: string;
   rows: SecurityRow[];
   settings: SecuritySettings;
   resources: Record<string, string>;
-  canOperate: boolean;
 }) {
   const t = useTranslator();
   const [accepting, setAccepting] = useState<SecurityRow | null>(null);
@@ -80,7 +78,7 @@ export function ExposureView({
               actions={
                 <div className="row" style={{ gap: 6 }}>
                   <StateChip row={row} />
-                  <AcceptControls projectId={projectId} row={row} canOperate={canOperate} onAccept={setAccepting} />
+                  <AcceptControls projectId={projectId} row={row} onAccept={setAccepting} />
                 </div>
               }
             >

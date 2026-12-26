@@ -2,14 +2,14 @@
 
 import { randomBytes } from 'node:crypto';
 import { Prisma } from '@prisma/client';
-import { revalidatePath } from 'next/cache';
+import { revalidatePath } from '@/services/panel/revalidate';
 import { z } from 'zod';
 import type { FlowAction, FlowCondition, FlowTrigger } from '@/core/flows/types';
-import { ROLLBACK_FROM_TRIGGER, actionSchema, conditionSchema, isSloCondition, triggerSchema, usesDeployValues } from '@/core/flows/types';
+import { ROLLBACK_FROM_TRIGGER, actionSchema, conditionSchema, isSloCondition, triggerSchema, usesAttackValues, usesDeployValues } from '@/core/flows/types';
 import { readIndicator } from '@/core/slo/model';
 import { prisma } from '@/services/db/client';
 import { audit } from '@/services/audit/log';
-import { requireAccess } from '@/services/auth/guard';
+import { requireAccess, requireFeature } from '@/services/auth/guard';
 import type { FlowRunView } from '@/services/flows/history';
 import { flowRunsPage } from '@/services/flows/history';
 import { runFlow } from '@/services/flows/runner';
@@ -26,10 +26,17 @@ const flowSchema = z.object({
 export type FlowInput = z.input<typeof flowSchema>;
 
 async function ownsTarget(projectId: string, action: FlowAction, trigger: FlowTrigger, condition: FlowCondition | null): Promise<string | null> {
-  if ((trigger.type === 'regression' || trigger.type === 'deploy') && trigger.resourceIds.length) {
+  if ((trigger.type === 'regression' || trigger.type === 'deploy' || trigger.type === 'attack') && trigger.resourceIds.length) {
     const owned = await prisma.resource.count({ where: { projectId, id: { in: trigger.resourceIds } } });
     if (owned !== new Set(trigger.resourceIds).size) return 'flow.error.resource';
   }
+  const plans = [...(trigger.type === 'scan' ? trigger.profileIds : []), ...(action.type === 'scan' && action.profileId ? [action.profileId] : [])];
+  if (plans.length) {
+    const owned = await prisma.securityScanProfile.count({ where: { projectId, id: { in: plans } } });
+    if (owned !== new Set(plans).size) return 'flow.error.scanPlan';
+  }
+  if (trigger.type === 'scan' && action.type === 'scan') return 'flow.error.scanLoop';
+  if (action.type === 'notify' && trigger.type !== 'attack' && usesAttackValues(action.message)) return 'flow.pipeline.needsAttack';
   if (condition && isSloCondition(condition)) {
     const slo = await prisma.slo.findFirst({ where: { id: condition.sloId, projectId }, select: { id: true } });
     if (!slo) return 'slo.error.missing';
@@ -44,6 +51,7 @@ async function ownsTarget(projectId: string, action: FlowAction, trigger: FlowTr
   if (action.type === 'pipeline') {
     if (!action.workflow) return 'delivery.dispatch.error.workflow';
     if (trigger.type !== 'deploy' && Object.values(action.inputs).some(usesDeployValues)) return 'flow.pipeline.needsDeploy';
+    if (trigger.type !== 'attack' && Object.values(action.inputs).some(usesAttackValues)) return 'flow.pipeline.needsAttack';
     const repository = await prisma.codeRepository.findFirst({ where: { id: action.repositoryId, projectId }, select: { id: true } });
     return repository ? null : 'delivery.error.repository';
   }
@@ -56,7 +64,7 @@ async function ownsTarget(projectId: string, action: FlowAction, trigger: FlowTr
 }
 
 export async function saveFlowAction(projectId: string, flowId: string | null, input: FlowInput): Promise<{ id: string } | { error: string }> {
-  const user = await requireAccess('flows', 'configure', projectId, flowId ? { flow: flowId } : null);
+  const user = await requireFeature('flows.manage', projectId, flowId ? { flow: flowId } : null);
   const parsed = flowSchema.safeParse(input);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? 'form.error.invalid' };
   const owned = await ownsTarget(projectId, parsed.data.action, parsed.data.trigger, parsed.data.condition);
@@ -79,14 +87,14 @@ export async function saveFlowAction(projectId: string, flowId: string | null, i
 }
 
 export async function setFlowFlagAction(flowId: string, field: 'enabled' | 'dryRun', value: boolean): Promise<void> {
-  const user = await requireAccess('flows', 'configure', { flow: flowId });
+  const user = await requireFeature('flows.manage', { flow: flowId });
   const flow = await prisma.flow.update({ where: { id: flowId }, data: { [field]: value } });
   await audit('flow.flag', { name: flow.name, field, value }, { projectId: flow.projectId, userId: user.id });
   revalidatePath('/p', 'layout');
 }
 
 export async function runFlowNowAction(flowId: string): Promise<{ outcome: string; reasonKey: string; params: Record<string, string | number> } | null> {
-  const user = await requireAccess('flows', 'operate', { flow: flowId });
+  const user = await requireFeature('flows.run', { flow: flowId });
   const result = await runFlow(flowId, { type: 'manual', userId: user.id });
   revalidatePath('/p', 'layout');
   if (!result) return null;
@@ -94,14 +102,14 @@ export async function runFlowNowAction(flowId: string): Promise<{ outcome: strin
 }
 
 export async function deleteFlowAction(flowId: string): Promise<void> {
-  const user = await requireAccess('flows', 'configure', { flow: flowId });
+  const user = await requireFeature('flows.manage', { flow: flowId });
   const flow = await prisma.flow.delete({ where: { id: flowId } });
   await audit('flow.deleted', { name: flow.name }, { projectId: flow.projectId, userId: user.id });
   revalidatePath('/p', 'layout');
 }
 
 export async function rotateFlowTokenAction(flowId: string): Promise<void> {
-  const user = await requireAccess('flows', 'configure', { flow: flowId });
+  const user = await requireFeature('flows.manage.tokens', { flow: flowId });
   const flow = await prisma.flow.update({ where: { id: flowId }, data: { token: randomBytes(24).toString('base64url') } });
   await audit('flow.token_rotated', { name: flow.name }, { projectId: flow.projectId, userId: user.id });
   revalidatePath('/p', 'layout');

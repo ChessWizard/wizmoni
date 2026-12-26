@@ -1,6 +1,6 @@
 import type { AccessScope } from '@/core/bots/model';
 import type { Access } from './claims';
-import { permits } from './claims';
+import { allows, permits } from './claims';
 
 export function scopesOfAccess(access: Access): Set<AccessScope> {
   const scopes = new Set<AccessScope>();
@@ -12,7 +12,7 @@ export function scopesOfAccess(access: Access): Set<AccessScope> {
     scopes.add('metrics');
     scopes.add('jobs');
   }
-  if (permits(access, 'resources', 'operate')) scopes.add('logs');
+  if (allows(access, 'resources.logs')) scopes.add('logs');
   if (view('insights')) scopes.add('findings');
   if (view('incidents')) scopes.add('incidents');
   if (view('flows') || view('backups')) scopes.add('automation');

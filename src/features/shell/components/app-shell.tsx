@@ -5,7 +5,6 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, useTransition } from 'react';
 import type { ReactNode } from 'react';
 import useSWR from 'swr';
-import type { Area } from '@/core/auth/claims';
 import type { Role } from '@/core/auth/roles';
 import { translateDynamic } from '@/shared/i18n/translate';
 import { useLocale, useTranslator } from '@/shared/i18n/provider';
@@ -60,7 +59,8 @@ export interface ShellProject {
   slug: string;
   name: string;
   environment?: string;
-  areas?: Area[];
+  segments?: string[];
+  views?: boolean;
 }
 
 interface NotificationsPayload {
@@ -163,7 +163,7 @@ export function AppShell({
   children,
 }: {
   projects: ShellProject[];
-  user: { name: string; email: string; role: Role; consoleAreas?: Area[] };
+  user: { name: string; email: string; role: Role; consoleAreas?: readonly string[] };
   railClosed: boolean;
   theme: 'dark' | 'light' | 'system';
   brand: BrandView;
@@ -183,7 +183,8 @@ export function AppShell({
   const project = projects.find((item) => item.slug === slug) ?? null;
   const { layout } = useAppearance();
   const sections = useNavSections(project, user.consoleAreas, pathname);
-  const views = useProjectViews(project?.id ?? null);
+  const saves = project !== null && project.views !== false;
+  const views = useProjectViews(saves ? project.id : null);
   const openPalette = useCallback(() => setPalette(true), []);
   usePaletteShortcut(openPalette);
   const saveView = useCallback(() => {
@@ -262,8 +263,8 @@ export function AppShell({
             </span>
           </div>
           <SearchButton onOpen={openPalette} />
-          {project ? <ViewsMenu project={project} onSave={saveView} onEdit={editView} /> : null}
-          {project && (!project.areas || project.areas.includes('notifications')) ? <Bell project={project} /> : null}
+          {project && saves ? <ViewsMenu project={project} onSave={saveView} onEdit={editView} /> : null}
+          {project && (!project.segments || project.segments.includes('notifications')) ? <Bell project={project} /> : null}
           <LanguageSwitch />
           <UserMenu user={user} theme={theme} />
         </header>
@@ -271,7 +272,7 @@ export function AppShell({
         {pagePending ? <PageSkeleton {...routeSkeleton(pagePending.href)} /> : null}
         <div className={cn('main-view', pagePending && 'is-hidden')}>{children}</div>
       </div>
-      {palette ? <CommandPalette projects={projects} project={project} consoleAreas={user.consoleAreas} railClosed={railClosed} onClose={() => setPalette(false)} onSaveView={project ? saveView : null} /> : null}
+      {palette ? <CommandPalette projects={projects} project={project} consoleAreas={user.consoleAreas} railClosed={railClosed} onClose={() => setPalette(false)} onSaveView={saves ? saveView : null} /> : null}
       {viewDialog && project ? (
         <ViewDialog
           project={project}

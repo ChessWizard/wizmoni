@@ -58,6 +58,7 @@ function fakeClient(emails: Record<string, string | null>) {
       posts.push({ kind: 'ephemeral', ...input });
     },
     userEmail: async (user) => ({ email: emails[user] ?? null, deleted: false, bot: false }),
+    file: async () => Buffer.alloc(0),
   };
   return { client, posts };
 }
@@ -107,7 +108,7 @@ describe.skipIf(!url)('slack bots on PostgreSQL', () => {
     const other = await prisma.project.create({ data: { slug: `sbo-${suffix}`, name: `Other ${suffix}` } });
     projects.push(project.id, other.id);
     const make = async (name: string, role: 'DEVELOPER' | 'VIEWER') => {
-      const created = await prisma.user.create({ data: { email: `${name}-${suffix}@example.test`, name: `${name} ${suffix}`, passwordHash: 'x', role } });
+      const created = await prisma.user.create({ data: { email: `${name}-${suffix}@example.test`, name: `${name} ${suffix}`, passwordHash: 'x', allProjects: true, role } });
       users.push(created.id);
       return created;
     };

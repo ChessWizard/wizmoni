@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import type { McpAuthKind, SourceKind, SourceStatus, SourceUseKind } from '@/core/bots/sources';
 import { MCP_AUTH_KINDS, MAX_SOURCES, REFRESH_HOURS_MAX, SITE_DEPTH_MAX, SITE_PAGES_MAX, SOURCE_KINDS, SOURCE_NAME_MAX, SOURCE_USE_KINDS } from '@/core/bots/sources';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { SourceUseView } from '@/services/bots/source-log';
 import type { SourceHit, SourceView } from '@/services/bots/sources';
 import { useLocale, useTranslator } from '@/shared/i18n/provider';
@@ -284,7 +285,8 @@ function SourceDialog({ botId, editing, setEditing, onSaved, onClose }: { botId:
   );
 }
 
-function SourceCard({ botId, source, canConfigure, onEdit }: { botId: string; source: SourceView; canConfigure: boolean; onEdit: () => void }) {
+function SourceCard({ botId, source, onEdit }: { botId: string; source: SourceView; onEdit: () => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const [result, setResult] = useState<FormResult | null>(null);
@@ -309,7 +311,7 @@ function SourceCard({ botId, source, canConfigure, onEdit }: { botId: string; so
           <Chip tone={STATUS_TONE[source.status]}>{t(`bots.sources.status.${source.status}`)}</Chip>
           {source.enabled ? null : <Chip>{t('bots.sources.off')}</Chip>}
         </div>
-        {canConfigure ? (
+        {allowed('bots.sources.manage') ? (
           <div className="row wrap">
             <button type="button" className="btn btn-sm" disabled={pending || busy} onClick={() => start(async () => setResult(await syncSourceAction(botId, source.id)))}>
               <Icon name="refresh" size={14} className={busy ? 'spin' : undefined} />
@@ -500,7 +502,8 @@ function UseLog({ botId, sources, initial }: { botId: string; sources: SourceVie
   );
 }
 
-export function BotSources({ botId, sources, uses, canConfigure }: { botId: string; sources: SourceView[]; uses: { items: SourceUseView[]; next: string | null }; canConfigure: boolean }) {
+export function BotSources({ botId, sources, uses }: { botId: string; sources: SourceView[]; uses: { items: SourceUseView[]; next: string | null } }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const router = useRouter();
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -512,7 +515,7 @@ export function BotSources({ botId, sources, uses, canConfigure }: { botId: stri
         title={t('bots.sources.title')}
         icon="globe"
         actions={
-          canConfigure ? (
+          allowed('bots.sources.manage') ? (
             <button type="button" className="btn btn-sm btn-primary" disabled={sources.length >= MAX_SOURCES} onClick={() => setEditing(editingOf(null))}>
               <Icon name="plus" size={14} />
               {t('bots.sources.add')}
@@ -525,7 +528,7 @@ export function BotSources({ botId, sources, uses, canConfigure }: { botId: stri
           {sources.length ? (
             <div className="stack-xs">
               {sources.map((source) => (
-                <SourceCard key={source.id} botId={botId} source={source} canConfigure={canConfigure} onEdit={() => setEditing(editingOf(source))} />
+                <SourceCard key={source.id} botId={botId} source={source} onEdit={() => setEditing(editingOf(source))} />
               ))}
             </div>
           ) : (
@@ -533,7 +536,7 @@ export function BotSources({ botId, sources, uses, canConfigure }: { botId: stri
           )}
         </div>
       </Panel>
-      {canConfigure ? <SearchTester botId={botId} /> : null}
+      {allowed('bots.sources.manage') ? <SearchTester botId={botId} /> : null}
       <UseLog botId={botId} sources={sources} initial={uses} />
       {editing ? (
         <SourceDialog

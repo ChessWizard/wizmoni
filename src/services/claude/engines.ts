@@ -3,15 +3,19 @@ import type { BetaContentBlockParam, BetaMessage, BetaMessageParam, BetaTool, Be
 import { mkdir } from 'node:fs/promises';
 import type { z } from 'zod';
 import type { ClaudeJob } from '@/core/agent/protocol';
-import { claudeArgs, claudeFlagsFromHelp, claudeHasAuthCommand, claudeLoginFrom } from '@/core/agent/protocol';
+import { claudeArgs, claudeFlagsFromHelp, claudeHasAuthCommand, claudeLoginFrom, claudeResultLine, claudeStdin } from '@/core/agent/protocol';
 import { StructuredFailure } from '@/core/claude/attempts';
 import { effortFor, modelTraits } from '@/core/claude/models';
 import type { AnalysisResult, Effort } from '@/core/claude/prompts';
 import { ANALYSIS_JSON_SCHEMA, ANALYSIS_JSON_SHAPE, ASSISTANT_SYSTEM, CHAT_SYSTEM, analysisSchema, extractJsonObject } from '@/core/claude/prompts';
 import type { ActionView } from '@/core/claude/console';
 import { parseCliLine } from '@/core/claude/stream';
+import type { EngineFile } from '@/core/files/claude';
+import { mediaSize, prepareFiles, withFiles } from '@/core/files/claude';
+import type { FileView, ImageType } from '@/core/files/model';
+import { FILE_LIMITS } from '@/core/files/model';
 import { describeError } from '@/core/format/errors';
-import { enqueueClaude, followJob, waitForJob } from '@/services/agent/jobs';
+import { cancelJob, enqueueClaude, followJob, waitForJob } from '@/services/agent/jobs';
 import { underHome } from '@/services/paths';
 import { run, stream, which } from '@/services/shell/exec';
 import { assertOutputSchema, cliOutputSchema } from './output-schema';
@@ -30,12 +34,14 @@ export type ChatChunk =
   | { kind: 'status'; status: string }
   | { kind: 'session'; id: string }
   | { kind: 'action'; action: ActionView }
+  | { kind: 'file'; file: FileView }
   | { kind: 'done'; text: string; meta: Record<string, unknown> }
-  | { kind: 'error'; message: string };
+  | { kind: 'error'; message: string; params?: Record<string, string | number> };
 
 export interface HistoryTurn {
   role: 'user' | 'assistant';
   content: string;
+  files?: readonly EngineFile[];
 }
 
 /** Tools wizmoni answers itself during a conversation on the API engine; each call is validated by `run`. */
@@ -43,7 +49,7 @@ export interface ChatTools {
   definitions: BetaTool[];
   /** What the screen shows while a call runs. */
   status: (name: string, input: unknown) => string;
-  run: (name: string, input: unknown) => Promise<{ content: string; isError?: boolean; action?: ActionView }>;
+  run: (name: string, input: unknown) => Promise<{ content: string; isError?: boolean; action?: ActionView; file?: FileView }>;
 }
 
 /** Tool rounds one question may take before Claude is asked to answer with what it has. */
@@ -80,6 +86,31 @@ function userTurn(context: string, question: string): string {
 
 function contextInput(context: string): string {
   return `<context>\n${context}\n</context>\n`;
+}
+
+export function fileContent(text: string, media: readonly EngineFile[]): string | BetaContentBlockParam[] {
+  if (!media.length) return text;
+  let images = 0;
+  return [
+    ...media.flatMap((file): BetaContentBlockParam[] => {
+      if (file.kind === 'pdf') return [{ type: 'document', title: file.name.slice(0, 200), source: { type: 'base64', media_type: 'application/pdf', data: file.data } }];
+      return [
+        { type: 'text', text: `Image ${(images += 1)}: ${file.name}` },
+        { type: 'image', source: { type: 'base64', media_type: file.mediaType as ImageType, data: file.data } },
+      ];
+    }),
+    { type: 'text', text },
+  ];
+}
+
+function cliFiles(files: readonly EngineFile[] | undefined, context: string): Pick<ClaudeJob, 'input' | 'files'> {
+  const prepared = prepareFiles(files ?? []);
+  if (mediaSize(prepared.media) > FILE_LIMITS.cli) throw new Error('files.error.cliTotal');
+  const input = contextInput(context);
+  return {
+    input: prepared.text ? `${input}\n${prepared.text}\n` : input,
+    ...(prepared.media.length ? { files: prepared.media.map((file) => ({ name: file.name.slice(0, 200), mediaType: file.mediaType, data: file.data })) } : {}),
+  };
 }
 
 /** Thinking, effort and fallbacks only where the chosen model takes them. */
@@ -132,12 +163,19 @@ export async function* apiChat(input: {
   question: string;
   tools?: ChatTools;
   system?: string;
+  files?: readonly EngineFile[];
+  signal?: AbortSignal;
 }): AsyncGenerator<ChatChunk> {
   const client = new Anthropic({ apiKey: input.apiKey });
   const options = modelOptions(input.model, input.effort, input.fallbacks);
+  const asked = prepareFiles(input.files ?? []);
   const messages: BetaMessageParam[] = [
-    ...input.history.map((turn) => ({ role: turn.role, content: turn.content })),
-    { role: 'user' as const, content: userTurn(input.context, input.question) },
+    ...input.history.map((turn): BetaMessageParam => {
+      if (!turn.files?.length || turn.role !== 'user') return { role: turn.role, content: turn.content };
+      const earlier = prepareFiles(turn.files);
+      return { role: 'user', content: fileContent(withFiles(earlier, turn.content), earlier.media) };
+    }),
+    { role: 'user' as const, content: fileContent(userTurn(input.context, withFiles(asked, input.question)), asked.media) },
   ];
   const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
   const historyEnd = input.history.length;
@@ -145,22 +183,30 @@ export async function* apiChat(input: {
   let toolCalls = 0;
   let rounds = 0;
   let retries = 0;
+  const stopped = (): ChatChunk => ({ kind: 'done', text, meta: { engine: 'api', model: input.model, ...usage, toolCalls, stopped: true } });
   try {
     while (true) {
+      if (input.signal?.aborted) {
+        yield stopped();
+        return;
+      }
       if (text && !text.endsWith('\n')) {
         text += '\n\n';
         yield { kind: 'delta', text: '\n\n' };
       }
-      const messageStream = client.beta.messages.stream({
-        model: input.model,
-        max_tokens: Math.min(64_000, options.traits.maxOutput),
-        system: [{ type: 'text', text: input.system ?? CHAT_SYSTEM, cache_control: EPHEMERAL }],
-        messages: cacheMarked(messages, historyEnd),
-        ...(input.tools ? { tools: cachedTools(input.tools.definitions) } : {}),
-        ...options.thinking,
-        ...(options.effort ? { output_config: { effort: options.effort } } : {}),
-        ...options.fallbacks,
-      });
+      const messageStream = client.beta.messages.stream(
+        {
+          model: input.model,
+          max_tokens: Math.min(64_000, options.traits.maxOutput),
+          system: [{ type: 'text', text: input.system ?? CHAT_SYSTEM, cache_control: EPHEMERAL }],
+          messages: cacheMarked(messages, historyEnd),
+          ...(input.tools ? { tools: cachedTools(input.tools.definitions) } : {}),
+          ...options.thinking,
+          ...(options.effort ? { output_config: { effort: options.effort } } : {}),
+          ...options.fallbacks,
+        },
+        input.signal ? { signal: input.signal } : undefined,
+      );
       for await (const event of messageStream) {
         if (event.type === 'content_block_delta') {
           if (event.delta.type === 'text_delta') {
@@ -211,12 +257,14 @@ export async function* apiChat(input: {
         yield { kind: 'status', status: input.tools.status(use.name, use.input) };
         const result = await input.tools.run(use.name, use.input);
         if (result.action) yield { kind: 'action', action: result.action };
+        if (result.file) yield { kind: 'file', file: result.file };
         results.push({ type: 'tool_result', tool_use_id: use.id, content: result.content, ...(result.isError ? { is_error: true } : {}) });
       }
       messages.push({ role: 'user', content: results });
     }
   } catch (error) {
-    yield { kind: 'error', message: apiError(error) };
+    if (input.signal?.aborted) yield stopped();
+    else yield { kind: 'error', message: apiError(error) };
   }
 }
 
@@ -232,9 +280,18 @@ export function apiFailure(error: unknown): Error {
   return new Error(message);
 }
 
+function envelopeText(stdout: string): string {
+  try {
+    const envelope = JSON.parse(stdout) as { result?: unknown };
+    return typeof envelope.result === 'string' ? envelope.result.trim() : '';
+  } catch {
+    return '';
+  }
+}
+
 export function cliFailure(result: { code: number; stdout: string; stderr: string; timedOut?: boolean }): Error {
   if (result.timedOut) return new StructuredFailure(`Claude Code did not finish within ${Math.round(CLI_TIMEOUT_MS / 60_000)} minutes.`, 'budget');
-  const message = result.stderr.trim().slice(-400) || result.stdout.trim().slice(-400) || `claude exited with ${result.code}`;
+  const message = result.stderr.trim().slice(-400) || envelopeText(result.stdout).slice(-400) || result.stdout.trim().slice(-400) || `claude exited with ${result.code}`;
   return new StructuredFailure(message, CONTEXT_LIMIT.test(message) ? 'context' : 'transient');
 }
 
@@ -256,20 +313,14 @@ export function apiStructured<S extends z.ZodType>(message: Pick<BetaMessage, 'c
   return { result: checked.success ? checked.data : null, text, model: message.model };
 }
 
-export interface PdfFile {
-  name: string;
-  data: string;
-}
-
 const SCHEMA_TOO_COMPLEX = /too complex for compilation|compiled grammar|grammar compilation|schema compilation/i;
 
-export function structuredContent(context: string, instruction: string, files: readonly PdfFile[]): string | BetaContentBlockParam[] {
-  const text = userTurn(context, instruction);
-  if (!files.length) return text;
-  return [...files.map((file) => ({ type: 'document' as const, title: file.name.slice(0, 200), source: { type: 'base64' as const, media_type: 'application/pdf' as const, data: file.data } })), { type: 'text' as const, text }];
+export function structuredContent(context: string, instruction: string, files: readonly EngineFile[]): string | BetaContentBlockParam[] {
+  const prepared = prepareFiles(files);
+  return fileContent(userTurn(context, withFiles(prepared, instruction)), prepared.media);
 }
 
-async function structuredApi<S extends z.ZodType>(input: { apiKey: string; model: string; effort: Effort; fallbacks: boolean; context: string; instruction: string; schema: S; jsonShape?: string; files?: readonly PdfFile[] }): Promise<StructuredOutcome<z.infer<S>>> {
+async function structuredApi<S extends z.ZodType>(input: { apiKey: string; model: string; effort: Effort; fallbacks: boolean; context: string; instruction: string; schema: S; jsonShape?: string; files?: readonly EngineFile[] }): Promise<StructuredOutcome<z.infer<S>>> {
   const client = new Anthropic({ apiKey: input.apiKey });
   const options = modelOptions(input.model, input.effort, input.fallbacks);
   const schema = assertOutputSchema(input.schema);
@@ -304,8 +355,9 @@ export async function apiAnalysis(input: {
   fallbacks: boolean;
   context: string;
   instruction: string;
+  files?: readonly EngineFile[];
 }): Promise<AnalysisOutcome> {
-  return structuredApi({ apiKey: input.apiKey, model: input.model, effort: input.effort, fallbacks: input.fallbacks, context: input.context, instruction: input.instruction, schema: analysisSchema });
+  return structuredApi({ apiKey: input.apiKey, model: input.model, effort: input.effort, fallbacks: input.fallbacks, context: input.context, instruction: input.instruction, schema: analysisSchema, files: input.files });
 }
 
 export interface ClaudeCodeStatus {
@@ -346,17 +398,23 @@ async function assistantDir(): Promise<string> {
   return dir;
 }
 
+async function runJob(job: ClaudeJob, flags: readonly string[]) {
+  const result = await run('claude', claudeArgs(job, flags), { cwd: await assistantDir(), input: claudeStdin(job), timeoutMs: CLI_TIMEOUT_MS });
+  return job.files?.length ? { ...result, stdout: claudeResultLine(result.stdout) } : result;
+}
+
 type CliLine = { stream: 'stdout' | 'stderr'; line: string } | { exit: number; error?: string };
 
 /** Claude Code's stream-json, from either CLI engine, as chat chunks. */
-async function* chatFromCli(source: AsyncIterable<CliLine>, meta: Record<string, unknown>): AsyncGenerator<ChatChunk> {
+async function* chatFromCli(source: AsyncIterable<CliLine>, meta: Record<string, unknown>, signal?: AbortSignal): AsyncGenerator<ChatChunk> {
   let text = '';
   let stderr = '';
   let streamed = false;
   let finished = false;
   for await (const item of source) {
     if ('exit' in item) {
-      if (!finished) yield { kind: 'error', message: item.error || stderr.trim().slice(-400) || `claude exited with ${item.exit}` };
+      if (!finished && signal?.aborted) yield { kind: 'done', text, meta: { ...meta, stopped: true } };
+      else if (!finished) yield { kind: 'error', message: item.error || stderr.trim().slice(-400) || `claude exited with ${item.exit}` };
       return;
     }
     if (item.stream === 'stderr') {
@@ -404,11 +462,11 @@ export function analysisFromEnvelope(stdout: string): AnalysisOutcome {
   return { result: parsed.success ? parsed.data : null, text, model };
 }
 
-function chatJob(input: { question: string; context: string; resumeId: string | null; model: string; effort: Effort }): ClaudeJob {
+function chatJob(input: { question: string; context: string; resumeId: string | null; model: string; effort: Effort; system?: string; files?: readonly EngineFile[] }): ClaudeJob {
   return {
     prompt: input.question,
-    system: CHAT_SYSTEM,
-    input: contextInput(input.context),
+    system: input.system ?? CHAT_SYSTEM,
+    ...cliFiles(input.files, input.context),
     format: 'stream',
     persist: true,
     model: input.model,
@@ -419,11 +477,11 @@ function chatJob(input: { question: string; context: string; resumeId: string | 
 
 const ANALYSIS_CLI_SCHEMA = cliOutputSchema(ANALYSIS_JSON_SCHEMA);
 
-function analysisJob(input: { context: string; instruction: string; model: string; effort: Effort }): ClaudeJob {
+function analysisJob(input: { context: string; instruction: string; model: string; effort: Effort; files?: readonly EngineFile[] }): ClaudeJob {
   return {
     prompt: `${input.instruction}\n\n${ANALYSIS_JSON_SHAPE}`,
     system: ASSISTANT_SYSTEM,
-    input: contextInput(input.context),
+    ...cliFiles(input.files, input.context),
     format: 'json',
     persist: false,
     model: input.model,
@@ -432,23 +490,29 @@ function analysisJob(input: { context: string; instruction: string; model: strin
   };
 }
 
-export async function* cliChat(input: { question: string; context: string; resumeId: string | null; model: string; effort: Effort }): AsyncGenerator<ChatChunk> {
+export async function* cliChat(input: { question: string; context: string; resumeId: string | null; model: string; effort: Effort; system?: string; files?: readonly EngineFile[]; signal?: AbortSignal }): AsyncGenerator<ChatChunk> {
   const status = await claudeCodeStatus();
   if (!status.available) {
     yield { kind: 'error', message: `Claude Code is not available on the wizmoni server: ${status.error ?? 'unknown'}` };
     return;
   }
-  const job = chatJob(input);
+  let job: ClaudeJob;
+  try {
+    job = chatJob(input);
+  } catch (error) {
+    yield { kind: 'error', message: describeError(error) };
+    return;
+  }
   const cwd = await assistantDir();
-  const source = stream('claude', claudeArgs(job, status.flags), { cwd, input: job.input, timeoutMs: CLI_TIMEOUT_MS });
-  yield* chatFromCli(source, { engine: 'claude-code', model: input.model });
+  const source = stream('claude', claudeArgs(job, status.flags), { cwd, input: claudeStdin(job), timeoutMs: CLI_TIMEOUT_MS, signal: input.signal });
+  yield* chatFromCli(source, { engine: 'claude-code', model: input.model }, input.signal);
 }
 
-export async function cliAnalysis(input: { context: string; instruction: string; model: string; effort: Effort }): Promise<AnalysisOutcome> {
+export async function cliAnalysis(input: { context: string; instruction: string; model: string; effort: Effort; files?: readonly EngineFile[] }): Promise<AnalysisOutcome> {
   const status = await claudeCodeStatus();
   if (!status.available) throw new Error(`Claude Code is not available on the wizmoni server: ${status.error ?? 'unknown'}`);
   const job = analysisJob(input);
-  const result = await run('claude', claudeArgs(job, status.flags), { cwd: await assistantDir(), input: job.input, timeoutMs: CLI_TIMEOUT_MS });
+  const result = await runJob(job, status.flags);
   if (result.code !== 0) throw new Error(result.stderr.trim().slice(-400) || result.stdout.trim().slice(-400) || `claude exited with ${result.code}`);
   const outcome = analysisFromEnvelope(result.stdout);
   return { ...outcome, model: outcome.model ?? input.model };
@@ -461,13 +525,17 @@ function agentRefusal(error: string): string {
   return `Your machine refused the request: ${error}`;
 }
 
-async function* linesFromJob(jobId: string, timeoutMs: number): AsyncGenerator<CliLine> {
-  for await (const item of followJob(jobId, timeoutMs)) {
+async function* linesFromJob(jobId: string, timeoutMs: number, signal?: AbortSignal): AsyncGenerator<CliLine> {
+  for await (const item of followJob(jobId, timeoutMs, signal)) {
     if ('chunk' in item) {
       for (const line of item.chunk.line.split('\n')) yield { stream: item.chunk.stream, line };
     } else {
       yield { exit: item.result.code, error: item.result.error ? agentRefusal(item.result.error) : undefined };
     }
+  }
+  if (signal?.aborted) {
+    await cancelJob(jobId, 'stopped');
+    yield { exit: -1 };
   }
 }
 
@@ -479,6 +547,9 @@ export async function* agentChat(input: {
   resumeId: string | null;
   model: string;
   effort: Effort;
+  system?: string;
+  files?: readonly EngineFile[];
+  signal?: AbortSignal;
 }): AsyncGenerator<ChatChunk> {
   let jobId: string;
   try {
@@ -489,13 +560,13 @@ export async function* agentChat(input: {
   }
   yield { kind: 'status', status: 'agent.queued' };
   try {
-    yield* chatFromCli(linesFromJob(jobId, CLI_TIMEOUT_MS), { engine: 'agent', machine: input.machine, model: input.model });
+    yield* chatFromCli(linesFromJob(jobId, CLI_TIMEOUT_MS, input.signal), { engine: 'agent', machine: input.machine, model: input.model }, input.signal);
   } catch (error) {
     yield { kind: 'error', message: describeError(error) };
   }
 }
 
-export async function agentAnalysis(input: { agentId: string; context: string; instruction: string; model: string; effort: Effort }): Promise<AnalysisOutcome> {
+export async function agentAnalysis(input: { agentId: string; context: string; instruction: string; model: string; effort: Effort; files?: readonly EngineFile[] }): Promise<AnalysisOutcome> {
   const jobId = await enqueueClaude(input.agentId, analysisJob(input), { label: 'analysis', timeoutMs: CLI_TIMEOUT_MS });
   const result = await waitForJob(jobId, CLI_TIMEOUT_MS);
   if (result.error) throw new Error(agentRefusal(result.error));
@@ -521,7 +592,7 @@ export interface StructuredRequest<S extends z.ZodType> {
   instruction: string;
   model: string;
   effort: Effort;
-  files?: readonly PdfFile[];
+  files?: readonly EngineFile[];
 }
 
 export function structuredFromEnvelope<S extends z.ZodType>(stdout: string, schema: S): StructuredOutcome<z.infer<S>> {
@@ -547,7 +618,7 @@ function structuredJob<S extends z.ZodType>(input: StructuredRequest<S>): Claude
   return {
     prompt: `${input.instruction}\n\n${input.jsonShape}`,
     system: ASSISTANT_SYSTEM,
-    input: contextInput(input.context),
+    ...cliFiles(input.files, input.context),
     format: 'json',
     persist: false,
     model: input.model,
@@ -563,7 +634,7 @@ export async function structuredCall<S extends z.ZodType>(input: StructuredReque
   if (target.engine === 'claude-code') {
     const status = await claudeCodeStatus();
     if (!status.available) throw new Error(`Claude Code is not available on the wizmoni server: ${status.error ?? 'unknown'}`);
-    const result = await run('claude', claudeArgs(job, status.flags), { cwd: await assistantDir(), input: job.input, timeoutMs: CLI_TIMEOUT_MS });
+    const result = await runJob(job, status.flags);
     if (result.code !== 0) throw cliFailure(result);
     const outcome = structuredFromEnvelope(result.stdout, input.schema);
     return { ...outcome, model: outcome.model ?? input.model };

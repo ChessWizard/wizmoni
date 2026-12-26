@@ -7,11 +7,11 @@ import { sloDetail } from '@/services/slo/manage';
 import { AutoRefresh } from '@/shared/ui/auto-refresh';
 import { PageHead, Trail } from '@/shared/ui/primitives';
 import { SloDetailView } from '@/features/reliability/components/slo-detail';
-import { loadProjectArea } from '@/features/projects/load';
+import { loadProjectFeature } from '@/features/projects/load';
 
 export default async function SloPage({ params }: { params: Promise<{ slug: string; id: string }> }) {
   const { slug, id } = await params;
-  const [, project, t] = await Promise.all([requireUser(), loadProjectArea(slug, 'reliability'), serverTranslator()]);
+  const [, project, t] = await Promise.all([requireUser(), loadProjectFeature(slug, 'reliability.slos'), serverTranslator()]);
   const detail = await sloDetail(project.id, id);
   if (!detail) notFound();
   const deploys = await deploysBetween(project.id, new Date(detail.range.from), new Date(detail.range.to), detail.resourceId ? [detail.resourceId] : undefined);

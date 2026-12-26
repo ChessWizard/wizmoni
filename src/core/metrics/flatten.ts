@@ -1,4 +1,4 @@
-import type { ApiDerived } from '../apis/derive';
+import type { ApiView } from '../apis/derive';
 import type { ClickHouseDerived } from '../clickhouse/derive';
 import type { PostgresDerived } from '../postgres/derive';
 import type { ClusterDerived } from '../clusters/derive';
@@ -7,8 +7,14 @@ import { accessGap, classifyFailure } from '../insights/reach';
 import type { MachineDerived } from '../machines/derive';
 import { fullestDisk, troubledContainers } from '../machines/derive';
 import type { NatsDerived } from '../nats/derive';
+import type { ProxyDerived } from '../proxies/derive';
+import { downPools, proxyReachable } from '../proxies/derive';
 import type { RedisDerived } from '../redis/derive';
+import type { StackDerived } from '../stacks/derive';
+import type { WebappDerived } from '../webapps/derive';
+import { headerScore } from '../web/headers';
 import type { WorkerDerived } from '../workers/derive';
+import type { ZitadelDerived } from '../zitadel/derive';
 
 /**
  * A derived snapshot flattened to `key → number`, the shape a metric frame is stored in.
@@ -236,7 +242,7 @@ export function flattenWorker(derived: WorkerDerived): Frame {
  * `platform.*` as for a worker, and `out.` / `rel.` keys for its NATS relations. Traffic
  * keys are left out when the platform counts no requests, so they never read as zero.
  */
-export function flattenApi(derived: ApiDerived): Frame {
+export function flattenApi(derived: ApiView): Frame {
   const frame: Frame = {};
   put(frame, 'api.instances', derived.instances);
   const traffic = derived.traffic;
@@ -273,6 +279,137 @@ export function flattenApi(derived: ApiDerived): Frame {
   for (const item of derived.produces) {
     put(frame, `out.${item.relationId}.pub_rate`, item.pubRate);
   }
+  return frame;
+}
+
+const SITES_KEPT = 30;
+const ROUTES_KEPT = 20;
+
+export function flattenProxy(derived: ProxyDerived): Frame {
+  const frame: Frame = {};
+  const pct = (value: number | null) => (value === null ? null : value * 100);
+  const failed = derived.sites.filter((site) => !site.up).length;
+  put(frame, 'px.up', proxyReachable(derived) && !(derived.sites.length > 0 && failed === derived.sites.length) ? 1 : 0);
+  put(frame, 'px.status_ms', derived.status.latencyMs);
+  put(frame, 'px.uptime', derived.uptimeSec);
+  put(frame, 'px.request_rate', derived.traffic.requestRate);
+  put(frame, 'px.error_pct', pct(derived.traffic.errorShare));
+  put(frame, 'px.client_error_pct', pct(derived.traffic.clientErrorShare));
+  put(frame, 'px.latency_p50', derived.traffic.latency.p50);
+  put(frame, 'px.latency_p95', derived.traffic.latency.p95);
+  put(frame, 'px.latency_mean', derived.traffic.latency.mean);
+  put(frame, 'px.in_bytes_rate', derived.traffic.bytesInRate);
+  put(frame, 'px.out_bytes_rate', derived.traffic.bytesOutRate);
+  put(frame, 'px.clients', derived.traffic.clients);
+  put(frame, 'px.connections', derived.connections.active);
+  put(frame, 'px.connections_pct', pct(derived.connections.share));
+  put(frame, 'px.waiting', derived.connections.waiting);
+  put(frame, 'px.accept_rate', derived.connections.acceptRate);
+  put(frame, 'px.dropped_rate', derived.connections.droppedRate);
+  if (derived.workers) put(frame, 'px.workers_busy_pct', derived.workers.busy + derived.workers.idle > 0 ? (derived.workers.busy / (derived.workers.busy + derived.workers.idle)) * 100 : null);
+  if (derived.backends.length) {
+    put(frame, 'px.backends', derived.backends.length);
+    put(frame, 'px.backends_down', downPools(derived).reduce((total, pool) => total + pool.down.length, 0));
+  }
+  if (derived.sites.length) {
+    put(frame, 'px.sites', derived.sites.length);
+    put(frame, 'px.sites_down', failed);
+  }
+  const days = [...derived.certificates.map((item) => item.daysLeft), ...derived.sites.flatMap((site) => (site.certificate ? [site.certificate.daysLeft] : []))];
+  put(frame, 'px.cert_days_left', days.length ? Math.min(...days) : null);
+  if (derived.platformInfo) putPlatform(frame, derived.platformInfo);
+  for (const site of derived.sites.slice(0, SITES_KEPT)) {
+    put(frame, `px.site.${site.url}.up`, site.up ? 1 : 0);
+    put(frame, `px.site.${site.url}.latency_ms`, site.latencyMs);
+  }
+  for (const route of [...derived.routes].sort((a, b) => (b.requestRate ?? 0) - (a.requestRate ?? 0)).slice(0, ROUTES_KEPT)) {
+    put(frame, `px.route.${route.name}.request_rate`, route.requestRate);
+    put(frame, `px.route.${route.name}.error_pct`, pct(route.errorShare));
+  }
+  return frame;
+}
+
+export function flattenWebapp(derived: WebappDerived): Frame {
+  const frame = flattenApi(derived);
+  const web = derived.web;
+  if (!web || !web.pages.length) return frame;
+  const [home] = web.pages;
+  put(frame, 'web.up', home.up ? 1 : 0);
+  put(frame, 'web.latency_ms', home.latencyMs);
+  put(frame, 'web.latency_p50', web.rolling.p50);
+  put(frame, 'web.latency_p95', web.rolling.p95);
+  put(frame, 'web.pages', web.pages.length);
+  put(frame, 'web.pages_down', web.pages.filter((page) => !page.up).length);
+  put(frame, 'web.page_bytes', home.kb === null ? null : home.kb * 1024);
+  if (web.assets) {
+    put(frame, 'web.assets_bytes', web.assets.totalKb * 1024);
+    put(frame, 'web.script_bytes', web.assets.scriptKb * 1024);
+    put(frame, 'web.style_bytes', web.assets.styleKb * 1024);
+    put(frame, 'web.assets_broken', web.assets.broken.length);
+  }
+  if (web.headers.length) {
+    const score = headerScore(web.headers);
+    put(frame, 'web.headers_pct', (score.ok / score.total) * 100);
+  }
+  for (const page of web.pages) {
+    put(frame, `web.page.${page.path}.up`, page.up ? 1 : 0);
+    put(frame, `web.page.${page.path}.latency_ms`, page.latencyMs);
+  }
+  return frame;
+}
+
+const PROJECTIONS_KEPT = 10;
+
+export function flattenZitadel(derived: ZitadelDerived): Frame {
+  const frame: Frame = {};
+  const pct = (value: number | null) => (value === null ? null : value * 100);
+  put(frame, 'zt.up', derived.up && derived.ready !== false ? 1 : 0);
+  put(frame, 'zt.latency_ms', derived.latencyMs);
+  put(frame, 'zt.latency_p50', derived.rolling.p50);
+  put(frame, 'zt.latency_p95', derived.rolling.p95);
+  put(frame, 'zt.request_rate', derived.traffic.requestRate);
+  put(frame, 'zt.error_pct', pct(derived.traffic.errorShare));
+  put(frame, 'zt.client_error_pct', pct(derived.traffic.clientErrorShare));
+  put(frame, 'zt.request_p95_ms', derived.traffic.p95);
+  put(frame, 'zt.request_mean_ms', derived.traffic.meanMs);
+  put(frame, 'zt.memory_bytes', derived.process.memoryBytes);
+  put(frame, 'zt.cpu', derived.process.cpuPct);
+  put(frame, 'zt.goroutines', derived.process.goroutines);
+  put(frame, 'zt.uptime', derived.process.uptimeSec);
+  put(frame, 'zt.pool_used', derived.pool.used);
+  put(frame, 'zt.pool_pct', pct(derived.pool.share));
+  put(frame, 'zt.pool_waits_rate', derived.pool.waitsRate);
+  put(frame, 'zt.projection_lag_sec', derived.projections.maxLagSec);
+  put(frame, 'zt.failed_events', derived.projections.failed);
+  if (derived.events) {
+    const { counts } = derived.events;
+    put(frame, 'zt.event_rate', derived.events.rate);
+    put(frame, 'zt.logins', counts.loginOk ?? 0);
+    put(frame, 'zt.logins_failed', counts.loginFailed ?? 0);
+    put(frame, 'zt.mfa_failed', counts.mfaFailed ?? 0);
+    put(frame, 'zt.locked', counts.locked ?? 0);
+    put(frame, 'zt.new_users', counts.users ?? 0);
+    put(frame, 'zt.credentials', counts.credentials ?? 0);
+    put(frame, 'zt.role_changes', counts.roles ?? 0);
+    put(frame, 'zt.login_fail_pct', pct(derived.events.loginFailShare));
+  }
+  put(frame, 'zt.organizations', derived.counts.organizations);
+  put(frame, 'zt.users', derived.counts.users);
+  put(frame, 'zt.sessions', derived.counts.sessions);
+  put(frame, 'zt.cert_days_left', derived.certificate?.daysLeft);
+  if (derived.platformInfo) putPlatform(frame, derived.platformInfo);
+  for (const item of derived.projections.items.filter((entry) => entry.lagSec !== null).slice(0, PROJECTIONS_KEPT)) put(frame, `zt.projection.${item.name}.lag_sec`, item.lagSec);
+  return frame;
+}
+
+export function flattenStack(derived: StackDerived): Frame {
+  const frame: Frame = {};
+  put(frame, 'stack.ok', derived.health.requiredDown === 0 && derived.health.up + derived.health.degraded > 0 ? 1 : 0);
+  put(frame, 'stack.size', derived.health.total);
+  put(frame, 'stack.up', derived.health.up);
+  put(frame, 'stack.degraded', derived.health.degraded);
+  put(frame, 'stack.down', derived.health.down);
+  put(frame, 'stack.unknown', derived.health.unknown);
   return frame;
 }
 

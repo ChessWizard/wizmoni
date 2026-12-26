@@ -4,6 +4,7 @@ import type { BotDesign, DesignArea, DesignSubject } from '@/core/bots/design';
 import { BOT_DESIGN_JSON_SCHEMA, BOT_DESIGN_JSON_SHAPE, botDesignSchema, cleanDesign, designContext, designInstruction } from '@/core/bots/design';
 import { analysisEngine } from '@/core/claude/scopes';
 import { readyAgentFor } from '@/services/agent/registry';
+import type { EngineFile } from '@/core/files/claude';
 import type { StructuredTarget } from '@/services/claude/engines';
 import { structuredCall } from '@/services/claude/engines';
 import { prisma } from '@/services/db/client';
@@ -40,7 +41,7 @@ export async function designSubject(botId: string): Promise<DesignSubject | null
   };
 }
 
-export async function designBot(request: { botId: string; userId: string; prompt: string; reference: string; areas: readonly DesignArea[] }): Promise<{ design: BotDesign; current: DesignSubject; model: string } | Failure> {
+export async function designBot(request: { botId: string; userId: string; prompt: string; reference: string; areas: readonly DesignArea[]; files?: readonly EngineFile[] }): Promise<{ design: BotDesign; current: DesignSubject; model: string } | Failure> {
   const subject = await designSubject(request.botId);
   if (!subject) return { error: 'bots.error.missing' };
   const target = await targetFor(request.userId);
@@ -49,7 +50,7 @@ export async function designBot(request: { botId: string; userId: string; prompt
   const scope = settings.analysis;
   const blocks = [designContext(subject), `<request>\n${request.prompt}\n</request>`];
   if (request.reference.trim()) blocks.push(`<reference_material>\n${request.reference}\n</reference_material>`);
-  const outcome = await structuredCall({ target: target.target, schema: botDesignSchema, jsonSchema: BOT_DESIGN_JSON_SCHEMA, jsonShape: BOT_DESIGN_JSON_SHAPE, context: blocks.join('\n\n'), instruction: designInstruction(request.areas, subject.audience), model: scope.model, effort: scope.effort });
+  const outcome = await structuredCall({ target: target.target, files: request.files, schema: botDesignSchema, jsonSchema: BOT_DESIGN_JSON_SCHEMA, jsonShape: BOT_DESIGN_JSON_SHAPE, context: blocks.join('\n\n'), instruction: designInstruction(request.areas, subject.audience), model: scope.model, effort: scope.effort });
   if (!outcome.result) return { error: outcome.text.trim().slice(0, 400) || 'Claude returned no settings.' };
   return { design: cleanDesign(outcome.result, subject, request.areas), current: subject, model: outcome.model ?? scope.model };
 }
@@ -70,12 +71,12 @@ export async function draftSubject(withProjects: boolean): Promise<DraftSubject>
   };
 }
 
-export async function draftBot(request: DraftRequest & { userId: string; withProjects: boolean; fallbackName: string }): Promise<{ draft: BotDraft; model: string } | Failure> {
+export async function draftBot(request: DraftRequest & { userId: string; withProjects: boolean; fallbackName: string; files?: readonly EngineFile[] }): Promise<{ draft: BotDraft; model: string } | Failure> {
   const [target, subject, settings] = await Promise.all([targetFor(request.userId), draftSubject(request.withProjects), assistantSettings()]);
   if ('error' in target) return target;
   const scope = settings.analysis;
   const current = request.current ? cleanDraft(request.current, { ...subject, names: [] }, request.fallbackName) : null;
-  const outcome = await structuredCall({ target: target.target, schema: botDraftSchema, jsonSchema: BOT_DRAFT_JSON_SCHEMA, jsonShape: BOT_DRAFT_JSON_SHAPE, context: draftContext(subject, { ...request, current }), instruction: draftInstruction(current !== null), model: scope.model, effort: scope.effort });
+  const outcome = await structuredCall({ target: target.target, files: request.files, schema: botDraftSchema, jsonSchema: BOT_DRAFT_JSON_SCHEMA, jsonShape: BOT_DRAFT_JSON_SHAPE, context: draftContext(subject, { ...request, current }), instruction: draftInstruction(current !== null), model: scope.model, effort: scope.effort });
   if (!outcome.result) return { error: outcome.text.trim().slice(0, 400) || 'Claude returned no settings.' };
   return { draft: cleanDraft(outcome.result, subject, request.fallbackName), model: outcome.model ?? scope.model };
 }

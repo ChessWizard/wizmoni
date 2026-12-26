@@ -6,9 +6,9 @@
 
 Kim neyi yapabilir, konsol çapındaki ayarlar neleri tutar ve gizli bilgiler, oturumlar ve eşleştirilmiş makineler nasıl korunur.
 
-## Roller
+## Roller ve izinler
 
-wizmoni konsolu **alanlara** ayırır ve her kişiye her alanda bir **seviye** verir.
+wizmoni konsolu **alanlara** ayırır ve her kişiye her alanda bir **seviye** verir. Seviyelerin altında her alan, tek tek açılıp kapatılabilen **yetkilerden** oluşan bir ağaçtır.
 
 | Seviye | Anlamı |
 |---|---|
@@ -36,6 +36,31 @@ Geliştirici, eski Operatör rolünün yerini alır: operatör olan kişiler, da
 
 Asistan da aynı seviyelere uyar: yalnızca kişinin görebildiği alanları okur ve araçlarını buna göre sunar. Konsol yönetimi — kişiler, roller, tek oturum açma, e-posta, botlara proje erişimi vermek — yöneticilerde ve sahiplerde kalır.
 
+### Tek tek yetkiler
+
+Her alan genişleyip tek tek yetkilerini gösterir; hepsi birlikte 200'den fazladır. Hangilerinin geleceğine seviye karar verir; yanlarındaki anahtar her birini kendi başına açar ya da kapatır. **Kaynaklar** görünür kalırken yalnızca sorgularını böyle kapatırsın:
+
+| Alan | Yetkilerinden bazıları |
+|---|---|
+| Kaynaklar | Topoloji haritası · İzler · **Sorgular** → Performans sorguları, Kayıtlı veri sorguları, Kendi SQL'i · Loglar · Stream mesajları · Sertifikalar → Denetle ve yenile, Yükle ve sil · Revizyonlar → Deploy ve trafik · İş çalıştırmaları → Çalıştır ve iptal et · Ölçekle · Ekle ve düzenle → Sil |
+| Teslimat | Pipeline'lar → İş logları, Çalıştırma başlat, Geri al · Pull request'ler → İncele ve yorumla, Birleştir · Deploy flow'ları → Başlat ve iptal et, Adım onayla |
+| Güvenlik ve erişim | Taramalar → Hemen tara, Tarama planları · Saldırılar → Saldırılar üzerinde çalış, Adres engelle · Anahtarlar → Anahtar yenile · Üyeler → Üyeleri yönet |
+| Botlar | Konuşmalar → Yanıtla, Sil · Akışlar → Akışları düzenle, Akış yayınla, Akış gizli değerleri · Botu dene → Gerçek test · Bilgi bankası · Kaynaklar · Kanallar · Dışa ve içe aktar |
+
+- Bir yetkiyi kapatmak altındaki her şeyi de kapatır. Satır nedenini söyler: *Sorgular kapalı olduğu için kapalı*.
+- Yetkinin yanındaki soru işareti neye izin verdiğini anlatır.
+- **Yetki ara** ağaçta arar, **Yalnızca farklar** rolden farklı olanları gösterir; her alanda kaç yetkinin açık olduğu da yazar.
+- Kapalı bir yetki her yerde kapalıdır: sayfa ya da düğme kaybolur, adresi erişim yok yanıtı verir, arama ve asistan onu dışarıda bırakır, sunucu da işlemi reddeder.
+
+Aynı ağaç dört yerde kullanılır:
+
+| Nerede | Kime uygulanır |
+|---|---|
+| **Ayarlar → Roller ve izinler** | O roldeki herkese |
+| **Ayarlar → Kişiler** → bir kişi | O kişiye, tüm projelerde |
+| Kişinin proje rolünün yanındaki **Yetkiler** | O kişiye, yalnızca o projede |
+| **Bu projede herkes için sınırlar** (**Güvenlik → Erişim**) | Sahipler dışında o projedeki herkese; yalnızca kısıtlar |
+
 ### Tek bir kişinin erişimi
 
 Rolün üstüne her kişinin **kendine özel istisnaları** olabilir. **Ayarlar → Kişiler** herkesi listeler; listede arayabilir, role göre süzebilir, yalnızca istisnası olanları ya da devre dışı hesapları gösterebilirsin. Neler yapabildiğini görmek ve değiştirmek için bir kişi seç:
@@ -43,19 +68,28 @@ Rolün üstüne her kişinin **kendine özel istisnaları** olabilir. **Ayarlar 
 | Bölüm | Ne yapar |
 |---|---|
 | **Rol** | Her rol için, neyle başladığını anlatan bir kart. Rolü değiştirdiğinde kişinin istisnaları korunur. |
-| **Alanlara göre izinler** | Her alanın dört basamağı vardır: erişim yok, görüntüle, işlem yap ve yapılandır. Bu kişinin iznini orada artırmak ya da azaltmak için bir basamağa tıkla. Basamağın altındaki nokta rolün verdiği düzeyi gösterir; yeşil kenar rolden fazlasını, sarı kenar rolden azını belirtir. **Role dön** istisnayı kaldırır. |
+| **Alanlara göre izinler** | Her alanın dört basamağı vardır: erişim yok, görüntüle, işlem yap ve yapılandır. Bu kişinin iznini orada artırmak ya da azaltmak için bir basamağa tıkla ya da tek tek yetkileri açıp kapatmak için alanı genişlet. Basamağın altındaki nokta rolün verdiği düzeyi gösterir; yeşil kenar rolden fazlasını, sarı kenar rolden azını belirtir. **Role dön** istisnayı kaldırır. |
 | **Asistan erişimi** | Asistanın bu kişi için hangi veri türlerini okuyabileceği ([Asistan erişimi](11-assistant.md#asistan-erişimi)). |
-| **Projeler** | Her projedeki rolü: varsayılan, erişim yok ya da başka bir rol. |
+| **Projeler** | Hangi projeleri, hangi rolle açtığı ([aşağıda](#bir-kişinin-projeleri)). |
 | **… neyi görür** | Ekrandaki ayarlarla, sen kaydetmeden önce, hangi proje sayfalarını açabildiği. |
 | **Erişim geçmişi** | Bu kişi için kimin neyi ne zaman değiştirdiği. |
 
-Bir çubuk kaydedilmemiş değişiklikleri sayar ve **Erişimi kaydet**'e basana kadar hiçbir şey değişmez; kaydedilen değişiklik kişinin bir sonraki tıklamasından itibaren geçerlidir. İki kısayol formu senin için doldurur: **Erişimi şu kişiden kopyala** başka birinin erişimini alır; **Claude ile belirle** ise düz bir anlatımı — "destek lideri, yardım makalelerini tüm dillerde yazar, WhatsApp'a cevap verir, maliyetleri görmemeli" — alıp her biri gerekçeli bir rol, alan istisnaları ve proje erişimi önerir.
+Bir çubuk kaydedilmemiş değişiklikleri sayar ve **Erişimi kaydet**'e basana kadar hiçbir şey değişmez; kaydedilen değişiklik kişinin bir sonraki tıklamasından itibaren geçerlidir. İki kısayol formu senin için doldurur: **Erişimi şu kişiden kopyala** başka birinin erişimini alır; **Claude ile belirle** ise düz bir anlatımı — "destek lideri, yardım makalelerini tüm dillerde yazar, WhatsApp'a cevap verir, maliyetleri görmemeli" — alıp her biri gerekçeli bir rol, tek tek yetkilere kadar inen istisnalar ve proje erişimi önerir. Formu sen kontrol edip kaydedersin.
 
 **Kim kimi değiştirebilir.** Sahip, kendisi dışında herkesi değiştirebilir. Yönetici, rolü yöneticinin altında olan kişileri değiştirebilir, onlara yalnızca bu rolleri verebilir ve hiç kimseyi bir alanda kendi düzeyinin üzerine çıkaramaz. Kimse kendi erişimini değiştiremez.
 
 **Ekle** iki yoldan kişi oluşturur: kişinin kendisinin açacağı bir davet bağlantısıyla ya da senin belirleyip ilettiğin bir şifreyle. Kişinin sayfasından yeni şifre belirleyebilir ya da hesabı devre dışı bırakabilirsin; ikisi de açık oturumlarını kapatır. Herkes kendi şifresini **Hesabım** altında değiştirebilir. Şifreler en az 10 karakterdir ve scrypt ile saklanır.
 
-**Proje rolleri.** Bir kişinin bir projedeki rolü konsoldaki rolünden farklı olabilir: daha yüksek, daha düşük ya da hiç erişim yok. Bir proje ayrıca yalnızca üyelerine açılabilir. Sahipler her zaman tam erişimi korur. İkisi de projenin **Güvenlik → Erişim** sekmesinden ayarlanır; bkz. [Güvenlik](31-security.md#proje-erişimi).
+### Bir kişinin projeleri
+
+**Yeni bir kişi, biri onu ekleyene kadar hiçbir projeyi görmez.** Giriş yapabilir; bir projede rol aldığı anda o proje karşısına çıkar. Projeleri kişiyi eklerken ya da sonradan seç:
+
+- **Proje başına rol.** Kişinin çalıştığı her projede bir rol ver. Konsoldaki rolünden yüksek ya da düşük olabilir ve yalnızca orada geçerlidir. Yanındaki **Yetkiler** yalnızca o projeye ince ayar yapar.
+- **Yeni eklenecekler dahil tüm projeler.** Şimdi ve ileride her şeyi açması gereken kişiler için aç; projeleri konsol rolleriyle açarlar. Yalnızca üyelerine açık projeler onlara kapalı kalır.
+
+Proje yöneticileri aynısını projenin içinden, **Güvenlik → Erişim** altında yapar; orada herkes için sınır koyabilir ve projeyi yalnızca üyelerine açabilirler ([Proje erişimi](31-security.md#proje-erişimi)). Sahipler her projeyi açar ve sınırlanamaz.
+
+0.1.0-beta.19 öncesinden kalan kişiler ve bekleyen davetler eskisi gibi tüm projeleri açmaya devam eder; açmaması gerekenler için anahtarı kapat.
 
 **Asistan erişimi** alanların yanında ayarlanır: rol matrisinde **Rollere göre asistan erişimi** tablosu, bir kişinin **Kişiler** altındaki sayfasında da kendi kutuları vardır. Sahipler ve yöneticiler her zaman tam asistan erişimine sahiptir. Bkz. [Asistan erişimi](11-assistant.md#asistan-erişimi).
 
@@ -66,7 +100,7 @@ Bir çubuk kaydedilmemiş değişiklikleri sayar ve **Erişimi kaydet**'e basana
 - **Genel** — kapasite tahminlerinin hedeflediği kullanım (%70), bildirimlerin ne kadar tutulacağı ve **marka**: konsolun adı, açıklaması, logosu ve favicon'u; bilgisayarından sürükleyip bırakılır ya da seçilir (PNG, JPEG, WebP, SVG ya da ICO, en fazla 1 MB) ve başka bir yerden bağlanmak yerine wizmoni'nin veri klasöründe (container'da `/data`) saklanır; kenar çubuğunda, giriş sayfasında ve tarayıcı sekmesinde gösterilir.
 - **Görünüm** (sahipler) — konsolun herkes için teması ve varsayılan renk modu; bkz. [Temalar](#temalar).
 - **Kişiler** (yöneticiler) — hesaplar, her kişinin neler yapabildiği ([Tek bir kişinin erişimi](#tek-bir-kişinin-erişimi)) ve **davetler**: bir yönetici adres, ad ve rol girer ve yedi gün boyunca bir kez çalışan, o hesabı kendi şifresiyle kurmaya yarayan bir bağlantı alır. Aynı adrese yeni bir davet eskisinin yerini alır; her biri geri çekilebilir.
-- **Roller ve izinler** (yöneticiler) — her rolün neyle başladığı; bkz. [Roller](#roller).
+- **Roller ve izinler** (yöneticiler) — her rolün neyle başladığı, yan yana **Tüm rolleri karşılaştır** görünümü ve **Varsayılana dön**; bkz. [Roller ve izinler](#roller-ve-izinler).
 - **Güvenlik** (yöneticiler) — Google Workspace ya da herhangi bir OpenID Connect sağlayıcısıyla **tek oturum açma** (kimlerin giriş yapabileceği, gruplardan roller ve şifreyle girişin sürüp sürmeyeceği) ile Cloud Storage'a, BigQuery'ye, bir webhook'a, Splunk'a ya da bir syslog sunucusuna **denetim kaydı dışa aktarımı**. Bkz. [Güvenlik](31-security.md).
 - **Claude asistanı** — her kapsamın (sohbet, isteğe bağlı analiz, otomatik analiz, periyodik inceleme) motoru, modeli ve eforu, arka plan kapsamlarının ne zaman çalıştığı, sunucu tarafı yedek model ve API anahtarı. Bkz. [Claude asistanı](11-assistant.md).
 - **E-posta** (yöneticiler) — wizmoni'nin nöbetçilere giden çağrıları ve e-posta kanallarını nasıl gönderdiği: bir SMTP sunucusu ya da Brevo üzerinden. SMTP'de bağlantı ilk bayttan TLS (genelde 465 numaralı port), STARTTLS (genelde 587) ya da güvenilir ağdaki bir relay için şifresiz olabilir; kendinden imzalı bir sertifika için kapatmadıkça sunucunun sertifikası doğrulanır. **Brevo** için bir v3 API anahtarı (`xkeysib-…`, Brevo'da **SMTP & API → API keys**; SMTP anahtarı burada çalışmaz) ve Brevo'da doğrulanmış bir gönderen adresi girin; wizmoni kaydederken anahtarı Brevo'ya sorar ve e-postaları Brevo'nun transactional e-posta API'si üzerinden HTTPS ile gönderir, bu yüzden SMTP portunun açık olması gerekmez. Parolalar ve API anahtarları şifreli saklanır; **Bana test e-postası gönder** her şeyi dener. Bkz. [Olaylar](26-incidents.md).

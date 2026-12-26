@@ -6,6 +6,7 @@ import { PROCESS_GROUPS } from '@/core/claude/processes';
 import { modelTraits } from '@/core/claude/models';
 import type { Effort, Engine } from '@/core/claude/prompts';
 import { EFFORTS } from '@/core/claude/prompts';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { Icon } from '@/shared/ui/icons';
@@ -26,14 +27,13 @@ export function ClaudeProcessesPanel({
   saved,
   defaults,
   models,
-  canConfigure,
 }: {
   projectId: string;
   saved: Partial<Record<ClaudeProcess, ProcessChoice>>;
   defaults: Record<ClaudeProcess, ProcessDefaults>;
   models: { id: string; name: string }[];
-  canConfigure: boolean;
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const [values, setValues] = useState<Partial<Record<ClaudeProcess, ProcessChoice>>>(saved);
   const [message, setMessage] = useState<{ tone: 'ok' | 'crit'; text: string } | null>(null);
@@ -59,7 +59,7 @@ export function ClaudeProcessesPanel({
       title={t('claudeProcess.title')}
       icon="assistant"
       actions={
-        canConfigure ? (
+        allowed('settings.claude') ? (
           <div className="row" style={{ gap: 8 }}>
             <button type="button" className="btn btn-sm" disabled={pending} onClick={reset}>
               {t('claudeProcess.resetAll')}
@@ -106,7 +106,7 @@ export function ClaudeProcessesPanel({
                           </div>
                         </td>
                         <td>
-                          <SelectBox className="select select-sm" disabled={!canConfigure} value={value.model ?? ''} onChange={(event) => set(process, { model: event.target.value || null })} aria-label={t('analysis.model')}>
+                          <SelectBox className="select select-sm" disabled={!allowed('settings.claude')} value={value.model ?? ''} onChange={(event) => set(process, { model: event.target.value || null })} aria-label={t('analysis.model')}>
                             <option value="">{t('claudeProcess.inherit', { value: nameOf(base.model) })}</option>
                             {!known && value.model ? <option value={value.model}>{value.model}</option> : null}
                             {models.map((item) => (
@@ -118,7 +118,7 @@ export function ClaudeProcessesPanel({
                         </td>
                         <td>
                           <div className="stack" style={{ gap: 2 }}>
-                            <SelectBox className="select select-sm" disabled={!canConfigure} value={value.effort ?? ''} onChange={(event) => set(process, { effort: (event.target.value || null) as Effort | null })} aria-label={t('analysis.effort')}>
+                            <SelectBox className="select select-sm" disabled={!allowed('settings.claude')} value={value.effort ?? ''} onChange={(event) => set(process, { effort: (event.target.value || null) as Effort | null })} aria-label={t('analysis.effort')}>
                               <option value="">{t('claudeProcess.inherit', { value: t(`settings.effort.${base.effort}` as MessageKey) })}</option>
                               {EFFORTS.map((item) => (
                                 <option key={item} value={item}>

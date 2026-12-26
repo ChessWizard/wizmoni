@@ -34,7 +34,7 @@ describe.skipIf(!url)('release flows on PostgreSQL', () => {
   async function setup(tag: string) {
     const project = await prisma.project.create({ data: { slug: `df-${tag}-${suffix}`, name: `Flows ${tag} ${suffix}` } });
     projects.push(project.id);
-    const user = await prisma.user.create({ data: { email: `df-${tag}-${suffix}@example.test`, name: `Release ${tag}`, passwordHash: 'x', role: 'DEVELOPER' } });
+    const user = await prisma.user.create({ data: { email: `df-${tag}-${suffix}@example.test`, name: `Release ${tag}`, passwordHash: 'x', allProjects: true, role: 'DEVELOPER' } });
     users.push(user.id);
     const credential = await prisma.credential.create({ data: { projectId: project.id, kind: 'github', name: 'GitHub' } });
     const repo = (name: string) => prisma.codeRepository.create({ data: { projectId: project.id, credentialId: credential.id, owner: 'acme', name, defaultBranch: 'main' } });

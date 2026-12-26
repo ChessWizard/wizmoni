@@ -189,7 +189,7 @@ describe.skipIf(!url)('tests on PostgreSQL', () => {
     await prisma.relation.create({ data: { projectId, fromId: apiId, toId: cacheId, kind: 'uses', config: {} } });
     await prisma.deployMarker.create({ data: { projectId, resourceId: apiId, source: 'manual', image: 'registry.example.com/orders-api:1.4.2' } });
     const user = async (name: string) => {
-      const created = await prisma.user.create({ data: { email: `${name}-${suffix}@example.test`, name: `${name} ${suffix}`, passwordHash: 'x', role: 'ADMIN' } });
+      const created = await prisma.user.create({ data: { email: `${name}-${suffix}@example.test`, name: `${name} ${suffix}`, passwordHash: 'x', allProjects: true, role: 'ADMIN' } });
       users.push(created.id);
       return created.id;
     };

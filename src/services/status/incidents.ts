@@ -3,6 +3,7 @@ import type { PublicSeverity, ReportIncidentInput, Shown, StatusComponent, Statu
 import type { ImpactFinding } from '@/core/status/impact';
 import { findingsImpact, followsFindings } from '@/core/status/impact';
 import { DAY_MS, componentSources, readAuto, readComponents, readImpact, severityOfImpact, shownOnPage } from '@/core/status/model';
+import { withMembers } from '@/core/stacks/members';
 import { prisma } from '@/services/db/client';
 import { addEvent } from '@/services/incidents/events';
 import { declareIncident, postIncidentUpdate, resolveIncidentManually } from '@/services/incidents/manager';
@@ -50,15 +51,13 @@ async function resourceSets(projectId: string, components: StatusComponent[]): P
   const [checks, slos, resources] = await Promise.all([
     prisma.syntheticCheck.findMany({ where: { projectId }, select: { id: true, resourceId: true } }),
     prisma.slo.findMany({ where: { projectId }, select: { id: true, resourceId: true } }),
-    prisma.resource.findMany({ where: { projectId }, select: { id: true, clusterId: true } }),
+    prisma.resource.findMany({ where: { projectId }, select: { id: true, clusterId: true, stackId: true } }),
   ]);
-  const members = new Map<string, string[]>();
-  for (const resource of resources) if (resource.clusterId) members.set(resource.clusterId, [...(members.get(resource.clusterId) ?? []), resource.id]);
   const owner = new Map<string, string | null>([...checks.map((check) => [`check:${check.id}`, check.resourceId] as const), ...slos.map((slo) => [`slo:${slo.id}`, slo.resourceId] as const)]);
   const out = new Map<string, Set<string>>();
   for (const component of components) {
     const roots = componentSources(component).map((source) => (source.type === 'resource' ? source.id : (owner.get(`${source.type}:${source.id}`) ?? null)));
-    out.set(component.id, new Set(roots.flatMap((root) => (root ? [root, ...(members.get(root) ?? [])] : []))));
+    out.set(component.id, withMembers(roots.filter((root): root is string => Boolean(root)), resources));
   }
   return out;
 }

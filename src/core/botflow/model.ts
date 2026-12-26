@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { FlowClosed } from './schedule';
 
 export const STEP_KINDS = ['message', 'ask', 'form', 'template', 'branch', 'set', 'request', 'claude', 'wait', 'verify', 'notify', 'handoff', 'flow', 'end'] as const;
 export type StepKind = (typeof STEP_KINDS)[number];
@@ -379,6 +380,7 @@ export interface FlowView {
   name: string;
   description?: string;
   definition: FlowDefinition;
+  closed?: FlowClosed | null;
 }
 
 export function shapeOf(definition: FlowDefinition): string {

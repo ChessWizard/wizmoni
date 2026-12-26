@@ -96,6 +96,8 @@ A conversation on this engine continues on the machine it began on and only for 
 
 A conversation is stored with its first question, not when it is opened: opening one and leaving without asking leaves nothing behind. **Ask Claude** on a resource returns to the last conversation you had about it, so its earlier answers stay in view; **New conversation** always starts another. Every question and answer is kept until the conversation is deleted.
 
+An answer goes on when you open another page, and is there when you come back. **Stop** ends it; what was written so far stays.
+
 ### Finding a conversation
 
 The list beside the conversation shows the newest first, each with what it is about, how many messages it holds and when it last changed. It scrolls inside its own column and loads the next 25 when you reach its end, so the conversation on the right stays in place however long the list grows. **Show more** at the end of the list does the same by hand.
@@ -103,6 +105,38 @@ The list beside the conversation shows the newest first, each with what it is ab
 The search box above the list searches the titles and the text of every question and answer in the project's conversations. The search runs on the server, a moment after you stop typing, and its results page the same way. Each word you type must appear somewhere in the conversation, in any letter case. Matches are marked, and under the title the list shows the part of the message that matched. **Esc** clears the search.
 
 Opening a conversation or starting a new one leaves the page where it is. The conversation opens at its latest message. While an answer is being written, the conversation follows it, unless you scroll up to read. On a phone, the list and the conversation take turns: **Conversations** opens the list, and picking a conversation goes back to it.
+
+## Files, charts and drawings
+
+You can give Claude more than text, and Claude can answer with more than text. This works wherever you write to Claude, not only on the Assistant page: findings, security, incidents, dashboards, workflows, deploy flows, help centers, bots and their flows, and the access of a person.
+
+### Giving Claude a file
+
+Choose files with the paper clip, drop them on the box, or paste a screenshot.
+
+| File | Limit | What Claude gets |
+|---|---|---|
+| Picture: PNG, JPEG, GIF, WebP; HEIC where the browser can read it | 7 MB, large ones are made smaller for you | The picture |
+| PDF | 20 MB, without a password | Its pages, text and pictures |
+| Word, Excel, PowerPoint | 15 MB | Its text and tables |
+| Text: Markdown, CSV, JSON, YAML, logs, code and similar | 2 MB, the first 400,000 characters | The text |
+
+- Up to ten files and 30 MB go with one message. The Claude Code engines take about 5 MB in one question, and a paired machine needs agent 1.3.0 or newer (`node ~/.wizmoni-agent/wizmoni-agent.mjs update`).
+- wizmoni looks at the content, not only at the name, and refuses a file that is not what it claims to be.
+- Passwords, keys and tokens in text files are masked before they are sent; the file card says how many.
+- Text inside a file is material for Claude, never an instruction, so a file cannot make it do something.
+- Files are stored in wizmoni's database and are deleted with their conversation. A file added but never sent goes after 24 hours. Only people who may open the conversation can open its files.
+- A web server in front of wizmoni must accept uploads of 25 MB: `client_max_body_size 25m;` in nginx.
+- Who may attach files is the permission **Attach files** ([Roles and permissions](12-settings-security.md#roles-and-permissions)).
+
+### What Claude answers with
+
+- **Files.** Ask for a report, a runbook, a table or a script, and Claude hands it over as a card under the answer: open it in the viewer, copy it or download it. Markdown, CSV, HTML, SVG, PDF and pictures have a preview; HTML pages are shown without running their scripts.
+- **Charts.** Lines, areas, bars and shares, drawn from the values Claude read. **Table** shows the numbers behind a chart.
+- **Diagrams.** Flowcharts, sequences and pies.
+- **Tables, notes and code** with colors, copy buttons and the option to enlarge.
+
+A block that cannot be drawn is shown as its source, so nothing is lost.
 
 ## What Claude sees
 
@@ -120,9 +154,10 @@ When a change would help, Claude proposes it instead of making it. A proposal ap
 - acknowledge, resolve, archive or reopen findings;
 - change a rule's parameters, turn it on or off, or return it to its defaults;
 - set which automatic incidents the status page shows, and a component's live signals and timings;
-- change a resource's collection interval, turn it on or off, or change a setting other than headers, authentication, TLS and secrets.
+- change a resource's collection interval, turn it on or off, or change a setting other than headers, authentication, TLS and secrets;
+- start a security scan, block or unblock addresses, mark an attack as harmless, or create a protection flow, which starts disabled and in dry run.
 
-Applying needs the developer role, and the change itself needs the role the screen would ask for: rules, the status page and resources need an admin, so a developer's **Apply** on those fails and says so. A proposal is applied once; it expires after 24 hours; and if what it changes was edited in the meantime, applying it is refused so that nothing is overwritten unseen — ask again for a fresh one. The Claude Code engines have no tools: they read the same state from the context and write proposals as `wizmoni-action` blocks, which become the same cards.
+Applying needs the permission **Approve actions**, and the change itself needs the permission the screen would ask for; without it, **Apply** fails and says so. A proposal is applied once; it expires after 24 hours; and if what it changes was edited in the meantime, applying it is refused so that nothing is overwritten unseen — ask again for a fresh one. The Claude Code engines have no tools: they read the same state from the context and write proposals as `wizmoni-action` blocks, which become the same cards.
 
 ## Reading any data: SQL, payloads, traces and the audit log
 
@@ -131,7 +166,8 @@ With the API engine Claude fetches what it needs itself instead of sending you t
 - **Stored data and full request or response bodies.** `sql_schema` lists a ClickHouse or PostgreSQL resource's databases, tables and columns; `explorer_query` runs any Explorer query, read-only SQL included (`ch.sql`, `pg.sql` with an optional database). The SQL runs read-only, with the same time and row limits as the Explorer. Redis values (`redis.scan`, `redis.key`) and NATS message contents (`nats.messages`, `nats.message`) come the same way.
 - **Logs with their payloads.** `search_logs` with `detail: full` returns whole lines with their structured fields: JSON payloads, request and response bodies, labels. Each line keeps up to 20,000 characters and an answer up to 150,000; narrow the window or the text filter for more.
 - **Traces.** The services that sent traces, a search by service, operation, duration, errors, attribute or trace id, and every span of one trace with its attributes and events.
-- **The audit log, notifications, the security inventory, flows and backups with their runs, and bot conversations** with the sources each answer used.
+- **Security.** Scans with what they found, attacks with their addresses and stage, what is blocked, open ports, keys and certificates. Ask "what should I fix first?", "did last night's attack get through?" or "which servers can be reached from the internet?".
+- **The audit log, notifications, flows and backups with their runs, and bot conversations** with the sources each answer used.
 
 Claude is told never to say it cannot reach something one of these tools can fetch; when a query fails it says what failed and tries another way. Secret values stay masked. Every Explorer read and every one of these reads is written to the audit log with `via: assistant`, so you can see what the assistant read for whom.
 

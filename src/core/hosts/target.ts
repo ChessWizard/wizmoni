@@ -1,4 +1,4 @@
-import type { ApiConfig, ClickHouseConfig, NatsConfig, PostgresConfig, RedisConfig, ResourceKind, ServerHostConfig, WorkerConfig } from '@/core/resources/kinds';
+import type { ApiConfig, ClickHouseConfig, NatsConfig, PostgresConfig, ProxyConfig, RedisConfig, ResourceKind, ServerHostConfig, WorkerConfig, ZitadelConfig } from '@/core/resources/kinds';
 
 /**
  * Where a resource runs, read the same way whatever its kind: a Compute Engine VM, a Cloud Run
@@ -66,8 +66,13 @@ export function hostOf(kind: ResourceKind, config: unknown): HostTarget {
       const redis = config as RedisConfig;
       return redis.platform === 'gcp_memorystore' ? { type: 'memorystore', ...redis.memorystore } : serverHost(redis);
     }
+    case 'proxy':
+      return serverHost(config as ProxyConfig);
+    case 'zitadel':
+      return serverHost(config as ZitadelConfig);
     case 'worker':
     case 'api':
+    case 'webapp':
       return platformHost(config as WorkerConfig | ApiConfig);
     default:
       return { type: 'none' };

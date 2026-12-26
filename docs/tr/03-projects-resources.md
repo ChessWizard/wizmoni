@@ -33,12 +33,24 @@ wizmoni kaynakları ürüne göre değil, oynadıkları role göre tanır; bu y�
 | Redis | Depo: servislerin kullandığı veriyi tutar | Doğrudan bağlantı üzerinden INFO; Memorystore için ayrıca Redis yönetim API'sinden örnek bilgisi ve Cloud Monitoring metrikleri | 10 sn |
 | ClickHouse | Depo: servislerin yazdığı ve sorguladığı veriyi tutar | HTTP arayüzü üzerinden sistem tabloları ([ClickHouse'u izlemek](20-clickhouse.md)) | 30 sn |
 | PostgreSQL | Depo: servislerin yazdığı ve sorguladığı veriyi tutar | Normal bir bağlantı üzerinden istatistik görünümleri ([PostgreSQL'i izlemek](25-postgres.md)) | 30 sn |
+| Web sunucusu / proxy | Servis: diğerlerinin önünde durur ve istekleri onlara iletir | Durum adresi, erişim logu ve yayınladığı siteler ([Web sunucularını ve web uygulamalarını izlemek](45-web.md)) | 30 sn |
+| Web uygulaması | Servis: ziyaretçilerin açtığı sayfalar; başka servisleri çağırabilir | Dışarıdan açılan sayfaları, dosyaları ve başlıkları, ayrıca platformu ([Web sunucularını ve web uygulamalarını izlemek](45-web.md#web-uygulaması)) | 60 sn |
+| ZITADEL | Servis: kullanıcıların giriş yaptığı sunucu; diğerleri onu çağırır ya da ona bağımlıdır | API'si ve event'leri, süreç ölçümleri ve çalıştığı yer ([ZITADEL'i izlemek](46-zitadel.md)) | 60 sn |
 | Makine | Ana makine: ürününü çalıştıran müşteri sunucusu | O sunucudaki ajan: işlemci, bellek, diskler ve ürünün container'ları ([Uzaktan erişim](44-remote-access.md)) | 60 sn |
 | Cluster | Üyelerinin rolünü alır: tek bir kaynakta toplanmış NATS sunucuları, Redis ya da ClickHouse | Üyelerinin son okumaları, birleştirilmiş ([Cluster'lar](21-clusters.md)) | 10 sn |
+| Ürün grubu | Bir ürünü oluşturan kaynaklar; örneğin veritabanı ve proxy'siyle ZITADEL. Her biri kendi başına kaynak olarak kalır | Üyelerinin son okumaları ([Ürün grubu ayarları](#ürün-grubu-ayarları)) | 30 sn |
 
 Her kaynağın projede benzersiz bir adı, bir aralığı, bir **Topla** anahtarı ve isteğe bağlı bir açıklaması vardır. **Bağlantıyı test et**, ayarları yazıldığı haliyle ve saklı gizli bilgilerle birlikte kaydetmeden önce dener; **Şimdi topla** hemen bir toplama çalıştırır. Yeni bir kaynak türü kodda bir kez eklenir ve her yerde görünür: bkz. [wizmoni üzerinde çalışmak](14-development.md).
 
 Her tür özelliklerini tek bir yerde bildirir: rolünü, bir cluster'da gruplanıp gruplanamayacağını, hangi ilişkileri başlatıp kabul edebileceğini, kanalları ve okunabilir mesajları olup olmadığını ve varsayılan aralığını. Formlar, ilişki düzenleyicisi, harita, kurallar, Explorer ve yedekler türlerin adını değil bu özellikleri okur; böylece hiçbir şey NATS'ın orada olduğunu varsaymaz: API'lerden, bir Redis'ten ve bir ClickHouse'tan oluşan bir proje, bir kuyruk etrafında kurulmuş bir proje gibi çalışır.
+
+### Türü tanımak ve değiştirmek
+
+Bir sunucudan kaynak eklenirken wizmoni her konteynerin ne olduğunu kendisi anlar: önce imajından, sonra ayarlarından, adından ve portlarından. nginx bir proxy, Next.js konteyneri bir web uygulaması, ZITADEL imajı bir ZITADEL sunucusu olur. Yalnızca diğerlerini hazırlayan ya da kontrol eden konteynerler (`migrate` ya da `healthcheck` gibi) yardımcı olarak listelenir ve seçili gelmez. Hakkında hiçbir ipucu olmayan worker olur.
+
+- Liste her türün neden seçildiğini gösterir; eklemeden önce değiştirebilirsin.
+- Var olan kaynaklardan bazıları başka bir türe benziyorsa **Kaynaklar** sayfası bunu söyler. **Türleri düzelt** doğru olanları önerir; hepsini birlikte değiştir ya da olduğu gibi bırak, not kaybolur.
+- Worker, API, web uygulaması, proxy ve ZITADEL türleri kendi ayarlarından da birbirine çevrilebilir. İlişkiler, geçmiş ve çalıştığı yere bağlantı korunur; açık bulgular yeni türün karşılık gelen kuralına taşınır.
 
 ### NATS sunucusu ayarları
 
@@ -66,7 +78,9 @@ Gizli bilgiler — şifreler, token'lar, seed'ler, `.creds` dosyaları ve özel 
 - **NATS bağlantı adı** — worker'daki gibi; hiçbir platform instance bildirmediğinde kullanılır.
 - **Sağlık kontrolü** — isteğe bağlı: wizmoni'nin her toplamada çağırdığı bir `http://` ya da `https://` adresi; endpoint kontrolündeki yöntem, beklenen durum, gövde metni, zaman aşımı, başlıklar, kimlik doğrulama ve TLS ile.
 
-Bir worker ayarlarından API'ye, bir API de worker'a çevrilebilir; ilişkiler, geçmiş ve platform bağlantısı kalır.
+### Web sunucusu, web uygulaması ve ZITADEL ayarları
+
+Bkz. [Web sunucularını ve web uygulamalarını izlemek](45-web.md) ve [ZITADEL'i izlemek](46-zitadel.md#ayarlar).
 
 ### Redis ayarları
 
@@ -89,6 +103,20 @@ Yoktur: makine, On-prem sayfasının **Uzaktan erişim** sekmesinden eklenir ve 
 
 Üyelerinin türü, isteğe bağlı bir quorum ve bir not; üyeler cluster'ın sayfasında seçilir. Bkz. [Cluster'lar](21-clusters.md).
 
+### Ürün grubu ayarları
+
+Bir grup bir **ürüne** aittir: ZITADEL, Keycloak ya da bir başkası. Üyelerini formda seç ya da bir ZITADEL'in sayfasındaki **Grubu oluştur** ile başla. Her üye için ürünün ona **gerek duyup duymadığını** söyle: gerekli bir üye çalışmıyorsa ürün çalışmıyor, gerekli olmayan bir üye çalışmıyorsa ürün sorunlu sayılır.
+
+Grubun sayfası kaç üyenin sağlıklı, sorunlu ya da kapalı olduğunu; her üyenin görevini (giriş, veritabanı, proxy…) ve durumunu; eksik olanı, örneğin veritabanı eklenmemiş bir ZITADEL'i gösterir. **Kaynaklar** sayfasında ve haritada üyeler tek bir çerçevenin içinde durur. Tek bir yedek politikası bütün grubu bir set olarak saklayabilir ([Yedekler](09-backups.md)).
+
+| Kural | İzlediği |
+|---|---|
+| `stack.member.down` | Çalışmayan üye; ürün ona gerek duyuyorsa kritik |
+| `stack.role.missing` | Üründe olup grupta olmayan parça |
+| `stack.empty` | Üyesi olmayan grup |
+
+Ürün grubu ile [cluster](21-clusters.md) farklı şeylerdir: cluster, aynı veriyi tutan aynı türdeki sunucuları; grup, bir ürünün farklı parçalarını bir araya getirir. Bir cluster da grubun üyesi olabilir.
+
 ### Endpoint ayarları
 
 - **Adres** — `https://api.example.com/health`, `http://10.0.0.7:8080/ready` ya da `tcp://db.internal:5432`.
@@ -105,9 +133,13 @@ Yoktur: makine, On-prem sayfasının **Uzaktan erişim** sekmesinden eklenir ve 
 | Loglar | Logları olan bir yerde çalışıyorsa (Compute Engine, Cloud Run, Memorystore, Kubernetes, Docker) ya da bir ClickHouse ise | [Logs Explorer](23-logs.md) |
 | Revizyonlar ve trafik | Cloud Run ya da Kubernetes'te çalışıyorsa | [Revizyonlar ve trafik](24-revisions-certificates.md) |
 | Sertifikalar | Bir TLS adresi varsa | [Sertifikalar](24-revisions-certificates.md#sertifikalar) |
+| Çalıştırmalar | Bir Cloud Run job'ı ya da Kubernetes CronJob ise | [İş çalıştırmaları](35-executions.md) |
+| Yedekler | Yedeklenebiliyorsa | Politikaları ve çalıştırmaları ([Yedekler](09-backups.md)) |
+| Güvenlik | Makineler dışında her zaman | Kontrolleri, saldırıları ve taramaları ([Güvenlik](31-security.md)) |
+| Maliyet | Maliyeti varsa | [Maliyetlerdeki](30-costs.md) payı |
 | Ayarlar | Her zaman | Yukarıdaki form |
 
-Bir cluster üyesi sekmelerinden cluster'ına bağlanır; bir cluster üyelerini listeler.
+Bir cluster'ın ya da ürün grubunun üyesi sekmelerinden ona bağlanır; grup da üyelerini listeler.
 
 ## Genel bakış ekranı
 

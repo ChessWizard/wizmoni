@@ -91,8 +91,13 @@ You see the same log under **Activity log**. It is read from the server at that 
 |---|---|
 | The server itself | A machine: its processor, memory, disks and the product's services |
 | PostgreSQL, ClickHouse, Redis, NATS | A resource of that kind |
-| A service with a health address | An API |
+| nginx, Traefik, Caddy, HAProxy, Envoy, Apache | A web server / proxy; its traffic is read from its access log |
+| A website, such as a Next.js or React app | A web app |
+| ZITADEL | A ZITADEL server; enter the address people sign in on, if it is not found |
+| A service that answers requests | An API |
 | Any other service | A worker |
+
+wizmoni recognises them by image, settings, name and ports, says why, and lets you change the kind before adding ([Recognising and changing a kind](03-projects-resources.md#recognising-and-changing-a-kind)). Containers that only prepare or check others are marked as helpers and are not selected. The images and ports come from the agent. An agent from before 0.1.0-beta.19 does not report them, so wizmoni goes by the names until the script on the server is updated.
 
 They have the same pages, findings, queries, logs, checks and backups as your own resources. What is different:
 
@@ -202,7 +207,7 @@ Without that file the server downloads the agent from wizmoni.
 | Operate | Restart, stop and start services, run commands; add resources, together with **Configure** on Resources |
 | Configure | Confirm the check code, end the access, use the console |
 
-What you do with a resource follows its usual area ([Roles](12-settings-security.md#roles)): Resources for metrics, logs and queries, Backups for copies, Environments and Secrets for settings. Everything that changes the server is in the audit log.
+What you do with a resource follows its usual area ([Roles](12-settings-security.md#roles-and-permissions)): Resources for metrics, logs and queries, Backups for copies, Environments and Secrets for settings. Everything that changes the server is in the audit log.
 
 You can end the access as well: **End the access** cuts it at once, and only the customer can open a new one. Resources you added stay with their history.
 
@@ -226,5 +231,5 @@ You can end the access as well: **End the access** cuts it at once, and only the
 | *There is no systemd or cron here* | Settings and commands do not work on this server; everything else does |
 
 <!-- foot -->
-← Previous: [On-premises customers](43-onprem.md) · [Documentation](README.md)
+← Previous: [On-premises customers](43-onprem.md) · [Documentation](README.md) · Next: [Watching web servers and web apps](45-web.md) →
 <!-- /foot -->

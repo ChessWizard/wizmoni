@@ -128,7 +128,7 @@ describe.skipIf(!url)('meeting bots on PostgreSQL', () => {
 
   async function setup(name: string) {
     const { saveBotAction } = await import('@/features/bots/actions');
-    const created = await prisma.user.create({ data: { email: `meet-admin-${suffix}-${users.length}@example.test`, name: `Admin ${suffix}`, passwordHash: 'x', role: 'ADMIN' } });
+    const created = await prisma.user.create({ data: { email: `meet-admin-${suffix}-${users.length}@example.test`, name: `Admin ${suffix}`, passwordHash: 'x', allProjects: true, role: 'ADMIN' } });
     users.push(created.id);
     fake.user = { id: created.id, email: created.email, name: created.name, role: 'ADMIN', locale: 'en' };
     const project = await prisma.project.create({ data: { slug: `meet-${suffix}-${projects.length}`, name: `Orders ${suffix}` } });

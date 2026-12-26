@@ -1,6 +1,6 @@
 import { revalidatePath } from 'next/cache';
 import { audit } from '@/services/audit/log';
-import { apiAccess } from '@/services/auth/guard';
+import { apiFeature } from '@/services/auth/guard';
 import { readCapped } from '@/services/ingest/body';
 import { onpremFailure } from '@/services/onprem/errors';
 import { productOf } from '@/services/onprem/products';
@@ -10,7 +10,7 @@ import { UPLOAD_MAX, readUpload } from '@/services/onprem/upload';
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
-  const user = await apiAccess('products', 'operate');
+  const user = await apiFeature('products.releases');
   if (!user) return Response.json({ error: 'env.error.forbidden' }, { status: 401 });
   if (request.headers.get('content-type')?.split(';')[0].trim() !== 'application/json') return Response.json({ error: 'products.error.upload' }, { status: 415 });
   const { id } = await params;

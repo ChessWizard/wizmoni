@@ -1,7 +1,9 @@
+import type { Feature } from '@/core/auth/features';
 import type { HostTarget, HostType } from '@/core/hosts/target';
-import { hostOf, hostReady } from '@/core/hosts/target';
-import type { MemberKind, ResourceKind } from '@/core/resources/kinds';
-import { effectiveKind } from '@/core/resources/kinds';
+import { hostAbilities, hostOf, hostReady } from '@/core/hosts/target';
+import type { MemberKind, ProxyEngine, ResourceKind, StackTemplate } from '@/core/resources/kinds';
+import { effectiveKind, servesHttp } from '@/core/resources/kinds';
+import { EVENT_GROUPS } from '@/core/zitadel/events';
 
 /**
  * The Server Query Explorer's catalogue: every question wizmoni can put to a resource, which
@@ -9,7 +11,7 @@ import { effectiveKind } from '@/core/resources/kinds';
  * A query reads; nothing here changes a server. Answers are shown and dropped, never stored.
  * A new kind or host adds its queries here and its executor in `services/explorer`.
  */
-export const QUERY_GROUPS = ['server', 'clients', 'channels', 'messages', 'data', 'performance', 'storage', 'replication', 'sql', 'platform'] as const;
+export const QUERY_GROUPS = ['server', 'pages', 'requests', 'identity', 'events', 'clients', 'channels', 'messages', 'data', 'performance', 'storage', 'replication', 'sql', 'platform'] as const;
 export type QueryGroup = (typeof QUERY_GROUPS)[number];
 
 export type ParamType = 'text' | 'number' | 'select' | 'sql';
@@ -45,6 +47,11 @@ export interface ExplorerContext {
   hasClient: boolean;
   hasAddress: boolean;
   hasHealth: boolean;
+  hasStatus: boolean;
+  hasSites: boolean;
+  hasMetrics: boolean;
+  engine: ProxyEngine | null;
+  product: StackTemplate | null;
 }
 
 export interface QueryDef {
@@ -58,6 +65,12 @@ export interface QueryDef {
   /** On a cluster: `member` runs on one member or on each and merges; `shared` asks once, through a member that answers. */
   scope: 'member' | 'shared';
   when: (context: ExplorerContext) => boolean;
+}
+
+export function explorerFeature(query: Pick<QueryDef, 'group' | 'permission'>): Feature {
+  if (query.permission === 'view') return 'resources.explorer';
+  if (query.group === 'sql') return 'resources.explorer.sql';
+  return query.group === 'performance' ? 'resources.explorer.performance' : 'resources.explorer.contents';
 }
 
 export interface DecodedBody {
@@ -80,6 +93,7 @@ export interface BrowsedMessage {
 export type ExplorerResult =
   | { type: 'table'; columns: ExplorerColumn[]; rows: Record<string, unknown>[]; truncated?: boolean; note?: string }
   | { type: 'json'; value: unknown; note?: string }
+  | { type: 'text'; name: string; text: string; note?: string }
   | { type: 'messages'; stream: string; messages: BrowsedMessage[]; firstSeq: number; lastSeq: number; olderSeq: number | null; newerSeq: number | null }
   | { type: 'message'; stream: string; message: BrowsedMessage; body: DecodedBody };
 
@@ -92,6 +106,28 @@ const both =
   (...tests: ((context: ExplorerContext) => boolean)[]) =>
   (context: ExplorerContext) =>
     tests.every((test) => test(context));
+
+const reads = both(
+  (context: ExplorerContext) => context.kind === 'proxy' || context.kind === 'api' || context.kind === 'webapp',
+  (context: ExplorerContext) => context.hosts.some((host) => hostReady(host) && hostAbilities(host).logs !== null),
+);
+const engineOf =
+  (...engines: ProxyEngine[]) =>
+  (context: ExplorerContext) =>
+    context.kind === 'proxy' && context.hasStatus && context.engine !== null && engines.includes(context.engine);
+const inProduct = (template: StackTemplate) => both(is('postgres'), (context) => context.product === template);
+
+const MINUTES = (value: string, max = 1_440): QueryParam => ({ name: 'minutes', type: 'number', default: value, min: 1, max });
+export const HTTP_STATUS_OPTIONS = ['all', '2xx', '3xx', '4xx', '5xx'] as const;
+const HTTP_STATUS: QueryParam = { name: 'status', type: 'select', options: HTTP_STATUS_OPTIONS, default: 'all' };
+const PAGE: QueryParam = { name: 'path', type: 'text', default: '/' };
+export const ZT_RESULTS = ['all', 'failed', 'ok'] as const;
+export const ZT_USER_STATES = ['all', 'active', 'inactive', 'locked', 'initial'] as const;
+export const ZT_USER_TYPES = ['all', 'human', 'machine'] as const;
+export const ZT_EVENT_OPTIONS = ['all', ...EVENT_GROUPS] as const;
+const USER: QueryParam = { name: 'user', type: 'text' };
+const WEEK = 7 * 1_440;
+const MONTH = 31 * 1_440;
 
 const STREAM: QueryParam = { name: 'stream', type: 'text', required: true };
 const LIMIT = (value: string, max = 1000): QueryParam => ({ name: 'limit', type: 'number', default: value, min: 1, max });
@@ -261,7 +297,71 @@ export const EXPLORER_QUERIES: QueryDef[] = [
   { id: 'pg.setting', group: 'server', permission: 'view', params: [{ name: 'setting', type: 'text', required: true }], scope: 'member', when: is('postgres') },
   { id: 'pg.roles', group: 'server', permission: 'view', params: [], scope: 'member', when: is('postgres') },
 
-  { id: 'http.probe', group: 'server', permission: 'view', params: [], scope: 'member', when: (context) => context.kind === 'endpoint' || (context.kind === 'api' && context.hasHealth) },
+  { id: 'pg.zt_events', group: 'events', permission: 'operate', audit: true, params: [MINUTES('60', MONTH), { name: 'type', type: 'text' }, { name: 'aggregate', type: 'text' }, LIMIT('200', 2000)], scope: 'member', when: inProduct('zitadel') },
+  { id: 'pg.zt_activity', group: 'events', permission: 'view', params: [MINUTES('1440', MONTH)], scope: 'member', rowLinks: [{ query: 'pg.zt_events', params: { type: 'event_type' } }], when: inProduct('zitadel') },
+  { id: 'pg.zt_projections', group: 'events', permission: 'view', params: [], scope: 'member', when: inProduct('zitadel') },
+  { id: 'pg.zt_failed', group: 'events', permission: 'view', params: [LIMIT('200', 2000)], scope: 'member', when: inProduct('zitadel') },
+
+  { id: 'http.probe', group: 'server', permission: 'view', params: [], scope: 'member', when: (context) => context.kind === 'endpoint' || (servesHttp(context.kind) && context.hasHealth) },
+
+  { id: 'px.status', group: 'server', permission: 'view', params: [], scope: 'member', when: both(is('proxy'), (context) => context.hasStatus) },
+  { id: 'px.upstreams', group: 'server', permission: 'view', params: [], scope: 'member', when: engineOf('nginx_plus', 'traefik', 'caddy', 'haproxy', 'envoy') },
+  { id: 'px.routes', group: 'server', permission: 'view', params: [], scope: 'member', when: engineOf('nginx_plus', 'traefik', 'caddy', 'haproxy', 'envoy') },
+  { id: 'px.sites', group: 'server', permission: 'view', params: [], scope: 'member', when: both(is('proxy'), (context) => context.hasSites) },
+  { id: 'px.config', group: 'server', permission: 'operate', audit: true, params: [{ name: 'file', type: 'text' }], scope: 'member', rowLinks: [{ query: 'px.config', params: { file: 'file' } }], when: (context) => context.kind === 'proxy' && (engineOf('traefik', 'caddy', 'envoy')(context) || onHost('docker', 'kubernetes')(context)) },
+
+  { id: 'web.page', group: 'pages', permission: 'view', params: [PAGE], scope: 'member', when: is('webapp') },
+  { id: 'web.assets', group: 'pages', permission: 'view', params: [PAGE], scope: 'member', when: is('webapp') },
+  { id: 'web.headers', group: 'pages', permission: 'view', params: [PAGE], scope: 'member', when: is('webapp') },
+  { id: 'web.links', group: 'pages', permission: 'view', params: [PAGE, LIMIT('30', 60)], scope: 'member', rowLinks: [{ query: 'web.page', params: { path: 'path' } }], when: is('webapp') },
+
+  { id: 'req.paths', group: 'requests', permission: 'view', params: [MINUTES('60'), HTTP_STATUS, LIMIT('100')], scope: 'member', rowLinks: [{ query: 'req.recent', params: { path: 'path' } }], when: reads },
+  { id: 'req.statuses', group: 'requests', permission: 'view', params: [MINUTES('60')], scope: 'member', when: reads },
+  { id: 'req.agents', group: 'requests', permission: 'view', params: [MINUTES('60'), LIMIT('100')], scope: 'member', when: reads },
+  { id: 'req.clients', group: 'requests', permission: 'operate', audit: true, params: [MINUTES('60'), HTTP_STATUS, LIMIT('100')], scope: 'member', rowLinks: [{ query: 'req.recent', params: { client: 'client' } }], when: reads },
+  { id: 'req.recent', group: 'requests', permission: 'operate', audit: true, params: [MINUTES('15'), HTTP_STATUS, { name: 'path', type: 'text' }, { name: 'client', type: 'text' }, LIMIT('200', 2000)], scope: 'member', when: reads },
+
+  { id: 'zt.instance', group: 'server', permission: 'view', params: [], scope: 'member', when: is('zitadel') },
+  { id: 'zt.policies', group: 'server', permission: 'view', params: [], scope: 'member', when: is('zitadel') },
+  { id: 'zt.metrics', group: 'performance', permission: 'view', params: [{ name: 'name', type: 'text' }, LIMIT('500', 5000)], scope: 'member', when: both(is('zitadel'), (context) => context.hasMetrics) },
+  { id: 'zt.orgs', group: 'identity', permission: 'view', params: [{ name: 'name', type: 'text' }, LIMIT('100', 1000)], scope: 'member', rowLinks: [{ query: 'zt.projects', params: { org: 'id' } }, { query: 'zt.users', params: { org: 'id' } }], when: is('zitadel') },
+  { id: 'zt.projects', group: 'identity', permission: 'view', params: [{ name: 'name', type: 'text' }, { name: 'org', type: 'text' }, LIMIT('100', 1000)], scope: 'member', rowLinks: [{ query: 'zt.apps', params: { project: 'id' } }], when: is('zitadel') },
+  { id: 'zt.apps', group: 'identity', permission: 'view', params: [{ name: 'name', type: 'text' }, { name: 'project', type: 'text' }, LIMIT('100', 1000)], scope: 'member', when: is('zitadel') },
+  { id: 'zt.idps', group: 'identity', permission: 'view', params: [], scope: 'member', when: is('zitadel') },
+  {
+    id: 'zt.users',
+    group: 'identity',
+    permission: 'operate',
+    audit: true,
+    params: [{ name: 'name', type: 'text' }, { name: 'state', type: 'select', options: ZT_USER_STATES, default: 'all' }, { name: 'type', type: 'select', options: ZT_USER_TYPES, default: 'all' }, { name: 'org', type: 'text' }, LIMIT('100', 1000)],
+    scope: 'member',
+    rowLinks: [
+      { query: 'zt.user', params: { user: 'id' } },
+      { query: 'zt.sessions', params: { user: 'id' } },
+    ],
+    when: is('zitadel'),
+  },
+  { id: 'zt.user', group: 'identity', permission: 'operate', audit: true, params: [{ ...USER, required: true }], scope: 'member', when: is('zitadel') },
+  { id: 'zt.admins', group: 'identity', permission: 'operate', audit: true, params: [LIMIT('200', 1000)], scope: 'member', rowLinks: [{ query: 'zt.user', params: { user: 'id' } }], when: is('zitadel') },
+  { id: 'zt.tokens', group: 'identity', permission: 'operate', audit: true, params: [LIMIT('200', 1000)], scope: 'member', rowLinks: [{ query: 'zt.user', params: { user: 'user_id' } }], when: is('zitadel') },
+  { id: 'zt.sessions', group: 'identity', permission: 'operate', audit: true, params: [USER, LIMIT('100', 1000)], scope: 'member', rowLinks: [{ query: 'zt.user', params: { user: 'user_id' } }], when: is('zitadel') },
+  { id: 'zt.logins', group: 'events', permission: 'operate', audit: true, params: [MINUTES('60', MONTH), { name: 'result', type: 'select', options: ZT_RESULTS, default: 'all' }, USER, LIMIT('200', 1000)], scope: 'member', rowLinks: [{ query: 'zt.user', params: { user: 'user_id' } }], when: is('zitadel') },
+  { id: 'zt.login_users', group: 'events', permission: 'operate', audit: true, params: [MINUTES('60', MONTH), LIMIT('100', 1000)], scope: 'member', rowLinks: [{ query: 'zt.logins', params: { user: 'user_id' } }, { query: 'zt.user', params: { user: 'user_id' } }], when: is('zitadel') },
+  { id: 'zt.audit', group: 'events', permission: 'operate', audit: true, params: [MINUTES(String(WEEK), 366 * 1_440), USER, LIMIT('200', 1000)], scope: 'member', rowLinks: [{ query: 'zt.object', params: { aggregate: 'object_id' } }], when: is('zitadel') },
+  {
+    id: 'zt.events',
+    group: 'events',
+    permission: 'operate',
+    audit: true,
+    params: [MINUTES('60', 366 * 1_440), { name: 'group', type: 'select', options: ZT_EVENT_OPTIONS, default: 'all' }, { name: 'event', type: 'text' }, { name: 'aggregate', type: 'text' }, USER, LIMIT('200', 1000)],
+    scope: 'member',
+    rowLinks: [{ query: 'zt.object', params: { aggregate: 'object_id' } }],
+    when: is('zitadel'),
+  },
+  { id: 'zt.object', group: 'events', permission: 'operate', audit: true, params: [{ name: 'aggregate', type: 'text', required: true }, LIMIT('200', 1000)], scope: 'member', when: is('zitadel') },
+  { id: 'zt.event_types', group: 'events', permission: 'view', params: [MINUTES('60', MONTH)], scope: 'member', rowLinks: [{ query: 'zt.events', params: { event: 'event' } }], when: is('zitadel') },
+  { id: 'zt.views', group: 'events', permission: 'view', params: [], scope: 'member', when: is('zitadel') },
+  { id: 'zt.failed', group: 'events', permission: 'view', params: [], scope: 'member', when: is('zitadel') },
 
   { id: 'gce.instance', group: 'platform', permission: 'view', params: [], scope: 'member', when: onHost('gce') },
   { id: 'cloudrun.service', group: 'platform', permission: 'view', params: [], scope: 'member', when: onHost('cloud_run_service', 'cloud_run_worker_pool', 'cloud_run_job') },
@@ -302,6 +402,24 @@ export function queriesFor(context: ExplorerContext): QueryDef[] {
 export interface SettingsTarget {
   kind: ResourceKind;
   config: unknown;
+  product?: StackTemplate | null;
+}
+
+export function contextOf(kind: MemberKind, cluster: boolean, targets: readonly { kind: ResourceKind; config: unknown; host: HostTarget; product?: StackTemplate | null }[]): ExplorerContext {
+  const has = (test: (config: Record<string, unknown>, kind: ResourceKind) => boolean) => targets.some((target) => test((target.config ?? {}) as Record<string, unknown>, target.kind));
+  return {
+    kind,
+    cluster,
+    hosts: targets.map((target) => target.host),
+    hasClient: has((config, of) => of === 'nats' && Boolean(config.serverUrl)),
+    hasAddress: has((config, of) => of === 'redis' && Boolean(config.address)),
+    hasHealth: has((config, of) => servesHttp(of) && Boolean((config.health as { target?: unknown } | undefined)?.target)),
+    hasStatus: has((config, of) => of === 'proxy' && Boolean(config.statusUrl)),
+    hasSites: has((config, of) => of === 'proxy' && Array.isArray(config.sites) && config.sites.length > 0),
+    hasMetrics: has((config, of) => of === 'zitadel' && config.hosting !== 'cloud' && config.metrics !== false),
+    engine: (targets.find((target) => target.kind === 'proxy')?.config as { engine?: ProxyEngine } | undefined)?.engine ?? null,
+    product: targets.find((target) => target.product)?.product ?? null,
+  };
 }
 
 /**
@@ -310,15 +428,8 @@ export interface SettingsTarget {
  */
 export function settingsContext(resource: SettingsTarget, members: SettingsTarget[] = []): ExplorerContext {
   const targets = resource.kind === 'cluster' ? members : [resource];
-  const config = (target: SettingsTarget) => (target.config ?? {}) as Record<string, unknown>;
-  return {
-    kind: effectiveKind(resource.kind, config(resource).memberKind as string | undefined),
-    cluster: resource.kind === 'cluster',
-    hosts: targets.map((target) => hostOf(target.kind, target.config)),
-    hasClient: targets.some((target) => target.kind === 'nats' && Boolean(config(target).serverUrl)),
-    hasAddress: targets.some((target) => target.kind === 'redis' && Boolean(config(target).address)),
-    hasHealth: targets.some((target) => target.kind === 'api' && Boolean((config(target).health as { target?: unknown } | undefined)?.target)),
-  };
+  const memberKind = ((resource.config ?? {}) as { memberKind?: string }).memberKind;
+  return contextOf(effectiveKind(resource.kind, memberKind), resource.kind === 'cluster', targets.map((target) => ({ ...target, host: hostOf(target.kind, target.config) })));
 }
 
 /** Which host a platform query needs; null for queries that speak the resource's own protocol. */

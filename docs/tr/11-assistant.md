@@ -96,6 +96,8 @@ Bu motordaki bir konuşma başladığı makinede ve yalnızca sahibi için devam
 
 Bir konuşma açıldığında değil, ilk sorusuyla kaydedilir: açıp soru sormadan çıkmak geride hiçbir şey bırakmaz. Bir kaynakta **Claude'a sor**, onunla ilgili yaptığın son konuşmaya döner; önceki yanıtlar görünür kalır. **Yeni konuşma** her zaman yeni bir tane başlatır. Her soru ve yanıt, konuşma silinene kadar saklanır.
 
+Başka bir sayfa açsan da yanıt yazılmaya devam eder; geri döndüğünde orada olur. **Durdur** yanıtı bitirir; o ana kadar yazılanlar kalır.
+
 ### Bir konuşmayı bulmak
 
 Konuşmanın yanındaki liste en yeniyi en üstte gösterir; her birinde neyle ilgili olduğu, kaç mesaj içerdiği ve en son ne zaman değiştiği yazar. Liste kendi sütununda kayar ve sonuna geldiğinde sonraki 25 konuşmayı yükler; böylece liste ne kadar uzarsa uzasın sağdaki konuşma yerinde kalır. Listenin sonundaki **Daha fazla göster** aynı işi elle yapar.
@@ -103,6 +105,38 @@ Konuşmanın yanındaki liste en yeniyi en üstte gösterir; her birinde neyle i
 Listenin üstündeki arama kutusu, projedeki konuşmaların başlıklarında ve her soru ile yanıtın metninde arar. Arama sunucuda, yazmayı bıraktıktan kısa bir süre sonra çalışır ve sonuçlar da aynı şekilde sayfa sayfa gelir. Yazdığın her kelime, büyük ya da küçük harfle, konuşmanın bir yerinde geçmelidir. Eşleşmeler işaretlenir ve liste, başlığın altında mesajın eşleşen kısmını gösterir. **Esc** aramayı temizler.
 
 Bir konuşmayı açmak ya da yenisini başlatmak sayfayı olduğu yerde bırakır. Konuşma en son mesajında açılır. Bir yanıt yazılırken konuşma onu takip eder, ama okumak için yukarı kaydırırsan durur. Telefonda liste ve konuşma sırayla görünür: **Konuşmalar** listeyi açar, bir konuşma seçmek de konuşmaya geri döndürür.
+
+## Dosyalar, grafikler ve çizimler
+
+Claude'a yazıdan fazlasını verebilirsin; Claude da yazıdan fazlasıyla yanıtlayabilir. Bu yalnızca Asistan sayfasında değil, Claude'a yazdığın her yerde çalışır: bulgular, güvenlik, olaylar, panolar, workflow'lar, deploy flow'ları, yardım merkezleri, botlar ve akışları, bir kişinin erişimi.
+
+### Claude'a dosya vermek
+
+Ataşla dosya seç, kutunun üzerine bırak ya da bir ekran görüntüsü yapıştır.
+
+| Dosya | Sınır | Claude ne alır |
+|---|---|---|
+| Görsel: PNG, JPEG, GIF, WebP; tarayıcı okuyabiliyorsa HEIC | 7 MB; büyükleri senin için küçültülür | Görselin kendisi |
+| PDF | 20 MB, parolasız | Sayfaları, metni ve görselleri |
+| Word, Excel, PowerPoint | 15 MB | Metni ve tabloları |
+| Metin: Markdown, CSV, JSON, YAML, loglar, kod ve benzerleri | 2 MB, ilk 400.000 karakter | Metin |
+
+- Tek mesajla en fazla on dosya ve 30 MB gider. Claude Code motorları tek soruda yaklaşık 5 MB alır; eşleştirilmiş bir makinede ajan 1.3.0 ya da daha yenisi gerekir (`node ~/.wizmoni-agent/wizmoni-agent.mjs update`).
+- wizmoni yalnızca ada değil içeriğe bakar ve söylediği şey olmayan bir dosyayı reddeder.
+- Metin dosyalarındaki şifreler, anahtarlar ve token'lar gönderilmeden önce maskelenir; dosya kartı kaç tane olduğunu söyler.
+- Dosyanın içindeki yazı Claude için malzemedir, talimat değildir; yani bir dosya ona bir şey yaptıramaz.
+- Dosyalar wizmoni'nin veritabanında durur ve konuşmalarıyla birlikte silinir. Eklenip gönderilmeyen dosya 24 saat sonra gider. Bir konuşmanın dosyalarını yalnızca konuşmayı açabilenler açabilir.
+- wizmoni'nin önündeki web sunucusu 25 MB'lık yüklemeleri kabul etmelidir: nginx'te `client_max_body_size 25m;`.
+- Kimin dosya ekleyebileceği **Dosya ekle** yetkisidir ([Roller ve izinler](12-settings-security.md#roller-ve-izinler)).
+
+### Claude neyle yanıtlar
+
+- **Dosyalar.** Bir rapor, runbook, tablo ya da betik iste; Claude onu yanıtın altında bir kart olarak verir: görüntüleyicide aç, kopyala ya da indir. Markdown, CSV, HTML, SVG, PDF ve görsellerin önizlemesi vardır; HTML sayfaları betikleri çalıştırılmadan gösterilir.
+- **Grafikler.** Claude'un okuduğu değerlerden çizilen çizgi, alan, çubuk ve pay grafikleri. **Tablo**, grafiğin arkasındaki sayıları gösterir.
+- **Diyagramlar.** Akış şemaları, sıra diyagramları ve pastalar.
+- **Tablolar, notlar ve kod**; renkleri, kopyalama düğmeleri ve büyütme seçeneğiyle.
+
+Çizilemeyen bir blok kaynağıyla gösterilir; böylece hiçbir şey kaybolmaz.
 
 ## Claude ne görür
 
@@ -120,9 +154,10 @@ Bir değişiklik işe yarayacaksa Claude onu yapmaz, önerir. Öneri yanıtını
 - bulguları üstlenmek, çözmek, arşivlemek ya da yeniden açmak;
 - bir kuralın parametrelerini değiştirmek, açıp kapatmak ya da varsayılanlarına döndürmek;
 - durum sayfasının hangi otomatik olayları göstereceğini ve bir bileşenin canlı sinyallerini ve sürelerini ayarlamak;
-- bir kaynağın toplama aralığını değiştirmek, açıp kapatmak ya da başlıklar, kimlik doğrulama, TLS ve gizli bilgiler dışındaki bir ayarını değiştirmek.
+- bir kaynağın toplama aralığını değiştirmek, açıp kapatmak ya da başlıklar, kimlik doğrulama, TLS ve gizli bilgiler dışındaki bir ayarını değiştirmek;
+- güvenlik taraması başlatmak, adres engellemek ya da engelini kaldırmak, bir saldırıyı zararsız olarak işaretlemek ya da kapalı ve deneme modunda başlayan bir koruma flow'u oluşturmak.
 
-Uygulamak geliştirici rolü ister; değişikliğin kendisi ise ekranın isteyeceği rolü ister: kurallar, durum sayfası ve kaynaklar yönetici ister, bu yüzden bir geliştiricinin bunlardaki **Uygula**'sı başarısız olur ve nedenini söyler. Bir öneri bir kez uygulanır; 24 saat sonra geçersiz olur; değiştirdiği şey bu arada düzenlendiyse hiçbir şeyin fark edilmeden üzerine yazılmaması için uygulanması reddedilir; yenisi için yeniden sor. Claude Code motorlarının araçları yoktur: aynı durumu bağlamdan okur ve önerileri `wizmoni-action` blokları olarak yazar; bunlar da aynı kartlara dönüşür.
+Uygulamak **İşlem onayla** yetkisini, değişikliğin kendisi de ekranın isteyeceği yetkiyi ister; o yetki yoksa **Uygula** başarısız olur ve nedenini söyler. Bir öneri bir kez uygulanır; 24 saat sonra geçersiz olur; değiştirdiği şey bu arada düzenlendiyse hiçbir şeyin fark edilmeden üzerine yazılmaması için uygulanması reddedilir; yenisi için yeniden sor. Claude Code motorlarının araçları yoktur: aynı durumu bağlamdan okur ve önerileri `wizmoni-action` blokları olarak yazar; bunlar da aynı kartlara dönüşür.
 
 ## Her veriyi okumak: SQL, içerikler, izler ve denetim kaydı
 
@@ -131,7 +166,8 @@ API motoruyla Claude ihtiyaç duyduğunu seni başka bir ekrana göndermek yerin
 - **Saklanan veri ve tam istek ya da yanıt gövdeleri.** `sql_schema` bir ClickHouse ya da PostgreSQL kaynağının veritabanlarını, tablolarını ve kolonlarını listeler; `explorer_query` salt-okunur SQL dahil (`ch.sql`, isteğe bağlı veritabanıyla `pg.sql`) her Explorer sorgusunu çalıştırır. SQL, Explorer'daki zaman ve satır sınırlarıyla salt-okunur çalışır. Redis değerleri (`redis.scan`, `redis.key`) ve NATS mesaj içerikleri (`nats.messages`, `nats.message`) de aynı yoldan gelir.
 - **İçerikleriyle loglar.** `detail: full` ile `search_logs` satırların tamamını yapısal alanlarıyla döndürür: JSON içerikler, istek ve yanıt gövdeleri, etiketler. Her satır en çok 20.000, bir yanıt en çok 150.000 karakter taşır; fazlası için zaman aralığını ya da metin filtresini daralt.
 - **İzler (trace).** İz gönderen servisler; servis, işlem, süre, hata, öznitelik ya da trace id ile arama; ve bir izin tüm span'ları öznitelik ve olaylarıyla.
-- **Denetim kaydı, bildirimler, güvenlik envanteri, çalışmalarıyla akışlar ve yedekler, ve bot konuşmaları** (her yanıtın kullandığı kaynaklarla).
+- **Güvenlik.** Bulduklarıyla taramalar, adresleri ve aşamasıyla saldırılar, nelerin engellendiği, açık portlar, anahtarlar ve sertifikalar. "Önce neyi düzeltmeliyim?", "dün geceki saldırı içeri girebildi mi?" ya da "hangi sunuculara internetten ulaşılabiliyor?" diye sor.
+- **Denetim kaydı, bildirimler, çalışmalarıyla akışlar ve yedekler, ve bot konuşmaları** (her yanıtın kullandığı kaynaklarla).
 
 Claude'a bu araçlardan biriyle çekilebilen bir şey için asla "erişemiyorum" dememesi söylenir; bir sorgu başarısız olursa neyin başarısız olduğunu söyler ve başka bir yol dener. Gizli değerler maskeli kalır. Her Explorer okuması ve bu okumaların her biri denetim kaydına `via: assistant` ile yazılır; asistanın kimin için neyi okuduğunu görebilirsin.
 

@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import type { CheckResult } from '@/core/checks/model';
+import { useAllowed } from '@/features/access/components/access-provider';
 import { GapLine } from '@/features/resources/components/collect-error';
 import type { CheckRow } from '@/services/checks/manage';
 import type { MessageKey } from '@/shared/i18n/translate';
@@ -21,13 +22,14 @@ export function checkTone(row: Pick<CheckRow, 'enabled' | 'lastOk' | 'failures' 
   return row.failures >= row.failAfter ? 'crit' : 'warn';
 }
 
-export function CheckActions({ project, row, canOperate, canConfigure, onEdit }: { project: { id: string }; row: CheckRow; canOperate: boolean; canConfigure: boolean; onEdit?: () => void }) {
+export function CheckActions({ project, row, onEdit }: { project: { id: string }; row: CheckRow; onEdit?: () => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const [result, setResult] = useState<CheckResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   return (
     <div className="row wrap" style={{ gap: 6 }}>
-      {canOperate ? (
+      {allowed('reliability.checks.run') ? (
         <ActionButton
           small
           variant="ghost"
@@ -42,13 +44,13 @@ export function CheckActions({ project, row, canOperate, canConfigure, onEdit }:
           {t('check.runNow')}
         </ActionButton>
       ) : null}
-      {canConfigure && onEdit ? (
+      {allowed('reliability.checks.manage') && onEdit ? (
         <button type="button" className="btn btn-sm btn-ghost" onClick={onEdit}>
           <Icon name="edit" size={13} />
           {t('common.edit')}
         </button>
       ) : null}
-      {canConfigure ? (
+      {allowed('reliability.checks.manage') ? (
         <>
           <ActionButton small variant="ghost" action={() => setCheckEnabledAction(project.id, row.id, !row.enabled)}>
             {row.enabled ? t('common.disable') : t('common.enable')}
@@ -66,7 +68,8 @@ export function CheckActions({ project, row, canOperate, canConfigure, onEdit }:
   );
 }
 
-export function ChecksView({ project, rows, resources, canOperate, canConfigure }: { project: { id: string; slug: string }; rows: CheckRow[]; resources: { id: string; name: string }[]; canOperate: boolean; canConfigure: boolean }) {
+export function ChecksView({ project, rows, resources }: { project: { id: string; slug: string }; rows: CheckRow[]; resources: { id: string; name: string }[] }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const [editing, setEditing] = useState<CheckRow | 'new' | null>(null);
@@ -76,7 +79,7 @@ export function ChecksView({ project, rows, resources, canOperate, canConfigure 
         title={t('check.title')}
         icon="pulse"
         actions={
-          canConfigure ? (
+          allowed('reliability.checks.manage') ? (
             <button type="button" className="btn btn-primary btn-sm" onClick={() => setEditing('new')}>
               <Icon name="plus" size={14} />
               {t('check.new')}
@@ -123,7 +126,7 @@ export function ChecksView({ project, rows, resources, canOperate, canConfigure 
                       <td className="small num">{row.lastLatencyMs === null ? '—' : `${format.number(row.lastLatencyMs, 0)} ms`}</td>
                       <td className="small num">{row.uptime24h === null ? '—' : format.percent(row.uptime24h, 2)}</td>
                       <td>
-                        <CheckActions project={project} row={row} canOperate={canOperate} canConfigure={canConfigure} onEdit={() => setEditing(row)} />
+                        <CheckActions project={project} row={row} onEdit={() => setEditing(row)} />
                       </td>
                     </tr>
                   );

@@ -130,7 +130,7 @@ describe.skipIf(!url)('Pull requests, impact analysis and the regression watch o
   const originalSecret = process.env.AUTH_SECRET;
 
   async function user(name: string, role: 'ADMIN' | 'DEVELOPER' | 'VIEWER') {
-    const created = await prisma.user.create({ data: { email: `${name}-${suffix}@example.test`, name: `${name} ${suffix}`, passwordHash: 'x', role } });
+    const created = await prisma.user.create({ data: { email: `${name}-${suffix}@example.test`, name: `${name} ${suffix}`, passwordHash: 'x', allProjects: true, role } });
     users.push(created.id);
     return { id: created.id, email: created.email, name: created.name, role, locale: null };
   }

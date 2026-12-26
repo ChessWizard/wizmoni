@@ -6,6 +6,7 @@ import { useState, useTransition } from 'react';
 import type { HelpLanguage } from '@/core/help/model';
 import { HELP_LANGUAGES, MAX_CENTERS, helpSlug } from '@/core/help/model';
 import { LANGUAGE_INFO } from '@/core/languages/model';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { HelpCenterSummary } from '@/services/help/centers';
 import { useTranslator } from '@/shared/i18n/provider';
 import type { MessageKey } from '@/shared/i18n/translate';
@@ -20,8 +21,6 @@ import { HelpBlueprintPanel } from './help-blueprint';
 export interface HelpCentersData {
   project: { id: string; slug: string; name: string };
   centers: HelpCenterSummary[];
-  canOperate: boolean;
-  canConfigure: boolean;
 }
 
 function slugFor(project: string, taken: readonly string[], title: string): string {
@@ -32,6 +31,7 @@ function slugFor(project: string, taken: readonly string[], title: string): stri
 }
 
 function NewCenter({ data, onClose }: { data: HelpCentersData; onClose: () => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const router = useRouter();
   const [mode, setMode] = useState<'blank' | 'claude'>('blank');
@@ -75,14 +75,16 @@ function NewCenter({ data, onClose }: { data: HelpCentersData; onClose: () => vo
       }
     >
       <div className="stack">
-        <Segmented<'blank' | 'claude'>
-          value={mode}
-          onChange={setMode}
-          options={[
-            { value: 'blank', label: t('help.centers.blank') },
-            { value: 'claude', label: t('help.centers.withClaude') },
-          ]}
-        />
+        {allowed('help.claude') ? (
+          <Segmented<'blank' | 'claude'>
+            value={mode}
+            onChange={setMode}
+            options={[
+              { value: 'blank', label: t('help.centers.blank') },
+              { value: 'claude', label: t('help.centers.withClaude') },
+            ]}
+          />
+        ) : null}
         {mode === 'blank' ? (
           <div className="form-grid">
             <div className="field full">
@@ -199,6 +201,7 @@ function DuplicateCenter({ data, center, onClose }: { data: HelpCentersData; cen
 }
 
 function CenterCard({ data, center, index, onDuplicate }: { data: HelpCentersData; center: HelpCenterSummary; index: number; onDuplicate: () => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -261,7 +264,7 @@ function CenterCard({ data, center, index, onDuplicate }: { data: HelpCentersDat
           </a>
         ) : null}
         <span className="grow" />
-        {data.canConfigure ? (
+        {allowed('help.centers') ? (
           <>
             <button type="button" className="btn btn-sm btn-ghost" disabled={pending || index === 0} onClick={() => move(-1)} aria-label={t('help.moveUp')} title={t('help.moveUp')}>
               <Icon name="chevron" size={14} style={{ transform: 'rotate(-90deg)' }} />
@@ -292,6 +295,7 @@ function CenterCard({ data, center, index, onDuplicate }: { data: HelpCentersDat
 }
 
 export function HelpCenters({ data }: { data: HelpCentersData }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const [creating, setCreating] = useState(false);
   const [copying, setCopying] = useState<HelpCenterSummary | null>(null);
@@ -303,7 +307,7 @@ export function HelpCenters({ data }: { data: HelpCentersData }) {
         title={t('help.title')}
         lede={t('help.centers.lede')}
         actions={
-          data.canConfigure && data.centers.length ? (
+          allowed('help.centers') && data.centers.length ? (
             <button type="button" className="btn btn-primary" disabled={full} onClick={() => setCreating(true)} title={full ? t('help.error.tooManyCenters') : undefined}>
               <Icon name="plus" size={16} />
               {t('help.centers.new')}
@@ -315,9 +319,9 @@ export function HelpCenters({ data }: { data: HelpCentersData }) {
         <Panel>
           <Empty
             title={t('help.setup.title')}
-            body={data.canConfigure ? t('help.setup.lede') : t('help.setup.askAdmin')}
+            body={allowed('help.centers') ? t('help.setup.lede') : t('help.setup.askAdmin')}
             action={
-              data.canConfigure ? (
+              allowed('help.centers') ? (
                 <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>
                   <Icon name="plus" size={16} />
                   {t('help.centers.new')}

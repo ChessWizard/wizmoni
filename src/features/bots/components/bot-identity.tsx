@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useState, useTransition } from 'react';
+import { SHARED_LIMITS } from '@/core/bots/files';
 import type { Audience, BotConfig, BotPurpose } from '@/core/bots/model';
 import { AUDIENCES, BOT_DESCRIPTION_MAX, BOT_MESSAGE_MAX, BOT_NAME_MAX, BOT_PERSONA_MAX, BOT_PURPOSES, PURPOSE_SHAPES } from '@/core/bots/model';
 import type { Effort } from '@/core/claude/prompts';
@@ -160,6 +161,13 @@ export function BotIdentity({ bot }: { bot: BotRecord }) {
               <input id="bot-contact-daily" className="input" type="number" min={1} max={10000} value={config.contactDailyMessages} onChange={(event) => set('contactDailyMessages', Math.max(1, Math.min(10_000, Number(event.target.value) || 1)))} />
               <span className="hint">{t('bots.field.contactDailyHint')}</span>
             </div>
+          </div>
+          <div className="field">
+            <label className="check">
+              <input type="checkbox" checked={config.files} onChange={(event) => set('files', event.target.checked)} />
+              {t('bots.field.files')}
+            </label>
+            <span className="hint">{t('bots.field.filesHint', { image: SHARED_LIMITS.image / 1_000_000, file: SHARED_LIMITS.file / 1_000_000 })}</span>
           </div>
         </div>
       </Panel>

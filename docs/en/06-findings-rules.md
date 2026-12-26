@@ -218,6 +218,8 @@ The list has **Open**, **Resolved** and **Archived** tabs. Tick findings, or **S
 | `backup.unprotected` | A data store holding something, with a strategy available and no enabled policy (informational) | — |
 | `backup.failing` | Consecutive failed runs of an enabled policy | warn 2, critical 3 |
 
+More rules are described with what they watch: [web servers and web apps](45-web.md#findings), [ZITADEL](46-zitadel.md#findings), [product groups](03-projects-resources.md#product-group-settings) and [security](31-security.md#scans). A security scan opens one finding per failed check and resource, and closes it when a later scan passes.
+
 ## Per-project rules
 
 **Insights → Rules** lists every rule with what it checks. A rule can be turned off for the project, and its parameters changed; **Reset** returns to the defaults. Changes apply from the next collection.

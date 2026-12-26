@@ -8,7 +8,7 @@ import type { Locale } from '@/shared/i18n/config';
 import { useTranslator } from '@/shared/i18n/provider';
 import { flowWords } from '../flow-words';
 import { OutBubble } from './bubble';
-import { SAMPLE_CONTACT } from './simulator';
+import { SAMPLE_CONTACT } from '../try/use-sim';
 
 const PREVIEW_AT = Date.UTC(2027, 0, 1, 7, 30);
 

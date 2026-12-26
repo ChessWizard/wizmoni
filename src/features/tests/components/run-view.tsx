@@ -7,6 +7,7 @@ import { NOT_STORED } from '@/core/tests/assertions';
 import { isLoadType } from '@/core/tests/model';
 import type { StepResult } from '@/core/tests/model';
 import { isRisky } from '@/core/tests/risk';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { RunDetail, RunRow } from '@/services/tests/runs';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -183,7 +184,8 @@ function LoadPanel({ project, detail }: { project: { slug: string }; detail: Run
   );
 }
 
-export function RunView({ project, detail, history, canOperate, canConfigure }: { project: { id: string; slug: string }; detail: RunDetail; history: RunRow[]; canOperate: boolean; canConfigure: boolean }) {
+export function RunView({ project, detail, history }: { project: { id: string; slug: string }; detail: RunDetail; history: RunRow[] }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const router = useRouter();
   const format = useFormat();
@@ -193,7 +195,7 @@ export function RunView({ project, detail, history, canOperate, canConfigure }: 
   const running = detail.status === 'running';
   const elapsed = ((detail.endedAt ?? now) - detail.startedAt) / 1000;
   const hasDiff = detail.steps.some((step) => step.diff.length > 0);
-  const canRepeat = canOperate && detail.scenarioExists && detail.scenarioId && !running && (detail.target === 'sandbox' || !isRisky(detail.level) || canConfigure);
+  const canRepeat = allowed('tests.runs.start') && detail.scenarioExists && detail.scenarioId && !running && (detail.target === 'sandbox' || !isRisky(detail.level) || allowed('tests.runs.production'));
   const waiting = running && detail.target === 'sandbox' && detail.summary.seq < 0 && !detail.summary.services.length;
   return (
     <div className="stack-lg">
@@ -207,7 +209,7 @@ export function RunView({ project, detail, history, canOperate, canConfigure }: 
           {detail.endReason && detail.endReason !== 'finished' ? <span className="small muted">{endReasonText(t, detail.endReason)}</span> : null}
         </div>
         <div className="row wrap" style={{ gap: 8 }}>
-          {running && canOperate ? (
+          {running && allowed('tests.runs.start') ? (
             <ConfirmButton
               variant="danger"
               small
@@ -290,7 +292,7 @@ export function RunView({ project, detail, history, canOperate, canConfigure }: 
         title={t('tests.run.steps')}
         icon="flows"
         actions={
-          canOperate && !running && hasDiff && detail.scenarioExists ? (
+          allowed('tests.runs.baselines') && !running && hasDiff && detail.scenarioExists ? (
             <ConfirmButton
               small
               icon="bookmark"

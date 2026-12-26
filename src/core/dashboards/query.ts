@@ -128,6 +128,8 @@ export function tableOf(result: ExplorerResult): QueryTable {
       });
       return { columns: columnsFrom(rows), rows, truncated: false };
     }
+    case 'text':
+      return { columns: [{ key: 'line', unit: 'code' }], rows: result.text.split('\n').map((line) => ({ line })), truncated: false };
     case 'messages':
       return {
         columns: [{ key: 'seq', unit: 'number' }, { key: 'subject', unit: 'code' }, { key: 'time', unit: 'time' }, { key: 'size', unit: 'bytes' }, { key: 'preview', unit: 'code' }],

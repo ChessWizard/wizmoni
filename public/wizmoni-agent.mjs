@@ -29,7 +29,7 @@ import { delimiter, join, resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export const AGENT_VERSION = '1.2.0';
+export const AGENT_VERSION = '1.3.0';
 export const PROTOCOL = 1;
 
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -79,7 +79,9 @@ export const CLAUDE_KEPT_VARS = [
   'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC',
   'CLAUDE_CODE_API_KEY_HELPER_TTL_MS',
 ];
-export const CLAUDE_JOB_LIMITS = { prompt: 64_000, system: 32_000, input: 8_000_000, schema: 32_000, timeoutMs: 30 * 60_000 };
+export const CLAUDE_JOB_LIMITS = { prompt: 64_000, system: 32_000, input: 8_000_000, schema: 32_000, files: 10, stdin: 9_500_000, timeoutMs: 30 * 60_000 };
+const CLAUDE_FILE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf'];
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -147,19 +149,31 @@ export function refuseClaudeJob(job) {
       return 'schema';
     }
   }
+  if (job.files !== undefined && refuseFiles(job.files, job.input)) return 'files';
   if (typeof job.timeoutMs !== 'number' || job.timeoutMs < 1_000 || job.timeoutMs > CLAUDE_JOB_LIMITS.timeoutMs) return 'timeout';
   return null;
+}
+
+function refuseFiles(files, input) {
+  if (!Array.isArray(files) || !files.length || files.length > CLAUDE_JOB_LIMITS.files) return true;
+  let size = input.length;
+  for (const file of files) {
+    if (!file || typeof file.name !== 'string' || !file.name || file.name.length > 200) return true;
+    if (typeof file.mediaType !== 'string' || !CLAUDE_FILE_TYPES.includes(file.mediaType)) return true;
+    if (typeof file.data !== 'string' || !BASE64.test(file.data)) return true;
+    size += file.data.length;
+  }
+  return size > CLAUDE_JOB_LIMITS.stdin;
 }
 
 /** The only command line this agent ever starts, built here from the request. */
 export function claudeArgs(job, flags) {
   const has = (flag) => flags.includes(flag);
   const prompt = job.prompt.startsWith('-') ? ` ${job.prompt}` : job.prompt;
-  const args = ['-p', prompt, '--output-format', job.format === 'stream' ? 'stream-json' : 'json'];
-  if (job.format === 'stream') {
-    args.push('--verbose');
-    if (has('--include-partial-messages')) args.push('--include-partial-messages');
-  }
+  const files = Boolean(job.files?.length);
+  const args = files ? ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json'] : ['-p', prompt, '--output-format', job.format === 'stream' ? 'stream-json' : 'json'];
+  if (files || job.format === 'stream') args.push('--verbose');
+  if (job.format === 'stream' && has('--include-partial-messages')) args.push('--include-partial-messages');
   args.push('--append-system-prompt', job.system, '--permission-mode', 'plan');
   if (has('--tools')) args.push('--tools', '');
   else args.push('--disallowedTools', ...CLAUDE_DENIED_TOOLS);
@@ -172,6 +186,33 @@ export function claudeArgs(job, flags) {
   if (!job.persist && has('--no-session-persistence')) args.push('--no-session-persistence');
   if (job.resumeId) args.push('--resume', job.resumeId);
   return args;
+}
+
+export function claudeStdin(job) {
+  if (!job.files?.length) return job.input;
+  let images = 0;
+  const content = [];
+  for (const file of job.files) {
+    const source = { type: 'base64', media_type: file.mediaType, data: file.data };
+    if (file.mediaType === 'application/pdf') content.push({ type: 'document', title: file.name, source });
+    else content.push({ type: 'text', text: `Image ${(images += 1)}: ${file.name}` }, { type: 'image', source });
+  }
+  content.push({ type: 'text', text: `${job.input}\n${job.prompt}` });
+  return `${JSON.stringify({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null })}\n`;
+}
+
+export function claudeResultLine(stdout) {
+  const lines = stdout.split('\n');
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const line = lines[index].trim();
+    if (!line.startsWith('{') || !line.includes('"result"')) continue;
+    try {
+      if (JSON.parse(line).type === 'result') return line;
+    } catch {
+      continue;
+    }
+  }
+  return stdout;
 }
 
 /** Claude Code settings a person chose stay; every other CLAUDE* variable belongs to whatever session started this agent. */
@@ -353,14 +394,14 @@ function runClaude(path, job, flags, onLine) {
       done({ code: code ?? -1, stdout, stderr: stderr.slice(-20_000), timedOut });
     });
     child.stdin.on('error', () => {});
-    child.stdin.end(job.input);
+    child.stdin.end(claudeStdin(job));
     runClaude.current = child;
   });
 }
 
 function describeJob(job) {
   const size = job.input.length >= 1024 ? `${Math.round(job.input.length / 1024)} kB` : `${job.input.length} B`;
-  return `claude ${job.label} · ${job.model ?? 'default model'}${job.effort ? ` · ${job.effort}` : ''} · ${size} context${job.resumeId ? ' · resumed' : ''}`;
+  return `claude ${job.label} · ${job.model ?? 'default model'}${job.effort ? ` · ${job.effort}` : ''} · ${size} context${job.files?.length ? ` · ${job.files.length} file${job.files.length === 1 ? '' : 's'}` : ''}${job.resumeId ? ' · resumed' : ''}`;
 }
 
 async function handle(api, job, config, dryRun) {
@@ -397,7 +438,8 @@ async function handle(api, job, config, dryRun) {
   const started = Date.now();
   if (job.format === 'json') {
     const result = await runClaude(status.path, job, status.flags);
-    await report({ result: { code: result.code, stdout: result.stdout, stderr: result.stderr, timedOut: result.timedOut } });
+    const stdout = job.files?.length ? claudeResultLine(result.stdout) : result.stdout;
+    await report({ result: { code: result.code, stdout, stderr: result.stderr, timedOut: result.timedOut } });
     log(result.code === 0 ? green('done') : red(`exit ${result.code}`), dim(`${Math.round((Date.now() - started) / 1000)}s`));
     return;
   }

@@ -26,7 +26,7 @@ export function ImportDialog({ data, environment, onClose, onDone }: { data: Env
   const change = useChange(data, environment, onDone);
   const parsed = useMemo(() => parseEnv(text), [text]);
   const known = new Set(environment.entries.map((entry) => entry.key));
-  const allowed = (type: EntryType) => (kindOf(type) === 'secret' ? data.rights.secretsOperate : data.rights.operate);
+  const allowed = (type: EntryType) => (kindOf(type) === 'secret' ? data.rights.secretValues : data.rights.values);
   const rows = parsed.pairs.map((pair) => {
     const type = types[pair.key] ?? guessType(pair.key, pair.value);
     return { ...pair, type, exists: known.has(pair.key), on: !skipped[pair.key] && allowed(type), warnings: valueWarnings({ key: pair.key, type, kind: kindOf(type), value: pair.value }, environment.stage) };

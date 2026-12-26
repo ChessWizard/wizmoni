@@ -1,11 +1,10 @@
-import { permits } from '@/core/auth/claims';
+import { tabOf } from '@/core/auth/tabs';
 import { requireUser } from '@/services/auth/guard';
 import { listCredentials } from '@/services/credentials/repo';
 import { prisma } from '@/services/db/client';
 import { loadProjectArea } from '@/features/projects/load';
 import { ProjectSettingsScreen } from '@/features/settings/components/project-settings-screen';
-import type { ProjectTab } from '@/features/settings/project-tabs';
-import { PROJECT_TABS } from '@/features/settings/project-tabs';
+import { projectTabs } from '@/features/settings/project-tabs';
 import { incidentSettings } from '@/services/incidents/settings';
 import type { ClaudeProcess } from '@/core/claude/processes';
 import { CLAUDE_PROCESSES, baseScope, processEngine } from '@/core/claude/processes';
@@ -22,8 +21,9 @@ import { traceSettings } from '@/services/traces/settings';
 export default async function ProjectSettingsPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ tab?: string }> }) {
   const { slug } = await params;
   const requested = (await searchParams).tab;
-  const tab: ProjectTab = (PROJECT_TABS as readonly string[]).includes(requested ?? '') ? (requested as ProjectTab) : 'general';
   const [, project] = await Promise.all([requireUser(), loadProjectArea(slug, 'settings')]);
+  const tabs = projectTabs(project.access);
+  const tab = tabOf(requested, tabs) ?? 'general';
   const [credentials, resourceUse, targetUse, resources, flows, policies, installation] = await Promise.all([
     listCredentials(project.id),
     prisma.resource.groupBy({ by: ['credentialId'], where: { projectId: project.id, credentialId: { not: null } }, _count: true }),
@@ -55,7 +55,6 @@ export default async function ProjectSettingsPage({ params, searchParams }: { pa
           settings,
           sources,
           board,
-          canOperate: permits(project.access, 'settings', 'operate'),
         }))
       : null;
   const claude =
@@ -76,8 +75,8 @@ export default async function ProjectSettingsPage({ params, searchParams }: { pa
       credentials={credentials.map((credential) => ({ ...credential, createdAt: credential.createdAt.getTime(), usedBy: usedBy.get(credential.id) ?? 0 }))}
       counts={{ resources, flows, policies }}
       installation={installation ? { customer: installation.customer, licences: installation._count.licences, upgrades: installation._count.upgrades } : null}
-      canConfigure={permits(project.access, 'settings', 'configure')}
       tab={tab}
+      tabs={tabs}
       incidents={incidents}
       ingest={ingest}
       status={status}

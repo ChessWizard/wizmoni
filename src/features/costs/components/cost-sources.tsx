@@ -4,6 +4,7 @@ import { useState, useTransition } from 'react';
 import type { BillingSourceInput } from '@/core/costs/billing';
 import type { CostSplit } from '@/core/costs/rates';
 import { COST_SPLITS } from '@/core/costs/rates';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { useFormat } from '@/shared/lib/format';
@@ -274,18 +275,15 @@ export function CostSources({
   manage,
   status,
   resources,
-  canConfigure,
-  canOperate,
   onChanged,
 }: {
   projectId: string;
   manage: CostsManage;
   status: CostSourceStatus[];
   resources: PickableResource[];
-  canConfigure: boolean;
-  canOperate: boolean;
   onChanged: () => void;
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const [editing, setEditing] = useState<{ type: 'source' | 'rate'; id: string | null } | null>(null);
@@ -306,7 +304,7 @@ export function CostSources({
         title={t('costs.sources')}
         icon="cloud"
         actions={
-          canConfigure ? (
+          allowed('costs.sources') ? (
             <button type="button" className="btn btn-sm" onClick={() => setEditing({ type: 'source', id: null })}>
               <Icon name="plus" size={14} />
               {t('costs.source.add')}
@@ -338,7 +336,7 @@ export function CostSources({
                   </div>
                   {state?.lastError ? <div className="error-text xs">{state.lastError}</div> : null}
                   <div className="row wrap" style={{ gap: 6 }}>
-                    {canOperate ? (
+                    {allowed('costs.sync') ? (
                       <>
                         <ActionButton small icon="refresh" action={async () => { setSyncResult(await syncCostSourceAction(projectId, item.id, 'recent')); onChanged(); }}>
                           {t('costs.source.syncRecent')}
@@ -348,7 +346,7 @@ export function CostSources({
                         </ActionButton>
                       </>
                     ) : null}
-                    {canConfigure ? (
+                    {allowed('costs.sources') ? (
                       <>
                         <button type="button" className="btn btn-sm btn-ghost" onClick={() => setEditing({ type: 'source', id: item.id })}>
                           <Icon name="settings" size={14} />
@@ -394,7 +392,7 @@ export function CostSources({
                 <span className="mono xs truncate" title={item.key}>
                   {item.key.split('/').pop()} → {item.resourceName}
                 </span>
-                {canConfigure ? (
+                {allowed('costs.rates') ? (
                   <ActionButton small variant="ghost" icon="x" action={async () => { await unassignCostAction(projectId, item.key); onChanged(); }}>
                     {t('costs.unassign')}
                   </ActionButton>
@@ -409,7 +407,7 @@ export function CostSources({
         title={t('costs.rates')}
         icon="server"
         actions={
-          canConfigure ? (
+          allowed('costs.rates') ? (
             <button type="button" className="btn btn-sm" onClick={() => setEditing({ type: 'rate', id: null })}>
               <Icon name="plus" size={14} />
               {t('costs.rate.add')}
@@ -426,7 +424,7 @@ export function CostSources({
                   <th>{t('costs.rate.name')}</th>
                   <th>{t('costs.rate.target')}</th>
                   <th className="num">{t('costs.rate.monthly')}</th>
-                  {canConfigure ? <th /> : null}
+                  {allowed('costs.rates') ? <th /> : null}
                 </tr>
               </thead>
               <tbody>
@@ -444,7 +442,7 @@ export function CostSources({
                           : t('costs.rate.target.none')}
                     </td>
                     <td className="num">{`${format.number(item.monthly, 2)} ${item.currency}`}</td>
-                    {canConfigure ? (
+                    {allowed('costs.rates') ? (
                       <td>
                         <span className="row" style={{ gap: 4, justifyContent: 'flex-end' }}>
                           <button type="button" className="icon-btn" onClick={() => setEditing({ type: 'rate', id: item.id })} aria-label={t('common.edit')}>

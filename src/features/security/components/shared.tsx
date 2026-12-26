@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import type { SecurityKind } from '@/core/security/inventory';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import type { IconName } from '@/shared/ui/icons';
@@ -114,11 +115,12 @@ export function AcceptDialog({ projectId, row, onClose }: { projectId: string; r
   );
 }
 
-export function AcceptControls({ projectId, row, canOperate, onAccept }: { projectId: string; row: SecurityRow; canOperate: boolean; onAccept: (row: SecurityRow) => void }) {
+export function AcceptControls({ projectId, row, onAccept }: { projectId: string; row: SecurityRow; onAccept: (row: SecurityRow) => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const router = useRouter();
   const [pending, start] = useTransition();
-  if (!canOperate) return null;
+  if (!allowed('security.findings')) return null;
   if (row.accepted || row.acceptedAt !== null) {
     return (
       <button type="button" className="btn btn-sm btn-ghost" disabled={pending} onClick={() => start(async () => { await reopenSecurityItemAction(projectId, row.id); router.refresh(); })}>

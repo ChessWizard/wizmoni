@@ -21,6 +21,7 @@ import { acknowledgeAction, findingLifecycleAction, loadFindingsAction, reopenAc
 import { useState, useTransition } from 'react';
 import type { Confirmation } from '@/core/insights/confirm';
 import type { ArchiveMode, FindingBulkAction } from '@/core/insights/lifecycle';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { BulkChoice } from './finding-lifecycle';
 import { ArchiveDialog, BulkBar, PickBox, ResolveDialog } from './finding-lifecycle';
 import type { MessageKey } from '@/shared/i18n/translate';
@@ -84,6 +85,7 @@ const LINK_ICON: Record<FindingLink['kind'], IconName> = {
   backups: 'backups',
   cluster: 'cluster',
   remote: 'server',
+  security: 'target',
 };
 
 export function FindingsView({
@@ -91,7 +93,6 @@ export function FindingsView({
   first,
   focused,
   counts,
-  canOperate,
   statusFilter,
   analyse,
   playbooks,
@@ -102,7 +103,6 @@ export function FindingsView({
   /** The finding named in the address, read on its own when it is not on the first page. */
   focused: FindingRow | null;
   counts: { active: number; resolved: number; archived?: number; bySeverity: Record<'INFO' | 'WARN' | 'CRIT', number>; byCategory: Record<string, number> };
-  canOperate: boolean;
   statusFilter: 'active' | 'resolved' | 'archived';
   /** Opened from a notification's "Analyse with Claude": bring the analysis panel into view. */
   analyse: boolean;
@@ -110,6 +110,7 @@ export function FindingsView({
   playbooks: PlaybookView[];
   runbooks: FindingRunbook[];
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const locale = useLocale();
   const format = useFormat();
@@ -219,7 +220,7 @@ export function FindingsView({
           />
         ) : (
           <div className="stack">
-            {canOperate && findings.length > 1 ? (
+            {allowed('insights.act') && findings.length > 1 ? (
               <label className="check small">
                 <input type="checkbox" checked={chosen.length === findings.length} onChange={(event) => setPicked(event.target.checked ? findings.map((finding) => finding.id) : [])} />
                 {t('bulk.selectAll')}
@@ -227,7 +228,7 @@ export function FindingsView({
             ) : null}
             {findings.map((finding) => (
               <div key={finding.id} className="trust-pick">
-              {canOperate ? <PickBox checked={chosen.includes(finding.id)} label={t('bulk.pick')} onChange={(on) => toggle(finding.id, on)} /> : null}
+              {allowed('insights.act') ? <PickBox checked={chosen.includes(finding.id)} label={t('bulk.pick')} onChange={(on) => toggle(finding.id, on)} /> : null}
               <Link href={`${base}?status=${statusFilter}&f=${finding.id}`} className={`finding${selected?.id === finding.id ? ' is-on' : ''}`} scroll={false}>
                 <span className={`sev-bar ${finding.severity}`} />
                 <div className="grow">
@@ -256,7 +257,7 @@ export function FindingsView({
               </div>
             ))}
             <LoadMore shown={findings.length} next={shown.next} pending={shown.pending} error={shown.error} onMore={shown.loadMore} />
-            {canOperate ? <BulkBar count={chosen.length} choices={bulkChoices} archive={view === 'active' ? (mode) => lifecycle(chosen, 'archive', { mode }) : null} onClear={() => setPicked([])} onDone={() => undefined} /> : null}
+            {allowed('insights.act') ? <BulkBar count={chosen.length} choices={bulkChoices} archive={view === 'active' ? (mode) => lifecycle(chosen, 'archive', { mode }) : null} onClear={() => setPicked([])} onDone={() => undefined} /> : null}
           </div>
         )}
       </Panel>
@@ -365,7 +366,7 @@ export function FindingsView({
                   {JSON.stringify(selected.evidence, null, 2)}
                 </pre>
               </details>
-              {canOperate ? (
+              {allowed('insights.act') ? (
                 <div className="row wrap">
                   {selected.status === 'OPEN' ? (
                     <ActionButton action={() => acknowledgeAction(selected.id)} icon="check">
@@ -394,25 +395,27 @@ export function FindingsView({
                       {selected.status === 'ARCHIVED' ? t('archive.unarchive') : t('lifecycle.reopen')}
                     </ActionButton>
                   ) : null}
-                  {selected.status !== 'RESOLVED' && selected.status !== 'ARCHIVED' && !selected.suppressedBy ? (
+                  {selected.status !== 'RESOLVED' && selected.status !== 'ARCHIVED' && !selected.suppressedBy && allowed('incidents.silences.manage') ? (
                     <button type="button" className="btn" onClick={() => setSilencing(selected.id)}>
                       <Icon name="mute" size={14} />
                       {t('finding.silence')}
                     </button>
                   ) : null}
-                  <FindingClaude
-                    projectId={project.id}
-                    slug={project.slug}
-                    findingId={selected.id}
-                    resourceId={selected.resourceId}
-                    title={translateDynamic(locale, `rule.${selected.ruleKey}.title`, undefined, selected.ruleKey)}
-                  />
+                  {allowed('insights.claude') ? (
+                    <FindingClaude
+                      projectId={project.id}
+                      slug={project.slug}
+                      findingId={selected.id}
+                      resourceId={selected.resourceId}
+                      title={translateDynamic(locale, `rule.${selected.ruleKey}.title`, undefined, selected.ruleKey)}
+                    />
+                  ) : null}
                 </div>
               ) : null}
             </div>
           </Panel>
           <Panel title={t('analysis.title')} icon="assistant" glow={analyse}>
-            {canOperate ? (
+            {allowed('assistant.analyses') ? (
               <AnalyseButton
                 key={selected.id}
                 projectId={project.id}

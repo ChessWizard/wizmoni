@@ -1,5 +1,11 @@
 import { z } from 'zod';
+import type { FlowTemplateKey } from '@/core/flows/templates';
 import { ARCHIVE_MODES, FINDING_BULK_ACTIONS, RESOLVE_NOTE_MAX } from '@/core/insights/lifecycle';
+import { ATTACK_GROUPS } from '@/core/security/attacks';
+import { BLOCK_HOURS_MAX } from '@/core/security/blocks';
+import { ATTACK_STATUSES } from '@/core/security/campaigns';
+import { SCAN_DEPTHS } from '@/core/security/checks';
+import { SECURITY_PARTS } from '@/core/security/subjects';
 import { AUTO_INCIDENTS, STATUS_IMPACTS, UPDATE_STATUSES } from '@/core/status/model';
 import { SHOW_LEVELS } from '@/core/status/signals';
 
@@ -12,6 +18,11 @@ export const ACTION_KINDS = [
   'rule.update',
   'statusPage.update',
   'resource.update',
+  'security.scan',
+  'security.block',
+  'security.unblock',
+  'security.dismiss',
+  'security.flow',
 ] as const;
 export type ActionKind = (typeof ACTION_KINDS)[number];
 
@@ -28,6 +39,9 @@ const reason = z.string().trim().min(1).max(ACTION_REASON_MAX);
 const incident = z.number().int().positive();
 const paramValue = z.union([z.number().finite(), z.string().max(500), z.boolean()]);
 const wait = z.number().int().min(0).max(60);
+
+const addresses = z.array(z.string().trim().min(2).max(60)).min(1).max(25);
+export const PROPOSED_FLOWS = ['block', 'breach', 'rescan'] as const satisfies readonly FlowTemplateKey[];
 
 const componentPatch = z.object({
   component: z.string().trim().min(1).max(80),
@@ -82,6 +96,17 @@ export const actionInputSchema = z.discriminatedUnion('kind', [
     intervalSec: z.number().int().min(2).max(3600).optional(),
     config: z.record(z.string(), z.unknown()).optional(),
   }),
+  z.object({
+    kind: z.literal('security.scan'),
+    reason,
+    plan: z.string().trim().min(1).max(120).optional(),
+    resources: z.array(z.string().trim().min(1).max(120)).max(50).optional(),
+    depth: z.enum(SCAN_DEPTHS).optional(),
+  }),
+  z.object({ kind: z.literal('security.block'), reason, addresses, hours: z.number().int().min(0).max(BLOCK_HOURS_MAX).optional(), attack: z.string().trim().min(1).max(64).optional() }),
+  z.object({ kind: z.literal('security.unblock'), reason, addresses }),
+  z.object({ kind: z.literal('security.dismiss'), reason, attack: z.string().trim().min(1).max(64), note: z.string().trim().min(3).max(500) }),
+  z.object({ kind: z.literal('security.flow'), reason, template: z.enum(PROPOSED_FLOWS), name: z.string().trim().min(1).max(80).optional() }),
 ]);
 export type ActionInput = z.infer<typeof actionInputSchema>;
 
@@ -358,6 +383,24 @@ export const CONSOLE_TOOLS = [
     input_schema: { type: 'object' as const, properties: {} },
   },
   {
+    name: 'get_security',
+    description:
+      "Read the security of this project as wizmoni sees it. part 'overview' (default): the latest result of every check, the open problems with their fixes, active attacks and the protections that are on; with resource, only that resource. 'attacks': the attacks seen in the request logs, newest first (filter with status, group, days). 'attack': one attack by id with its source addresses, requested paths, answers, blocks and advice. 'scans': the scan plans and the latest runs. 'scan': one run by id with its problems. 'blocks': blocked and trusted addresses. 'inventory': exposed ports, keys and tokens with their age, certificates and accepted risks. Use it for any question about security, attacks, bots, suspicious addresses, open ports or what to fix first.",
+    eager_input_streaming: true,
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        part: { type: 'string', enum: [...SECURITY_PARTS], description: 'overview by default.' },
+        id: { type: 'string', description: 'The attack or scan to read, for the parts attack and scan.' },
+        resource: { type: 'string', description: 'Only this resource (name as the context shows it).' },
+        status: { type: 'string', enum: [...ATTACK_STATUSES], description: 'For attacks: only this status.' },
+        group: { type: 'string', enum: [...ATTACK_GROUPS], description: 'For attacks: only this group.' },
+        days: { type: 'integer', minimum: 1, maximum: 365, description: 'For attacks: how far back, 30 by default.' },
+        limit: { type: 'integer', minimum: 1, maximum: CONSOLE_LIST_MAX, description: '25 by default.' },
+      },
+    },
+  },
+  {
     name: 'list_rules',
     description: 'List the rules that raise findings, with their default parameters and this project\'s override (enabled, parameters). Use it before proposing to change a threshold or to turn a rule off.',
     eager_input_streaming: true,
@@ -381,7 +424,7 @@ export const CONSOLE_TOOLS = [
   },
   {
     name: 'propose_change',
-    description: `Propose one change to wizmoni itself. Nothing changes when you call this: wizmoni shows the user an approval card naming what changes, and the change runs only when they apply it, with their own permissions, and is written to the audit log. Never say a change is done; say it waits for their approval. Read the current state with the other tools first. Kinds: ${kindList}. Fields per kind: incident.acknowledge (incident); incident.resolve (incident, note); incident.statusDisplay (incident, shown: whether the incident appears on the status page, impact: none | degraded | partial | major | auto, publicTitle); incident.statusUpdate (incident, text, updateStatus: investigating | identified | monitoring); finding.lifecycle (findings: finding ids, findingAction: resolve | acknowledge | archive | reopen, archiveMode: escalates | 1h | 24h | 7d, note); rule.update (rule: the rule key, enabled, params: only the parameters to change, or reset: true to go back to the defaults); statusPage.update (autoIncidents: off | CRIT | WARN | INFO, components: [{component: id or name, automatic, graceMin, recoveryMin, show: {slow, errors, down, internal: hidden | degraded | partial | major}}]); resource.update (resource: name, enabled, intervalSec, config: only the configuration fields to change, nested as get_resource shows them; headers, authentication, TLS and secrets cannot be changed this way). Always give a short reason the user will read on the card.`,
+    description: `Propose one change to wizmoni itself. Nothing changes when you call this: wizmoni shows the user an approval card naming what changes, and the change runs only when they apply it, with their own permissions, and is written to the audit log. Never say a change is done; say it waits for their approval. Read the current state with the other tools first. Kinds: ${kindList}. Fields per kind: incident.acknowledge (incident); incident.resolve (incident, note); incident.statusDisplay (incident, shown: whether the incident appears on the status page, impact: none | degraded | partial | major | auto, publicTitle); incident.statusUpdate (incident, text, updateStatus: investigating | identified | monitoring); finding.lifecycle (findings: finding ids, findingAction: resolve | acknowledge | archive | reopen, archiveMode: escalates | 1h | 24h | 7d, note); rule.update (rule: the rule key, enabled, params: only the parameters to change, or reset: true to go back to the defaults); statusPage.update (autoIncidents: off | CRIT | WARN | INFO, components: [{component: id or name, automatic, graceMin, recoveryMin, show: {slow, errors, down, internal: hidden | degraded | partial | major}}]); resource.update (resource: name, enabled, intervalSec, config: only the configuration fields to change, nested as get_resource shows them; headers, authentication, TLS and secrets cannot be changed this way); security.scan (plan: the name of a scan plan, or resources: names and depth: quick | standard | deep for a one-off scan; nothing means the whole project); security.block (addresses, hours: 0 blocks until someone lifts it, attack: the attack id); security.unblock (addresses); security.dismiss (attack: the attack id, note: why it is not an attack); security.flow (template: block blocks attackers by itself | breach sends an alert at signs of a break-in | rescan scans an attacked server, name; the flow is created switched off and in dry run). Block only addresses an attack shows, never a range you guessed. Always give a short reason the user will read on the card.`,
     eager_input_streaming: true,
     input_schema: {
       type: 'object' as const,
@@ -428,14 +471,22 @@ export const CONSOLE_TOOLS = [
         resource: { type: 'string' },
         intervalSec: { type: 'integer', minimum: 2, maximum: 3600 },
         config: { type: 'object' },
+        plan: { type: 'string' },
+        resources: { type: 'array', items: { type: 'string' }, maxItems: 50 },
+        depth: { type: 'string', enum: [...SCAN_DEPTHS] },
+        addresses: { type: 'array', items: { type: 'string' }, maxItems: 25 },
+        hours: { type: 'integer', minimum: 0, maximum: BLOCK_HOURS_MAX },
+        attack: { type: 'string' },
+        template: { type: 'string', enum: [...PROPOSED_FLOWS] },
+        name: { type: 'string' },
       },
       required: ['kind', 'reason'],
     },
   },
 ];
 
-export const CONSOLE_INSTRUCTION = `wizmoni's own data is part of what you can work with: the findings its rules raise, the incidents it opens from them, its public status page (served by wizmoni itself at /status/<slug>, configured under Project settings → Status page), its rules and the settings of each resource. When a question is about an alert, an outage shown on the status page, a red component or a setting, look at that data first; do not assume an external status page or monitoring tool unless the context or the logs show one. A status page component turns red either from its live signals or from an incident shown on it, and an incident opened automatically keeps its severity until it is resolved, so read the incidents before blaming the system.
-When you have the console tools (list_findings, list_incidents, get_incident, get_status_page, list_releases, list_pipelines, list_pull_requests, list_deploy_checks, list_test_runs, list_job_runs, get_costs, list_dashboards, read_dashboard, list_environments, get_installation, list_rules, get_resource), read what you need with them. To change anything in wizmoni, propose it with propose_change: the user sees an approval card and the change runs only when they apply it. Propose only what the user asked for or clearly needs, one change per call, and never say a change was made.
+export const CONSOLE_INSTRUCTION = `wizmoni's own data is part of what you can work with: the findings its rules raise, the incidents it opens from them, its public status page (served by wizmoni itself at /status/<slug>, configured under Project settings → Status page), its rules, its security section (scans, the attacks seen in the logs, blocked addresses) and the settings of each resource. When a question is about an alert, an outage shown on the status page, a red component or a setting, look at that data first; do not assume an external status page or monitoring tool unless the context or the logs show one. A status page component turns red either from its live signals or from an incident shown on it, and an incident opened automatically keeps its severity until it is resolved, so read the incidents before blaming the system.
+When you have the console tools (list_findings, list_incidents, get_incident, get_status_page, list_releases, list_pipelines, list_pull_requests, list_deploy_checks, list_test_runs, list_job_runs, get_costs, list_dashboards, read_dashboard, list_environments, get_installation, get_security, list_rules, get_resource), read what you need with them. To change anything in wizmoni, propose it with propose_change: the user sees an approval card and the change runs only when they apply it. Propose only what the user asked for or clearly needs, one change per call, and never say a change was made.
 When you do not have propose_change, write each proposal as a fenced block whose language is ${ACTION_BLOCK}, holding one JSON object with the same fields as propose_change takes (kind, reason and the fields of that kind; incident numbers as numbers, finding ids from the context). wizmoni removes the block from your answer and shows it as an approval card. Kinds: ${kindList}.`;
 
 export function stableJson(value: unknown): string {

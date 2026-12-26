@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useAllowed } from '@/features/access/components/access-provider';
 import useSWR from 'swr';
 import { useTranslator } from '@/shared/i18n/provider';
 import { fetchJson } from '@/shared/lib/fetcher';
@@ -99,10 +100,11 @@ function MessagesBody({ resourceId, stream }: { resourceId: string; stream: stri
 }
 
 /** On-demand tools for one stream: its subjects, and its newest messages. Both open a client connection. */
-export function StreamTools({ resourceId, stream, canOperate, hasClient }: { resourceId: string; stream: string; canOperate: boolean; hasClient: boolean }) {
+export function StreamTools({ resourceId, stream, hasClient }: { resourceId: string; stream: string; hasClient: boolean }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const [open, setOpen] = useState<'subjects' | 'messages' | null>(null);
-  if (!canOperate || !hasClient) return null;
+  if (!allowed('resources.messages') || !hasClient) return null;
   return (
     <>
       <div className="row" style={{ gap: 4 }}>

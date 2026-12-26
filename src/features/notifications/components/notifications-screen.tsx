@@ -9,14 +9,14 @@ import { useFormat } from '@/shared/lib/format';
 import type { PageOf } from '@/shared/lib/use-paged';
 import { usePaged } from '@/shared/lib/use-paged';
 import { Icon } from '@/shared/ui/icons';
+import { InlineMarkdown } from '@/shared/ui/markdown';
 import { ActionButton, LoadMore } from '@/shared/ui/interactive';
 import { Chip, Empty, PageHead, Panel } from '@/shared/ui/primitives';
 import { SeverityChip } from '@/shared/ui/status';
 import { loadNotificationsAction, markReadAction, setChannelEnabledAction, testChannelsAction } from '../actions';
 import type { ChannelRow } from './channel-dialog';
-import { ChannelDialog } from './channel-dialog';
-import type { ChannelKind } from '@/core/notifications/channels';
-import { CHANNEL_LABEL } from '@/core/notifications/channels';
+import { ChannelDialog, channelLabel } from './channel-dialog';
+import { useAllowed } from '@/features/access/components/access-provider';
 
 export interface NotificationRow {
   id: string;
@@ -54,7 +54,7 @@ function ActionPlan({ plan }: { plan: NonNullable<NotificationRow['actions']> })
         <span className="faint">{plan.source === 'playbook' ? t('notifications.planPlaybook') : plan.source === 'analysis' ? t('notifications.planClaude', { model: plan.model ?? 'Claude' }) : t('notifications.planRule')}</span>
       </summary>
       <div className="stack" style={{ gap: 6, marginTop: 6 }}>
-        {plan.summary ? <div className="small">{plan.summary}</div> : null}
+        {plan.summary ? <div className="small"><InlineMarkdown text={plan.summary} /></div> : null}
         <ol className="plan-steps">
           {plan.steps.map((step, index) => (
             <li key={index}>
@@ -143,7 +143,8 @@ function InboxItem({ item, slug, projectId, onRead }: { item: NotificationRow; s
   );
 }
 
-function ChannelCard({ channel, canConfigure, onOpen }: { channel: ChannelRow; canConfigure: boolean; onOpen: () => void }) {
+function ChannelCard({ channel, onOpen }: { channel: ChannelRow; onOpen: () => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const locale = useLocale();
   const format = useFormat();
@@ -154,7 +155,7 @@ function ChannelCard({ channel, canConfigure, onOpen }: { channel: ChannelRow; c
         <span className="row" style={{ minWidth: 0 }}>
           <Icon name="send" size={14} />
           <b style={{ overflowWrap: 'anywhere' }}>{channel.name}</b>
-          <Chip tone="accent">{CHANNEL_LABEL[channel.kind as ChannelKind] ?? channel.kind}</Chip>
+          <Chip tone="accent">{channelLabel(channel.kind, t)}</Chip>
         </span>
         <Chip tone={channel.enabled ? 'ok' : 'muted'}>{channel.enabled ? t('flow.on') : t('flow.off')}</Chip>
       </div>
@@ -174,7 +175,7 @@ function ChannelCard({ channel, canConfigure, onOpen }: { channel: ChannelRow; c
       ) : null}
     </>
   );
-  if (!canConfigure) return <div className="action-card">{body}</div>;
+  if (!allowed('notifications.channels')) return <div className="action-card">{body}</div>;
   return (
     <div className="action-card">
       <button type="button" className="channel-card stack" style={{ gap: 6, border: 0, background: 'none', padding: 0 }} onClick={onOpen} aria-label={t('channel.edit', { name: channel.name })}>
@@ -198,16 +199,15 @@ export function NotificationsScreen({
   first,
   unread,
   channels,
-  canConfigure,
   mailReady,
 }: {
   project: { id: string; slug: string };
   first: PageOf<NotificationRow>;
   unread: number;
   channels: ChannelRow[];
-  canConfigure: boolean;
   mailReady: boolean;
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const inbox = usePaged(first, (cursor) => loadNotificationsAction(project.id, cursor) as Promise<PageOf<NotificationRow>>);
   const [dialog, setDialog] = useState<{ channel: ChannelRow | null } | null>(null);
@@ -257,7 +257,7 @@ export function NotificationsScreen({
             title={t('notifications.channels')}
             icon="send"
             actions={
-              canConfigure ? (
+              allowed('notifications.channels') ? (
                 <div className="row">
                   {channels.length ? (
                     <ActionButton action={() => testChannelsAction(project.id)} small icon="zap" variant="ghost" title={t('channel.test')}>
@@ -277,7 +277,7 @@ export function NotificationsScreen({
             ) : (
               <div className="stack">
                 {channels.map((channel) => (
-                  <ChannelCard key={channel.id} channel={channel} canConfigure={canConfigure} onOpen={() => setDialog({ channel })} />
+                  <ChannelCard key={channel.id} channel={channel} onOpen={() => setDialog({ channel })} />
                 ))}
               </div>
             )}

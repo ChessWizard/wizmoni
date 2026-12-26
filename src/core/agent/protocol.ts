@@ -18,7 +18,16 @@ import type { AgentSandboxReport } from './sandbox';
 export const AGENT_PROTOCOL_VERSION = 1;
 
 /** The agent `public/wizmoni-agent.mjs` is now; a machine reporting another version is told how to update. */
-export const CURRENT_AGENT_VERSION = '1.2.0';
+export const CURRENT_AGENT_VERSION = '1.3.0';
+
+export const AGENT_FILES_VERSION = '1.3.0';
+
+export function agentTakesFiles(version: string | null | undefined): boolean {
+  const wanted = AGENT_FILES_VERSION.split('.').map(Number);
+  const held = (version ?? '').split('.').map((part) => Number.parseInt(part, 10) || 0);
+  for (let index = 0; index < wanted.length; index += 1) if ((held[index] ?? 0) !== wanted[index]) return (held[index] ?? 0) > wanted[index];
+  return true;
+}
 
 export const PAIRING_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const PAIRING_CODE_LENGTH = 8;
@@ -126,6 +135,14 @@ export function claudeLoginFrom(output: string): { loggedIn?: boolean; authMetho
   }
 }
 
+export const CLAUDE_FILE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf'];
+
+export interface ClaudeJobFile {
+  name: string;
+  mediaType: string;
+  data: string;
+}
+
 export interface ClaudeJob {
   prompt: string;
   system: string;
@@ -136,6 +153,7 @@ export interface ClaudeJob {
   effort?: Effort;
   resumeId?: string;
   schema?: string;
+  files?: ClaudeJobFile[];
 }
 
 export interface AgentJobRequest extends ClaudeJob {
@@ -145,9 +163,22 @@ export interface AgentJobRequest extends ClaudeJob {
   label: string;
 }
 
-export const CLAUDE_JOB_LIMITS = { prompt: 64_000, system: 32_000, input: 8_000_000, schema: 32_000, timeoutMs: 30 * 60_000 };
+export const CLAUDE_JOB_LIMITS = { prompt: 64_000, system: 32_000, input: 8_000_000, schema: 32_000, files: 10, stdin: 9_500_000, timeoutMs: 30 * 60_000 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+
+function refuseFiles(files: unknown, input: string): boolean {
+  if (!Array.isArray(files) || !files.length || files.length > CLAUDE_JOB_LIMITS.files) return true;
+  let size = input.length;
+  for (const file of files as Partial<ClaudeJobFile>[]) {
+    if (!file || typeof file.name !== 'string' || !file.name || file.name.length > 200) return true;
+    if (typeof file.mediaType !== 'string' || !CLAUDE_FILE_TYPES.includes(file.mediaType)) return true;
+    if (typeof file.data !== 'string' || !BASE64.test(file.data)) return true;
+    size += file.data.length;
+  }
+  return size > CLAUDE_JOB_LIMITS.stdin;
+}
 
 /** Why a job may not run, or null. The panel checks before queueing and the agent again before starting. */
 export function refuseClaudeJob(job: Partial<AgentJobRequest>): string | null {
@@ -168,6 +199,7 @@ export function refuseClaudeJob(job: Partial<AgentJobRequest>): string | null {
       return 'schema';
     }
   }
+  if (job.files !== undefined && refuseFiles(job.files, job.input)) return 'files';
   if (typeof job.timeoutMs !== 'number' || job.timeoutMs < 1_000 || job.timeoutMs > CLAUDE_JOB_LIMITS.timeoutMs) return 'timeout';
   return null;
 }
@@ -176,11 +208,10 @@ export function refuseClaudeJob(job: Partial<AgentJobRequest>): string | null {
 export function claudeArgs(job: ClaudeJob, flags: readonly string[]): string[] {
   const has = (flag: string) => flags.includes(flag);
   const prompt = job.prompt.startsWith('-') ? ` ${job.prompt}` : job.prompt;
-  const args = ['-p', prompt, '--output-format', job.format === 'stream' ? 'stream-json' : 'json'];
-  if (job.format === 'stream') {
-    args.push('--verbose');
-    if (has('--include-partial-messages')) args.push('--include-partial-messages');
-  }
+  const files = Boolean(job.files?.length);
+  const args = files ? ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json'] : ['-p', prompt, '--output-format', job.format === 'stream' ? 'stream-json' : 'json'];
+  if (files || job.format === 'stream') args.push('--verbose');
+  if (job.format === 'stream' && has('--include-partial-messages')) args.push('--include-partial-messages');
   args.push('--append-system-prompt', job.system, '--permission-mode', 'plan');
   if (has('--tools')) args.push('--tools', '');
   else args.push('--disallowedTools', ...CLAUDE_DENIED_TOOLS);
@@ -193,6 +224,33 @@ export function claudeArgs(job: ClaudeJob, flags: readonly string[]): string[] {
   if (!job.persist && has('--no-session-persistence')) args.push('--no-session-persistence');
   if (job.resumeId) args.push('--resume', job.resumeId);
   return args;
+}
+
+export function claudeStdin(job: ClaudeJob): string {
+  if (!job.files?.length) return job.input;
+  let images = 0;
+  const content: unknown[] = [];
+  for (const file of job.files) {
+    const source = { type: 'base64', media_type: file.mediaType, data: file.data };
+    if (file.mediaType === 'application/pdf') content.push({ type: 'document', title: file.name, source });
+    else content.push({ type: 'text', text: `Image ${(images += 1)}: ${file.name}` }, { type: 'image', source });
+  }
+  content.push({ type: 'text', text: `${job.input}\n${job.prompt}` });
+  return `${JSON.stringify({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null })}\n`;
+}
+
+export function claudeResultLine(stdout: string): string {
+  const lines = stdout.split('\n');
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const line = lines[index].trim();
+    if (!line.startsWith('{') || !line.includes('"result"')) continue;
+    try {
+      if ((JSON.parse(line) as { type?: unknown }).type === 'result') return line;
+    } catch {
+      continue;
+    }
+  }
+  return stdout;
 }
 
 export interface AgentClaudeReport {

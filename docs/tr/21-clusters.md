@@ -6,6 +6,8 @@
 
 Bir cluster, aynı türden kaynakları — üç NATS sunucusu, replikalarıyla bir Redis primary'si, ClickHouse replikaları — tek bir kaynakta toplar. İlişkiler cluster'a bağlanır; böylece replike bir stream bir kez sayılır, sunucuların kendi aralarındaki konuşma gerçek yükten ayrı tutulur ve bulgular ait oldukları yerde açılır.
 
+PostgreSQL'i ve proxy'siyle ZITADEL gibi, bir ürünün farklı parçalarını bir arada tutmak için bunun yerine [ürün grubu](03-projects-resources.md#ürün-grubu-ayarları) kullan.
+
 ## Oluşturmak
 
 **Cluster** türünde bir kaynak ekle, üyelerinin ne olduğunu seç (NATS, Redis ya da ClickHouse) ve sayfasından üyeleri belirle. Bir kaynak en fazla bir cluster'a ait olabilir ve yalnızca seçilen türdeki kaynaklar katılabilir. Üyeler kendi ayarlarını, toplamalarını ve geçmişlerini korur; cluster'ın kendi bağlantısı yoktur, her şeyi üyeleri üzerinden okur.

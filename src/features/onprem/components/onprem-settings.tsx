@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { checkDraft, draftOf, scriptPath } from '@/core/onprem/tool';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { InstallationView, MailView, OnpremView } from '@/services/onprem/view';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -11,7 +12,7 @@ import type { Tone } from '@/shared/ui/primitives';
 import { Chip, Kv, Panel } from '@/shared/ui/primitives';
 import { removeInstallationAction, saveOwnPlaceAction } from '../actions';
 import { InstallationForm } from './installation-form';
-import type { Flash, Rights } from './onprem-bits';
+import type { Flash } from './onprem-bits';
 import { AccessMark, Choices, Problem, useRun, useSince, useWhen } from './onprem-bits';
 import { PlaceFields } from './place-fields';
 
@@ -151,21 +152,22 @@ function OwnPlace({ projectId, installation, onSaved }: { projectId: string; ins
   );
 }
 
-export function OnpremSettings({ data, installation, rights, onFlash }: { data: OnpremView; installation: InstallationView; rights: Rights; onFlash: (flash: Flash) => void }) {
+export function OnpremSettings({ data, installation, onFlash }: { data: OnpremView; installation: InstallationView; onFlash: (flash: Flash) => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const [removing, setRemoving] = useState(false);
   return (
     <>
       <Panel title={t('onprem.settings.title')} icon="settings">
-        {rights.configure ? <InstallationForm key={`${installation.id}:${installation.access}:${installation.mode}`} data={data} onSaved={onFlash} /> : <Facts installation={installation} />}
+        {allowed('onprem.manage') ? <InstallationForm key={`${installation.id}:${installation.access}:${installation.mode}`} data={data} onSaved={onFlash} /> : <Facts installation={installation} />}
       </Panel>
-      {rights.configure ? (
+      {allowed('onprem.manage') ? (
         <Panel title={t('onprem.place.title')} icon="terminal">
           <OwnPlace key={`${installation.product.id}:${installation.ownPlace}`} projectId={data.project.id} installation={installation} onSaved={onFlash} />
         </Panel>
       ) : null}
       <Mails mails={installation.mails} />
-      {rights.configure ? (
+      {allowed('onprem.manage') ? (
         <Panel title={t('onprem.remove.panel')} icon="alert">
           <div className="row spread wrap">
             <p className="small muted op-lede">{t('onprem.remove.about')}</p>

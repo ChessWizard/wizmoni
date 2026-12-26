@@ -14,7 +14,7 @@ interface Place {
   bottom: number | null;
 }
 
-export function HelpTip({ children, label }: { children: ReactNode; label: string }) {
+export function HelpTip({ children, label, icon = 'info' }: { children: ReactNode; label: string; icon?: 'info' | 'help' }) {
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
   const [place, setPlace] = useState<Place | null>(null);
@@ -77,7 +77,7 @@ export function HelpTip({ children, label }: { children: ReactNode; label: strin
           }
         }}
       >
-        <Icon name="info" size={13} />
+        <Icon name={icon} size={13} />
       </button>
       {place && typeof document !== 'undefined'
         ? createPortal(

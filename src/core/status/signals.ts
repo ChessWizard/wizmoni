@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { Indicator } from '@/core/slo/model';
 import type { ResourceDerived } from '@/core/resources/derived';
 import type { ResourceKind } from '@/core/resources/kinds';
+import { servesHttp } from '@/core/resources/kinds';
 
 export const MINUTE_MS = 60_000;
 export const HOUR_MS = 3_600_000;
@@ -401,13 +402,13 @@ function stringField(config: unknown, path: string[]): string {
 export function resourceLimits(kind: ResourceKind, config: unknown, derived: ResourceDerived | null): ResourceLimits {
   return {
     slowMs: kind === 'endpoint' ? (numberField(config, ['slowMs']) ?? 1000) : null,
-    errorPct: kind === 'api' ? (numberField(config, ['errorPct']) ?? 1) : null,
-    health: kind === 'api' ? Boolean(stringField(config, ['health', 'target'])) : false,
+    errorPct: servesHttp(kind) || kind === 'proxy' ? (numberField(config, ['errorPct']) ?? 1) : null,
+    health: servesHttp(kind) ? Boolean(stringField(config, ['health', 'target']) || (kind === 'webapp' && stringField(config, ['url']))) : false,
     consumes: derived?.kind === 'worker' ? derived.consumes.length > 0 : false,
   };
 }
 
-export const RESOURCE_UP_KEYS: Partial<Record<ResourceKind, string>> = { nats: 'server.up', api: 'health.up', endpoint: 'endpoint.up', cluster: 'cluster.quorum' };
+export const RESOURCE_UP_KEYS: Partial<Record<ResourceKind, string>> = { nats: 'server.up', api: 'health.up', webapp: 'health.up', proxy: 'px.up', zitadel: 'zt.up', endpoint: 'endpoint.up', cluster: 'cluster.quorum', stack: 'stack.ok' };
 
 export const REQUEST_ERROR_KEY = 'api.error_pct';
 export const MIN_MEASURED_HOURS = 1;
@@ -427,7 +428,7 @@ export interface WeightedPoint {
 }
 
 export function resourceAvailabilityKeys(kind: ResourceKind, limits: ResourceLimits): string[] {
-  if (kind === 'api') return limits.health ? [REQUEST_ERROR_KEY, 'health.up'] : [REQUEST_ERROR_KEY];
+  if (servesHttp(kind)) return limits.health ? [REQUEST_ERROR_KEY, 'health.up'] : [REQUEST_ERROR_KEY];
   const key = RESOURCE_UP_KEYS[kind];
   return key ? [key] : [];
 }
@@ -449,6 +450,7 @@ export interface TimeSpan {
 export const UNREADABLE_RULES: Partial<Record<ResourceKind, { rule: string; keys: string[]; whole: boolean }>> = {
   endpoint: { rule: 'endpoint.unreadable', keys: ['endpoint.up', 'endpoint.latency_ms'], whole: true },
   api: { rule: 'api.health.failing', keys: ['health.up'], whole: false },
+  webapp: { rule: 'api.health.failing', keys: ['health.up'], whole: false },
 };
 
 export function overlapsSpans(from: number, to: number, spans: TimeSpan[]): boolean {
@@ -465,7 +467,7 @@ export function resourceUnits(kind: ResourceKind, limits: ResourceLimits, hours:
     const series = seriesOf(hours, key, map);
     return hidden.includes(key) && unreadable.length ? series.filter((point) => !overlapsSpans(point.at, point.at + HOUR_MS, unreadable)) : series;
   };
-  if (kind === 'api') {
+  if (servesHttp(kind)) {
     const requests = points(REQUEST_ERROR_KEY, (avg) => 1 - avg / 100);
     if (requests.length) return { units: hourlyUnits(requests, intervalSec), basis: 'requests' };
     return limits.health ? { units: hourlyUnits(points('health.up'), intervalSec), basis: 'up' } : null;
@@ -478,7 +480,14 @@ export function resourceFrameKeys(kind: ResourceKind): string[] {
   switch (kind) {
     case 'endpoint':
       return ['endpoint.up', 'endpoint.latency_ms'];
+    case 'proxy':
+      return ['px.up', 'px.error_pct', 'px.request_rate'];
+    case 'zitadel':
+      return ['zt.up'];
+    case 'stack':
+      return ['stack.ok', 'stack.up'];
     case 'api':
+    case 'webapp':
       return ['health.up', 'api.error_pct', 'api.request_rate', 'api.rate.2xx', 'api.rate.3xx', 'api.instances'];
     case 'nats':
       return ['server.up'];
@@ -507,7 +516,26 @@ export function resourceMinuteKind(kind: ResourceKind, limits: ResourceLimits, v
       const latency = values['endpoint.latency_ms'];
       return up.min >= 1 && latency && limits.slowMs !== null && latency.min > limits.slowMs ? 'slow' : 'ok';
     }
-    case 'api': {
+    case 'proxy': {
+      const up = values['px.up'];
+      if (!up) return 'unknown';
+      if (up.max <= 0) return 'down';
+      const errors = values['px.error_pct'];
+      const rate = values['px.request_rate'];
+      return errors && rate && limits.errorPct !== null && errors.avg >= limits.errorPct && rate.avg * 60 >= MIN_TRAFFIC_PER_MINUTE ? 'errors' : 'ok';
+    }
+    case 'zitadel': {
+      const up = values['zt.up'];
+      if (!up) return 'unknown';
+      return up.max <= 0 ? 'down' : 'ok';
+    }
+    case 'stack': {
+      const ok = values['stack.ok'];
+      if (!ok) return 'unknown';
+      return ok.max <= 0 ? 'down' : 'ok';
+    }
+    case 'api':
+    case 'webapp': {
       const health = values['health.up'];
       const serving = (values['api.rate.2xx']?.max ?? 0) + (values['api.rate.3xx']?.max ?? 0);
       if (health && health.max <= 0 && serving <= 0) return 'down';
@@ -549,7 +577,13 @@ export function resourceCause(view: ResourceView): { kind: ReadingKind; cause: R
     return { kind: 'down', cause: 'probeDown' };
   }
   if (derived?.kind === 'endpoint' && derived.slow) return { kind: 'slow', cause: 'slow' };
-  if (derived?.kind === 'api') {
+  if (derived?.kind === 'proxy') {
+    const rate = (derived.traffic.requestRate ?? 0) * 60;
+    if (derived.traffic.errorShare !== null && limits.errorPct !== null && derived.traffic.errorShare * 100 >= limits.errorPct && rate >= MIN_TRAFFIC_PER_MINUTE) return { kind: 'errors', cause: 'errorShare' };
+  }
+  if (derived?.kind === 'zitadel' && derived.ready === false) return { kind: 'errors', cause: 'unhealthy' };
+  if (derived?.kind === 'stack') return { kind: 'internal', cause: 'member' };
+  if (derived?.kind === 'api' || derived?.kind === 'webapp') {
     const rate = (derived.traffic?.requestRate ?? 0) * 60;
     if (derived.errorShare !== null && limits.errorPct !== null && derived.errorShare * 100 >= limits.errorPct && rate >= MIN_TRAFFIC_PER_MINUTE) return { kind: 'errors', cause: 'errorShare' };
     if (!derived.platformInfo.reachable) return { kind: 'internal', cause: 'platform' };

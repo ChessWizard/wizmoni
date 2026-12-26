@@ -1,5 +1,5 @@
 import type { NatsConfig } from '@/core/resources/kinds';
-import { apiAccess } from '@/services/auth/guard';
+import { apiFeature } from '@/services/auth/guard';
 import { streamSubjects } from '@/services/nats/client';
 import { getResource, natsSecretOf } from '@/services/resources/repo';
 import { describeError } from '@/core/format/errors';
@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  if (!(await apiAccess('resources', 'operate', { resource: id }))) return new Response('unauthorized', { status: 401 });
+  if (!(await apiFeature('resources.messages', { resource: id }))) return new Response('unauthorized', { status: 401 });
   const stream = new URL(request.url).searchParams.get('stream');
   const resource = await getResource(id);
   if (!resource || resource.kind !== 'nats' || !stream) return new Response('not found', { status: 404 });

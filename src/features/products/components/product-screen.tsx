@@ -18,12 +18,7 @@ import { ProductSettings } from './product-settings';
 
 const TAB_ICON: Record<ProductTab, IconName> = { releases: 'package', installations: 'server', plans: 'list', keys: 'key', settings: 'settings' };
 
-export interface ProductRights {
-  configure: boolean;
-  operate: boolean;
-}
-
-export function ProductScreen({ product, tab, fleet, stores, credentials, rights }: { product: ProductView; tab: ProductTab; fleet: { rows: FleetRow[]; hidden: number }; stores: PlaceChoice[]; credentials: PlaceChoice[]; rights: ProductRights }) {
+export function ProductScreen({ product, tab, fleet, stores, credentials }: { product: ProductView; tab: ProductTab; fleet: { rows: FleetRow[]; hidden: number }; stores: PlaceChoice[]; credentials: PlaceChoice[] }) {
   const t = useTranslator();
   const [note, setNote] = useState<{ tab: ProductTab; flash: Flash } | null>(null);
   const flash = note?.tab === tab ? note.flash : null;
@@ -60,11 +55,11 @@ export function ProductScreen({ product, tab, fleet, stores, credentials, rights
           </div>
         </Notice>
       ) : null}
-      {tab === 'releases' ? <ProductReleases product={product} canOperate={rights.operate} /> : null}
+      {tab === 'releases' ? <ProductReleases product={product} /> : null}
       {tab === 'installations' ? <FleetList rows={fleet.rows} hidden={fleet.hidden} withProduct={false} /> : null}
-      {tab === 'plans' ? <ProductPlans product={product} canConfigure={rights.configure} onFlash={onFlash} /> : null}
-      {tab === 'keys' ? <ProductKeys product={product} stores={stores} canConfigure={rights.configure} onFlash={onFlash} /> : null}
-      {tab === 'settings' ? <ProductSettings product={product} credentials={credentials} canConfigure={rights.configure} onFlash={onFlash} /> : null}
+      {tab === 'plans' ? <ProductPlans product={product} onFlash={onFlash} /> : null}
+      {tab === 'keys' ? <ProductKeys product={product} stores={stores} onFlash={onFlash} /> : null}
+      {tab === 'settings' ? <ProductSettings product={product} credentials={credentials} onFlash={onFlash} /> : null}
     </div>
   );
 }

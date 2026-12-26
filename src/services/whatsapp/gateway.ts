@@ -1,5 +1,5 @@
 import type { WhatsAppClient } from './api';
-import { WhatsAppError, sameToken } from './api';
+import { WhatsAppError, downloadFile, sameToken } from './api';
 
 const DEFAULT_API_URL = 'https://api.gateway.connexease.com';
 const DEFAULT_API_VERSION = 'v1';
@@ -67,6 +67,9 @@ export function gatewayClient(input: { apiKey: string }): WhatsAppClient {
       return gatewaySend(input.apiKey, { messaging_product: 'whatsapp', recipient_type: 'individual', ...recipient, ...payload });
     },
     async markRead() {},
+    async media({ id, number, limit }) {
+      return downloadFile(`${gatewayApiBase()}/wa/media/${encodeURIComponent(id)}?phone_number_id=${encodeURIComponent(number)}`, input.apiKey, limit, 'Gateway');
+    },
   };
 }
 

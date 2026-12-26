@@ -7,6 +7,7 @@ import type { DashboardRange, Widget } from '@/core/dashboards/model';
 import { hostAbilities } from '@/core/hosts/target';
 import { dayOf } from '@/core/onprem/dates';
 import { projectHas } from '@/core/projects/traits';
+import { audit } from '@/services/audit/log';
 import { projectActor } from '@/services/auth/claims';
 import { budgetRows } from '@/services/costs/budgets';
 import { costReport } from '@/services/costs/read';
@@ -26,6 +27,7 @@ import { reachable } from '@/services/hosts/access';
 import { onpremView } from '@/services/onprem/view';
 import type { UpgradeView } from '@/services/onprem/view';
 import { visibleResources } from './visible';
+import { securityRead } from '@/services/security/reads';
 import { testsOverview } from '@/services/tests/runs';
 import { translateDynamic } from '@/shared/i18n/translate';
 
@@ -433,6 +435,9 @@ export async function consoleRead(name: string, project: Project, userId: string
       return listEnvironments(project, userId, input);
     case 'get_installation':
       return getInstallation(project, userId);
+    case 'get_security':
+      await audit('assistant.read', { tool: name, input }, { projectId: project.id, userId: userId || null }).catch(() => undefined);
+      return securityRead(project, input);
     default:
       return null;
   }

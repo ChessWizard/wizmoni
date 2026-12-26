@@ -58,6 +58,10 @@ export const WATCH_KEYS: Record<ResourceKind, string[]> = {
   redis: ['redis.up', 'redis.latency_ms', 'redis.ops_rate'],
   postgres: ['pg.up', 'pg.latency_ms', 'pg.tps'],
   clickhouse: ['ch.up', 'ch.latency_ms', 'ch.insert_rate'],
+  webapp: ['web.up', 'web.latency_ms', 'api.error_pct'],
+  proxy: ['px.up', 'px.error_pct', 'px.request_rate'],
+  zitadel: ['zt.up', 'zt.latency_ms', 'zt.error_pct'],
+  stack: ['stack.ok', 'stack.down'],
   endpoint: ['endpoint.up', 'endpoint.latency_ms'],
   machine: ['machine.up', 'machine.cpu_pct', 'machine.mem_pct'],
 };

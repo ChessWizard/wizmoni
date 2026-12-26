@@ -1,5 +1,6 @@
 import type { Role } from '@/core/auth/roles';
-import { parseClaims, permits } from '@/core/auth/claims';
+import { allows, parseClaims } from '@/core/auth/claims';
+import { FILE_WITHOUT_WORDS, SHARED_LIMITS, spokenFiles } from '@/core/bots/files';
 import type { ProjectAccess } from '@/core/bots/model';
 import { effectiveAccess, finalReply } from '@/core/bots/model';
 import type { ActionView } from '@/core/claude/console';
@@ -18,9 +19,12 @@ import { touchChannel } from '@/services/bots/channels';
 import { appendAnswer, appendMessage, conversationOfSession, countUsage, findConversation, openConversation, recentTurns, sessionFor, setConversationProject, setConversationStatus } from '@/services/bots/conversations';
 import type { BotRecord } from '@/services/bots/repo';
 import { botById, botGrants, botKnowledge } from '@/services/bots/repo';
+import type { SharedRead, SharedSource } from '@/services/bots/shared-files';
+import { readShared, withSharedFiles } from '@/services/bots/shared-files';
 import { prisma } from '@/services/db/client';
 import { publicUrl } from '@/services/paths';
 import type { SlackClient } from '@/services/slack/api';
+import { SlackError } from '@/services/slack/api';
 import type { Locale } from '@/shared/i18n/config';
 import { translateDynamic } from '@/shared/i18n/translate';
 import { decideAssistantActionAction } from '@/features/assistant/change-actions';
@@ -61,6 +65,16 @@ async function identify(ctx: SlackBotContext, slackUser: string, now = Date.now(
   return row ? { id: row.id, email: row.email, name: row.name, role: row.role as Role, locale: row.locale, claims: parseClaims(row.claims) } : null;
 }
 
+function fileSource(ctx: SlackBotContext): SharedSource {
+  return {
+    place: ctx.channelId,
+    read: (file, limit) => {
+      if (!file.url) throw new SlackError('files', 'outside_file');
+      return ctx.client.file(file.url, limit);
+    },
+  };
+}
+
 async function say(ctx: SlackBotContext, message: { channel: string; ts: string; threadTs: string | null }, text: string): Promise<void> {
   await ctx.client.postMessage({ channel: message.channel, threadTs: message.threadTs ?? message.ts, text });
 }
@@ -94,9 +108,11 @@ export async function handleSlackMessage(ctx: SlackBotContext, message: SlackMes
     await say(ctx, message, translateDynamic(fallback, verdict === 'dmOff' ? 'slack.reply.dmOff' : 'slack.reply.channelOff'));
     return;
   }
+  const shared = message.files ?? [];
+  const marked = shared.length ? { files: shared } : {};
   if (existing?.status === 'handoff') {
     const person = await identify(ctx, message.user).catch(() => null);
-    await appendMessage(existing.id, { role: 'user', author: person?.name ?? `@${message.user}`, text: message.text, externalId: message.ts, meta: { slackUser: message.user, channel: message.channel } });
+    await appendMessage(existing.id, { role: 'user', author: person?.name ?? `@${message.user}`, text: spokenFiles(shared, message.text), externalId: message.ts, meta: { slackUser: message.user, channel: message.channel, ...marked } });
     return;
   }
 
@@ -127,7 +143,7 @@ export async function handleSlackMessage(ctx: SlackBotContext, message: SlackMes
   }
   const focusId = pickProject({ allowed: access.map((item) => item.projectId), settings: ctx.settings, channel: message.channel, current: existing?.projectId ?? null, requested: requested?.projectId ?? null });
   const focus = access.find((item) => item.projectId === focusId) ?? null;
-  if (!command.question) {
+  if (!command.question && !shared.length) {
     if (requested && existing) await setConversationProject(existing.id, requested.projectId);
     if (requested) await say(ctx, message, translateDynamic(locale, 'slack.reply.switched', { project: requested.name }));
     return;
@@ -139,15 +155,27 @@ export async function handleSlackMessage(ctx: SlackBotContext, message: SlackMes
     return;
   }
 
-  const conversation = await openConversation({ botId: bot.id, channelId: ctx.channelId, provider: 'slack', externalKey, title: command.question, contactName: user?.name ?? '', contactKey: message.user, userId: user?.id ?? null, projectId: focus?.projectId ?? null });
+  const conversation = await openConversation({ botId: bot.id, channelId: ctx.channelId, provider: 'slack', externalKey, title: command.question || spokenFiles(shared), contactName: user?.name ?? '', contactKey: message.user, userId: user?.id ?? null, projectId: focus?.projectId ?? null });
   if (focus && conversation.projectId !== focus.projectId) await setConversationProject(conversation.id, focus.projectId);
   if (conversation.status === 'closed') await setConversationStatus(conversation.id, 'open');
   const history = await recentTurns(conversation.id);
   const author = user?.name ?? `@${message.user}`;
-  const stored = await appendMessage(conversation.id, { role: 'user', author, text: command.question, externalId: message.ts, meta: { slackUser: message.user, channel: message.channel } });
+  const stored = await appendMessage(conversation.id, { role: 'user', author, text: spokenFiles(shared, command.question), externalId: message.ts, meta: { slackUser: message.user, channel: message.channel, ...marked } });
   if (!stored) return;
 
   const placeholder = await ctx.client.postMessage({ channel: message.channel, threadTs: threadKey(message), text: translateDynamic(locale, 'slack.reply.thinking') });
+  const source = bot.config.files ? fileSource(ctx) : null;
+  const read: SharedRead = source && shared.length ? await readShared(shared, source) : { files: [], refused: [] };
+  const [refusal] = read.refused;
+  if (refusal && refusal.problem !== 'type') await appendMessage(conversation.id, { role: 'note', author: bot.name, text: refusal.detail, meta: { event: 'fileRefused', name: refusal.name, problem: refusal.problem } });
+  if (shared.length && !read.files.length && (refusal || !command.question)) {
+    const text = translateDynamic(locale, refusal ? `bots.reply.file.${refusal.problem}` : 'bots.reply.file.off', { image: SHARED_LIMITS.image / 1_000_000, file: SHARED_LIMITS.file / 1_000_000 });
+    await ctx.client.updateMessage({ channel: message.channel, ts: placeholder.ts, text });
+    await appendMessage(conversation.id, { role: 'bot', author: bot.name, text, meta: { event: 'textOnly' } });
+    return;
+  }
+  const question = command.question || FILE_WITHOUT_WORDS;
+  const earlier = await withSharedFiles(history, source);
   const knowledge = await botKnowledge(bot.id, true);
   const proposer = user && access.some((item) => item.propose) ? user : null;
   const ask = () =>
@@ -159,9 +187,10 @@ export async function handleSlackMessage(ctx: SlackBotContext, message: SlackMes
       mode: 'chat',
       asker: { name: author, userId: user?.id ?? null },
       focus,
-      history,
-      question: command.question,
-      sessionFor: proposer ? (item: ProjectAccess) => sessionFor(conversation.id, { id: item.projectId, name: item.name }, proposer.id, `Slack · ${bot.name} · ${command.question}`) : null,
+      history: earlier,
+      question,
+      files: read.files,
+      sessionFor: proposer ? (item: ProjectAccess) => sessionFor(conversation.id, { id: item.projectId, name: item.name }, proposer.id, `Slack · ${bot.name} · ${spokenFiles(shared, command.question)}`) : null,
     });
   let result: Awaited<ReturnType<typeof answerAsBot>>;
   try {
@@ -210,7 +239,7 @@ export async function handleSlackAction(ctx: SlackBotContext, action: SlackActio
   const grants = await botGrants(bot.id);
   if (!grants.some((grant) => grant.projectId === row.projectId)) return ephemeral('slack.action.gone');
   const access = (await projectAccesses(user)).get(row.projectId);
-  if (!access || !permits(access, 'assistant', 'operate')) return ephemeral('slack.action.needsOperate');
+  if (!access || !allows(access, 'assistant.act')) return ephemeral('slack.action.needsOperate');
 
   const decision = action.actionId === APPLY_ACTION ? 'apply' : 'reject';
   const result = await actAs(user, () => decideAssistantActionAction(row.id, decision)).catch((error: unknown) => ({ error: describeError(error) }));

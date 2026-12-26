@@ -1,9 +1,11 @@
 import { describeError } from '@/core/format/errors';
 import { claimRun, dueRuns } from '@/services/bots/flows';
+import { endLateTests } from '@/services/bots/tests';
 import { resumeRun } from './flows';
 
 const TICK_MS = 5_000;
 const LEASE_MS = 10 * 60_000;
+const TIDY_MS = 5 * 60_000;
 
 export async function wakeFlows(now = Date.now()): Promise<{ count: number; done: Promise<void> }> {
   const due = await dueRuns(now);
@@ -30,4 +32,5 @@ export function startFlowTimers(): void {
         busy = false;
       });
   }, TICK_MS);
+  setInterval(() => void endLateTests().catch((error: unknown) => console.error(`[wizmoni] bot tests: ${describeError(error)}`)), TIDY_MS);
 }

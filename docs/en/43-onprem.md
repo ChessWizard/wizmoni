@@ -423,7 +423,7 @@ wizmoni never replaces the script on a server by itself. A newer one gets there 
 
 ## Who may do what
 
-Two areas decide it ([Roles](12-settings-security.md#roles)): **On-prem** in each project, and **Products** for the whole console.
+Two areas decide it ([Roles](12-settings-security.md#roles-and-permissions)): **On-prem** in each project, and **Products** for the whole console.
 
 | Level | On-prem | Products |
 |---|---|---|

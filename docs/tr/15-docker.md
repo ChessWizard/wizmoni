@@ -217,7 +217,7 @@ Kendi değişikliklerin (ek volume'lar, kaynak sınırları, etiketler) yanında
 
 `--domain wizmoni.ornek.com` öne Caddy ekler: sertifikayı kendisi alır ve yeniler, konsolu 127.0.0.1'e bağlar, `WIZMONI_URL` ve `WIZMONI_SECURE_COOKIES` değerlerini ayarlar. Alan adının DNS kaydı sunucuyu göstermeli, 80 ve 443 portları açık olmalı. Elle: `.env` içinde `COMPOSE_PROFILES=https`, `WIZMONI_DOMAIN`, `WIZMONI_URL=https://...`, `WIZMONI_BIND=127.0.0.1` ve `WIZMONI_SECURE_COOKIES=true`.
 
-Kendi proxy'nin (nginx, Traefik, bir yük dengeleyici) arkasında 3200 portuna yönlendir, proxy aynı makinedeyse `WIZMONI_BIND=127.0.0.1` tut, `WIZMONI_URL` ve `WIZMONI_SECURE_COOKIES=true` ayarla.
+Kendi proxy'nin (nginx, Traefik, bir yük dengeleyici) arkasında 3200 portuna yönlendir, proxy aynı makinedeyse `WIZMONI_BIND=127.0.0.1` tut, `WIZMONI_URL` ve `WIZMONI_SECURE_COOKIES=true` ayarla. Proxy 32 MB'lık yüklemeleri kabul etsin, çünkü insanlar Claude'a [dosya](11-assistant.md#dosyalar-grafikler-ve-çizimler) ekler ve [bot](38-bots.md#botu-yedeklemek-ve-taşımak) içe aktarır; nginx, `client_max_body_size` başka bir şey söylemedikçe yalnızca 1 MB kabul eder.
 
 ## Bir yol altında, nginx arkasında
 
@@ -233,7 +233,7 @@ Sonra nginx'te o adresin `server` bloğuna:
 
 ```nginx
 # Asistanın yanıtları akış olarak gelir: tampon yok, uzun zaman aşımı.
-location ~ ^/wizmoni/api/chat/ {
+location ~ ^/wizmoni/api/(chat|bots/advice)/ {
     proxy_pass http://127.0.0.1:3200;
     proxy_http_version 1.1;
     proxy_set_header Host $host;
@@ -251,6 +251,7 @@ location = /wizmoni {
 }
 
 location /wizmoni/ {
+    client_max_body_size 32m;
     proxy_pass http://127.0.0.1:3200;
     proxy_http_version 1.1;
     proxy_set_header Host $host;
@@ -259,7 +260,7 @@ location /wizmoni/ {
 }
 ```
 
-`proxy_pass` bir yol belirtmediği için nginx `/wizmoni/...` isteklerini olduğu gibi iletir. Değişikliği `sudo nginx -t && sudo systemctl reload nginx` ile denetle ve yükle. `Host` başlığı insanların açtığı adres olmalı; konsol başka bir adresten gönderilen formu reddeder. Logo yüklemek için `client_max_body_size` en az 4m olmalı. Hiçbir isteğin uzun süre açık kalması gerekmez: Claude'un 20 saniyeden uzun süren işleri (pano planlamak, pipeline teşhisi, pull request incelemesi ya da etki analizi, workflow taslağı, çakışma önerisi) sunucuda sürer ve tarayıcı yanıtı en çok 20 saniyelik turlarla alır; asistanın akışı da her 15 saniyede bir canlılık satırı gönderir. Bu yüzden nginx'in varsayılan 60 saniyelik zaman aşımı ve Cloudflare gibi bir proxy'nin 100 saniyesi yeterlidir. Yolu sonradan değiştirmek, `--base-path`'i (ya da `WIZMONI_BASE_PATH`'i) ve nginx bloklarını birlikte değiştirmek demektir; container yeni yolla yeniden oluşturulur.
+`proxy_pass` bir yol belirtmediği için nginx `/wizmoni/...` isteklerini olduğu gibi iletir. Değişikliği `sudo nginx -t && sudo systemctl reload nginx` ile denetle ve yükle. `Host` başlığı insanların açtığı adres olmalı; konsol başka bir adresten gönderilen formu reddeder. `client_max_body_size` insanların ne kadar yükleyebileceğidir: logo için 4 MB, Claude'a verilen dosyalar için 25 MB, dosyadan gelen bir bot için 32 MB. Hiçbir isteğin uzun süre açık kalması gerekmez: Claude'un 20 saniyeden uzun süren işleri (pano planlamak, pipeline teşhisi, pull request incelemesi ya da etki analizi, workflow taslağı, çakışma önerisi) sunucuda sürer ve tarayıcı yanıtı en çok 20 saniyelik turlarla alır; asistanın akışı da her 15 saniyede bir canlılık satırı gönderir. Bu yüzden nginx'in varsayılan 60 saniyelik zaman aşımı ve Cloudflare gibi bir proxy'nin 100 saniyesi yeterlidir. Yolu sonradan değiştirmek, `--base-path`'i (ya da `WIZMONI_BASE_PATH`'i) ve nginx bloklarını birlikte değiştirmek demektir; container yeni yolla yeniden oluşturulur.
 
 ## Veritabanı
 

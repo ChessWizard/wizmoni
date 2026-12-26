@@ -1,5 +1,5 @@
 import { audit } from '@/services/audit/log';
-import { apiAccess } from '@/services/auth/guard';
+import { apiFeature } from '@/services/auth/guard';
 import { prisma } from '@/services/db/client';
 import { fileResponse } from '@/services/onprem/download';
 import { onpremFailure } from '@/services/onprem/errors';
@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
   const { id } = await params;
-  const user = await apiAccess('onprem', 'operate', { installation: id });
+  const user = await apiFeature('onprem.download', { installation: id });
   if (!user) return Response.json({ error: 'env.error.forbidden' }, { status: 401 });
   const installation = await prisma.installation.findUnique({ where: { id }, include: { product: true } });
   if (!installation) return Response.json({ error: 'onprem.error.missing' }, { status: 404 });

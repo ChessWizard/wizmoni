@@ -6,13 +6,14 @@ import useSWR from 'swr';
 import type { ClaudeProcess } from '@/core/claude/processes';
 import type { AnalysisResult, Effort, OutputLanguage } from '@/core/claude/prompts';
 import { DEFAULT_MODEL, EFFORTS, OUTPUT_LANGUAGES, isOutputLanguage } from '@/core/claude/prompts';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useLocale, useTranslator } from '@/shared/i18n/provider';
 import { fetchJson } from '@/shared/lib/fetcher';
 import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
 import { ActionButton, Segmented } from '@/shared/ui/interactive';
-import { Markdown } from '@/shared/ui/markdown';
+import { InlineMarkdown, Markdown } from '@/shared/ui/markdown';
 import { Chip } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
 import { FailureBox } from '@/features/insights/components/claude-parts';
@@ -249,14 +250,14 @@ export function AnalysisView({ id, onFinished }: { id: string; onFinished?: () =
   return (
     <div className="stack">
       {meta}
-      <p>{result.summary}</p>
+      <Markdown text={result.summary} />
       {result.causes.length ? (
         <div className="stack" style={{ gap: 4 }}>
           <span className="eyebrow">{t('analysis.causes')}</span>
           <ul style={{ margin: 0, paddingLeft: 18 }}>
             {result.causes.map((cause, index) => (
               <li key={index} className="small">
-                {cause}
+                <InlineMarkdown text={cause} />
               </li>
             ))}
           </ul>
@@ -267,7 +268,7 @@ export function AnalysisView({ id, onFinished }: { id: string; onFinished?: () =
         <div key={index} className="action-card">
           <div className="row spread wrap">
             <b>
-              {index + 1}. {action.title}
+              {index + 1}. <InlineMarkdown text={action.title} />
             </b>
             <div className="row wrap">
               <Chip tone={URGENCY_TONE[action.urgency]}>{t(`analysis.urgency.${action.urgency}` as MessageKey)}</Chip>
@@ -276,7 +277,7 @@ export function AnalysisView({ id, onFinished }: { id: string; onFinished?: () =
             </div>
           </div>
           <div className="small muted" style={{ whiteSpace: 'pre-wrap' }}>
-            {action.detail}
+            <InlineMarkdown text={action.detail} />
           </div>
         </div>
       ))}
@@ -311,6 +312,7 @@ function PlaybookBox({
   onLanguage: (language: string) => void;
   onReused: (id: string) => void;
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const [pending, start] = useTransition();
@@ -335,7 +337,7 @@ function PlaybookBox({
         <div className="xs muted">{t('playbook.otherLanguage', { stored: t(`analysis.languageName.${playbook.language}` as MessageKey), wanted: t(`analysis.languageName.${language}` as MessageKey) })}</div>
       ) : null}
       <div className="row wrap">
-        {playbook.status !== 'retired' ? (
+        {playbook.status !== 'retired' && allowed('assistant.playbooks') ? (
           <button
             type="button"
             className="btn btn-sm"
@@ -353,12 +355,12 @@ function PlaybookBox({
             {t('playbook.apply')}
           </button>
         ) : null}
-        {playbook.status === 'active' ? (
+        {!allowed('assistant.playbooks') ? null : playbook.status === 'active' ? (
           <ActionButton small icon="check" action={() => setPlaybookStatusAction(playbook.id, 'approved')}>
             {t('playbook.approve')}
           </ActionButton>
         ) : null}
-        {playbook.status !== 'retired' ? (
+        {!allowed('assistant.playbooks') ? null : playbook.status !== 'retired' ? (
           <ActionButton small variant="ghost" icon="x" action={() => setPlaybookStatusAction(playbook.id, 'retired')}>
             {t('playbook.retire')}
           </ActionButton>

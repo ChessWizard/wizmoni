@@ -4,6 +4,46 @@ What each release brings, newest first. The image for every version is on Docker
 
 [Türkçe](CHANGELOG.tr.md)
 
+## 0.1.0-beta.19
+
+### New
+
+- **Security scans** — wizmoni checks every resource for weak spots with 60 checks chosen by its kind: open ports, missing passwords and encryption, security headers, risky container settings, versions without fixes, missing backups. Choose what is scanned, how deep (quick, standard, deep) and how often; every scan is kept with each result and compared with the one before ([Scans](docs/en/31-security.md#scans)).
+- **Attacks** — the logs of your sites, databases and ZITADEL are watched for break-in attempts, scanners, password guessing, bots and floods, by the OWASP Top 10. Each attack shows who, what, how far it got and what to do ([Attacks](docs/en/31-security.md#attacks)).
+- **Answers to attacks** — block addresses by hand, through the Google Cloud firewall or Cloud Armor, or let a flow do it. Flows start on an attack or a scan result, and Slack, email and the other channels tell you about what is critical ([Automatic answers](docs/en/31-security.md#automatic-answers)).
+- **Security with Claude** — an analysis and an action plan for the project, a scan, an attack or a resource. The assistant answers questions about all of it, and proposes scans and blocks for you to approve ([Claude](docs/en/31-security.md#claude)).
+- **ZITADEL** — a resource for your sign-in server, self-hosted or Cloud: sign-ins, events, audit log, organizations, users, policies and projections, with its own findings, queries, logs and export ([Watching ZITADEL](docs/en/46-zitadel.md)).
+- **Web servers and proxies** — nginx, NGINX Plus, Traefik, Caddy, HAProxy, Envoy and Apache: requests, errors, speed, upstreams, certificates and configuration, read from the status page, the metrics or the access log ([Web server / proxy](docs/en/45-web.md#web-server--proxy)).
+- **Web apps** — Next.js, React, Vue, Nuxt, Angular and more: the pages you name with speed, size, headers, compression and broken files, next to the platform the app runs on ([Web app](docs/en/45-web.md#web-app)).
+- **Product groups** — the different servers of one product in one place, such as ZITADEL with its PostgreSQL and its proxy, with joint health, an own page and one backup for all of it ([Product group settings](docs/en/03-projects-resources.md#product-group-settings)).
+- **The right kind for each resource** — resources added from a server are recognised by image, settings, name and ports, with the reason beside them, instead of ending up as a worker. **Review kinds** corrects the ones you already have and keeps their history ([Recognising and changing a kind](docs/en/03-projects-resources.md#recognising-and-changing-a-kind)).
+- **Files for and from Claude** — add pictures, PDFs, Office documents and text wherever you write to Claude. Answers can hold files to preview and download, charts, diagrams and colored code ([Files, charts and drawings](docs/en/11-assistant.md#files-charts-and-drawings)).
+- **Claude as advisor for bots and flows** — it knows the bot as it is, says what is missing, explains, and prepares changes as cards that you look at and apply, up to a whole new bot ([Claude as your advisor](docs/en/38-bots.md#claude-as-your-advisor)).
+- **Single permissions** — every area opens into a tree of more than 200 permissions, each with an explanation. Keep Resources open and close only its queries, for a role, a person, one project of a person, or everyone in a project ([Single permissions](docs/en/12-settings-security.md#single-permissions)).
+- **Real tests of WhatsApp flows** — send a flow, a part of it or several in a row to your own numbers through Meta or Gateway, and watch each conversation in a phone, also in a large window ([Test with real messages](docs/en/42-whatsapp-flows.md#test-with-real-messages)).
+- **Schedules for flows** — start and end dates, days and hours, a message while closed, and pause ([Schedule and pause](docs/en/42-whatsapp-flows.md#schedule-and-pause)).
+- **Export and import of a bot** — the whole bot in one file, as a backup or for another wizmoni, without its keys ([Backing up and moving a bot](docs/en/38-bots.md#backing-up-and-moving-a-bot)).
+- **Backups for the new kinds** — ZITADEL exports, web server configurations and whole product groups, and a **Backups** tab on each resource ([Strategies](docs/en/09-backups.md#strategies)).
+
+### Improved
+
+- **People** get a role per project. A new person sees no project until somebody adds them ([Projects of a person](docs/en/12-settings-security.md#projects-of-a-person)).
+- **Bots** can read the photos and documents people send on WhatsApp and Slack ([Files people send](docs/en/38-bots.md#files-people-send)).
+- **Answers of Claude** go on when you leave the page, and **Stop** ends one.
+- **Workers, APIs, web apps, proxies and ZITADEL** can be changed into one another without losing history or relations.
+- **A resource that gives nothing to read** now says so and is shown as unknown, instead of running.
+- **Notification channels** explain each kind of notification beside its box ([Notifications](docs/en/10-notifications.md)).
+- **Why a collection failed** is shown in your language, on the resource, in its finding and to Claude.
+
+### Upgrade notes
+
+- Seven database migrations (`20261231232000_access_tree` to `20261231238000_bot_tests`), applied when the container starts. They add twelve tables and several columns and delete nothing.
+- People, open invitations and sign-ins you have now keep opening all projects. Only people added from now on start without one; give them their projects while you add them. Roles keep their levels, and who could run load tests and chaos experiments still can.
+- Each project gets a daily standard scan at 03:20, and logs are looked through for attacks every five minutes. Both only read. Pause the plan under **Security → Scans**, or the watch under **Security → Settings**.
+- A web server in front of wizmoni must accept larger uploads: `client_max_body_size 32m;` in nginx. Under a path, let the stream location cover the bot advisor too ([Under a path, behind nginx](docs/en/15-docker.md#under-a-path-behind-nginx)).
+- Slack bots read files only with the scope `files:read`: add it to the Slack app and install the app again.
+- Machines paired with Claude Code need agent 1.3.0 for files: `node ~/.wizmoni-agent/wizmoni-agent.mjs update`. On customers' servers, the current script brings the agent that reports images and ports.
+
 ## 0.1.0-beta.18
 
 ### New
@@ -116,14 +156,14 @@ What each release brings, newest first. The image for every version is on Docker
 - **Semantic search** — help centers and bot sources are searched by meaning as well as by words, so a question finds the right page even when it shares no word with it, across languages. Embeddings come from a local multilingual model (default, nothing leaves the server), Voyage AI or OpenAI, and are kept in PostgreSQL, with `pgvector` when available ([Semantic search](docs/en/40-semantic-search.md)).
 - **External sources and MCP for bots** — besides the help center, a bot can answer from documentation pages and whole sites you add (indexed and kept in sync, and read live when needed) and from remote MCP servers. Every answer records which help pages, passages and MCP tools it used, shown under each answer and in the **Sources** tab ([External sources](docs/en/38-bots.md#external-sources)).
 - **Prompt caching for bots and the assistant** — the stable parts of every request (instructions, tools and the conversation so far) are cached at Anthropic, so follow-up questions cost less and answer faster; cache reads and writes are shown with each answer's tokens.
-- **Editor and Support roles with editable permissions** — permissions are now set per area (resources, logs, dashboards, help center, bots and more) on four levels: none, view, operate and configure. Developer (which replaces Operator), Editor, Support and Viewer start from defaults that owners and admins can change, every person can get their own exceptions, and Claude can suggest a person's role and permissions from a description of what they do ([Roles](docs/en/12-settings-security.md#roles)).
+- **Editor and Support roles with editable permissions** — permissions are now set per area (resources, logs, dashboards, help center, bots and more) on four levels: none, view, operate and configure. Developer (which replaces Operator), Editor, Support and Viewer start from defaults that owners and admins can change, every person can get their own exceptions, and Claude can suggest a person's role and permissions from a description of what they do ([Roles](docs/en/12-settings-security.md#roles-and-permissions)).
 - **An assistant that reads everything it is allowed to** — the assistant now runs read-only SQL on ClickHouse and PostgreSQL, reads Redis values and NATS message contents, reads logs with their full payloads and request and response bodies, traces, the audit log, notifications, the security inventory, flows and backups and bot conversations, instead of saying it cannot reach them. Every read is recorded in the audit log ([Reading any data](docs/en/11-assistant.md#reading-any-data-sql-payloads-traces-and-the-audit-log)).
 - **Assistant access per role and per person** — owners and admins always have full access; for everyone else owners and admins choose which of twenty kinds of data the assistant may read, per role and per person ([Assistant access](docs/en/11-assistant.md#assistant-access)).
 
 ### Upgrade notes
 
 - Six database migrations (`20261231120000_roles_claims`, `20261231130000_help_centers`, `20261231140000_knowledge`, `20261231150000_assistant_access`, `20261231160000_help_design`, `20261231170000_developer_role`), applied when the container starts. Each help center's domain moves to the new domains table and keeps working.
-- **The Operator role is now Developer.** Every operator, invitation, project role and SSO role mapping becomes developer; `OPERATOR` is still accepted in SSO role maps. Developers can also set up resources, flows and tests. A customized operator role is not carried over ([Roles](docs/en/12-settings-security.md#roles)).
+- **The Operator role is now Developer.** Every operator, invitation, project role and SSO role mapping becomes developer; `OPERATOR` is still accepted in SSO role maps. Developers can also set up resources, flows and tests. A customized operator role is not carried over ([Roles](docs/en/12-settings-security.md#roles-and-permissions)).
 - The image now ships `pgvector` for its embedded PostgreSQL. With your own PostgreSQL, install `pgvector` for fast semantic search on large help centers; without it search still works.
 - The local embedding model (about 135 MB) is downloaded only from **Settings → Assistant → Semantic search**, or at start with `WIZMONI_EMBED_AUTO_DOWNLOAD=true`; until then search works by words ([Install](docs/en/02-install.md)).
 

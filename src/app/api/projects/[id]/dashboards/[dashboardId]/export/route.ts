@@ -3,7 +3,7 @@ import { isDashboardRange } from '@/core/dashboards/model';
 import { isTimeZone } from '@/core/flows/cron';
 import { isReportFormat, requestedWindow } from '@/core/reports/model';
 import { audit } from '@/services/audit/log';
-import { apiAccess } from '@/services/auth/guard';
+import { apiFeature } from '@/services/auth/guard';
 import { getLocale } from '@/services/panel/locale';
 import { publicUrl } from '@/services/paths';
 import { buildReport, reportDashboard } from '@/services/reports/build';
@@ -13,7 +13,7 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string; dashboardId: string }> }) {
   const { id, dashboardId } = await params;
-  const user = await apiAccess('dashboards', 'view', id);
+  const user = await apiFeature('dashboards.export', id);
   if (!user) return new Response('unauthorized', { status: 401 });
   const url = new URL(request.url);
   const format = url.searchParams.get('format');

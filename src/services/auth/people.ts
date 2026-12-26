@@ -1,13 +1,14 @@
 import type { ProjectRole } from '@/core/auth/access';
 import { isProjectRole } from '@/core/auth/access';
-import type { ClaimChange, Claims } from '@/core/auth/claims';
-import { claimChanges, claimsOf, isArea, isLevel, levelAtLeast, parseClaims, roleClaims } from '@/core/auth/claims';
+import type { ClaimChange, ClaimOverrides, Claims, FeatureChange } from '@/core/auth/claims';
+import { claimChanges, claimsOf, featureChanges, givesTooMuch, isArea, isLevel, levelAtLeast, overridesAgainst, overridesOn, parseClaims, roleClaims } from '@/core/auth/claims';
+import { isFeature } from '@/core/auth/features';
 import type { Role } from '@/core/auth/roles';
 import { canAssign, isRole } from '@/core/auth/roles';
 import type { AssistantGrant, AssistantGrants } from '@/core/claude/access';
 import { ASSISTANT_GRANTS, assistantOf, isAssistantGrant, parseAssistant } from '@/core/claude/access';
 import { prisma } from '@/services/db/client';
-import { setProjectRole } from './access';
+import { saveMemberClaims, setProjectRole } from './access';
 import { assistantTemplates, saveUserAssistant } from './assistant-access';
 import { roleTemplates, saveUserClaims } from './claims';
 
@@ -15,11 +16,25 @@ export interface ProjectRoleChange {
   slug: string;
   from: ProjectRole | null;
   to: ProjectRole | null;
+  exceptions: { from: number; to: number } | null;
+}
+
+export interface ProjectWish {
+  slug: string;
+  role: ProjectRole | null;
+  claims: ClaimOverrides;
+}
+
+interface PlannedChange extends ProjectRoleChange {
+  id: string;
+  claims: ClaimOverrides;
 }
 
 export interface AccessChange {
   role: { from: Role; to: Role } | null;
   claims: ClaimChange[];
+  features: FeatureChange[];
+  allProjects: boolean | null;
   granted: AssistantGrant[];
   revoked: AssistantGrant[];
   projects: ProjectRoleChange[];
@@ -40,43 +55,84 @@ export async function roleBase(role: Role): Promise<PersonBefore> {
   return { claims: roleClaims(role, templates), assistant: assistantOf(role, assistant, null) };
 }
 
-export async function projectChanges(actor: Role, userId: string, wanted: readonly { slug: string; role: ProjectRole | null }[]): Promise<{ changes: (ProjectRoleChange & { id: string })[]; refused: boolean }> {
-  if (!wanted.length) return { changes: [], refused: false };
-  const projects = await prisma.project.findMany({ where: { slug: { in: wanted.map((item) => item.slug) } }, select: { id: true, slug: true, members: { where: { userId }, select: { role: true } } } });
+function sameOverrides(a: ClaimOverrides, b: ClaimOverrides): boolean {
+  const keys = Object.keys({ ...a, ...b }) as (keyof ClaimOverrides)[];
+  return keys.every((key) => a[key] === b[key]);
+}
+
+export async function projectChanges(input: {
+  actor: { role: Role; claims: Claims };
+  target: { id: string; role: Role; claims: unknown };
+  role: Role;
+  claims: Claims | null;
+  wanted: readonly ProjectWish[];
+}): Promise<{ changes: PlannedChange[]; refused: 'role' | 'claims' | null }> {
+  const { actor, target, role, wanted } = input;
+  if (!wanted.length) return { changes: [], refused: null };
+  const [projects, templates] = await Promise.all([
+    prisma.project.findMany({ where: { slug: { in: wanted.map((item) => item.slug) } }, select: { id: true, slug: true, members: { where: { userId: target.id }, select: { role: true, claims: true } } } }),
+    roleTemplates(),
+  ]);
   const bySlug = new Map(projects.map((project) => [project.slug, project]));
-  const changes = wanted.flatMap((item) => {
+  const now = parseClaims(target.claims);
+  const next = input.claims ? overridesAgainst(role, templates, input.claims) : {};
+  const above = (value: ProjectRole | null) => value !== null && value !== 'NONE' && !canAssign(actor.role, value);
+  const changes: PlannedChange[] = [];
+  let refused: 'role' | 'claims' | null = null;
+  for (const item of wanted) {
     const project = bySlug.get(item.slug);
-    if (!project) return [];
-    const stored = project.members[0]?.role;
-    const from = isProjectRole(stored) ? stored : null;
-    return from === item.role ? [] : [{ id: project.id, slug: project.slug, from, to: item.role }];
-  });
-  const above = (role: ProjectRole | null) => role !== null && role !== 'NONE' && !canAssign(actor, role);
-  return { changes, refused: changes.some((change) => above(change.from) || above(change.to)) };
+    if (!project) continue;
+    const row = project.members[0];
+    const from = isProjectRole(row?.role) ? row.role : null;
+    const had = parseClaims(row?.claims);
+    const base = claimsOf(item.role === null || item.role === 'NONE' ? role : item.role, templates, next, role);
+    const wantedClaims = item.role === 'NONE' ? {} : item.claims;
+    const asked = sameOverrides(had, wantedClaims) ? had : overridesOn(base, { ...base, ...wantedClaims });
+    const to = item.role === null && Object.keys(asked).length && isProjectRole(role) ? role : item.role;
+    const moved = !sameOverrides(had, asked);
+    if (from === to && !moved) continue;
+    if (above(from) || above(to)) refused = 'role';
+    if (moved && to !== 'NONE') {
+      const before = claimsOf(from && from !== 'NONE' ? from : target.role, templates, now, target.role);
+      if (givesTooMuch(actor.claims, { ...base, ...asked }, [base, { ...before, ...had }])) refused ??= 'claims';
+    }
+    changes.push({ id: project.id, slug: project.slug, from, to, claims: asked, exceptions: moved ? { from: Object.keys(had).length, to: Object.keys(asked).length } : null });
+  }
+  return { changes, refused };
+}
+
+export async function applyProjectChanges(userId: string, changes: readonly PlannedChange[], by: string): Promise<void> {
+  for (const change of changes) {
+    if (change.from !== change.to) await setProjectRole(change.id, userId, change.to, by);
+    if (change.exceptions && change.to !== null) await saveMemberClaims(change.id, userId, change.claims);
+  }
 }
 
 export async function savePersonAccess(input: {
-  target: { id: string; role: Role; claims: unknown; assistant: unknown };
+  target: { id: string; role: Role; claims: unknown; assistant: unknown; allProjects: boolean };
   role: Role;
   claims: Claims | null;
   assistant: AssistantGrants | null | undefined;
-  projects: readonly (ProjectRoleChange & { id: string })[];
-  actorId: string;
+  allProjects: boolean;
+  projects: readonly PlannedChange[];
+  by: string;
 }): Promise<AccessChange> {
-  const { target, role } = input;
+  const { target, role, allProjects } = input;
   const before = await personAccess(target);
-  if (role !== target.role) await prisma.user.update({ where: { id: target.id }, data: { role } });
+  if (role !== target.role || allProjects !== target.allProjects) await prisma.user.update({ where: { id: target.id }, data: { role, allProjects } });
   await saveUserClaims(target.id, role, input.claims);
   if (input.assistant !== undefined) await saveUserAssistant(target.id, role, input.assistant);
-  for (const change of input.projects) await setProjectRole(change.id, target.id, change.to, input.actorId);
+  await applyProjectChanges(target.id, input.projects, input.by);
   const stored = await prisma.user.findUniqueOrThrow({ where: { id: target.id }, select: { role: true, claims: true, assistant: true } });
   const after = await personAccess(stored);
   return {
     role: role === target.role ? null : { from: target.role, to: role },
     claims: claimChanges(before.claims, after.claims),
+    features: featureChanges(before.claims, after.claims),
+    allProjects: allProjects === target.allProjects ? null : allProjects,
     granted: ASSISTANT_GRANTS.filter((grant) => after.assistant[grant] && !before.assistant[grant]),
     revoked: ASSISTANT_GRANTS.filter((grant) => !after.assistant[grant] && before.assistant[grant]),
-    projects: input.projects.map(({ slug, from, to }) => ({ slug, from, to })),
+    projects: input.projects.map(({ slug, from, to, exceptions }) => ({ slug, from, to, exceptions })),
   };
 }
 
@@ -103,19 +159,27 @@ function changeOf(detail: Record<string, unknown>): AccessChange | null {
     if (!item || !isArea(item.area) || !isLevel(item.from) || !isLevel(item.to)) return [];
     return [{ area: item.area, from: item.from, to: item.to, raised: levelAtLeast(item.to, item.from) }];
   });
+  const features = list(detail.features).flatMap((entry) => {
+    const item = entry as { feature?: unknown; open?: unknown } | null;
+    return item && isFeature(item.feature) && typeof item.open === 'boolean' ? [{ feature: item.feature, open: item.open }] : [];
+  });
   const projects = list(detail.projects).flatMap((entry) => {
-    const item = entry as { slug?: unknown; from?: unknown; to?: unknown } | null;
+    const item = entry as { slug?: unknown; from?: unknown; to?: unknown; exceptions?: unknown } | null;
     if (!item || typeof item.slug !== 'string' || !('from' in item) || !('to' in item)) return [];
-    return [{ slug: item.slug, from: isProjectRole(item.from) ? item.from : null, to: isProjectRole(item.to) ? item.to : null }];
+    const counts = item.exceptions as { from?: unknown; to?: unknown } | null | undefined;
+    const exceptions = counts && typeof counts.from === 'number' && typeof counts.to === 'number' ? { from: counts.from, to: counts.to } : null;
+    return [{ slug: item.slug, from: isProjectRole(item.from) ? item.from : null, to: isProjectRole(item.to) ? item.to : null, exceptions }];
   });
   const change: AccessChange = {
     role: from && to && from !== to ? { from, to } : null,
     claims,
+    features,
+    allProjects: typeof detail.allProjects === 'boolean' ? detail.allProjects : null,
     granted: list(detail.granted).filter(isAssistantGrant),
     revoked: list(detail.revoked).filter(isAssistantGrant),
     projects,
   };
-  return change.role || claims.length || change.granted.length || change.revoked.length || projects.length ? change : null;
+  return change.role || claims.length || features.length || change.allProjects !== null || change.granted.length || change.revoked.length || projects.length ? change : null;
 }
 
 export async function personHistory(userId: string, take = 12): Promise<PersonEvent[]> {

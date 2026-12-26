@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTransition } from 'react';
 import type { PullState } from '@/core/delivery/pulls';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { PullFilter, PullListItem } from '@/services/delivery/pulls';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -50,7 +51,6 @@ export function PullsView({
   more,
   repositories,
   repositoryId,
-  canConfigure,
 }: {
   project: { id: string; slug: string };
   items: PullListItem[];
@@ -60,8 +60,8 @@ export function PullsView({
   more: boolean;
   repositories: { id: string; fullName: string }[];
   repositoryId: string | null;
-  canConfigure: boolean;
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const router = useRouter();
@@ -84,8 +84,8 @@ export function PullsView({
       <Panel>
         <Empty
           title={t('delivery.empty.title')}
-          body={t(canConfigure ? 'delivery.empty.body' : 'delivery.empty.bodyViewer')}
-          action={canConfigure ? <ButtonLink href={`${base}?tab=repositories`} variant="primary" icon="plus">{t('delivery.empty.action')}</ButtonLink> : undefined}
+          body={t(allowed('delivery.connections') ? 'delivery.empty.body' : 'delivery.empty.bodyViewer')}
+          action={allowed('delivery.connections') ? <ButtonLink href={`${base}?tab=repositories`} variant="primary" icon="plus">{t('delivery.empty.action')}</ButtonLink> : undefined}
         />
       </Panel>
     );

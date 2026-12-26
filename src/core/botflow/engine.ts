@@ -3,6 +3,7 @@ import type { OutCard, OutHeader, OutMessage, OutOption, OutTemplateButton } fro
 import { simplerOf } from './message';
 import type { FlowAction, FlowCard, FlowCondition, FlowDefinition, FlowHeader, FlowOption, FlowStep, FlowView, FormField, RequestMethod, StepOf } from './model';
 import { WA, formOf, optionsOf, secretVariables, stepById, waitsForChoice } from './model';
+import { closedSaying } from './schedule';
 import type { Lookup, TextFormat } from './text';
 import { clip, codeFrom, fill, foldText, hasWord, isWord, numbered, plainValue, readPath, wordKey } from './text';
 
@@ -642,7 +643,13 @@ function* perform(run: FlowRun, step: FlowStep, flow: FlowView, env: FlowEnv): P
       return null;
     }
     case 'flow': {
-      if (!env.flows.has(step.flow)) return broken(run, 'flow');
+      const target = env.flows.get(step.flow);
+      if (!target) return broken(run, 'flow');
+      if (target.closed) {
+        const text = closedSaying(target.closed, lookupOf(run, env), env.format);
+        if (text && !(yield* deliver(run, step, [{ type: 'text', text }], env))) return broken(run);
+        return step.returns ? step.next : '@end';
+      }
       if (step.returns) state.stack.push({ flow: flow.id, to: step.next });
       state.flow = step.flow;
       return '@start';
@@ -1208,7 +1215,8 @@ export function namesOption(run: FlowRun, text: string, env: FlowEnv): boolean {
 }
 
 export function startedBy(text: string, flows: Iterable<FlowView>, strict = false): FlowView | null {
-  const list = [...flows];
+  const all = [...flows];
+  const list = [...all.filter((flow) => !flow.closed), ...all.filter((flow) => flow.closed)];
   const exact = list.find((flow) => isWord(text, flow.definition.settings.words));
   if (exact || strict) return exact ?? null;
   return list.find((flow) => flow.definition.settings.match === 'contains' && hasWord(text, flow.definition.settings.words)) ?? null;

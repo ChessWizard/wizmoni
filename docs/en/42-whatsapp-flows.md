@@ -27,13 +27,13 @@ They are on the **Flows** tab of a [bot](38-bots.md).
 
 ## Describe it to Claude
 
-**Build with Claude** turns a description into one or more connected flows. Write it the way you would tell a colleague and add material if you have it: notes, a text file, or a PDF of up to 2 MB such as a script or a presentation. A PDF needs an Anthropic API key as the engine for analyses.
+**Build with Claude** turns a description into one or more connected flows. Write it the way you would tell a colleague and add material if you have it: notes, PDFs, Office documents, or pictures such as a drawing of the conversation ([Files](11-assistant.md#files-charts-and-drawings)).
 
 *"When someone writes DEMO, greet them with a picture and three buttons: a tour, prices, talk to us. The tour shows four cards and comes back to the menu. For prices, ask for the company size and the e-mail address and leave a note for the team."*
 
 Claude returns the flows with a summary of what it built and, where your description left something open, up to six questions. You see the steps of each flow, try it right there and read its checks. Answer the questions or write what should be different; the parts you did not mention stay as they are. **Create as drafts** stores the flows. Until then nothing is kept, and nothing goes live by itself.
 
-In the editor, **Change with Claude** does the same for one flow. It marks the steps that are new, changed or removed before you apply them, and **Undo** brings the earlier state back.
+In the editor, the **Claude** pane explains the flow, says what is missing and prepares changes ([Claude as your advisor](38-bots.md#claude-as-your-advisor)). **Change with Claude** changes one flow in a single step. It marks the steps that are new, changed or removed before you apply them, and **Undo** brings the earlier state back.
 
 Claude sees your text, the material, the settings of the bot, the titles of its knowledge entries, its other flows and the names of its keys, never their values. It uses the model and effort for analyses from **Settings → Assistant**. It does not make up addresses, template IDs or prices: what is missing becomes a question, and the checks point at every address that is only an example.
 
@@ -145,11 +145,45 @@ A value marked **Keep it secret** is written as •••• in conversations an
 
 ## Try, check and publish
 
-**Try it** plays the draft on the screen, unsaved changes included. You tap, type, fill in forms and open links as the person would, skip waits, let a time run out and look at the saved values. Claude and your systems are asked only when you turn that on; otherwise the example answers of the steps are used.
+**Preview** plays the draft on the screen, unsaved changes included, and sends nothing. You tap, type, fill in forms and open links as the person would, skip waits, let a time run out and look at the saved values. Claude and your systems are asked only when you turn that on; otherwise the example answers of the steps are used.
 
 **Checks** compares every step with WhatsApp's limits. Points **to fix** stop a flow from being published: a button that is too long, a way that leads to no step, a circle that never waits for the person, a missing key. The rest only informs, for example that Gateway's public documents do not mention a kind of message.
 
 **Publish** makes the draft the live version. People in the middle of the flow go on with the new version. Turning a flow off stops it for everyone; **Return to the published version** drops the changes made since. Flows that lead into one another each have to be published and on.
+
+## Test with real messages
+
+**Real test** beside **Preview** sends the flow to real phones through the number of the bot, with Meta or with Gateway. The flow does not have to be published, and a bot or number that is turned off answers only the people in the test.
+
+1. **What to try.** The whole flow, or only a part: choose the step to start from and the step to stop at, and fill in the values that would come from the steps before it. Add up to ten flows to run one after another; the values a person gave go with them from one flow to the next.
+2. **Who gets it.** Write one or more numbers with their country code, one per line; a name may stand in front. Up to 25 numbers in one test. **Keep the new numbers for the next test** saves them.
+3. **How it starts.** **Send right away** sends the first step as soon as you confirm. **Wait for the person to write** shows a QR code and a link; the flow starts with the first message from the phone.
+4. **Watch.** Each number has its own conversation, with *sent*, *delivered* and *read* and, when WhatsApp refuses a message, the reason and what to do. Go to the next flow, start again or stop, for one number or for all. **Answer for the person** lets you go on from the panel when nobody has the phone in hand.
+
+Good to know:
+
+- These are real messages. WhatsApp may charge for templates, and requests to your systems, calls to Claude and notes to the team in the flow really happen. wizmoni asks before it sends.
+- Outside 24 hours after a person's last message, WhatsApp delivers only templates. The test says which numbers this concerns.
+- Tests do not count in the statistics of a flow. A test ends by itself after 24 hours; **Recent tests** keeps the earlier ones until you delete them.
+- Real tests need the permission **Real test** ([Roles and permissions](12-settings-security.md#roles-and-permissions)).
+
+### On a phone screen
+
+Preview and real test can be shown in a phone: iPhone large and small, Android large and small, or without a frame, in light or dark. **Open in a large window** puts the same conversation in the middle of the screen, without the editor around it, so that you see only what the person sees.
+
+## Schedule and pause
+
+A published flow runs all the time unless you say otherwise. **Schedule** in a flow's menu sets when it may start:
+
+| Setting | What it does |
+|---|---|
+| **Runs from**, **Runs until** | The first and the last moment, for example for a campaign. Empty means from now on, or without an end |
+| **Days and hours** | Up to seven rows, such as Monday to Friday 09:00–18:00. An end before the start runs into the next day |
+| **Time zone** | The zone these times are in |
+| **People who are in the flow when it closes** | **Can finish**, or **stop with their next message** |
+| **Message while it is closed** | Sent to a person who tries to start it. `{{opens\|datetime}}` puts in when it opens again. Empty: the bot answers as if the flow did not exist |
+
+**Pause** closes a flow at once, until you resume it or until the time you choose, and keeps its settings and statistics. The list, the editor and the report show the state of each flow: starts on a date, outside its hours, paused, or its time is over.
 
 ## Runs
 
@@ -175,6 +209,9 @@ In a flow's menu, on the list and in the editor, **Export as a file** saves the 
 | Start messages of a flow | 20 |
 | Keys in a bot | 40 |
 | Flows Claude builds at once | 8 |
+| Numbers in a real test, saved numbers | 25, 50 |
+| Flows in one test | 10 |
+| Rows of hours in a schedule | 7 |
 | Messages from one person a day to a bot with flows | 500 |
 
 Flow messages do not count toward the bot's daily limit; a Claude step does, like any answer of the bot.

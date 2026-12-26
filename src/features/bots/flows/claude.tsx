@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useMemo, useState, useTransition } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState, useTransition } from 'react';
 import type { FlowDefinition, FlowForm, FlowView } from '@/core/botflow/model';
 import { FLOW_NAME_MAX, stepById } from '@/core/botflow/model';
 import type { FlowChanges } from '@/core/botflow/plan';
@@ -16,10 +16,13 @@ import type { MessageKey } from '@/shared/i18n/translate';
 import { cn } from '@/shared/lib/cn';
 import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
+import { InlineMarkdown } from '@/shared/ui/markdown';
 import { Modal, Segmented } from '@/shared/ui/interactive';
 import { Chip, Notice } from '@/shared/ui/primitives';
 import { settled } from '@/features/assistant/deferred';
-import type { PdfAttachment } from '../components/reference-field';
+import type { Deferred } from '@/services/claude/deferred';
+import type { Attachments } from '@/features/claude-files/use-attachments';
+import { useAttachments } from '@/features/claude-files/use-attachments';
 import { ReferenceField } from '../components/reference-field';
 import { createFlowsAction, designFlowsAction, saveFlowModeAction } from '../flow-actions';
 import { errorText, stepName, worstLevel } from './bits';
@@ -36,19 +39,33 @@ export interface DesignBot {
 
 interface Material {
   reference: string;
-  pdf: PdfAttachment | null;
+  attachments: Attachments;
 }
 
 type Current = readonly { id: string; form: FlowForm }[];
 
-const NOTHING: Material = { reference: '', pdf: null };
-const FROM_START = { step: null, tick: 0 };
+export interface DesignRequestInput {
+  prompt: string;
+  reference: string;
+  earlier: string[];
+  current: { id: string; form: FlowForm }[];
+  files: string[];
+}
+
+export interface DesignSession {
+  brief: string;
+  design: FlowDesignResult | null;
+  earlier: string[];
+  stale: boolean;
+  ask: (input: DesignRequestInput) => Promise<Deferred<FlowDesignResult | { error: string }>>;
+}
+
 const EXAMPLES = ['menu', 'order', 'booking', 'campaign'] as const;
 const NO_REACH: Record<string, number> = {};
 
-function useDesign(botId: string, only: boolean) {
-  const [design, setDesign] = useState<FlowDesignResult | null>(null);
-  const [earlier, setEarlier] = useState<string[]>([]);
+function useDesign(botId: string, only: boolean, session?: DesignSession) {
+  const [design, setDesign] = useState<FlowDesignResult | null>(session?.design ?? null);
+  const [earlier, setEarlier] = useState<string[]>(session?.earlier ?? []);
   const [error, setError] = useState<string | null>(null);
   const [since, setSince] = useState(0);
   const [running, start] = useTransition();
@@ -58,22 +75,14 @@ function useDesign(botId: string, only: boolean) {
     setError(null);
     start(async () => {
       try {
-        const answer = await settled(
-          await designFlowsAction(botId, {
-            prompt,
-            reference: material.reference,
-            earlier: before,
-            current: current.map(({ id, form }) => ({ id, form })),
-            only,
-            file: material.pdf ? { name: material.pdf.name, data: material.pdf.data } : null,
-          }),
-        );
+        const input = { prompt, reference: material.reference, earlier: before, current: current.map(({ id, form }) => ({ id, form })), files: material.attachments.ids };
+        const answer = await settled(await (session ? session.ask(input) : designFlowsAction(botId, { ...input, only })));
         if ('error' in answer) {
           setError(answer.error);
           return;
         }
         setDesign(answer);
-        setEarlier([...before, prompt || material.pdf?.name || ''].filter(Boolean).slice(-MAX_DESIGN_TURNS));
+        setEarlier([...before, prompt || material.attachments.files.map((file) => file.name).join(', ')].filter(Boolean).slice(-MAX_DESIGN_TURNS));
         done();
       } catch (failed) {
         setError(describeError(failed));
@@ -87,6 +96,21 @@ function useDesign(botId: string, only: boolean) {
     setError(null);
   };
   return { design, error, running, since, run, rename, restart, setError };
+}
+
+function useFirstRun(session: DesignSession | undefined, problem: string | null, run: (prompt: string) => void) {
+  const started = useRef(false);
+  const begin = useEffectEvent(() => {
+    if (!session || session.design || session.stale || problem || started.current) return;
+    started.current = true;
+    run(session.brief);
+  });
+  useEffect(() => begin(), []);
+}
+
+function Stale({ session }: { session: DesignSession | undefined }) {
+  const t = useTranslator();
+  return session?.stale ? <Notice tone="warn">{t('bots.advisor.flow.stale')}</Notice> : null;
 }
 
 function Working({ since, document }: { since: number; document: boolean }) {
@@ -118,10 +142,10 @@ function Problem({ problem }: { problem: string }) {
   );
 }
 
-function AskForm({ id, prompt, material, busy, placeholder, hint, examples, submit, onPrompt, onMaterial, onSubmit }: { id: string; prompt: string; material: Material; busy: boolean; placeholder: string; hint: string; examples: boolean; submit: string; onPrompt: (value: string) => void; onMaterial: (value: Material) => void; onSubmit: () => void }) {
+function AskForm({ id, prompt, material, busy, placeholder, hint, examples, submit, onPrompt, onReference, onSubmit }: { id: string; prompt: string; material: Material; busy: boolean; placeholder: string; hint: string; examples: boolean; submit: string; onPrompt: (value: string) => void; onReference: (value: string) => void; onSubmit: () => void }) {
   const t = useTranslator();
   const texts = EXAMPLES.map((key) => t(`botflow.claude.sample.${key}.text`));
-  const ready = Boolean(prompt.trim() || material.reference.trim() || material.pdf);
+  const ready = !material.attachments.busy && Boolean(prompt.trim() || material.reference.trim() || material.attachments.ids.length);
   return (
     <form
       className="stack"
@@ -148,7 +172,7 @@ function AskForm({ id, prompt, material, busy, placeholder, hint, examples, subm
           </div>
         </div>
       ) : null}
-      <ReferenceField value={material.reference} disabled={busy} hint={t('botflow.claude.material')} onChange={(reference) => onMaterial({ ...material, reference })} pdf={{ file: material.pdf, onChange: (pdf) => onMaterial({ ...material, pdf }) }} />
+      <ReferenceField value={material.reference} disabled={busy} hint={t('botflow.claude.material')} onChange={onReference} attachments={material.attachments} />
       <div className="row wrap">
         <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
           <Icon name="assistant" size={15} />
@@ -160,7 +184,7 @@ function AskForm({ id, prompt, material, busy, placeholder, hint, examples, subm
   );
 }
 
-function FollowUp({ questions, material, busy, onMaterial, onSubmit }: { questions: readonly string[]; material: Material; busy: boolean; onMaterial: (value: Material) => void; onSubmit: (prompt: string) => void }) {
+function FollowUp({ questions, material, busy, onReference, onSubmit }: { questions: readonly string[]; material: Material; busy: boolean; onReference: (value: string) => void; onSubmit: (prompt: string) => void }) {
   const t = useTranslator();
   const [answers, setAnswers] = useState<Record<number, string>>({});
   const [more, setMore] = useState('');
@@ -170,7 +194,7 @@ function FollowUp({ questions, material, busy, onMaterial, onSubmit }: { questio
       className="stack bf-follow"
       onSubmit={(event) => {
         event.preventDefault();
-        if (text) onSubmit(text.slice(0, MAX_FLOW_PROMPT));
+        if (text || material.attachments.ids.length) onSubmit(text.slice(0, MAX_FLOW_PROMPT));
       }}
     >
       {questions.length ? (
@@ -190,8 +214,8 @@ function FollowUp({ questions, material, busy, onMaterial, onSubmit }: { questio
         <label htmlFor="bf-more">{t('botflow.claude.more')}</label>
         <textarea id="bf-more" className="textarea is-text" rows={3} maxLength={MAX_FLOW_PROMPT} value={more} disabled={busy} placeholder={t('botflow.claude.moreHint')} onChange={(event) => setMore(event.target.value)} />
       </div>
-      <ReferenceField value={material.reference} disabled={busy} hint={t('botflow.claude.material')} onChange={(reference) => onMaterial({ ...material, reference })} pdf={{ file: material.pdf, onChange: (pdf) => onMaterial({ ...material, pdf }) }} />
-      <button type="submit" className="btn" disabled={busy || !text}>
+      <ReferenceField value={material.reference} disabled={busy} hint={t('botflow.claude.material')} onChange={onReference} attachments={material.attachments} />
+      <button type="submit" className="btn" disabled={busy || material.attachments.busy || (!text && !material.attachments.ids.length)}>
         <Icon name="assistant" size={15} />
         {t('botflow.claude.again')}
       </button>
@@ -248,7 +272,7 @@ function DesignedFlowView({ flow, all, botId, bot, locale, marks, onRename }: { 
           onSelect={(id) => setOpen((value) => (value === id ? null : id))}
         />
       ) : view === 'try' ? (
-        <Simulator key={flow.id} botId={botId} flow={self} linked={linked} bot={bot} locale={locale} from={FROM_START} real={false} onStep={() => undefined} />
+        <Simulator key={flow.id} botId={botId} flow={self} linked={linked} bot={bot} locale={locale} />
       ) : (
         <FlowChecks issues={flow.issues} definition={definition} onOpen={(step) => (setOpen(step), setView('steps'))} />
       )}
@@ -286,18 +310,21 @@ function ChangeList({ before, after, changes }: { before: FlowDefinition; after:
   );
 }
 
-export function ClaudeFlows({ botId, bot, mode, problem, locale, onClose }: { botId: string; bot: DesignBot; mode: { outside: OutsideMode; flowIntro: string; timeZone: string }; problem: string | null; locale: Locale; onClose: () => void }) {
+export function ClaudeFlows({ botId, bot, mode, problem, locale, session, onCreated, onClose }: { botId: string; bot: DesignBot; mode: { outside: OutsideMode; flowIntro: string; timeZone: string }; problem: string | null; locale: Locale; session?: DesignSession; onCreated?: (made: { id: string; name: string }[]) => Promise<void>; onClose: () => void }) {
   const t = useTranslator();
   const router = useRouter();
-  const { design, error, running, since, run, rename, restart, setError } = useDesign(botId, false);
-  const [prompt, setPrompt] = useState('');
-  const [material, setMaterial] = useState<Material>(NOTHING);
+  const { design, error, running, since, run, rename, restart, setError } = useDesign(botId, false, session);
+  const [prompt, setPrompt] = useState(session?.brief ?? '');
+  const [reference, setReference] = useState('');
+  const attachments = useAttachments('bots', null);
+  const material = { reference, attachments };
   const [picked, setPicked] = useState<string | null>(null);
   const [follow, setFollow] = useState(0);
   const [outside, setOutside] = useState(true);
   const [creating, startCreate] = useTransition();
   const flow = design?.flows.find((item) => item.id === picked) ?? design?.flows[0] ?? null;
   const suggested = design && design.outside !== 'keep' && design.outside !== mode.outside ? design.outside : null;
+  useFirstRun(session, problem, (brief) => run(brief, material, [], () => setPicked(null)));
 
   const create = () => {
     if (!design) return;
@@ -311,6 +338,10 @@ export function ClaudeFlows({ botId, bot, mode, problem, locale, onClose }: { bo
         return;
       }
       if (suggested && outside) await saveFlowModeAction(botId, { ...mode, outside: suggested });
+      if (onCreated) {
+        await onCreated(made.ids.map((id, index) => ({ id, name: flows[index]?.name ?? '' })));
+        return;
+      }
       if (made.ids.length === 1) {
         router.push(`/bots/${botId}/flows/${made.ids[0]}`);
         return;
@@ -347,15 +378,16 @@ export function ClaudeFlows({ botId, bot, mode, problem, locale, onClose }: { bo
     >
       <div className="stack">
         {problem ? <Problem problem={problem} /> : null}
+        {design ? null : <Stale session={session} />}
         {error ? <Notice tone="crit">{errorText(t, error)}</Notice> : null}
         {running ? (
-          <Working since={since} document={Boolean(material.pdf || material.reference.length > 4000)} />
+          <Working since={since} document={Boolean(attachments.ids.length || reference.length > 4000)} />
         ) : !design || !flow ? (
-          <AskForm id="bf-design-prompt" prompt={prompt} material={material} busy={running} placeholder={t('botflow.claude.placeholder')} hint={t('botflow.claude.promptHint')} examples submit={t('botflow.claude.run')} onPrompt={setPrompt} onMaterial={setMaterial} onSubmit={() => run(prompt.trim(), material, [], () => setPicked(null))} />
+          <AskForm id="bf-design-prompt" prompt={prompt} material={material} busy={running} placeholder={t('botflow.claude.placeholder')} hint={t('botflow.claude.promptHint')} examples submit={t('botflow.claude.run')} onPrompt={setPrompt} onReference={setReference} onSubmit={() => run(prompt.trim(), material, [], () => setPicked(null))} />
         ) : (
           <div className="bf-design">
             <div className="bf-design-side">
-              <Notice>{design.summary || t('botflow.claude.ready')}</Notice>
+              <Notice><InlineMarkdown text={design.summary || t('botflow.claude.ready')} /></Notice>
               <ul className="bf-design-list">
                 {design.flows.map((item) => {
                   const errors = item.issues.filter((issue) => issue.level === 'error').length;
@@ -384,7 +416,7 @@ export function ClaudeFlows({ botId, bot, mode, problem, locale, onClose }: { bo
                 questions={design.questions}
                 material={material}
                 busy={creating}
-                onMaterial={setMaterial}
+                onReference={setReference}
                 onSubmit={(text) => run(text, material, design.flows, () => setFollow((value) => value + 1))}
               />
             </div>
@@ -396,17 +428,27 @@ export function ClaudeFlows({ botId, bot, mode, problem, locale, onClose }: { bo
   );
 }
 
-export function ClaudeEdit({ botId, flowId, form, bot, problem, locale, onApply, onClose }: { botId: string; flowId: string; form: FlowForm; bot: DesignBot; problem: string | null; locale: Locale; onApply: (next: FlowForm) => void; onClose: () => void }) {
+export function ClaudeEdit({ botId, flowId, form, bot, problem, locale, session, onApply, onClose }: { botId: string; flowId: string; form: FlowForm; bot: DesignBot; problem: string | null; locale: Locale; session?: DesignSession; onApply: (next: FlowForm) => void | Promise<string | null>; onClose: () => void }) {
   const t = useTranslator();
-  const { design, error, running, since, run, restart } = useDesign(botId, true);
-  const [prompt, setPrompt] = useState('');
-  const [material, setMaterial] = useState<Material>(NOTHING);
+  const { design, error, running, since, run, restart, setError } = useDesign(botId, true, session);
+  const [prompt, setPrompt] = useState(session?.brief ?? '');
+  const [applying, startApply] = useTransition();
+  const [reference, setReference] = useState('');
+  const attachments = useAttachments('bots', null);
+  const material = { reference, attachments };
   const [follow, setFollow] = useState(0);
   const named = { ...form, name: form.name.trim() || t('botflow.claude.unnamed') };
   const flow = design?.flows[0] ?? null;
   const changes = useMemo(() => (flow ? flowChanges(form, flow.form) : null), [flow, form]);
   const marks = useMemo(() => new Map<string, 'added' | 'changed'>([...(changes?.added.map((id) => [id, 'added'] as const) ?? []), ...(changes?.changed.map((id) => [id, 'changed'] as const) ?? [])]), [changes]);
   const same = !changes || (!changes.added.length && !changes.changed.length && !changes.removed.length && !changes.settings);
+  useFirstRun(session, problem, (brief) => run(brief, material, [{ id: flowId, form: named }], () => undefined));
+  const apply = (next: FlowForm) =>
+    startApply(async () => {
+      setError(null);
+      const failed = await onApply(next);
+      if (failed) setError(failed);
+    });
 
   return (
     <Modal
@@ -414,15 +456,15 @@ export function ClaudeEdit({ botId, flowId, form, bot, problem, locale, onApply,
       size="xl"
       className={cn('bf-claude', design && 'is-wide')}
       title={t('botflow.claude.change')}
-      onClose={running ? () => undefined : onClose}
+      onClose={running || applying ? () => undefined : onClose}
       footer={
         flow && !running ? (
           <>
-            <button type="button" className="btn btn-ghost" onClick={restart}>
+            <button type="button" className="btn btn-ghost" disabled={applying} onClick={restart}>
               {t('botflow.claude.restart')}
             </button>
-            <button type="button" className="btn btn-primary" disabled={same} onClick={() => onApply(flow.form)}>
-              <Icon name="check" size={15} />
+            <button type="button" className="btn btn-primary" disabled={same || applying} onClick={() => apply(flow.form)}>
+              <Icon name={applying ? 'refresh' : 'check'} size={15} className={applying ? 'spin' : undefined} />
               {t('botflow.claude.apply')}
             </button>
           </>
@@ -435,17 +477,18 @@ export function ClaudeEdit({ botId, flowId, form, bot, problem, locale, onApply,
     >
       <div className="stack">
         {problem ? <Problem problem={problem} /> : null}
+        {design ? null : <Stale session={session} />}
         {error ? <Notice tone="crit">{errorText(t, error)}</Notice> : null}
         {running ? (
-          <Working since={since} document={Boolean(material.pdf || material.reference.length > 4000)} />
+          <Working since={since} document={Boolean(attachments.ids.length || reference.length > 4000)} />
         ) : !design || !flow || !changes ? (
-          <AskForm id="bf-change-prompt" prompt={prompt} material={material} busy={running} placeholder={t('botflow.claude.changePlaceholder')} hint={t('botflow.claude.changeHint')} examples={false} submit={t('botflow.claude.runChange')} onPrompt={setPrompt} onMaterial={setMaterial} onSubmit={() => run(prompt.trim(), material, [{ id: flowId, form: named }], () => undefined)} />
+          <AskForm id="bf-change-prompt" prompt={prompt} material={material} busy={running} placeholder={t('botflow.claude.changePlaceholder')} hint={t('botflow.claude.changeHint')} examples={false} submit={t('botflow.claude.runChange')} onPrompt={setPrompt} onReference={setReference} onSubmit={() => run(prompt.trim(), material, [{ id: flowId, form: named }], () => undefined)} />
         ) : (
           <div className="bf-design">
             <div className="bf-design-side">
-              {design.summary ? <Notice>{design.summary}</Notice> : null}
+              {design.summary ? <Notice><InlineMarkdown text={design.summary} /></Notice> : null}
               <ChangeList before={form.definition} after={flow.form.definition} changes={changes} />
-              <FollowUp key={follow} questions={design.questions} material={material} busy={false} onMaterial={setMaterial} onSubmit={(text) => run(text, material, [{ id: flowId, form: flow.form }], () => setFollow((value) => value + 1))} />
+              <FollowUp key={follow} questions={design.questions} material={material} busy={applying} onReference={setReference} onSubmit={(text) => run(text, material, [{ id: flowId, form: flow.form }], () => setFollow((value) => value + 1))} />
             </div>
             <DesignedFlowView flow={flow} all={design.flows} botId={botId} bot={bot} locale={locale} marks={marks} />
           </div>

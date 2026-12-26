@@ -97,7 +97,7 @@ describe.skipIf(!url)('whatsapp bots on PostgreSQL', () => {
   });
 
   async function admin() {
-    const created = await prisma.user.create({ data: { email: `wa-admin-${suffix}-${users.length}@example.test`, name: `Admin ${suffix}`, passwordHash: 'x', role: 'ADMIN' } });
+    const created = await prisma.user.create({ data: { email: `wa-admin-${suffix}-${users.length}@example.test`, name: `Admin ${suffix}`, passwordHash: 'x', allProjects: true, role: 'ADMIN' } });
     users.push(created.id);
     fake.user = { id: created.id, email: created.email, name: created.name, role: 'ADMIN', locale: 'en' };
     return created;
@@ -205,8 +205,8 @@ describe.skipIf(!url)('whatsapp bots on PostgreSQL', () => {
     expect(graph.filter((call) => call.body?.type === 'text')).toHaveLength(1);
 
     graph.length = 0;
-    await deliver(channelId, webhook(NUMBER, [{ from: '905551112233', from_user_id: 'TR.88812345', id: `wamid.in.3.${suffix}`, timestamp: '1766000200', type: 'image', image: { id: 'm1' } }], ayse));
-    expect(graph.map((call) => (call.body?.text as { body: string } | undefined)?.body)).toEqual(['Şimdilik yalnızca yazılı mesajları okuyabiliyorum. Lütfen sorunuzu yazın.']);
+    await deliver(channelId, webhook(NUMBER, [{ from: '905551112233', from_user_id: 'TR.88812345', id: `wamid.in.3.${suffix}`, timestamp: '1766000200', type: 'audio', audio: { id: 'm1', mime_type: 'audio/ogg; codecs=opus' } }], ayse));
+    expect(graph.map((call) => (call.body?.text as { body: string } | undefined)?.body)).toEqual(['Yazı, fotoğraf, PDF ve belgeleri okuyabiliyorum. Lütfen sorunuzu yazın.']);
     expect(fake.calls).toHaveLength(2);
 
     fake.plan = [{ name: 'hand_off', input: { reason: 'iade talebi' } }];

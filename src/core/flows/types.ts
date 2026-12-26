@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { validShape } from '../workers/quantity';
 import { SEVERITIES } from '../rules/types';
+import { ATTACK_GROUPS, ATTACK_STAGES } from '../security/attacks';
+import { BLOCK_HOURS_MAX } from '../security/blocks';
 import { isTimeZone, parseCron } from './cron';
 import { GIT_REF, inputsSchema } from '../delivery/model';
 
@@ -18,6 +20,18 @@ export const triggerSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('external') }),
   z.object({ type: z.literal('regression'), resourceIds: z.array(z.string().min(1)).max(50).default([]) }),
   z.object({ type: z.literal('deploy'), resourceIds: z.array(z.string().min(1)).max(50).default([]) }),
+  z.object({
+    type: z.literal('attack'),
+    groups: z.array(z.enum(ATTACK_GROUPS)).default([]),
+    minSeverity: z.enum(SEVERITIES).default('WARN'),
+    minStage: z.enum(ATTACK_STAGES).default('attempt'),
+    resourceIds: z.array(z.string().min(1)).max(50).default([]),
+  }),
+  z.object({
+    type: z.literal('scan'),
+    profileIds: z.array(z.string().min(1)).max(50).default([]),
+    minSeverity: z.enum(SEVERITIES).default('CRIT'),
+  }),
   z.object({
     type: z.literal('schedule'),
     cron: z.string().trim().refine((value) => parseCron(value) !== null, { message: 'Not a five-field cron expression' }),
@@ -66,6 +80,19 @@ export function usesDeployValues(text: string): boolean {
 
 export function fillDeployValues(text: string, values: DeployValues): string {
   return text.replace(DEPLOY_PLACEHOLDER, (whole, field: string) => ((DEPLOY_FIELDS as readonly string[]).includes(field) ? values[field as DeployField] : whole));
+}
+
+export const ATTACK_FIELDS = ['type', 'resource', 'severity', 'stage', 'requests', 'addresses', 'sources', 'link'] as const;
+export type AttackField = (typeof ATTACK_FIELDS)[number];
+export type AttackValues = Record<AttackField, string>;
+const ATTACK_PLACEHOLDER = /\{\{\s*attack\.([a-z]+)\s*\}\}/g;
+
+export function usesAttackValues(text: string): boolean {
+  return [...text.matchAll(ATTACK_PLACEHOLDER)].length > 0;
+}
+
+export function fillAttackValues(text: string, values: AttackValues): string {
+  return text.replace(ATTACK_PLACEHOLDER, (whole, field: string) => ((ATTACK_FIELDS as readonly string[]).includes(field) ? values[field as AttackField] : whole));
 }
 
 export const actionSchema = z.discriminatedUnion('type', [
@@ -129,6 +156,13 @@ export const actionSchema = z.discriminatedUnion('type', [
       memory: z.string().trim().min(1),
     })
     .refine((action) => validShape(action), { message: 'CPU as cores or millicores, memory of at least 64Mi' }),
+  z.object({
+    type: z.literal('block'),
+    hours: z.number().int().min(0).max(BLOCK_HOURS_MAX).nullable().default(null),
+    minRequests: z.number().int().min(1).max(1_000_000).default(20),
+    most: z.number().int().min(1).max(50).default(10),
+  }),
+  z.object({ type: z.literal('scan'), profileId: z.string().max(64).default('') }),
 ]);
 export type FlowAction = z.infer<typeof actionSchema>;
 export type FlowActionType = FlowAction['type'];

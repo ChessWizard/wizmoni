@@ -4,19 +4,161 @@
 
 # Security
 
-**Govern → Security** shows a project's exposure and secrets in one place: management ports that firewall rules open to the whole internet, the age and expiry of every key, certificate and token wizmoni holds, and who may open the project. For the whole console, **Settings → Security** adds single sign-on with Google Workspace or any OpenID Connect provider, and copies the audit log to Cloud Storage, BigQuery, a SIEM or a syslog server.
+**Govern → Security** is where a project is checked and defended. wizmoni scans every resource for weak spots, reads the logs for attacks, blocks the addresses behind them, and tells you what to do first. The open ports, keys, certificates and access rights of the project are on the same page.
+
+For the whole console, **Settings → Security** adds single sign-on with Google Workspace or any OpenID Connect provider, and copies the audit log to Cloud Storage, BigQuery, a SIEM or a syslog server.
 
 ## The tabs
 
-| Tab | Question | Built from |
-|---|---|---|
-| Overview | How many things need attention, and when was the last scan? | Everything below, with the project's security settings |
-| Open ports | Which VMs accept SSH, Redis, NATS monitoring and similar ports from anywhere? | The firewall rules and VMs of the connected Google Cloud projects, read once a day |
-| Keys & certificates | Which keys are old, and which certificates and tokens run out soon? | The project's connections (CI/CD provider tokens included), resource secrets, backup targets and ingest tokens, plus key dates from IAM |
-| Certificates | Which certificates do the servers present and which were uploaded, when do they end, and do they verify? | The hourly certificate checks and the certificates uploaded here |
-| Access | Who can open this project, and with which role? | Console roles and the project's own roles |
+| Tab | Answers |
+|---|---|
+| Overview | How safe is the project, what changed, and what should be done first? |
+| Scans | What is checked, how deep and how often? What did each scan find? |
+| Attacks | Who is attacking, what do they try, did it work, and who is blocked? |
+| Open ports | Which VMs accept SSH, Redis, NATS monitoring and similar ports from anywhere? |
+| Keys & certificates | Which keys are old, and which certificates and tokens run out soon? |
+| Certificates | Which certificates do the servers present, when do they end, and do they verify? |
+| Access | Who can open this project, and what may they do in it? |
+| Settings | Where to look for attacks, how to block, what to trust, how long to keep records |
 
-Every item that needs attention also becomes a finding under **Insights** (`security.exposure`, `security.expiry`, `security.rotation`, `security.personalCredential`). It reaches the inbox, the on-call route and incidents like any other finding. The finding closes on its own once the item is gone for three evaluations in a row, which run every hour and after every scan. Accepting the risk closes it at once.
+Every resource has its own **Security** tab too, with its checks, attacks and scans.
+
+What needs attention also becomes a finding under **Insights**, so it reaches the inbox, the on-call route and incidents like any other finding. It closes by itself once a later scan passes. Accepting the risk closes it at once.
+
+## Scans
+
+A scan goes through a list of checks for each resource and says **passed**, **failed**, **could not be read** or **does not apply**. A check that cannot be read never counts as passed. Scans only read; nothing on your servers is changed.
+
+### What is checked
+
+| Area | Examples |
+|---|---|
+| Reachable from outside | Open management ports, data servers on public addresses, admin and metrics pages anybody can open, published container ports |
+| Sign-in and rights | Redis, NATS and ClickHouse without a password, PostgreSQL connections without a password check, applications running as superuser, ZITADEL policies, administrators and tokens without an end |
+| Encryption | Data servers without TLS, sites without HTTPS, old TLS versions, certificates that are not valid |
+| Web pages | Security headers, cookies, CORS; in a deep scan also private files, debug pages, folder listings, error pages, open redirects and HTTP methods |
+| Settings | Containers that control the machine or run as root, missing memory limits, passwords in plain settings, proxies without a rate limit, databases that do not log sign-ins |
+| Versions | Versions without security fixes, missing updates, images without a fixed version |
+| Backups | Data without a recent backup, backups without encryption |
+| Keys and secrets | What runs out or is old ([below](#keys-certificates-and-tokens)) |
+| Attacks in the logs | What the [attack watch](#attacks) found |
+
+There are 60 checks, and each one runs only on the kinds it fits: a Redis is asked different questions than a web app. Where a check belongs to a risk of the [OWASP Top 10](https://owasp.org/Top10/2025/), the result says which one, and the overview counts by them.
+
+### How deep
+
+| Depth | What it does |
+|---|---|
+| **Quick** | Uses what wizmoni already knows, with versions and sign-in settings. Sends almost no requests |
+| **Standard** | Also reads the settings of servers and containers, the headers of sites and the access logs |
+| **Deep** | Also asks your own sites for private files, debug pages and redirects, as an attacker would. It only reads, but the requests appear in your logs |
+
+### Scan plans
+
+Every project starts with a daily standard scan at 03:20. Change it, pause it, or add your own under **Scans → New plan**:
+
+- **What to scan**: the whole project, some kinds, or chosen resources. A whole-project plan includes the resources you add later.
+- **How deep**, which **areas**, and single checks that should be left out.
+- **How often**: a preset or your own cron schedule, with a time zone.
+- **Notifications**: the channels, from which severity on, and whether to write only when something new was found.
+
+**Scan now** starts a plan or a one-off scan at once. Results appear while the scan runs, and **Stop scan** ends it.
+
+### Reading the results
+
+The page of a scan shows what was looked at, what failed, what is new and what was fixed since the scan before. Results can be sorted by area or resource and downloaded as a file. Each failed check says what was found, why it matters and how to fix it.
+
+**What to do** on the overview puts all open problems in order: now, this week, later. Some things are intentional; [accept the risk](#accepting-a-risk) of those with a note, and they stop raising findings.
+
+## Attacks
+
+wizmoni reads new log lines every five minutes and looks for signs of attacks. It keeps counts, addresses and paths, not the lines themselves.
+
+| Log | Shows |
+|---|---|
+| Access logs of web servers, web apps and APIs | Exploits, scanners, searches for hidden pages, password guessing, bots, floods |
+| Logs of PostgreSQL, ClickHouse and NATS, and the ACL log of Redis | Refused sign-ins |
+| Events of ZITADEL | Failed sign-ins, locked accounts, new administrator rights |
+
+**Watched** lists every resource with the lines read last. A resource whose log cannot be read is blind, and the list says why.
+
+### Kinds of attacks
+
+| Group | Kinds |
+|---|---|
+| Break-in attempts | SQL injection, script injection (XSS), commands, files outside the site, requests to internal addresses, malformed requests |
+| Search for weak spots | Private files, admin pages, vulnerability scanners, hidden addresses |
+| Password attacks | One address that tries many passwords, many addresses that try a few each, refused sign-ins to a data server |
+| Floods | Far too many requests from few addresses |
+| Bots | A large share of programs in the traffic |
+| Sign-in server | Many failed sign-ins on ZITADEL, administrator rights that changed |
+
+Each attack also says how far it got:
+
+| Stage | Meaning |
+|---|---|
+| **Attempt** | The server refused, or did not know the address |
+| **Answered** | The server answered some of the requests with success. That does not prove a break-in, but look at what was returned |
+| **Possible breach** | A private file was given out, or a sign-in worked after many failed ones |
+
+The page of an attack shows the addresses with their network, the requested paths, what your server answered, related attacks and open weak spots of the same resource, what to do, and lines to paste into nginx, Caddy, Traefik, HAProxy, Envoy, Apache, ufw or iptables.
+
+### When it counts as an attack
+
+| Limit | Default |
+|---|---|
+| Failed sign-ins from one address, in 10 minutes | 20 |
+| Failed sign-ins from many addresses together, in 10 minutes | 60 |
+| Requests a minute from one address | 600 |
+| Missing pages one address asks for, in 10 minutes | 25 |
+| Share of bots in the traffic; known good crawlers are not counted | 50% |
+
+Change them under **Settings**, switch off kinds you do not want, or leave out resources. Enter your office, VPN, monitoring and partners as **trusted addresses**: they are never reported and never blocked.
+
+## Blocking addresses
+
+Block the sources of an attack from its page, or enter addresses under **Attacks → Blocked**. **Settings** decides how it is done:
+
+| Method | What happens |
+|---|---|
+| **By hand** (default) | wizmoni keeps the list and shows the lines to paste. It changes nothing itself |
+| **Google Cloud firewall** | wizmoni keeps one deny rule in the VPC network. It protects VMs and Kubernetes nodes, not Cloud Run |
+| **Cloud Armor** | wizmoni adds deny rules to the security policy in front of your load balancer |
+
+- A block ends by itself after 24 hours, or after the time you choose.
+- Private, internal and trusted addresses and ranges that are too wide are never blocked.
+- Flows and the assistant together may block at most 20 addresses an hour, so that a mistake cannot lock everyone out.
+- wizmoni changes only rules it made itself. The Google Cloud credential needs `compute.firewalls.create`, `get`, `update`, `delete` and `compute.networks.updatePolicy`, or for Cloud Armor `compute.securityPolicies.get` and `update`.
+
+## Automatic answers
+
+**Attacks → Automation** lists the [flows](08-flows.md) that react to security, with four examples to start from:
+
+| Example | What it does |
+|---|---|
+| Block attackers | Blocks the addresses behind an attack for a while |
+| Possible breach alert | Sends a critical message as soon as the signs point to a break-in |
+| Scan again after an attack | Scans a server at once when it answered an attack |
+| Tell another system | Sends the result of a scan with a critical problem to your own address |
+
+A flow can start **when an attack is seen** (kinds, severity, stage, resources) or **when a scan finds something new**. It can block, start a scan, or do anything else a flow does, such as calling a webhook, running a pipeline or restarting a service. New flows are off and in dry run until you switch them live.
+
+## Notifications
+
+| Notification | When |
+|---|---|
+| Signs of a break-in | An attack reached the stage **possible breach** |
+| Attack | An attack started or got worse, from the severity chosen under **Settings** |
+| Scan finished | By the notification settings of the scan plan |
+| Security finding | A finding of a security check opened |
+
+They go to Slack, email, webhook and the other channels like every notification; each channel chooses which of them it takes ([Notifications](10-notifications.md)).
+
+## Claude
+
+**Ask Claude** is on the overview, on a scan, on an attack and on a resource's Security tab. Claude reads the results, the attacks and the protections that are on, says what is really dangerous here, and writes an action plan. **Continue in the assistant** goes on from there.
+
+The [assistant](11-assistant.md) can answer questions such as "which servers are open to the internet?" or "did last night's attack work?". It can also prepare a scan, a block, the removal of a block, a dismissal or a protection flow. Each one is a card that you approve; nothing happens before that.
 
 ## Open management ports
 
@@ -53,9 +195,9 @@ A critical port raises a critical finding and a high-risk port raises a warning.
 2. For SSH and RDP, use Identity-Aware Proxy (`35.235.240.0/20`) or OS Login instead of an open port.
 3. Bind internal services such as Redis, NATS monitoring, ClickHouse and etcd to private addresses, and remove the external IP if the VM does not need one.
 
-The scan only reads. wizmoni never changes a firewall rule. If a Google Cloud project cannot be read (usually because of a missing role), the Overview shows the error for that project and keeps the open ports found earlier. A lost permission never makes an exposure look fixed.
+The check only reads. The one firewall rule wizmoni ever changes is its own deny rule, and only when you chose that way of [blocking addresses](#blocking-addresses). If a Google Cloud project cannot be read (usually because of a missing role), the Overview shows the error for that project and keeps the open ports found earlier. A lost permission never makes an exposure look fixed.
 
-The scan needs `roles/compute.viewer` on every Google Cloud project it reads. That role includes `compute.firewalls.list` and `compute.instances.list`. wizmoni cannot scan the ports of servers outside Google Cloud, because it has no firewall API to read there. It still checks their keys, certificates and secrets.
+The check needs `roles/compute.viewer` on every Google Cloud project it reads. That role includes `compute.firewalls.list` and `compute.instances.list`. For servers outside Google Cloud there is no firewall to read. There the [scans](#scans) look at it from the other side: container ports published to every address, data servers on public addresses, and admin or metrics pages that anybody can open.
 
 ### Accepting a risk
 
@@ -110,6 +252,8 @@ wizmoni reads a service account key's real creation date when it has `roles/iam.
 
 ### Settings
 
+These are under **Security → Settings**, below the settings for watching and blocking:
+
 | Setting | Default | Range |
 |---|---|---|
 | Key rotation (days): service account keys and ingest tokens | 90 | 7–730 |
@@ -139,19 +283,14 @@ This page covers the certificates and keys that wizmoni holds and reads. How the
 
 ## Project access
 
-By default, everyone who signs in uses every project with their console role. **Access** changes that for one project:
+**Access** shows who can open the project and what they may do in it. A new person has no project until somebody adds them.
 
-- **A project role.** Viewer, Developer, Admin or No access replaces the console role in this project only, in either direction. A developer can be an admin of their own team's project, and an admin can be kept out of a project with **No access**.
-- **Restrict this project to its members.** This hides the project from everyone without a project role. Owners always see every project, with full rights.
+- **Add to the project** gives a person a role here: Viewer, Support, Editor, Developer or Admin. The role counts in this project only; somebody can be an admin here and a viewer elsewhere.
+- **Permissions** next to a person opens the whole tree of rights. Each area can be open to look at, to work with or to change, and single rights below it can be switched on or off, for example **Resources** open but **Queries** closed.
+- **Limits for everyone in this project** close a right, or cap an area, for the project as a whole, whatever role somebody has. Owners are not affected.
+- **Restrict this project to its members** hides it even from accounts that open all projects. Owners always see every project.
 
-A few rules apply:
-
-- Changing project roles needs the configure permission in the project.
-- You can give roles only up to your own.
-- You cannot change your own role or an owner's.
-- If you restrict a project you are not a member of, wizmoni adds you as a member with your current role, so you do not lock yourself out.
-
-Every page and action in the project checks the effective role. Every action also checks that the object it changes belongs to that project.
+A few rules apply: you can give only rights you have yourself, and you cannot change your own rights or an owner's. Every page and action checks the resulting rights, and that the object belongs to this project. How roles and rights work is described in [Settings and security](12-settings-security.md#roles-and-permissions).
 
 ## Single sign-on
 
@@ -175,6 +314,7 @@ Every page and action in the project checks the effective role. Every action als
 - **Existing accounts** sign in as themselves. Disabled accounts cannot sign in.
 - **Invitations.** If an address has a pending invitation, signing in uses it: the account is created with the invited role.
 - **Create accounts on first sign-in.** Anyone else from an allowed domain gets an account with the **Role for new accounts** (or the role mapped from their groups). This option needs at least one allowed domain. Without it, only existing and invited people can sign in.
+- **A new account sees no project** until somebody adds it to one, unless its invitation said otherwise ([Projects of a person](12-settings-security.md#projects-of-a-person)).
 - Accounts created by single sign-on have no password. An admin can set one under **People**.
 
 ### Roles from groups
@@ -317,16 +457,20 @@ Changes to destinations are written to the audit log as `auditExport.created`, `
 
 | Permission | Here |
 |---|---|
-| view | Every tab and every item |
-| operate | **Scan now**, accepting a risk and reopening it |
-| configure | The security settings, rotating ingest tokens, replacing service account keys, project roles and restricting the project |
+| view | Every tab except **Settings**: scans, attacks, open ports, keys, certificates, members |
+| operate | **Scan now**, working on attacks, accepting a risk and reopening it, asking Claude |
+| configure | Scan plans, blocking addresses, replacing keys, managing members and their permissions, the security settings |
 | admin (console) | Single sign-on and audit log export |
+
+Each line of an area can be opened or closed on its own, so somebody can work on attacks without being able to block addresses ([Roles and permissions](12-settings-security.md#roles-and-permissions)).
 
 These actions are written to the audit log:
 
-- **Security:** `security.scan`, `security.accept`, `security.reopen`, `security.settings`
+- **Scans:** `security.scan.start`, `security.scan.cancel`, `security.scan`, `security.profile.create`, `security.profile.update`, `security.profile.delete`
+- **Attacks:** `security.attack.dismiss`, `security.block.add`, `security.block.remove`
+- **Risks and settings:** `security.accept`, `security.reopen`, `security.risk.accept`, `security.risk.withdraw`, `security.watch.settings`, `security.blocking.settings`, `security.settings`
 - **Rotation:** `ingestToken.rotated`, `credential.rotated`
-- **Project access:** `project.member`, `project.restricted`
+- **Project access:** `project.member`, `project.member.claims`, `project.limits`, `project.restricted`
 - **Single sign-on:** `sso.saved`, `auth.sso_signed_in`, `auth.sso_failed`, `auth.password_blocked`, and `user.role` when a sign-in changes someone's role
 - **Audit log export:** the `auditExport.*` events listed above
 
@@ -337,7 +481,8 @@ The payments project runs NATS on three Compute Engine VMs, and the team works t
 1. **An open port.** The first daily scan lists `nats-1` with ports 22 and 8222 open to `0.0.0.0/0` through the rule `allow-admin`. It is critical, because the monitoring port answers without a password. The team narrows the rule to the VPN range and leaves port 22 to Identity-Aware Proxy. The next **Scan now** drops the row, and the finding closes after three evaluations.
 2. **An old key.** The monitoring connection's service account key is 120 days old against a 90-day policy, and IAM confirms the date. An admin creates a new JSON key, pastes it into **Replace key**, checks that collection continues, and deletes the old key in Google Cloud.
 3. **A token.** The CI ingest token is rotated, and the deploy pipeline picks up the new token within the 24-hour grace period.
-4. **Access and audit.** Single sign-on with Google Workspace is limited to `example.com`, and the payments project is restricted to the payments team. Every audit event is streamed to BigQuery, so the auditors have one table to query:
+4. **An attack.** At night one address asks the payments API for `/.env`, `/wp-login.php` and forty other pages that do not exist. The attack is an **attempt**: the server refused everything. A flow blocks the address for 24 hours and writes to Slack. Claude's plan points at what the scan had found on the same server: the proxy has no rate limit. The team adds one, and the next scan passes the check.
+5. **Access and audit.** Single sign-on with Google Workspace is limited to `example.com`, and the payments project is restricted to the payments team. Every audit event is streamed to BigQuery, so the auditors have one table to query:
 
 ```sql
 SELECT `at`, user, kind, detail

@@ -15,7 +15,7 @@ import { cn } from '@/shared/lib/cn';
 import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
 import { Chip } from '@/shared/ui/primitives';
-import { ResourceMark, TechLogo, techOf } from '@/shared/ui/tech-logos';
+import { ResourceMark, TechLogo, techOf, variantOf } from '@/shared/ui/tech-logos';
 import { saveTopologyLayoutAction } from '../actions';
 
 const PAD = 32;
@@ -92,8 +92,10 @@ function onChannel(relation: RelationLive): boolean {
   return (relation.kind === 'consumes' || relation.kind === 'produces') && relation.stream !== null;
 }
 
-function roleOf(resource: ResourceSummary): KindRole {
-  return KIND_TRAITS[effectiveKind(resource.kind, resource.memberKind)].role;
+function roleOf(resource: ResourceSummary, members: ResourceSummary[] = []): KindRole {
+  const role = KIND_TRAITS[effectiveKind(resource.kind, resource.memberKind)].role;
+  if (role !== 'group') return role;
+  return members.some((member) => roleOf(member) === 'hub') ? 'hub' : 'service';
 }
 
 function statusTone(status: ResourceSummary['status']): 'ok' | 'warn' | 'crit' | 'idle' {
@@ -132,26 +134,42 @@ function channelDepths(relations: RelationLive[]): Map<string, number> {
  * services that only publish on the left, and stores and endpoints on the far right. Roles come
  * from each kind's traits, so a new kind finds its column without changes here.
  */
-function arrange(live: ProjectLive, gap: number): Arranged {
-  const byId = new Map(live.resources.map((resource) => [resource.id, resource]));
-  const clusterIds = new Set(live.resources.filter((resource) => resource.kind === 'cluster').map((resource) => resource.id));
-  const hidden = (resource: ResourceSummary) => resource.clusterId !== null && clusterIds.has(resource.clusterId);
-  const hostOf = (id: string) => {
+function arrange(live: ProjectLive, gap: number, grouped: boolean): Arranged {
+  const filled = new Set(live.resources.map((resource) => resource.stackId));
+  const resources = live.resources.filter((resource) => grouped || resource.kind !== 'stack' || !filled.has(resource.id));
+  const byId = new Map(resources.map((resource) => [resource.id, resource]));
+  const parentOf = (resource: ResourceSummary): string | null => {
+    if (resource.clusterId && byId.get(resource.clusterId)?.kind === 'cluster') return resource.clusterId;
+    return grouped && resource.stackId && byId.get(resource.stackId)?.kind === 'stack' ? resource.stackId : null;
+  };
+  const hidden = (resource: ResourceSummary) => parentOf(resource) !== null;
+  const hostOf = (id: string): string => {
     const resource = byId.get(id);
-    return resource && hidden(resource) ? (resource.clusterId as string) : id;
+    const parent = resource ? parentOf(resource) : null;
+    return parent ? hostOf(parent) : id;
   };
   const membersOf = new Map<string, ResourceSummary[]>();
-  for (const resource of live.resources) {
-    if (hidden(resource)) membersOf.set(resource.clusterId as string, [...(membersOf.get(resource.clusterId as string) ?? []), resource]);
+  for (const resource of resources) {
+    const parent = parentOf(resource);
+    if (parent) membersOf.set(parent, [...(membersOf.get(parent) ?? []), resource]);
   }
-  const visible = live.resources.filter((resource) => !hidden(resource));
+  const visible = resources.filter((resource) => !hidden(resource));
+  const drawn = new Set<string>();
   const relations = live.relations
     .map((relation) => ({ ...relation, fromId: hostOf(relation.fromId), toId: hostOf(relation.toId) }))
-    .filter((relation) => relation.fromId !== relation.toId && byId.has(relation.fromId) && byId.has(relation.toId));
+    .filter((relation) => relation.fromId !== relation.toId && byId.has(relation.fromId) && byId.has(relation.toId))
+    .sort((a, b) => Number(b.stalled) - Number(a.stalled))
+    .filter((relation) => {
+      const key = onChannel(relation) ? relation.id : `${relation.kind}:${relation.fromId}:${relation.toId}`;
+      if (drawn.has(key)) return false;
+      drawn.add(key);
+      return true;
+    });
+  const placeOf = (resource: ResourceSummary) => roleOf(resource, membersOf.get(resource.id));
 
-  const hubs = visible.filter((resource) => roleOf(resource) === 'hub');
-  const stores = visible.filter((resource) => roleOf(resource) === 'store' || roleOf(resource) === 'endpoint' || roleOf(resource) === 'host');
-  const services = visible.filter((resource) => roleOf(resource) === 'service');
+  const hubs = visible.filter((resource) => placeOf(resource) === 'hub');
+  const stores = visible.filter((resource) => ['store', 'endpoint', 'host'].includes(placeOf(resource)));
+  const services = visible.filter((resource) => placeOf(resource) === 'service');
   const readers = new Set(relations.filter((relation) => relation.kind === 'consumes').map((relation) => relation.fromId));
   const sourceIds = new Set(hubs.length ? relations.filter((relation) => relation.kind === 'produces' && !readers.has(relation.fromId)).map((relation) => relation.fromId) : []);
   const sources = services.filter((resource) => sourceIds.has(resource.id));
@@ -207,7 +225,7 @@ function arrange(live: ProjectLive, gap: number): Arranged {
       dy += PORT_ROW;
       return row;
     });
-    return { resource, role: roleOf(resource), column, x: xOf.get(column) ?? PAD, y, w: WIDTH[column], h: dy > HEAD ? dy + FOOT : HEAD, members, channels, ports, detailDy };
+    return { resource, role: placeOf(resource), column, x: xOf.get(column) ?? PAD, y, w: WIDTH[column], h: dy > HEAD ? dy + FOOT : HEAD, members, channels, ports, detailDy };
   };
 
   let hubY = TOP;
@@ -284,6 +302,17 @@ function useSubtitle() {
         return t('topology.clusterSub', { up: format.number(n('up')), size: format.number(n('size')), rate: format.rate(n('inRate')) });
       case 'machine':
         return t('topology.machineSub', { cpu: format.percent(n('cpuPct') === null ? null : (n('cpuPct') as number) / 100, 0), memory: format.percent(n('memPct') === null ? null : (n('memPct') as number) / 100, 0), containers: format.number(n('containers')) });
+      case 'webapp':
+        if (head.up === 0) return t('topology.endpointDown');
+        return n('pages') === null ? '' : t('topology.webappSub', { latency: format.number(n('latencyMs')), open: format.number((n('pages') as number) - (n('pagesDown') ?? 0)), pages: format.number(n('pages')) });
+      case 'proxy':
+        if (n('requestRate') !== null) return n('errorPct') === null ? format.rate(n('requestRate')) : t('topology.proxySub', { rate: format.rate(n('requestRate')), errors: format.percent((n('errorPct') as number) / 100, 1) });
+        return n('sites') ? t('topology.proxySites', { open: format.number((n('sites') as number) - (n('sitesDown') ?? 0)), sites: format.number(n('sites')) }) : '';
+      case 'zitadel':
+        if (n('latencyMs') === null) return t('topology.endpointDown');
+        return n('logins') === null ? `${format.number(n('latencyMs'))} ms` : t('topology.zitadelSub', { latency: format.number(n('latencyMs')), logins: format.number(n('logins')), failed: format.number(n('loginsFailed')) });
+      case 'stack':
+        return n('size') === null ? '' : t('topology.stackSub', { up: format.number(n('up') ?? 0), size: format.number(n('size')) });
       case 'endpoint':
         return head.up === 1 ? t('topology.endpointSub', { latency: format.number(n('latencyMs')), status: String(head.statusCode ?? 'tcp') }) : t('topology.endpointDown');
       default:
@@ -358,6 +387,7 @@ export function TopologyMap({ live, slug, projectId, layout, canArrange }: { liv
   const uid = useId().replace(/:/g, '');
   const [focus, setFocus] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
+  const [grouped, setGrouped] = useState(true);
   const [positions, setPositions] = useState<Positions>(layout);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -374,17 +404,23 @@ export function TopologyMap({ live, slug, projectId, layout, canArrange }: { liv
   if (!live.resources.length) return <div className="empty small">{t('topology.empty')}</div>;
 
   const names = new Map(live.resources.map((resource) => [resource.id, resource.name]));
-  const preliminary = arrange(live, GAP);
+  const preliminary = arrange(live, GAP, grouped);
   const gapCount = Math.max(1, preliminary.columns.length - 1);
   const cardsWidth = preliminary.columns.reduce((sum, item) => sum + WIDTH[item.column], 0) + PAD * 2;
   const gap = available ? Math.max(MIN_GAP, Math.min(MAX_GAP, Math.floor((available - cardsWidth) / gapCount))) : GAP;
-  const arranged = gap === GAP ? preliminary : arrange(live, gap);
+  const arranged = gap === GAP ? preliminary : arrange(live, gap, grouped);
   const cards = arranged.cards.map((card) => (positions[card.resource.id] ? { ...card, ...positions[card.resource.id] } : card));
   const byId = new Map(cards.map((card) => [card.resource.id, card]));
   const size = canvasOf(cards, PAD, arranged.size);
   const shown = available ? Math.max(Math.min(Math.floor(available), size.w), Math.round(size.w * MIN_SCALE)) : size.w;
   const scale = size.w / shown;
   const custom = Object.keys(layout).length > 0;
+  const grouping = live.resources.some((resource) => resource.stackId !== null) ? (
+    <button type="button" className="btn btn-sm" aria-pressed={!grouped} onClick={() => setGrouped((current) => !current)}>
+      <Icon name="stack" size={13} />
+      {t(grouped ? 'topology.openGroups' : 'topology.closeGroups')}
+    </button>
+  ) : null;
 
   if (available !== null && available < STACK_BELOW) {
     const section = (title: string, column: Column, render: (card: Card) => ReactNode) => {
@@ -396,7 +432,7 @@ export function TopologyMap({ live, slug, projectId, layout, canArrange }: { liv
             <Link key={card.resource.id} href={`/p/${slug}/resources/${card.resource.id}`} className={cn('topo-tile', `status-${card.resource.status}`, card.members.length > 0 && 'is-cluster')}>
               <div className="topo-tile-head">
                 <span className={cn('dot', statusTone(card.resource.status))} />
-                <ResourceMark kind={card.resource.kind} platform={card.resource.headline.platform as string | null | undefined} memberKind={card.resource.memberKind} size={15} />
+                <ResourceMark kind={card.resource.kind} platform={card.resource.headline.platform as string | null | undefined} memberKind={card.resource.memberKind} variant={variantOf(card.resource.headline)} size={15} />
                 <b className="trunc">{card.resource.name}</b>
               </div>
               <div className="xs faint mono">{subtitle(card.resource)}</div>
@@ -409,6 +445,7 @@ export function TopologyMap({ live, slug, projectId, layout, canArrange }: { liv
     };
     return (
       <div ref={box} className="topo-measure">
+        {grouping ? <div className="topo-toolbar">{grouping}</div> : null}
         <div className="topo-stack">
           {section(t('topology.col.sources'), 'sources', (card) => <PortList ports={card.ports} names={names} />)}
           {section(t('topology.col.hubs'), 'hubs', (card) => (
@@ -524,8 +561,10 @@ export function TopologyMap({ live, slug, projectId, layout, canArrange }: { liv
   };
 
   const cardBody = (card: Card) => {
-    const tech = techOf(card.resource.kind, card.resource.headline.platform as string | null | undefined, card.resource.memberKind);
-    const cluster = card.resource.kind === 'cluster';
+    const tech = techOf(card.resource.kind, card.resource.headline.platform as string | null | undefined, card.resource.memberKind, variantOf(card.resource.headline));
+    const stacked = card.resource.kind === 'stack';
+    const cluster = card.resource.kind === 'cluster' || stacked;
+    const tagWidth = stacked ? 84 : 64;
     const pillGap = 6;
     const maxPills = Math.max(1, Math.floor((card.w - 24 + pillGap) / (72 + pillGap)));
     const overflow = card.members.length > maxPills ? card.members.length - (maxPills - 1) : 0;
@@ -538,16 +577,16 @@ export function TopologyMap({ live, slug, projectId, layout, canArrange }: { liv
         <rect className="card" width={card.w} height={card.h} rx="14" />
         <circle className={`status status-${card.resource.status}`} cx="18" cy="22" r="5" />
         <text className="name" x="32" y="27">
-          {clip(card.resource.name, cluster ? 18 : 24)}
+          {clip(card.resource.name, stacked ? 15 : cluster ? 18 : 24)}
         </text>
         <text className="sub" x="18" y="45">
           {clip(subtitle(card.resource), 40)}
         </text>
         {cluster ? (
-          <g transform={`translate(${card.w - (tech ? 104 : 74)} 12)`}>
-            <rect className="cluster-tag" width="64" height="18" rx="9" />
-            <text className="cluster-tag-text" x="32" y="13" textAnchor="middle">
-              {t('topology.clusterTag')}
+          <g transform={`translate(${card.w - tagWidth - (tech ? 40 : 10)} 12)`}>
+            <rect className="cluster-tag" width={tagWidth} height="18" rx="9" />
+            <text className="cluster-tag-text" x={tagWidth / 2} y="13" textAnchor="middle">
+              {t(stacked ? 'topology.stackTag' : 'topology.clusterTag')}
             </text>
           </g>
         ) : null}
@@ -633,7 +672,7 @@ export function TopologyMap({ live, slug, projectId, layout, canArrange }: { liv
 
   return (
     <div ref={box} className="topo-measure">
-      {canArrange ? (
+      {canArrange || grouping ? (
         <div className="topo-toolbar">
           {editing ? (
             <>
@@ -663,10 +702,13 @@ export function TopologyMap({ live, slug, projectId, layout, canArrange }: { liv
             <>
               <span className="grow" />
               {custom ? <Chip>{t('topology.layoutCustom')}</Chip> : null}
-              <button type="button" className="btn btn-sm" onClick={() => setEditing(true)}>
-                <Icon name="grip" size={13} />
-                {t('topology.arrange')}
-              </button>
+              {grouping}
+              {canArrange ? (
+                <button type="button" className="btn btn-sm" onClick={() => setEditing(true)}>
+                  <Icon name="grip" size={13} />
+                  {t('topology.arrange')}
+                </button>
+              ) : null}
             </>
           )}
         </div>

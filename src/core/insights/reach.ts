@@ -72,9 +72,15 @@ export interface ReachContext {
   peerSeen?: boolean | null;
 }
 
+const OWN_TEXT = /^(?:collect|weblog)\.error\.\w+$/;
+
+export function errorParam(error: string): string {
+  return OWN_TEXT.test(error) ? `msg:${error}` : error;
+}
+
 export function failureParams(error: string, failure: FailureClass | null, reach: ReachContext | undefined): Record<string, string | number> {
   return {
-    error,
+    error: errorParam(error),
     cause: `msg:reach.cause.${failure ?? 'other'}`,
     ...(reach?.outage ? { failing: reach.outage.failing, total: reach.outage.total } : {}),
   };

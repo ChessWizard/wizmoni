@@ -2,13 +2,21 @@ import type { AssistantAction } from '@prisma/client';
 import type { ActionChange, ActionInput, ActionKind, ActionPreview, ActionStatus, ActionView, ComponentPatch } from '@/core/claude/console';
 import { ACTION_KINDS, ACTION_STATUSES, actionExpired, actionInputSchema, blockedConfigPath, configLeaves, mergeConfig, shownValue, valueAt } from '@/core/claude/console';
 import { ruleByKey } from '@/core/rules/catalog';
+import { parseRange, rangeText } from '@/core/net/cidr';
 import { configSchemaFor } from '@/core/resources/kinds';
 import type { StatusComponent } from '@/core/status/model';
 import { prisma } from '@/services/db/client';
 import { incidentByNumber } from '@/services/incidents/read';
 import { listResources } from '@/services/resources/repo';
+import { attackById } from '@/services/security/attacks';
+import { listBlocks, planBlock } from '@/services/security/blocks';
+import { runningScan } from '@/services/security/engine';
+import { securitySettings } from '@/services/security/scan';
+import { scanProfiles } from '@/services/security/scans';
 import { statusBoard } from '@/services/status/incidents';
 import { statusSettings } from '@/services/status/page';
+import { LOCALES } from '@/shared/i18n/config';
+import { translateDynamic } from '@/shared/i18n/translate';
 
 export class ActionRejected extends Error {}
 
@@ -18,6 +26,11 @@ export interface ActionRefs {
   resourceId?: string;
   ruleKey?: string;
   componentIds?: string[];
+  profileId?: string;
+  resourceIds?: string[];
+  addresses?: string[];
+  blockIds?: string[];
+  attackId?: string;
   display?: { shown: boolean; impact: string | null; publicTitle: string; components: string[] };
   before?: unknown;
 }
@@ -76,6 +89,12 @@ async function resourceOf(projectId: string, wanted: string) {
   const found = resources.find((resource) => resource.id === wanted) ?? resources.find((resource) => resource.name.toLowerCase() === lower);
   if (!found) throw new ActionRejected(`There is no resource named "${wanted}" in this project.`);
   return found;
+}
+
+async function attackOf(projectId: string, id: string) {
+  const attack = await attackById(projectId, id);
+  if (!attack) throw new ActionRejected(`There is no attack ${id} in this project. List them with get_security, part attacks.`);
+  return attack;
 }
 
 export async function actionSnapshot(project: Project, input: ActionInput, refs: ActionRefs): Promise<unknown> {
@@ -206,6 +225,59 @@ async function previewOf(project: Project, input: ActionInput): Promise<{ previe
         ...(input.config ? configLeaves(input.config).map((path) => change(`config.${path.join('.')}`, valueAt(resource.config, path), valueAt(merged, path))) : []),
       ]);
       return { preview: { target: resource.name, changes }, refs: { resourceId: resource.id } };
+    }
+    case 'security.scan': {
+      if (runningScan(project.id)) throw new ActionRejected('A security scan is already running in this project.');
+      if (input.plan) {
+        const profiles = await scanProfiles(project.id);
+        const wanted = input.plan.toLowerCase();
+        const shownNames = (name: string) => LOCALES.map((locale) => translateDynamic(locale, name, undefined, name));
+        const profile = profiles.find((item) => item.id === input.plan || shownNames(item.name).some((name) => name.toLowerCase() === wanted));
+        if (!profile) throw new ActionRejected(`There is no scan plan "${input.plan}". The plans are: ${profiles.map((item) => shownNames(item.name)[0]).join(', ') || 'none'}.`);
+        return { preview: { target: shownNames(profile.name)[0], changes: present([change('scan', undefined, 'start'), change('depth', undefined, profile.scope.depth)]) }, refs: { profileId: profile.id } };
+      }
+      const chosen = [];
+      for (const name of input.resources ?? []) chosen.push(await resourceOf(project.id, name));
+      const depth = input.depth ?? 'standard';
+      return { preview: { target: chosen.length ? chosen.map((item) => item.name).join(', ') : project.name, changes: present([change('scan', undefined, 'start'), change('depth', undefined, depth)]) }, refs: { resourceIds: chosen.map((item) => item.id) } };
+    }
+    case 'security.block': {
+      const attack = input.attack ? await attackOf(project.id, input.attack) : null;
+      const { blocking } = await securitySettings(project.id);
+      const hours = input.hours ?? blocking.hours;
+      const changes: (ActionChange | null)[] = [];
+      const wanted: string[] = [];
+      for (const address of [...new Set(input.addresses)]) {
+        const plan = await planBlock(project.id, address);
+        if (plan.refusal) throw new ActionRejected(`${plan.address}: ${translateDynamic('en', plan.refusal, { address: plan.address }, plan.refusal)}`);
+        wanted.push(plan.address);
+        changes.push(change(plan.address, 'open', hours === 0 ? 'blocked until lifted' : `blocked for ${hours} h`));
+      }
+      changes.push(change('method', undefined, translateDynamic('en', `security.block.method.${blocking.method}`, undefined, blocking.method)));
+      return { preview: { target: attack ? `${attack.type} · ${attack.resourceName}` : wanted.join(', '), changes: present(changes) }, refs: { addresses: wanted, ...(attack ? { attackId: attack.id } : {}) } };
+    }
+    case 'security.unblock': {
+      const active = (await listBlocks(project.id, { limit: 500 })).filter((block) => block.status === 'ACTIVE');
+      const rows = [...new Set(input.addresses)].map((address) => {
+        const range = parseRange(address);
+        const text = range ? rangeText(range) : address;
+        const found = active.filter((block) => block.address === text);
+        if (!found.length) throw new ActionRejected(`${address} is not blocked.`);
+        return found;
+      }).flat();
+      return { preview: { target: rows.map((block) => block.address).join(', '), changes: rows.map((block) => ({ field: block.address, from: 'blocked', to: 'open' })) }, refs: { blockIds: rows.map((block) => block.id) } };
+    }
+    case 'security.dismiss': {
+      const attack = await attackOf(project.id, input.attack);
+      if (attack.status === 'DISMISSED') throw new ActionRejected('This attack is already marked as not an attack.');
+      return { preview: { target: `${attack.type} · ${attack.resourceName}`, changes: present([change('status', attack.status, 'DISMISSED'), change('note', undefined, input.note)]) }, refs: { attackId: attack.id } };
+    }
+    case 'security.flow': {
+      const name = input.name ?? translateDynamic('en', `flow.template.${input.template}.name`, undefined, input.template);
+      return {
+        preview: { target: name, changes: present([change('flow', undefined, translateDynamic('en', `flow.template.${input.template}.body`, undefined, input.template)), change('enabled', undefined, false), change('dryRun', undefined, true)]) },
+        refs: {},
+      };
     }
   }
 }

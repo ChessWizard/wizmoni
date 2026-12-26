@@ -121,7 +121,7 @@ function sourceLines(source: SourceExplain, t: Translator, format: Format): stri
     return lines;
   }
   if (facts.type === 'resource') {
-    lines.push(t(`statusPage.explain.resource.cause.${facts.cause}` as MessageKey, { slowMs: facts.slowMs ?? '', error: facts.error ?? '' }));
+    lines.push(t(`statusPage.explain.resource.cause.${facts.cause}` as MessageKey, { slowMs: facts.slowMs ?? '', error: facts.error ? t(facts.error as MessageKey) : '' }));
     const status = `status.${facts.status}`;
     lines.push(t('statusPage.explain.resource.status', { status: hasKey(status) ? t(status as MessageKey) : facts.status }));
     if (facts.latencyMs !== null && facts.slowMs !== null) lines.push(t('statusPage.explain.resource.latency', { value: format.number(facts.latencyMs), slowMs: facts.slowMs }));

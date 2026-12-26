@@ -9,7 +9,7 @@ import { accessFor, holdsPermission, templateClaims } from '@/services/auth/clai
 import { assistantGrantsOf, roleAssistantDefaults } from '@/services/auth/assistant-access';
 import { DEFAULT_ASSISTANT, parseAssistant } from '@/core/claude/access';
 import type { AccessCatalog } from '@/features/settings/components/roles-panel';
-import { invitationState, listInvitations } from '@/services/auth/invitations';
+import { invitationState, listInvitations, projectsOfInvitation } from '@/services/auth/invitations';
 import { redirectUri, ssoView } from '@/services/auth/sso';
 import { branding, storedBranding } from '@/services/branding/branding';
 import { claudeCodeStatus } from '@/services/claude/engines';
@@ -60,7 +60,8 @@ export default async function ConsoleSettingsPage({ searchParams }: { searchPara
     const { changedAt, changedBy } = await storedAppearance();
     data.appearance = { changedAt, changedBy };
   } else if (tab === 'roles') {
-    data.roles = { catalog: await accessCatalog() };
+    const [catalog, own] = await Promise.all([accessCatalog(), accessFor(user, user.role)]);
+    data.roles = { catalog, own: own.claims };
   } else if (tab === 'people') {
     const [users, invitations, catalog, own, grants] = await Promise.all([
       prisma.user.findMany({ orderBy: { createdAt: 'asc' }, include: { memberships: { include: { project: { select: { slug: true } } } } } }),
@@ -83,7 +84,8 @@ export default async function ConsoleSettingsPage({ searchParams }: { searchPara
         lastLoginAt: row.lastLoginAt?.getTime() ?? null,
         claims: parseClaims(row.claims),
         assistant: parseAssistant(row.assistant),
-        projects: row.memberships.flatMap((member) => (isProjectRole(member.role) ? [{ slug: member.project.slug, role: member.role }] : [])),
+        allProjects: row.allProjects,
+        projects: row.memberships.flatMap((member) => (isProjectRole(member.role) ? [{ slug: member.project.slug, role: member.role, claims: parseClaims(member.claims) }] : [])),
       })),
       invitations: invitations.map((row) => ({
         id: row.id,
@@ -93,6 +95,8 @@ export default async function ConsoleSettingsPage({ searchParams }: { searchPara
         state: invitationState(row),
         createdAt: row.createdAt.getTime(),
         expiresAt: row.expiresAt.getTime(),
+        allProjects: row.allProjects,
+        projects: projectsOfInvitation(row).length,
       })),
     };
   } else if (tab === 'assistant') {

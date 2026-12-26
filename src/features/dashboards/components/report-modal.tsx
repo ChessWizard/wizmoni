@@ -7,6 +7,7 @@ import { DASHBOARD_RANGES } from '@/core/dashboards/model';
 import { RANGES } from '@/core/metrics/tiers';
 import type { ReportCadence, ReportFormat, ReportWindow } from '@/core/reports/model';
 import { REPORT_CADENCES, REPORT_FORMATS, REPORT_LINK_DAYS, REPORT_NOTE_MAX, customWindow, dateInput, periodPresets } from '@/core/reports/model';
+import { useAllowed } from '@/features/access/components/access-provider';
 import { NUMBER_LOCALE } from '@/shared/i18n/config';
 import type { ReportOverview, RunView, ScheduleView } from '@/services/reports/schedules';
 import type { MessageKey } from '@/shared/i18n/translate';
@@ -630,16 +631,18 @@ function HistoryTab({ projectId, dashboardId, overview }: { projectId: string; d
   );
 }
 
-export function ReportModal({ projectId, projectSlug, dashboardId, range, canOperate, onClose }: { projectId: string; projectSlug: string; dashboardId: string; range: DashboardRange; canOperate: boolean; onClose: () => void }) {
+export function ReportModal({ projectId, projectSlug, dashboardId, range, onClose }: { projectId: string; projectSlug: string; dashboardId: string; range: DashboardRange; onClose: () => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const message = useMessage();
   const [tab, setTab] = useState<Tab>('export');
   const [overview, setOverview] = useState<ReportOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const tabs: Tab[] = canOperate ? ['export', 'send', 'schedules', 'history'] : ['export'];
+  const canReport = allowed('dashboards.reports');
+  const tabs: Tab[] = canReport ? ['export', 'send', 'schedules', 'history'] : ['export'];
 
   useEffect(() => {
-    if (!canOperate) return;
+    if (!canReport) return;
     let live = true;
     void reportOverviewAction(projectId, dashboardId).then((result) => {
       if (!live) return;
@@ -649,7 +652,7 @@ export function ReportModal({ projectId, projectSlug, dashboardId, range, canOpe
     return () => {
       live = false;
     };
-  }, [canOperate, projectId, dashboardId]);
+  }, [canReport, projectId, dashboardId]);
 
   const body = () => {
     if (tab === 'export') return <ExportTab projectId={projectId} dashboardId={dashboardId} initialRange={range} />;

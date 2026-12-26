@@ -18,14 +18,27 @@ wizmoni offers a resource only the strategies that fit its kind and where it run
 | ClickHouse export | ClickHouse | Writes `schema.sql` (database and tables in an order that restores) and one gzip-compressed Native file per table that stores data. Portable: any ClickHouse reads it. | Your targets | `clickhouse-client < schema.sql`, then one `INSERT … FORMAT Native` per table |
 | ClickHouse native backup | ClickHouse | Runs `BACKUP … TO Disk(…) ASYNC` and follows it in `system.backups`. Needs a backup disk in the server's configuration (`backups.allowed_disk`). | On that disk; wizmoni never deletes it | `RESTORE … FROM Disk(…)` |
 | PostgreSQL dump | PostgreSQL | Runs `pg_dump --format=custom` for each chosen database (the configured one when none is chosen, or every database the user may connect to), from one consistent snapshot without stopping writes; optionally roles and tablespaces with `pg_dumpall --globals-only --no-role-passwords`. `pg_dump` must be at least the server's major version ([Watching PostgreSQL](25-postgres.md)). | Your targets | `pg_restore --clean --if-exists --no-owner -d <database> <file>.dump`; `psql -f globals.sql` first for roles |
+| ZITADEL export | ZITADEL, self-hosted or Cloud | Asks ZITADEL for its own export (`POST /admin/v1/export`): organizations, users, projects, applications and grants, written as a file its import takes back, plus the instance settings that can be read, without their secrets. Password hashes and one-time code secrets only when every target encrypts. Needs an API token on the resource ([Watching ZITADEL](46-zitadel.md)). | Your targets | `curl -X POST … --data @zitadel-export.json <address>/admin/v1/import` |
+| Web server configuration | nginx, Caddy, Traefik, HAProxy, Envoy and Apache | On Docker, every file of the configuration folder as it is; on Kubernetes, the ConfigMaps the workload mounts, ready for `kubectl apply`; with only an admin address, what Caddy, Traefik or Envoy has loaded. Passwords are masked and private keys left out unless every target encrypts. | Your targets | `docker cp`, a configuration test and a reload; `kubectl apply -f config`; for Caddy `POST /load` |
+| Whole product group | A product group ([Projects and resources](03-projects-resources.md)) | Backs up every member, or the chosen ones, in one run: each with its own strategy, into its own folder of one set. When one member fails the run fails, so a set is always complete. | Your targets | Each member's own commands, starting in its folder |
 | Platform definition | Anything on Cloud Run, Kubernetes or Docker | Saves the service, worker pool, workload or container definition, without what the platform writes itself. Environment values are masked unless every target encrypts. | Your targets | `curl -X PATCH …` for Cloud Run, `kubectl apply -f`, `docker compose up -d` |
 | Compute Engine disk snapshot | Anything on a Compute Engine VM | Snapshots the VM's disks through the Compute API. Crash-consistent. | In Compute Engine, in the storage location you choose | Create a disk from the snapshot and attach it |
 
 Every set carries `RESTORE.txt` with these commands written out for its own files. Stream backups need the `nats` CLI on the wizmoni server (it is in the container image) and a client URL on the resource or on one of the cluster's members. Credentials, NKeys, `.creds` files and TLS material reach the CLI through its environment and private temporary files, never the command line.
 
+## What is protected
+
+The top of the page lists every resource that holds data and says how it stands: **up to date**, **out of date** (nothing succeeded for two intervals), **first run pending**, **policy is off**, **settings only** (a policy saves how the workload runs, but not its data) or **no backup**, with the last success and the strategies that fit. **Add policy** in a row opens the form for that resource. Resources that only have settings to save, such as web apps, are shown on request.
+
+One backup can protect more than its own resource: a product group's policy covers its members, a dump of one PostgreSQL server covers the others of its cluster, and a dump of ZITADEL's PostgreSQL database covers the ZITADEL that keeps everything in it.
+
+Every resource that can be backed up has a **Backups** tab of its own: the same page, for that resource and its members only.
+
+> Restoring a ZITADEL database needs the instance's master key (`ZITADEL_MASTERKEY`). wizmoni never sees it; keep it where you keep your other keys, or the restored database cannot be read.
+
 ## Check first, then switch on
 
-A new policy is saved **off**. **Check (dry run)** — on the form before saving and on every saved policy — reads the resource and the target without writing anything: the streams, tables or keys it would copy with their sizes as measured, whether the target can take them, and what to expect (a Redis snapshot that has to be forked, a ClickHouse server with no backup disk, environment values that would be masked). Switch the policy on when the check reads right. Saving a policy, switching it on or off and every successful run are written to the audit log.
+A new policy is saved **off**. **Check (dry run)** — on the form before saving and on every saved policy — reads the resource and the target without writing anything: the streams, tables or keys it would copy with their sizes as measured, whether the target can take them, and what to expect (a Redis snapshot that has to be forked, a ClickHouse server with no backup disk, environment values that would be masked). Switch the policy on when the check reads right. **Edit** changes a saved policy without losing its history. Saving a policy, switching it on or off and every successful run are written to the audit log.
 
 ## The practices it follows
 
@@ -98,7 +111,7 @@ Everything needed is in the folder; `RESTORE.txt` has it with the folder's own n
 ```bash
 sha256sum -c SHA256SUMS                       # on macOS: shasum -a 256 -c SHA256SUMS
 export WIZMONI_BACKUP_KEY='<passphrase>'
-for f in $(find . -name '*.enc'); do openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 -in "$f" -out "${f%.enc}" -pass env:WIZMONI_BACKUP_KEY && rm "$f"; done
+find . -name '*.enc' -exec sh -c 'for f; do openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 -in "$f" -out "${f%.enc}" -pass env:WIZMONI_BACKUP_KEY && rm "$f"; done' _ {} +
 NATS_URL=nats://nats.example.com:4222 nats stream restore ./orders
 ```
 
@@ -113,7 +126,7 @@ Practise a restore into a test server now and then: a backup nobody has restored
 
 ## Schedule, retention and alerts
 
-A policy runs every N minutes (daily by default); the scheduler checks every 30 seconds. After a successful run, retention removes what the rule no longer keeps from every place it was delivered to. **Run now** starts a run immediately; a flow can run a policy too. Success and failure are notified: a failure is critical, an overdue policy a warning. Insights adds two findings: **Data without a backup** for a data store that no enabled policy covers, and **Backups keep failing** while the latest runs of a policy all failed. Disk snapshots and ClickHouse native backups are not pruned by wizmoni; their own tools keep or delete them.
+A policy runs every N minutes (daily by default); the scheduler checks every 30 seconds. After a successful run, retention removes what the rule no longer keeps from every place it was delivered to. **Run now** starts a run immediately; a flow can run a policy too. Success and failure are notified: a failure is critical, an overdue policy a warning. Insights adds two findings: **Data without a backup** for a data store whose data no enabled policy saves, and **Backups keep failing** while the latest runs of a policy all failed. Disk snapshots and ClickHouse native backups are not pruned by wizmoni; their own tools keep or delete them.
 
 The run list shows the newest runs first, 30 at a time; **Show more** brings older ones, and the policy picker above it narrows the list to one policy.
 

@@ -4,12 +4,14 @@ import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import useSWR from 'swr';
 import type { RunDiagnosisResult } from '@/core/delivery/diagnosis';
+import { useAllowed } from '@/features/access/components/access-provider';
 import { ModelPicker, useModelChoice, useModelPick } from '@/features/assistant/components/ask-claude';
 import type { RunDiagnosisView } from '@/services/delivery/diagnosis';
 import { useFormat } from '@/shared/lib/format';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { Icon } from '@/shared/ui/icons';
+import { InlineMarkdown } from '@/shared/ui/markdown';
 import type { Tone } from '@/shared/ui/primitives';
 import { ButtonLink, Chip, Notice } from '@/shared/ui/primitives';
 import { diagnoseRunAction, runChatAction, runDiagnosesAction } from '../actions';
@@ -23,7 +25,7 @@ function DiagnosisBody({ diagnosis, analysisId, slug }: { diagnosis: RunDiagnosi
   return (
     <div className="stack" style={{ gap: 10 }}>
       <p className="small" style={{ margin: 0, fontWeight: 600 }}>
-        {diagnosis.summary}
+        <InlineMarkdown text={diagnosis.summary} />
       </p>
       <div className="row wrap" style={{ gap: 6 }}>
         <Chip tone="info">{t(`delivery.diagnosis.category.${diagnosis.category}` as MessageKey)}</Chip>
@@ -104,7 +106,8 @@ async function fetchDiagnoses(projectId: string, runId: string): Promise<RunDiag
   throw new Error(result.error);
 }
 
-export function RunDiagnosis({ project, runId, canOperate }: { project: { id: string; slug: string }; runId: string; canOperate: boolean }) {
+export function RunDiagnosis({ project, runId }: { project: { id: string; slug: string }; runId: string }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const router = useRouter();
@@ -149,7 +152,7 @@ export function RunDiagnosis({ project, runId, canOperate }: { project: { id: st
           <Icon name="assistant" size={15} />
           <strong className="small">{t('delivery.diagnosis.title')}</strong>
         </div>
-        {canOperate ? (
+        {allowed('delivery.runs.claude') ? (
           <div className="row wrap" style={{ gap: 8 }}>
             <ModelPicker choice={choice} value={pick} onChange={setPick} />
             <button type="button" className="btn btn-sm btn-primary" disabled={pending} onClick={diagnose}>
@@ -179,7 +182,7 @@ export function RunDiagnosis({ project, runId, canOperate }: { project: { id: st
       {current && current.status === 'FAILED' ? <Notice tone="warn">{current.error ?? t('delivery.diagnosis.failed')}</Notice> : null}
       {current && current.status === 'RUNNING' && !pending ? <Notice>{t('delivery.diagnosis.inProgress')}</Notice> : null}
       {current?.diagnosis ? <DiagnosisBody diagnosis={current.diagnosis} analysisId={current.id} slug={project.slug} /> : null}
-      {items && !items.length && !pending ? <p className="small muted" style={{ margin: 0 }}>{canOperate ? t('delivery.diagnosis.empty') : t('delivery.diagnosis.emptyView')}</p> : null}
+      {items && !items.length && !pending ? <p className="small muted" style={{ margin: 0 }}>{allowed('delivery.runs.claude') ? t('delivery.diagnosis.empty') : t('delivery.diagnosis.emptyView')}</p> : null}
       {current?.diagnosis ? (
         <div className="xs faint">
           {t('delivery.diagnosis.meta', { model: current.model ?? '—', time: format.ago(current.at) })}

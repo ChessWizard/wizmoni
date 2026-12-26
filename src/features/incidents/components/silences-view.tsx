@@ -3,6 +3,7 @@
 import { useState, useTransition } from 'react';
 import { nextRuns, parseCron } from '@/core/flows/cron';
 import type { MaintenanceInput } from '@/core/incidents/silence';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { IncidentDirectory, MaintenanceRow, SilenceRow } from '@/services/incidents/read';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { translateDynamic } from '@/shared/i18n/translate';
@@ -18,7 +19,8 @@ import { MultiPick, fromLocalInput, toLocalInput } from './shared';
 type Severity = 'INFO' | 'WARN' | 'CRIT';
 const TIME_ZONES = ['UTC', 'Europe/Istanbul', 'Europe/London', 'Europe/Berlin', 'America/New_York', 'America/Los_Angeles', 'Asia/Dubai', 'Asia/Singapore'];
 
-export function SilencesView({ project, silences, windows, directory, ruleKeys, canOperate, canConfigure }: { project: { id: string }; silences: SilenceRow[]; windows: MaintenanceRow[]; directory: IncidentDirectory; ruleKeys: string[]; canOperate: boolean; canConfigure: boolean }) {
+export function SilencesView({ project, silences, windows, directory, ruleKeys }: { project: { id: string }; silences: SilenceRow[]; windows: MaintenanceRow[]; directory: IncidentDirectory; ruleKeys: string[] }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const locale = useLocale();
   const format = useFormat();
@@ -40,7 +42,7 @@ export function SilencesView({ project, silences, windows, directory, ruleKeys, 
               <input type="checkbox" checked={showExpired} onChange={(event) => setShowExpired(event.target.checked)} />
               {t('silences.showExpired')}
             </label>
-            {canOperate ? (
+            {allowed('incidents.silences.manage') ? (
               <button type="button" className="btn btn-sm btn-primary" onClick={() => setSilenceOpen(true)}>
                 <Icon name="plus" size={13} />
                 {t('silences.new')}
@@ -99,7 +101,7 @@ export function SilencesView({ project, silences, windows, directory, ruleKeys, 
                       <Chip tone={row.state === 'active' ? 'warn' : row.state === 'scheduled' ? 'info' : 'muted'}>{t(`silences.state.${row.state}`)}</Chip>
                     </td>
                     <td>
-                      {canOperate && row.state !== 'expired' ? (
+                      {allowed('incidents.silences.manage') && row.state !== 'expired' ? (
                         <ConfirmButton label={t('silences.expire')} small variant="ghost" title={t('silences.expireTitle')} body={t('silences.expireBody')} confirmLabel={t('silences.expire')} onConfirm={() => expireSilenceAction(row.id)} />
                       ) : null}
                     </td>
@@ -114,7 +116,7 @@ export function SilencesView({ project, silences, windows, directory, ruleKeys, 
         title={t('maintenance.title')}
         icon="wrench"
         actions={
-          canConfigure ? (
+          allowed('incidents.silences.maintenance') ? (
             <button type="button" className="btn btn-sm btn-primary" onClick={() => setEditing('new')}>
               <Icon name="plus" size={13} />
               {t('maintenance.new')}
@@ -159,7 +161,7 @@ export function SilencesView({ project, silences, windows, directory, ruleKeys, 
                     <Chip tone="crit">{t('maintenance.allResources')}</Chip>
                   )}
                 </div>
-                {canConfigure ? (
+                {allowed('incidents.silences.maintenance') ? (
                   <div className="row wrap" style={{ gap: 6 }}>
                     <button type="button" className="btn btn-sm btn-ghost" onClick={() => setEditing(row)}>
                       <Icon name="edit" size={13} />

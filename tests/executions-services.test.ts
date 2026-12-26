@@ -56,6 +56,8 @@ function runTarget(): Reachable {
     docker: null,
     kube: null,
     platformSecret: {},
+    product: null,
+    resource: {} as never,
   };
 }
 

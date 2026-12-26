@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { AUDIT_EXPORT_KINDS, AUDIT_EXPORT_START } from '@/core/audit/export';
 import { PROJECT_ROLES } from '@/core/auth/access';
+import { AREAS, LEVELS } from '@/core/auth/claims';
+import { FEATURE_KEYS } from '@/core/auth/features';
 import { ROLES } from '@/core/auth/roles';
 import { PASSWORD_MODES, SSO_PROVIDERS } from '@/core/auth/sso';
 import { BACKUP_STRATEGIES } from '@/core/backups/types';
@@ -22,7 +24,9 @@ import { GENERATE_STYLES } from '@/core/environments/generate';
 import { ENTRY_TYPES, ENV_FILE_FORMATS, STAGES, STORE_KINDS, TARGET_KINDS } from '@/core/environments/model';
 import { CHANGE_ACTIONS, CHANGE_REASONS, PLACEMENTS, TARGET_STATES } from '@/core/environments/plan';
 import { INGEST_SCOPES } from '@/core/ingest/tokens';
-import { NOTIFICATION_KINDS } from '@/core/notifications/types';
+import { failureParams } from '@/core/insights/reach';
+import { LOG_LEVEL_FILTERS } from '@/core/logs/query';
+import { NOTIFICATION_GROUPS, NOTIFICATION_KINDS, SELECTABLE_KINDS } from '@/core/notifications/types';
 import { OBSERVE_RULES, OBSERVE_SOURCES } from '@/core/observe/rules';
 import { ACCESS_ABILITIES, INSTALL_ACCESS, UPGRADE_MODES } from '@/core/onprem/access';
 import { ATTENTION_KEYS } from '@/core/onprem/attention';
@@ -41,6 +45,8 @@ import { RESOURCE_KINDS, WORKER_PLATFORMS } from '@/core/resources/kinds';
 import { RULES } from '@/core/rules/catalog';
 import { SEVERITIES } from '@/core/rules/types';
 import { SEARCH_KINDS } from '@/core/search/rank';
+import { ATTACK_TYPES } from '@/core/security/attacks';
+import { OWASP_RISKS, SECURITY_CHECKS } from '@/core/security/checks';
 import { SECURITY_KINDS, SECURITY_STATES } from '@/core/security/inventory';
 import { PORT_SERVICES } from '@/core/security/ports';
 import { COMPONENT_SOURCES, STATUS_LEVELS } from '@/core/status/model';
@@ -50,6 +56,7 @@ import { PROJECT_TABS } from '@/features/settings/project-tabs';
 import { SETTINGS_TABS } from '@/features/settings/tabs';
 import en from '@/shared/i18n/messages/en.json';
 import tr from '@/shared/i18n/messages/tr.json';
+import { ownText } from '@/shared/i18n/translate';
 
 const EN = en as Record<string, string>;
 const TR = tr as Record<string, string>;
@@ -93,7 +100,20 @@ describe('keys chosen at runtime', () => {
   it('cover every enumerated value the screens print', () => {
     const families: [string, readonly string[]][] = [
       ['notif.kind.', NOTIFICATION_KINDS],
+      ['notif.kindAbout.', SELECTABLE_KINDS],
+      ['notif.group.', NOTIFICATION_GROUPS.map((group) => group.key)],
+      ['logs.level.', LOG_LEVEL_FILTERS],
+      ['system.via.', ['entry', 'calls', 'consumes', 'produces', 'uses', 'depends']],
+      ['attack.type.', ATTACK_TYPES],
+      ['scan.check.', SECURITY_CHECKS.map((check) => check.key)],
+      ['scan.area.', [...new Set(SECURITY_CHECKS.map((check) => check.area))]],
+      ['scan.owasp.', OWASP_RISKS],
       ['role.', ROLES],
+      ['claims.area.', AREAS],
+      ['claims.area.', AREAS.map((area) => `${area}Hint`)],
+      ['claims.level.', LEVELS],
+      ['claims.feature.', FEATURE_KEYS],
+      ['claims.featureHint.', FEATURE_KEYS],
       ['severity.', SEVERITIES],
       ['status.', ['UP', 'DEGRADED', 'DOWN', 'UNKNOWN']],
       ['kind.', RESOURCE_KINDS],
@@ -153,7 +173,7 @@ describe('keys chosen at runtime', () => {
       ['costs.savings.kindHint.', SAVING_KINDS],
       ['costs.savings.fix.', SAVING_KINDS],
       ['costs.unit.key.', VOLUME_KEYS],
-      ['security.tab.', ['overview', 'exposure', 'keys', 'access']],
+      ['security.tab.', ['overview', 'scans', 'attacks', 'exposure', 'keys', 'certificates', 'access', 'settings']],
       ['env.stage.', STAGES],
       ['env.stageHint.', STAGES],
       ['env.type.', ENTRY_TYPES],
@@ -317,6 +337,22 @@ describe('keys chosen at runtime', () => {
     }
     expect(keys.size).toBeGreaterThan(80);
     for (const key of keys) expect(EN, key).toHaveProperty([key]);
+  });
+
+  it('cover what a collection says about itself, on the card, in a finding and for Claude', () => {
+    const keys = new Set<string>();
+    for (const file of [...sources('src/services/collectors'), ...sources('src/services/weblogs')]) {
+      for (const match of readFileSync(file, 'utf8').matchAll(/'((?:collect|weblog)\.error\.\w+)'/g)) keys.add(match[1]);
+    }
+    expect(keys.size).toBeGreaterThan(3);
+    for (const key of keys) {
+      expect(EN, key).toHaveProperty([key]);
+      expect(failureParams(key, null, undefined).error).toBe(`msg:${key}`);
+      expect(ownText(key)).toBe((EN as Record<string, string>)[key]);
+    }
+    expect(failureParams('connect ECONNREFUSED', null, undefined).error).toBe('connect ECONNREFUSED');
+    expect(ownText('connect ECONNREFUSED')).toBe('connect ECONNREFUSED');
+    expect(ownText(null)).toBeNull();
   });
 
   it('cover every planning error the services can raise', () => {

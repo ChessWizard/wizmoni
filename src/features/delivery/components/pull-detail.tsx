@@ -6,6 +6,7 @@ import { useMemo, useRef, useState, useTransition } from 'react';
 import type { ImpactResult } from '@/core/delivery/impact';
 import type { MergeBlocker, MergeMethod, ReviewEvent } from '@/core/delivery/pulls';
 import { MERGE_METHODS } from '@/core/delivery/pulls';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { TargetView } from '@/services/delivery/pipelines';
 import type { PullDetail } from '@/services/delivery/pulls';
 import type { MessageKey } from '@/shared/i18n/translate';
@@ -102,7 +103,8 @@ function Readiness({ detail }: { detail: PullDetail }) {
   );
 }
 
-function Landing({ detail, base, canConfigure }: { detail: PullDetail; base: string; canConfigure: boolean }) {
+function Landing({ detail, base }: { detail: PullDetail; base: string }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const reached = detail.links.filter((link) => link.files > 0);
   return (
@@ -145,7 +147,7 @@ function Landing({ detail, base, canConfigure }: { detail: PullDetail; base: str
       ) : (
         <p className="small muted">
           {t('delivery.pull.lands.noLinks')}{' '}
-          {canConfigure ? (
+          {allowed('delivery.connections.links') ? (
             <Link href={`${base}?tab=repositories`} className="link-btn">
               {t('delivery.targets.manage')}
             </Link>
@@ -240,7 +242,8 @@ function Merge({ project, detail }: { project: { id: string; slug: string }; det
   );
 }
 
-function Trail({ project, detail, targets, canOperate }: { project: { id: string; slug: string }; detail: PullDetail; targets: TargetView[]; canOperate: boolean }) {
+function Trail({ project, detail, targets }: { project: { id: string; slug: string }; detail: PullDetail; targets: TargetView[] }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const [deploying, setDeploying] = useState<TargetView | null>(null);
@@ -261,7 +264,7 @@ function Trail({ project, detail, targets, canOperate }: { project: { id: string
       }
       icon="rocket"
       actions={
-        canOperate && deployable.length ? (
+        allowed('delivery.runs.start') && deployable.length ? (
           <span className="row wrap" style={{ gap: 6 }}>
             {deployable.map((target) => (
               <button key={target.linkId} type="button" className="btn btn-sm" onClick={() => setDeploying(target)}>
@@ -346,15 +349,12 @@ export function PullDetailView({
   project,
   detail,
   targets,
-  canOperate,
-  canConfigure,
 }: {
   project: { id: string; slug: string };
   detail: PullDetail;
   targets: TargetView[];
-  canOperate: boolean;
-  canConfigure: boolean;
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const params = useSearchParams();
@@ -365,7 +365,7 @@ export function PullDetailView({
   const files = useRef<FilesHandle>(null);
   const pull = detail.pull;
   const open = pull.state === 'open' || pull.state === 'draft';
-  const canReview = canOperate && open;
+  const canReview = allowed('delivery.pulls.review') && open;
   const base = `/p/${project.slug}/delivery`;
   const latest = detail.codeReviews.find((item) => item.status === 'SUCCEEDED') ?? null;
   const problems = useMemo(() => problemMarkers(latest), [latest]);
@@ -493,7 +493,7 @@ export function PullDetailView({
         <div className="stack-lg">
           <div className="grid cols-2 pull-top">
             <Readiness detail={detail} />
-            <Landing detail={detail} base={base} canConfigure={canConfigure} />
+            <Landing detail={detail} base={base} />
           </div>
           <PullImpactPanel
             project={project}
@@ -502,13 +502,12 @@ export function PullDetailView({
             headSha={pull.headSha}
             analyses={detail.analyses}
             links={detail.links}
-            canOperate={canOperate}
             canDraft={canReview}
             onUseDraft={applyDraft}
           />
-          {canOperate && pull.state !== 'merged' && pull.state !== 'closed' ? <Merge project={project} detail={detail} /> : null}
-          {pull.state === 'merged' ? <Trail project={project} detail={detail} targets={targets} canOperate={canOperate} /> : null}
-          <Conversation project={project} detail={detail} canComment={canOperate} onJump={jump} />
+          {allowed('delivery.pulls.merge') && pull.state !== 'merged' && pull.state !== 'closed' ? <Merge project={project} detail={detail} /> : null}
+          {pull.state === 'merged' ? <Trail project={project} detail={detail} targets={targets} /> : null}
+          <Conversation project={project} detail={detail} canComment={allowed('delivery.pulls.review')} onJump={jump} />
         </div>
       </div>
 
@@ -523,7 +522,6 @@ export function PullDetailView({
           number={pull.number}
           headSha={pull.headSha}
           reviews={detail.codeReviews}
-          canOperate={canOperate}
           canDraft={canReview}
           review={review}
           setReview={setReview}

@@ -24,7 +24,7 @@ describe.skipIf(!url)('the look of the console on PostgreSQL', () => {
   });
   const signIn = async (name: string, role: Role) => {
     const { prisma } = await load();
-    const user = await prisma.user.create({ data: { email: `${name}@${domain}`, name, role, passwordHash: 'x' } });
+    const user = await prisma.user.create({ data: { email: `${name}@${domain}`, name, role, passwordHash: 'x', allProjects: true } });
     state.user = { id: user.id, role: user.role, name: user.name, email: user.email, claims: {} };
     return user;
   };

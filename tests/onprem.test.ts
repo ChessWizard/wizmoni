@@ -35,9 +35,9 @@ describe('project types', () => {
     const item = PROJECT_SECTIONS.flatMap((section) => section.items).find((entry) => entry.segment === 'onprem');
     if (!item) throw new Error('no entry');
     expect(['CLOUD', 'ONPREM', 'HYBRID'].map((environment) => opensItem(item, { environment }))).toEqual([false, true, true]);
-    expect(opensItem(item, { environment: 'ONPREM', areas: ['insights'] })).toBe(false);
-    expect(opensItem(item, { environment: 'ONPREM', areas: ['insights', 'onprem'] })).toBe(true);
-    expect(opensItem(item, { environment: 'CLOUD', areas: ['onprem'] })).toBe(false);
+    expect(opensItem(item, { environment: 'ONPREM', segments: ['insights'] })).toBe(false);
+    expect(opensItem(item, { environment: 'ONPREM', segments: ['insights', 'onprem'] })).toBe(true);
+    expect(opensItem(item, { environment: 'CLOUD', segments: ['onprem'] })).toBe(false);
     const untyped = PROJECT_SECTIONS.flatMap((section) => section.items).filter((entry) => !entry.trait);
     expect(untyped.every((entry) => opensItem(entry, { environment: 'CLOUD' }))).toBe(true);
   });

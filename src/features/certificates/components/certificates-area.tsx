@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import type { CertificateFacts, ExpirySteps } from '@/core/certs/types';
 import { effectiveSteps, expiryLevel } from '@/core/certs/types';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { CertificateRow, UploadKind } from '@/services/certs/store';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -177,8 +178,6 @@ function CertificateDetail({
   row,
   resources,
   steps,
-  canOperate,
-  canConfigure,
   onClose,
   onReplace,
 }: {
@@ -187,11 +186,10 @@ function CertificateDetail({
   row: CertificateRow;
   resources: AreaResource[];
   steps: ExpirySteps;
-  canOperate: boolean;
-  canConfigure: boolean;
   onClose: () => void;
   onReplace: (row: CertificateRow) => void;
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const router = useRouter();
@@ -221,7 +219,7 @@ function CertificateDetail({
             <Icon name="download" size={13} />
             {t('certs.download')}
           </button>
-          {uploaded && canConfigure ? (
+          {uploaded && allowed('resources.certificates.manage') ? (
             <>
               <button type="button" className="btn btn-sm" onClick={() => onReplace(row)}>
                 <Icon name="refresh" size={13} />
@@ -285,7 +283,7 @@ function CertificateDetail({
         <div className="stack">
           <span className="eyebrow">{t('certs.usage.title')}</span>
           {row.address ? <div className="mono xs">{row.address}</div> : null}
-          {uploaded && canConfigure ? (
+          {uploaded && allowed('resources.certificates.manage') ? (
             <UsageEditor projectId={projectId} row={row} resources={resources} onSaved={() => router.refresh()} />
           ) : row.usage.length ? (
             <div className="row wrap" style={{ gap: 6 }}>
@@ -312,7 +310,7 @@ function CertificateDetail({
             value={row.alert}
             defaults={steps}
             slug={slug}
-            disabled={!canConfigure}
+            disabled={!allowed('resources.certificates.manage')}
             defaultsLabel={t('certs.alert.defaults', { ...steps })}
             onSave={async (alert) => {
               const result = await setCertificateAlertAction(projectId, row.id, alert);
@@ -322,7 +320,7 @@ function CertificateDetail({
             }}
           />
         </div>
-        {canOperate && (row.kind === 'server' || row.kind === 'client') ? (
+        {allowed('resources.certificates.renew') && (row.kind === 'server' || row.kind === 'client') ? (
           <div className="stack">
             <span className="eyebrow">{t('certs.keyCheck.title')}</span>
             <KeyCheck projectId={projectId} row={row} />
@@ -458,17 +456,14 @@ export function CertificatesArea({
   rows,
   resources,
   steps,
-  canOperate,
-  canConfigure,
 }: {
   projectId: string;
   slug: string;
   rows: CertificateRow[];
   resources: AreaResource[];
   steps: ExpirySteps;
-  canOperate: boolean;
-  canConfigure: boolean;
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const attention = rows.filter((row) => ['crit', 'warn'].includes(toneOf(row, steps)));
@@ -484,7 +479,7 @@ export function CertificatesArea({
         icon="lock"
         bodyClassName="stack"
         actions={
-          canConfigure ? (
+          allowed('resources.certificates.manage') ? (
             <button type="button" className="btn btn-sm btn-primary" onClick={() => setUploading({ replacing: null })}>
               <Icon name="upload" size={13} />
               {t('certs.upload.open')}
@@ -556,8 +551,6 @@ export function CertificatesArea({
           row={open}
           resources={resources}
           steps={steps}
-          canOperate={canOperate}
-          canConfigure={canConfigure}
           onClose={() => setOpenId(null)}
           onReplace={(row) => {
             setOpenId(null);

@@ -5,6 +5,7 @@ import type { AskType, ClaudeUse, FieldType, FlowAssign, FlowRule, FlowStep, For
 import { ASK_TYPES, CLAUDE_USES, FIELD_TYPES, MARK_MAX, REQUEST_METHODS, RULE_OPS, STEP_NAME_MAX, SYSTEM_VARS, TEMPLATE_CATEGORIES, VALUE_TYPES, VAR_NAME, WA, WAIT_FOR, WAIT_UNITS, freeId, optionsOf, varFrom, waitsForChoice } from '@/core/botflow/model';
 import { plainValue } from '@/core/botflow/text';
 import { sampleValues } from '@/core/botflow/templates';
+import { useAllowed } from '@/features/access/components/access-provider';
 import { useTranslator } from '@/shared/i18n/provider';
 import { useFormat } from '@/shared/lib/format';
 import type { IconName } from '@/shared/ui/icons';
@@ -384,6 +385,7 @@ export function pathsOf(data: unknown, limit = 60): { path: string; value: strin
 }
 
 function RequestForm({ step, change }: Props<'request'>) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const { botId, flowId, definition } = useEditing();
@@ -450,7 +452,7 @@ function RequestForm({ step, change }: Props<'request'>) {
       </div>
       <div className="bf-try">
         <span className="row wrap">
-          <button type="button" className="btn btn-sm" disabled={pending} onClick={attempt}>
+          <button type="button" className="btn btn-sm" disabled={pending || !allowed('bots.try.live')} onClick={attempt}>
             <Icon name={pending ? 'refresh' : 'play'} size={13} className={pending ? 'spin' : undefined} />
             {t('botflow.form.tryRequest')}
           </button>

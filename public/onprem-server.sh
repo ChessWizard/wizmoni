@@ -9,7 +9,7 @@ export LC_ALL COPYFILE_DISABLE
 TOOL_VERSION=1.1.0
 STATE_NAME=.onprem
 AGENT_FILE=onprem-access.mjs
-AGENT_SHA256=e48ad7ec1bc940e67296bea9fb97106a0d25de94be7f95b6e6fb3a12744ecfde
+AGENT_SHA256=b823e93e0689e71e3c04d6ec1ec57a8e9c0abe7943d2a9d29b00f32b06674f1b
 AGENT_IMAGE=node:22-alpine3.24@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a
 GRANTS='observe logs data export operate settings commands assistant'
 UNITS=/etc/systemd/system

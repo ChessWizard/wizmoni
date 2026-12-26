@@ -5,6 +5,7 @@ import { useMemo, useState, useTransition } from 'react';
 import type { ConflictSuggestion } from '@/core/delivery/conflicts';
 import type { MergeChunk, Resolution, ResolutionChoice } from '@/core/delivery/merge';
 import { applyResolutions, lineText, markerBlocks, markerLines, resolvedLines, withEol, withMarkers } from '@/core/delivery/merge';
+import { useAllowed } from '@/features/access/components/access-provider';
 import { ModelPicker, useModelChoice, useModelPick } from '@/features/assistant/components/ask-claude';
 import type { ConflictFileView, ConflictView } from '@/services/delivery/conflicts';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -13,6 +14,7 @@ import type { LineMark } from '@/shared/ui/code-editor';
 import { CodeEditor } from '@/shared/ui/code-editor';
 import { HelpTip } from '@/shared/ui/help-tip';
 import { Icon } from '@/shared/ui/icons';
+import { InlineMarkdown } from '@/shared/ui/markdown';
 import { ConfirmButton, Segmented } from '@/shared/ui/interactive';
 import type { Tone } from '@/shared/ui/primitives';
 import { ButtonLink, Chip, Notice, Panel } from '@/shared/ui/primitives';
@@ -256,7 +258,8 @@ function FileResolver({
   );
 }
 
-export function ConflictResolver({ project, view, canOperate }: { project: { id: string; slug: string }; view: ConflictView; canOperate: boolean }) {
+export function ConflictResolver({ project, view }: { project: { id: string; slug: string }; view: ConflictView }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const router = useRouter();
   const errorText = useErrorText();
@@ -289,7 +292,7 @@ export function ConflictResolver({ project, view, canOperate }: { project: { id:
   const status = conflicted.map((file) => ({ file, ...outcome(file) }));
   const open = status.reduce((sum, item) => sum + item.open, 0);
   const total = conflicted.reduce((sum, file) => sum + file.conflicts, 0);
-  const ready = canOperate && !blocked.length && open === 0 && Boolean(message.trim()) && !done;
+  const ready = allowed('delivery.pulls.conflicts') && !blocked.length && open === 0 && Boolean(message.trim()) && !done;
   const current = conflicted.find((file) => file.path === selected) ?? null;
 
   const setValue = (path: string, index: number, next: Resolution | null) =>
@@ -401,7 +404,7 @@ export function ConflictResolver({ project, view, canOperate }: { project: { id:
               </details>
             ) : null}
           </Panel>
-          {canOperate ? (
+          {allowed('delivery.pulls.claude') ? (
             <Panel
               title={
                 <span className="row" style={{ gap: 6 }}>
@@ -422,7 +425,7 @@ export function ConflictResolver({ project, view, canOperate }: { project: { id:
                 {advice ? (
                   <div className="stack" style={{ gap: 6 }}>
                     <p className="small" style={{ margin: 0 }}>
-                      {advice.summary}
+                      <InlineMarkdown text={advice.summary} />
                     </p>
                     {advice.omitted.length ? <span className="xs muted">{t('delivery.conflict.omitted', { files: advice.omitted.join(', ') })}</span> : null}
                     <button type="button" className="btn btn-sm" onClick={applyAll}>
@@ -463,7 +466,7 @@ export function ConflictResolver({ project, view, canOperate }: { project: { id:
                 <input className="input" value={message} onChange={(event) => setMessage(event.target.value)} maxLength={500} />
               </label>
               {open ? <span className="xs muted">{t('delivery.conflict.openLeft', { count: open })}</span> : null}
-              {!canOperate ? <Notice>{t('delivery.conflict.needsOperate')}</Notice> : null}
+              {!allowed('delivery.pulls.conflicts') ? <Notice>{t('delivery.conflict.needsOperate')}</Notice> : null}
               <ConfirmButton
                 variant="primary"
                 icon="split"

@@ -217,7 +217,7 @@ Changes of your own (more volumes, resource limits, labels) go in `compose.overr
 
 `--domain wizmoni.example.com` adds Caddy in front: it obtains and renews the certificate itself, binds the console to 127.0.0.1 and sets `WIZMONI_URL` and `WIZMONI_SECURE_COOKIES`. The domain's DNS must point at the server and ports 80 and 443 must be open. By hand: `COMPOSE_PROFILES=https`, `WIZMONI_DOMAIN`, `WIZMONI_URL=https://...`, `WIZMONI_BIND=127.0.0.1` and `WIZMONI_SECURE_COOKIES=true` in `.env`.
 
-Behind a proxy of your own (nginx, Traefik, a load balancer), forward to port 3200, keep `WIZMONI_BIND=127.0.0.1` when the proxy is on the same host, and set `WIZMONI_URL` and `WIZMONI_SECURE_COOKIES=true`.
+Behind a proxy of your own (nginx, Traefik, a load balancer), forward to port 3200, keep `WIZMONI_BIND=127.0.0.1` when the proxy is on the same host, and set `WIZMONI_URL` and `WIZMONI_SECURE_COOKIES=true`. Let the proxy accept uploads of 32 MB, because people attach [files](11-assistant.md#files-charts-and-drawings) for Claude and import [bots](38-bots.md#backing-up-and-moving-a-bot); nginx accepts only 1 MB unless `client_max_body_size` says otherwise.
 
 ## Under a path, behind nginx
 
@@ -233,7 +233,7 @@ Then, in nginx's `server` block for that host:
 
 ```nginx
 # The assistant's answers arrive as a stream: no buffering, a long timeout.
-location ~ ^/wizmoni/api/chat/ {
+location ~ ^/wizmoni/api/(chat|bots/advice)/ {
     proxy_pass http://127.0.0.1:3200;
     proxy_http_version 1.1;
     proxy_set_header Host $host;
@@ -251,6 +251,7 @@ location = /wizmoni {
 }
 
 location /wizmoni/ {
+    client_max_body_size 32m;
     proxy_pass http://127.0.0.1:3200;
     proxy_http_version 1.1;
     proxy_set_header Host $host;
@@ -259,7 +260,7 @@ location /wizmoni/ {
 }
 ```
 
-`proxy_pass` names no path, so nginx passes `/wizmoni/...` on unchanged. Check and load the change with `sudo nginx -t && sudo systemctl reload nginx`. The `Host` header must be the address people open, since the console refuses a form sent from another address. Uploading a logo needs `client_max_body_size` of at least 4m. No request has to stay open for long: work that takes Claude longer than about 20 seconds (planning a dashboard, a pipeline diagnosis, a pull request review or impact analysis, a workflow draft, a conflict suggestion) continues on the server, and the browser collects the answer in rounds of at most 20 seconds, while the assistant's stream sends a keep-alive line every 15 seconds. So nginx's default 60-second timeout and the 100 seconds of a proxy such as Cloudflare are enough. A different path later means `--base-path` (or `WIZMONI_BASE_PATH`) and the nginx locations together; the container is recreated with the new path.
+`proxy_pass` names no path, so nginx passes `/wizmoni/...` on unchanged. Check and load the change with `sudo nginx -t && sudo systemctl reload nginx`. The `Host` header must be the address people open, since the console refuses a form sent from another address. `client_max_body_size` is what people may upload: 4 MB for a logo, 25 MB for files given to Claude, 32 MB for a bot from a file. No request has to stay open for long: work that takes Claude longer than about 20 seconds (planning a dashboard, a pipeline diagnosis, a pull request review or impact analysis, a workflow draft, a conflict suggestion) continues on the server, and the browser collects the answer in rounds of at most 20 seconds, while the assistant's stream sends a keep-alive line every 15 seconds. So nginx's default 60-second timeout and the 100 seconds of a proxy such as Cloudflare are enough. A different path later means `--base-path` (or `WIZMONI_BASE_PATH`) and the nginx locations together; the container is recreated with the new path.
 
 ## The database
 

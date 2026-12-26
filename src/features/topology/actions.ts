@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { callsConfigSchema, consumesConfigSchema, dependsConfigSchema, producesConfigSchema, usesConfigSchema } from '@/core/resources/kinds';
 import { parsePositions } from '@/core/topology/layout';
 import { audit } from '@/services/audit/log';
-import { requireAccess } from '@/services/auth/guard';
+import { requireFeature } from '@/services/auth/guard';
 import { setTopologyLayout } from '@/services/projects/repo';
 import { createRelation, deleteRelation } from '@/services/relations/repo';
 import { listResources } from '@/services/resources/repo';
@@ -19,7 +19,7 @@ const relationSchema = z.discriminatedUnion('kind', [
 ]);
 
 export async function createRelationAction(projectId: string, input: z.input<typeof relationSchema>): Promise<{ error: string } | undefined> {
-  const user = await requireAccess('resources', 'configure', projectId);
+  const user = await requireFeature('resources.relations', projectId);
   const parsed = relationSchema.safeParse(input);
   if (!parsed.success) return { error: 'form.error.invalid' };
   try {
@@ -34,7 +34,7 @@ export async function createRelationAction(projectId: string, input: z.input<typ
 }
 
 export async function deleteRelationAction(projectId: string, id: string): Promise<void> {
-  const user = await requireAccess('resources', 'configure', projectId, id ? { relation: id } : null);
+  const user = await requireFeature('resources.relations', projectId, id ? { relation: id } : null);
   await deleteRelation(id);
   await audit('relation.deleted', { id }, { projectId, userId: user.id });
   revalidatePath('/p', 'layout');
@@ -42,7 +42,7 @@ export async function deleteRelationAction(projectId: string, id: string): Promi
 
 /** Keep where the boxes of the map were placed by hand; positions of resources outside the project are dropped. */
 export async function saveTopologyLayoutAction(projectId: string, positions: Record<string, { x: number; y: number }>): Promise<{ ok: true } | { error: string }> {
-  const user = await requireAccess('resources', 'configure', projectId);
+  const user = await requireFeature('resources.relations', projectId);
   try {
     const known = new Set((await listResources(projectId)).map((resource) => resource.id));
     const clean = parsePositions({ positions }, known);

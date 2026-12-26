@@ -6,6 +6,7 @@ import type { BudgetInput, BudgetScope } from '@/core/costs/budgets';
 import { BUDGET_SCOPES, DEFAULT_THRESHOLDS } from '@/core/costs/budgets';
 import { monthEnd } from '@/core/costs/query';
 import type { CostSettings } from '@/core/costs/settings';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { AreaChart } from '@/shared/ui/charts';
@@ -171,7 +172,8 @@ function BudgetEditor({ projectId, budget, currency, resources, services, onClos
   );
 }
 
-function BudgetCard({ projectId, budget, canConfigure, onEdit }: { projectId: string; budget: BudgetRow; canConfigure: boolean; onEdit: () => void }) {
+function BudgetCard({ projectId, budget, onEdit }: { projectId: string; budget: BudgetRow; onEdit: () => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const router = useRouter();
   const money = useMoney(budget.currency);
@@ -194,7 +196,7 @@ function BudgetCard({ projectId, budget, canConfigure, onEdit }: { projectId: st
           <Chip tone={tone}>{t(`costs.budget.level.${status.level}`)}</Chip>
           {!budget.enabled ? <Chip tone="muted">{t('costs.budget.paused')}</Chip> : null}
         </div>
-        {canConfigure ? (
+        {allowed('costs.budgets.manage') ? (
           <div className="row" style={{ gap: 6 }}>
             <button type="button" className="btn btn-sm btn-ghost" onClick={onEdit}>
               <Icon name="edit" size={14} />
@@ -277,7 +279,6 @@ export function BudgetsView({
   services,
   currency,
   settings,
-  canConfigure,
 }: {
   projectId: string;
   budgets: BudgetRow[];
@@ -285,8 +286,8 @@ export function BudgetsView({
   services: string[];
   currency: string;
   settings: CostSettings;
-  canConfigure: boolean;
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const router = useRouter();
   const [editing, setEditing] = useState<{ id: string | null } | null>(null);
@@ -299,7 +300,7 @@ export function BudgetsView({
         title={t('costs.budgets')}
         icon="target"
         actions={
-          canConfigure ? (
+          allowed('costs.budgets.manage') ? (
             <button type="button" className="btn btn-sm" onClick={() => setEditing({ id: null })}>
               <Icon name="plus" size={14} />
               {t('costs.budget.add')}
@@ -313,7 +314,7 @@ export function BudgetsView({
             {counts.crit || counts.warn ? <Notice tone={counts.crit ? 'crit' : 'warn'}>{t('costs.budget.summary', { crit: counts.crit, warn: counts.warn })}</Notice> : null}
             <div className="stack">
               {budgets.map((budget) => (
-                <BudgetCard key={budget.id} projectId={projectId} budget={budget} canConfigure={canConfigure} onEdit={() => setEditing({ id: budget.id })} />
+                <BudgetCard key={budget.id} projectId={projectId} budget={budget} onEdit={() => setEditing({ id: budget.id })} />
               ))}
             </div>
           </>
@@ -326,7 +327,7 @@ export function BudgetsView({
           <input
             type="checkbox"
             checked={settings.anomalyAlerts}
-            disabled={!canConfigure || pending}
+            disabled={!allowed('costs.settings') || pending}
             onChange={(event) =>
               start(async () => {
                 const outcome = await saveCostSettingsAction(projectId, { volume: settings.volume, anomalyAlerts: event.target.checked, idleDays: settings.idleDays });

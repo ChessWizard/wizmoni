@@ -3,9 +3,11 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
+import { isProjectRole } from '@/core/auth/access';
 import { projectHas } from '@/core/projects/traits';
 import { audit } from '@/services/audit/log';
-import { requirePermission, requireAccess } from '@/services/auth/guard';
+import { projectStanding, setProjectRole } from '@/services/auth/access';
+import { requirePermission, requireFeature } from '@/services/auth/guard';
 import { prisma } from '@/services/db/client';
 import { storesHoldingKeys } from '@/services/onprem/keys';
 import { createProject, deleteProject, updateProject } from '@/services/projects/repo';
@@ -21,13 +23,14 @@ export async function createProjectAction(input: z.input<typeof projectSchema>):
   const parsed = projectSchema.safeParse(input);
   if (!parsed.success) return { error: 'form.error.invalid' };
   const project = await createProject(parsed.data);
+  if (isProjectRole(user.role) && !(await projectStanding(user, project.id))) await setProjectRole(project.id, user.id, user.role, user.name || user.email);
   await audit('project.created', { name: project.name }, { projectId: project.id, userId: user.id });
   revalidatePath('/', 'layout');
   redirect(`/p/${project.slug}`);
 }
 
 export async function updateProjectAction(id: string, input: z.input<typeof projectSchema>): Promise<{ error: string } | undefined> {
-  const user = await requireAccess('settings', 'configure', id);
+  const user = await requireFeature('settings.project', id);
   const parsed = projectSchema.safeParse(input);
   if (!parsed.success) return { error: 'form.error.invalid' };
   if (!projectHas(parsed.data.environment, 'installation') && (await prisma.installation.count({ where: { projectId: id } }))) return { error: 'onprem.error.typeInUse' };
@@ -38,7 +41,7 @@ export async function updateProjectAction(id: string, input: z.input<typeof proj
 }
 
 export async function deleteProjectAction(id: string): Promise<{ error: string; detail?: string } | undefined> {
-  const user = await requireAccess('settings', 'configure', id);
+  const user = await requireFeature('settings.project.delete', id);
   const products = await storesHoldingKeys({ projectId: id });
   if (products.length) return { error: 'projectSettings.error.keys', detail: products.join(', ') };
   await deleteProject(id);

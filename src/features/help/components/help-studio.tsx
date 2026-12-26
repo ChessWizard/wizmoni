@@ -34,6 +34,9 @@ import { addBlock, choosePreset, commit, dropIndex, historyOf, moveBlock, preset
 import { helpToc, parseHelp } from '@/core/help/content';
 import type { HelpLanguage } from '@/core/help/model';
 import { LANGUAGE_INFO } from '@/core/languages/model';
+import { useAllowed } from '@/features/access/components/access-provider';
+import { AttachField } from '@/features/claude-files/components/attach';
+import { useAttachments } from '@/features/claude-files/use-attachments';
 import type { HelpCenterView } from '@/services/help/centers';
 import type { DesignPreview, HelpStudioData } from '@/services/help/design';
 import type { PublicHelpPage } from '@/services/help/public';
@@ -42,6 +45,7 @@ import type { MessageKey, Translator } from '@/shared/i18n/translate';
 import { cn } from '@/shared/lib/cn';
 import type { IconName } from '@/shared/ui/icons';
 import { Icon } from '@/shared/ui/icons';
+import { InlineMarkdown } from '@/shared/ui/markdown';
 import { ConfirmButton, Segmented } from '@/shared/ui/interactive';
 import { Chip, Notice, Panel } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
@@ -618,16 +622,17 @@ function CssInspector({ draft, change }: { draft: Design; change: (next: Design,
   );
 }
 
-function ClaudePanel({ centerId, draft, onProposal, onClose }: { centerId: string; draft: Design; onProposal: (design: Design, summary: string) => void; onClose: () => void }) {
+function ClaudePanel({ centerId, projectId, draft, onProposal, onClose }: { centerId: string; projectId: string; draft: Design; onProposal: (design: Design, summary: string) => void; onClose: () => void }) {
   const t = useTranslator();
   const [prompt, setPrompt] = useState('');
+  const attachments = useAttachments('help', projectId);
   const [fromCurrent, setFromCurrent] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const ask = () =>
     start(async () => {
       setError(null);
-      const result = await designHelpWithClaudeAction(centerId, { prompt, current: fromCurrent ? draft : null });
+      const result = await designHelpWithClaudeAction(centerId, { prompt, current: fromCurrent ? draft : null, files: attachments.ids });
       if ('error' in result) setError(result.error);
       else onProposal(result.design, result.summary);
     });
@@ -643,9 +648,10 @@ function ClaudePanel({ centerId, draft, onProposal, onClose }: { centerId: strin
     >
       <div className="hs-claude">
         <textarea className="textarea" rows={4} maxLength={MAX_DESIGN_PROMPT} value={prompt} placeholder={t('help.studio.claude.placeholder')} aria-label={t('help.studio.claude.title')} onChange={(event) => setPrompt(event.target.value)} />
+        <AttachField attachments={attachments} disabled={pending} hint={t('help.studio.claude.files')} />
         <Check checked={fromCurrent} label={t('help.studio.claude.fromCurrent')} onChange={setFromCurrent} />
         <div className="row wrap">
-          <button type="button" className="btn btn-primary btn-sm" disabled={pending || !prompt.trim()} onClick={ask}>
+          <button type="button" className="btn btn-primary btn-sm" disabled={pending || attachments.busy || !prompt.trim()} onClick={ask}>
             <Icon name={pending ? 'refresh' : 'assistant'} size={14} className={pending ? 'spin' : undefined} />
             {pending ? t('help.studio.claude.working') : t('help.studio.claude.generate')}
           </button>
@@ -686,6 +692,7 @@ function Canvas({ preview, design, view, mode, width, language, center, selected
 }
 
 export function HelpStudio({ center, studio }: { center: HelpCenterView; studio: HelpStudioData }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const router = useRouter();
   const [saved, setSaved] = useState(studio.design);
@@ -760,10 +767,12 @@ export function HelpStudio({ center, studio }: { center: HelpCenterView; studio:
             <Icon name="refresh" size={14} />
             {t('help.studio.redo')}
           </button>
-          <button type="button" className={cn('btn btn-sm', claude && 'is-shared')} onClick={() => setClaude((open) => !open)} aria-pressed={claude}>
-            <Icon name="assistant" size={14} />
-            {t('help.studio.claude.open')}
-          </button>
+          {allowed('help.claude') ? (
+            <button type="button" className={cn('btn btn-sm', claude && 'is-shared')} onClick={() => setClaude((open) => !open)} aria-pressed={claude}>
+              <Icon name="assistant" size={14} />
+              {t('help.studio.claude.open')}
+            </button>
+          ) : null}
           <ConfirmButton
             label={t('help.studio.reset')}
             title={t('help.studio.resetTitle')}
@@ -807,6 +816,7 @@ export function HelpStudio({ center, studio }: { center: HelpCenterView; studio:
           {claude ? (
             <ClaudePanel
               centerId={center.id}
+              projectId={center.projectId}
               draft={draft}
               onClose={() => setClaude(false)}
               onProposal={(design, summary) => {
@@ -820,7 +830,7 @@ export function HelpStudio({ center, studio }: { center: HelpCenterView; studio:
               <Icon name="assistant" size={16} />
               <div className="grow">
                 <b>{t('help.studio.claude.proposal')}</b>
-                {proposal.summary ? <div className="small muted">{proposal.summary}</div> : null}
+                {proposal.summary ? <div className="small muted"><InlineMarkdown text={proposal.summary} /></div> : null}
               </div>
               <button
                 type="button"

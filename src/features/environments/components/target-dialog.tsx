@@ -218,7 +218,7 @@ export function TargetDialog({ data, environment, target, onClose, onDone }: { d
   const [repositoryId, setRepositoryId] = useState(target?.repositoryId ?? '');
   const [resourceId, setResourceId] = useState(target?.resourceId ?? '');
   const [secret, setSecret] = useState('');
-  const [secrets, setSecrets] = useState(target?.secrets ?? data.rights.secretsConfigure);
+  const [secrets, setSecrets] = useState(target?.secrets ?? data.rights.secretTargets);
   const [picking, setPicking] = useState(target ? !target.takesAll : false);
   const [picked, setPicked] = useState<string[]>(target?.picked ?? []);
   const [prune, setPrune] = useState(target?.prune ?? true);
@@ -383,8 +383,8 @@ export function TargetDialog({ data, environment, target, onClose, onDone }: { d
           ) : null}
           {kind === 'env_file' ? <ServerFields data={data} config={config} secret={secret} saved={target !== null} onConfig={patch} onSecret={setSecret} /> : null}
           <h4 className="env-section">{t('env.target.what')}</h4>
-          <label className={cn('env-switch', !data.rights.secretsConfigure && 'is-disabled')}>
-            <input type="checkbox" checked={secrets} disabled={!data.rights.secretsConfigure} onChange={(event) => setSecrets(event.target.checked)} />
+          <label className={cn('env-switch', !data.rights.secretTargets && 'is-disabled')}>
+            <input type="checkbox" checked={secrets} disabled={!data.rights.secretTargets} onChange={(event) => setSecrets(event.target.checked)} />
             <span>
               <strong>{t('env.target.secrets')}</strong>
               <span className="xs muted">{t('env.target.secretsHint')}</span>
