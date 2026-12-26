@@ -13,7 +13,7 @@ import { CheckActions, checkTone } from './checks-view';
 import { CheckEditor } from './check-editor';
 import { ResultView } from './shared';
 
-export function CheckDetailView({ project, detail, resources, markers, canOperate, canConfigure }: { project: { id: string }; detail: CheckDetail; resources: { id: string; name: string }[]; markers: ChartMarker[]; canOperate: boolean; canConfigure: boolean }) {
+export function CheckDetailView({ project, detail, resources, markers }: { project: { id: string }; detail: CheckDetail; resources: { id: string; name: string }[]; markers: ChartMarker[] }) {
   const t = useTranslator();
   const format = useFormat();
   const [editing, setEditing] = useState(false);
@@ -21,7 +21,7 @@ export function CheckDetailView({ project, detail, resources, markers, canOperat
   const gapMs = detail.range.bucketSec * 2_500;
   return (
     <div className="stack">
-      <Panel title={detail.name} icon="pulse" actions={<CheckActions project={project} row={detail} canOperate={canOperate} canConfigure={canConfigure} onEdit={() => setEditing(true)} />}>
+      <Panel title={detail.name} icon="pulse" actions={<CheckActions project={project} row={detail} onEdit={() => setEditing(true)} />}>
         <Kv
           items={[
             [t('check.status'), <Chip key="s" tone={checkTone(detail)}>{!detail.enabled ? t('common.disabled') : detail.lastOk === null ? t('check.pending') : detail.lastOk ? t('check.passing') : t('check.failing')}</Chip>],

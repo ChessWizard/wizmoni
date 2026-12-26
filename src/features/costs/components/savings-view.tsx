@@ -6,6 +6,7 @@ import { useState, useTransition } from 'react';
 import type { SavingKind } from '@/core/costs/savings';
 import { SAVING_KINDS } from '@/core/costs/savings';
 import type { CostSettings, SavingsScan } from '@/core/costs/settings';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { useFormat } from '@/shared/lib/format';
@@ -133,8 +134,6 @@ export function SavingsView({
   scan,
   accounts,
   settings,
-  canOperate,
-  canConfigure,
 }: {
   projectId: string;
   slug: string;
@@ -142,9 +141,8 @@ export function SavingsView({
   scan: SavingsScan | null;
   accounts: string[];
   settings: CostSettings;
-  canOperate: boolean;
-  canConfigure: boolean;
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const router = useRouter();
@@ -183,7 +181,7 @@ export function SavingsView({
         icon="coins"
         bodyClassName="stack"
         actions={
-          canOperate ? (
+          allowed('costs.savings.act') ? (
             <button type="button" className="btn btn-sm" disabled={pending} onClick={scanNow}>
               <Icon name="refresh" size={14} className={pending ? 'spin' : undefined} />
               {t('costs.savings.scan')}
@@ -210,7 +208,7 @@ export function SavingsView({
           </Notice>
         ) : null}
         {result ? <div className={'error' in result ? 'error-text small' : 'ok-text small'}>{t(('error' in result ? result.error : result.ok) as MessageKey, { count: result.detail ?? '' })}</div> : null}
-        {canConfigure ? (
+        {allowed('costs.settings') ? (
           <div className="row wrap" style={{ gap: 8, marginTop: 8 }}>
             <label htmlFor="idle-days" className="small">
               {t('costs.savings.idleDays')}
@@ -309,7 +307,7 @@ export function SavingsView({
                           ) : null}
                         </td>
                         <td>
-                          {canOperate ? (
+                          {allowed('costs.savings.act') ? (
                             row.dismissedAt ? (
                               <button
                                 type="button"

@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import type { EngineFile } from '@/core/files/claude';
 import type { OutputLanguage } from '@/core/claude/prompts';
 import { languageOf } from '@/core/claude/scopes';
 import { linkSchema, orderBranches } from '@/core/delivery/model';
@@ -77,6 +78,7 @@ export async function draftWorkflow(request: {
   resourceId: string | null;
   language: OutputLanguage | null;
   pick?: { model?: string | null; effort?: string | null } | null;
+  files?: readonly EngineFile[];
 }): Promise<DraftOutcome> {
   let repository: AuthoringRepository;
   try {
@@ -137,6 +139,7 @@ export async function draftWorkflow(request: {
   try {
     const outcome = await structuredCall({
       target: target.target,
+      files: request.files,
       schema: workflowDraftSchema,
       jsonSchema: WORKFLOW_DRAFT_JSON_SCHEMA,
       jsonShape: WORKFLOW_DRAFT_JSON_SHAPE,

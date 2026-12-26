@@ -78,7 +78,7 @@ function Adopt({ data, target, onDone }: { data: EnvironmentsData; target: Targe
               <span className="mono small break env-import-text">{row.name}</span>
               <SelectBox className="select select-sm" aria-label={t('env.entry.type')} value={row.type} onChange={(event) => setTypes((current) => ({ ...current, [row.name]: event.target.value as EntryType }))}>
                 {ENTRY_TYPES.map((type) => (
-                  <option key={type} value={type} disabled={kindOf(type) === 'secret' ? !target.secrets || !data.rights.secretsOperate : false}>
+                  <option key={type} value={type} disabled={kindOf(type) === 'secret' ? !target.secrets || !data.rights.secretValues : false}>
                     {t(`env.type.${type}`)}
                   </option>
                 ))}
@@ -144,7 +144,7 @@ export function DeliveryDialog({ data, environment, target, readOnly = false, on
   const pending = plan?.changes.filter((item) => item.action !== 'same') ?? [];
   const blocked = plan?.notes.filter((note) => note.blocked && pending.some((item) => item.name === note.name)) ?? [];
   const notesOf = (name: string) => plan?.notes.find((note) => note.name === name)?.notes ?? [];
-  const mayDeliver = !readOnly && data.rights.operate && (!target.secrets || data.rights.secretsOperate) && (!target.runtime || data.rights.runtime);
+  const mayDeliver = !readOnly && data.rights.sync && (!target.secrets || data.rights.secretValues) && (!target.runtime || data.rights.runtime);
   return (
     <Modal
       open
@@ -228,7 +228,7 @@ export function DeliveryDialog({ data, environment, target, readOnly = false, on
               <div className="env-unmanaged">
                 <div className="row spread wrap">
                   <p className="small">{t('env.deliver.unmanaged', { count: plan.unmanaged.length })}</p>
-                  {!readOnly && data.rights.operate && data.rights.secretsView && !environment.protected ? (
+                  {!readOnly && data.rights.sync && data.rights.secretsView && !environment.protected ? (
                     <button type="button" className="btn btn-sm" onClick={() => setAdopting((current) => !current)}>
                       <Icon name="download" size={14} />
                       {t('env.adopt.open')}

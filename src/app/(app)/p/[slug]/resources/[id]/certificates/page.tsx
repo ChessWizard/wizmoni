@@ -1,5 +1,5 @@
-import { permits } from '@/core/auth/claims';
 import { notFound } from 'next/navigation';
+import { isGroup } from '@/core/resources/kinds';
 import { requireUser } from '@/services/auth/guard';
 import { DEFAULT_EXPIRY_STEPS } from '@/core/certs/types';
 import { managedCertificates } from '@/services/certs/cert-manager';
@@ -8,19 +8,19 @@ import { reachableTargets } from '@/services/hosts/access';
 import { renewalViews } from '@/services/certs/store';
 import { getResource } from '@/services/resources/repo';
 import { certExpirySteps } from '@/services/security/scan';
-import { loadProjectArea } from '@/features/projects/load';
+import { loadProjectFeature } from '@/features/projects/load';
 import { CertificatesScreen } from '@/features/certificates/components/certificates-screen';
 
 export default async function CertificatesPage({ params }: { params: Promise<{ slug: string; id: string }> }) {
   const { slug, id } = await params;
-  const [, project, resource] = await Promise.all([requireUser(), loadProjectArea(slug, 'resources'), getResource(id)]);
+  const [, project, resource] = await Promise.all([requireUser(), loadProjectFeature(slug, 'resources.certificates'), getResource(id)]);
   if (!resource || resource.projectId !== project.id) notFound();
   const targets = await reachableTargets(resource);
   const groups = await Promise.all(
     targets.map(async (target) => {
       const cached = await latestCertificates(target.id);
       const checks = cached.length || certificatesCheckedAt(target.id) ? cached : await refreshCertificates(target.id);
-      return { member: resource.kind === 'cluster' ? target.name : null, checkedAt: certificatesCheckedAt(target.id), checks };
+      return { member: isGroup(resource.kind) ? target.name : null, checkedAt: certificatesCheckedAt(target.id), checks };
     }),
   );
   const kube = targets.find((target) => target.kube);
@@ -36,7 +36,6 @@ export default async function CertificatesPage({ params }: { params: Promise<{ s
       renewals={renewals}
       steps={steps ?? DEFAULT_EXPIRY_STEPS}
       hostType={targets[0]?.host.type ?? 'none'}
-      canOperate={permits(project.access, 'resources', 'operate')}
     />
   );
 }

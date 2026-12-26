@@ -1,14 +1,14 @@
 import { notFound } from 'next/navigation';
 import { LOG_LEVEL_FILTERS } from '@/core/logs/query';
 import type { LogLevelFilter } from '@/core/logs/query';
-import { requireAccess } from '@/services/auth/guard';
+import { requireFeature } from '@/services/auth/guard';
 import { getResource } from '@/services/resources/repo';
 import { loadProjectArea } from '@/features/projects/load';
 import { LogsScreen } from '@/features/logs/components/logs-screen';
 
 export default async function LogsPage({ params, searchParams }: { params: Promise<{ slug: string; id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const [{ slug, id }, query] = await Promise.all([params, searchParams]);
-  const [, project, resource] = await Promise.all([requireAccess('resources', 'operate', { resource: id }), loadProjectArea(slug, 'resources'), getResource(id)]);
+  const [, project, resource] = await Promise.all([requireFeature('resources.logs', { resource: id }), loadProjectArea(slug, 'resources'), getResource(id)]);
   if (!resource || resource.projectId !== project.id) notFound();
   const text = (value: string | string[] | undefined) => (typeof value === 'string' ? value : '');
   const windowMinutes = Number(text(query.window)) || null;

@@ -10,7 +10,7 @@ import type { PlaceInput } from '@/core/onprem/model';
 import { CODE_HOURS, formatCode, installationSchema, placeSchema, registryOf, serverSchema } from '@/core/onprem/model';
 import { UPGRADE_KINDS, planInputSchema } from '@/core/onprem/upgrade';
 import { audit } from '@/services/audit/log';
-import { requireAccess } from '@/services/auth/guard';
+import { requireAccess, requireFeature } from '@/services/auth/guard';
 import { prisma } from '@/services/db/client';
 import { serverAddress } from '@/services/onprem/address';
 import { OnpremError, onpremFailure } from '@/services/onprem/errors';
@@ -41,7 +41,7 @@ function refresh(): void {
 }
 
 export async function setUpInstallationAction(projectId: string, input: z.input<typeof installationSchema>): Promise<FormResult> {
-  const user = await requireAccess('onprem', 'configure', projectId);
+  const user = await requireFeature('onprem.manage', projectId);
   const parsed = installationSchema.safeParse(input);
   if (!parsed.success) return issue(parsed.error);
   const project = await projectById(projectId);
@@ -57,7 +57,7 @@ export async function setUpInstallationAction(projectId: string, input: z.input<
 }
 
 export async function updateInstallationAction(projectId: string, input: z.input<typeof installationSchema>): Promise<FormResult> {
-  const user = await requireAccess('onprem', 'configure', projectId);
+  const user = await requireFeature('onprem.manage', projectId);
   const parsed = installationSchema.safeParse(input);
   if (!parsed.success) return issue(parsed.error);
   try {
@@ -71,7 +71,7 @@ export async function updateInstallationAction(projectId: string, input: z.input
 }
 
 export async function saveOwnPlaceAction(projectId: string, input: PlaceInput | null): Promise<FormResult> {
-  const user = await requireAccess('onprem', 'configure', projectId);
+  const user = await requireFeature('onprem.manage', projectId);
   const parsed = placeSchema.nullable().safeParse(input);
   if (!parsed.success) return issue(parsed.error);
   try {
@@ -90,7 +90,7 @@ export async function scriptTextAction(projectId: string): Promise<Failure | Scr
 }
 
 export async function removeInstallationAction(projectId: string, customer: string): Promise<FormResult> {
-  const user = await requireAccess('onprem', 'configure', projectId);
+  const user = await requireFeature('onprem.manage', projectId);
   try {
     const installation = await installationOf(projectId);
     if (customer.trim() !== installation.customer) return { error: 'onprem.error.confirmName' };
@@ -104,7 +104,7 @@ export async function removeInstallationAction(projectId: string, customer: stri
 }
 
 export async function saveServerAction(projectId: string, id: string | null, input: z.input<typeof serverSchema>): Promise<Failure | { ok: string; id: string }> {
-  const user = await requireAccess('onprem', 'operate', projectId);
+  const user = await requireFeature('onprem.servers', projectId);
   const parsed = serverSchema.safeParse(input);
   if (!parsed.success) return issue(parsed.error);
   try {
@@ -118,7 +118,7 @@ export async function saveServerAction(projectId: string, id: string | null, inp
 }
 
 export async function removeServerAction(projectId: string, id: string): Promise<FormResult> {
-  const user = await requireAccess('onprem', 'configure', projectId);
+  const user = await requireFeature('onprem.servers.remove', projectId);
   try {
     const server = await removeServer(projectId, id);
     await audit('onprem.server.removed', { server: server.name }, { projectId, userId: user.id });
@@ -130,7 +130,7 @@ export async function removeServerAction(projectId: string, id: string): Promise
 }
 
 export async function connectServerAction(projectId: string, id: string, hours: number): Promise<Failure | { code: string; expiresAt: number }> {
-  const user = await requireAccess('onprem', 'operate', projectId);
+  const user = await requireFeature('onprem.servers', projectId);
   if (!(CODE_HOURS as readonly number[]).includes(hours)) return { error: 'form.error.invalid' };
   try {
     const { code, server, expiresAt } = await openConnection(projectId, id, hours);
@@ -143,7 +143,7 @@ export async function connectServerAction(projectId: string, id: string, hours: 
 }
 
 export async function disconnectServerAction(projectId: string, id: string): Promise<FormResult> {
-  const user = await requireAccess('onprem', 'operate', projectId);
+  const user = await requireFeature('onprem.servers', projectId);
   try {
     const server = await closeConnection(projectId, id);
     await audit('onprem.server.disconnected', { server: server.name }, { projectId, userId: user.id });
@@ -155,7 +155,7 @@ export async function disconnectServerAction(projectId: string, id: string): Pro
 }
 
 export async function acceptMachineAction(projectId: string, id: string): Promise<FormResult> {
-  const user = await requireAccess('onprem', 'operate', projectId);
+  const user = await requireFeature('onprem.servers', projectId);
   try {
     const server = await acceptMachine(projectId, id);
     await audit('onprem.server.machine', { server: server.name, machine: server.machine?.slice(0, 12) ?? null }, { projectId, userId: user.id });
@@ -167,7 +167,7 @@ export async function acceptMachineAction(projectId: string, id: string): Promis
 }
 
 export async function importReportAction(projectId: string, text: string, serverId: string | null): Promise<FormResult> {
-  const user = await requireAccess('onprem', 'operate', projectId);
+  const user = await requireFeature('onprem.servers', projectId);
   if (typeof text !== 'string' || text.length > 200_000) return { error: 'onprem.error.reportFile' };
   try {
     const server = await importReport(projectId, text, serverId, user.name);
@@ -180,7 +180,7 @@ export async function importReportAction(projectId: string, text: string, server
 }
 
 export async function issueLicenceAction(projectId: string, input: z.input<typeof licenceInputSchema>): Promise<FormResult> {
-  const user = await requireAccess('onprem', 'configure', projectId);
+  const user = await requireFeature('onprem.licences', projectId);
   const parsed = licenceInputSchema.safeParse(input);
   if (!parsed.success) return issue(parsed.error);
   try {
@@ -196,7 +196,7 @@ export async function issueLicenceAction(projectId: string, input: z.input<typeo
 }
 
 export async function withdrawLicenceAction(projectId: string, id: string, reason: string): Promise<FormResult> {
-  const user = await requireAccess('onprem', 'configure', projectId);
+  const user = await requireFeature('onprem.licences', projectId);
   try {
     const installation = await installationOf(projectId);
     const licence = await withdrawLicence(installation.id, id, reason);
@@ -223,7 +223,7 @@ async function composed(installation: InstallationWithProduct, request: MailRequ
 }
 
 export async function previewMailAction(projectId: string, input: MailRequest): Promise<Failure | { message: CustomerMessage; recipients: string[] }> {
-  await requireAccess('onprem', 'operate', projectId);
+  await requireFeature('onprem.mail', projectId);
   const parsed = mailSchema.safeParse(input);
   if (!parsed.success) return { error: 'form.error.invalid' };
   try {
@@ -242,7 +242,7 @@ async function deliver(installation: InstallationWithProduct, mail: { kind: Mail
 }
 
 export async function sendMailAction(projectId: string, input: MailRequest): Promise<FormResult> {
-  const user = await requireAccess('onprem', 'operate', projectId);
+  const user = await requireFeature('onprem.mail', projectId);
   const parsed = mailSchema.safeParse(input);
   if (!parsed.success) return { error: 'form.error.invalid' };
   try {
@@ -275,7 +275,7 @@ async function askCustomer(installation: InstallationWithProduct, upgrade: Upgra
 }
 
 export async function planUpgradeAction(projectId: string, kind: string, input: z.input<typeof planInputSchema>, mail: boolean): Promise<PlanOutcome> {
-  const user = await requireAccess('onprem', 'operate', projectId);
+  const user = await requireFeature('onprem.upgrades', projectId);
   const parsed = planInputSchema.safeParse(input);
   const asked = z.enum(UPGRADE_KINDS).safeParse(kind);
   if (!asked.success) return { error: 'form.error.invalid' };
@@ -292,7 +292,7 @@ export async function planUpgradeAction(projectId: string, kind: string, input: 
 }
 
 export async function renewApprovalAction(projectId: string, id: string, mail: boolean): Promise<PlanOutcome> {
-  const user = await requireAccess('onprem', 'operate', projectId);
+  const user = await requireFeature('onprem.upgrades', projectId);
   try {
     const { upgrade, token, installation } = await renewApproval(projectId, id);
     await audit('onprem.upgrade.asked', { version: upgrade.toVersion }, { projectId, userId: user.id });
@@ -305,7 +305,7 @@ export async function renewApprovalAction(projectId: string, id: string, mail: b
 }
 
 export async function recordApprovalAction(projectId: string, id: string, approvedBy: string): Promise<FormResult> {
-  const user = await requireAccess('onprem', 'operate', projectId);
+  const user = await requireFeature('onprem.upgrades', projectId);
   try {
     const upgrade = await recordApproval(projectId, id, approvedBy);
     await audit('onprem.upgrade.approved', { version: upgrade.toVersion, by: approvedBy.trim().slice(0, 120), recorded: true }, { projectId, userId: user.id });
@@ -317,7 +317,7 @@ export async function recordApprovalAction(projectId: string, id: string, approv
 }
 
 export async function cancelUpgradeAction(projectId: string, id: string): Promise<FormResult> {
-  const user = await requireAccess('onprem', 'operate', projectId);
+  const user = await requireFeature('onprem.upgrades', projectId);
   try {
     const upgrade = await cancelUpgrade(projectId, id);
     await audit('onprem.upgrade.cancelled', { version: upgrade.toVersion }, { projectId, userId: user.id });
@@ -329,7 +329,7 @@ export async function cancelUpgradeAction(projectId: string, id: string): Promis
 }
 
 export async function imageLoginAction(projectId: string): Promise<Failure | { host: string; username: string; token: string; expiresAt: string | null }> {
-  const user = await requireAccess('onprem', 'operate', projectId);
+  const user = await requireFeature('onprem.images', projectId);
   try {
     const installation = await installationOf(projectId);
     if (!can(installation.access, 'images') || registryOf(installation.product.registry).kind !== 'gcp') return { error: 'onprem.error.imageLogin' };

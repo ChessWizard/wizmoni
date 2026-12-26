@@ -4,21 +4,21 @@
 
 # Botlar
 
-**Botlar**, ekibinizin belirli bir iş için kurduğu asistanlardır: her birinin kendi adı, rolü, bilgi bankası ve proje erişimi vardır ve insanlara Slack'te, WhatsApp'ta ve Google Meet'te tam olarak verdiğiniz erişimle cevap verir. Bir bot ekibin teknik sorularını cevaplarken bir başkası müşterilere herkese açık durum sayfasından cevap verip yardımcı olamadığında konuşmayı bir kişiye devredebilir. Her konuşma saklanır; ne sorulduğunu ve botun ne cevap verdiğini okuyabilirsiniz. **Botlar** bölümünü yalnızca yöneticiler görür.
+**Botlar**, ekibinizin belirli bir iş için kurduğu asistanlardır: her birinin kendi adı, rolü, bilgi bankası ve proje erişimi vardır ve insanlara Slack'te, WhatsApp'ta ve Google Meet'te tam olarak verdiğiniz erişimle cevap verir. Bir bot ekibin teknik sorularını cevaplarken bir başkası müşterilere herkese açık durum sayfasından cevap verip yardımcı olamadığında konuşmayı bir kişiye devredebilir. Her konuşma saklanır; ne sorulduğunu ve botun ne cevap verdiğini okuyabilirsiniz. **Botlar** bölümünü kimin gördüğü ve orada neler yapabildiği [yetkilerine](12-settings-security.md#roller-ve-izinler) bağlıdır: varsayılan olarak sahipler ve yöneticiler her şeyi, destek konuşmaları görür.
 
 ## Botlar bölümü
 
 Yan menüdeki **Botlar** her botu bir kart olarak listeler: açık olup olmadığı, kanalları ve durumları, bugünkü mesajları ve günlük sınırı, son 7 gündeki konuşmaları ve kaçının ekibi beklediği.
 
-Bir botun sayfasında on sekme vardır: **Genel bakış** (rakamlar, kurulum listesi, kanalları, bir deneme sohbeti ve son konuşmalar), **Kimlik ve davranış**, **Claude**, **Akışlar** (WhatsApp'ta adım adım yönlendirilen konuşmalar, bkz. [WhatsApp akışları](42-whatsapp-flows.md)), **Erişim**, **Bilgi bankası**, **Kaynaklar**, **Kanallar**, **Konuşmalar** ve **Toplantılar**. **Kopyala**, botu erişimi, bilgi bankası ve (taslak olarak) akışlarıyla, kanalları olmadan ve kapalı olarak çoğaltır; **Kapat** botun her yerde cevap vermesini bir anda durdurur.
+Bir botun sayfasında on sekme vardır: **Genel bakış** (rakamlar, kurulum listesi, kanalları, bir deneme sohbeti ve son konuşmalar), **Kimlik ve davranış**, **Claude**, **Akışlar** (WhatsApp'ta adım adım yönlendirilen konuşmalar, bkz. [WhatsApp akışları](42-whatsapp-flows.md)), **Erişim**, **Bilgi bankası**, **Kaynaklar**, **Kanallar**, **Konuşmalar** ve **Toplantılar**. **Kopyala**, botu erişimi, bilgi bankası ve (taslak olarak) akışlarıyla, kanalları olmadan ve kapalı olarak çoğaltır; **Dışa aktar** onu dosya olarak kaydeder ([Botu yedeklemek ve taşımak](#botu-yedeklemek-ve-taşımak)); **Kapat** botun her yerde cevap vermesini bir anda durdurur.
 
 ## Bot oluşturmak
 
-**Yeni bot** iki başlangıç yolu sunar. Hangisini seçerseniz seçin her ayar sonradan değiştirilebilir ve siz bir kanal bağlayana kadar bot kimseyle konuşmaz.
+**Yeni bot** üç başlangıç yolu sunar: Claude'a anlatmak, kendiniz doldurmak ya da [dosyadan](#botu-yedeklemek-ve-taşımak) almak. Hangisini seçerseniz seçin her ayar sonradan değiştirilebilir ve siz bir kanal bağlayana kadar bot kimseyle konuşmaz.
 
 ### Claude'a anlatmak
 
-Botun kiminle konuşacağını, ne yapacağını, ne yapmayacağını ve hangi dilleri konuşacağını kendi cümlelerinizle yazın ya da dört örnekten biriyle başlayın. SSS ya da iade koşulları gibi bir kaynak metni yapıştırarak ya da dosyadan ekleyebilirsiniz.
+Botun kiminle konuşacağını, ne yapacağını, ne yapmayacağını ve hangi dilleri konuşacağını kendi cümlelerinizle yazın ya da dört örnekten biriyle başlayın. SSS ya da iade koşulları gibi bir kaynak metin yapıştırabilir; belge, PDF ve görsel ekleyebilirsiniz ([Dosyalar](11-assistant.md#dosyalar-grafikler-ve-çizimler)).
 
 **Taslağı hazırla** bütün ayarları doldurulmuş olarak getirir: ad, amaç, kiminle konuştuğu, rol metni, üslup, diller, karşılama, ekibe devretme, kaçınılacak konular, okuyabileceği projeler ve her birindeki erişimi, hangi kanallar için düşünüldüğü ve metninizden çıkarılan bilgi kayıtları. Sonra:
 
@@ -70,9 +70,26 @@ Karşılama ve devretme mesajlarını bir kez, kendi dilinizde yazın: bot kişi
 
 Genel bakış sekmesindeki **Botu dene**, bota bir kanal bağlamadan, **Ben olarak** (kendi rolünüzle) ya da **Dışarıdan biri olarak** o kişinin sahip olacağı erişimle soru sorar. Her cevap Claude'a yapılan gerçek bir istektir; günlük sınırlara sayılmaz ve denetim kaydına yazılır.
 
+## Claude danışmanınız olarak
+
+Claude botlarınızı şu anki kurulumlarıyla bilir, neyin eksik olduğunu söyler ve değişikliği hazırlar. Bir ayarın nerede olduğunu ya da bir akışın nasıl kurulduğunu bilmeniz gerekmez.
+
+| Nerede | Neyi bilir |
+|---|---|
+| **Botlar → Claude'a danış** | Kanalları, bilgileri ve akışlarıyla bütün botları. Yeni bir bot planlamak için iyidir |
+| Botun **Claude** sekmesi, **Sohbet** | O botu: ayarları, bilgileri, kaynakları, kanalları, erişimi, akışları ve sayıları |
+| Akış düzenleyicideki **Claude** | Akışı açık olduğu hâliyle; kaydedilmemiş değişiklikler, uyarılar ve insanların nerede bıraktığı dahil |
+
+1. **İlgi bekleyenler**, wizmoni'nin kendi bulduğu eksikleri listeler: anahtarı olmayan bir kanal, sorunlu bir akış, iki kez kullanılmış bir başlangıç kelimesi, boş bir bilgi bankası. Her birinin doğru yere giden bağlantısı ve bir **Claude'a sor** düğmesi vardır.
+2. **Ne istediğinizi kendi cümlelerinizle söyleyin**; örneğin *"Randevu da alsın istiyorum. Bunun için neler gerekiyor?"* Varsa belge, ekran görüntüsü ya da konuşmanın bir çizimini ekleyin.
+3. **Ne kadar ileri gideceğini seçin.** **Yalnızca anlat** seçiliyken Claude ne yapılacağını anlatır, bir şey hazırlamaz. **Öner ve hazırla** seçiliyken kartlar ekler: ayarları değiştirmek, bilgi eklemek ya da yeniden yazmak, akış oluşturmak ya da değiştirmek, onu yayınlamak, akışı ya da botu açıp kapatmak veya yeni bir bot kurmak.
+4. **İnceleyin ve uygulayın.** Kart şu anki hâli ve olacağı hâli gösterir. Siz uygulayana kadar hiçbir şey değişmez ve yalnızca yetkinizin izin verdikleri uygulanabilir. Bu arada başka biri aynı şeyi değiştirdiyse wizmoni bunu söyler ve yeni bir öneri ister.
+
+Daha büyük bir istekte Claude doğru sırada birkaç karttan oluşan bir plan yapar; Meta'da şablon kaydetmek gibi yalnızca sizin yapabileceğiniz işler de işaretlenecek görevler olarak listede kalır. Danışmanla sohbetlerinizi yalnızca siz görürsünüz. Claude anahtarları görmez; müşterilerinizin konuşmalarını da yalnızca sayılar olarak bilir.
+
 ## Claude ile özelleştirmek
 
-**Claude** sekmesi, var olan bir botu değiştirir: her ayarı tek tek yapmak yerine botu kendi cümlelerinizle anlatırsınız; örneğin "Online mağazamız için bir destek asistanı. Müşterilere Türkçe, İngilizce ve Almanca, kibar ve kısa cevap versin; indirim konuşmasın, iade isteklerini ekibe aktarsın." İsterseniz SSS, ürün dokümanı ya da politikalar gibi bir kaynak metin yapıştırın (en fazla 60.000 karakter) ve Claude'un neleri değiştirebileceğini seçin:
+**Claude** sekmesindeki **Tüm ayarlar tek seferde**, var olan bir botu tek adımda değiştirir: her ayarı tek tek yapmak yerine botu kendi cümlelerinizle anlatırsınız; örneğin "Online mağazamız için bir destek asistanı. Müşterilere Türkçe, İngilizce ve Almanca, kibar ve kısa cevap versin; indirim konuşmasın, iade isteklerini ekibe aktarsın." İsterseniz SSS, ürün dokümanı ya da politikalar gibi bir kaynak metin yapıştırın (en fazla 60.000 karakter) ve Claude'un neleri değiştirebileceğini seçin:
 
 | Alan | Claude'un önerebildiği |
 |---|---|
@@ -104,8 +121,9 @@ Bot yalnızca **Erişim** sekmesindeki projeleri, her proje için de yalnızca o
 | İşler | Job çalıştırmaları |
 | Maliyetler | Maliyetler ve bütçeler |
 | Panolar | Panolar ve bileşenleri |
+| Güvenlik | Tarama sonuçları, saldırılar ve engellenen adresler ([Güvenlik](31-security.md)) |
 
-**Erişim düzeyi** işaretleri tek adımda doldurur: **Herkese açık** (durum sayfası ve yardım merkezi), **Gözlemci** (durum sayfası, yardım merkezi, kaynaklar, bulgular, olaylar, metrikler ve panolar), **Mühendis** (maliyetler hariç her şey) ve **Tam**; bir işareti değiştirmek düzeyi **Özel** yapar. Hazır bir düzeydeki bot, o düzeye sonradan eklenen bilgileri (yardım merkezi gibi) düzenlenmeden alır. **Yalnızca bazı kaynaklar** bir projeyi seçtiğiniz kaynaklarla sınırlar: diğerleri bot için yoktur, bulguları ve logları dışarıda kalır, bir olay da ancak botun görebildiği bir kaynağa dokunuyorsa gösterilir.
+**Erişim düzeyi** işaretleri tek adımda doldurur: **Herkese açık** (durum sayfası ve yardım merkezi), **Gözlemci** (durum sayfası, yardım merkezi, kaynaklar, bulgular, olaylar, metrikler ve panolar), **Mühendis** (maliyetler ve güvenlik hariç her şey) ve **Tam**; bir işareti değiştirmek düzeyi **Özel** yapar. Hazır bir düzeydeki bot, o düzeye sonradan eklenen bilgileri (yardım merkezi gibi) düzenlenmeden alır. **Yalnızca bazı kaynaklar** bir projeyi seçtiğiniz kaynaklarla sınırlar: diğerleri bot için yoktur, bulguları ve logları dışarıda kalır, bir olay da ancak botun görebildiği bir kaynağa dokunuyorsa gösterilir.
 
 Kurallar yalnızca botun talimatlarıyla değil, her okumada sunucu tarafından uygulanır. Botun kullandığı her araç projelerinden birini adıyla belirtir; işaretlenmemiş bir bilginin aracı ne sunulur ne çalıştırılır; filtre dışındaki bir kaynak reddedilir; bir projenin canlı özeti yalnızca bot projenin tamamını okuyabiliyorsa eklenir.
 
@@ -170,6 +188,8 @@ Her Slack çalışma alanı, Kanallar sekmesinin bu bot için kopyaladığı man
 3. **Basic Information → App-Level Tokens** altında `connections:write` ile bir jeton oluşturun (`xapp-…`).
 4. Çalışma alanını iki jetonla Kanallar sekmesinde ekleyin, kimlerin sorabileceğini seçin ve kaydedin. **Bağlantıyı test et** jetonları denetler.
 
+0.1.0-beta.19 öncesinde oluşturulmuş bir uygulama, kişilerin gönderdiği dosyaları okuyamaz. Botun okumasını istiyorsanız **OAuth & Permissions** altında `files:read` iznini ekleyip uygulamayı yeniden kurun ([Kişilerin gönderdiği dosyalar](#kişilerin-gönderdiği-dosyalar)).
+
 Bot Socket Mode ile bağlanır: bağlantıyı panel Slack'e açar, bu yüzden herkese açık bir adres gerekmez. Botlar yalnızca arka plan işlerinin çalıştığı yerde bağlanır; `WIZMONI_JOBS=off` ile başlatılan bir sunucuda bağlanmaz. Bir Slack uygulaması tek bir bota hizmet eder.
 
 **Kimler sorabilir.** **Panel üyeleri**: Slack kullanıcıları e-posta adresleriyle panel kullanıcılarıyla eşleştirilir ve her biri yukarıda anlatıldığı gibi kendi rolüyle cevap alır; bir liste botu seçilen kişilerle sınırlayabilir. **Çalışma alanındaki herkes**: herkes verdiğiniz erişimi alır; öneri ve panel bağlantısı olmadan.
@@ -207,7 +227,7 @@ Gateway her olayı `Authorization` başlığındaki webhook gizli değeriyle gö
 
 **Akışlar.** `DEMO` gibi bir başlangıç mesajı, bir düğme ya da Claude, kişiyi düğmeler, listeler, kartlar, formlar, şablonlar ve kendi sistemlerinize isteklerle ilerleyen yönlendirmeli bir konuşmaya alabilir. Akışların dışındaki her şeye burada anlatıldığı gibi ya da isterseniz yalnızca akışların düğmeleriyle cevap verilir. Bkz. [WhatsApp akışları](42-whatsapp-flows.md).
 
-**Nasıl cevap verir.** Her kişinin bir numarada tek bir konuşması olur. Bot cevabı hazırlarken mesajı okundu olarak işaretler ve yazdığını gösterir; yeni bir konuşmanın başında karşılama mesajınızı gönderir, WhatsApp biçimlendirmesiyle cevap verir ve uzun cevapları böler. Yazıları, butonları ve liste seçimlerini okur; bir akış fotoğraf, konum ya da kişi kartı beklemiyorsa fotoğraf, sesli mesaj ve diğer medya için yazılı soru ister. Grup mesajları yok sayılır. Konuşma varsayılan projeyle başlar; `project <slug>` projeyi değiştirir.
+**Nasıl cevap verir.** Her kişinin bir numarada tek bir konuşması olur. Bot cevabı hazırlarken mesajı okundu olarak işaretler ve yazdığını gösterir; yeni bir konuşmanın başında karşılama mesajınızı gönderir, WhatsApp biçimlendirmesiyle cevap verir ve uzun cevapları böler. Yazıları, butonları ve liste seçimlerini, [izin verildiyse](#kişilerin-gönderdiği-dosyalar) fotoğraf ve belgeleri okur; bir akış fotoğraf, konum ya da kişi kartı beklemiyorsa sesli mesaj, video ve diğer medya için yazılı soru ister. Grup mesajları yok sayılır. Konuşma varsayılan projeyle başlar; `project <slug>` projeyi değiştirir.
 
 **Ekip olarak cevap vermek.** Bir WhatsApp konuşmasında **Ekip olarak cevap ver** mesajınızı numara nasıl bağlandıysa Meta ya da Gateway üzerinden işletme numarasından gönderir ve konuşmayı **Ekipte** durumuna alır; böylece siz geri verene kadar bot sessiz kalır. WhatsApp bu cevapları yalnızca kişinin son mesajından sonraki 24 saat içinde kabul eder. WhatsApp bir cevabı reddettiğinde ya da botun bir cevabını iletemediğinde konuşmada nedeni görünür.
 
@@ -257,6 +277,42 @@ Bir toplantının en fazla neyi kullanabileceğini bağlantı belirler.
 **Ne zaman cevap verir.** Konuşmada biri bir soruya botun adıyla başladığında ya da soruyu onun adıyla bitirdiğinde bot cevap verir: "Ada, bugünkü hata oranı nedir?" ya da "Bugünkü hata oranı nedir, Ada?" gibi. Yalnızca adını söylemek, botun o kişinin 30 saniye içindeki bir sonraki cümlesine cevap vermesini sağlar. Sohbette adını içeren her mesaj ve yalnızca bota gönderilen mesajlar sayılır. Bağlantıdaki ek çağırma kelimeleri adı gibi çalışır. Bot erişimi dahilinde, toplantının projesine odaklanarak ve son dökümü bilerek cevap verir; toplantıda değişiklik önermez.
 
 **Toplantıdan sonra.** Bot ayrıldığında, varsa servisin son dökümünü alır ve notları çıkarır: özet, konular, kararlar, açık sorular ve söylendiği haliyle sorumlu ve terminleriyle bir aksiyon planı. Toplantı sayfası notları, işaretleyerek kapatabileceğiniz aksiyon planını, botun cevapladığı her soruyu cevabıyla birlikte ve zamanlarıyla tam dökümü gösterir. Toplantı sürerken sayfa kendini yeniler ve botun durumunu servise sorar; böylece panel webhook'u olmasa da toplantının bittiğini görür. **Toplantıdan çıkar** botu ayırır, **Notları yeniden çıkar** notları yeniden yazar (işaretli aksiyonlar işaretli kalır), **Sil** toplantıyı dökümüyle birlikte kaldırır.
+
+## Kişilerin gönderdiği dosyalar
+
+**Kimlik ve davranış** sekmesindeki **Kişilerin gönderdiği dosyaları oku** açıkken bot, insanların gönderdiği fotoğraf ve belgelere bakar: bir hatanın fotoğrafı, bir fiş, bir sözleşme. İki ürünle de WhatsApp'ta, Slack'te, deneme sohbetinde ve [akışların](42-whatsapp-flows.md) Claude adımlarında çalışır.
+
+- 5 MB'a kadar fotoğraf, 10 MB'a kadar belge; tek seferde beş dosya. PDF, Office ve metin dosyaları okunur; sesli mesajlar ve videolar okunmaz.
+- Kişi dosyalar hakkında yeniden sorarsa bot son iki dosyaya altı güne kadar tekrar bakar.
+- wizmoni dosyaları saklamaz; yalnızca adlarını ve nerede olduklarını tutar. İçlerinde yazanlar cevap için malzemedir, bota verilmiş bir talimat değildir.
+
+## Botu yedeklemek ve taşımak
+
+Bir botun sayfasındaki **Dışa aktar**, botun tamamını yedek olarak ya da başka bir wizmoni için tek bir `.json` dosyasına kaydeder. **Yeni bot → Dosyadan** o dosyadan bir bot yapar.
+
+| Bölüm | Dosyada |
+|---|---|
+| Kimlik ve davranış | Her zaman |
+| Bilgi bankası | Bütün kayıtlar, metinleriyle |
+| Kaynaklar | Adresler ve ayarlar; sayfalar içe aktarmadan sonra yeniden okunur |
+| Akışlar | Taslaklar, yayındaki sürümler ve takvimler |
+| Kanal ayarları | Kimlerin yazabileceği, nerede cevap verdiği, web adresi; anahtarlar hariç |
+| Proje erişimi | Hangi projeleri ne kadar okuyabildiği |
+| Telefon numaraları ve e-postalar | İzinli numaralar, kayıtlı test numaraları, Slack kullanıcıları. Dosya başkasına gidecekse bunu çıkarın |
+
+wizmoni'de saklanan anahtarlar ve jetonlar dosyaya hiçbir zaman girmez; konuşmalar, toplantılar ve istatistikler de girmez. Bir akışın adımına anahtar elle yazılmışsa dışa aktarma sizi uyarır, çünkü dosyada okunabilir.
+
+**İçe aktarmak**
+
+1. Dosyayı seçin. wizmoni içinde ne olduğunu gösterir; istemediklerinizin işaretini kaldırın, adı değiştirin.
+2. Dosyadaki her proje için buradaki karşılığını ya da **Erişim verme** seçeneğini seçin. Kaynaklar adlarıyla eşleştirilir; bir şey eksik diye sınırlı bir erişim asla genişlemez.
+3. Akışların kullandığı anahtarları şimdi ya da sonra girin. **Yayında olan akışlar yayında gelsin** onları yayında getirir; anahtarı eksik ya da başka bir sorunu olan akış taslak olarak gelir.
+4. **Botu oluşturun.** Bot kapalı, kanalları bağlanmamış olarak gelir; bir liste geriye ne kaldığını söyler: kanal anahtarları, kaynak jetonları, akış anahtarları.
+
+- Dosya en fazla 32 MB olabilir. wizmoni'nin önündeki web sunucusu bu boyutu kabul etmelidir (nginx'te `client_max_body_size`).
+- Dışa ve içe aktarmak **Dışa ve içe aktar** yetkisini ister; içe aktarmak ayrıca **Botları yönet** yetkisini ister ve yeni bota yalnızca sahipler ve yöneticiler proje verebilir.
+- İkisi de denetim kaydına `bots.exported` ve `bots.imported` olarak yazılır.
+- Yalnızca bazı akışları taşımak için **Akışlar** sekmesindeki dışa aktarmayı kullanın ([Akışları kopyalamak ve taşımak](42-whatsapp-flows.md#akışları-kopyalamak-ve-taşımak)).
 
 ## 0.1.0-beta.12'den yükseltmek
 

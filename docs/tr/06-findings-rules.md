@@ -218,6 +218,8 @@ Listede **Açık**, **Çözülenler** ve **Arşiv** sekmeleri vardır. Bulgular�
 | `backup.unprotected` | Bir şey tutan, stratejisi olan ama etkin politikası olmayan veri deposu (bilgi) | — |
 | `backup.failing` | Etkin bir politikanın art arda başarısız çalışmaları | uyarı 2, kritik 3 |
 
+Diğer kurallar izledikleri şeyle birlikte anlatılır: [web sunucuları ve web uygulamaları](45-web.md#bulgular), [ZITADEL](46-zitadel.md#bulgular), [ürün grupları](03-projects-resources.md#ürün-grubu-ayarları) ve [güvenlik](31-security.md#taramalar). Bir güvenlik taraması, geçemeyen her kontrol ve kaynak için bir bulgu açar; sonraki bir tarama geçince onu kapatır.
+
 ## Proje bazında kurallar
 
 **İçgörüler → Kurallar** her kuralı ne kontrol ettiğiyle listeler. Bir kural proje için kapatılabilir ve parametreleri değiştirilebilir; **Sıfırla** varsayılanlara döner. Değişiklikler bir sonraki toplamadan itibaren geçerlidir.

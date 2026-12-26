@@ -5,6 +5,7 @@ import type { LogAlert } from '@/core/logmetrics/model';
 import { LOG_METRIC_INTERVALS } from '@/core/logmetrics/model';
 import type { LogLevelFilter } from '@/core/logs/query';
 import { LOG_LEVEL_FILTERS } from '@/core/logs/query';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { LogCount, LogMetricRow } from '@/services/logmetrics/runner';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -188,7 +189,8 @@ function LogMetricEditor({ project, row, resources, onClose }: { project: { id: 
   );
 }
 
-export function LogMetricsView({ project, rows, resources, canOperate, canConfigure }: { project: { id: string }; rows: LogMetricRow[]; resources: { id: string; name: string }[]; canOperate: boolean; canConfigure: boolean }) {
+export function LogMetricsView({ project, rows, resources }: { project: { id: string }; rows: LogMetricRow[]; resources: { id: string; name: string }[] }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const [editing, setEditing] = useState<LogMetricRow | 'new' | null>(null);
@@ -199,7 +201,7 @@ export function LogMetricsView({ project, rows, resources, canOperate, canConfig
         title={t('logMetric.title')}
         icon="logs"
         actions={
-          canConfigure ? (
+          allowed('reliability.logMetrics.manage') ? (
             <button type="button" className="btn btn-primary btn-sm" disabled={!resources.length} onClick={() => setEditing('new')}>
               <Icon name="plus" size={14} />
               {t('logMetric.new')}
@@ -253,7 +255,7 @@ export function LogMetricsView({ project, rows, resources, canOperate, canConfig
                     </td>
                     <td>
                       <div className="row wrap" style={{ gap: 6 }}>
-                        {canOperate ? (
+                        {allowed('reliability.logMetrics.run') ? (
                           <ActionButton
                             small
                             variant="ghost"
@@ -266,7 +268,7 @@ export function LogMetricsView({ project, rows, resources, canOperate, canConfig
                             {t('check.runNow')}
                           </ActionButton>
                         ) : null}
-                        {canConfigure ? (
+                        {allowed('reliability.logMetrics.manage') ? (
                           <>
                             <button type="button" className="btn btn-sm btn-ghost" onClick={() => setEditing(row)}>
                               <Icon name="edit" size={13} />

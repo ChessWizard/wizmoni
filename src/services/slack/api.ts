@@ -1,5 +1,9 @@
+import { slackFileUrl } from '@/core/slack/events';
+import { readCapped } from '@/services/ingest/body';
+
 const BASE = 'https://slack.com/api/';
 const TIMEOUT_MS = 15_000;
+const FILE_TIMEOUT_MS = 30_000;
 
 export class SlackError extends Error {
   constructor(
@@ -42,6 +46,26 @@ export interface SlackClient {
   updateMessage(input: { channel: string; ts: string; text: string; blocks?: object[] }): Promise<void>;
   postEphemeral(input: { channel: string; user: string; threadTs?: string | null; text: string }): Promise<void>;
   userEmail(user: string): Promise<{ email: string | null; deleted: boolean; bot: boolean }>;
+  file(url: string, limit: number): Promise<Buffer>;
+}
+
+async function slackFile(token: string, url: string, limit: number): Promise<Buffer> {
+  if (!slackFileUrl(url)) throw new SlackError('files', 'outside_file');
+  let response: Response;
+  try {
+    response = await fetch(url, { headers: { authorization: `Bearer ${token}` }, redirect: 'manual', signal: AbortSignal.timeout(FILE_TIMEOUT_MS) });
+  } catch (error) {
+    throw new SlackError('files', error instanceof Error && error.name === 'TimeoutError' ? 'timeout' : 'unreachable');
+  }
+  const refused = response.status >= 300 && response.status < 400;
+  if (!response.ok || refused) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new SlackError('files', refused || response.status === 401 || response.status === 403 ? 'missing_scope' : `http_${response.status}`);
+  }
+  const data = await readCapped(response, limit);
+  if (!data) throw new SlackError('files', 'too_large');
+  if (/^\s*<!doctype html/i.test(data.toString('latin1', 0, 64)) && !/\.html?(?:$|\?)/i.test(url)) throw new SlackError('files', 'missing_scope');
+  return data;
 }
 
 export function slackClient(botToken: string): SlackClient {
@@ -60,6 +84,7 @@ export function slackClient(botToken: string): SlackClient {
       const result = await slackCall<{ user?: { deleted?: boolean; is_bot?: boolean; profile?: { email?: string } } }>(botToken, 'users.info', { user });
       return { email: result.user?.profile?.email?.trim().toLowerCase() || null, deleted: Boolean(result.user?.deleted), bot: Boolean(result.user?.is_bot) };
     },
+    file: (url, limit) => slackFile(botToken, url, limit),
   };
 }
 

@@ -3,11 +3,18 @@
 import Link from 'next/link';
 import { useState, useTransition } from 'react';
 import type { ReactNode } from 'react';
+import { SHARED_LIMITS } from '@/core/bots/files';
 import type { BotProvider } from '@/core/bots/model';
 import { BOT_PROVIDERS } from '@/core/bots/model';
 import type { BotDetail } from '@/services/bots/views';
 import type { AnswerMeta, SourceUse } from '@/services/bots/answer';
 import { SOURCE_USE_KINDS } from '@/core/bots/sources';
+import type { Feature } from '@/core/auth/features';
+import type { FileView } from '@/core/files/model';
+import { useAllowed } from '@/features/access/components/access-provider';
+import { AttachButton, AttachmentList, DropArea } from '@/features/claude-files/components/attach';
+import { FileCards } from '@/features/claude-files/components/file-cards';
+import { filesPasted, useAttachments } from '@/features/claude-files/use-attachments';
 import { useLocale, useTranslator } from '@/shared/i18n/provider';
 import { translateDynamic } from '@/shared/i18n/translate';
 import { useFormat } from '@/shared/lib/format';
@@ -22,6 +29,7 @@ import { ConversationRows } from './bot-conversations';
 interface TryTurn {
   role: 'user' | 'assistant';
   content: string;
+  files?: FileView[];
   meta?: AnswerMeta;
   handedOff?: string | null;
   error?: string | null;
@@ -104,19 +112,25 @@ function TryPanel({ data }: { data: BotDetail }) {
   const [provider, setProvider] = useState<BotProvider>('slack');
   const [asker, setAsker] = useState<'member' | 'outside'>(external ? 'outside' : 'member');
   const [question, setQuestion] = useState('');
+  const attachments = useAttachments('try', null);
+  const reads = data.bot.config.files;
   const [turns, setTurns] = useState<TryTurn[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
   const send = () => {
     const text = question.trim();
-    if (!text) return;
-    const history = turns.filter((turn) => !turn.error).map((turn) => ({ role: turn.role, content: turn.content }));
-    setTurns((current) => [...current, { role: 'user', content: text }]);
+    const files = reads ? attachments.files : [];
+    if ((!text && !files.length) || attachments.busy) return;
+    const heard = turns.filter((turn) => !turn.error).slice(-20);
+    const again = new Set(heard.filter((turn) => turn.files?.length).slice(-SHARED_LIMITS.again));
+    const history = heard.map((turn) => ({ role: turn.role, content: turn.content, files: again.has(turn) ? (turn.files ?? []).map((file) => file.id) : [] }));
+    setTurns((current) => [...current, { role: 'user', content: text, files }]);
     setQuestion('');
+    attachments.clear();
     setError(null);
     start(async () => {
-      const result = await tryBotAction(data.bot.id, { question: text, asker, provider, history: history.slice(-20) });
+      const result = await tryBotAction(data.bot.id, { question: text, files: files.map((file) => file.id), asker, provider, history });
       if ('meta' in result) setTurns((current) => [...current, { role: 'assistant', content: result.text, meta: result.meta, handedOff: result.handedOff, error: result.error }]);
       else setError(result.error);
     });
@@ -166,7 +180,10 @@ function TryPanel({ data }: { data: BotDetail }) {
                     {turn.meta ? <SourcesUsed meta={turn.meta} /> : null}
                   </>
                 ) : (
-                  <div className="body">{turn.content}</div>
+                  <>
+                    {turn.files?.length ? <FileCards files={turn.files} /> : null}
+                    {turn.content ? <div className="body">{turn.content}</div> : null}
+                  </>
                 )}
               </div>
             ))}
@@ -181,18 +198,33 @@ function TryPanel({ data }: { data: BotDetail }) {
             ) : null}
           </div>
         ) : null}
-        <form
-          className="row"
-          onSubmit={(event) => {
-            event.preventDefault();
-            send();
-          }}
-        >
-          <input className="input" style={{ flex: 1, minWidth: 0 }} value={question} maxLength={4000} onChange={(event) => setQuestion(event.target.value)} placeholder={t('bots.try.placeholder', { name: data.bot.name })} disabled={!data.keyReady} />
-          <button type="submit" className="btn btn-primary" disabled={pending || !question.trim() || !data.keyReady}>
-            {t('bots.try.send')}
-          </button>
-        </form>
+        <DropArea attachments={reads ? attachments : null}>
+          <form
+            className="stack-xs"
+            onSubmit={(event) => {
+              event.preventDefault();
+              send();
+            }}
+          >
+            {reads ? <AttachmentList attachments={attachments} /> : null}
+            <div className="composer-row">
+              {reads ? <AttachButton attachments={attachments} disabled={pending} icon /> : null}
+              <input
+                className="input"
+                style={{ flex: 1, minWidth: 0, minHeight: 40 }}
+                value={question}
+                maxLength={4000}
+                onChange={(event) => setQuestion(event.target.value)}
+                onPaste={reads ? (event) => filesPasted(event, attachments) : undefined}
+                placeholder={t('bots.try.placeholder', { name: data.bot.name })}
+                aria-label={t('bots.try.title')}
+              />
+              <button type="submit" className="btn btn-primary" disabled={pending || attachments.busy || (!question.trim() && !attachments.files.length) || !data.keyReady}>
+                {t('bots.try.send')}
+              </button>
+            </div>
+          </form>
+        </DropArea>
         {error ? <div className="error-text small">{translateDynamic(locale, error, undefined, error)}</div> : null}
       </div>
     </Panel>
@@ -200,20 +232,21 @@ function TryPanel({ data }: { data: BotDetail }) {
 }
 
 export function BotOverview({ data }: { data: BotDetail }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const { bot, stats } = data;
   const connected = data.channels.some((channel) => channel.enabled && channel.status === 'connected');
   const meets = stats.meetings > 0 || data.channels.some((channel) => channel.provider === 'meet');
-  const steps: { done: boolean; label: string; href: string }[] = [
-    { done: Boolean(bot.config.persona.trim()), label: t('bots.check.persona'), href: `/bots/${bot.id}?tab=identity` },
-    { done: data.grants.length > 0, label: t('bots.check.access'), href: `/bots/${bot.id}?tab=access` },
-    { done: data.knowledge.length > 0, label: t('bots.check.knowledge'), href: `/bots/${bot.id}?tab=knowledge` },
-    { done: connected, label: t('bots.check.channel'), href: `/bots/${bot.id}?tab=channels` },
+  const steps: { done: boolean; label: string; href: string; door: Feature }[] = [
+    { done: Boolean(bot.config.persona.trim()), label: t('bots.check.persona'), href: `/bots/${bot.id}?tab=identity`, door: 'bots.manage' },
+    { done: data.grants.length > 0, label: t('bots.check.access'), href: `/bots/${bot.id}?tab=access`, door: 'bots.manage' },
+    { done: data.knowledge.length > 0, label: t('bots.check.knowledge'), href: `/bots/${bot.id}?tab=knowledge`, door: 'bots.knowledge' },
+    { done: connected, label: t('bots.check.channel'), href: `/bots/${bot.id}?tab=channels`, door: 'bots.channels' },
   ];
   return (
     <div className="stack">
-      <div className={meets ? 'bot-stats six' : 'bot-stats'}>
+      <div className={meets && allowed('bots.meetings') ? 'bot-stats six' : 'bot-stats'}>
         <div className="bot-stat">
           <span className="xs muted">{t('bots.stat.today')}</span>
           <strong>
@@ -232,7 +265,7 @@ export function BotOverview({ data }: { data: BotDetail }) {
           <span className="xs muted">{t('bots.stat.handoffs')}</span>
           <strong>{format.number(stats.handoffs)}</strong>
         </div>
-        {meets ? (
+        {meets && allowed('bots.meetings') ? (
           <>
             <Link href={`/bots/${bot.id}?tab=meetings`} className="bot-stat">
               <span className="xs muted">{t('bots.stat.meetings')}</span>
@@ -254,9 +287,13 @@ export function BotOverview({ data }: { data: BotDetail }) {
             {steps.map((step) => (
               <li key={step.href}>
                 <Icon name={step.done ? 'check' : 'alert'} size={15} style={{ color: step.done ? 'var(--ok)' : 'var(--warn)', flex: 'none' }} />
-                <Link href={step.href} className="small">
-                  {step.label}
-                </Link>
+                {allowed(step.door) ? (
+                  <Link href={step.href} className="small">
+                    {step.label}
+                  </Link>
+                ) : (
+                  <span className="small">{step.label}</span>
+                )}
               </li>
             ))}
           </ul>
@@ -264,15 +301,26 @@ export function BotOverview({ data }: { data: BotDetail }) {
         <Panel title={t('bots.tab.channels')} icon="link">
           {data.channels.length ? (
             <div className="stack-xs">
-              {data.channels.map((channel) => (
-                <Link key={channel.id} href={`/bots/${bot.id}?tab=channels`} className="bot-row">
-                  <span className="row" style={{ minWidth: 0 }}>
-                    <Icon name={PROVIDER_ICON[channel.provider]} size={15} />
-                    <span className="trunc small">{channel.slack?.teamName || t(`bots.provider.${channel.provider}`)}</span>
-                  </span>
-                  <Chip tone={channelTone(channel.enabled && bot.enabled, channel.status)}>{t(`bots.channel.status.${channel.enabled ? channelStatus(channel.status) : 'off'}`)}</Chip>
-                </Link>
-              ))}
+              {data.channels.map((channel) => {
+                const row = (
+                  <>
+                    <span className="row" style={{ minWidth: 0 }}>
+                      <Icon name={PROVIDER_ICON[channel.provider]} size={15} />
+                      <span className="trunc small">{channel.slack?.teamName || t(`bots.provider.${channel.provider}`)}</span>
+                    </span>
+                    <Chip tone={channel.needsKeys ? 'warn' : channelTone(channel.enabled && bot.enabled, channel.status)}>{t(`bots.channel.status.${channel.needsKeys ? 'keys' : channel.enabled ? channelStatus(channel.status) : 'off'}`)}</Chip>
+                  </>
+                );
+                return allowed('bots.channels') ? (
+                  <Link key={channel.id} href={`/bots/${bot.id}?tab=channels`} className="bot-row">
+                    {row}
+                  </Link>
+                ) : (
+                  <div key={channel.id} className="bot-row">
+                    {row}
+                  </div>
+                );
+              })}
             </div>
           ) : (
             <Empty title={t('bots.noChannels')} body={t('bots.noChannelsBody')} />
@@ -280,25 +328,27 @@ export function BotOverview({ data }: { data: BotDetail }) {
         </Panel>
       </div>
 
-      <TryPanel data={data} />
+      {allowed('bots.try') ? <TryPanel data={data} /> : null}
 
-      <Panel
-        title={t('bots.recent')}
-        icon="message"
-        actions={
-          data.recent.length ? (
-            <Link href={`/bots/${bot.id}?tab=conversations`} className="btn btn-sm btn-ghost">
-              {t('bots.recentAll')}
-            </Link>
-          ) : null
-        }
-      >
-        {data.recent.length ? (
-          <ConversationRows botId={bot.id} items={data.recent} />
-        ) : (
-          <Empty title={t('bots.noConversations')} />
-        )}
-      </Panel>
+      {allowed('bots.conversations') ? (
+        <Panel
+          title={t('bots.recent')}
+          icon="message"
+          actions={
+            data.recent.length ? (
+              <Link href={`/bots/${bot.id}?tab=conversations`} className="btn btn-sm btn-ghost">
+                {t('bots.recentAll')}
+              </Link>
+            ) : null
+          }
+        >
+          {data.recent.length ? (
+            <ConversationRows botId={bot.id} items={data.recent} />
+          ) : (
+            <Empty title={t('bots.noConversations')} />
+          )}
+        </Panel>
+      ) : null}
     </div>
   );
 }

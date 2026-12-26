@@ -73,8 +73,8 @@ describe.skipIf(!url)('incident management on PostgreSQL', () => {
     const project = await prisma.project.create({ data: { slug, name: 'Incidents PG' } });
     projectId = project.id;
     await saveIncidentSettings(projectId, { settleMin: 5, reopenMin: 30, autoPostmortem: 'off' });
-    ayse = (await prisma.user.create({ data: { email: `ayse-${suffix}@example.com`, name: 'Ayşe', passwordHash: 'x' } })).id;
-    burak = (await prisma.user.create({ data: { email: `burak-${suffix}@example.com`, name: 'Burak', passwordHash: 'x', locale: 'tr' } })).id;
+    ayse = (await prisma.user.create({ data: { email: `ayse-${suffix}@example.com`, name: 'Ayşe', passwordHash: 'x', allProjects: true } })).id;
+    burak = (await prisma.user.create({ data: { email: `burak-${suffix}@example.com`, name: 'Burak', passwordHash: 'x', allProjects: true, locale: 'tr' } })).id;
     channelId = (
       await prisma.notificationChannel.create({
         data: { projectId, kind: 'webhook', name: 'Pager hook', minSeverity: 'CRIT', kinds: ['backup.failed'], secret: encryptSecret(channelSecretOf({ kind: 'webhook', url: hookUrl, signingSecret: '', headers: [] })) },

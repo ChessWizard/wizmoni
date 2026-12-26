@@ -1,4 +1,3 @@
-import { permits } from '@/core/auth/claims';
 import { redirect } from 'next/navigation';
 import { claudeOf, readyAgentFor } from '@/services/agent/registry';
 import { sessionActions } from '@/services/assistant/actions';
@@ -6,7 +5,9 @@ import { conversationScope, conversationsPage } from '@/services/assistant/conve
 import { requireUser } from '@/services/auth/guard';
 import { chatWithMessages, latestChatFor, pruneEmptyChats } from '@/services/claude/chat';
 import { claudeCodeStatus } from '@/services/claude/engines';
+import { isReplying } from '@/services/claude/running';
 import { prisma } from '@/services/db/client';
+import { filesOfMessages } from '@/services/files/store';
 import { anthropicKey, assistantSettings } from '@/services/settings/settings';
 import { AssistantScreen } from '@/features/assistant/components/assistant-screen';
 import { loadProjectArea } from '@/features/projects/load';
@@ -47,7 +48,7 @@ export default async function AssistantPage({ params, searchParams }: { params: 
   const selectedId = draft ? null : s ?? chats.items[0]?.id ?? null;
   const found = selectedId ? await chatWithMessages(selectedId) : null;
   const active = found && found.projectId === project.id ? found : null;
-  const actions = active ? await sessionActions(active.id) : new Map();
+  const [actions, files] = active ? await Promise.all([sessionActions(active.id), filesOfMessages(active.messages.map((message) => message.id))]) : [new Map(), new Map()];
   return (
     <AssistantScreen
       project={{ id: project.id, slug: project.slug }}
@@ -68,6 +69,7 @@ export default async function AssistantPage({ params, searchParams }: { params: 
                 meta: (message.meta ?? null) as Record<string, unknown> | null,
                 at: message.createdAt.getTime(),
                 actions: actions.get(message.id) ?? [],
+                files: files.get(message.id) ?? [],
               }))
           : []
       }
@@ -78,7 +80,6 @@ export default async function AssistantPage({ params, searchParams }: { params: 
         agent: agent ? { name: agent.name, email: claudeOf(agent).email ?? null } : null,
         model: settings.chat.model,
       }}
-      canOperate={permits(project.access, 'assistant', 'operate')}
       background={background.map((row) => ({
         id: row.id,
         trigger: row.trigger === 'review' ? 'review' : 'auto',
@@ -89,6 +90,7 @@ export default async function AssistantPage({ params, searchParams }: { params: 
         at: row.createdAt.getTime(),
       }))}
       focus={analysis ?? null}
+      replying={Boolean(active && isReplying(active.id))}
       draft={draft ? { ...draft, scope: draft.resourceId ? nameOf.get(draft.resourceId) ?? null : draft.findingId ? 'finding' : null } : null}
     />
   );

@@ -1,4 +1,9 @@
 import { z } from 'zod';
+import { readLeniently } from '../format/stored';
+import { parseRange } from '../net/cidr';
+import { SEVERITIES } from '../rules/types';
+import { ATTACK_TYPES, DEFAULT_LIMITS } from './attacks';
+import { blockingSchema } from './blocks';
 
 export const scanErrorSchema = z.object({ account: z.string(), error: z.string() });
 
@@ -10,6 +15,53 @@ export const securityScanSchema = z.object({
 });
 export type SecurityScan = z.infer<typeof securityScanSchema>;
 
+const bounded = (min: number, max: number, fallback: number) => z.number().int().min(min, 'security.watch.error.limit').max(max, 'security.watch.error.limit').default(fallback);
+
+export const watchSchema = z.object({
+  enabled: z.boolean().default(true),
+  everyMin: bounded(1, 60, 5),
+  minSeverity: z.enum(SEVERITIES).default('WARN'),
+  channelIds: z.array(z.string().min(1).max(60)).max(50).default([]),
+  allow: z
+    .array(
+      z
+        .string()
+        .trim()
+        .max(60)
+        .refine((value) => parseRange(value) !== null, 'security.watch.error.address'),
+    )
+    .max(500)
+    .default([]),
+  off: z.array(z.enum(ATTACK_TYPES)).default([]),
+  leftOut: z.array(z.string().min(1).max(60)).max(500).default([]),
+  limits: z
+    .object({
+      loginFailures: bounded(5, 10_000, DEFAULT_LIMITS.loginFailures),
+      spreadFailures: bounded(10, 100_000, DEFAULT_LIMITS.spreadFailures),
+      floodPerMinute: bounded(30, 1_000_000, DEFAULT_LIMITS.floodPerMinute),
+      missingRoutes: bounded(5, 10_000, DEFAULT_LIMITS.missingRoutes),
+      botShare: bounded(1, 100, DEFAULT_LIMITS.botShare),
+    })
+    .default(DEFAULT_LIMITS),
+});
+export type WatchSettings = z.output<typeof watchSchema>;
+
+export const acceptedRiskSchema = z.object({
+  resourceId: z.string().max(60).nullable(),
+  check: z.string().max(80),
+  severity: z.enum(SEVERITIES).default('CRIT'),
+  by: z.string().max(200).default(''),
+  at: z.number(),
+  until: z.number().nullable().default(null),
+  note: z.string().max(500).default(''),
+});
+export type AcceptedRisk = z.output<typeof acceptedRiskSchema>;
+
+export const KEEP_DAYS = [30, 90, 180, 365, 730] as const;
+
+const WATCH_DEFAULT = watchSchema.parse({});
+const BLOCKING_DEFAULT = blockingSchema.parse({});
+
 export const securitySettingsSchema = z
   .object({
     keyRotationDays: z.number().int().min(7).max(730).default(90),
@@ -18,6 +70,12 @@ export const securitySettingsSchema = z
     critDays: z.number().int().min(0).max(60).default(7),
     exposureScan: z.boolean().default(true),
     lastScan: securityScanSchema.nullable().default(null),
+    watch: watchSchema.default(WATCH_DEFAULT),
+    blocking: blockingSchema.default(BLOCKING_DEFAULT),
+    keepDays: z.number().int().min(7).max(1825).default(180),
+    seeded: z.boolean().default(false),
+    accepted: z.array(acceptedRiskSchema).default([]),
+    watchedAt: z.number().nullable().default(null),
   })
   .refine((value) => value.critDays < value.warnDays, { message: 'security.settings.error.days', path: ['critDays'] });
 export type SecuritySettings = z.infer<typeof securitySettingsSchema>;
@@ -36,8 +94,10 @@ export type SecuritySettingsInput = z.infer<typeof securitySettingsInputSchema>;
 export function readSecuritySettings(value: unknown): SecuritySettings {
   const parsed = securitySettingsSchema.safeParse(value ?? {});
   if (parsed.success) return parsed.data;
-  const base = securitySettingsSchema.safeParse({});
-  if (!base.success) throw new Error('security settings defaults are invalid');
-  const lastScan = securityScanSchema.safeParse((value as { lastScan?: unknown } | null)?.lastScan);
-  return { ...base.data, lastScan: lastScan.success ? lastScan.data : null };
+  const stored: Record<string, unknown> = { ...(value && typeof value === 'object' && !Array.isArray(value) ? value : {}) };
+  if (Number(stored.critDays) >= Number(stored.warnDays)) {
+    delete stored.critDays;
+    delete stored.warnDays;
+  }
+  return readLeniently(securitySettingsSchema, { ...stored, watch: readLeniently(watchSchema, stored.watch), blocking: readLeniently(blockingSchema, stored.blocking) });
 }

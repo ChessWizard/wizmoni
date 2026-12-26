@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import type { BotProvider } from '@/core/bots/model';
 import { BOT_PROVIDERS } from '@/core/bots/model';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { BotSummary } from '@/services/bots/repo';
 import { useTranslator } from '@/shared/i18n/provider';
 import { useFormat } from '@/shared/lib/format';
@@ -21,22 +22,33 @@ function providerOf(value: string): BotProvider {
   return (BOT_PROVIDERS as readonly string[]).includes(value) ? (value as BotProvider) : 'slack';
 }
 
-export function BotsScreen({ data, canConfigure = true }: { data: BotsScreenData; canConfigure?: boolean }) {
+export function BotsScreen({ data }: { data: BotsScreenData }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
-  const create = canConfigure ? (
+  const ask = allowed('bots.claude') ? (
+    <ButtonLink href="/bots/advisor" icon="assistant">
+      {t('bots.advisor.open')}
+    </ButtonLink>
+  ) : null;
+  const create = allowed('bots.manage') ? (
     <ButtonLink href="/bots/new" variant="primary" icon="plus">
       {t('bots.new')}
     </ButtonLink>
   ) : null;
+  const bring = allowed('bots.manage') && allowed('bots.transfer') ? (
+    <ButtonLink href="/bots/new?from=file" icon="upload">
+      {t('bots.transfer.import')}
+    </ButtonLink>
+  ) : null;
   return (
     <div className="page">
-      <PageHead eyebrow={t('nav.console')} title={t('bots.title')} lede={t('bots.lede')} actions={create} />
+      <PageHead eyebrow={t('nav.console')} title={t('bots.title')} lede={t('bots.lede')} actions={ask || create ? <>{ask}{bring}{create}</> : null} />
       {!data.keyReady ? <Notice tone="warn">{t('bots.noKey')}</Notice> : null}
       {!data.jobsOn ? <Notice tone="warn">{t('bots.jobsOff')}</Notice> : null}
       {data.bots.length === 0 ? (
         <div className="panel">
-          <Empty title={t('bots.empty.title')} body={t('bots.empty.body')} action={create} />
+          <Empty title={t('bots.empty.title')} body={t('bots.empty.body')} action={create ? <div className="row wrap" style={{ justifyContent: 'center' }}>{create}{bring}</div> : null} />
         </div>
       ) : (
         <div className="grid cols-3">

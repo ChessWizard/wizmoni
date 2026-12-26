@@ -1,4 +1,3 @@
-import { permits } from '@/core/auth/claims';
 import { requireUser } from '@/services/auth/guard';
 import { helpCentersOf } from '@/services/help/centers';
 import { loadProjectArea } from '@/features/projects/load';
@@ -13,8 +12,6 @@ export default async function HelpCentersPage({ params }: { params: Promise<{ sl
       data={{
         project: { id: project.id, slug: project.slug, name: project.name },
         centers,
-        canOperate: permits(project.access, 'help', 'operate'),
-        canConfigure: permits(project.access, 'help', 'configure'),
       }}
     />
   );

@@ -178,11 +178,12 @@ export function membersUp(members: ClusterMember[]): number {
   return members.filter((member) => member.fresh || (member.down === false && member.seenByPeers === true)).length;
 }
 
-export function clustersAwaitingMembers(resources: { id: string; kind: string; clusterId: string | null }[], collected: (id: string) => boolean): Set<string> {
-  const clusters = new Set(resources.filter((resource) => resource.kind === 'cluster').map((resource) => resource.id));
+export function clustersAwaitingMembers(resources: { id: string; kind: string; clusterId: string | null; stackId?: string | null }[], collected: (id: string) => boolean): Set<string> {
+  const clusters = new Set(resources.filter((resource) => resource.kind === 'cluster' || resource.kind === 'stack').map((resource) => resource.id));
   const waiting = new Set<string>();
   for (const resource of resources) {
     if (resource.clusterId && clusters.has(resource.clusterId) && !collected(resource.id)) waiting.add(resource.clusterId);
+    if (resource.stackId && clusters.has(resource.stackId) && !collected(resource.id)) waiting.add(resource.stackId);
   }
   return waiting;
 }

@@ -1,5 +1,8 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import type { Invitation, User } from '@prisma/client';
+import type { Invitation, Prisma, User } from '@prisma/client';
+import { z } from 'zod';
+import type { ProjectRole } from '@/core/auth/access';
+import { PROJECT_ROLES } from '@/core/auth/access';
 import type { Role } from '@/core/auth/roles';
 import { PASSWORD_MIN } from '@/core/auth/roles';
 import { prisma } from '@/services/db/client';
@@ -32,7 +35,29 @@ export function invitationState(invitation: Pick<Invitation, 'acceptedAt' | 'rev
   return invitation.expiresAt.getTime() <= now ? 'expired' : 'pending';
 }
 
-export async function createInvitation(input: { email: string; name?: string | null; role: Role; createdById: string }): Promise<{ invitation: Invitation; token: string }> {
+const invitedProjects = z.array(z.object({ id: z.string(), role: z.enum(PROJECT_ROLES).exclude(['NONE']) })).catch([]);
+
+export interface InvitedProject {
+  id: string;
+  role: Exclude<ProjectRole, 'NONE'>;
+}
+
+export function projectsOfInvitation(invitation: Pick<Invitation, 'projects'>): InvitedProject[] {
+  return invitedProjects.parse(invitation.projects);
+}
+
+export async function enterInvited(tx: Prisma.TransactionClient, invitation: Invitation, userId: string): Promise<void> {
+  const wanted = projectsOfInvitation(invitation);
+  if (!wanted.length) return;
+  const [found, by] = await Promise.all([
+    tx.project.findMany({ where: { id: { in: wanted.map((item) => item.id) } }, select: { id: true } }),
+    invitation.createdById ? tx.user.findUnique({ where: { id: invitation.createdById }, select: { name: true, email: true } }) : null,
+  ]);
+  const known = new Set(found.map((project) => project.id));
+  await tx.projectMember.createMany({ data: wanted.filter((item) => known.has(item.id)).map((item) => ({ projectId: item.id, userId, role: item.role, createdBy: by ? by.name || by.email : null })), skipDuplicates: true });
+}
+
+export async function createInvitation(input: { email: string; name?: string | null; role: Role; allProjects?: boolean; projects?: readonly InvitedProject[]; createdById: string }): Promise<{ invitation: Invitation; token: string }> {
   const email = input.email.trim().toLowerCase();
   if (await prisma.user.findUnique({ where: { email } })) throw new Error('invite.error.exists');
   await prisma.invitation.updateMany({ where: { email, acceptedAt: null, revokedAt: null }, data: { revokedAt: new Date() } });
@@ -42,6 +67,8 @@ export async function createInvitation(input: { email: string; name?: string | n
       email,
       name: input.name?.trim() || null,
       role: input.role,
+      allProjects: input.allProjects ?? false,
+      projects: (input.projects ?? []).map(({ id, role }) => ({ id, role })),
       tokenHash: digest(token),
       createdById: input.createdById,
       expiresAt: new Date(Date.now() + INVITATION_DAYS * 86_400_000),
@@ -86,7 +113,8 @@ export async function acceptInvitation(input: { token: string; name: string; pas
     const claimed = await tx.invitation.updateMany({ where: { id: invitation.id, acceptedAt: null, revokedAt: null, expiresAt: { gt: new Date() } }, data: { acceptedAt: new Date() } });
     if (claimed.count === 0) throw new InvitationError('invite.error.accepted');
     if (await tx.user.findUnique({ where: { email: invitation.email } })) throw new InvitationError('invite.error.exists');
-    const user = await tx.user.create({ data: { email: invitation.email, name, passwordHash, role: invitation.role } });
+    const user = await tx.user.create({ data: { email: invitation.email, name, passwordHash, role: invitation.role, allProjects: invitation.allProjects } });
+    await enterInvited(tx, invitation, user.id);
     await tx.invitation.update({ where: { id: invitation.id }, data: { userId: user.id } });
     return user;
   });

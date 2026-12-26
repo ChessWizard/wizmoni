@@ -1,4 +1,4 @@
-export async function readCapped(request: Request, limit: number): Promise<Buffer | null> {
+export async function readCapped(request: Pick<Request | Response, 'headers' | 'body'>, limit: number): Promise<Buffer | null> {
   const declared = Number(request.headers.get('content-length') ?? '0');
   if (Number.isFinite(declared) && declared > limit) return null;
   if (!request.body) return Buffer.alloc(0);

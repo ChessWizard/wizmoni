@@ -7,8 +7,9 @@ import type { ReactNode } from 'react';
 import { can } from '@/core/onprem/access';
 import { SERVICE_STATES } from '@/core/onprem/report';
 import { placesItself } from '@/core/onprem/tool';
-import type { Grant, RemoteStanding, RemoteType } from '@/core/remote/model';
+import type { Grant, RemoteStanding } from '@/core/remote/model';
 import { GRANTS } from '@/core/remote/model';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { InstallationView, OnpremView, ServerView } from '@/services/onprem/view';
 import type { RemoteLinkView, RemoteServerView, RemoteServiceView } from '@/services/remote/view';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -16,6 +17,7 @@ import { useNow } from '@/shared/lib/clock';
 import { useFormat } from '@/shared/lib/format';
 import type { IconName } from '@/shared/ui/icons';
 import { Icon, KIND_ICON } from '@/shared/ui/icons';
+import { ResourceMark } from '@/shared/ui/tech-logos';
 import { ConfirmButton } from '@/shared/ui/interactive';
 import type { Tone } from '@/shared/ui/primitives';
 import { ButtonLink, Chip, Empty, Kv, Notice, Panel } from '@/shared/ui/primitives';
@@ -27,7 +29,6 @@ import { ScriptDialog } from './script-export';
 import { ConnectDialog } from './server-dialogs';
 
 const STANDING_TONE: Record<RemoteStanding, Tone> = { connected: 'ok', away: 'warn', paused: 'info', ended: 'muted', closed: 'muted' };
-const TYPE_ICON: Record<RemoteType, IconName> = { postgres: KIND_ICON.postgres, redis: KIND_ICON.redis, clickhouse: KIND_ICON.clickhouse, nats: KIND_ICON.nats, app: KIND_ICON.api };
 const DOT: Record<string, string> = { running: 'ok', restarting: 'crit', exited: 'crit', dead: 'crit', missing: 'crit', paused: 'warn', created: 'warn' };
 
 const REFRESH_MS = 10_000;
@@ -55,7 +56,8 @@ function Grants({ link }: { link: RemoteLinkView | null }) {
   );
 }
 
-function HowItWorks({ installation, open, rights, onOpen }: { installation: InstallationView; open: boolean; rights: Rights; onOpen: (open: Open) => void }) {
+function HowItWorks({ installation, open, onOpen }: { installation: InstallationView; open: boolean; onOpen: (open: Open) => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   return (
     <Panel title={t('remote.how.title')} icon="shield">
@@ -65,7 +67,7 @@ function HowItWorks({ installation, open, rights, onOpen }: { installation: Inst
           <ol className="steps op-numbered">
             <li>
               <p className="small">{t('remote.how.script')}</p>
-              {rights.operate ? (
+              {allowed('onprem.servers') ? (
                 <button type="button" className="btn btn-sm" onClick={() => onOpen({ kind: 'scripts' })}>
                   <Icon name="terminal" size={14} />
                   {t('onprem.script.get')}
@@ -119,10 +121,10 @@ function ServiceRow({ projectId, slug, server, link, service, operable, onFlash 
   return (
     <li>
       <span className={`dot ${DOT[service.state] ?? 'idle'}`} />
-      <Icon name={TYPE_ICON[service.type]} size={15} />
+      <ResourceMark kind={service.suggestion.kind} variant={service.suggestion.engine ?? service.suggestion.framework} size={15} />
       <div className="grow op-remote-name">
         <strong className="break">{title}</strong>
-        <span className="xs muted break">{[t(`remote.type.${service.type}`), service.container, state].filter(Boolean).join(' · ')}</span>
+        <span className="xs muted break">{[service.suggestion.label ?? t(`kind.${service.resource?.kind ?? service.suggestion.kind}`), service.container, state].filter(Boolean).join(' · ')}</span>
       </div>
       {service.resource ? (
         <Link className="chip accent" href={`/p/${slug}/resources/${service.resource.id}`}>
@@ -154,7 +156,8 @@ function LinkFacts({ link }: { link: RemoteLinkView }) {
   return <Kv items={rows} />;
 }
 
-function Waiting({ projectId, server, link, rights, onFlash }: { projectId: string; server: RemoteServerView; link: RemoteLinkView & { code: string }; rights: Rights; onFlash: (flash: Flash) => void }) {
+function Waiting({ projectId, server, link, onFlash }: { projectId: string; server: RemoteServerView; link: RemoteLinkView & { code: string }; onFlash: (flash: Flash) => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const confirmed = useConfirmed();
   return (
@@ -162,7 +165,7 @@ function Waiting({ projectId, server, link, rights, onFlash }: { projectId: stri
       <p className="small">{t('remote.code.body')}</p>
       <output className="op-code-value mono">{link.code}</output>
       <p className="xs muted">{t('remote.code.differs')}</p>
-      {rights.configure ? (
+      {allowed('onprem.remote.connect') ? (
         <div>
           <ConfirmButton
             label={t('remote.code.confirm')}
@@ -209,7 +212,8 @@ function EndButton({ projectId, server, onFlash }: { projectId: string; server: 
   );
 }
 
-function OpenLink({ data, installation, server, known, link, rights, onOpen, onFlash }: { data: OnpremView; installation: InstallationView; server: RemoteServerView; known: ServerView[]; link: RemoteLinkView; rights: Rights; onOpen: (open: Open) => void; onFlash: (flash: Flash) => void }) {
+function OpenLink({ data, installation, server, known, link, onOpen, onFlash }: { data: OnpremView; installation: InstallationView; server: RemoteServerView; known: ServerView[]; link: RemoteLinkView; onOpen: (open: Open) => void; onFlash: (flash: Flash) => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const now = useNow();
   const when = useWhen();
@@ -224,7 +228,7 @@ function OpenLink({ data, installation, server, known, link, rights, onOpen, onF
       {link.problem ? <Notice tone="warn">{link.problem}</Notice> : null}
       {link.standing === 'paused' || link.standing === 'ended' || link.standing === 'away' ? <Notice tone={link.standing === 'away' ? 'warn' : 'info'}>{t(`remote.standing.${link.standing}Hint`)}</Notice> : null}
       {live && consoleOpen ? <Notice tone="warn">{t('remote.console.open', { at: when(link.console as number) })}</Notice> : null}
-      {missing && rights.resources && has('observe') ? (
+      {missing && allowed('onprem.remote.resources') && allowed('resources.manage') && has('observe') ? (
         <Notice>
           <div className="row wrap op-remote-add">
             <span className="grow">{t('remote.add.lede', { count: missing })}</span>
@@ -256,7 +260,7 @@ function OpenLink({ data, installation, server, known, link, rights, onOpen, onF
                   </li>
                 ) : null}
                 {services.map((service) => (
-                  <ServiceRow key={service.name} projectId={data.project.id} slug={data.project.slug} server={server} link={link} service={service} operable={live && rights.operate && has('operate')} onFlash={onFlash} />
+                  <ServiceRow key={service.name} projectId={data.project.id} slug={data.project.slug} server={server} link={link} service={service} operable={live && allowed('onprem.remote.containers') && has('operate')} onFlash={onFlash} />
                 ))}
               </ul>
             ) : (
@@ -283,13 +287,13 @@ function OpenLink({ data, installation, server, known, link, rights, onOpen, onF
         </section>
       </div>
       <footer className="op-server-foot">
-        {live && rights.operate && has('commands') && link.commands.length ? (
+        {live && allowed('onprem.remote.commands') && has('commands') && link.commands.length ? (
           <button type="button" className="btn btn-sm" onClick={() => onOpen({ kind: 'command', id: server.id })}>
             <Icon name="play" size={14} />
             {t('remote.command.open')}
           </button>
         ) : null}
-        {live && rights.configure && consoleOpen ? (
+        {live && allowed('onprem.remote.console') && consoleOpen ? (
           <button type="button" className="btn btn-sm" onClick={() => onOpen({ kind: 'console', id: server.id })}>
             <Icon name="terminal" size={14} />
             {t('remote.console.title')}
@@ -306,13 +310,14 @@ function OpenLink({ data, installation, server, known, link, rights, onOpen, onF
             {t('remote.log.open')}
           </button>
         ) : null}
-        {rights.configure ? <EndButton projectId={data.project.id} server={server} onFlash={onFlash} /> : null}
+        {allowed('onprem.remote.connect') ? <EndButton projectId={data.project.id} server={server} onFlash={onFlash} /> : null}
       </footer>
     </>
   );
 }
 
-function Closed({ installation, server, known, link, rights, onOpen }: { installation: InstallationView; server: RemoteServerView; known: ServerView[]; link: RemoteLinkView | null; rights: Rights; onOpen: (open: Open) => void }) {
+function Closed({ installation, server, known, link, onOpen }: { installation: InstallationView; server: RemoteServerView; known: ServerView[]; link: RemoteLinkView | null; onOpen: (open: Open) => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const when = useWhen();
   const older = server.connected && known.some(({ facts }) => facts.tool !== '' && !placesItself(facts.tool));
@@ -321,7 +326,7 @@ function Closed({ installation, server, known, link, rights, onOpen }: { install
       {link?.endedAt ? <p className="small">{link.endedBy ? t('remote.closed.by', { name: link.endedBy, at: when(link.endedAt) }) : t('remote.closed.customer', { at: when(link.endedAt) })}</p> : null}
       <p className="small muted">{t(!server.connected ? 'remote.none.connect' : older ? 'remote.none.older' : link?.endedAt ? 'remote.closed.again' : 'remote.none.body')}</p>
       {server.connected && !older ? <ToolCommand installation={installation} servers={known} lines={['access enable']} /> : null}
-      {rights.operate && (!server.connected || older) ? (
+      {allowed('onprem.servers') && (!server.connected || older) ? (
         <div>
           <button type="button" className="btn btn-sm btn-primary" onClick={() => onOpen({ kind: older ? 'script' : 'connect', id: server.id })}>
             <Icon name={older ? 'terminal' : 'link'} size={14} />
@@ -333,7 +338,8 @@ function Closed({ installation, server, known, link, rights, onOpen }: { install
   );
 }
 
-function ServerSection({ data, installation, server, rights, onOpen, onFlash }: { data: OnpremView; installation: InstallationView; server: RemoteServerView; rights: Rights; onOpen: (open: Open) => void; onFlash: (flash: Flash) => void }) {
+function ServerSection({ data, installation, server, onOpen, onFlash }: { data: OnpremView; installation: InstallationView; server: RemoteServerView; onOpen: (open: Open) => void; onFlash: (flash: Flash) => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const { link } = server;
   const known = installation.servers.filter((item) => item.id === server.id);
@@ -353,14 +359,14 @@ function ServerSection({ data, installation, server, rights, onOpen, onFlash }: 
           </div>
         </div>
       </header>
-      {waiting ? <Waiting projectId={data.project.id} server={server} link={waiting} rights={rights} onFlash={onFlash} /> : null}
-      {waiting && rights.configure ? (
+      {waiting ? <Waiting projectId={data.project.id} server={server} link={waiting} onFlash={onFlash} /> : null}
+      {waiting && allowed('onprem.remote.connect') ? (
         <footer className="op-server-foot">
           <EndButton projectId={data.project.id} server={server} onFlash={onFlash} />
         </footer>
       ) : null}
-      {link && standing ? <OpenLink data={data} installation={installation} server={server} known={known} link={link} rights={rights} onOpen={onOpen} onFlash={onFlash} /> : null}
-      {!link || (!waiting && !standing) ? <Closed installation={installation} server={server} known={known} link={link} rights={rights} onOpen={onOpen} /> : null}
+      {link && standing ? <OpenLink data={data} installation={installation} server={server} known={known} link={link} onOpen={onOpen} onFlash={onFlash} /> : null}
+      {!link || (!waiting && !standing) ? <Closed installation={installation} server={server} known={known} link={link} onOpen={onOpen} /> : null}
     </article>
   );
 }
@@ -392,9 +398,9 @@ export function OnpremRemote({ data, installation, servers, rights, onFlash }: {
   }
   return (
     <>
-      <HowItWorks installation={installation} open={!any} rights={rights} onOpen={setOpen} />
+      <HowItWorks installation={installation} open={!any} onOpen={setOpen} />
       {servers.length ? (
-        servers.map((server) => <ServerSection key={server.id} data={data} installation={installation} server={server} rights={rights} onOpen={setOpen} onFlash={onFlash} />)
+        servers.map((server) => <ServerSection key={server.id} data={data} installation={installation} server={server} onOpen={setOpen} onFlash={onFlash} />)
       ) : (
         <div className="panel">
           <Empty

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import type { Condition } from '@/core/planning/chaos';
 import { BASELINE_MIN, seriesKey } from '@/core/planning/chaos';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { RunDetail } from '@/services/planning/chaos';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -25,7 +26,8 @@ function compact(value: number | null | undefined, format: ReturnType<typeof use
   return format.number(value, size >= 100 ? 0 : size >= 10 ? 1 : 2);
 }
 
-export function ChaosRunView({ project, detail, canOperate, canConfigure }: { project: { id: string; slug: string }; detail: RunDetail; canOperate: boolean; canConfigure: boolean }) {
+export function ChaosRunView({ project, detail }: { project: { id: string; slug: string }; detail: RunDetail }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const now = useNow();
@@ -88,7 +90,7 @@ export function ChaosRunView({ project, detail, canOperate, canConfigure }: { pr
               {t('chaos.rollbackStuck', { target: plan.targetName, instances: run.rollback.previous ?? 0, attempts: run.rollback.attempts })}
               {run.rollback.error ? <span className="mono xs"> {run.rollback.error}</span> : null}
             </span>
-            {canConfigure ? (
+            {allowed('tests.chaos.run') ? (
               <div>
                 <ConfirmButton
                   small
@@ -125,7 +127,7 @@ export function ChaosRunView({ project, detail, canOperate, canConfigure }: { pr
         title={t('chaos.run.summary')}
         icon="flask"
         actions={
-          canOperate && live ? (
+          allowed('tests.chaos.stop') && live ? (
             <div className="row" style={{ gap: 6 }}>
               {run.status === 'running' ? (
                 <ActionButton small variant="danger" icon="stop" action={() => stopRunAction(project.id, run.id)}>

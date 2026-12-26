@@ -1,9 +1,9 @@
 import type { Access } from '@/core/auth/claims';
-import { permits } from '@/core/auth/claims';
+import { allows } from '@/core/auth/claims';
 import type { ExplorerContext, ExplorerResult, QueryDef } from '@/core/explorer/catalog';
-import { checkParams, explorerQuery, queriesFor, queryHost } from '@/core/explorer/catalog';
+import { checkParams, contextOf, explorerFeature, explorerQuery, queriesFor, queryHost } from '@/core/explorer/catalog';
 import { hostReady } from '@/core/hosts/target';
-import type { ApiConfig, NatsConfig, RedisConfig } from '@/core/resources/kinds';
+import type { RedisConfig } from '@/core/resources/kinds';
 import { effectiveKind } from '@/core/resources/kinds';
 import { describeError } from '@/core/format/errors';
 import { audit } from '@/services/audit/log';
@@ -16,7 +16,11 @@ import { clickhouseQuery } from './clickhouse';
 import { postgresQuery } from './postgres';
 import { natsMemberQuery, natsSharedQuery } from './nats';
 import { platformQuery } from './platform';
+import { proxyQuery } from './proxies';
 import { redisQuery } from './redis';
+import { requestQuery } from './requests';
+import { webQuery } from './web';
+import { zitadelQuery } from './zitadel';
 
 /**
  * Run one explorer query: check that it applies to the resource and that the person may ask
@@ -24,14 +28,7 @@ import { redisQuery } from './redis';
  * or all of them, merged — and write reads of contents to the audit log.
  */
 export function explorerContext(resource: ResourceRecord, targets: Reachable[]): ExplorerContext {
-  return {
-    kind: effectiveKind(resource.kind, (resource.config as { memberKind?: string }).memberKind),
-    cluster: resource.kind === 'cluster',
-    hosts: targets.map((target) => target.host),
-    hasClient: targets.some((target) => target.kind === 'nats' && Boolean((target.config as NatsConfig).serverUrl)),
-    hasAddress: targets.some((target) => target.kind === 'redis' && Boolean((target.config as RedisConfig).address)),
-    hasHealth: targets.some((target) => target.kind === 'api' && Boolean((target.config as ApiConfig).health.target)),
-  };
+  return contextOf(effectiveKind(resource.kind, (resource.config as { memberKind?: string }).memberKind), resource.kind === 'cluster', targets);
 }
 
 /** A query definition without its test, as the browser gets it. */
@@ -60,6 +57,10 @@ function runOn(id: string, target: Reachable, params: Record<string, string>): P
   if (id.startsWith('redis.')) return redisQuery(id, target, params);
   if (id.startsWith('ch.')) return clickhouseQuery(id, target, params);
   if (id.startsWith('pg.')) return postgresQuery(id, target, params);
+  if (id.startsWith('zt.')) return zitadelQuery(id, target, params);
+  if (id.startsWith('px.')) return proxyQuery(id, target, params);
+  if (id.startsWith('web.')) return webQuery(id, target, params);
+  if (id.startsWith('req.')) return requestQuery(id, target, params);
   return platformQuery(id, target, params);
 }
 
@@ -85,12 +86,12 @@ function merge(results: { member: string; result: ExplorerResult }[]): ExplorerR
       note: first.note,
     };
   }
-  return { type: 'json', value: Object.fromEntries(results.map(({ member, result }) => [member, result.type === 'json' ? result.value : result])) };
+  return { type: 'json', value: Object.fromEntries(results.map(({ member, result }) => [member, result.type === 'json' ? result.value : result.type === 'text' ? result.text : result])) };
 }
 
 function errorKey(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
-  return /^explorer\.[a-z.]+$/i.test(message) ? message : describeError(error);
+  return /^(explorer|zitadel|weblog|proxy|web)\.error\.[a-z.]+$/i.test(message) ? message : describeError(error);
 }
 
 export async function runExplorer(input: {
@@ -100,14 +101,14 @@ export async function runExplorer(input: {
   member: string | null;
   user: { id: string; access: Access | null };
   audit?: boolean;
-  allow?: (permission: QueryDef['permission']) => boolean;
+  allow?: (query: QueryDef) => boolean;
   via?: string;
 }): Promise<ExplorerRun | { error: string; status: number }> {
   const resource = await getResource(input.resourceId);
   if (!resource) return { error: 'explorer.error.missing', status: 404 };
   const query = explorerQuery(input.query);
   if (!query) return { error: 'explorer.error.unknown', status: 400 };
-  if (!(input.allow ? input.allow(query.permission) : Boolean(input.user.access && permits(input.user.access, 'resources', query.permission)))) return { error: 'explorer.error.permission', status: 403 };
+  if (!(input.allow ? input.allow(query) : Boolean(input.user.access && allows(input.user.access, explorerFeature(query))))) return { error: 'explorer.error.permission', status: 403 };
   const targets = await reachableTargets(resource);
   if (!query.when(explorerContext(resource, targets))) return { error: 'explorer.error.unavailable', status: 400 };
   const checked = checkParams(query, input.params);

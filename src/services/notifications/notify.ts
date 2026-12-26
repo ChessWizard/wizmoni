@@ -1,10 +1,10 @@
 import type { Severity } from '@prisma/client';
 import type { NotificationKind } from '@/core/notifications/types';
 import type { SlackFact, SlackSection } from '@/core/notifications/types';
-import { channelWants, notificationTime } from '@/core/notifications/types';
+import { channelWants, notificationTime, topicOf } from '@/core/notifications/types';
 import { readChannelConfig } from '@/core/notifications/channels';
 import { channelTakes, deliver } from './deliver';
-import { ruleByKey } from '@/core/rules/catalog';
+import { ruleMeta } from '@/core/rules/catalog';
 import { prisma } from '@/services/db/client';
 import { incidentTitle } from './incident-names';
 import { decryptSecret } from '@/services/auth/crypto';
@@ -13,6 +13,7 @@ import type { Locale } from '@/shared/i18n/config';
 import { DEFAULT_LOCALE, NUMBER_LOCALE, isLocale } from '@/shared/i18n/config';
 import { translateDynamic } from '@/shared/i18n/translate';
 import { describeError } from '@/core/format/errors';
+import { plainText } from '@/core/markdown/plain';
 
 export interface NotifyInput {
   projectId: string;
@@ -29,7 +30,16 @@ export interface NotifyInput {
   actions?: NotificationActions | null;
   /** Deliver only to these channels, as a test of one channel does. */
   channelIds?: string[];
+  direct?: boolean;
   incidentId?: string | null;
+  found?: NotifiedFinding[];
+}
+
+export interface NotifiedFinding {
+  ruleKey: string;
+  severity: Severity;
+  params: Record<string, string | number>;
+  resource: string;
 }
 
 export interface IncidentMessageDetail {
@@ -109,10 +119,12 @@ export async function notify(input: NotifyInput): Promise<void> {
   if (!channels.length) return;
   const finding = input.findingId ? await prisma.finding.findUnique({ where: { id: input.findingId }, include: { resource: { select: { name: true, kind: true } } } }) : null;
   const incident = input.incidentId && incidentLoader ? await incidentLoader(input.incidentId).catch(() => null) : null;
+  const topic = topicOf(finding?.ruleKey);
+  const direct = input.direct === true && input.channelIds !== undefined;
 
   for (const channel of channels) {
     const kinds = Array.isArray(channel.kinds) ? (channel.kinds as string[]) : [];
-    if (!channelWants({ minSeverity: channel.minSeverity, kinds }, input.kind, input.severity)) continue;
+    if (!direct && !channelWants({ minSeverity: channel.minSeverity, kinds }, input.kind, input.severity, topic)) continue;
     const config = readChannelConfig(channel.kind, decryptSecret(channel.secret));
     if (config && !channelTakes(config, input.kind)) continue;
     let ok = true;
@@ -143,7 +155,7 @@ export async function notify(input: NotifyInput): Promise<void> {
 
 const EXPLAINED = new Set<NotificationKind>(['finding.opened', 'finding.escalated', 'incident.opened', 'incident.escalated', 'incident.reopened', 'incident.page']);
 
-type FindingDetail = { ruleKey: string; subject: string; firstSeenAt: Date; occurrences: number; resource: { name: string; kind: string } | null } | null;
+type FindingDetail = { ruleKey: string; subject: string; firstSeenAt: Date; occurrences: number; evidence?: unknown; resource: { name: string; kind: string } | null } | null;
 
 /** One notification written for one channel's language: what happened, where, what it means and what to do. */
 export function messageFor(locale: Locale, input: NotifyInput, project: { name: string; environment: string }, at: Date, finding: FindingDetail, incident: IncidentMessageDetail | null = null) {
@@ -158,19 +170,21 @@ export function messageFor(locale: Locale, input: NotifyInput, project: { name: 
   const resource = finding?.resource?.name ?? (typeof input.params.resource === 'string' ? input.params.resource : '');
   if (resource) facts.push({ label: t('notif.slack.field.resource'), value: finding?.resource ? `${resource} · ${t(`kind.${finding.resource.kind}`, undefined, finding.resource.kind)}` : resource });
   if (finding) {
-    const rule = ruleByKey(finding.ruleKey);
+    const rule = ruleMeta(finding.ruleKey);
     facts.push({ label: t('notif.slack.field.subject'), value: finding.subject });
     if (rule) facts.push({ label: t('notif.slack.field.category'), value: t(`category.${rule.category}`, undefined, rule.category) });
+    facts.push(...attackFactsOf(t, finding));
     if (input.kind !== 'finding.opened' && !incident) facts.push({ label: t('notif.slack.field.since'), value: notificationTime(finding.firstSeenAt, NUMBER_LOCALE[locale]) });
     if (rule && EXPLAINED.has(input.kind)) {
-      sections.push({ heading: t('notif.slack.means'), lines: [t(`rule.${rule.key}.about`, input.params)].filter(Boolean) });
+      sections.push({ heading: t('notif.slack.means'), lines: [t(`rule.${finding.ruleKey}.about`, input.params)].filter(Boolean) });
       if (!input.actions?.steps.length) {
-        const fixes = Array.from({ length: rule.fixes }, (_, index) => t(`rule.${rule.key}.fix.${index + 1}`, input.params)).filter(Boolean);
+        const fixes = Array.from({ length: rule.fixes }, (_, index) => t(`rule.${finding.ruleKey}.fix.${index + 1}`, input.params)).filter(Boolean);
         sections.push({ heading: t('notif.slack.todo'), lines: fixes, numbered: true });
       }
     }
   }
   if (input.actions?.steps.length) sections.push(...actionSections(t, input.actions));
+  if (input.found?.length) sections.push(...foundSections(t, input.found));
   if (typeof input.params.policy === 'string') facts.push({ label: t('notif.slack.field.policy'), value: input.params.policy });
   if (typeof input.params.flow === 'string') facts.push({ label: t('notif.slack.field.flow'), value: input.params.flow });
   if (input.kind === 'backup.failed' || input.kind === 'backup.overdue') sections.push({ heading: t('notif.slack.todo'), lines: [t('notif.backup.todo.1'), t('notif.backup.todo.2')], numbered: true });
@@ -214,23 +228,47 @@ export function messageFor(locale: Locale, input: NotifyInput, project: { name: 
   };
 }
 
+type Say = (key: string, params?: Record<string, string | number>, fallback?: string) => string;
+
+function attackFactsOf(t: Say, finding: NonNullable<FindingDetail>): SlackFact[] {
+  if (!finding.ruleKey.startsWith('security.attack.')) return [];
+  const evidence = (finding.evidence ?? {}) as { sources?: { address?: unknown; requests?: unknown }[]; routes?: { path?: unknown }[] };
+  const sources = (Array.isArray(evidence.sources) ? evidence.sources : []).slice(0, 5).flatMap((source) => (source.address ? [`${String(source.address)} (${Number(source.requests) || 0})`] : []));
+  const routes = (Array.isArray(evidence.routes) ? evidence.routes : []).slice(0, 5).flatMap((route) => (route.path ? [String(route.path).slice(0, 80)] : []));
+  return [
+    ...(sources.length ? [{ label: t('notif.slack.field.sources'), value: sources.join('\n') }] : []),
+    ...(routes.length ? [{ label: t('notif.slack.field.routes'), value: routes.join('\n') }] : []),
+  ];
+}
+
+function foundSections(t: Say, found: readonly NotifiedFinding[]): SlackSection[] {
+  const lines = found.map((item) => `${t(`severity.${item.severity}`, undefined, item.severity)} · ${t(`rule.${item.ruleKey}.title`, item.params, item.ruleKey)} — ${item.resource}`);
+  const first = [...new Map(found.map((item) => [item.ruleKey, item])).values()].slice(0, 4).flatMap((item) => t(`rule.${item.ruleKey}.fix.1`, item.params) || []);
+  return [
+    { heading: t('notif.security.scan.new'), lines },
+    { heading: t('notif.slack.todo'), lines: first, numbered: true },
+  ];
+}
+
 const STEP_MAX = 420;
 
 /** The plan as Slack shows it: what Claude (or the stored playbook) concluded, the numbered steps, and what to watch. */
 function actionSections(t: (key: string, params?: Record<string, string | number>, fallback?: string) => string, actions: NotificationActions): SlackSection[] {
   const sections: SlackSection[] = [];
   const by = actions.source === 'playbook' ? t('notif.slack.byPlaybook') : actions.source === 'analysis' ? t('notif.slack.byClaude', { model: actions.model ?? 'Claude' }) : '';
-  if (actions.summary) sections.push({ heading: t('notif.slack.assessment'), lines: [actions.risk ? `${actions.summary} (${t('notif.slack.risk', { risk: t(`analysis.risk.${actions.risk}`, undefined, actions.risk) })})` : actions.summary] });
+  const summary = plainText(actions.summary ?? '');
+  if (summary) sections.push({ heading: t('notif.slack.assessment'), lines: [actions.risk ? `${summary} (${t('notif.slack.risk', { risk: t(`analysis.risk.${actions.risk}`, undefined, actions.risk) })})` : summary] });
   sections.push({
     heading: by ? `${t('notif.slack.plan')} · ${by}` : t('notif.slack.plan'),
     lines: actions.steps.slice(0, 6).map((step) => {
       const urgency = step.urgency ? `[${t(`analysis.urgency.${step.urgency}`, undefined, step.urgency)}] ` : '';
-      const text = step.detail ? `${urgency}${step.title}: ${step.detail}` : `${urgency}${step.title}`;
+      const [title, detail] = [plainText(step.title), plainText(step.detail ?? '')];
+      const text = detail ? `${urgency}${title}: ${detail}` : `${urgency}${title}`;
       return text.length > STEP_MAX ? `${text.slice(0, STEP_MAX - 1)}…` : text;
     }),
     numbered: true,
   });
-  if (actions.watch?.length) sections.push({ heading: t('notif.slack.watch'), lines: actions.watch.slice(0, 5) });
+  if (actions.watch?.length) sections.push({ heading: t('notif.slack.watch'), lines: actions.watch.slice(0, 5).map(plainText) });
   return sections;
 }
 

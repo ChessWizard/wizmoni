@@ -9,7 +9,7 @@ import type { DeployView } from '@/core/deploys/model';
 import { logMetricInputSchema } from '@/core/logmetrics/model';
 import { sloInputSchema } from '@/core/slo/model';
 import { audit } from '@/services/audit/log';
-import { requireAccess } from '@/services/auth/guard';
+import { requireAccess, requireFeature } from '@/services/auth/guard';
 import { CheckError, deleteCheck, runCheckNow, saveCheck, setCheckEnabled, testCheck } from '@/services/checks/manage';
 import { prisma } from '@/services/db/client';
 import { deleteDeploy, deploysPage, recordDeploy } from '@/services/deploys/record';
@@ -39,7 +39,7 @@ async function inProject(projectId: string): Promise<boolean> {
 }
 
 export async function saveSloAction(projectId: string, id: string | null, input: unknown): Promise<Result> {
-  const user = await requireAccess('reliability', 'configure', projectId, id ? { slo: id } : null);
+  const user = await requireFeature('reliability.slos.manage', projectId, id ? { slo: id } : null);
   const parsed = sloInputSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   try {
@@ -55,7 +55,7 @@ export async function saveSloAction(projectId: string, id: string | null, input:
 }
 
 export async function setSloEnabledAction(projectId: string, id: string, enabled: boolean): Promise<Result> {
-  const user = await requireAccess('reliability', 'configure', projectId, id ? { slo: id } : null);
+  const user = await requireFeature('reliability.slos.manage', projectId, id ? { slo: id } : null);
   try {
     const saved = await setSloEnabled(projectId, id, enabled);
     await audit(enabled ? 'slo.enabled' : 'slo.disabled', { id, name: saved.name }, { projectId, userId: user.id });
@@ -69,7 +69,7 @@ export async function setSloEnabledAction(projectId: string, id: string, enabled
 }
 
 export async function deleteSloAction(projectId: string, id: string): Promise<Result> {
-  const user = await requireAccess('reliability', 'configure', projectId, id ? { slo: id } : null);
+  const user = await requireFeature('reliability.slos.manage', projectId, id ? { slo: id } : null);
   try {
     const removed = await deleteSlo(projectId, id);
     await audit('slo.deleted', { id, name: removed.name }, { projectId, userId: user.id });
@@ -91,7 +91,7 @@ export async function seriesKeysAction(projectId: string, sourceId: string): Pro
 }
 
 export async function saveCheckAction(projectId: string, id: string | null, input: unknown): Promise<Result> {
-  const user = await requireAccess('reliability', 'configure', projectId, id ? { check: id } : null);
+  const user = await requireFeature('reliability.checks.manage', projectId, id ? { check: id } : null);
   const parsed = checkInputSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   try {
@@ -107,7 +107,7 @@ export async function saveCheckAction(projectId: string, id: string | null, inpu
 }
 
 export async function testCheckAction(projectId: string, id: string | null, input: unknown): Promise<{ result: CheckResult } | { error: string }> {
-  await requireAccess('reliability', 'configure', projectId, id ? { check: id } : null);
+  await requireFeature('reliability.checks.manage', projectId, id ? { check: id } : null);
   const parsed = checkInputSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   try {
@@ -120,7 +120,7 @@ export async function testCheckAction(projectId: string, id: string | null, inpu
 }
 
 export async function runCheckNowAction(projectId: string, id: string): Promise<{ result: CheckResult } | { error: string }> {
-  await requireAccess('reliability', 'operate', projectId, id ? { check: id } : null);
+  await requireFeature('reliability.checks.run', projectId, id ? { check: id } : null);
   try {
     const result = await runCheckNow(projectId, id);
     refresh();
@@ -133,7 +133,7 @@ export async function runCheckNowAction(projectId: string, id: string): Promise<
 }
 
 export async function setCheckEnabledAction(projectId: string, id: string, enabled: boolean): Promise<Result> {
-  const user = await requireAccess('reliability', 'configure', projectId, id ? { check: id } : null);
+  const user = await requireFeature('reliability.checks.manage', projectId, id ? { check: id } : null);
   try {
     const saved = await setCheckEnabled(projectId, id, enabled);
     await audit(enabled ? 'check.enabled' : 'check.disabled', { id, name: saved.name }, { projectId, userId: user.id });
@@ -147,7 +147,7 @@ export async function setCheckEnabledAction(projectId: string, id: string, enabl
 }
 
 export async function deleteCheckAction(projectId: string, id: string): Promise<Result> {
-  const user = await requireAccess('reliability', 'configure', projectId, id ? { check: id } : null);
+  const user = await requireFeature('reliability.checks.manage', projectId, id ? { check: id } : null);
   try {
     const removed = await deleteCheck(projectId, id);
     await audit('check.deleted', { id, name: removed.name }, { projectId, userId: user.id });
@@ -161,7 +161,7 @@ export async function deleteCheckAction(projectId: string, id: string): Promise<
 }
 
 export async function saveLogMetricAction(projectId: string, id: string | null, input: unknown): Promise<Result> {
-  const user = await requireAccess('reliability', 'configure', projectId, id ? { logMetric: id } : null);
+  const user = await requireFeature('reliability.logMetrics.manage', projectId, id ? { logMetric: id } : null);
   const parsed = logMetricInputSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   try {
@@ -177,7 +177,7 @@ export async function saveLogMetricAction(projectId: string, id: string | null, 
 }
 
 export async function testLogMetricAction(projectId: string, input: unknown): Promise<{ result: LogCount } | { error: string }> {
-  await requireAccess('reliability', 'configure', projectId);
+  await requireFeature('reliability.logMetrics.manage', projectId);
   const parsed = logMetricInputSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   try {
@@ -190,7 +190,7 @@ export async function testLogMetricAction(projectId: string, input: unknown): Pr
 }
 
 export async function runLogMetricNowAction(projectId: string, id: string): Promise<{ result: LogCount } | { error: string }> {
-  await requireAccess('reliability', 'operate', projectId, id ? { logMetric: id } : null);
+  await requireFeature('reliability.logMetrics.run', projectId, id ? { logMetric: id } : null);
   try {
     const result = await runLogMetricNow(projectId, id);
     refresh();
@@ -203,7 +203,7 @@ export async function runLogMetricNowAction(projectId: string, id: string): Prom
 }
 
 export async function setLogMetricEnabledAction(projectId: string, id: string, enabled: boolean): Promise<Result> {
-  const user = await requireAccess('reliability', 'configure', projectId, id ? { logMetric: id } : null);
+  const user = await requireFeature('reliability.logMetrics.manage', projectId, id ? { logMetric: id } : null);
   try {
     const saved = await setLogMetricEnabled(projectId, id, enabled);
     await audit(enabled ? 'logMetric.enabled' : 'logMetric.disabled', { id, name: saved.name }, { projectId, userId: user.id });
@@ -217,7 +217,7 @@ export async function setLogMetricEnabledAction(projectId: string, id: string, e
 }
 
 export async function deleteLogMetricAction(projectId: string, id: string): Promise<Result> {
-  const user = await requireAccess('reliability', 'configure', projectId, id ? { logMetric: id } : null);
+  const user = await requireFeature('reliability.logMetrics.manage', projectId, id ? { logMetric: id } : null);
   try {
     const removed = await deleteLogMetric(projectId, id);
     await audit('logMetric.deleted', { id, name: removed.name }, { projectId, userId: user.id });
@@ -231,7 +231,7 @@ export async function deleteLogMetricAction(projectId: string, id: string): Prom
 }
 
 export async function addDeployAction(projectId: string, input: unknown): Promise<Result> {
-  const user = await requireAccess('reliability', 'operate', projectId);
+  const user = await requireFeature('reliability.deploys.add', projectId);
   const parsed = manualDeploySchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   if (!(await inProject(projectId))) return { error: 'form.error.invalid' };
@@ -255,7 +255,7 @@ export async function addDeployAction(projectId: string, input: unknown): Promis
 }
 
 export async function deleteDeployAction(projectId: string, id: string): Promise<Result> {
-  const user = await requireAccess('reliability', 'configure', projectId, id ? { deploy: id } : null);
+  const user = await requireFeature('reliability.deploys.delete', projectId, id ? { deploy: id } : null);
   if (!(await deleteDeploy(projectId, id))) return { error: 'deploy.error.missing' };
   await audit('deploy.deleted', { id }, { projectId, userId: user.id });
   refresh();
@@ -263,6 +263,6 @@ export async function deleteDeployAction(projectId: string, id: string): Promise
 }
 
 export async function loadDeploysAction(projectId: string, cursor: string | null, resourceId: string | null): Promise<{ items: DeployView[]; next: string | null }> {
-  await requireAccess('reliability', 'view', projectId);
+  await requireFeature('reliability.deploys', projectId);
   return deploysPage(projectId, cursor, resourceId);
 }

@@ -19,6 +19,7 @@ import {
 import type { PlanningSettings, Sample } from '@/core/planning/forecast';
 import { retentionCutoff } from '@/core/metrics/tiers';
 import type { ResourceKind } from '@/core/resources/kinds';
+import { runsOnPlatform } from '@/core/resources/kinds';
 import { blastRadius } from '@/core/system/model';
 import { describeError } from '@/core/format/errors';
 import { audit } from '@/services/audit/log';
@@ -174,7 +175,7 @@ async function validateExperiment(projectId: string, input: { targetId: string; 
   const target = found.find((resource) => resource.id === input.targetId);
   if (!target) throw new ChaosError('chaos.error.target');
   if (input.fault.type === 'scale') {
-    if (target.kind !== 'worker' && target.kind !== 'api') throw new ChaosError('chaos.error.scaleKind');
+    if (!runsOnPlatform(target.kind)) throw new ChaosError('chaos.error.scaleKind');
     const platform = (target.config as { platform?: unknown }).platform;
     if (!platform || platform === 'none') throw new ChaosError('chaos.error.noPlatform');
   }

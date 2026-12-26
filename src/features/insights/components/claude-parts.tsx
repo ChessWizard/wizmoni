@@ -12,6 +12,7 @@ import type { MessageKey } from '@/shared/i18n/translate';
 import { useNumberLocale, useTranslator } from '@/shared/i18n/provider';
 import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
+import { InlineMarkdown, Markdown } from '@/shared/ui/markdown';
 import { Chip } from '@/shared/ui/primitives';
 
 export const RISK_TONE = { low: 'ok', medium: 'info', high: 'warn', critical: 'crit' } as const;
@@ -130,14 +131,16 @@ export function ResultBody({ result }: { result: AnalysisResult }) {
   const t = useTranslator();
   return (
     <div className="stack analysis-body">
-      <p className="analysis-summary">{result.summary}</p>
+      <div className="analysis-summary">
+        <Markdown text={result.summary} />
+      </div>
       {result.causes.length ? (
         <div className="stack" style={{ gap: 4 }}>
           <span className="eyebrow">{t('analysis.causes')}</span>
           <ul className="analysis-list">
             {result.causes.map((cause, index) => (
               <li key={index} className="small">
-                {cause}
+                <InlineMarkdown text={cause} />
               </li>
             ))}
           </ul>
@@ -148,7 +151,7 @@ export function ResultBody({ result }: { result: AnalysisResult }) {
         <div key={index} className="action-card">
           <div className="row spread wrap">
             <b className="analysis-title">
-              {index + 1}. {action.title}
+              {index + 1}. <InlineMarkdown text={action.title} />
             </b>
             <div className="row wrap" style={{ gap: 6 }}>
               <Chip tone={URGENCY_TONE[action.urgency]}>{t(`analysis.urgency.${action.urgency}` as MessageKey)}</Chip>
@@ -156,7 +159,9 @@ export function ResultBody({ result }: { result: AnalysisResult }) {
               {action.automatable ? <Chip tone="accent">{t('analysis.automatable')}</Chip> : null}
             </div>
           </div>
-          <div className="small muted analysis-text">{action.detail}</div>
+          <div className="small muted analysis-text">
+            <InlineMarkdown text={action.detail} />
+          </div>
         </div>
       ))}
       {result.watch.length ? (
@@ -215,7 +220,9 @@ export function AssessmentBody({ assessment, refLabel, compact }: { assessment: 
         <Chip tone={RISK_TONE[assessment.risk]}>{t(`analysis.risk.${assessment.risk}` as MessageKey)}</Chip>
         <Chip tone={CONFIDENCE_TONE[assessment.confidence]}>{t(`assessment.confidence.${assessment.confidence}` as MessageKey)}</Chip>
       </div>
-      <p className="analysis-summary">{assessment.summary}</p>
+      <div className="analysis-summary">
+        <Markdown text={assessment.summary} />
+      </div>
       <AssessmentItems assessment={assessment} refLabel={refLabel} />
       {assessment.assumptions.length ? (
         <div className="stack" style={{ gap: 4 }}>
@@ -235,11 +242,13 @@ export function AssessmentBody({ assessment, refLabel, compact }: { assessment: 
             <div key={index} className="action-card">
               <div className="row spread wrap">
                 <b className="analysis-title">
-                  {index + 1}. {action.title}
+                  {index + 1}. <InlineMarkdown text={action.title} />
                 </b>
                 <Chip tone={URGENCY_TONE[action.urgency]}>{t(`analysis.urgency.${action.urgency}` as MessageKey)}</Chip>
               </div>
-              <div className="small muted analysis-text">{action.detail}</div>
+              <div className="small muted analysis-text">
+            <InlineMarkdown text={action.detail} />
+          </div>
             </div>
           ))
         : null}

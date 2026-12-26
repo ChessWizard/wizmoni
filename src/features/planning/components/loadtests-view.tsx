@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { LoadTestRow } from '@/services/planning/loadtests';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -131,14 +132,13 @@ export function LoadTestsView({
   rows,
   resources,
   endpoint,
-  canOperate,
 }: {
   project: { id: string; slug: string };
   rows: LoadTestRow[];
   resources: { id: string; name: string; kind: string }[];
   endpoint: string | null;
-  canOperate: boolean;
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const [importing, setImporting] = useState(false);
@@ -151,7 +151,7 @@ export function LoadTestsView({
         title={t('loadtest.title')}
         icon="gauge"
         actions={
-          canOperate ? (
+          allowed('tests.loadTests.import') ? (
             <button type="button" className="btn btn-primary btn-sm" onClick={() => setImporting(true)}>
               <Icon name="upload" size={14} />
               {t('loadtest.import')}
@@ -223,7 +223,7 @@ export function LoadTestsView({
           </ul>
         </Panel>
       </div>
-      {canOperate ? <ImportModal project={project} resources={resources} open={importing} onClose={() => setImporting(false)} /> : null}
+      {allowed('tests.loadTests.import') ? <ImportModal project={project} resources={resources} open={importing} onClose={() => setImporting(false)} /> : null}
     </div>
   );
 }

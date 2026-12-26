@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, useTransition } from 'react';
 import { HOST_TRAITS, isActive } from '@/core/delivery/model';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { RunDetail } from '@/services/delivery/pipelines';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { translateDynamic } from '@/shared/i18n/translate';
@@ -62,7 +63,8 @@ function Progress({ jobs, state }: { jobs: RunDetail['jobs']; state: string }) {
   );
 }
 
-function Approvals({ project, detail, canOperate, onDone }: { project: { id: string }; detail: RunDetail; canOperate: boolean; onDone: () => void }) {
+function Approvals({ project, detail, onDone }: { project: { id: string }; detail: RunDetail; onDone: () => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const errorText = useErrorText();
   const [comment, setComment] = useState('');
@@ -97,7 +99,7 @@ function Approvals({ project, detail, canOperate, onDone }: { project: { id: str
         ))}
       </ul>
       {message ? <Notice tone="ok">{message}</Notice> : null}
-      {canOperate && approvable.length && !message ? (
+      {allowed('delivery.runs.control') && approvable.length && !message ? (
         <div className="form">
           <textarea className="input" rows={2} value={comment} onChange={(event) => setComment(event.target.value)} maxLength={1000} placeholder={t('delivery.review.comment')} aria-label={t('delivery.review.comment')} />
           <div className="row wrap">
@@ -119,7 +121,8 @@ function Approvals({ project, detail, canOperate, onDone }: { project: { id: str
   );
 }
 
-export function RunDetailDialog({ project, runId, canOperate, onClose, onChanged, onFollow }: { project: { id: string; slug: string }; runId: string; canOperate: boolean; onClose: () => void; onChanged: () => void; onFollow?: (runId: string) => void }) {
+export function RunDetailDialog({ project, runId, onClose, onChanged, onFollow }: { project: { id: string; slug: string }; runId: string; onClose: () => void; onChanged: () => void; onFollow?: (runId: string) => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const locale = useLocale();
   const format = useFormat();
@@ -203,21 +206,21 @@ export function RunDetailDialog({ project, runId, canOperate, onClose, onChanged
       footer={
         <div className="row wrap" style={{ justifyContent: 'space-between', width: '100%' }}>
           <div className="row wrap">
-            {run && canOperate && active ? (
+            {run && allowed('delivery.runs.control') && active ? (
               <ConfirmButton small variant="danger" icon="stop" label={t('delivery.run.cancel')} title={t('delivery.run.cancelTitle')} body={t('delivery.run.cancelBody', { workflow: run.workflow, number: run.number })} confirmLabel={t('delivery.run.cancel')} onConfirm={async () => {
                 const result = await cancelAction(project.id, run.id);
                 if ('error' in result) throw new Error(errorText(result.error));
                 changed();
               }} />
             ) : null}
-            {run && canOperate && !active && run.state === 'failure' && HOST_TRAITS[run.provider].rerunFailed ? (
+            {run && allowed('delivery.runs.control') && !active && run.state === 'failure' && HOST_TRAITS[run.provider].rerunFailed ? (
               <ConfirmButton small icon="refresh" label={t('delivery.run.rerunFailed')} title={t('delivery.run.rerunTitle')} body={t('delivery.run.rerunFailedBody', { workflow: run.workflow, number: run.number })} confirmLabel={t('delivery.run.rerunFailed')} onConfirm={async () => {
                 const result = await rerunAction(project.id, run.id, true);
                 if ('error' in result) throw new Error(errorText(result.error));
                 follow(result.runId);
               }} />
             ) : null}
-            {run && canOperate && !active ? (
+            {run && allowed('delivery.runs.control') && !active ? (
               <ConfirmButton small icon="refresh" label={t('delivery.run.rerun')} title={t('delivery.run.rerunTitle')} body={t('delivery.run.rerunBody', { workflow: run.workflow, number: run.number })} confirmLabel={t('delivery.run.rerun')} onConfirm={async () => {
                 const result = await rerunAction(project.id, run.id, false);
                 if ('error' in result) throw new Error(errorText(result.error));
@@ -269,7 +272,7 @@ export function RunDetailDialog({ project, runId, canOperate, onClose, onChanged
                 : []),
             ]}
           />
-          {run.state === 'waiting' && detail.pending.length ? <Approvals project={project} detail={detail} canOperate={canOperate} onDone={changed} /> : null}
+          {run.state === 'waiting' && detail.pending.length ? <Approvals project={project} detail={detail} onDone={changed} /> : null}
           {run.state === 'waiting' && !detail.pending.length && run.waitingOn.length ? <Notice tone="warn">{t('delivery.run.waitingOn', { environments: run.waitingOn.join(', ') })}</Notice> : null}
           <Progress jobs={detail.jobs} state={run.state} />
           {detail.jobs.length > 1 ? <PipelineGraph jobs={detail.jobs} elapsed={elapsed} selected={selected} onSelect={select} /> : null}
@@ -303,7 +306,7 @@ export function RunDetailDialog({ project, runId, canOperate, onClose, onChanged
                               </li>
                             ))}
                             <li className="row wrap" style={{ gap: 10 }}>
-                              {job.state !== 'queued' && job.state !== 'waiting' ? (
+                              {job.state !== 'queued' && job.state !== 'waiting' && allowed('delivery.runs.logs') ? (
                                 <button type="button" className="btn btn-sm" onClick={() => setLogs((current) => ({ ...current, [job.id]: !showLog }))} aria-expanded={showLog}>
                                   <Icon name="logs" size={13} />
                                   {showLog ? t('delivery.log.hide') : t('delivery.log.show')}
@@ -328,7 +331,7 @@ export function RunDetailDialog({ project, runId, canOperate, onClose, onChanged
             )}
           </section>
           {detail.unavailable ? <Notice tone="warn">{errorText(detail.unavailable)}</Notice> : null}
-          {!active && (run.state === 'failure' || run.state === 'cancelled' || detail.jobs.some((job) => job.state === 'failure')) ? <RunDiagnosis project={project} runId={run.id} canOperate={canOperate} /> : null}
+          {!active && (run.state === 'failure' || run.state === 'cancelled' || detail.jobs.some((job) => job.state === 'failure')) ? <RunDiagnosis project={project} runId={run.id} /> : null}
         </div>
       ) : null}
     </Modal>

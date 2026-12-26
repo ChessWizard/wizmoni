@@ -30,7 +30,7 @@ describe.skipIf(!url)('assistant read tools on PostgreSQL', () => {
       }),
     );
     const { consoleTools } = await import('@/services/claude/console-tools');
-    const user = await prisma.user.create({ data: { email: `reads-${suffix}@example.test`, name: 'Reader', passwordHash: 'x', role: 'ADMIN' } });
+    const user = await prisma.user.create({ data: { email: `reads-${suffix}@example.test`, name: 'Reader', passwordHash: 'x', allProjects: true, role: 'ADMIN' } });
     userId = user.id;
     const project = await prisma.project.create({ data: { slug: `reads-${suffix}`, name: `Reads ${suffix}` } });
     projectId = project.id;
@@ -127,7 +127,7 @@ describe.skipIf(!url)('assistant read tools on PostgreSQL', () => {
     expect(production.attention.map((item: { name: string }) => item.name)).toContain('DB_PASSWORD');
     expect(body.environments.find((item: { name: string }) => item.name === 'Staging').onlyInOtherEnvironments).toEqual(['DB_PASSWORD', 'MAIL_KEY']);
     expect((await consoleTools(project, session.id, userId!).run('list_environments', { environment: 'nowhere' })).isError).toBe(true);
-    const outsider = await prisma.user.create({ data: { email: `reads-out-${suffix}@example.test`, name: 'Outsider', passwordHash: 'x', role: 'VIEWER' } });
+    const outsider = await prisma.user.create({ data: { email: `reads-out-${suffix}@example.test`, name: 'Outsider', passwordHash: 'x', allProjects: true, role: 'VIEWER' } });
     try {
       expect((await consoleTools(project, session.id, outsider.id).run('list_environments', {})).isError).toBe(true);
     } finally {

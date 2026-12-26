@@ -3,8 +3,8 @@ import type { Tier } from '@/core/metrics/tiers';
 import { retentionCutoff } from '@/core/metrics/tiers';
 import type { Sample } from '@/core/planning/forecast';
 import type { LoadAnalysis, LoadImport, LoadSummary, ServerWindow } from '@/core/planning/loadtest';
-import { LoadTestError, analyseLoad, loadWindow, parseK6, roundRate } from '@/core/planning/loadtest';
-import { apiConfigSchema, workerConfigSchema } from '@/core/resources/kinds';
+import { LoadTestError, analyseLoad, loadKind, loadWindow, parseK6, roundRate } from '@/core/planning/loadtest';
+import { apiConfigSchema, webappConfigSchema, workerConfigSchema } from '@/core/resources/kinds';
 import { prisma } from '@/services/db/client';
 import { readWindow } from '@/services/metrics/store';
 import { retentionSettings } from '@/services/settings/settings';
@@ -85,10 +85,11 @@ export async function loadSeries(resourceId: string, kind: 'api' | 'worker', sta
 }
 
 async function analysisFor(resource: { id: string; kind: string; config: Prisma.JsonValue } | null, summary: LoadSummary, window: { startedAt: number; endedAt: number }, instances: number | null): Promise<LoadAnalysis> {
-  if (!resource || (resource.kind !== 'api' && resource.kind !== 'worker')) return analyseLoad(summary, null, { latencyMs: null, errorPct: null }, instances);
-  const series = await loadSeries(resource.id, resource.kind, window.startedAt, window.endedAt);
-  const server: ServerWindow = { kind: resource.kind, rate: series.rate, instances: series.instances, latency: series.latency, errors: series.errors, backlog: series.backlog };
-  const config = resource.kind === 'api' ? apiConfigSchema.safeParse(resource.config) : null;
+  const kind = loadKind(resource?.kind);
+  if (!resource || !kind) return analyseLoad(summary, null, { latencyMs: null, errorPct: null }, instances);
+  const series = await loadSeries(resource.id, kind, window.startedAt, window.endedAt);
+  const server: ServerWindow = { kind, rate: series.rate, instances: series.instances, latency: series.latency, errors: series.errors, backlog: series.backlog };
+  const config = kind === 'api' ? apiConfigSchema.safeParse(resource.config) : null;
   const limits = config?.success ? { latencyMs: config.data.latencyMs, errorPct: config.data.errorPct } : { latencyMs: null, errorPct: null };
   return analyseLoad(summary, server, limits, instances);
 }
@@ -97,7 +98,7 @@ async function loadResource(projectId: string, resourceId: string | null) {
   if (!resourceId) return null;
   const resource = await prisma.resource.findFirst({ where: { id: resourceId, projectId }, select: { id: true, kind: true, config: true, name: true } });
   if (!resource) throw new LoadTestError('loadtest.error.resource');
-  if (resource.kind !== 'api' && resource.kind !== 'worker') throw new LoadTestError('loadtest.error.kind');
+  if (!loadKind(resource.kind)) throw new LoadTestError('loadtest.error.kind');
   return resource;
 }
 
@@ -128,7 +129,7 @@ export async function importLoadTest(projectId: string, input: LoadImport, body:
 
 export async function recordLoadTest(projectId: string, input: { name: string; resourceId: string | null; startedAt: number; endedAt: number; summary: LoadSummary; userId: string | null }): Promise<string> {
   const resource = input.resourceId ? await prisma.resource.findFirst({ where: { id: input.resourceId, projectId }, select: { id: true, kind: true, config: true } }) : null;
-  const usable = resource && (resource.kind === 'api' || resource.kind === 'worker') ? resource : null;
+  const usable = resource && loadKind(resource.kind) ? resource : null;
   const window = { startedAt: input.startedAt, endedAt: Math.max(input.endedAt, input.startedAt + 1000) };
   const analysis = await analysisFor(usable, input.summary, window, null);
   const created = await prisma.loadTest.create({
@@ -165,8 +166,8 @@ export async function loadTestDetail(projectId: string, id: string): Promise<{ r
   const test = await prisma.loadTest.findFirst({ where: { id, projectId }, include: { resource: { select: { name: true, kind: true, config: true } } } });
   if (!test) return null;
   const row = rowOf(test);
-  const kind = test.resource?.kind;
-  const series = test.resourceId && (kind === 'api' || kind === 'worker') ? await loadSeries(test.resourceId, kind, row.startedAt, row.endedAt) : null;
+  const kind = loadKind(test.resource?.kind);
+  const series = test.resourceId && kind ? await loadSeries(test.resourceId, kind, row.startedAt, row.endedAt) : null;
   const config = test.resource ? (test.resource.config as { perInstanceRate?: unknown }) : null;
   return { row, series, configured: typeof config?.perInstanceRate === 'number' ? config.perInstanceRate : null };
 }
@@ -178,7 +179,7 @@ export async function applyLoadTest(projectId: string, id: string): Promise<{ re
   if (!test.resource) throw new LoadTestError('loadtest.error.noResource');
   if (!analysis.perInstanceRate || analysis.perInstanceRate <= 0) throw new LoadTestError('loadtest.error.noRate');
   const next = roundRate(analysis.perInstanceRate);
-  const schema = test.resource.kind === 'api' ? apiConfigSchema : test.resource.kind === 'worker' ? workerConfigSchema : null;
+  const schema = test.resource.kind === 'api' ? apiConfigSchema : test.resource.kind === 'webapp' ? webappConfigSchema : test.resource.kind === 'worker' ? workerConfigSchema : null;
   if (!schema) throw new LoadTestError('loadtest.error.kind');
   const parsed = schema.safeParse(test.resource.config);
   if (!parsed.success) throw new LoadTestError('loadtest.error.config');

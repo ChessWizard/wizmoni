@@ -1,17 +1,17 @@
 import { z } from 'zod';
 import type { Access } from '@/core/auth/claims';
-import { permits } from '@/core/auth/claims';
+import { allows, permits } from '@/core/auth/claims';
 import { scopesOfAccess } from '@/core/auth/scopes';
 import { MODEL_PATTERN } from '@/core/claude/models';
 import { EFFORTS } from '@/core/claude/prompts';
 import { LANGUAGES, orderedLanguages } from '@/core/languages/model';
 
-export const ACCESS_SCOPES = ['status', 'help', 'resources', 'findings', 'incidents', 'metrics', 'logs', 'automation', 'delivery', 'tests', 'jobs', 'costs', 'dashboards'] as const;
+export const ACCESS_SCOPES = ['status', 'help', 'resources', 'findings', 'incidents', 'metrics', 'logs', 'automation', 'delivery', 'tests', 'jobs', 'costs', 'dashboards', 'security'] as const;
 export type AccessScope = (typeof ACCESS_SCOPES)[number];
 
 export const PUBLIC_SCOPES: readonly AccessScope[] = ['status', 'help'];
-export const SENSITIVE_SCOPES: readonly AccessScope[] = ['logs', 'costs'];
-export const RESOURCE_SCOPES: readonly AccessScope[] = ['resources', 'findings', 'incidents', 'metrics', 'logs'];
+export const SENSITIVE_SCOPES: readonly AccessScope[] = ['logs', 'costs', 'security'];
+export const RESOURCE_SCOPES: readonly AccessScope[] = ['resources', 'findings', 'incidents', 'metrics', 'logs', 'security'];
 
 export const GRANT_ROLES = ['public', 'observer', 'engineer', 'full', 'custom'] as const;
 export type GrantRole = (typeof GRANT_ROLES)[number];
@@ -117,6 +117,7 @@ export const botConfigSchema = z.object({
   outside: z.enum(OUTSIDE_MODES).default('claude'),
   flowIntro: z.string().trim().max(BOT_MESSAGE_MAX, 'bots.error.flowIntro').default(''),
   timeZone: z.string().trim().max(64).default(''),
+  files: z.boolean().default(true),
 });
 export type BotConfig = z.infer<typeof botConfigSchema>;
 
@@ -224,7 +225,7 @@ export function effectiveAccess(input: { audience: Audience; actions: BotActions
       name: grant.name,
       scopes: new Set(scopes),
       resources: grant.resources.length ? new Set(grant.resources) : null,
-      propose: input.audience === 'internal' && input.actions !== 'none' && Boolean(own && permits(own, 'assistant', 'operate') && permits(own, 'resources', 'operate')),
+      propose: input.audience === 'internal' && input.actions !== 'none' && Boolean(own && allows(own, 'assistant.act') && permits(own, 'resources', 'operate')),
     });
   }
   return out;

@@ -1,7 +1,7 @@
 import { prisma } from '@/services/db/client';
 import { parsePositions } from '@/core/topology/layout';
-import { redirect } from 'next/navigation';
-import { SEGMENT_AREAS, permits } from '@/core/auth/claims';
+import { notFound, redirect } from 'next/navigation';
+import { openSegments, permits } from '@/core/auth/claims';
 import { projectHas } from '@/core/projects/traits';
 import { projectLive } from '@/services/live/views';
 import { installationSummary } from '@/services/onprem/view';
@@ -14,9 +14,10 @@ export default async function ProjectOverviewPage({ params }: { params: Promise<
   const { slug } = await params;
   const project = await loadProject(slug);
   if (!permits(project.access, 'resources', 'view')) {
-    const closed = new Set(PROJECT_SECTIONS.flatMap((section) => section.items).flatMap((item) => (opensItem(item, { environment: project.environment }) ? [] : [item.segment])));
-    const segment = Object.entries(SEGMENT_AREAS).find(([key, area]) => key && !closed.has(key) && permits(project.access, area, 'view'))?.[0];
-    if (segment) redirect(`/p/${project.slug}/${segment}`);
+    const segments = openSegments(project.access);
+    const first = PROJECT_SECTIONS.flatMap((section) => section.items).find((item) => item.segment && opensItem(item, { segments, environment: project.environment }));
+    if (!first) notFound();
+    redirect(`/p/${project.slug}/${first.segment}`);
   }
   const installs = projectHas(project.environment, 'installation') && permits(project.access, 'onprem', 'view');
   const [live, invalid, findings, installation] = await Promise.all([
@@ -36,7 +37,6 @@ export default async function ProjectOverviewPage({ params }: { params: Promise<
       layout={parsePositions(project.topologyLayout, new Set(live.resources.map((resource) => resource.id)))}
       initial={live}
       invalid={invalid}
-      canConfigure={permits(project.access, 'resources', 'configure')}
       installation={installs ? { summary: installation } : null}
       findings={findings.map((finding) => ({
         id: finding.id,

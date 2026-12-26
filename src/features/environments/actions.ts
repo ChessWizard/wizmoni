@@ -3,13 +3,14 @@
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import type { Access } from '@/core/auth/claims';
-import { permits } from '@/core/auth/claims';
+import { allows, permits } from '@/core/auth/claims';
 import type { GithubEnvironmentRules } from '@/core/environments/places';
 import type { TargetKind } from '@/core/environments/model';
 import { ENTRY_TYPES, entryInputSchema, envTokenInputSchema, environmentInputSchema, importInputSchema, storeInputSchema, targetInputSchema } from '@/core/environments/model';
 import { restartsRuntime } from '@/core/environments/plan';
+import type { Feature } from '@/core/auth/features';
 import { audit } from '@/services/audit/log';
-import { requireAccess } from '@/services/auth/guard';
+import { requireAccess, requireFeature } from '@/services/auth/guard';
 import { scanHostKeys } from '@/services/backups/sftp';
 import { prisma } from '@/services/db/client';
 import { clientOf } from '@/services/delivery/providers/github';
@@ -46,14 +47,19 @@ function refresh(): void {
 
 const FORBIDDEN: Failure = { error: 'env.error.forbidden' };
 
+function mayProtect(access: Access): boolean {
+  return allows(access, 'environments.protection') && permits(access, 'secrets', 'configure');
+}
+
 export async function saveEnvironmentAction(projectId: string, id: string | null, input: z.input<typeof environmentInputSchema>): Promise<Failure | { ok: string; key?: string; moved?: number | null }> {
-  const user = await requireAccess('environments', 'configure', projectId, id ? { environment: id } : null);
+  const user = await requireFeature('environments.manage', projectId, id ? { environment: id } : null);
   const parsed = environmentInputSchema.safeParse(input);
   if (!parsed.success) return issue(parsed.error);
   try {
     const current = id ? await environmentOf(projectId, id) : null;
-    const guarded = (current?.storeId ?? null) !== parsed.data.storeId || (current?.protected ?? false) !== parsed.data.protected || (current?.revealable ?? false) !== parsed.data.revealable;
-    if (guarded && !permits(user.access, 'secrets', 'configure')) return FORBIDDEN;
+    const guarded = (current?.protected ?? false) !== parsed.data.protected || (current?.revealable ?? false) !== parsed.data.revealable;
+    if (guarded && !mayProtect(user.access)) return FORBIDDEN;
+    if ((current?.storeId ?? null) !== parsed.data.storeId && !allows(user.access, 'secrets.stores')) return FORBIDDEN;
     const detail = { environment: parsed.data.name, stage: parsed.data.stage, protected: parsed.data.protected, revealable: parsed.data.revealable, store: parsed.data.storeId };
     if (!current) {
       const created = await createEnvironment(projectId, parsed.data);
@@ -71,12 +77,12 @@ export async function saveEnvironmentAction(projectId: string, id: string | null
 }
 
 export async function deleteEnvironmentAction(projectId: string, id: string, name: string): Promise<FormResult> {
-  const user = await requireAccess('environments', 'configure', projectId, { environment: id });
+  const user = await requireFeature('environments.manage', projectId, { environment: id });
   try {
     const environment = await environmentOf(projectId, id);
     if (name.trim() !== environment.name) return { error: 'env.error.confirmName' };
     const secrets = await prisma.envEntry.count({ where: { environmentId: id, kind: 'secret' } });
-    if ((secrets || environment.protected) && !permits(user.access, 'secrets', 'configure')) return FORBIDDEN;
+    if ((secrets && !allows(user.access, 'secrets.values.delete')) || (environment.protected && !mayProtect(user.access))) return FORBIDDEN;
     const removed = await deleteEnvironment(environment);
     await audit('env.deleted', { environment: environment.name, values: removed }, { projectId, userId: user.id });
     refresh();
@@ -97,15 +103,15 @@ const changeSchema = z.discriminatedUnion('op', [
 const changeOptionsSchema = z.object({ note: z.string().trim().max(500, 'env.error.note').default(''), direct: z.boolean().default(false) });
 
 async function mayChange(access: Access, change: EnvChange, summary: ChangeSummary): Promise<boolean> {
-  const may = (area: 'environments' | 'secrets' | 'resources', level: 'operate' | 'configure') => permits(access, area, level);
+  const may = (feature: Feature) => allows(access, feature);
   if (change.op === 'deliver') {
     const target = await prisma.envTarget.findUnique({ where: { id: change.targetId }, select: { kind: true, secrets: true } });
     if (!target) return false;
-    return may('environments', 'operate') && (!target.secrets || may('secrets', 'operate')) && (!restartsRuntime(target.kind as TargetKind) || may('resources', 'operate'));
+    return may('environments.sync') && (!target.secrets || may('secrets.values')) && (!restartsRuntime(target.kind as TargetKind) || may('resources.revisions.change'));
   }
-  if (change.op === 'delete') return summary.secrets ? may('secrets', 'configure') : may('environments', 'operate');
-  if (change.op === 'import') return (!summary.secrets || may('secrets', 'operate')) && (change.input.entries.every((entry) => entry.type !== 'config') || may('environments', 'operate'));
-  return summary.secrets ? may('secrets', 'operate') : may('environments', 'operate');
+  if (change.op === 'delete') return may(summary.secrets ? 'secrets.values.delete' : 'environments.values');
+  if (change.op === 'import') return (!summary.secrets || may('secrets.values')) && (change.input.entries.every((entry) => entry.type !== 'config') || may('environments.values'));
+  return may(summary.secrets ? 'secrets.values' : 'environments.values');
 }
 
 export type ChangeOutcome = Failure | { ok: string; names: string[]; detail: Record<string, unknown> } | { requested: string };
@@ -152,7 +158,7 @@ export async function changeEnvironmentAction(projectId: string, environmentId: 
 }
 
 export async function entryHistoryAction(projectId: string, environmentId: string, entryId: string): Promise<{ versions: VersionView[] } | Failure> {
-  const user = await requireAccess('environments', 'view', projectId, { environment: environmentId });
+  const user = await requireFeature('environments.history', projectId, { environment: environmentId });
   const entry = await prisma.envEntry.findFirst({ where: { id: entryId, environmentId }, select: { kind: true } });
   if (!entry) return { error: 'env.error.entryMissing' };
   if (entry.kind === 'secret' && !permits(user.access, 'secrets', 'view')) return FORBIDDEN;
@@ -160,12 +166,12 @@ export async function entryHistoryAction(projectId: string, environmentId: strin
 }
 
 export async function retireVersionAction(projectId: string, environmentId: string, entryId: string, version: number): Promise<{ erased: boolean } | Failure> {
-  const user = await requireAccess('environments', 'configure', projectId, { environment: environmentId });
+  const user = await requireFeature('environments.manage', projectId, { environment: environmentId });
   try {
     const environment = await environmentOf(projectId, environmentId);
     const entry = await prisma.envEntry.findFirst({ where: { id: entryId, environmentId } });
     if (!entry) return { error: 'env.error.entryMissing' };
-    if (entry.kind === 'secret' && !permits(user.access, 'secrets', 'configure')) return FORBIDDEN;
+    if (entry.kind === 'secret' && !allows(user.access, 'secrets.values.delete')) return FORBIDDEN;
     const outcome = await retireVersion(entry, version);
     await audit('env.version.erased', { environment: environment.name, key: entry.key, version, erased: outcome.erased }, { projectId, userId: user.id });
     return outcome;
@@ -175,7 +181,7 @@ export async function retireVersionAction(projectId: string, environmentId: stri
 }
 
 export async function revealValueAction(projectId: string, environmentId: string, entryId: string, version: number | null, password: string): Promise<{ value: string } | Failure> {
-  const user = await requireAccess('secrets', 'configure', projectId, { environment: environmentId });
+  const user = await requireFeature('secrets.reveal', projectId, { environment: environmentId });
   if (typeof password !== 'string' || !password || password.length > 500) return { error: 'env.reveal.error.password' };
   try {
     const { value } = await revealValue(await environmentOf(projectId, environmentId), entryId, version, user, password);
@@ -186,11 +192,11 @@ export async function revealValueAction(projectId: string, environmentId: string
 }
 
 export async function saveEnvTargetAction(projectId: string, environmentId: string, targetId: string | null, input: z.input<typeof targetInputSchema>): Promise<Failure | { ok: string; id: string }> {
-  const user = await requireAccess('environments', 'configure', projectId, targetId ? { envTarget: targetId } : { environment: environmentId });
+  const user = await requireFeature('environments.targets', projectId, targetId ? { envTarget: targetId } : { environment: environmentId });
   const parsed = targetInputSchema.safeParse(input);
   if (!parsed.success) return issue(parsed.error);
-  if (parsed.data.secrets && !permits(user.access, 'secrets', 'configure')) return FORBIDDEN;
-  if (restartsRuntime(parsed.data.kind) && !permits(user.access, 'resources', 'operate')) return FORBIDDEN;
+  if (parsed.data.secrets && !allows(user.access, 'secrets.targets')) return FORBIDDEN;
+  if (restartsRuntime(parsed.data.kind) && !allows(user.access, 'resources.revisions.change')) return FORBIDDEN;
   try {
     const environment = await environmentOf(projectId, environmentId);
     const target = await saveTarget(environment, targetId, parsed.data);
@@ -203,10 +209,10 @@ export async function saveEnvTargetAction(projectId: string, environmentId: stri
 }
 
 export async function deleteEnvTargetAction(projectId: string, targetId: string): Promise<FormResult> {
-  const user = await requireAccess('environments', 'configure', projectId, { envTarget: targetId });
+  const user = await requireFeature('environments.targets', projectId, { envTarget: targetId });
   const target = await prisma.envTarget.findFirst({ where: { id: targetId, projectId } });
   if (!target) return { error: 'env.error.targetMissing' };
-  if (target.secrets && !permits(user.access, 'secrets', 'configure')) return FORBIDDEN;
+  if (target.secrets && !allows(user.access, 'secrets.targets')) return FORBIDDEN;
   await prisma.envTarget.delete({ where: { id: targetId } });
   await audit('env.target.deleted', { target: target.name, kind: target.kind }, { projectId, userId: user.id });
   refresh();
@@ -214,7 +220,7 @@ export async function deleteEnvTargetAction(projectId: string, targetId: string)
 }
 
 export async function previewTargetAction(projectId: string, targetId: string): Promise<Failure | { preview: TargetPreview; warnings: string[]; containers: string[] }> {
-  const user = await requireAccess('environments', 'operate', projectId, { envTarget: targetId });
+  const user = await requireFeature('environments.sync', projectId, { envTarget: targetId });
   const target = await prisma.envTarget.findFirst({ where: { id: targetId, projectId }, select: { secrets: true } });
   if (!target) return { error: 'env.error.targetMissing' };
   if (target.secrets && !permits(user.access, 'secrets', 'view')) return FORBIDDEN;
@@ -228,7 +234,7 @@ export async function previewTargetAction(projectId: string, targetId: string): 
 }
 
 export async function foundValuesAction(projectId: string, targetId: string): Promise<Failure | { values: FoundValue[] }> {
-  const user = await requireAccess('environments', 'operate', projectId, { envTarget: targetId });
+  const user = await requireFeature('environments.sync', projectId, { envTarget: targetId });
   if (!permits(user.access, 'secrets', 'view')) return FORBIDDEN;
   try {
     return { values: await foundValues(targetId) };
@@ -240,10 +246,10 @@ export async function foundValuesAction(projectId: string, targetId: string): Pr
 const picksSchema = z.array(z.object({ name: z.string().min(1).max(255), type: z.enum(ENTRY_TYPES) })).min(1).max(500);
 
 export async function adoptValuesAction(projectId: string, targetId: string, picks: z.input<typeof picksSchema>): Promise<Failure | { ok: string; names: string[] }> {
-  const user = await requireAccess('environments', 'operate', projectId, { envTarget: targetId });
+  const user = await requireFeature('environments.sync', projectId, { envTarget: targetId });
   const parsed = picksSchema.safeParse(picks);
   if (!parsed.success) return { error: 'env.error.importEmpty' };
-  if (parsed.data.some((pick) => pick.type !== 'config') && !permits(user.access, 'secrets', 'operate')) return FORBIDDEN;
+  if (parsed.data.some((pick) => pick.type !== 'config') && !allows(user.access, 'secrets.values')) return FORBIDDEN;
   try {
     const names = await adoptValues(targetId, parsed.data, user.name);
     await audit('env.values.adopted', { target: targetId, names: names.slice(0, 50), count: names.length }, { projectId, userId: user.id });
@@ -257,7 +263,7 @@ export async function adoptValuesAction(projectId: string, targetId: string, pic
 const serverSchema = z.object({ host: z.string().trim().regex(/^[A-Za-z0-9.:_-]+$/).max(255), port: z.number().int().min(1).max(65535) });
 
 export async function scanServerKeysAction(projectId: string, input: z.input<typeof serverSchema>): Promise<Failure | { keys: { line: string; type: string; fingerprint: string }[] }> {
-  await requireAccess('environments', 'configure', projectId);
+  await requireFeature('environments.targets', projectId);
   const parsed = serverSchema.safeParse(input);
   if (!parsed.success) return { error: 'env.error.host' };
   try {
@@ -269,7 +275,7 @@ export async function scanServerKeysAction(projectId: string, input: z.input<typ
 }
 
 export async function githubEnvironmentsAction(projectId: string, repositoryId: string): Promise<Failure | { names: string[] }> {
-  await requireAccess('environments', 'configure', projectId, { repository: repositoryId });
+  await requireFeature('environments.targets', projectId, { repository: repositoryId });
   const repository = await prisma.codeRepository.findFirst({ where: { id: repositoryId, projectId, provider: 'github' }, include: { credential: true } });
   if (!repository) return { error: 'env.error.repository' };
   try {
@@ -280,7 +286,7 @@ export async function githubEnvironmentsAction(projectId: string, repositoryId: 
 }
 
 export async function githubRulesAction(projectId: string, targetId: string): Promise<Failure | { rules: GithubEnvironmentRules | null }> {
-  await requireAccess('environments', 'configure', projectId, { envTarget: targetId });
+  await requireFeature('environments.protection', projectId, { envTarget: targetId });
   try {
     return { rules: await readGithubRules(await targetRow(targetId)) };
   } catch (error) {
@@ -291,7 +297,7 @@ export async function githubRulesAction(projectId: string, targetId: string): Pr
 const rulesSchema = z.object({ waitMinutes: z.number().int().min(0).max(43_200), preventSelfReview: z.boolean(), branches: z.enum(['all', 'protected', 'custom']) });
 
 export async function saveGithubRulesAction(projectId: string, targetId: string, input: z.input<typeof rulesSchema>): Promise<FormResult> {
-  const user = await requireAccess('environments', 'configure', projectId, { envTarget: targetId });
+  const user = await requireFeature('environments.protection', projectId, { envTarget: targetId });
   const parsed = rulesSchema.safeParse(input);
   if (!parsed.success) return { error: 'env.github.error.rules' };
   try {
@@ -305,7 +311,7 @@ export async function saveGithubRulesAction(projectId: string, targetId: string,
 }
 
 export async function saveStoreAction(projectId: string, storeId: string | null, input: z.input<typeof storeInputSchema>): Promise<FormResult> {
-  const user = await requireAccess('secrets', 'configure', projectId, storeId ? { secretStore: storeId } : null);
+  const user = await requireFeature('secrets.stores', projectId, storeId ? { secretStore: storeId } : null);
   const parsed = storeInputSchema.safeParse(input);
   if (!parsed.success) return issue(parsed.error);
   try {
@@ -319,7 +325,7 @@ export async function saveStoreAction(projectId: string, storeId: string | null,
 }
 
 export async function checkStoreAction(projectId: string, storeId: string): Promise<FormResult> {
-  await requireAccess('secrets', 'configure', projectId, { secretStore: storeId });
+  await requireFeature('secrets.stores', projectId, { secretStore: storeId });
   const store = await prisma.secretStore.findFirst({ where: { id: storeId, projectId } });
   if (!store) return { error: 'env.store.error.missing' };
   try {
@@ -336,7 +342,7 @@ export async function checkStoreAction(projectId: string, storeId: string): Prom
 }
 
 export async function deleteStoreAction(projectId: string, storeId: string): Promise<FormResult> {
-  const user = await requireAccess('secrets', 'configure', projectId, { secretStore: storeId });
+  const user = await requireFeature('secrets.stores', projectId, { secretStore: storeId });
   try {
     const store = await deleteStore(projectId, storeId);
     await audit('env.store.deleted', { store: store.name, kind: store.kind }, { projectId, userId: user.id });
@@ -348,7 +354,7 @@ export async function deleteStoreAction(projectId: string, storeId: string): Pro
 }
 
 export async function createEnvTokenAction(projectId: string, environmentId: string, input: z.input<typeof envTokenInputSchema>): Promise<Failure | { token: string }> {
-  const user = await requireAccess('secrets', 'configure', projectId, { environment: environmentId });
+  const user = await requireFeature('secrets.tokens', projectId, { environment: environmentId });
   const parsed = envTokenInputSchema.safeParse(input);
   if (!parsed.success) return issue(parsed.error);
   try {
@@ -363,7 +369,7 @@ export async function createEnvTokenAction(projectId: string, environmentId: str
 }
 
 export async function revokeEnvTokenAction(projectId: string, tokenId: string): Promise<FormResult> {
-  const user = await requireAccess('secrets', 'configure', projectId, { envToken: tokenId });
+  const user = await requireFeature('secrets.tokens', projectId, { envToken: tokenId });
   const row = await revokeEnvToken(projectId, tokenId);
   if (!row) return { error: 'env.token.error.missing' };
   await audit('env.token.revoked', { token: row.prefix, name: row.name }, { projectId, userId: user.id });
@@ -372,7 +378,7 @@ export async function revokeEnvTokenAction(projectId: string, tokenId: string): 
 }
 
 export async function decideRequestAction(projectId: string, requestId: string, approve: boolean, note: string): Promise<FormResult> {
-  const user = await requireAccess('secrets', 'configure', projectId, { envRequest: requestId });
+  const user = await requireFeature('secrets.approve', projectId, { envRequest: requestId });
   try {
     const { request, applied } = await decideRequest(projectId, requestId, user, approve, note.trim().slice(0, 500));
     await audit(approve ? 'env.request.approved' : 'env.request.rejected', { request: requestId, kind: request.kind, requestedBy: request.requestedBy, names: applied?.names.slice(0, 50) ?? [], ...(applied?.detail ?? {}) }, { projectId, userId: user.id });

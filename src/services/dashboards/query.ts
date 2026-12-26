@@ -1,11 +1,11 @@
 import type { Access } from '@/core/auth/claims';
-import { permits } from '@/core/auth/claims';
+import { allows } from '@/core/auth/claims';
 import type { DashboardRange, QueryDefinition } from '@/core/dashboards/model';
 import type { ComputedError, KeySuggestion, PartNote } from '@/core/dashboards/combine';
 import { PRIMARY_ALIAS, checkSources, combineTables, suggestKeys } from '@/core/dashboards/combine';
 import type { QueryTable, QueryWindow } from '@/core/dashboards/query';
 import { REFRESH_SECONDS, fillWindow, queryWindow, tableOf } from '@/core/dashboards/query';
-import { explorerQuery } from '@/core/explorer/catalog';
+import { explorerFeature, explorerQuery } from '@/core/explorer/catalog';
 import { RANGES } from '@/core/metrics/tiers';
 import { audit } from '@/services/audit/log';
 import { runExplorer } from '@/services/explorer/run';
@@ -78,7 +78,7 @@ async function runSource(input: {
   if (!resource || resource.projectId !== input.projectId) return { error: 'explorer.error.missing', status: 404 };
   const query = explorerQuery(source.query);
   if (!query) return { error: 'explorer.error.unknown', status: 400 };
-  if (!permits(user.access, 'resources', query.permission)) return { error: 'explorer.error.permission', status: 403 };
+  if (!allows(user.access, explorerFeature(query))) return { error: 'explorer.error.permission', status: 403 };
   const params = fillWindow(source.params, window);
   const key = JSON.stringify([resource.id, query.id, params, source.member]);
   const note = async () => {

@@ -1,3 +1,4 @@
+import { coveredResources } from '@/core/backups/coverage';
 import { backupSubject, strategiesFor } from '@/core/backups/types';
 import type { BackupPolicyView, BackupView, RelationView } from '@/core/rules/types';
 import { watchedOn } from '@/core/remote/drafts';
@@ -21,23 +22,24 @@ async function load(projectId: string): Promise<ProjectData> {
   const [policies, relations, resources] = await Promise.all([
     prisma.backupPolicy.findMany({
       where: { projectId },
-      select: { id: true, name: true, enabled: true, strategy: true, everyMinutes: true, resourceId: true, runs: { orderBy: { startedAt: 'desc' }, take: 10, select: { status: true, startedAt: true, error: true } } },
+      select: { id: true, name: true, enabled: true, strategy: true, options: true, everyMinutes: true, resourceId: true, runs: { orderBy: { startedAt: 'desc' }, take: 10, select: { status: true, startedAt: true, error: true } } },
     }),
     prisma.relation.findMany({ where: { projectId }, select: { id: true, kind: true, fromId: true, toId: true } }),
-    prisma.resource.findMany({ where: { projectId }, select: { id: true, name: true, clusterId: true, kind: true, enabled: true, config: true } }),
+    prisma.resource.findMany({ where: { projectId }, select: { id: true, name: true, clusterId: true, stackId: true, kind: true, enabled: true, config: true } }),
   ]);
   const byResource = new Map<string, BackupPolicyView[]>();
+  const add = (resourceId: string, view: BackupPolicyView) => byResource.set(resourceId, [...(byResource.get(resourceId) ?? []), view]);
   for (const policy of policies) {
-    const list = byResource.get(policy.resourceId) ?? [];
-    list.push({
+    const view: BackupPolicyView = {
       id: policy.id,
       name: policy.name,
       enabled: policy.enabled,
       strategy: policy.strategy,
       everyMinutes: policy.everyMinutes,
       runs: policy.runs.map((run) => ({ status: run.status, at: run.startedAt.getTime(), error: run.error })),
-    });
-    byResource.set(policy.resourceId, list);
+    };
+    add(policy.resourceId, view);
+    for (const id of coveredResources(policy, resources)) add(id, { ...view, shared: true });
   }
   return { policies: byResource, relations, resources: new Map(resources.map(({ id, ...resource }) => [id, resource])) };
 }

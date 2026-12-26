@@ -9,6 +9,7 @@ import type { HelpLanguage } from '@/core/help/model';
 import type { HelpTextStatus } from '@/core/help/status';
 import { HELP_TEXT_STATUSES } from '@/core/help/status';
 import { LANGUAGE_INFO } from '@/core/languages/model';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { HelpCenterView, HelpPageRow } from '@/services/help/centers';
 import { useTranslator } from '@/shared/i18n/provider';
 import type { MessageKey } from '@/shared/i18n/translate';
@@ -33,12 +34,13 @@ function textsStatus(center: HelpCenterView, language: HelpLanguage): HelpTextSt
   return 'published';
 }
 
-function Cell({ href, status, selected, onToggle, canOperate, label }: { href: string; status: HelpTextStatus; selected: boolean; onToggle: () => void; canOperate: boolean; label: string }) {
+function Cell({ href, status, selected, onToggle, label }: { href: string; status: HelpTextStatus; selected: boolean; onToggle: () => void; label: string }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   return (
     <td className="hc-matrix-cell" data-state={status}>
       <span className="row" style={{ gap: 6 }}>
-        {canOperate ? <input type="checkbox" checked={selected} onChange={onToggle} aria-label={label} /> : null}
+        {allowed('help.translate') ? <input type="checkbox" checked={selected} onChange={onToggle} aria-label={label} /> : null}
         <Link href={href} className="hc-matrix-status" title={label}>
           <Chip tone={STATUS_TONE[status]}>{t(STATUS_KEY[status])}</Chip>
         </Link>
@@ -47,7 +49,8 @@ function Cell({ href, status, selected, onToggle, canOperate, label }: { href: s
   );
 }
 
-function Glossary({ center, canOperate }: { center: HelpCenterView; canOperate: boolean }) {
+function Glossary({ center }: { center: HelpCenterView }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const router = useRouter();
   const [glossary, setGlossary] = useState<HelpGlossary>(center.glossary);
@@ -74,7 +77,7 @@ function Glossary({ center, canOperate }: { center: HelpCenterView; canOperate: 
         <p className="small muted">{t('help.glossary.lede')}</p>
         <div className="field">
           <label htmlFor="help-glossary-keep">{t('help.glossary.keep')}</label>
-          <input id="help-glossary-keep" className="input" value={keep} disabled={!canOperate} placeholder="wizmoni, NATS, ClickHouse" onChange={(event) => setKeep(event.target.value)} />
+          <input id="help-glossary-keep" className="input" value={keep} disabled={!allowed('help.translate')} placeholder="wizmoni, NATS, ClickHouse" onChange={(event) => setKeep(event.target.value)} />
           <span className="hint">{t('help.glossary.keepHint')}</span>
         </div>
         {glossary.terms.length ? (
@@ -96,10 +99,10 @@ function Glossary({ center, canOperate }: { center: HelpCenterView; canOperate: 
                 {glossary.terms.map((term, index) => (
                   <tr key={index}>
                     <td>
-                      <input className="input hc-input-sm" value={term.term} maxLength={80} disabled={!canOperate} aria-label={t('help.glossary.term')} lang={center.language} onChange={(event) => setTerm(index, { term: event.target.value })} />
+                      <input className="input hc-input-sm" value={term.term} maxLength={80} disabled={!allowed('help.translate')} aria-label={t('help.glossary.term')} lang={center.language} onChange={(event) => setTerm(index, { term: event.target.value })} />
                     </td>
                     <td>
-                      <input className="input hc-input-sm" value={term.note} maxLength={200} disabled={!canOperate} aria-label={t('help.glossary.note')} onChange={(event) => setTerm(index, { note: event.target.value })} />
+                      <input className="input hc-input-sm" value={term.note} maxLength={200} disabled={!allowed('help.translate')} aria-label={t('help.glossary.note')} onChange={(event) => setTerm(index, { note: event.target.value })} />
                     </td>
                     {languages.map((code) => (
                       <td key={code}>
@@ -109,14 +112,14 @@ function Glossary({ center, canOperate }: { center: HelpCenterView; canOperate: 
                           dir={LANGUAGE_INFO[code].rtl ? 'rtl' : 'ltr'}
                           value={term.translations[code] ?? ''}
                           maxLength={80}
-                          disabled={!canOperate}
+                          disabled={!allowed('help.translate')}
                           aria-label={`${term.term} · ${LANGUAGE_INFO[code].native}`}
                           onChange={(event) => setTerm(index, { translations: { ...term.translations, [code]: event.target.value } })}
                         />
                       </td>
                     ))}
                     <td>
-                      <button type="button" className="btn btn-sm btn-ghost" disabled={!canOperate} onClick={() => setGlossary((current) => ({ ...current, terms: current.terms.filter((_, at) => at !== index) }))} aria-label={t('common.remove')} title={t('common.remove')}>
+                      <button type="button" className="btn btn-sm btn-ghost" disabled={!allowed('help.translate')} onClick={() => setGlossary((current) => ({ ...current, terms: current.terms.filter((_, at) => at !== index) }))} aria-label={t('common.remove')} title={t('common.remove')}>
                         <Icon name="x" size={14} />
                       </button>
                     </td>
@@ -128,7 +131,7 @@ function Glossary({ center, canOperate }: { center: HelpCenterView; canOperate: 
         ) : (
           <p className="small faint">{t('help.glossary.empty')}</p>
         )}
-        {canOperate ? (
+        {allowed('help.translate') ? (
           <div className="row wrap">
             <button type="button" className="btn btn-sm" disabled={glossary.terms.length >= MAX_GLOSSARY_TERMS} onClick={() => setGlossary((current) => ({ ...current, terms: [...current.terms, { term: '', note: '', translations: {} }] }))}>
               <Icon name="plus" size={14} />
@@ -271,7 +274,8 @@ function TranslatePanel({ center, project, selected, onDone }: { center: HelpCen
   );
 }
 
-export function HelpLanguages({ project, center, canOperate }: { project: { id: string; slug: string }; center: HelpCenterView; canOperate: boolean }) {
+export function HelpLanguages({ project, center }: { project: { id: string; slug: string }; center: HelpCenterView }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const router = useRouter();
   const [filter, setFilter] = useState<Filter>('all');
@@ -347,7 +351,7 @@ export function HelpLanguages({ project, center, canOperate }: { project: { id: 
               />
             </div>
           </div>
-          {canOperate ? (
+          {allowed('help.translate') ? (
             <div className="row wrap hc-matrix-actions">
               <button type="button" className="btn btn-sm btn-ghost" disabled={!visiblePairs.length} onClick={() => setSelected(visiblePairs)}>
                 {t('help.languages.selectShown', { count: visiblePairs.length })}
@@ -365,7 +369,7 @@ export function HelpLanguages({ project, center, canOperate }: { project: { id: 
                 confirmLabel={t('help.publishAllConfirm')}
                 icon="send"
                 small
-                disabled={pending || !drafts.length}
+                disabled={pending || !drafts.length || !allowed('help.publish')}
                 onConfirm={async () => bulk(() => publishHelpTranslationsAction(center.id, drafts), 'help.languages.publishedCount')}
               />
               <ConfirmButton
@@ -430,7 +434,7 @@ export function HelpLanguages({ project, center, canOperate }: { project: { id: 
                     <td>{page.empty ? <Chip tone="muted">{t('help.state.empty')}</Chip> : <Chip tone={page.live ? 'ok' : 'info'}>{t(page.live ? 'help.status.published' : 'help.status.draft')}</Chip>}</td>
                     {shownLanguages.map((code) => {
                       const status = statusOf(page, code);
-                      return <Cell key={code} href={pagePath(project.slug, center.id, page.id, code)} status={status} selected={isSelected(page.id, code)} onToggle={() => toggle(page.id, code)} canOperate={canOperate} label={`${page.title} · ${LANGUAGE_INFO[code].native}: ${t(STATUS_KEY[status])}`} />;
+                      return <Cell key={code} href={pagePath(project.slug, center.id, page.id, code)} status={status} selected={isSelected(page.id, code)} onToggle={() => toggle(page.id, code)} label={`${page.title} · ${LANGUAGE_INFO[code].native}: ${t(STATUS_KEY[status])}`} />;
                     })}
                   </tr>
                 ))}
@@ -440,8 +444,8 @@ export function HelpLanguages({ project, center, canOperate }: { project: { id: 
           {!rows.length ? <p className="small faint">{t('help.languages.noRows')}</p> : null}
         </div>
       </Panel>
-      {canOperate ? <TranslatePanel key={selected.length ? 'selection' : 'all'} center={center} project={project} selected={selected} onDone={() => setSelected([])} /> : null}
-      <Glossary center={center} canOperate={canOperate} />
+      {allowed('help.translate') ? <TranslatePanel key={selected.length ? 'selection' : 'all'} center={center} project={project} selected={selected} onDone={() => setSelected([])} /> : null}
+      <Glossary center={center} />
     </div>
   );
 }

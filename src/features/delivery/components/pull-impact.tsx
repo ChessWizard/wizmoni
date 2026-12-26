@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, useTransition } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import type { ImpactResult } from '@/core/delivery/impact';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { PullAnalysisView } from '@/services/delivery/pulls';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -545,7 +546,6 @@ export function PullImpactPanel({
   headSha,
   analyses,
   links,
-  canOperate,
   canDraft,
   onUseDraft,
 }: {
@@ -555,10 +555,10 @@ export function PullImpactPanel({
   headSha: string;
   analyses: PullAnalysisView[];
   links: { resourceId: string; name: string }[];
-  canOperate: boolean;
   canDraft: boolean;
   onUseDraft: (impact: ImpactResult) => void;
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const router = useRouter();
@@ -619,7 +619,7 @@ export function PullImpactPanel({
       icon="assistant"
       className="pull-impact"
       actions={
-        canOperate ? (
+        allowed('delivery.pulls.claude') ? (
           <div className="impact-actions">
             <ModelPicker choice={choice} value={pick} onChange={setPick} />
             <button type="button" className="btn btn-sm btn-primary" disabled={pending} onClick={run}>
@@ -650,7 +650,7 @@ export function PullImpactPanel({
           </label>
         ) : null}
         {!current ? (
-          pending ? null : <p className="small muted">{t(canOperate ? 'delivery.pull.impact.empty' : 'delivery.pull.impact.emptyViewer')}</p>
+          pending ? null : <p className="small muted">{t(allowed('delivery.pulls.claude') ? 'delivery.pull.impact.empty' : 'delivery.pull.impact.emptyViewer')}</p>
         ) : running ? (
           pending ? null : <Running elapsed="—" />
         ) : current.impact ? (
@@ -688,7 +688,7 @@ export function PullImpactPanel({
           </div>
         ) : (
           <Notice tone="crit">
-            {t('delivery.pull.impact.failedText', { error: current.error ?? '—' })} {canOperate ? t('delivery.pull.impact.failedHint') : ''}
+            {t('delivery.pull.impact.failedText', { error: current.error ?? '—' })} {allowed('delivery.pulls.claude') ? t('delivery.pull.impact.failedHint') : ''}
           </Notice>
         )}
       </div>

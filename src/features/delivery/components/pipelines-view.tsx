@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import type { CodeHost, PipelineStats } from '@/core/delivery/model';
 import { workflowFile } from '@/core/delivery/model';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { RunFilter, RunView, TargetView } from '@/services/delivery/pipelines';
 import type { WatchView } from '@/services/delivery/regression';
 import { translateDynamic } from '@/shared/i18n/translate';
@@ -39,8 +40,6 @@ export function PipelinesView({
   openRun,
   watch,
   openDeploy,
-  canOperate,
-  canConfigure,
 }: {
   project: { id: string; slug: string };
   stats: PipelineStats;
@@ -54,9 +53,8 @@ export function PipelinesView({
   openRun: string | null;
   watch: WatchView;
   openDeploy: string | null;
-  canOperate: boolean;
-  canConfigure: boolean;
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const locale = useLocale();
   const format = useFormat();
@@ -96,8 +94,8 @@ export function PipelinesView({
       <Panel>
         <Empty
           title={t('delivery.empty.title')}
-          body={t(canConfigure ? 'delivery.empty.body' : 'delivery.empty.bodyViewer')}
-          action={canConfigure ? <ButtonLink href={`${base}?tab=repositories`} variant="primary" icon="plus">{t('delivery.empty.action')}</ButtonLink> : undefined}
+          body={t(allowed('delivery.connections') ? 'delivery.empty.body' : 'delivery.empty.bodyViewer')}
+          action={allowed('delivery.connections') ? <ButtonLink href={`${base}?tab=repositories`} variant="primary" icon="plus">{t('delivery.empty.action')}</ButtonLink> : undefined}
         />
       </Panel>
     );
@@ -180,13 +178,13 @@ export function PipelinesView({
             <ButtonLink small href={`${base}/workflow${repositoryId ? `?repo=${repositoryId}` : ''}`} icon="code">
               {t('delivery.workflow.entry')}
             </ButtonLink>
-            {canOperate ? (
+            {allowed('delivery.runs.start') ? (
               <button type="button" className="btn btn-sm btn-primary" onClick={() => setStarting(true)}>
                 <Icon name="play" size={14} />
                 {t('delivery.start.open')}
               </button>
             ) : null}
-            {canConfigure ? <ButtonLink small href={`${base}?tab=repositories`} icon="link">{t('delivery.targets.manage')}</ButtonLink> : null}
+            {allowed('delivery.connections.links') ? <ButtonLink small href={`${base}?tab=repositories`} icon="link">{t('delivery.targets.manage')}</ButtonLink> : null}
           </div>
         }
       >
@@ -249,7 +247,7 @@ export function PipelinesView({
                       )}
                     </td>
                     <td className="right">
-                      {canOperate ? (
+                      {allowed('delivery.runs.rollback') ? (
                         <div className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
                           {target.lastDeploy ? (
                             <button type="button" className="btn btn-sm" title={t('delivery.rollback.hint')} onClick={() => setRollingBack(target)}>
@@ -270,7 +268,7 @@ export function PipelinesView({
             </table>
           </div>
         ) : (
-          <p className="small muted">{t(canConfigure ? 'delivery.targets.empty' : 'delivery.targets.emptyViewer')}</p>
+          <p className="small muted">{t(allowed('delivery.connections.links') ? 'delivery.targets.empty' : 'delivery.targets.emptyViewer')}</p>
         )}
       </Panel>
 
@@ -377,7 +375,7 @@ export function PipelinesView({
         {t('delivery.runs.foot')} <Link href={`/p/${project.slug}/reliability?tab=deploys`}>{t('delivery.runs.deploysLink')}</Link>
       </p>
 
-      {runId ? <RunDetailDialog key={runId} project={project} runId={runId} canOperate={canOperate} onClose={() => setRunId(null)} onChanged={() => router.refresh()} onFollow={setRunId} /> : null}
+      {runId ? <RunDetailDialog key={runId} project={project} runId={runId} onClose={() => setRunId(null)} onChanged={() => router.refresh()} onFollow={setRunId} /> : null}
       {deploying ? (
         <DeployDialog
           project={project}

@@ -2,26 +2,35 @@
 
 import { revalidatePath } from '@/services/panel/revalidate';
 import { z } from 'zod';
-import type { ApiConfig, ApiSecret, ClickHouseConfig, ClusterConfig, ClickHouseSecret, EndpointConfig, EndpointSecret, MachineConfig, NatsConfig, NatsSecret, PostgresConfig, PostgresSecret, RedisConfig, RedisSecret, ResourceKind, WorkerConfig, WorkerSecret } from '@/core/resources/kinds';
+import type { ApiConfig, ApiSecret, ClickHouseConfig, ClusterConfig, ClickHouseSecret, EndpointConfig, EndpointSecret, MachineConfig, NatsConfig, NatsSecret, PostgresConfig, PostgresSecret, ProxyConfig, ProxySecret, RedisConfig, RedisSecret, ResourceKind, WebappConfig, WorkerConfig, WorkerSecret, ZitadelConfig, ZitadelSecret } from '@/core/resources/kinds';
 import { healthEndpointConfig } from '@/core/apis/derive';
-import { configSchemaFor, mergeSecret, RESOURCE_KINDS, SECRET_FIELDS } from '@/core/resources/kinds';
+import { configSchemaFor, isGroup, mergeSecret, RESOURCE_KINDS, SECRET_FIELDS, servesHttp } from '@/core/resources/kinds';
+import { webPages } from '@/core/webapps/derive';
+import { readPage } from '@/core/web/html';
 import { audit } from '@/services/audit/log';
-import { requireAccess } from '@/services/auth/guard';
+import { requireFeature } from '@/services/auth/guard';
 import { collectResource } from '@/services/collectors/collect';
 import { probeEndpoint } from '@/services/endpoints/probe';
 import { readMachine } from '@/services/machines/monitor';
 import { probeClient } from '@/services/nats/client';
 import { probeMonitor } from '@/services/nats/monitor';
 import { platformInfo } from '@/services/platforms/workers';
-import { createResource, deleteResource, getResource, getResourceDraft, moveRelationsToCluster, rawSecretOf, setClusterEntryStreams, setClusterMembers, updateResource } from '@/services/resources/repo';
+import { createResource, deleteResource, getResource, getResourceDraft, moveRelationsToCluster, rawSecretOf, setClusterEntryStreams, setClusterMembers, setStackMembers, updateResource } from '@/services/resources/repo';
 import { chQuery, clickhouseAccess } from '@/services/clickhouse/client';
 import { forgetClickHouse } from '@/services/clickhouse/monitor';
 import { pgQuery, postgresAccess } from '@/services/postgres/client';
 import { forgetPostgres } from '@/services/postgres/monitor';
 import { forgetCertificates } from '@/services/certs/check';
 import { probeRedis } from '@/services/redis/monitor';
+import { correctKind, keepKinds } from '@/services/resources/recognition';
+import { CORRECTABLE_KINDS } from '@/core/resources/recognize';
 import { memorystoreInstance, memorystoreMetrics } from '@/services/gcp/memorystore';
 import { apiTraffic } from '@/services/apis/traffic';
+import { hostPlatform } from '@/services/hosts/platform';
+import { siteCheck } from '@/services/proxies/monitor';
+import { readProxyStatus } from '@/services/proxies/status';
+import { fetchPage, plainHeaders, webHttp } from '@/services/webapps/read';
+import { readZitadel } from '@/services/zitadel/monitor';
 import { describeError } from '@/core/format/errors';
 
 const inputSchema = z.object({
@@ -34,7 +43,7 @@ const inputSchema = z.object({
   credentialId: z.string().nullable().optional(),
   intervalSec: z.number().int().min(2).max(3600),
   enabled: z.boolean(),
-  /** For a cluster: the ids of its members. */
+  /** For a cluster or a product group: the ids of its members. */
   members: z.array(z.string()).max(64).optional(),
 });
 export type ResourceFormInput = z.input<typeof inputSchema>;
@@ -49,7 +58,7 @@ export async function saveResourceAction(
   resourceId: string | null,
   input: ResourceFormInput,
 ): Promise<{ id: string } | { error: string }> {
-  const user = await requireAccess('resources', 'configure', projectId, resourceId ? { resource: resourceId } : null);
+  const user = await requireFeature('resources.manage', projectId, resourceId ? { resource: resourceId } : null);
   const parsed = inputSchema.safeParse(input);
   if (!parsed.success) return { error: 'form.error.invalid' };
   const data = parsed.data;
@@ -69,24 +78,61 @@ export async function saveResourceAction(
     };
     const saved = resourceId ? await updateResource(resourceId, payload) : await createResource(projectId, payload);
     if (saved.kind === 'cluster' && data.members) await setClusterMembers(saved.id, data.members);
+    if (saved.kind === 'stack' && data.members) await setStackMembers(saved.id, data.members);
     if (resourceId) {
       forgetClickHouse(saved.id);
       forgetPostgres(saved.id);
       forgetCertificates(saved.id);
     }
-    await audit(resourceId ? 'resource.updated' : 'resource.created', { name: saved.name, kind: saved.kind, ...(saved.kind === 'cluster' ? { members: data.members?.length ?? 0 } : {}) }, { projectId, userId: user.id });
+    await audit(resourceId ? 'resource.updated' : 'resource.created', { name: saved.name, kind: saved.kind, ...(isGroup(saved.kind) ? { members: data.members?.length ?? 0 } : {}) }, { projectId, userId: user.id });
     revalidatePath('/p', 'layout');
     void collectResource(saved.id).catch(() => undefined);
     return { id: saved.id };
   } catch (error) {
     const message = describeError(error);
-    if (message.startsWith('resource.error.') || message.startsWith('cluster.error.')) return { error: message };
+    if (/^(resource|cluster|stack|remote)\.error\./.test(message)) return { error: message };
     return { error: /Unique constraint/i.test(message) ? 'resource.error.duplicate' : 'form.error.save' };
   }
 }
 
+const correctionsInput = z.array(z.object({ id: z.string().min(1).max(60), kind: z.enum(CORRECTABLE_KINDS), address: z.string().trim().max(500).optional() })).min(1).max(200);
+
+export async function correctKindsAction(projectId: string, input: z.input<typeof correctionsInput>): Promise<{ changed: number; failed: { name: string; error: string }[] } | { error: string }> {
+  const user = await requireFeature('resources.manage', projectId);
+  const parsed = correctionsInput.safeParse(input);
+  if (!parsed.success) return { error: 'form.error.invalid' };
+  const failed: { name: string; error: string }[] = [];
+  let changed = 0;
+  for (const change of parsed.data) {
+    const resource = await getResource(change.id);
+    if (!resource || resource.projectId !== projectId) continue;
+    await requireFeature('resources.manage', projectId, { resource: change.id });
+    try {
+      const done = await correctKind(projectId, change);
+      changed += 1;
+      await audit('resource.kind.changed', { name: done.name, from: done.from, to: done.to }, { projectId, userId: user.id });
+      void collectResource(done.id).catch(() => undefined);
+    } catch (error) {
+      const message = describeError(error);
+      failed.push({ name: resource.name, error: /^(resource|remote|form)\.error\./.test(message) ? message : 'form.error.save' });
+    }
+  }
+  revalidatePath('/p', 'layout');
+  return { changed, failed };
+}
+
+export async function keepKindsAction(projectId: string, ids: string[]): Promise<{ failed: { name: string; error: string }[] } | { error: string }> {
+  const user = await requireFeature('resources.manage', projectId);
+  const parsed = z.array(z.string().min(1).max(60)).min(1).max(200).safeParse(ids);
+  if (!parsed.success) return { error: 'form.error.invalid' };
+  const count = await keepKinds(projectId, parsed.data);
+  await audit('resource.kind.kept', { count }, { projectId, userId: user.id });
+  revalidatePath('/p', 'layout');
+  return { failed: [] };
+}
+
 export async function deleteResourceAction(resourceId: string): Promise<void> {
-  const user = await requireAccess('resources', 'configure', { resource: resourceId });
+  const user = await requireFeature('resources.manage.delete', { resource: resourceId });
   const resource = await getResourceDraft(resourceId);
   if (!resource) return;
   await deleteResource(resourceId);
@@ -95,7 +141,7 @@ export async function deleteResourceAction(resourceId: string): Promise<void> {
 }
 
 export async function collectNowAction(resourceId: string): Promise<void> {
-  await requireAccess('resources', 'operate', { resource: resourceId });
+  await requireFeature('resources.collect', { resource: resourceId });
   await collectResource(resourceId);
   revalidatePath('/p', 'layout');
 }
@@ -117,7 +163,7 @@ async function storedSecret(resourceId: string | null, kind: ResourceKind): Prom
  * ids, so their history stays; open stream and consumer findings move with them.
  */
 export async function moveRelationsToClusterAction(clusterId: string): Promise<{ moved: number; kept: number; findings: number } | { error: string }> {
-  const user = await requireAccess('resources', 'configure', { resource: clusterId });
+  const user = await requireFeature('resources.relations', { resource: clusterId });
   const cluster = await getResource(clusterId);
   if (!cluster || cluster.kind !== 'cluster') return { error: 'cluster.error.missing' };
   const result = await moveRelationsToCluster(clusterId);
@@ -129,7 +175,7 @@ export async function moveRelationsToClusterAction(clusterId: string): Promise<{
 const entryInput = z.object({ stream: z.string().trim().min(1).max(255), entry: z.boolean() });
 
 export async function setEntryStreamAction(clusterId: string, input: z.input<typeof entryInput>): Promise<{ entryStreams: string[] } | { error: string }> {
-  const user = await requireAccess('resources', 'configure', { resource: clusterId });
+  const user = await requireFeature('resources.manage', { resource: clusterId });
   const parsed = entryInput.safeParse(input);
   if (!parsed.success) return { error: 'form.error.invalid' };
   const cluster = await getResource(clusterId);
@@ -144,6 +190,60 @@ export async function setEntryStreamAction(clusterId: string, input: z.input<typ
   return { entryStreams: saved };
 }
 
+type TestLine = TestResult['lines'][number];
+
+async function testWebapp(config: WebappConfig, secret: ApiSecret): Promise<TestLine[]> {
+  const pages = webPages(config);
+  if (!pages.length) return config.health.target ? [] : [{ ok: false, key: 'test.webNoPage' }];
+  const optionsFor = webHttp(config, secret);
+  const fetched = await Promise.all(pages.slice(0, 5).map((page) => fetchPage(page, optionsFor)));
+  return fetched.map(({ reading, answer, body }, index): TestLine => {
+    if (!reading.ok) return { ok: false, key: 'test.webFail', params: { page: reading.path, error: reading.error ?? '' } };
+    const facts = index === 0 && answer && reading.html ? readPage(body, reading.finalUrl, plainHeaders(answer.headers)) : null;
+    return { ok: true, key: facts?.framework ? 'test.webFramework' : 'test.webOk', params: { page: reading.path, status: String(reading.statusCode ?? '—'), latency: String(reading.latencyMs ?? '—'), framework: facts?.framework ? `msg:web.framework.${facts.framework}` : '' } };
+  });
+}
+
+async function testProxy(config: ProxyConfig, secret: ProxySecret, credentialId: string | null): Promise<TestLine[]> {
+  const [status, info, sites] = await Promise.all([
+    config.statusUrl ? readProxyStatus(config, secret) : null,
+    hostPlatform(config, credentialId, secret),
+    Promise.all(config.sites.slice(0, 10).map(async (site) => ({ site, probe: await probeEndpoint(siteCheck(config, site), {}) }))),
+  ]);
+  const lines: TestLine[] = [];
+  if (status) {
+    lines.push(
+      status.reading
+        ? { ok: true, key: 'test.proxyStatusOk', params: { engine: `msg:proxy.engine.${status.reading.engine}`, version: status.reading.version ?? '—', latency: String(status.latencyMs ?? '—') } }
+        : { ok: false, key: 'test.proxyStatusFail', params: { error: status.error ?? '' } },
+    );
+  }
+  if (info) lines.push(info.reachable ? { ok: true, key: 'test.platformOk', params: { instances: String(info.instances ?? '—'), revision: info.revision ?? '—' } } : { ok: false, key: 'test.platformFail', params: { error: info.error ?? '' } });
+  for (const { site, probe } of sites) {
+    lines.push(probe.ok ? { ok: true, key: 'test.siteOk', params: { site: site.url, status: String(probe.statusCode ?? '—'), latency: String(probe.latencyMs ?? '—') } } : { ok: false, key: 'test.siteFail', params: { site: site.url, error: probe.error ?? '' } });
+  }
+  return lines.length ? lines : [{ ok: false, key: 'test.proxyNothing' }];
+}
+
+async function testZitadel(config: ZitadelConfig, secret: ZitadelSecret, resourceId: string | null, credentialId: string | null): Promise<TestLine[]> {
+  const snapshot = await readZitadel({ id: `test:${resourceId ?? 'new'}`, config, credentialId }, secret);
+  const lines: TestLine[] = [
+    snapshot.discovery.ok
+      ? { ok: true, key: 'test.zitadelOk', params: { issuer: snapshot.issuer ?? config.url, latency: String(snapshot.discovery.latencyMs ?? '—') } }
+      : { ok: false, key: 'test.zitadelFail', params: { error: snapshot.discovery.error ?? '' } },
+  ];
+  if (snapshot.ready && !snapshot.ready.ok) lines.push({ ok: false, key: 'test.zitadelNotReady', params: { error: snapshot.ready.error ?? '' } });
+  if (config.hosting === 'self_hosted' && config.metrics) lines.push(snapshot.metrics ? { ok: true, key: 'test.zitadelMetrics' } : { ok: false, key: 'test.zitadelNoMetrics', params: { error: snapshot.metricsError ?? '' } });
+  if (!secret.token) lines.push({ ok: false, key: 'test.zitadelNoToken' });
+  else if (!snapshot.api) lines.push({ ok: false, key: 'test.zitadelTokenFail', params: { error: snapshot.apiError ?? '' } });
+  else {
+    lines.push({ ok: true, key: 'test.zitadelToken', params: { name: snapshot.api.name ?? snapshot.api.instanceId ?? '—', version: snapshot.api.version ?? '—' } });
+    if (snapshot.api.errors.length) lines.push({ ok: false, key: 'test.zitadelParts', params: { parts: snapshot.api.errors.map((item) => item.part).join(', ') } });
+  }
+  if (snapshot.platform) lines.push(snapshot.platform.reachable ? { ok: true, key: 'test.platformOk', params: { instances: String(snapshot.platform.instances ?? '—'), revision: snapshot.platform.revision ?? '—' } } : { ok: false, key: 'test.platformFail', params: { error: snapshot.platform.error ?? '' } });
+  return lines;
+}
+
 function uptimeText(seconds: number): string {
   if (seconds >= 86_400) return `${Math.floor(seconds / 86_400)} d`;
   if (seconds >= 3_600) return `${Math.floor(seconds / 3_600)} h`;
@@ -152,7 +252,7 @@ function uptimeText(seconds: number): string {
 
 /** Try the connection the form describes, with its new secrets laid over the stored ones, before it is saved. */
 export async function testResourceAction(projectId: string, input: ResourceFormInput, resourceId: string | null): Promise<TestResult> {
-  await requireAccess('resources', 'configure', projectId, resourceId ? { resource: resourceId } : null);
+  await requireFeature('resources.manage', projectId, resourceId ? { resource: resourceId } : null);
   const parsed = inputSchema.safeParse(input);
   if (!parsed.success) return { ok: false, lines: [{ ok: false, key: 'test.invalidConfig' }] };
   const kind = parsed.data.kind;
@@ -244,6 +344,13 @@ export async function testResourceAction(projectId: string, input: ResourceFormI
     } else if (kind === 'cluster') {
       const count = parsed.data.members?.length ?? 0;
       lines.push(count ? { ok: true, key: 'test.clusterMembers', params: { count: String(count) } } : { ok: false, key: 'test.clusterNoMembers' });
+    } else if (kind === 'stack') {
+      const count = parsed.data.members?.length ?? 0;
+      lines.push(count ? { ok: true, key: 'test.stackMembers', params: { count: String(count) } } : { ok: false, key: 'test.stackNoMembers' });
+    } else if (kind === 'proxy') {
+      lines.push(...(await testProxy(config.data as ProxyConfig, secret as ProxySecret, parsed.data.credentialId ?? null)));
+    } else if (kind === 'zitadel') {
+      lines.push(...(await testZitadel(config.data as ZitadelConfig, secret as ZitadelSecret, resourceId, parsed.data.credentialId ?? null)));
     } else if (kind === 'worker') {
       const worker = config.data as WorkerConfig;
       if (worker.platform === 'none') lines.push({ ok: true, key: 'test.noPlatform' });
@@ -255,7 +362,7 @@ export async function testResourceAction(projectId: string, input: ResourceFormI
             : { ok: false, key: 'test.platformFail', params: { error: info.error ?? '' } },
         );
       }
-    } else if (kind === 'api') {
+    } else if (servesHttp(kind)) {
       const api = config.data as ApiConfig;
       const apiSecret = secret as ApiSecret;
       if (api.platform === 'none') lines.push({ ok: true, key: 'test.noPlatform' });
@@ -283,6 +390,7 @@ export async function testResourceAction(projectId: string, input: ResourceFormI
             : { ok: false, key: 'test.healthFail', params: { error: probe.error ?? '' } },
         );
       }
+      if (kind === 'webapp') lines.push(...(await testWebapp(config.data as WebappConfig, apiSecret)));
     } else {
       const endpoint = config.data as EndpointConfig;
       const probe = await probeEndpoint(endpoint, secret as EndpointSecret);

@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState, useTransition } from 'react';
 import type { CodeHost } from '@/core/delivery/model';
 import { inputsText, matchingTags, parseInputs, workflowFile } from '@/core/delivery/model';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { ConnectionView, GcpCredentialChoice, LinkView, RepositoryChoice, RepositoryView } from '@/services/delivery/repos';
 import { useTranslator } from '@/shared/i18n/provider';
 import { useNow } from '@/shared/lib/clock';
@@ -627,7 +628,8 @@ function LinkDialog({ project, repository, resources, link, onClose }: { project
   );
 }
 
-function ConnectionRow({ project, connection, canConfigure, onToken }: { project: { id: string }; connection: ConnectionView; canConfigure: boolean; onToken: () => void }) {
+function ConnectionRow({ project, connection, onToken }: { project: { id: string }; connection: ConnectionView; onToken: () => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const errorText = useErrorText();
@@ -655,7 +657,7 @@ function ConnectionRow({ project, connection, canConfigure, onToken }: { project
         </span>
         {result ? <span className={result.ok ? 'xs ok-text' : 'xs error-text'}>{result.text}</span> : null}
       </div>
-      {canConfigure ? (
+      {allowed('delivery.connections') ? (
         <div className="row wrap" style={{ gap: 6 }}>
           <ActionButton
             small
@@ -693,7 +695,8 @@ function ConnectionRow({ project, connection, canConfigure, onToken }: { project
   );
 }
 
-function RepositoryCard({ project, repository, canOperate, canConfigure, onLink }: { project: { id: string; slug: string }; repository: RepositoryView; canOperate: boolean; canConfigure: boolean; onLink: (link: LinkView | null) => void }) {
+function RepositoryCard({ project, repository, onLink }: { project: { id: string; slug: string }; repository: RepositoryView; onLink: (link: LinkView | null) => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const errorText = useErrorText();
@@ -728,7 +731,7 @@ function RepositoryCard({ project, repository, canOperate, canConfigure, onLink 
               {t('delivery.workflow.entry')}
             </ButtonLink>
           ) : null}
-          {canOperate ? (
+          {allowed('delivery.sync') ? (
             <ActionButton
               small
               icon="refresh"
@@ -741,7 +744,7 @@ function RepositoryCard({ project, repository, canOperate, canConfigure, onLink 
               {t('delivery.repo.sync')}
             </ActionButton>
           ) : null}
-          {canConfigure ? (
+          {allowed('delivery.connections.links') ? (
             <>
               <button type="button" className="btn btn-sm btn-primary" onClick={() => onLink(null)}>
                 <Icon name="link" size={14} />
@@ -794,7 +797,7 @@ function RepositoryCard({ project, repository, canOperate, canConfigure, onLink 
                     {repository.provider !== 'github' ? '—' : link.paths.length ? (link.paths.length > 2 ? `${link.paths.slice(0, 2).join(', ')} +${link.paths.length - 2}` : link.paths.join(', ')) : <span className="faint">{t('delivery.link.allPaths')}</span>}
                   </td>
                   <td className="right">
-                    {canConfigure ? (
+                    {allowed('delivery.connections.links') ? (
                       <span className="row" style={{ gap: 4, justifyContent: 'flex-end' }}>
                         <button type="button" className="btn btn-sm btn-ghost" onClick={() => onLink(link)} title={t('common.edit')} aria-label={t('common.edit')}>
                           <Icon name="edit" size={14} />
@@ -822,7 +825,7 @@ function RepositoryCard({ project, repository, canOperate, canConfigure, onLink 
           </table>
         </div>
       ) : (
-        <p className="small muted delivery-repo-empty">{t(canConfigure ? 'delivery.repo.noLinks' : 'delivery.repo.noLinksViewer')}</p>
+        <p className="small muted delivery-repo-empty">{t(allowed('delivery.connections.links') ? 'delivery.repo.noLinks' : 'delivery.repo.noLinksViewer')}</p>
       )}
     </article>
   );
@@ -833,16 +836,13 @@ export function RepositoriesView({
   connections,
   repositories,
   resources,
-  canOperate,
-  canConfigure,
 }: {
   project: { id: string; slug: string };
   connections: ConnectionView[];
   repositories: RepositoryView[];
   resources: Resource[];
-  canOperate: boolean;
-  canConfigure: boolean;
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const [connecting, setConnecting] = useState(false);
   const [tokenFor, setTokenFor] = useState<ConnectionView | null>(null);
@@ -855,7 +855,7 @@ export function RepositoriesView({
         title={t('delivery.connections.title')}
         icon="key"
         actions={
-          canConfigure ? (
+          allowed('delivery.connections') ? (
             <button type="button" className="btn btn-sm btn-primary" onClick={() => setConnecting(true)}>
               <Icon name="plus" size={14} />
               {t('delivery.connect.openAny')}
@@ -866,7 +866,7 @@ export function RepositoriesView({
         {connections.length ? (
           <ul className="delivery-list">
             {connections.map((connection) => (
-              <ConnectionRow key={connection.id} project={project} connection={connection} canConfigure={canConfigure} onToken={() => setTokenFor(connection)} />
+              <ConnectionRow key={connection.id} project={project} connection={connection} onToken={() => setTokenFor(connection)} />
             ))}
           </ul>
         ) : (
@@ -887,7 +887,7 @@ export function RepositoriesView({
         title={t('delivery.repos.title', { count: repositories.length })}
         icon="code"
         actions={
-          canConfigure ? (
+          allowed('delivery.connections') ? (
             <button type="button" className="btn btn-sm btn-primary" disabled={!connections.length} title={connections.length ? undefined : t('delivery.repos.needConnection')} onClick={() => setAdding(true)}>
               <Icon name="plus" size={14} />
               {t('delivery.repo.add')}
@@ -898,7 +898,7 @@ export function RepositoriesView({
         {repositories.length ? (
           <div className="stack" style={{ gap: 'var(--space-3)' }}>
             {repositories.map((repository) => (
-              <RepositoryCard key={repository.id} project={project} repository={repository} canOperate={canOperate} canConfigure={canConfigure} onLink={(link) => setLinking({ repository, link })} />
+              <RepositoryCard key={repository.id} project={project} repository={repository} onLink={(link) => setLinking({ repository, link })} />
             ))}
             <p className="xs faint">{repositories.every((repository) => repository.provider === 'github') ? t('delivery.repos.cadence') : t('delivery.repos.cadenceAll')}</p>
           </div>

@@ -1,4 +1,5 @@
 import type { ConsumesConfig } from '@/core/resources/kinds';
+import { runsOnPlatform } from '@/core/resources/kinds';
 import { isCodeHost, workflowFile } from '@/core/delivery/model';
 import { allRuleKeys } from '@/core/rules/catalog';
 import { readIndicator } from '@/core/slo/model';
@@ -6,17 +7,57 @@ import { prisma } from '@/services/db/client';
 import { latestKeys } from '@/services/metrics/store';
 import { listRelations } from '@/services/relations/repo';
 import { listResources } from '@/services/resources/repo';
+import { blockingReady } from '@/core/security/blocks';
+import { watchedList } from '@/services/security/attacks';
+import { securitySettings } from '@/services/security/scan';
+import { scanProfiles } from '@/services/security/scans';
+import { isProtective } from '@/core/flows/templates';
+import { actionSchema, triggerSchema } from '@/core/flows/types';
+import type { ProtectionFlow } from '@/features/security/components/automation-part';
+import type { Locale } from '@/shared/i18n/config';
+import { translateDynamic } from '@/shared/i18n/translate';
 import type { FlowEditorOptions } from './components/flow-editor';
 
+export async function flowNames(projectId: string, locale: Locale): Promise<Record<string, string>> {
+  const [resources, policies, repositories, links, slos, scans] = await Promise.all([
+    prisma.resource.findMany({ where: { projectId }, select: { id: true, name: true } }),
+    prisma.backupPolicy.findMany({ where: { projectId }, select: { id: true, name: true } }),
+    prisma.codeRepository.findMany({ where: { projectId }, select: { id: true, owner: true, name: true } }),
+    prisma.repoLink.findMany({ where: { projectId }, select: { id: true, resource: { select: { name: true } } } }),
+    prisma.slo.findMany({ where: { projectId }, select: { id: true, name: true } }),
+    prisma.securityScanProfile.findMany({ where: { projectId }, select: { id: true, name: true } }),
+  ]);
+  return Object.fromEntries([
+    ...resources.map((item) => [item.id, item.name]),
+    ...policies.map((item) => [item.id, item.name]),
+    ...repositories.map((item) => [item.id, `${item.owner}/${item.name}`]),
+    ...links.map((item) => [item.id, item.resource.name]),
+    ...slos.map((item) => [item.id, item.name]),
+    ...scans.map((item) => [item.id, translateDynamic(locale, item.name, undefined, item.name)]),
+  ]);
+}
+
+export async function protectionFlows(projectId: string): Promise<ProtectionFlow[]> {
+  const flows = await prisma.flow.findMany({ where: { projectId }, orderBy: { createdAt: 'asc' } });
+  return flows.flatMap((flow) => {
+    const trigger = triggerSchema.safeParse(flow.trigger).data ?? null;
+    const action = actionSchema.safeParse(flow.action).data ?? null;
+    return isProtective(trigger, action) ? [{ id: flow.id, name: flow.name, enabled: flow.enabled, dryRun: flow.dryRun, trigger, action, lastActedAt: flow.lastActedAt?.getTime() ?? null }] : [];
+  });
+}
+
 /** What the flow editor offers in its pickers: resources and their metric keys, the services it can scale and the relations it can scale on. */
-export async function flowEditorOptions(projectId: string): Promise<FlowEditorOptions> {
-  const [resources, relations, policies, repositories, links, slos] = await Promise.all([
+export async function flowEditorOptions(projectId: string, locale: Locale): Promise<FlowEditorOptions> {
+  const [resources, relations, policies, repositories, links, slos, scans, watched, security] = await Promise.all([
     listResources(projectId),
     listRelations(projectId),
     prisma.backupPolicy.findMany({ where: { projectId }, select: { id: true, name: true } }),
     prisma.codeRepository.findMany({ where: { projectId }, select: { id: true, owner: true, name: true, provider: true }, orderBy: [{ owner: 'asc' }, { name: 'asc' }] }),
     prisma.repoLink.findMany({ where: { projectId }, select: { id: true, workflow: true, resource: { select: { name: true } }, repository: { select: { owner: true, name: true } } }, orderBy: { createdAt: 'asc' } }),
     prisma.slo.findMany({ where: { projectId }, select: { id: true, name: true, indicator: true }, orderBy: { name: 'asc' } }),
+    scanProfiles(projectId),
+    watchedList(projectId),
+    securitySettings(projectId),
   ]);
   const nameOf = new Map(resources.map((resource) => [resource.id, resource.name]));
   return {
@@ -24,11 +65,11 @@ export async function flowEditorOptions(projectId: string): Promise<FlowEditorOp
       resources.map(async (resource) => ({ id: resource.id, name: resource.name, kind: resource.kind, keys: await latestKeys(resource.id) })),
     ),
     workers: resources
-      .filter((resource) => resource.kind === 'worker' || resource.kind === 'api')
+      .filter((resource) => runsOnPlatform(resource.kind))
       .map((resource) => ({
         id: resource.id,
         name: resource.name,
-        kind: resource.kind as 'worker' | 'api',
+        kind: resource.kind as 'worker' | 'api' | 'webapp',
         relations: relations
           .filter((relation) => relation.fromId === resource.id && relation.kind === 'consumes')
           .map((relation) => {
@@ -37,6 +78,10 @@ export async function flowEditorOptions(projectId: string): Promise<FlowEditorOp
           }),
       })),
     policies,
+    scans: scans.map((scan) => ({ id: scan.id, name: translateDynamic(locale, scan.name, undefined, scan.name) })),
+    watched: watched.map((resource) => ({ id: resource.id, name: resource.name })),
+    watching: security.watch.enabled,
+    blocking: { method: security.blocking.method, ready: blockingReady(security.blocking), hours: security.blocking.hours },
     ruleKeys: allRuleKeys(),
     repositories: repositories.map((repository) => ({ id: repository.id, fullName: `${repository.owner}/${repository.name}`, provider: isCodeHost(repository.provider) ? repository.provider : 'github' })),
     slos: slos.map((slo) => {

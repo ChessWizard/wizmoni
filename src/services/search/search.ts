@@ -4,10 +4,9 @@ import { viewHref } from '@/core/views/model';
 import type { Locale } from '@/shared/i18n/config';
 import { translateDynamic } from '@/shared/i18n/translate';
 import type { AccessUser } from '@/services/auth/access';
-import { projectRoles } from '@/services/auth/access';
-import { accessFor } from '@/services/auth/claims';
-import type { Area, ClaimOverrides } from '@/core/auth/claims';
-import { permits } from '@/core/auth/claims';
+import { projectAccesses } from '@/services/auth/claims';
+import type { Access, ClaimOverrides } from '@/core/auth/claims';
+import { allows, permits } from '@/core/auth/claims';
 import { prisma } from '@/services/db/client';
 
 const TAKE = 60;
@@ -16,15 +15,24 @@ function contains(token: string) {
   return { contains: token, mode: 'insensitive' as const };
 }
 
-const HIT_AREAS: Partial<Record<SearchHit['kind'], Area>> = { resource: 'resources', dashboard: 'dashboards', view: 'dashboards', incident: 'incidents', runbook: 'incidents', finding: 'insights', slo: 'reliability', check: 'reliability', flow: 'flows' };
+const HIT_DOORS: Partial<Record<SearchHit['kind'], (access: Access) => boolean>> = {
+  resource: (access) => permits(access, 'resources', 'view'),
+  dashboard: (access) => permits(access, 'dashboards', 'view'),
+  view: (access) => allows(access, 'dashboards.views'),
+  incident: (access) => permits(access, 'incidents', 'view'),
+  runbook: (access) => allows(access, 'incidents.runbooks'),
+  finding: (access) => permits(access, 'insights', 'view'),
+  slo: (access) => allows(access, 'reliability.slos'),
+  check: (access) => allows(access, 'reliability.checks'),
+  flow: (access) => permits(access, 'flows', 'view'),
+};
 
 export async function searchConsole(user: AccessUser & { claims?: ClaimOverrides | null }, query: string, options: { locale: Locale; currentProjectId?: string | null; limit?: number }): Promise<SearchHit[]> {
   const tokens = queryTokens(query);
   if (!tokens.length) return [];
-  const roles = await projectRoles(user);
-  const projectIds = [...roles.keys()];
+  const accessOf = await projectAccesses(user);
+  const projectIds = [...accessOf.keys()];
   if (!projectIds.length) return [];
-  const accessOf = new Map(await Promise.all(projectIds.map(async (id) => [id, await accessFor(user, roles.get(id) ?? user.role)] as const)));
   const longest = [...tokens].sort((a, b) => b.length - a.length)[0];
   const inProjects = { projectId: { in: projectIds } };
   const number = incidentNumberOf(query);
@@ -84,9 +92,9 @@ export async function searchConsole(user: AccessUser & { claims?: ClaimOverrides
   for (const row of flows) push({ kind: 'flow', id: row.id, title: row.name, detail: null, href: `/p/${slugOf(row.projectId)}/flows/${row.id}`, projectId: row.projectId, severity: null, score: matchScore(query, row.name) });
 
   const visible = hits.filter((hit) => {
-    const area = HIT_AREAS[hit.kind];
+    const door = HIT_DOORS[hit.kind];
     const access = hit.projectId ? accessOf.get(hit.projectId) : null;
-    return !area || !access || permits(access, area, 'view');
+    return !door || !access || door(access);
   });
   return rankHits(visible, { currentProjectId: options.currentProjectId ?? null, limit: options.limit ?? SEARCH_LIMIT, perKind: PER_KIND });
 }

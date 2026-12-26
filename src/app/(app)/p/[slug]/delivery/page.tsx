@@ -1,4 +1,4 @@
-import { permits } from '@/core/auth/claims';
+import { allows } from '@/core/auth/claims';
 import { codeHostOf } from '@/core/delivery/model';
 import { requireUser } from '@/services/auth/guard';
 import { prisma } from '@/services/db/client';
@@ -20,6 +20,9 @@ import { planCatalog } from '@/services/deployflow/facts';
 import { flowDetail, listFlows, listRuns } from '@/services/deployflow/flows';
 import { listSchedules } from '@/services/deployflow/schedules';
 import { parsePositions } from '@/core/topology/layout';
+import type { Feature } from '@/core/auth/features';
+import { openTabs, tabOf } from '@/core/auth/tabs';
+import { notFound } from 'next/navigation';
 import { flowDiagnoses } from '@/services/deployflow/diagnosis';
 import { runView } from '@/services/deployflow/view';
 import { RepositoriesView } from '@/features/delivery/components/repositories-view';
@@ -29,15 +32,16 @@ import { TabNav } from '@/shared/ui/tab-nav';
 const TABS = ['pipelines', 'flows', 'pulls', 'repositories'] as const;
 type Tab = (typeof TABS)[number];
 const TAB_ICON: Record<Tab, IconName> = { pipelines: 'rocket', flows: 'flows', pulls: 'split', repositories: 'code' };
+const TAB_FEATURE: Partial<Record<Tab, Feature>> = { pipelines: 'delivery.runs', flows: 'delivery.deployFlows', pulls: 'delivery.pulls' };
 
 export default async function DeliveryPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ tab?: string; filter?: string; repo?: string; resource?: string; run?: string; deploy?: string; state?: string; page?: string; flow?: string; edit?: string }> }) {
   const { slug } = await params;
   const query = await searchParams;
   const [, project, t] = await Promise.all([requireUser(), loadProjectArea(slug, 'delivery'), serverTranslator()]);
-  const tab: Tab = (TABS as readonly string[]).includes(query.tab ?? '') ? (query.tab as Tab) : 'pipelines';
+  const tabs = openTabs(project.access, TABS, TAB_FEATURE);
+  const tab = tabOf(query.tab, tabs);
+  if (!tab) notFound();
   const base = `/p/${project.slug}/delivery`;
-  const canOperate = permits(project.access, 'delivery', 'operate');
-  const canConfigure = permits(project.access, 'delivery', 'configure');
   const ref = { id: project.id, slug: project.slug };
 
   let body: React.ReactNode = null;
@@ -69,8 +73,6 @@ export default async function DeliveryPage({ params, searchParams }: { params: P
         openRun={query.run || null}
         watch={watch}
         openDeploy={query.deploy || null}
-        canOperate={canOperate}
-        canConfigure={canConfigure}
       />
     );
   } else if (tab === 'flows') {
@@ -86,7 +88,8 @@ export default async function DeliveryPage({ params, searchParams }: { params: P
     const flow = query.flow ? await flowDetail(project.id, query.flow) : null;
     const run = query.run && query.edit === undefined ? await runView(project.id, query.run) : null;
     const diagnoses = run?.status === 'failure' ? await flowDiagnoses(project.id, run.id) : [];
-    const editing = query.edit === 'new' && canConfigure ? 'new' : query.edit && flow && canConfigure ? 'edit' : null;
+    const mayEdit = allows(project.access, 'delivery.deployFlows.manage');
+    const editing = query.edit === 'new' && mayEdit ? 'new' : query.edit && flow && mayEdit ? 'edit' : null;
     active = runs.some((item) => item.status === 'running');
     body = (
       <FlowsView
@@ -97,10 +100,8 @@ export default async function DeliveryPage({ params, searchParams }: { params: P
         flow={flow}
         run={run}
         editing={editing}
-        canOperate={canOperate}
-        canConfigure={canConfigure}
         diagnoses={diagnoses}
-        schedules={<SchedulesPanel key="schedules" project={ref} schedules={schedules} flows={flows} catalog={flowCatalog} canConfigure={canConfigure} />}
+        schedules={<SchedulesPanel key="schedules" project={ref} schedules={schedules} flows={flows} catalog={flowCatalog} />}
       />
     );
   } else if (tab === 'pulls') {
@@ -119,7 +120,6 @@ export default async function DeliveryPage({ params, searchParams }: { params: P
         more={pulls.more}
         repositories={repositories.map((repository) => ({ id: repository.id, fullName: `${repository.owner}/${repository.name}` }))}
         repositoryId={repositoryId}
-        canConfigure={canConfigure}
       />
     );
   } else {
@@ -128,14 +128,14 @@ export default async function DeliveryPage({ params, searchParams }: { params: P
       listRepositories(project.id),
       prisma.resource.findMany({ where: { projectId: project.id }, select: { id: true, name: true, kind: true }, orderBy: { name: 'asc' } }),
     ]);
-    body = <RepositoriesView project={ref} connections={connections} repositories={repositories} resources={resources} canOperate={canOperate} canConfigure={canConfigure} />;
+    body = <RepositoriesView project={ref} connections={connections} repositories={repositories} resources={resources} />;
   }
 
   return (
     <div className="page">
       <AutoRefresh when={active} everyMs={15000} />
       <PageHead eyebrow={t('nav.section.operate')} title={t('delivery.title')} lede={t('delivery.lede')} />
-      <TabNav label={t('delivery.title')} skeleton="tiles" items={TABS.map((item) => ({ href: item === 'pipelines' ? base : `${base}?tab=${item}`, label: t(`delivery.tab.${item}`), icon: TAB_ICON[item], on: tab === item }))} />
+      <TabNav label={t('delivery.title')} skeleton="tiles" items={tabs.map((item) => ({ href: item === 'pipelines' ? base : `${base}?tab=${item}`, label: t(`delivery.tab.${item}`), icon: TAB_ICON[item], on: tab === item }))} />
       {body}
     </div>
   );

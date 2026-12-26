@@ -10,11 +10,11 @@ export function isProjectRole(value: unknown): value is ProjectRole {
   return typeof value === 'string' && (PROJECT_ROLES as readonly string[]).includes(value);
 }
 
-export function effectiveRole(global: Role, member: ProjectRole | null, restricted: boolean): Role | null {
+export function effectiveRole(global: Role, member: ProjectRole | null, restricted: boolean, allProjects: boolean): Role | null {
   if (global === 'OWNER') return 'OWNER';
   if (member === 'NONE') return null;
   if (member) return member;
-  return restricted ? null : global;
+  return restricted || !allProjects ? null : global;
 }
 
 export function canGrant(actor: Role | null, target: ProjectRole): boolean {

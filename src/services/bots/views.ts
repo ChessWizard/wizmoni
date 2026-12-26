@@ -53,6 +53,7 @@ export interface ChannelView {
   provider: BotProvider;
   enabled: boolean;
   status: string;
+  needsKeys: boolean;
   lastError: string | null;
   connectedAt: number | null;
   lastEventAt: number | null;
@@ -146,6 +147,7 @@ export function channelView(row: BotChannel): ChannelView {
     provider: providerOf(row.provider),
     enabled: row.enabled,
     status: row.status,
+    needsKeys: !row.secret,
     lastError: row.lastError,
     connectedAt: row.connectedAt?.getTime() ?? null,
     lastEventAt: row.lastEventAt?.getTime() ?? null,
@@ -164,10 +166,10 @@ async function botStats(botId: string, now: number): Promise<BotStats> {
   const since = new Date(now - 7 * 86_400_000);
   const [usage, conversations7d, messages7d, handoffs, total, meetings] = await Promise.all([
     prisma.botUsage.findUnique({ where: { botId_day_key: { botId, day: dayKey(now), key: '' } } }),
-    prisma.botConversation.count({ where: { botId, lastMessageAt: { gte: since } } }),
-    prisma.botMessage.count({ where: { conversation: { botId }, role: 'user', createdAt: { gte: since } } }),
-    prisma.botConversation.count({ where: { botId, status: 'handoff' } }),
-    prisma.botConversation.count({ where: { botId } }),
+    prisma.botConversation.count({ where: { botId, testId: null, lastMessageAt: { gte: since } } }),
+    prisma.botMessage.count({ where: { conversation: { botId, testId: null }, role: 'user', createdAt: { gte: since } } }),
+    prisma.botConversation.count({ where: { botId, testId: null, status: 'handoff' } }),
+    prisma.botConversation.count({ where: { botId, testId: null } }),
     meetingCounts(botId),
   ]);
   return { usedToday: usage?.messages ?? 0, conversations7d, messages7d, handoffs, total, meetings: meetings.total, liveMeetings: meetings.live, openItems: meetings.openItems };

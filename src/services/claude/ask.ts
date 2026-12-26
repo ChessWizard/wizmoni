@@ -1,7 +1,9 @@
 import { isPeriodicAnalysis } from '@/core/claude/periodic';
 import type { AnalysisKind, Effort, OutputLanguage } from '@/core/claude/prompts';
 import { ANALYSIS_KINDS, EFFORTS, isOutputLanguage } from '@/core/claude/prompts';
+import { securitySubjectSchema } from '@/core/security/subjects';
 import { prisma } from '@/services/db/client';
+import { copyAnalysisFiles } from '@/services/files/store';
 import type { FollowUp } from './analysis';
 import { startAnalysis } from './analysis';
 import { startPeriodic } from './periodic';
@@ -23,6 +25,7 @@ interface StoredInput {
   label?: unknown;
   report?: unknown;
   periodic?: unknown;
+  subject?: unknown;
   followUp?: FollowUp;
 }
 
@@ -57,9 +60,9 @@ export async function askAboutFinding(input: { findingId: string; userId: string
   return { id, reused: false };
 }
 
-export async function followUpAnalysis(input: { analysisId: string; question: string; userId: string; pick?: CallPick | null }): Promise<Started> {
+export async function followUpAnalysis(input: { analysisId: string; question: string; userId: string; pick?: CallPick | null; files?: readonly string[] }): Promise<Started> {
   const question = input.question.trim();
-  if (!question) return { error: 'claudeAsk.error.empty' };
+  if (!question && !input.files?.length) return { error: 'claudeAsk.error.empty' };
   if (question.length > QUESTION_LIMIT) return { error: 'claudeAsk.error.long' };
   const parent = await prisma.analysis.findUnique({ where: { id: input.analysisId } });
   if (!parent) return { error: 'claudeAsk.error.missing' };
@@ -82,7 +85,9 @@ export async function followUpAnalysis(input: { analysisId: string; question: st
     language,
     report: stored.report,
     label: typeof stored.label === 'string' ? stored.label : null,
+    subject: securitySubjectSchema.safeParse(stored.subject).data ?? null,
     followUp: { parentId: parent.id, rootId, question },
+    files: input.files,
   });
   return { id, reused: false };
 }
@@ -110,7 +115,9 @@ export async function retryAnalysis(input: { analysisId: string; userId: string 
     language: isOutputLanguage(stored.language) ? stored.language : null,
     report: stored.report,
     label: typeof stored.label === 'string' ? stored.label : null,
+    subject: securitySubjectSchema.safeParse(stored.subject).data ?? null,
     followUp: stored.followUp ?? null,
+    files: await copyAnalysisFiles(row.id),
   });
   return { id, reused: false };
 }

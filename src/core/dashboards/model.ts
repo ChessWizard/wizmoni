@@ -241,6 +241,10 @@ export const STARTER_KEYS: Record<ResourceKind, string[]> = {
   clickhouse: ['ch.query_rate', 'ch.insert_rate'],
   worker: ['worker.arrival_rate', 'worker.ack_rate'],
   api: ['api.request_rate'],
+  webapp: ['web.latency_ms'],
+  proxy: ['px.request_rate', 'px.connections'],
+  zitadel: ['zt.logins', 'zt.logins_failed'],
+  stack: ['stack.up', 'stack.down'],
   endpoint: ['endpoint.latency_ms'],
   machine: ['machine.cpu_pct', 'machine.mem_pct'],
   cluster: ['cluster.load_in', 'cluster.load_out'],
@@ -253,6 +257,9 @@ export const STARTER_STATS: Partial<Record<ResourceKind, { key: string; warn: nu
   clickhouse: { key: 'ch.memory_pct', warn: 75, crit: 90 },
   worker: { key: 'worker.backlog', warn: 1000, crit: 10000 },
   api: { key: 'api.error_pct', warn: 1, crit: 5 },
+  webapp: { key: 'web.latency_p95', warn: 1500, crit: 3000 },
+  proxy: { key: 'px.error_pct', warn: 1, crit: 5 },
+  zitadel: { key: 'zt.projection_lag_sec', warn: 60, crit: 600 },
   machine: { key: 'machine.disk_pct', warn: 85, crit: 95 },
 };
 

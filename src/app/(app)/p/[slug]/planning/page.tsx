@@ -1,5 +1,6 @@
-import { permits } from '@/core/auth/claims';
-import { redirect } from 'next/navigation';
+import type { Feature } from '@/core/auth/features';
+import { openTabs, tabOf } from '@/core/auth/tabs';
+import { notFound, redirect } from 'next/navigation';
 import { requireUser } from '@/services/auth/guard';
 import { serverTranslator } from '@/services/panel/translator';
 import { activeRun } from '@/services/planning/chaos';
@@ -20,36 +21,37 @@ const TABS = ['forecast', 'whatif', 'dependencies'] as const;
 const MOVED = ['loadtests', 'chaos'];
 type Tab = (typeof TABS)[number];
 const TAB_ICON: Record<Tab, IconName> = { forecast: 'activity', whatif: 'layers', dependencies: 'topology' };
+const TAB_FEATURE: Partial<Record<Tab, Feature>> = { forecast: 'planning.forecast', whatif: 'planning.whatif', dependencies: 'planning.dependencies' };
 
 export default async function PlanningPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ tab?: string; target?: string }> }) {
   const { slug } = await params;
   const query = await searchParams;
   const [, project, t] = await Promise.all([requireUser(), loadProjectArea(slug, 'planning'), serverTranslator()]);
   if (query.tab && MOVED.includes(query.tab)) redirect(`/p/${project.slug}/tests?tab=${query.tab}${query.target ? `&target=${encodeURIComponent(query.target)}` : ''}`);
-  const tab: Tab = (TABS as readonly string[]).includes(query.tab ?? '') ? (query.tab as Tab) : 'forecast';
+  const tabs = openTabs(project.access, TABS, TAB_FEATURE);
+  const tab = tabOf(query.tab, tabs);
+  if (!tab) notFound();
   const base = `/p/${project.slug}/planning`;
   const ref = { id: project.id, slug: project.slug };
-  const canOperate = permits(project.access, 'planning', 'operate');
-  const canConfigure = permits(project.access, 'planning', 'configure');
   const active = await activeRun(project.id);
 
   let body: React.ReactNode = null;
   if (tab === 'forecast') {
-    body = <ForecastView project={ref} report={await forecastReport(project.id)} canConfigure={canConfigure} />;
+    body = <ForecastView project={ref} report={await forecastReport(project.id)} />;
   } else if (tab === 'whatif') {
     const model = await systemModel(project.id);
     const profiles = await entryProfiles(model, model.at);
-    body = <CapacityView project={ref} model={model} canOperate={canOperate} profiles={profiles} now={model.at} />;
+    body = <CapacityView project={ref} model={model} profiles={profiles} now={model.at} />;
   } else {
     const [report, settings] = await Promise.all([dependencyReport(project.id), planningSettings(project.id)]);
-    body = <DependenciesView project={ref} rows={report.rows} coverage={report.coverage} canConfigure={canConfigure} chaosEnabled={settings.chaosEnabled} />;
+    body = <DependenciesView project={ref} rows={report.rows} coverage={report.coverage} chaosEnabled={settings.chaosEnabled} />;
   }
 
   return (
     <div className="page">
       <PageHead eyebrow={t('nav.section.operate')} title={t('planning.title')} lede={t('planning.lede')} />
-      {active ? <ActiveRunBanner project={ref} run={active} canOperate={canOperate} /> : null}
-      <TabNav label={t('planning.title')} skeleton="chart" items={TABS.map((item) => ({ href: item === 'forecast' ? base : `${base}?tab=${item}`, label: t(`planning.tab.${item}`), icon: TAB_ICON[item], on: tab === item }))} />
+      {active ? <ActiveRunBanner project={ref} run={active} /> : null}
+      <TabNav label={t('planning.title')} skeleton="chart" items={tabs.map((item) => ({ href: item === 'forecast' ? base : `${base}?tab=${item}`, label: t(`planning.tab.${item}`), icon: TAB_ICON[item], on: tab === item }))} />
       {body}
     </div>
   );

@@ -1,19 +1,20 @@
 import { z } from 'zod';
 import type { ResourceKind } from '@/core/resources/kinds';
 
-export const VOLUME_KEYS = ['api.request_rate', 'worker.ack_rate', 'worker.arrival_rate', 'total.pub_rate', 'ch.inserted_rows_rate'] as const;
+export const VOLUME_KEYS = ['api.request_rate', 'px.request_rate', 'worker.ack_rate', 'worker.arrival_rate', 'total.pub_rate', 'ch.inserted_rows_rate'] as const;
 export type VolumeKey = (typeof VOLUME_KEYS)[number];
 
-export const VOLUME_KINDS: Record<VolumeKey, ResourceKind> = {
-  'api.request_rate': 'api',
-  'worker.ack_rate': 'worker',
-  'worker.arrival_rate': 'worker',
-  'total.pub_rate': 'nats',
-  'ch.inserted_rows_rate': 'clickhouse',
+const VOLUME_KINDS: Record<VolumeKey, readonly ResourceKind[]> = {
+  'api.request_rate': ['api', 'webapp'],
+  'px.request_rate': ['proxy'],
+  'worker.ack_rate': ['worker'],
+  'worker.arrival_rate': ['worker'],
+  'total.pub_rate': ['nats'],
+  'ch.inserted_rows_rate': ['clickhouse'],
 };
 
 export function volumeKeysFor(kind: ResourceKind): VolumeKey[] {
-  return VOLUME_KEYS.filter((key) => VOLUME_KINDS[key] === kind);
+  return VOLUME_KEYS.filter((key) => VOLUME_KINDS[key].includes(kind));
 }
 
 const scanSchema = z.object({

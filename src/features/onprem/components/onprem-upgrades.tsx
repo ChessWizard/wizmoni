@@ -7,6 +7,7 @@ import { installWay } from '@/core/onprem/mail';
 import { baseName, likelyPlace } from '@/core/onprem/tool';
 import type { StepRecord } from '@/core/onprem/upgrade';
 import { isOpenUpgrade } from '@/core/onprem/upgrade';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { InstallationView, OnpremView, UpgradeView } from '@/services/onprem/view';
 import type { MessageKey, Translator } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -75,7 +76,8 @@ function ServerRuns({ upgrade, names }: { upgrade: UpgradeView; names: StepNames
 
 type Open = { kind: 'plan'; way: 'upgrade' | 'rollback'; version: string } | { kind: 'approve' } | { kind: 'again' } | { kind: 'mail'; request: MailRequest } | null;
 
-function OpenUpgrade({ data, installation, upgrade, rights, onOpen, onFlash }: { data: OnpremView; installation: InstallationView; upgrade: UpgradeView; rights: Rights; onOpen: (open: Open) => void; onFlash: (flash: Flash) => void }) {
+function OpenUpgrade({ data, installation, upgrade, onOpen, onFlash }: { data: OnpremView; installation: InstallationView; upgrade: UpgradeView; onOpen: (open: Open) => void; onFlash: (flash: Flash) => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const when = useWhen();
   const since = useSince();
@@ -95,7 +97,7 @@ function OpenUpgrade({ data, installation, upgrade, rights, onOpen, onFlash }: {
           ]}
         />
         <ServerRuns upgrade={upgrade} names={installation.stepNames} />
-        {rights.operate ? (
+        {allowed('onprem.upgrades') ? (
           <div className="row wrap">
             {upgrade.state === 'planned' ? (
               <>
@@ -182,7 +184,8 @@ function PackageSteps({ installation, release, command }: { installation: Instal
   );
 }
 
-function HowTo({ installation, rights, onOpen }: { installation: InstallationView; rights: Rights; onOpen: (open: Open) => void }) {
+function HowTo({ installation, onOpen }: { installation: InstallationView; onOpen: (open: Open) => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const { offer } = installation;
   const first = offer.next === null && offer.fresh !== null;
@@ -218,28 +221,33 @@ function HowTo({ installation, rights, onOpen }: { installation: InstallationVie
         </>
       ) : null}
       {way === 'package' ? <PackageSteps installation={installation} release={release} command={first ? 'install' : 'upgrade'} /> : null}
-      {rights.operate ? (
+      {allowed('onprem.upgrades') || allowed('onprem.download') || allowed('onprem.mail') ? (
         <div className="row wrap">
-          {way === 'managed' && !first ? (
+          {way === 'managed' && !first && allowed('onprem.upgrades') ? (
             <button type="button" className="btn btn-sm btn-primary" disabled={!order.length || closed.length > 0 || installation.open !== null} onClick={() => onOpen({ kind: 'plan', way: 'upgrade', version })}>
               <Icon name="calendar" size={14} />
               {t('onprem.how.plan')}
             </button>
           ) : null}
-          <DownloadButton path={path} name={`${installation.product.slug}-${version}.tar`} primary={way === 'package'}>
-            {t('onprem.how.download')}
-          </DownloadButton>
-          <button type="button" className="btn btn-sm" onClick={() => onOpen({ kind: 'mail', request: { kind: 'release', releaseId: release.id } })}>
-            <Icon name="send" size={14} />
-            {t('onprem.how.mail')}
-          </button>
+          {allowed('onprem.download') ? (
+            <DownloadButton path={path} name={`${installation.product.slug}-${version}.tar`} primary={way === 'package'}>
+              {t('onprem.how.download')}
+            </DownloadButton>
+          ) : null}
+          {allowed('onprem.mail') ? (
+            <button type="button" className="btn btn-sm" onClick={() => onOpen({ kind: 'mail', request: { kind: 'release', releaseId: release.id } })}>
+              <Icon name="send" size={14} />
+              {t('onprem.how.mail')}
+            </button>
+          ) : null}
         </div>
       ) : null}
     </div>
   );
 }
 
-function Standing({ data, installation, rights, onOpen }: { data: OnpremView; installation: InstallationView; rights: Rights; onOpen: (open: Open) => void }) {
+function Standing({ data, installation, onOpen }: { data: OnpremView; installation: InstallationView; onOpen: (open: Open) => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const { offer, back } = installation;
   const nothing = !offer.newest;
@@ -262,14 +270,14 @@ function Standing({ data, installation, rights, onOpen }: { data: OnpremView; in
             </div>
           </Notice>
         ) : null}
-        <HowTo installation={installation} rights={rights} onOpen={onOpen} />
+        <HowTo installation={installation} onOpen={onOpen} />
         {back ? (
           <details className="env-details">
             <summary>{t('onprem.back.title', { version: back })}</summary>
             <div className="stack">
               <p className="small muted">{t('onprem.back.body', { version: back, installed: installation.version ?? '' })}</p>
               <ToolCommand installation={installation} lines={['rollback']} />
-              {installation.mode === 'managed' && can(installation.access, 'managed') && rights.operate ? (
+              {installation.mode === 'managed' && can(installation.access, 'managed') && allowed('onprem.upgrades') ? (
                 <div>
                   <button type="button" className="btn btn-sm" disabled={installation.open !== null} onClick={() => onOpen({ kind: 'plan', way: 'rollback', version: back })}>
                     <Icon name="undo" size={14} />
@@ -281,7 +289,7 @@ function Standing({ data, installation, rights, onOpen }: { data: OnpremView; in
                 <>
                   <p className="small muted">{t('onprem.back.package', { version: back })}</p>
                   <PackageSteps installation={installation} release={former} command="rollback" />
-                  {rights.operate ? (
+                  {allowed('onprem.download') ? (
                     <div>
                       <DownloadButton path={`/api/installations/${installation.id}/package?release=${former.id}`} name={`${installation.product.slug}-${back}.tar`}>
                         {t('onprem.how.download')}
@@ -299,6 +307,7 @@ function Standing({ data, installation, rights, onOpen }: { data: OnpremView; in
 }
 
 function Releases({ data, installation, rights, onOpen }: { data: OnpremView; installation: InstallationView; rights: Rights; onOpen: (open: Open) => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const [all, setAll] = useState(false);
@@ -345,15 +354,19 @@ function Releases({ data, installation, rights, onOpen }: { data: OnpremView; in
                   <Notes text={notes} />
                 </details>
               ) : null}
-              {rights.operate && release.newer && release.covered && release.signed ? (
+              {(allowed('onprem.download') || allowed('onprem.mail')) && release.newer && release.covered && release.signed ? (
                 <div className="row wrap">
-                  <DownloadButton path={`/api/installations/${installation.id}/package?release=${release.id}`} name={`${installation.product.slug}-${release.version}.tar`}>
-                    {t('onprem.how.download')}
-                  </DownloadButton>
-                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => onOpen({ kind: 'mail', request: { kind: 'release', releaseId: release.id } })}>
-                    <Icon name="send" size={14} />
-                    {t('onprem.how.mail')}
-                  </button>
+                  {allowed('onprem.download') ? (
+                    <DownloadButton path={`/api/installations/${installation.id}/package?release=${release.id}`} name={`${installation.product.slug}-${release.version}.tar`}>
+                      {t('onprem.how.download')}
+                    </DownloadButton>
+                  ) : null}
+                  {allowed('onprem.mail') ? (
+                    <button type="button" className="btn btn-sm btn-ghost" onClick={() => onOpen({ kind: 'mail', request: { kind: 'release', releaseId: release.id } })}>
+                      <Icon name="send" size={14} />
+                      {t('onprem.how.mail')}
+                    </button>
+                  ) : null}
                 </div>
               ) : null}
             </li>
@@ -413,10 +426,10 @@ export function OnpremUpgrades({ data, installation, rights, onFlash }: { data: 
   const past = installation.history.filter((upgrade) => upgrade.id !== running?.id);
   return (
     <>
-      {running ? <OpenUpgrade data={data} installation={installation} upgrade={running} rights={rights} onOpen={setOpen} onFlash={onFlash} /> : null}
+      {running ? <OpenUpgrade data={data} installation={installation} upgrade={running} onOpen={setOpen} onFlash={onFlash} /> : null}
       <div className="split">
         <div className="stack-lg">
-          <Standing data={data} installation={installation} rights={rights} onOpen={setOpen} />
+          <Standing data={data} installation={installation} onOpen={setOpen} />
           {past.length ? <History upgrades={past} names={installation.stepNames} /> : null}
         </div>
         <Releases data={data} installation={installation} rights={rights} onOpen={setOpen} />

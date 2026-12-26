@@ -22,6 +22,7 @@ import { flushTraceStats } from '@/services/traces/ingest';
 import { traceRetentionTargets } from '@/services/traces/read';
 import { enforceSpanRetention } from '@/services/traces/store';
 import '@/services/deploys/record';
+import '@/services/security/register';
 import { chaosTick } from '@/services/planning/chaos';
 import { testTick } from '@/services/tests/runner';
 import { forecastTick } from '@/services/planning/forecast';
@@ -30,6 +31,9 @@ import { savingsTick } from '@/services/costs/savings';
 import { costTick } from '@/services/costs/sync';
 import { exportTick } from '@/services/audit/export';
 import { securityTick } from '@/services/security/scan';
+import { blockTick } from '@/services/security/blocks';
+import { recoverScans, scanTick, securityRetention } from '@/services/security/scans';
+import { watchTick } from '@/services/security/watch';
 import { deliveryTick } from '@/services/delivery/pipelines';
 import { regressionTick } from '@/services/delivery/regression';
 import { deployFlowTick } from '@/services/deployflow/runner';
@@ -40,6 +44,7 @@ import { knowledgeTick } from '@/services/knowledge/jobs';
 import { helpIndexTick } from '@/services/help/semantic';
 import { sourcesTick } from '@/services/bots/sources';
 import { environmentTick } from '@/services/environments/watch';
+import { sweepFiles } from '@/services/files/store';
 import { onpremTick } from '@/services/onprem/watch';
 
 /**
@@ -50,7 +55,7 @@ import { onpremTick } from '@/services/onprem/watch';
 interface SchedulerState {
   started: boolean;
   timers: NodeJS.Timeout[];
-  resources: { id: string; intervalSec: number; kind: string; clusterId: string | null }[];
+  resources: { id: string; intervalSec: number; kind: string; clusterId: string | null; stackId: string | null }[];
   resourcesAt: number;
   inFlight: number;
   bootedAt: number;
@@ -73,7 +78,7 @@ function log(message: string, error?: unknown): void {
 async function collectorTick(): Promise<void> {
   const current = state();
   if (Date.now() - current.resourcesAt > 10_000) {
-    current.resources = await prisma.resource.findMany({ where: { enabled: true }, select: { id: true, intervalSec: true, kind: true, clusterId: true } });
+    current.resources = await prisma.resource.findMany({ where: { enabled: true }, select: { id: true, intervalSec: true, kind: true, clusterId: true, stackId: true } });
     current.resourcesAt = Date.now();
   }
   const waiting = Date.now() - current.bootedAt < CLUSTER_WAIT_MS ? clustersAwaitingMembers(current.resources, (id) => Boolean(peekLive(id)?.collectedAt)) : null;
@@ -130,6 +135,7 @@ async function retentionTick(): Promise<void> {
   await prisma.session.deleteMany({ where: { expiresAt: { lt: new Date() } } });
   await sweepAgentJobs().catch((error) => log('agent job sweep failed', error));
   await enforceSpanRetention(await traceRetentionTargets(), 7).catch((error) => log('trace retention failed', error));
+  await securityRetention().catch((error) => log('security retention failed', error));
 }
 
 function every(ms: number, work: () => Promise<void>, firstDelayMs = ms): void {
@@ -157,6 +163,7 @@ export function startScheduler(): void {
   if (current.started) return;
   current.started = true;
   void metricStore().catch((error) => log('metric store is not ready', error));
+  void recoverScans().catch((error) => log('interrupted security scans could not be closed', error));
   every(1_000, collectorTick, 2_000);
   every(5_000, flowTick, 15_000);
   every(30_000, backupTick, 60_000);
@@ -181,6 +188,9 @@ export function startScheduler(): void {
   every(3_600_000, () => costAlertTick(), 420_000);
   every(3_600_000, () => savingsTick(), 600_000);
   every(3_600_000, () => securityTick(), 540_000);
+  every(30_000, () => scanTick(), 100_000);
+  every(30_000, () => watchTick(), 70_000);
+  every(60_000, () => blockTick(), 65_000);
   every(60_000, () => exportTick(), 75_000);
   every(10_000, () => deliveryTick(), 30_000);
   every(60_000, async () => void (await regressionTick()), 90_000);
@@ -191,6 +201,7 @@ export function startScheduler(): void {
   every(300_000, () => helpIndexTick(), 60_000);
   every(600_000, async () => void (await sourcesTick()), 150_000);
   every(600_000, () => environmentTick(), 330_000);
+  every(3_600_000, async () => void (await sweepFiles()), 200_000);
   every(60_000, () => onpremTick(), 55_000);
   console.log('[wizmoni] background jobs started');
 }

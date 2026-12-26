@@ -5,7 +5,9 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import type { Condition, ConditionOp, Fault } from '@/core/planning/chaos';
 import type { PlanningSettings } from '@/core/planning/forecast';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { ExperimentRow, RunRow } from '@/services/planning/chaos';
+import { runsOnPlatform } from '@/core/resources/kinds';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { useNow } from '@/shared/lib/clock';
@@ -93,7 +95,7 @@ function ExperimentEditor({ project, resources, initial, presetTarget, onClose }
   const [quiet, setQuiet] = useState(initial?.quietAlerts ?? true);
   const [error, setError] = useState<string | null>(null);
   const target = resources.find((resource) => resource.id === targetId) ?? null;
-  const scalable = Boolean(target && (target.kind === 'worker' || target.kind === 'api') && target.platform && target.platform !== 'none');
+  const scalable = Boolean(target && runsOnPlatform(target.kind) && target.platform && target.platform !== 'none');
   return (
     <Modal
       open
@@ -266,7 +268,8 @@ function faultText(t: ReturnType<typeof useTranslator>, fault: Fault | null): st
   return fault.type === 'scale' ? t('chaos.fault.scaleTo', { instances: fault.instances }) : t('chaos.fault.manual');
 }
 
-export function ActiveRunBanner({ project, run, canOperate }: { project: { id: string; slug: string }; run: RunRow; canOperate: boolean }) {
+export function ActiveRunBanner({ project, run }: { project: { id: string; slug: string }; run: RunRow }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const now = useNow();
@@ -281,7 +284,7 @@ export function ActiveRunBanner({ project, run, canOperate }: { project: { id: s
           <Link className="btn btn-sm" href={`/p/${project.slug}/tests/chaos/${run.id}`}>
             {t('chaos.open')}
           </Link>
-          {run.status === 'running' && canOperate ? (
+          {run.status === 'running' && allowed('tests.chaos.stop') ? (
             <ActionButton small variant="danger" icon="stop" action={async () => void (await stopRunAction(project.id, run.id))}>
               {t('chaos.stop')}
             </ActionButton>
@@ -300,8 +303,6 @@ export function ChaosView({
   active,
   resources,
   presetTarget,
-  canOperate,
-  canConfigure,
 }: {
   project: { id: string; slug: string };
   settings: PlanningSettings;
@@ -310,29 +311,28 @@ export function ChaosView({
   active: RunRow | null;
   resources: Resource[];
   presetTarget: string | null;
-  canOperate: boolean;
-  canConfigure: boolean;
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
-  const [editing, setEditing] = useState<ExperimentRow | 'new' | null>(presetTarget && canConfigure ? 'new' : null);
+  const [editing, setEditing] = useState<ExperimentRow | 'new' | null>(presetTarget && allowed('tests.chaos.manage') ? 'new' : null);
   const [starting, setStarting] = useState<ExperimentRow | null>(null);
   return (
     <div className="stack-lg">
-      {active ? <ActiveRunBanner project={project} run={active} canOperate={canOperate} /> : null}
+      {active ? <ActiveRunBanner project={project} run={active} /> : null}
       <Panel title={t('chaos.safety')} icon="shield">
         <div className="stack">
           <p className="small muted">{t('chaos.safetyBody')}</p>
           {settings.chaosEnabled ? (
             <div className="row wrap" style={{ gap: 10 }}>
               <Chip tone="warn">{t('chaos.enabledSince', { at: settings.chaosEnabledAt ? format.dateTime(settings.chaosEnabledAt) : '—' })}</Chip>
-              {canConfigure ? (
+              {allowed('tests.chaos.manage') ? (
                 <ActionButton small action={async () => void (await setChaosEnabledAction(project.id, false, ''))} disabled={Boolean(active)}>
                   {t('chaos.disable')}
                 </ActionButton>
               ) : null}
             </div>
-          ) : canConfigure ? (
+          ) : allowed('tests.chaos.manage') ? (
             <EnableForm project={project} />
           ) : (
             <Chip tone="muted">{t('chaos.disabled')}</Chip>
@@ -344,7 +344,7 @@ export function ChaosView({
         title={t('chaos.experiments')}
         icon="flask"
         actions={
-          canConfigure ? (
+          allowed('tests.chaos.manage') ? (
             <button type="button" className="btn btn-primary btn-sm" onClick={() => setEditing('new')} disabled={!resources.length}>
               <Icon name="plus" size={14} />
               {t('chaos.new')}
@@ -388,18 +388,18 @@ export function ChaosView({
                     </td>
                     <td className="num">
                       <span className="row" style={{ gap: 4, justifyContent: 'flex-end' }}>
-                        {canConfigure ? (
+                        {allowed('tests.chaos.run') ? (
                           <button type="button" className="btn btn-sm btn-primary" disabled={!settings.chaosEnabled || Boolean(active) || !experiment.targetName} onClick={() => setStarting(experiment)}>
                             <Icon name="play" size={13} />
                             {t('chaos.run')}
                           </button>
                         ) : null}
-                        {canConfigure ? (
+                        {allowed('tests.chaos.manage') ? (
                           <button type="button" className="btn btn-sm btn-ghost" onClick={() => setEditing(experiment)}>
                             <Icon name="edit" size={13} />
                           </button>
                         ) : null}
-                        {canConfigure ? (
+                        {allowed('tests.chaos.manage') ? (
                           <ConfirmButton small variant="ghost" icon="trash" label="" title={t('chaos.deleteTitle')} body={t('chaos.deleteBody', { name: experiment.name })} confirmLabel={t('common.delete')} onConfirm={() => deleteExperimentAction(project.id, experiment.id)} />
                         ) : null}
                       </span>

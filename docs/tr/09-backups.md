@@ -18,14 +18,27 @@ wizmoni bir kaynağa yalnızca türüne ve çalıştığı yere uyan stratejiler
 | ClickHouse dışa aktarımı | ClickHouse | `schema.sql` (veritabanı ve tablolar, geri yüklenecek sırada) ve veri tutan her tablo için gzip'li bir Native dosyası yazar. Taşınabilir: her ClickHouse okur. | Hedeflerin | `clickhouse-client < schema.sql`, sonra tablo başına bir `INSERT … FORMAT Native` |
 | ClickHouse yerel yedeği | ClickHouse | `BACKUP … TO Disk(…) ASYNC` çalıştırır ve `system.backups` üzerinden izler. Sunucu yapılandırmasında bir yedek diski (`backups.allowed_disk`) ister. | O diskte; wizmoni asla silmez | `RESTORE … FROM Disk(…)` |
 | PostgreSQL dökümü | PostgreSQL | Seçilen her veritabanı için (hiçbiri seçilmezse ayarlardaki, ya da kullanıcının bağlanabildiği tümü) yazmaları durdurmadan tek bir tutarlı anlık görüntüden `pg_dump --format=custom` çalıştırır; isteğe bağlı olarak rolleri ve tablespace'leri `pg_dumpall --globals-only --no-role-passwords` ile alır. `pg_dump` en az sunucunun ana sürümünde olmalıdır ([PostgreSQL'i izlemek](25-postgres.md)). | Hedeflerin | `pg_restore --clean --if-exists --no-owner -d <veritabanı> <dosya>.dump`; roller için önce `psql -f globals.sql` |
+| ZITADEL dışa aktarımı | Kendi sunucundaki ZITADEL ya da ZITADEL Cloud | ZITADEL'den kendi dışa aktarımını ister (`POST /admin/v1/export`): organizasyonlar, kullanıcılar, projeler, uygulamalar ve yetkiler, içe aktarmanın geri alacağı bir dosya olarak; yanında okunabilen instance ayarları, sırları olmadan. Parola özetleri ve tek kullanımlık kod sırları yalnızca tüm hedefler şifreliyorsa alınır. Kaynakta bir API token'ı ister ([ZITADEL'i izlemek](46-zitadel.md)). | Hedeflerin | `curl -X POST … --data @zitadel-export.json <adres>/admin/v1/import` |
+| Web sunucusu yapılandırması | nginx, Caddy, Traefik, HAProxy, Envoy ve Apache | Docker'da yapılandırma klasörünün her dosyasını olduğu gibi; Kubernetes'te workload'un bağladığı ConfigMap'leri `kubectl apply`'a hazır; yalnızca yönetim adresi varsa Caddy, Traefik ya da Envoy'un yüklediğini alır. Tüm hedefler şifrelemiyorsa parolalar maskelenir, özel anahtarlar alınmaz. | Hedeflerin | `docker cp`, yapılandırma testi ve yeniden yükleme; `kubectl apply -f config`; Caddy için `POST /load` |
+| Ürün grubunun tamamı | Bir ürün grubu ([Projeler ve kaynaklar](03-projects-resources.md)) | Her üyeyi ya da seçilenleri tek çalışmada yedekler: her biri kendi stratejisiyle, tek setin kendi klasörüne. Bir üye başarısız olursa çalışma başarısız olur; bu yüzden bir set her zaman eksiksizdir. | Hedeflerin | Her üyenin kendi komutları, kendi klasöründen başlayarak |
 | Platform tanımı | Cloud Run, Kubernetes ya da Docker'daki her şey | Servis, worker pool, workload ya da container tanımını, platformun kendisinin yazdığı alanlar olmadan kaydeder. Tüm hedefler şifrelemiyorsa ortam değişkenlerinin değerleri maskelenir. | Hedeflerin | Cloud Run için `curl -X PATCH …`, `kubectl apply -f`, `docker compose up -d` |
 | Compute Engine disk snapshot'ı | Compute Engine VM'indeki her şey | VM'in disklerinin snapshot'ını Compute API üzerinden alır. Çökme tutarlıdır (crash-consistent). | Compute Engine'de, seçtiğin depolama konumunda | Snapshot'tan bir disk oluştur ve bağla |
 
 Her set, bu komutları kendi dosya adlarıyla yazılmış hâlde `RESTORE.txt` içinde taşır. Stream yedekleri wizmoni sunucusunda `nats` CLI'ını (container imajında var) ve kaynakta ya da cluster üyelerinden birinde bir istemci URL'ini ister. Kimlik bilgileri, NKey'ler, `.creds` dosyaları ve TLS dosyaları CLI'a ortam değişkenleri ve özel geçici dosyalarla gider, asla komut satırında değil.
 
+## Ne korunuyor
+
+Sayfanın başında veri tutan her kaynak ve durumu listelenir: **güncel**, **güncel değil** (iki aralıktır hiçbir şey başarılı olmadı), **ilk çalıştırma bekleniyor**, **politika kapalı**, **yalnızca ayarlar** (bir politika iş yükünün nasıl çalıştığını saklıyor ama verisini değil) ya da **yedek yok**; yanında son başarı ve uyan stratejiler. Satırdaki **Politika ekle** o kaynak için formu açar. Web uygulamaları gibi yalnızca ayarı olan kaynaklar istenince gösterilir.
+
+Bir yedek kendi kaynağından fazlasını koruyabilir: bir ürün grubunun politikası üyelerini, bir PostgreSQL sunucusunun dökümü cluster'ındaki diğerlerini, ZITADEL'in PostgreSQL veritabanının dökümü de her şeyini orada tutan ZITADEL'i kapsar.
+
+Yedeklenebilen her kaynağın kendi **Yedekler** sekmesi vardır: aynı sayfa, yalnızca o kaynak ve üyeleri için.
+
+> Bir ZITADEL veritabanını geri yüklemek instance'ın ana anahtarını (`ZITADEL_MASTERKEY`) ister. wizmoni onu hiç görmez; diğer anahtarlarını sakladığın yerde sakla, yoksa geri yüklenen veritabanı okunamaz.
+
 ## Önce kontrol et, sonra aç
 
-Yeni bir politika **kapalı** kaydedilir. **Kontrol et (deneme)** — kaydetmeden önce formda ve kaydedilmiş her politikada — hiçbir şey yazmadan kaynağı ve hedefi okur: kopyalayacağı stream'leri, tabloları ya da anahtarları ölçülen boyutlarıyla, hedefin onları alıp alamayacağını ve neyin beklendiğini (fork edilmesi gereken bir Redis snapshot'ı, yedek diski olmayan bir ClickHouse sunucusu, maskelenecek ortam değerleri) gösterir. Kontrol doğru göründüğünde politikayı aç. Bir politikanın kaydedilmesi, açılıp kapanması ve her başarılı çalışma denetim kaydına yazılır.
+Yeni bir politika **kapalı** kaydedilir. **Kontrol et (deneme)** — kaydetmeden önce formda ve kaydedilmiş her politikada — hiçbir şey yazmadan kaynağı ve hedefi okur: kopyalayacağı stream'leri, tabloları ya da anahtarları ölçülen boyutlarıyla, hedefin onları alıp alamayacağını ve neyin beklendiğini (fork edilmesi gereken bir Redis snapshot'ı, yedek diski olmayan bir ClickHouse sunucusu, maskelenecek ortam değerleri) gösterir. Kontrol doğru göründüğünde politikayı aç. **Düzenle**, kaydedilmiş bir politikayı geçmişini kaybetmeden değiştirir. Bir politikanın kaydedilmesi, açılıp kapanması ve her başarılı çalışma denetim kaydına yazılır.
 
 ## İzlediği iyi uygulamalar
 
@@ -98,7 +111,7 @@ Gereken her şey klasörün içindedir; `RESTORE.txt` bunu klasörün kendi adla
 ```bash
 sha256sum -c SHA256SUMS                       # macOS'te: shasum -a 256 -c SHA256SUMS
 export WIZMONI_BACKUP_KEY='<parola>'
-for f in $(find . -name '*.enc'); do openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 -in "$f" -out "${f%.enc}" -pass env:WIZMONI_BACKUP_KEY && rm "$f"; done
+find . -name '*.enc' -exec sh -c 'for f; do openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 -in "$f" -out "${f%.enc}" -pass env:WIZMONI_BACKUP_KEY && rm "$f"; done' _ {} +
 NATS_URL=nats://nats.example.com:4222 nats stream restore ./orders
 ```
 
@@ -113,7 +126,7 @@ Arada bir test sunucusuna geri yükleme alıştırması yap: kimsenin geri yükl
 
 ## Zamanlama, saklama ve uyarılar
 
-Bir politika her N dakikada bir çalışır (varsayılan günde bir); zamanlayıcı her 30 saniyede bir kontrol eder. Başarılı bir çalışmadan sonra saklama kuralı, artık tutmadığı yedekleri teslim edildikleri her yerden siler. **Şimdi çalıştır** hemen bir çalışma başlatır; bir flow da bir politikayı çalıştırabilir. Başarı ve başarısızlık bildirilir: başarısızlık kritik, geciken bir politika uyarıdır. Insights iki bulgu ekler: etkin bir politikanın kapsamadığı bir veri deposu için **Yedeği olmayan veri**, bir politikanın son çalışmalarının hepsi başarısızken **Yedekler üst üste başarısız**. Disk snapshot'larını ve ClickHouse yerel yedeklerini wizmoni budamaz; onları kendi araçları tutar ya da siler.
+Bir politika her N dakikada bir çalışır (varsayılan günde bir); zamanlayıcı her 30 saniyede bir kontrol eder. Başarılı bir çalışmadan sonra saklama kuralı, artık tutmadığı yedekleri teslim edildikleri her yerden siler. **Şimdi çalıştır** hemen bir çalışma başlatır; bir flow da bir politikayı çalıştırabilir. Başarı ve başarısızlık bildirilir: başarısızlık kritik, geciken bir politika uyarıdır. Insights iki bulgu ekler: etkin hiçbir politikanın verisini saklamadığı bir veri deposu için **Yedeği olmayan veri**, bir politikanın son çalışmalarının hepsi başarısızken **Yedekler üst üste başarısız**. Disk snapshot'larını ve ClickHouse yerel yedeklerini wizmoni budamaz; onları kendi araçları tutar ya da siler.
 
 Çalışma listesi en yeni çalışmaları önce, 30'ar 30'ar gösterir; **Daha fazla göster** eskilerini getirir, üstündeki politika seçici listeyi tek bir politikaya daraltır.
 

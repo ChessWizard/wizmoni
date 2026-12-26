@@ -139,7 +139,7 @@ describe.skipIf(!url)('Adaptive SLO limits, SLO gates and deploy-triggered flows
   it('refuses flows whose targets do not fit', async () => {
     const { saveFlowAction } = await import('@/features/flows/actions');
     const project = await setup('slo-save');
-    const admin = await prisma.user.create({ data: { email: `flows-admin-${suffix}@example.test`, name: `admin ${suffix}`, passwordHash: 'x', role: 'ADMIN' } });
+    const admin = await prisma.user.create({ data: { email: `flows-admin-${suffix}@example.test`, name: `admin ${suffix}`, passwordHash: 'x', allProjects: true, role: 'ADMIN' } });
     users.push(admin.id);
     fake.user = { id: admin.id, email: admin.email, name: admin.name, role: 'ADMIN', locale: null };
     const source = await prisma.resource.create({ data: { projectId: project.id, kind: 'service', name: `src-${suffix}`, config: {} } });

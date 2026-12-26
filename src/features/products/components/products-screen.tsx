@@ -1,15 +1,17 @@
 'use client';
 
 import Link from 'next/link';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { FleetRow, ProductCard } from '@/services/onprem/view';
 import { useTranslator } from '@/shared/i18n/provider';
 import { Icon } from '@/shared/ui/icons';
 import { ButtonLink, Chip, Empty, PageHead } from '@/shared/ui/primitives';
 import { FleetList } from './fleet-list';
 
-export function ProductsScreen({ products, fleet, canConfigure }: { products: ProductCard[]; fleet: { rows: FleetRow[]; hidden: number }; canConfigure: boolean }) {
+export function ProductsScreen({ products, fleet }: { products: ProductCard[]; fleet: { rows: FleetRow[]; hidden: number } }) {
+  const allowed = useAllowed();
   const t = useTranslator();
-  const create = canConfigure ? (
+  const create = allowed('products.manage') ? (
     <ButtonLink href="/products/new" variant="primary" icon="plus">
       {t('products.new')}
     </ButtonLink>

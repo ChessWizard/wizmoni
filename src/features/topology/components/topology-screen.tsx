@@ -6,6 +6,7 @@ import type { NatsDerived } from '@/core/nats/derive';
 import type { RelationKind, ResourceKind } from '@/core/resources/kinds';
 import { effectiveKind, KIND_TRAITS, relationKindsBetween } from '@/core/resources/kinds';
 import type { Positions } from '@/core/topology/layout';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { ProjectLive } from '@/services/live/views';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -30,13 +31,14 @@ export interface ResourceOption {
   kind: ResourceKind;
   memberKind: string | null;
   clusterId: string | null;
+  stackId: string | null;
 }
 
 const asKind = (resource: ResourceOption) => effectiveKind(resource.kind, resource.memberKind);
 
 /** Whether one resource may relate to another: their traits allow a kind, and neither is a member of the other. */
 function relatable(from: ResourceOption, to: ResourceOption): RelationKind[] {
-  if (from.id === to.id || to.clusterId === from.id || from.clusterId === to.id) return [];
+  if (from.id === to.id || to.clusterId === from.id || from.clusterId === to.id || to.stackId === from.id || from.stackId === to.id) return [];
   return relationKindsBetween(asKind(from), asKind(to));
 }
 
@@ -207,15 +209,14 @@ export function TopologyScreen({
   resources,
   nats,
   layout,
-  canConfigure,
 }: {
   project: { id: string; slug: string };
   initial: ProjectLive;
   resources: ResourceOption[];
   nats: NatsOption[];
   layout: Positions;
-  canConfigure: boolean;
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const { data } = useSWR<ProjectLive>(`/api/projects/${project.id}/live`, fetchJson, { refreshInterval: 2500, fallbackData: initial });
@@ -229,13 +230,13 @@ export function TopologyScreen({
     <div className="page">
       <PageHead eyebrow={t('nav.section.observe')} title={t('topology.title')} lede={t('topology.lede')} />
       <Panel title={t('topology.map')} icon="topology" glow>
-        <TopologyMap key={JSON.stringify(layout)} live={live} slug={project.slug} projectId={project.id} layout={layout} canArrange={canConfigure} />
+        <TopologyMap key={JSON.stringify(layout)} live={live} slug={project.slug} projectId={project.id} layout={layout} canArrange={allowed('resources.relations')} />
       </Panel>
       <Panel
         title={t('topology.relations')}
         icon="link"
         actions={
-          canConfigure ? (
+          allowed('resources.relations') ? (
             <button type="button" className="btn btn-sm" disabled={!relatables} title={relatables ? undefined : t('topology.needBoth')} onClick={() => setAdding(true)}>
               <Icon name="plus" size={14} />
               {t('relation.add')}
@@ -276,7 +277,7 @@ export function TopologyScreen({
                     </td>
                     <td className="num">{format.compact(relation.backlog)}</td>
                     <td className="right">
-                      {canConfigure ? (
+                      {allowed('resources.relations') ? (
                         <ConfirmButton
                           label=""
                           icon="trash"

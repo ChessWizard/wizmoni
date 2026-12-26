@@ -27,6 +27,7 @@ import {
 } from '@/core/status/model';
 import type { Settled } from '@/core/status/signals';
 import { unitsUptime } from '@/core/status/signals';
+import { withMembers } from '@/core/stacks/members';
 import type { Locale } from '@/shared/i18n/config';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { createTranslator } from '@/shared/i18n/translate';
@@ -318,7 +319,7 @@ async function assemble(page: PageConfig, now: number): Promise<StatusPreview> {
 
   const [evaluations, resources, candidates, windows] = await Promise.all([
     evaluateComponents(projectId, components, { now, uptimeDays: page.uptimeDays }),
-    prisma.resource.findMany({ where: { projectId }, select: { id: true, clusterId: true } }),
+    prisma.resource.findMany({ where: { projectId }, select: { id: true, clusterId: true, stackId: true } }),
     prisma.incident.findMany({
       where: {
         projectId,
@@ -351,14 +352,12 @@ async function assemble(page: PageConfig, now: number): Promise<StatusPreview> {
     updatesOf.set(event.incidentId, list);
   }
 
-  const membersOf = new Map<string, string[]>();
-  for (const resource of resources) if (resource.clusterId) membersOf.set(resource.clusterId, [...(membersOf.get(resource.clusterId) ?? []), resource.id]);
   const sets = new Map<string, Set<string>>();
   const setOf = (component: StatusComponent): Set<string> => {
     const cached = sets.get(component.id);
     if (cached) return cached;
     const owners = evaluations.get(component.id)?.owners ?? [];
-    const set = new Set(owners.flatMap((owner) => [owner, ...(membersOf.get(owner) ?? [])]));
+    const set = withMembers(owners, resources);
     sets.set(component.id, set);
     return set;
   };

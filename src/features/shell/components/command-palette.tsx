@@ -15,7 +15,6 @@ import { applyTheme, setPreferenceCookie } from '@/shared/lib/preferences';
 import type { IconName } from '@/shared/ui/icons';
 import { Icon } from '@/shared/ui/icons';
 import { setRail } from '../actions';
-import type { Area } from '@/core/auth/claims';
 import { PROJECT_SECTIONS, opensItem } from '../nav';
 
 export interface PaletteProject {
@@ -23,7 +22,7 @@ export interface PaletteProject {
   slug: string;
   name: string;
   environment?: string;
-  areas?: Area[];
+  segments?: string[];
 }
 
 type ItemKind = SearchKind | 'page' | 'action';
@@ -108,7 +107,7 @@ export function CommandPalette({
 }: {
   projects: PaletteProject[];
   project: PaletteProject | null;
-  consoleAreas?: readonly Area[];
+  consoleAreas?: readonly string[];
   railClosed: boolean;
   onClose: () => void;
   onSaveView: (() => void) | null;

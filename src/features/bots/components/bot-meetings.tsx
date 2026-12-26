@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useMemo, useState, useTransition } from 'react';
 import type { MeetingMode, MeetingStatus } from '@/core/meet/model';
 import { MEETING_MODES, MEETING_STATUSES, MEETING_TITLE_MAX, modeAllowed } from '@/core/meet/model';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { MeetingListItem } from '@/services/bots/meetings';
 import type { BotDetail } from '@/services/bots/views';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -187,15 +188,18 @@ export function MeetingRows({ botId, items }: { botId: string; items: MeetingLis
 }
 
 export function BotMeetings({ data, meetings }: { data: BotDetail; meetings: MeetingListItem[] }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   return (
     <div className="stack">
-      <Panel title={t('meet.send.heading')} icon="video">
-        <div className="stack">
-          <p className="small muted">{t('meet.send.lede', { name: data.bot.name })}</p>
-          <SendForm data={data} />
-        </div>
-      </Panel>
+      {allowed('bots.meetings.run') ? (
+        <Panel title={t('meet.send.heading')} icon="video">
+          <div className="stack">
+            <p className="small muted">{t('meet.send.lede', { name: data.bot.name })}</p>
+            <SendForm data={data} />
+          </div>
+        </Panel>
+      ) : null}
       <Panel title={t('bots.tab.meetings')} icon="calendar">
         {meetings.length ? <MeetingRows botId={data.bot.id} items={meetings} /> : <Empty title={t('meet.list.empty')} body={t('meet.list.emptyBody', { name: data.bot.name })} />}
       </Panel>

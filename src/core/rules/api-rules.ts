@@ -1,4 +1,5 @@
-import type { ApiDerived } from '../apis/derive';
+import type { ApiView } from '../apis/derive';
+import { apiView } from '../apis/derive';
 import { mean } from '../metrics/flatten';
 import { CONFIRM_GAP, CONFIRM_INTERMITTENT, CONFIRM_STATE } from '../insights/confirm';
 import type { FailureClass } from '../insights/reach';
@@ -7,9 +8,7 @@ import { platformGap } from './failure';
 import type { HistoryFrame, RuleContext, RuleDefinition, RuleHit } from './types';
 import { holding, lastValues, sustainedMin } from './types';
 
-function api(derived: unknown): ApiDerived | null {
-  return derived && (derived as { kind?: string }).kind === 'api' ? (derived as ApiDerived) : null;
-}
+const api = apiView;
 
 function round(value: number, digits = 1): number {
   const factor = 10 ** digits;
@@ -46,7 +45,7 @@ function countIn(window: HistoryFrame[], key: string): number {
   return total;
 }
 
-function windowEvidence(window: HistoryFrame[], requests: number, key: string, current: ApiDerived) {
+function windowEvidence(window: HistoryFrame[], requests: number, key: string, current: ApiView) {
   const minutes = window.length > 1 ? Math.round((window[window.length - 1].at - window[0].at) / 60_000) : 0;
   return { window: { minutes, requests: Math.round(requests), matching: Math.round(countIn(window, key)) }, now: { byClass: current.traffic?.byClass ?? null, requestRate: current.traffic?.requestRate ?? null } };
 }
@@ -63,17 +62,17 @@ function sharePct(window: HistoryFrame[], key: string): number | null {
   return all > 0 ? (part / all) * 100 : null;
 }
 
-export function servingRate(current: ApiDerived): number | null {
+export function servingRate(current: ApiView): number | null {
   if (!current.traffic) return null;
   return current.traffic.byClass['2xx'] + current.traffic.byClass['3xx'];
 }
 
-function healthFailure(current: ApiDerived): FailureClass | null {
+function healthFailure(current: ApiView): FailureClass | null {
   if (!current.health || current.health.up) return null;
   return classifyFailure(current.health.error, current.health.statusCode) ?? 'other';
 }
 
-function healthParams(current: ApiDerived, reach: RuleContext['reach'], failure: FailureClass | null): Record<string, string | number> {
+function healthParams(current: ApiView, reach: RuleContext['reach'], failure: FailureClass | null): Record<string, string | number> {
   const serving = servingRate(current);
   return {
     target: current.health?.target ?? '—',

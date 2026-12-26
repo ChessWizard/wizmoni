@@ -1,7 +1,7 @@
 import type { HttpStep as CheckStep } from '@/core/checks/model';
 import { describeError } from '@/core/format/errors';
-import type { ApiConfig, EndpointConfig, MemberKind } from '@/core/resources/kinds';
-import { apiConfigSchema, effectiveKind, endpointConfigSchema, isResourceKind } from '@/core/resources/kinds';
+import type { EndpointConfig, MemberKind, WebappConfig } from '@/core/resources/kinds';
+import { effectiveKind, endpointConfigSchema, isResourceKind, servesHttp, webappConfigSchema } from '@/core/resources/kinds';
 import type { HttpFacts, KeyEndpoint, ProtocolKind, TestFacts } from '@/core/tests/generate';
 import { isProtocolKind, originOf, pathOf } from '@/core/tests/generate';
 import { OPENAPI_PATHS, openApiVersion } from '@/core/tests/openapi';
@@ -93,10 +93,10 @@ export async function discoverOpenApi(resource: { id: string; kind: string; conf
   return null;
 }
 
-function apiHttp(config: ApiConfig, derived: Derived): Omit<HttpFacts, 'endpoints' | 'openapi'> | null {
+function apiHttp(config: WebappConfig, derived: Derived): Omit<HttpFacts, 'endpoints' | 'openapi'> | null {
   const target = config.health.target;
   const platformUrl = text(object(derived?.platformInfo)?.url);
-  const base = (target && originOf(target)) || (platformUrl && originOf(platformUrl)) || null;
+  const base = (config.url && originOf(config.url)) || (target && originOf(target)) || (platformUrl && originOf(platformUrl)) || null;
   if (!base) return null;
   return {
     base,
@@ -125,8 +125,8 @@ export async function factsFor(projectId: string, resourceId: string, options: {
   const kind = memberKind(resource.kind, resource.config);
   if (!kind || resource.kind === 'cluster') return null;
   let base: Omit<HttpFacts, 'endpoints' | 'openapi'> | null = null;
-  if (kind === 'api') {
-    const parsed = apiConfigSchema.safeParse(resource.config);
+  if (servesHttp(kind)) {
+    const parsed = webappConfigSchema.safeParse(resource.config);
     if (parsed.success) base = apiHttp(parsed.data, await derivedOf(resource.id));
   } else if (kind === 'endpoint') {
     const parsed = endpointConfigSchema.safeParse(resource.config);
@@ -190,12 +190,12 @@ export async function sandboxFacts(projectId: string, resourceId: string): Promi
     const platformImage = text(object(derived?.platformInfo)?.image);
     const marker = revision.image || platformImage ? null : await prisma.deployMarker.findFirst({ where: { resourceId: resource.id, image: { not: null } }, orderBy: { at: 'desc' }, select: { image: true } });
     const image = revision.image ?? platformImage ?? marker?.image ?? null;
-    const health = kind === 'api' ? apiConfigSchema.safeParse(resource.config) : null;
+    const health = servesHttp(kind) ? webappConfigSchema.safeParse(resource.config) : null;
     const endpoint = kind === 'endpoint' ? endpointConfigSchema.safeParse(resource.config) : null;
-    const target = health?.success ? health.data.health.target : endpoint?.success ? endpoint.data.target : '';
+    const target = health?.success ? health.data.health.target || health.data.url : endpoint?.success ? endpoint.data.target : '';
     primary = {
       name: resource.name,
-      kind: kind as SandboxKind,
+      kind: kind === 'webapp' ? 'api' : (kind as SandboxKind),
       image,
       imageSource: revision.image ? 'revision' : platformImage ? 'container' : marker?.image ? 'deploy' : null,
       args: revision.args,

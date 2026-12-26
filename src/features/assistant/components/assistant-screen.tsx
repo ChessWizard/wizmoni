@@ -3,20 +3,28 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import type { RefObject } from 'react';
 import type { ActionView } from '@/core/claude/console';
 import type { Engine } from '@/core/claude/prompts';
+import type { FileView } from '@/core/files/model';
 import { describeError } from '@/core/format/errors';
+import { plainText } from '@/core/markdown/plain';
+import { useAllowed } from '@/features/access/components/access-provider';
+import { DropArea } from '@/features/claude-files/components/attach';
+import { FileCards } from '@/features/claude-files/components/file-cards';
+import type { Attachments } from '@/features/claude-files/use-attachments';
+import { useAttachments } from '@/features/claude-files/use-attachments';
 import type { ConversationSummary } from '@/services/assistant/conversations';
 import type { MessageKey } from '@/shared/i18n/translate';
-import { useTranslator } from '@/shared/i18n/provider';
+import { translateDynamic } from '@/shared/i18n/translate';
+import { useLocale, useTranslator } from '@/shared/i18n/provider';
 import { withBasePath } from '@/shared/lib/base-path';
 import { cn } from '@/shared/lib/cn';
 import { useFormat } from '@/shared/lib/format';
 import type { PageOf } from '@/shared/lib/use-paged';
 import { usePaged } from '@/shared/lib/use-paged';
+import { AutoRefresh } from '@/shared/ui/auto-refresh';
 import { Icon } from '@/shared/ui/icons';
-import { ConfirmButton, LoadMore } from '@/shared/ui/interactive';
+import { ConfirmButton, CopyButton, LoadMore } from '@/shared/ui/interactive';
 import { Markdown } from '@/shared/ui/markdown';
 import { Chip, Empty, Notice, PageHead, Panel } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
@@ -24,8 +32,11 @@ import { deleteChatAction, listConversationsAction, openChatAction } from '../ac
 import type { DraftChat } from '../draft';
 import { draftHref } from '../draft';
 import { highlightParts, searchWords } from '../highlight';
+import { readStream } from '../stream';
+import { useFitHeight } from '../use-fit-height';
 import { ActionCard } from './action-card';
 import { AnalysisView } from './ask-claude';
+import { Composer, MessageNotes, Typing } from './chat-bits';
 
 export type ChatSummary = ConversationSummary;
 
@@ -36,6 +47,7 @@ export interface ChatMessageRow {
   meta: Record<string, unknown> | null;
   at: number;
   actions?: ActionView[];
+  files?: FileView[];
 }
 
 export interface EngineStatus {
@@ -59,14 +71,30 @@ export interface BackgroundAnalysis {
 const ENGINE_LABEL: Record<string, MessageKey> = { api: 'assistant.engine.api', 'claude-code': 'assistant.engine.cli', agent: 'assistant.engine.agent' };
 
 interface StreamState {
+  question: string;
+  files: FileView[];
+  before: number;
   text: string;
   thinking: string;
   status: string | null;
   error: string | null;
   actions: ActionView[];
+  made: FileView[];
+  done: boolean;
+}
+
+interface StreamChunk {
+  kind: string;
+  text?: string;
+  status?: string;
+  message?: string;
+  params?: Record<string, string | number>;
+  action?: ActionView;
+  file?: FileView;
 }
 
 const SUGGESTIONS: MessageKey[] = ['assistant.suggest.health', 'assistant.suggest.capacity', 'assistant.suggest.scale', 'assistant.suggest.risks'];
+const MESSAGE_MAX = 8000;
 
 /**
  * One conversation. A draft has no record yet: the first question creates it, then the
@@ -80,22 +108,29 @@ function Conversation({
   project,
   messages,
   engine,
-  canOperate,
+  replying,
 }: {
   chatId: string | null;
   draft: DraftChat | null;
   project: { id: string; slug: string };
   messages: ChatMessageRow[];
   engine: string;
-  canOperate: boolean;
+  replying: boolean;
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
+  const locale = useLocale();
   const router = useRouter();
-  const [input, setInput] = useState('');
-  const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
   const [stream, setStream] = useState<StreamState | null>(null);
+  const attachments = useAttachments('chat', project.id);
   const list = useRef<HTMLDivElement>(null);
   const following = useRef(true);
+  const session = useRef(chatId);
+  const files = allowed('assistant.chat.files') ? attachments : null;
+  const busy = Boolean(stream && !stream.done);
+  const elsewhere = replying && !busy;
+  const saved = stream ? messages.length - stream.before : 0;
+  const live = stream && (!stream.done || saved < (stream.error ? 2 : 1)) ? stream : null;
 
   const onScroll = () => {
     const element = list.current;
@@ -105,7 +140,7 @@ function Conversation({
   useEffect(() => {
     const element = list.current;
     if (element && following.current && element.scrollHeight > element.clientHeight) element.scrollTop = element.scrollHeight;
-  }, [messages.length, stream?.text, pendingQuestion]);
+  }, [messages.length, stream?.text, stream?.question]);
 
   /* What the engine says it is doing: waiting for a paired machine, or reading the collected history. */
   const statusText = (status: string): string | null => {
@@ -115,92 +150,74 @@ function Conversation({
     if (kind === 'history.list') return t('assistant.status.historyList', { resource });
     if (kind === 'history.read') return t('assistant.status.historyRead', { resource });
     if (kind === 'logs.search') return t('assistant.status.logsSearch', { resource });
+    if (kind === 'file.create') return t('assistant.status.file', { name: resource });
     if (kind.startsWith('console.')) return t(kind === 'console.propose_change' ? 'assistant.status.propose' : 'assistant.status.console');
     return status || null;
   };
 
-  const send = async (question: string) => {
-    if (!question.trim() || stream) return;
-    setPendingQuestion(question);
-    setInput('');
-    setStream({ text: '', thinking: '', status: null, error: null, actions: [] });
+  const send = async (question: string, sent: Pick<Attachments, 'files' | 'ids' | 'clear'> | null) => {
+    if ((!question.trim() && !sent?.ids.length) || busy) return;
+    const update = (change: (state: StreamState) => StreamState) => setStream((current) => (current ? change(current) : current));
+    const fail = (error: string) => update((state) => ({ ...state, error: translateDynamic(locale, error, undefined, error), status: null, done: true }));
+    setStream({ question: question.trim(), files: sent?.files ?? [], before: messages.length, text: '', thinking: '', status: null, error: null, actions: [], made: [], done: false });
     following.current = true;
     requestAnimationFrame(() => {
       const element = list.current;
       if (element) element.scrollTo({ top: element.scrollHeight, behavior: 'smooth' });
     });
-    let id = chatId;
-    if (!id && draft) {
-      const created = await openChatAction(project.id, { resourceId: draft.resourceId, findingId: draft.findingId, title: draft.title, engine: draft.engine });
-      if ('error' in created) {
-        setStream({ text: '', thinking: '', status: null, error: created.error, actions: [] });
-        return;
-      }
-      id = created.id;
-    }
-    if (!id) return;
-    const response = await fetch(withBasePath(`/api/chat/${id}`), {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ message: question }),
-    });
-    if (!response.ok || !response.body) {
-      setStream({ text: '', thinking: '', status: null, error: await response.text(), actions: [] });
-      return;
-    }
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
     let failed = false;
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      let boundary = buffer.indexOf('\n\n');
-      while (boundary !== -1) {
-        const block = buffer.slice(0, boundary);
-        buffer = buffer.slice(boundary + 2);
-        boundary = buffer.indexOf('\n\n');
-        const data = block.split('\n').find((line) => line.startsWith('data: '));
-        if (!data) continue;
-        const chunk = JSON.parse(data.slice(6)) as { kind: string; text?: string; status?: string; message?: string; action?: ActionView };
-        setStream((current) => {
-          const state = current ?? { text: '', thinking: '', status: null, error: null, actions: [] };
-          if (chunk.kind === 'delta') return { ...state, text: state.text + (chunk.text ?? ''), status: null };
-          if (chunk.kind === 'thinking') return { ...state, thinking: state.thinking + (chunk.text ?? '') };
-          if (chunk.kind === 'status') return { ...state, status: statusText(chunk.status ?? '') };
-          if (chunk.kind === 'action' && chunk.action) return { ...state, actions: [...state.actions, chunk.action] };
-          if (chunk.kind === 'error') {
-            failed = true;
-            return { ...state, error: chunk.message ?? 'error' };
-          }
-          return state;
-        });
+    try {
+      if (!session.current && draft) {
+        const created = await openChatAction(project.id, { resourceId: draft.resourceId, findingId: draft.findingId, title: draft.title, engine: draft.engine });
+        if ('error' in created) return fail(created.error);
+        session.current = created.id;
       }
+      if (!session.current) return;
+      const response = await fetch(withBasePath(`/api/chat/${session.current}`), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ message: question, files: sent?.ids ?? [] }),
+      });
+      if (!response.ok || !response.body) return fail(await response.text());
+      sent?.clear();
+      await readStream<StreamChunk>(response.body, (chunk) => {
+        if (chunk.kind === 'delta') update((state) => ({ ...state, text: state.text + (chunk.text ?? ''), status: null }));
+        if (chunk.kind === 'thinking') update((state) => ({ ...state, thinking: state.thinking + (chunk.text ?? '') }));
+        if (chunk.kind === 'status') update((state) => ({ ...state, status: statusText(chunk.status ?? '') }));
+        if (chunk.kind === 'action' && chunk.action) update((state) => ({ ...state, actions: [...state.actions, chunk.action!] }));
+        if (chunk.kind === 'file' && chunk.file) update((state) => ({ ...state, made: [...state.made, chunk.file!] }));
+        if (chunk.kind === 'done') update((state) => ({ ...state, text: chunk.text ?? state.text, status: null }));
+        if (chunk.kind === 'error') {
+          failed = true;
+          update((state) => ({ ...state, error: translateDynamic(locale, chunk.message, chunk.params, chunk.message ?? 'error'), status: null }));
+        }
+      });
+    } catch {
+      failed = true;
+      update((state) => ({ ...state, error: t('assistant.error.lost'), status: null }));
     }
-    if (!chatId) {
-      router.replace(`/p/${project.slug}/assistant?s=${id}`, { scroll: false });
-      return;
-    }
-    router.refresh();
-    if (!failed) {
-      setStream(null);
-      setPendingQuestion(null);
-    }
+    update((state) => ({ ...state, done: true }));
+    if (!chatId && !failed) router.replace(`/p/${project.slug}/assistant?s=${session.current}`, { scroll: false });
+    else router.refresh();
+  };
+
+  const stop = () => {
+    if (session.current) void fetch(withBasePath(`/api/chat/${session.current}`), { method: 'DELETE' }).catch(() => undefined);
   };
 
   return (
-    <div className="panel chat-view">
+    <DropArea attachments={files} className="panel chat-view">
+      <AutoRefresh when={elsewhere} everyMs={3000} />
       <div className="messages" ref={list} onScroll={onScroll}>
-        {messages.length === 0 && !pendingQuestion ? (
+        {messages.length === 0 && !live ? (
           <div className="stack" style={{ margin: 'auto', maxWidth: 560, textAlign: 'center' }}>
             <Icon name="assistant" size={36} style={{ margin: '0 auto', color: 'var(--accent)' }} />
             <h3>{t('assistant.start.title')}</h3>
             <p className="muted small">{t('assistant.start.body')}</p>
-            {canOperate ? (
+            {allowed('assistant.chat') ? (
               <div className="row wrap" style={{ justifyContent: 'center' }}>
                 {SUGGESTIONS.map((key) => (
-                  <button key={key} type="button" className="btn btn-sm" onClick={() => void send(t(key))}>
+                  <button key={key} type="button" className="btn btn-sm" onClick={() => void send(t(key), null)}>
                     {t(key)}
                   </button>
                 ))}
@@ -215,63 +232,46 @@ function Conversation({
               {message.role === 'user' ? t('assistant.you') : t('assistant.claude')}
               {message.meta && typeof message.meta.model === 'string' ? <span className="faint">· {message.meta.model}</span> : null}
             </div>
-            {message.role === 'assistant' ? <Markdown text={message.content} /> : <div className="body">{message.content}</div>}
-            {message.actions?.map((action) => <ActionCard key={action.id} action={action} canOperate={canOperate} />)}
+            {message.role === 'assistant' ? <Markdown text={message.content} /> : message.content ? <div className="body">{message.content}</div> : null}
+            {message.files?.length ? <FileCards files={message.files} /> : null}
+            {message.actions?.map((action) => <ActionCard key={action.id} action={action} />)}
+            {message.role === 'assistant' ? (
+              <>
+                <MessageNotes meta={message.meta} />
+                {message.content ? (
+                  <div className="msg-tools">
+                    <CopyButton text={message.content} label="" />
+                  </div>
+                ) : null}
+              </>
+            ) : null}
           </div>
         ))}
-        {pendingQuestion && !messages.some((message) => message.role === 'user' && message.content === pendingQuestion && stream === null) ? (
+        {live && saved < 1 ? (
           <div className="msg user">
-            <div className="body">{pendingQuestion}</div>
+            {live.question ? <div className="body">{live.question}</div> : null}
+            {live.files.length ? <FileCards files={live.files} /> : null}
           </div>
         ) : null}
-        {stream ? (
-          <div className="msg assistant">
+        {live || elsewhere ? (
+          <div className="msg assistant" aria-busy={busy || elsewhere}>
             <div className="who">
               <Icon name="assistant" size={12} />
               {t('assistant.claude')} · {engine}
             </div>
-            {stream.thinking ? <div className="thinking">{stream.thinking}</div> : null}
-            {stream.text ? (
-              <Markdown text={stream.text} />
-            ) : stream.error ? null : (
-              <span className="typing">
-                <i />
-                <i />
-                <i />
-              </span>
-            )}
-            {stream.actions.map((action) => <ActionCard key={action.id} action={action} canOperate={canOperate} />)}
-            {stream.status ? <div className="faint xs">{stream.status}</div> : null}
-            {stream.error ? <div className="notice crit small">{stream.error}</div> : null}
+            {live?.thinking ? <div className="thinking">{live.thinking}</div> : null}
+            {live?.text ? <Markdown text={live.text} streaming={!live.done} /> : live?.error ? null : <Typing />}
+            {live?.made.length ? <FileCards files={live.made} /> : null}
+            {live?.actions.map((action) => <ActionCard key={action.id} action={action} />)}
+            {live?.status ? <div className="faint xs">{live.status}</div> : null}
+            {live?.error ? <div className="notice crit small">{live.error}</div> : null}
           </div>
         ) : null}
       </div>
-      {canOperate ? (
-        <form
-          className="composer"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void send(input);
-          }}
-        >
-          <textarea
-            className="textarea"
-            value={input}
-            onChange={(event) => setInput(event.target.value)}
-            placeholder={t('assistant.placeholder')}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && !event.shiftKey) {
-                event.preventDefault();
-                void send(input);
-              }
-            }}
-          />
-          <button type="submit" className="btn btn-primary" disabled={Boolean(stream) || !input.trim()}>
-            <Icon name="send" size={16} />
-          </button>
-        </form>
+      {allowed('assistant.chat') ? (
+        <Composer attachments={files} busy={busy || elsewhere} maxLength={MESSAGE_MAX} label={t('assistant.placeholder')} placeholder={t(files ? 'assistant.placeholderFiles' : 'assistant.placeholder')} onSend={(question) => void send(question, files)} onStop={stop} />
       ) : null}
-    </div>
+    </DropArea>
   );
 }
 
@@ -298,7 +298,7 @@ function BackgroundPanel({ items, focus }: { items: BackgroundAnalysis[]; focus:
                   {item.risk ? <Chip tone={RISK_TONE[item.risk] ?? 'muted'}>{t(`analysis.risk.${item.risk}` as MessageKey)}</Chip> : null}
                   <span className="xs faint">{format.ago(item.at)}</span>
                 </div>
-                <div className="small trunc">{item.summary ?? item.error ?? ''}</div>
+                <div className="small trunc">{item.summary ? plainText(item.summary) : (item.error ?? '')}</div>
               </button>
             ))}
           </div>
@@ -456,43 +456,28 @@ function ConversationList({ project, first, activeId, onPick }: { project: { id:
   );
 }
 
-function useFitHeight(ref: RefObject<HTMLDivElement | null>) {
-  useEffect(() => {
-    const element = ref.current;
-    if (!element) return;
-    const measure = () => element.style.setProperty('--convo-top', `${Math.max(0, Math.round(element.getBoundingClientRect().top + window.scrollY))}px`);
-    measure();
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
-    if (observer && element.previousElementSibling) observer.observe(element.previousElementSibling);
-    window.addEventListener('resize', measure);
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener('resize', measure);
-    };
-  }, [ref]);
-}
-
 export function AssistantScreen({
   project,
   chats,
   active,
   messages,
   status,
-  canOperate,
   background,
   focus,
   draft,
+  replying,
 }: {
   project: { id: string; slug: string };
   chats: PageOf<ChatSummary>;
   active: ChatSummary | null;
   messages: ChatMessageRow[];
   status: EngineStatus;
-  canOperate: boolean;
   background: BackgroundAnalysis[];
   focus: string | null;
   draft: (DraftChat & { scope: string | null }) | null;
+  replying: boolean;
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const router = useRouter();
   const shell = useRef<HTMLDivElement>(null);
@@ -542,7 +527,7 @@ export function AssistantScreen({
                 <Icon name="x" size={16} />
               </button>
             </div>
-            {canOperate ? (
+            {allowed('assistant.chat') ? (
               <div className="convo-new">
                 <div className="convo-new-row">
                   <SelectBox className="select select-sm" value={engine} onChange={(event) => setEngine(event.target.value as Engine)} aria-label={t('settings.engine')}>
@@ -586,7 +571,7 @@ export function AssistantScreen({
                 </h3>
                 <Chip tone="accent">{t(ENGINE_LABEL[active.engine] ?? 'assistant.engine.api')}</Chip>
                 {active.scope ? <Chip>{active.scope === 'finding' ? t('assistant.scope.finding') : active.scope}</Chip> : null}
-                {canOperate ? (
+                {allowed('assistant.chat') ? (
                   <ConfirmButton
                     label=""
                     icon="trash"
@@ -603,7 +588,7 @@ export function AssistantScreen({
                 ) : null}
               </div>
               {active.engine === 'claude-code' && !status.claudeCode.available ? <Notice tone="warn">{t('assistant.engine.cliMissing', { error: status.claudeCode.error ?? '' })}</Notice> : null}
-              <Conversation key={active.id} chatId={active.id} draft={null} project={project} messages={messages} engine={active.engine} canOperate={canOperate} />
+              <Conversation key={active.id} chatId={active.id} draft={null} project={project} messages={messages} engine={active.engine} replying={replying} />
               <div className="hint convo-hint">{t('assistant.contextNote')}</div>
             </>
           ) : draft ? (
@@ -614,7 +599,7 @@ export function AssistantScreen({
                 <Chip tone="accent">{t(ENGINE_LABEL[draft.engine] ?? 'assistant.engine.api')}</Chip>
                 {draft.scope ? <Chip>{draft.scope === 'finding' ? t('assistant.scope.finding') : draft.scope}</Chip> : null}
               </div>
-              <Conversation key="draft" chatId={null} draft={draft} project={project} messages={[]} engine={draft.engine} canOperate={canOperate} />
+              <Conversation key="draft" chatId={null} draft={draft} project={project} messages={[]} engine={draft.engine} replying={false} />
               <div className="hint convo-hint">{t('assistant.contextNote')}</div>
             </>
           ) : (

@@ -7,6 +7,7 @@ import type { FlowDefinition } from '@/core/deployflow/model';
 import type { Preflight } from '@/core/deployflow/preflight';
 import type { ScheduleResult } from '@/core/deployflow/schedule';
 import { CRON_PRESETS, MAX_SCHEDULE_LINKS, upcoming } from '@/core/deployflow/schedule';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { FlowRow } from '@/services/deployflow/flows';
 import type { ScheduleRow } from '@/services/deployflow/schedules';
 import { useNumberLocale, useTranslator } from '@/shared/i18n/provider';
@@ -334,7 +335,8 @@ function ScheduleEditor({ project, row, flows, catalog, open, onClose }: { proje
   );
 }
 
-export function SchedulesPanel({ project, schedules, flows, catalog, canConfigure }: { project: { id: string; slug: string }; schedules: ScheduleRow[]; flows: FlowRow[]; catalog: FlowCatalog; canConfigure: boolean }) {
+export function SchedulesPanel({ project, schedules, flows, catalog }: { project: { id: string; slug: string }; schedules: ScheduleRow[]; flows: FlowRow[]; catalog: FlowCatalog }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const when = useWhen();
   const [editing, setEditing] = useState<{ row: ScheduleRow | null } | null>(null);
@@ -344,7 +346,7 @@ export function SchedulesPanel({ project, schedules, flows, catalog, canConfigur
       title={t('deployflow.schedule.title')}
       icon="calendar"
       actions={
-        canConfigure ? (
+        allowed('delivery.deployFlows.manage') ? (
           <button type="button" className="btn btn-sm" onClick={() => setEditing({ row: null })}>
             <Icon name="plus" size={13} /> {t('deployflow.schedule.new')}
           </button>
@@ -359,7 +361,7 @@ export function SchedulesPanel({ project, schedules, flows, catalog, canConfigur
                 <strong className="small">{row.name}</strong>
                 <div className="row">
                   {!row.enabled ? <Chip tone="muted">{t('deployflow.schedule.off')}</Chip> : null}
-                  {canConfigure ? (
+                  {allowed('delivery.deployFlows.manage') ? (
                     <button type="button" className="icon-btn" aria-label={t('common.edit')} onClick={() => setEditing({ row })}>
                       <Icon name="edit" size={13} />
                     </button>

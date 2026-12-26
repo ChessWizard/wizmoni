@@ -6,7 +6,7 @@ import { ADVICE_PROMPT_MAX } from '@/core/auth/advisor';
 import type { CleanAdvice } from '@/core/auth/advisor';
 import { PROJECT_ROLES } from '@/core/auth/access';
 import type { Claims } from '@/core/auth/claims';
-import { AREAS, DEFAULT_CLAIMS, EDITABLE_ROLES, LEVELS, areasAbove, overridesAgainst } from '@/core/auth/claims';
+import { DEFAULT_CLAIMS, EDITABLE_ROLES, claimsFrom, givesTooMuch, overridesAgainst, parseClaims } from '@/core/auth/claims';
 import { ROLES, canAssign, canManagePerson } from '@/core/auth/roles';
 import type { AssistantGrants } from '@/core/claude/access';
 import { ASSISTANT_GRANTS, DEFAULT_ASSISTANT, grantsAbove } from '@/core/claude/access';
@@ -19,9 +19,11 @@ import type { PersonEvent } from '@/services/auth/people';
 import { personAccess, personHistory, projectChanges, roleBase, savePersonAccess } from '@/services/auth/people';
 import { prisma } from '@/services/db/client';
 import { getLocale } from '@/services/panel/locale';
+import { fileIdsSchema, withRequestFiles } from '@/services/files/request';
 import type { FormResult } from './actions';
 
-const claimsSchema = z.object(Object.fromEntries(AREAS.map((area) => [area, z.enum(LEVELS)])) as Record<(typeof AREAS)[number], z.ZodEnum<{ [K in (typeof LEVELS)[number]]: K }>>);
+const claimsSchema = z.custom<Claims>((value) => claimsFrom(value) !== null).transform((value) => claimsFrom(value) ?? value);
+const overridesSchema = z.record(z.string().max(80), z.string().max(12)).transform((value) => parseClaims(value));
 
 export async function saveRoleTemplateAction(role: string, claims: Claims): Promise<FormResult> {
   const actor = await requirePermission('admin');
@@ -30,7 +32,7 @@ export async function saveRoleTemplateAction(role: string, claims: Claims): Prom
   if (!parsedRole.success || !parsed.success) return { error: 'form.error.invalid' };
   if (!canAssign(actor.role, parsedRole.data)) return { error: 'users.error.role' };
   const [own, current] = await Promise.all([accessFor(actor, actor.role), roleBase(parsedRole.data)]);
-  if (areasAbove(own.claims, parsed.data, [current.claims, DEFAULT_CLAIMS[parsedRole.data]]).length) return { error: 'users.error.above' };
+  if (givesTooMuch(own.claims, parsed.data, [current.claims, DEFAULT_CLAIMS[parsedRole.data]])) return { error: 'users.error.above' };
   await saveRoleTemplate(parsedRole.data, parsed.data, actor.id);
   await audit('access.role', { role: parsedRole.data, claims: overridesAgainst(parsedRole.data, {}, parsed.data) }, { userId: actor.id });
   revalidatePath('/settings');
@@ -79,7 +81,8 @@ const userAccessSchema = z.object({
   role: z.enum(ROLES),
   claims: claimsSchema.nullable(),
   assistant: assistantSchema.nullable().optional(),
-  projects: z.array(z.object({ slug: z.string().max(120), role: z.enum(PROJECT_ROLES).nullable() })).max(200).default([]),
+  allProjects: z.boolean().optional(),
+  projects: z.array(z.object({ slug: z.string().max(120), role: z.enum(PROJECT_ROLES).nullable(), claims: overridesSchema.default({}) })).max(500).default([]),
 });
 
 export async function saveUserAccessAction(userId: string, input: z.input<typeof userAccessSchema>): Promise<FormResult> {
@@ -92,12 +95,12 @@ export async function saveUserAccessAction(userId: string, input: z.input<typeof
   const { role, claims } = parsed.data;
   if (!canManagePerson(actor, target) || !canAssign(actor.role, role)) return { error: 'users.error.role' };
   const [own, ownGrants, before, base] = await Promise.all([accessFor(actor, actor.role), assistantGrantsOf(actor.id), personAccess(target), roleBase(role)]);
-  if (claims && areasAbove(own.claims, claims, [before.claims, base.claims]).length) return { error: 'users.error.above' };
+  if (claims && givesTooMuch(own.claims, claims, [before.claims, base.claims])) return { error: 'users.error.above' };
   const assistant = parsed.data.assistant;
   if (assistant && grantsAbove(ownGrants, assistant, [before.assistant, base.assistant]).length) return { error: 'users.error.above' };
-  const projects = await projectChanges(actor.role, userId, parsed.data.projects);
-  if (projects.refused) return { error: 'members.error.above' };
-  const change = await savePersonAccess({ target, role, claims, assistant, projects: projects.changes, actorId: actor.id });
+  const projects = await projectChanges({ actor: { role: actor.role, claims: own.claims }, target, role, claims, wanted: parsed.data.projects });
+  if (projects.refused) return { error: projects.refused === 'role' ? 'members.error.above' : 'users.error.above' };
+  const change = await savePersonAccess({ target, role, claims, assistant, allProjects: parsed.data.allProjects ?? target.allProjects, projects: projects.changes, by: actor.name || actor.email });
   forgetRoleTemplates();
   await audit(
     'claims.user',
@@ -107,6 +110,8 @@ export async function saveUserAccessAction(userId: string, input: z.input<typeof
       from: target.role,
       to: role,
       changes: change.claims.map(({ area, from, to }) => ({ area, from, to })),
+      features: change.features,
+      ...(change.allProjects === null ? {} : { allProjects: change.allProjects }),
       granted: change.granted,
       revoked: change.revoked,
       projects: change.projects,
@@ -122,11 +127,12 @@ export async function personHistoryAction(userId: string): Promise<PersonEvent[]
   return personHistory(userId);
 }
 
-export async function adviseAccessAction(userId: string | null, prompt: string): Promise<{ advice: CleanAdvice; model: string } | { error: string }> {
+export async function adviseAccessAction(userId: string | null, prompt: string, files: unknown = []): Promise<{ advice: CleanAdvice; model: string } | { error: string }> {
   const actor = await requirePermission('admin');
   const text = prompt.trim().slice(0, ADVICE_PROMPT_MAX);
   if (text.length < 8) return { error: 'claims.advice.error.short' };
-  const result = await adviseAccess({ actorId: actor.id, actorRole: actor.role, userId, prompt: text, language: await getLocale() });
+  const language = await getLocale();
+  const result = await withRequestFiles(fileIdsSchema.parse(files), { ownerId: actor.id, place: 'access', projectId: null }, (attached) => adviseAccess({ actorId: actor.id, actorRole: actor.role, userId, prompt: text, language, files: attached }));
   if ('error' in result) return result;
   await audit('access.advised', { userId, role: result.advice.role, changes: result.advice.changes.length, projects: result.advice.projects.length, model: result.model }, { userId: actor.id });
   return result;

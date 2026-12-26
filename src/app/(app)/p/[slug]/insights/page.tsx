@@ -1,8 +1,9 @@
-import { permits } from '@/core/auth/claims';
-import { redirect } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { signatureOf } from '@/core/claude/playbook';
 import { OUTPUT_LANGUAGES } from '@/core/claude/prompts';
 import { effectiveParams, RULES } from '@/core/rules/catalog';
+import type { Feature } from '@/core/auth/features';
+import { openTabs, tabOf } from '@/core/auth/tabs';
 import { requireUser } from '@/services/auth/guard';
 import { analysesPage, analysisCounts, isAnalysisFilter, playbooksPage } from '@/services/claude/history';
 import { prisma } from '@/services/db/client';
@@ -23,6 +24,7 @@ import { TabNav } from '@/shared/ui/tab-nav';
 const TABS = ['findings', 'system', 'analyses', 'rules'] as const;
 type Tab = (typeof TABS)[number];
 const TAB_ICON: Record<Tab, IconName> = { findings: 'alert', system: 'topology', analyses: 'assistant', rules: 'shield' };
+const TAB_FEATURE: Partial<Record<Tab, Feature>> = { system: 'insights.system', analyses: 'insights.analyses', rules: 'insights.rules' };
 
 export default async function InsightsPage({
   params,
@@ -35,9 +37,10 @@ export default async function InsightsPage({
   const query = await searchParams;
   const [, project, t] = await Promise.all([requireUser(), loadProjectArea(slug, 'insights'), serverTranslator()]);
   if (query.tab === 'capacity') redirect(`/p/${project.slug}/planning?tab=whatif`);
-  const tab: Tab = (TABS as readonly string[]).includes(query.tab ?? '') ? (query.tab as Tab) : 'findings';
+  const tabs = openTabs(project.access, TABS, TAB_FEATURE);
+  const tab = tabOf(query.tab, tabs);
+  if (!tab) notFound();
   const base = `/p/${project.slug}/insights`;
-  const canOperate = permits(project.access, 'insights', 'operate');
 
   let body: React.ReactNode = null;
   if (tab === 'findings') {
@@ -54,7 +57,6 @@ export default async function InsightsPage({
     body = (
       <FindingsView
         project={{ id: project.id, slug: project.slug }}
-        canOperate={canOperate}
         first={first}
         focused={focused}
         counts={counts}
@@ -78,7 +80,7 @@ export default async function InsightsPage({
     );
   } else if (tab === 'system') {
     const model = await systemModel(project.id);
-    body = <SystemView project={{ id: project.id, slug: project.slug }} model={model} canOperate={canOperate} />;
+    body = <SystemView project={{ id: project.id, slug: project.slug }} model={model} />;
   } else if (tab === 'analyses') {
     const view = query.view === 'playbooks' ? 'playbooks' : 'analyses';
     const filter: AnalysisFilter = isAnalysisFilter(query.kind) ? query.kind : 'all';
@@ -96,7 +98,6 @@ export default async function InsightsPage({
         playbooks={playbooks}
         counts={counts}
         selectedId={query.a ?? null}
-        canOperate={canOperate}
       />
     );
   } else {
@@ -105,7 +106,6 @@ export default async function InsightsPage({
     body = (
       <RulesView
         projectId={project.id}
-        canConfigure={permits(project.access, 'insights', 'configure')}
         rules={RULES.map((rule) => {
           const override = byKey.get(rule.key);
           return {
@@ -125,7 +125,7 @@ export default async function InsightsPage({
   return (
     <div className="page">
       <PageHead eyebrow={t('nav.section.observe')} title={t('insights.title')} lede={t('insights.lede')} />
-      <TabNav label={t('insights.title')} skeleton="list" items={TABS.map((item) => ({ href: item === 'findings' ? base : `${base}?tab=${item}`, label: t(`insights.tab.${item}`), icon: TAB_ICON[item], on: tab === item }))} />
+      <TabNav label={t('insights.title')} skeleton="list" items={tabs.map((item) => ({ href: item === 'findings' ? base : `${base}?tab=${item}`, label: t(`insights.tab.${item}`), icon: TAB_ICON[item], on: tab === item }))} />
       {body}
     </div>
   );

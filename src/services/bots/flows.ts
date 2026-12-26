@@ -5,10 +5,13 @@ import { RUN_STATUSES } from '@/core/botflow/engine';
 import type { FlowDefinition, FlowForm, FlowView } from '@/core/botflow/model';
 import { FLOW_NAME_MAX, MAX_FLOWS, MAX_FLOW_BYTES, emptyFlow, flowDefinitionSchema, secretVariables, shapeOf, stepById } from '@/core/botflow/model';
 import { relink } from '@/core/botflow/plan';
+import type { FlowTiming } from '@/core/botflow/schedule';
+import { closedOf, flowTimingSchema, timingOf } from '@/core/botflow/schedule';
+import { freeName } from '@/core/bots/transfer';
 import { decryptJson, decryptSecret, encryptJson, encryptSecret } from '@/services/auth/crypto';
 import { prisma } from '@/services/db/client';
 
-export const RUN_STARTS = ['word', 'button', 'claude', 'menu', 'form'] as const;
+export const RUN_STARTS = ['word', 'button', 'claude', 'menu', 'form', 'test'] as const;
 export type RunStart = (typeof RUN_STARTS)[number];
 
 export const STATS_DAYS = 30;
@@ -26,6 +29,7 @@ export interface FlowRecord {
   name: string;
   description: string;
   enabled: boolean;
+  timing: FlowTiming;
   position: number;
   definition: FlowDefinition;
   revision: number;
@@ -49,6 +53,7 @@ export function flowRecord(row: BotFlow): FlowRecord {
     name: row.name,
     description: row.description,
     enabled: row.enabled,
+    timing: timingOf(row.timing),
     position: row.position,
     definition,
     revision: row.revision,
@@ -69,12 +74,12 @@ export async function flowById(botId: string, id: string): Promise<FlowRecord | 
   return row ? flowRecord(row) : null;
 }
 
-export async function liveFlows(botId: string): Promise<Map<string, FlowView>> {
-  const rows = await prisma.botFlow.findMany({ where: { botId, enabled: true, live: { not: Prisma.DbNull } }, orderBy: [{ position: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true, description: true, live: true } });
+export async function liveFlows(botId: string, now = Date.now()): Promise<Map<string, FlowView>> {
+  const rows = await prisma.botFlow.findMany({ where: { botId, enabled: true, live: { not: Prisma.DbNull } }, orderBy: [{ position: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true, description: true, live: true, timing: true } });
   const out = new Map<string, FlowView>();
   for (const row of rows) {
     const definition = definitionOf(row.live);
-    if (definition) out.set(row.id, { id: row.id, name: row.name, description: row.description, definition });
+    if (definition) out.set(row.id, { id: row.id, name: row.name, description: row.description, definition, closed: closedOf(timingOf(row.timing), now) });
   }
   return out;
 }
@@ -124,6 +129,26 @@ export async function createFlows(botId: string, forms: readonly FlowForm[], act
   });
 }
 
+export async function insertFlows(tx: Prisma.TransactionClient, botId: string, flows: readonly (FlowForm & { timing: FlowTiming })[], actorId: string): Promise<string[]> {
+  const names = new Set<string>();
+  const ids: string[] = [];
+  for (const [position, flow] of flows.entries()) {
+    const name = freeName(flow.name, names, FLOW_NAME_MAX);
+    names.add(name.toLocaleLowerCase('en'));
+    const row = await tx.botFlow.create({ data: { botId, name, description: flow.description, definition: stored(flow.definition), timing: { ...flow.timing, pause: null }, position, createdById: actorId } });
+    ids.push(row.id);
+  }
+  const places = new Map(ids.map((id, index) => [`#${index + 1}`, id]));
+  for (const [index, flow] of flows.entries()) {
+    if (flow.definition.steps.some((step) => step.kind === 'flow' && places.has(step.flow))) await tx.botFlow.update({ where: { id: ids[index] }, data: { definition: stored(relink(flow.definition, places)) } });
+  }
+  return ids;
+}
+
+export async function releaseFlow(botId: string, id: string, definition: FlowDefinition, enabled: boolean): Promise<void> {
+  await prisma.botFlow.updateMany({ where: { id, botId }, data: { live: stored(definition), version: { increment: 1 }, publishedAt: new Date(), enabled } });
+}
+
 export async function flowNameTaken(botId: string, name: string, exceptId: string): Promise<boolean> {
   return Boolean(await prisma.botFlow.findFirst({ where: { botId, name: { equals: name, mode: 'insensitive' }, id: { not: exceptId } }, select: { id: true } }));
 }
@@ -159,6 +184,14 @@ export async function setFlowEnabled(botId: string, id: string, enabled: boolean
   return flowRecord(await prisma.botFlow.update({ where: { id }, data: { enabled } }));
 }
 
+export async function setFlowTiming(botId: string, id: string, change: (timing: FlowTiming) => FlowTiming): Promise<FlowRecord> {
+  const row = await prisma.botFlow.findFirst({ where: { id, botId } });
+  if (!row) throw new FlowProblem('botflow.error.missing');
+  const next = flowTimingSchema.safeParse(change(timingOf(row.timing)));
+  if (!next.success) throw new FlowProblem(next.error.issues[0]?.message.startsWith('botflow.') ? next.error.issues[0].message : 'botflow.error.invalid');
+  return flowRecord(await prisma.botFlow.update({ where: { id }, data: { timing: next.data } }));
+}
+
 export async function deleteFlow(botId: string, id: string): Promise<boolean> {
   const { count } = await prisma.botFlow.deleteMany({ where: { id, botId } });
   return count > 0;
@@ -178,7 +211,7 @@ export async function copyFlows(tx: Prisma.TransactionClient, fromBotId: string,
   const rows = await tx.botFlow.findMany({ where: { botId: fromBotId }, orderBy: [{ position: 'asc' }, { createdAt: 'asc' }] });
   const ids = new Map<string, string>();
   for (const row of rows) {
-    const copy = await tx.botFlow.create({ data: { botId: toBotId, name: row.name, description: row.description, definition: row.definition as Prisma.InputJsonValue, position: row.position, createdById: actorId } });
+    const copy = await tx.botFlow.create({ data: { botId: toBotId, name: row.name, description: row.description, definition: row.definition as Prisma.InputJsonValue, timing: { ...timingOf(row.timing), pause: null }, position: row.position, createdById: actorId } });
     ids.set(row.id, copy.id);
   }
   for (const row of rows) {
@@ -232,6 +265,8 @@ export interface StoredRun {
   conversationId: string;
   channelId: string;
   contact: FlowContact;
+  testId: string | null;
+  testPart: number;
   run: FlowRun;
   wakeAt: number | null;
   updatedAt: number;
@@ -253,6 +288,8 @@ export function storedRun(row: BotFlowRun): StoredRun {
     conversationId: row.conversationId,
     channelId: row.channelId,
     contact,
+    testId: row.testId,
+    testPart: row.testPart,
     run: {
       id: row.id,
       status: (RUN_STATUSES as readonly string[]).includes(row.status) ? (row.status as RunStatus) : 'failed',
@@ -292,19 +329,19 @@ export async function replaceRuns(conversationId: string, exceptId: string | nul
   await prisma.botFlowRun.updateMany({ where: { conversationId, status: 'active', ...(exceptId ? { id: { not: exceptId } } : {}) }, data: { status: 'replaced', wakeAt: null, endedAt: new Date() } });
 }
 
-export async function openRun(input: { botId: string; flowId: string; conversationId: string; channelId: string; contact: FlowContact; startedBy: RunStart; at: number }): Promise<string> {
+export async function openRun(input: { botId: string; flowId: string; conversationId: string; channelId: string; contact: FlowContact; startedBy: RunStart; at: number; test?: { id: string; part: number } | null }): Promise<string> {
   await replaceRuns(input.conversationId);
   const row = await prisma.botFlowRun.create({
-    data: { botId: input.botId, flowId: input.flowId, conversationId: input.conversationId, channelId: input.channelId, contact: { ...input.contact }, startedBy: input.startedBy, state: {}, startedAt: new Date(input.at) },
+    data: { botId: input.botId, flowId: input.flowId, conversationId: input.conversationId, channelId: input.channelId, contact: { ...input.contact }, startedBy: input.startedBy, state: {}, startedAt: new Date(input.at), ...(input.test ? { testId: input.test.id, testPart: input.test.part } : {}) },
     select: { id: true },
   });
   return row.id;
 }
 
-export async function saveRun(run: FlowRun, flows: ReadonlyMap<string, FlowView>, seenBefore: Readonly<Record<string, number>>, wakeAt: number | null, now: number): Promise<void> {
+export async function saveRun(run: FlowRun, flows: ReadonlyMap<string, FlowView>, seenBefore: Readonly<Record<string, number>>, wakeAt: number | null, now: number, counted = true): Promise<void> {
   const { state, sealed } = split(run, flows);
   const at = new Date(now);
-  const visits = Object.entries(run.state.seen).flatMap(([key, count]) => {
+  const visits = Object.entries(counted ? run.state.seen : {}).flatMap(([key, count]) => {
     const [flowId, stepId] = key.split(':');
     const added = count - (seenBefore[key] ?? 0);
     return added > 0 && stepId && flows.has(flowId) ? [{ flowId, stepId, added }] : [];
@@ -358,9 +395,9 @@ export interface FlowStats {
   lastAt: number | null;
 }
 
-export async function flowStats(botId: string, now = Date.now()): Promise<Map<string, FlowStats>> {
+export async function flowStats(botId: string | readonly string[], now = Date.now()): Promise<Map<string, FlowStats>> {
   const since = new Date(now - STATS_DAYS * 86_400_000);
-  const rows = await prisma.botFlowRun.groupBy({ by: ['flowId', 'status'], where: { botId, startedAt: { gte: since } }, _count: { _all: true }, _max: { startedAt: true } });
+  const rows = await prisma.botFlowRun.groupBy({ by: ['flowId', 'status'], where: { botId: typeof botId === 'string' ? botId : { in: [...botId] }, testId: null, startedAt: { gte: since } }, _count: { _all: true }, _max: { startedAt: true } });
   const out = new Map<string, FlowStats>();
   for (const row of rows) {
     const stats = out.get(row.flowId) ?? { started: 0, finished: 0, active: 0, failed: 0, lastAt: null };
@@ -375,9 +412,16 @@ export async function flowStats(botId: string, now = Date.now()): Promise<Map<st
   return out;
 }
 
+export async function flowReach(flowIds: readonly string[], now = Date.now()): Promise<Map<string, Record<string, number>>> {
+  const out = new Map<string, Record<string, number>>();
+  if (!flowIds.length) return out;
+  const rows = await prisma.botFlowVisit.groupBy({ by: ['flowId', 'stepId'], where: { flowId: { in: [...flowIds] }, firstAt: { gte: new Date(now - STATS_DAYS * 86_400_000) } }, _count: { _all: true } });
+  for (const row of rows) out.set(row.flowId, { ...out.get(row.flowId), [row.stepId]: row._count._all });
+  return out;
+}
+
 export async function stepReach(flowId: string, now = Date.now()): Promise<Record<string, number>> {
-  const rows = await prisma.botFlowVisit.groupBy({ by: ['stepId'], where: { flowId, firstAt: { gte: new Date(now - STATS_DAYS * 86_400_000) } }, _count: { _all: true } });
-  return Object.fromEntries(rows.map((row) => [row.stepId, row._count._all]));
+  return (await flowReach([flowId], now)).get(flowId) ?? {};
 }
 
 export interface FlowRunView {
@@ -401,7 +445,7 @@ export async function flowRuns(botId: string, flowId: string, filter: { cursor?:
   const take = Math.min(1000, Math.max(1, filter.take ?? 25));
   const [rows, flows] = await Promise.all([
     prisma.botFlowRun.findMany({
-      where: { botId, flowId, ...(filter.status ? { status: filter.status } : {}) },
+      where: { botId, flowId, testId: null, ...(filter.status ? { status: filter.status } : {}) },
       orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
       take: take + 1,
       ...(filter.cursor ? { cursor: { id: filter.cursor }, skip: 1 } : {}),

@@ -73,13 +73,13 @@ Endpoint kaynağı bir HTTP ya da TCP adresini kendi aralığında kontrol eder:
 |---|---|---|
 | Tüketir | Servis → hub | Bir JetStream consumer'ı (stream ve durable adı) ya da bir core subject |
 | Üretir | Servis → hub | Yayınladığı subject'lerle birlikte bir stream |
-| Çağırır | Servis → endpoint ya da servis → servis | Bir not; örneğin yol ya da amaç |
-| Kullanır | Servis → depo | Bir not; trafiği deponun işlemleri temsil eder ve çökmüş bir depo ilişkiyi durmuş olarak işaretler |
+| Çağırır | Servis → endpoint ya da servis → servis | Bir not; örneğin yol ya da amaç. Bir web sunucusu önünde durduğu servisleri çağırır |
+| Kullanır | Servis → depo ya da ZITADEL | Bir not; trafiği deponun işlemleri ya da ZITADEL'e gelen istekler temsil eder. Çökmüşse ilişki durmuş olarak işaretlenir |
 | Bağımlıdır | Herhangi bir kaynak → herhangi bir diğeri | Bir not. Ölçülen bir akış yoktur: biri çalışmak için diğerine ihtiyaç duyar; örneğin başka bir sunucuya ihtiyaç duyan bir sunucu. Diğeri arızalandığında bu kaynak onun etki alanında görünür. |
 
 Bir [cluster](21-clusters.md)'a ait bir NATS sunucusuna giden ilişkiler cluster'a aittir; cluster her replike stream'i bir kez okur ve cluster sayfası mevcut ilişkileri geçmişleriyle birlikte oraya taşır.
 
-Harita kaynakları role göre sütunlara dizer — yalnızca yayınlayan servisler, kanallarıyla hub'lar, servisler, depolar ve endpoint'ler — ve her ilişkiyi oranı ve backlog'uyla, diğer kutuya bakan kenardan çıkan bir eğri olarak çizer; aynı iki kutu arasındaki birden fazla ilişki üst üste binmek yerine yelpaze gibi açılır. Çağrılar noktalı, bağımlılıklar kesik çizgilidir. Bir cluster, üyeleri içinde duran tek bir çerçeveli kutudur. Bir kaynağın üzerine gelince bağlı olmadığı her şey soluklaşır.
+Harita kaynakları role göre sütunlara dizer — yalnızca yayınlayan servisler, kanallarıyla hub'lar, servisler, depolar ve endpoint'ler — ve her ilişkiyi oranı ve backlog'uyla, diğer kutuya bakan kenardan çıkan bir eğri olarak çizer; aynı iki kutu arasındaki birden fazla ilişki üst üste binmek yerine yelpaze gibi açılır. Çağrılar noktalı, bağımlılıklar kesik çizgilidir. Bir cluster ya da [ürün grubu](03-projects-resources.md#ürün-grubu-ayarları), üyeleri içinde duran tek bir çerçeveli kutudur. Bir kaynağın üzerine gelince bağlı olmadığı her şey soluklaşır.
 
 **Düzenle** kutuları istediğin yere sürüklemeni sağlar (bu sırada bağlantılar kapalıdır); kutular 8 piksellik bir ızgaraya oturur, klavyeyle odaklanan bir kutu ok tuşlarıyla, Shift ile daha uzağa taşınır. **Yerleşimi kaydet** (yöneticiler) konumları projedeki herkes için saklar; **Otomatik yerleşim** sütunlara geri döner. Sonradan eklenen bir kutu, sen taşıyana kadar otomatik bir yer alır.
 

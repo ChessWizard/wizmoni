@@ -3,25 +3,18 @@
 import { revalidatePath } from 'next/cache';
 import type { WatchConfig } from '@/core/delivery/regression';
 import { watchConfig, watchConfigSchema } from '@/core/delivery/regression';
+import { allows } from '@/core/auth/claims';
 import { audit } from '@/services/audit/log';
-import { Forbidden, requireAccess } from '@/services/auth/guard';
+import { requireFeature } from '@/services/auth/guard';
 import { projectWatchConfig, saveWatchConfig } from '@/services/delivery/regression';
 
 export async function regressionSettingsAction(projectId: string): Promise<{ config: WatchConfig; canConfigure: boolean }> {
-  await requireAccess('delivery', 'view', projectId);
-  const config = await projectWatchConfig(projectId);
-  const canConfigure = await requireAccess('delivery', 'configure', projectId).then(
-    () => true,
-    (error) => {
-      if (error instanceof Forbidden) return false;
-      throw error;
-    },
-  );
-  return { config, canConfigure };
+  const user = await requireFeature('delivery.regression', projectId);
+  return { config: await projectWatchConfig(projectId), canConfigure: allows(user.access, 'delivery.regression.manage') };
 }
 
 export async function saveRegressionSettingsAction(projectId: string, input: unknown): Promise<{ ok: true; config: WatchConfig } | { error: string }> {
-  const user = await requireAccess('delivery', 'configure', projectId);
+  const user = await requireFeature('delivery.regression.manage', projectId);
   const parsed = watchConfigSchema.safeParse(input);
   if (!parsed.success) return { error: 'delivery.watch.settings.invalid' };
   const config = watchConfig(parsed.data);

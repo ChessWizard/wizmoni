@@ -2,8 +2,10 @@ import type { ResourceKind } from '@/core/resources/kinds';
 import type { Grant, RemoteCommand, RemoteState, RemoteType } from '@/core/remote/model';
 import { keepsContents, offersServices, readState, remoteKeysIn, remoteServicesIn, standingOfRemote } from '@/core/remote/model';
 import type { RemoteStanding } from '@/core/remote/model';
-import { MACHINE_SERVICE, draftsOf, spotOf } from '@/core/remote/drafts';
+import { MACHINE_SERVICE, draftOf, kindChoices, machineDraft, recognizeService, spotOf, spotsOf } from '@/core/remote/drafts';
+import type { RecognitionReason } from '@/core/resources/recognize';
 import { prisma } from '@/services/db/client';
+import { remoteImages } from './images';
 import { codeOfLink } from './links';
 import { sessionForKey } from './tunnel';
 
@@ -13,6 +15,19 @@ export interface RemoteResource {
   kind: ResourceKind;
 }
 
+export interface RemoteSuggestion {
+  kind: ResourceKind;
+  choices: ResourceKind[];
+  label: string | null;
+  engine: string | null;
+  framework: string | null;
+  helper: boolean;
+  sure: boolean;
+  reason: RecognitionReason;
+  clue: string;
+  needsAddress: boolean;
+}
+
 export interface RemoteServiceView {
   name: string;
   title: string;
@@ -20,6 +35,7 @@ export interface RemoteServiceView {
   container: string;
   state: string;
   resource: RemoteResource | null;
+  suggestion: RemoteSuggestion;
 }
 
 export interface RemoteLinkView {
@@ -65,6 +81,12 @@ export interface RemotePlace {
 
 const time = (value: string | null) => (value ? Date.parse(value) : null);
 
+function suggestionOf(service: RemoteState['services'][number], key: string, image: string | undefined): RemoteSuggestion {
+  const { kind, label, engine, framework, helper, sure, reason, clue } = recognizeService(service, image);
+  const address = draftOf(service, key, { kind: 'zitadel', image }).config.url;
+  return { kind, choices: [...new Set([kind, ...kindChoices(service)])], label, engine, framework, helper, sure, reason, clue, needsAddress: !address };
+}
+
 export async function remotePlaceOf(projectId: string, config: unknown, now = Date.now()): Promise<RemotePlace | null> {
   const [key] = remoteKeysIn(config);
   const link = key ? await prisma.remoteLink.findFirst({ where: { key, server: { installation: { projectId } } }, select: { state: true, endedAt: true, confirmedAt: true, server: { select: { name: true } } } }) : null;
@@ -85,13 +107,15 @@ export async function remoteView(installationId: string, projectId: string, now 
     const spot = spotOf(kind as ResourceKind, config);
     if (spot && !spots.has(spot)) spots.set(spot, { id, name, kind: kind as ResourceKind });
   }
-  return servers.map((server) => {
+  return Promise.all(servers.map(async (server) => {
     const base = { id: server.id, name: server.name, role: server.role, connected: server.connectedAt !== null };
     const link = server.remote;
     if (!link) return { ...base, link: null };
     const session = sessionForKey(link.key);
     const state = session?.state ?? readState(link.state);
-    const found = new Map(draftsOf(state, link.key).map((draft) => [draft.service, spots.get(spotOf(draft.kind, draft.config) ?? '') ?? null]));
+    const machine = spots.get(spotOf('machine', machineDraft(link.key).config) ?? '') ?? null;
+    const images = link.endedAt ? new Map<string, string>() : await remoteImages(projectId, link.key, state);
+    const found = new Map(state.services.map((service) => [service.name, spotsOf(service, link.key).flatMap((spot) => spots.get(spot) ?? [])[0] ?? null]));
     const endedAt = link.endedAt?.getTime() ?? null;
     return {
       ...base,
@@ -111,13 +135,13 @@ export async function remoteView(installationId: string, projectId: string, now 
         until: time(state.until),
         console: session ? time(state.console) : null,
         machine: state.machine,
-        machineResource: found.get(MACHINE_SERVICE) ?? null,
-        services: state.services.map((service) => ({ name: service.name, title: service.title, type: service.type, container: service.container, state: service.state, resource: found.get(service.name) ?? null })),
-        missing: [...found].filter(([, resource]) => resource === null).map(([name]) => name),
+        machineResource: machine,
+        services: state.services.map((service) => ({ name: service.name, title: service.title, type: service.type, container: service.container, state: service.state, resource: found.get(service.name) ?? null, suggestion: suggestionOf(service, link.key, service.image || images.get(service.name.toLowerCase())) })),
+        missing: [...(machine ? [] : [MACHINE_SERVICE]), ...[...found].filter(([, resource]) => resource === null).map(([name]) => name)],
         commands: state.commands,
         settings: state.settings?.count ?? null,
         problem: state.problem,
       },
     };
-  });
+  }));
 }

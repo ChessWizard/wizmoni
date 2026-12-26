@@ -8,18 +8,21 @@ import { RUN_STATUSES } from '@/core/botflow/engine';
 import type { FlowForm, FlowView } from '@/core/botflow/model';
 import { CLAUDE_USES, FLOW_NAME_MAX, MAX_FLOWS, SECRET_NAME, flowDefinitionSchema, flowFormSchema } from '@/core/botflow/model';
 import { MAX_DESIGN_FLOWS, MAX_DESIGN_TURNS, MAX_FLOW_PROMPT, relink } from '@/core/botflow/plan';
-import { MAX_DESIGN_PDF_BYTES, MAX_DESIGN_REFERENCE } from '@/core/bots/design';
+import type { FlowTiming } from '@/core/botflow/schedule';
+import { RUNNING_RULES, flowTimingSchema } from '@/core/botflow/schedule';
+import { MAX_DESIGN_REFERENCE } from '@/core/bots/design';
 import { OUTSIDE_MODES, botConfigSchema } from '@/core/bots/model';
 import { isTimeZone } from '@/core/flows/cron';
 import { describeError } from '@/core/format/errors';
+import { fileIdsSchema, withRequestFiles } from '@/services/files/request';
 import { whatsappStoredSchema } from '@/core/whatsapp/model';
 import { audit } from '@/services/audit/log';
-import { requireAccess } from '@/services/auth/guard';
+import { requireFeature } from '@/services/auth/guard';
 import { flowAnswer, flowPick } from '@/services/bots/flow-claude';
 import type { FlowDesignResult } from '@/services/bots/flow-designer';
 import { designFlows } from '@/services/bots/flow-designer';
 import type { FlowRecord, FlowRunView } from '@/services/bots/flows';
-import { FlowProblem, botFlows, createFlows, deleteFlow, deleteFlowSecret, flowById, flowRuns, flowSecretNames, flowSecrets, moveFlow, publishFlow, restoreFlow, saveFlow, saveFlowSecret, setFlowEnabled } from '@/services/bots/flows';
+import { FlowProblem, botFlows, createFlows, deleteFlow, deleteFlowSecret, flowById, flowRuns, flowSecretNames, flowSecrets, moveFlow, publishFlow, restoreFlow, saveFlow, saveFlowSecret, setFlowEnabled, setFlowTiming } from '@/services/bots/flows';
 import { closureOf, flowIssues, flowNumbers, flowViewOf } from '@/services/bots/flow-views';
 import type { BotRecord } from '@/services/bots/repo';
 import { botById, updateBot } from '@/services/bots/repo';
@@ -57,7 +60,7 @@ export type FlowSource = (typeof SOURCES)[number];
 const createSchema = z.object({ source: z.enum(SOURCES), flows: z.array(flowFormSchema).min(1).max(MAX_FLOWS) });
 
 export async function createFlowsAction(botId: string, input: { source: FlowSource; flows: unknown[] }): Promise<{ ids: string[] } | Failure> {
-  const user = await requireAccess('bots', 'configure');
+  const user = await requireFeature('bots.flows.edit');
   const bot = await botById(botId);
   if (!bot) return { error: 'bots.error.missing' };
   const parsed = createSchema.safeParse(input);
@@ -77,7 +80,7 @@ export async function createFlowsAction(botId: string, input: { source: FlowSour
 }
 
 export async function duplicateFlowAction(botId: string, id: string): Promise<{ ids: string[] } | Failure> {
-  await requireAccess('bots', 'configure');
+  await requireFeature('bots.flows.edit');
   const flow = await flowById(botId, id);
   if (!flow) return { error: 'botflow.error.missing' };
   const settings = { ...flow.definition.settings, words: [] };
@@ -85,7 +88,7 @@ export async function duplicateFlowAction(botId: string, id: string): Promise<{ 
 }
 
 export async function saveFlowAction(botId: string, id: string, input: unknown, revision: number): Promise<{ flow: FlowRecord } | Failure> {
-  const user = await requireAccess('bots', 'configure');
+  const user = await requireFeature('bots.flows.edit');
   const bot = await botById(botId);
   if (!bot) return { error: 'bots.error.missing' };
   const parsed = flowFormSchema.safeParse(input);
@@ -98,13 +101,13 @@ export async function saveFlowAction(botId: string, id: string, input: unknown, 
 }
 
 export async function currentFlowAction(botId: string, id: string): Promise<{ flow: FlowRecord } | Failure> {
-  await requireAccess('bots', 'configure');
+  await requireFeature('bots.flows.edit');
   const flow = await flowById(botId, id);
   return flow ? { flow } : { error: 'botflow.error.missing' };
 }
 
 export async function publishFlowAction(botId: string, id: string, revision: number, enable: boolean): Promise<{ flow: FlowRecord } | Failure> {
-  const user = await requireAccess('bots', 'configure');
+  const user = await requireFeature('bots.flows.publish');
   const [bot, flow] = await Promise.all([botById(botId), flowById(botId, id)]);
   if (!bot) return { error: 'bots.error.missing' };
   if (!flow) return { error: 'botflow.error.missing' };
@@ -120,7 +123,7 @@ export async function publishFlowAction(botId: string, id: string, revision: num
 }
 
 export async function restoreFlowAction(botId: string, id: string): Promise<{ flow: FlowRecord } | Failure> {
-  const user = await requireAccess('bots', 'configure');
+  const user = await requireFeature('bots.flows.edit');
   const bot = await botById(botId);
   if (!bot) return { error: 'bots.error.missing' };
   const restored = await guarded(() => restoreFlow(botId, id));
@@ -131,7 +134,7 @@ export async function restoreFlowAction(botId: string, id: string): Promise<{ fl
 }
 
 export async function setFlowEnabledAction(botId: string, id: string, enabled: boolean): Promise<FormResult> {
-  const user = await requireAccess('bots', 'configure');
+  const user = await requireFeature('bots.flows.publish');
   const bot = await botById(botId);
   if (!bot) return { error: 'bots.error.missing' };
   const done = await guarded(() => setFlowEnabled(botId, id, Boolean(enabled)));
@@ -141,8 +144,39 @@ export async function setFlowEnabledAction(botId: string, id: string, enabled: b
   return { ok: enabled ? 'botflow.list.turnedOn' : 'botflow.list.turnedOff', detail: done.name };
 }
 
+async function changeTiming(botId: string, id: string, change: (timing: FlowTiming) => FlowTiming, event: string, details: (timing: FlowTiming) => Record<string, unknown>): Promise<{ timing: FlowTiming } | Failure> {
+  const user = await requireFeature('bots.flows.publish');
+  const bot = await botById(botId);
+  if (!bot) return { error: 'bots.error.missing' };
+  const done = await guarded(() => setFlowTiming(botId, id, change));
+  if ('error' in done) return done;
+  await audit(event, { bot: bot.name, flow: done.name, ...details(done.timing) }, { userId: user.id });
+  refresh(botId, id);
+  return { timing: done.timing };
+}
+
+export async function saveFlowTimingAction(botId: string, id: string, input: unknown): Promise<{ timing: FlowTiming } | Failure> {
+  await requireFeature('bots.flows.publish');
+  const parsed = flowTimingSchema.safeParse({ ...(typeof input === 'object' ? input : {}), pause: null });
+  if (!parsed.success) return { error: issueOf(parsed.error) };
+  return changeTiming(botId, id, (timing) => ({ ...parsed.data, pause: timing.pause }), 'bots.flow.scheduled', ({ from, until, windows, zone }) => ({ from, until, windows: windows.length, zone }));
+}
+
+const pauseSchema = z.object({ until: z.iso.datetime({ offset: true }).nullable(), running: z.enum(RUNNING_RULES) });
+
+export async function pauseFlowAction(botId: string, id: string, input: { until: string | null; running: string }): Promise<{ timing: FlowTiming } | Failure> {
+  await requireFeature('bots.flows.publish');
+  const parsed = pauseSchema.safeParse(input);
+  if (!parsed.success || (parsed.data.until && Date.parse(parsed.data.until) <= Date.now())) return { error: 'botflow.timing.error.past' };
+  return changeTiming(botId, id, (timing) => ({ ...timing, pause: { at: new Date().toISOString(), ...parsed.data } }), 'bots.flow.paused', ({ pause }) => ({ until: pause?.until ?? null, running: pause?.running ?? null }));
+}
+
+export async function resumeFlowAction(botId: string, id: string): Promise<{ timing: FlowTiming } | Failure> {
+  return changeTiming(botId, id, (timing) => ({ ...timing, pause: null }), 'bots.flow.resumed', () => ({}));
+}
+
 export async function deleteFlowAction(botId: string, id: string): Promise<FormResult> {
-  const user = await requireAccess('bots', 'configure');
+  const user = await requireFeature('bots.flows.edit');
   const [bot, flow] = await Promise.all([botById(botId), flowById(botId, id)]);
   if (!bot || !flow || !(await deleteFlow(botId, id))) return { error: 'botflow.error.missing' };
   await audit('bots.flow.deleted', { bot: bot.name, flow: flow.name }, { userId: user.id });
@@ -151,7 +185,7 @@ export async function deleteFlowAction(botId: string, id: string): Promise<FormR
 }
 
 export async function moveFlowAction(botId: string, id: string, direction: -1 | 1): Promise<FormResult> {
-  await requireAccess('bots', 'configure');
+  await requireFeature('bots.flows.edit');
   await moveFlow(botId, id, direction === -1 ? -1 : 1);
   refresh(botId);
   return { ok: 'form.saved' };
@@ -160,7 +194,7 @@ export async function moveFlowAction(botId: string, id: string, direction: -1 | 
 const modeSchema = z.object({ outside: z.enum(OUTSIDE_MODES), flowIntro: botConfigSchema.shape.flowIntro, timeZone: z.string().trim().max(64) });
 
 export async function saveFlowModeAction(botId: string, input: { outside: string; flowIntro: string; timeZone: string }): Promise<FormResult> {
-  const user = await requireAccess('bots', 'configure');
+  const user = await requireFeature('bots.flows.edit');
   const bot = await botById(botId);
   if (!bot) return { error: 'bots.error.missing' };
   const parsed = modeSchema.safeParse(input);
@@ -173,7 +207,7 @@ export async function saveFlowModeAction(botId: string, input: { outside: string
 }
 
 export async function saveFlowSecretAction(botId: string, name: string, value: string): Promise<FormResult> {
-  const user = await requireAccess('bots', 'configure');
+  const user = await requireFeature('bots.flows.secrets');
   const bot = await botById(botId);
   if (!bot) return { error: 'bots.error.missing' };
   const key = String(name).trim();
@@ -190,7 +224,7 @@ export async function saveFlowSecretAction(botId: string, name: string, value: s
 }
 
 export async function deleteFlowSecretAction(botId: string, name: string): Promise<FormResult> {
-  const user = await requireAccess('bots', 'configure');
+  const user = await requireFeature('bots.flows.secrets');
   const bot = await botById(botId);
   if (!bot) return { error: 'bots.error.missing' };
   if (!(await deleteFlowSecret(botId, String(name)))) return { error: 'botflow.error.secretMissing' };
@@ -200,18 +234,13 @@ export async function deleteFlowSecretAction(botId: string, name: string): Promi
 }
 
 export async function flowRunsAction(botId: string, flowId: string, filter: { cursor?: string | null; status?: string | null; take?: number }): Promise<{ items: FlowRunView[]; next: string | null }> {
-  await requireAccess('bots', 'view');
+  await requireFeature('bots.flows');
   const status = (RUN_STATUSES as readonly string[]).includes(filter.status ?? '') ? (filter.status as RunStatus) : null;
   return flowRuns(botId, flowId, { cursor: filter.cursor ?? null, status, take: Math.min(1000, Math.max(1, Math.trunc(filter.take ?? 25))) });
 }
 
-export async function linkedFlowsAction(botId: string, ids: string[], except: string): Promise<FlowView[]> {
-  await requireAccess('bots', 'configure');
-  return closureOf(await botFlows(botId), z.array(z.string().max(64)).max(MAX_FLOWS).parse(ids), except);
-}
-
 export async function exportFlowsAction(botId: string, flowId: string | null): Promise<{ flows: FlowView[] } | Failure> {
-  await requireAccess('bots', 'configure');
+  await requireFeature('bots.flows.edit');
   const records = await botFlows(botId);
   const flows = flowId === null ? records.map(flowViewOf) : closureOf(records, [String(flowId)], '');
   return flows.length ? { flows } : { error: 'botflow.error.missing' };
@@ -242,7 +271,7 @@ async function previewPerson(bot: BotRecord, contact: { name: string; phone: str
 }
 
 export async function tryFlowRequestAction(botId: string, flowId: string, input: { definition: unknown; step: string; vars: Record<string, string> }): Promise<TriedRequest | Failure> {
-  const user = await requireAccess('bots', 'configure');
+  const user = await requireFeature('bots.try.live');
   const [bot, flow] = await Promise.all([botById(botId), flowById(botId, flowId)]);
   if (!bot || !flow) return { error: 'botflow.error.missing' };
   const parsed = tryRequestSchema.safeParse(input);
@@ -270,7 +299,7 @@ const tryClaudeSchema = z.object({
 });
 
 export async function tryFlowClaudeAction(botId: string, input: z.input<typeof tryClaudeSchema>): Promise<{ text: string } | Failure> {
-  const user = await requireAccess('bots', 'operate');
+  const user = await requireFeature('bots.try');
   const bot = await botById(botId);
   if (!bot) return { error: 'bots.error.missing' };
   const parsed = tryClaudeSchema.safeParse(input);
@@ -289,28 +318,25 @@ export async function tryFlowClaudeAction(botId: string, input: z.input<typeof t
   }
 }
 
-const PDF_BASE64_MAX = Math.ceil(MAX_DESIGN_PDF_BYTES / 3) * 4;
-
 const designFlowsSchema = z.object({
   prompt: z.string().trim().max(MAX_FLOW_PROMPT, 'botflow.claude.promptLong'),
   reference: z.string().max(MAX_DESIGN_REFERENCE, 'bots.design.error.reference').default(''),
   earlier: z.array(z.string().max(MAX_FLOW_PROMPT * 2)).max(MAX_DESIGN_TURNS).default([]),
   current: z.array(z.object({ id: z.string().min(1).max(64), form: flowFormSchema })).max(MAX_DESIGN_FLOWS).default([]),
   only: z.boolean().default(false),
-  file: z.object({ name: z.string().trim().min(1).max(200), data: z.string().max(PDF_BASE64_MAX, 'botflow.claude.pdfSize') }).nullable().default(null),
+  files: fileIdsSchema,
 });
 
 export async function designFlowsAction(botId: string, input: z.input<typeof designFlowsSchema>): Promise<Deferred<FlowDesignResult | { error: string }>> {
-  const user = await requireAccess('bots', 'configure');
+  const user = await requireFeature(['bots.flows.edit', 'bots.claude']);
   const bot = await botById(botId);
   if (!bot) return { error: 'bots.error.missing' };
   const parsed = designFlowsSchema.safeParse(input);
   if (!parsed.success) return { error: issueOf(parsed.error) };
-  const { prompt, reference, earlier, current, only, file } = parsed.data;
-  if (!prompt && !reference.trim() && !file) return { error: 'botflow.claude.promptMissing' };
-  if (file && !Buffer.from(file.data.slice(0, 12), 'base64').toString('latin1').startsWith('%PDF-')) return { error: 'bots.draft.fileUnreadable' };
+  const { prompt, reference, earlier, current, only, files } = parsed.data;
+  if (!prompt && !reference.trim() && !files.length) return { error: 'botflow.claude.promptMissing' };
   return settleOrDefer(user.id, async () => {
-    const result = await designFlows({ bot, userId: user.id, request: { prompt, reference, earlier, current, only, file: file?.name ?? '' }, file, fallbackName: bot.name });
+    const result = await withRequestFiles(files, { ownerId: user.id, place: 'bots', projectId: null }, (attached) => designFlows({ bot, userId: user.id, request: { prompt, reference, earlier, current, only }, files: attached, fallbackName: bot.name }));
     if ('error' in result) return result;
     await audit('bots.flow.designed', { bot: bot.name, flows: result.flows.filter((flow) => flow.returned).length, steps: result.flows.reduce((sum, flow) => sum + (flow.returned ? flow.form.definition.steps.length : 0), 0), revision: current.length > 0, model: result.model }, { userId: user.id });
     return result;

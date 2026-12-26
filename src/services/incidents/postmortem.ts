@@ -1,4 +1,5 @@
 import type { Incident } from '@prisma/client';
+import type { EngineFile } from '@/core/files/claude';
 import { MODEL_PATTERN } from '@/core/claude/models';
 import type { Effort, OutputLanguage } from '@/core/claude/prompts';
 import { EFFORTS, HISTORY_INSTRUCTION, isOutputLanguage, languageInstruction } from '@/core/claude/prompts';
@@ -159,6 +160,7 @@ export interface DraftRequest {
   model?: string | null;
   effort?: Effort | null;
   language?: OutputLanguage | null;
+  files?: readonly EngineFile[];
 }
 
 function startOfUtcDay(now: number): Date {
@@ -206,18 +208,18 @@ export async function draftPostmortem(incidentId: string, request: DraftRequest)
     },
   });
   await prisma.incident.update({ where: { id: incident.id }, data: { postmortemStatus: 'drafting', postmortemAnalysisId: row.id } });
-  void execute(row.id, incident.id, target, { model, effort, language, history: settings.history, userId: request.userId ?? null, machine });
+  void execute(row.id, incident.id, target, { model, effort, language, history: settings.history, userId: request.userId ?? null, machine, files: request.files ?? [] });
   return { analysisId: row.id, error: null };
 }
 
-async function execute(analysisId: string, incidentId: string, target: StructuredTarget, options: { model: string; effort: Effort; language: OutputLanguage; history: boolean; userId: string | null; machine: string | null }): Promise<void> {
+async function execute(analysisId: string, incidentId: string, target: StructuredTarget, options: { model: string; effort: Effort; language: OutputLanguage; history: boolean; userId: string | null; machine: string | null; files: readonly EngineFile[] }): Promise<void> {
   const incident = await prisma.incident.findUnique({ where: { id: incidentId } });
   if (!incident) return;
   try {
     let context = await buildContext({ projectId: incident.projectId, resourceId: incident.rootResourceId, findingId: incident.leadFindingId, history: options.history });
     context += `\n\n<incident_record>\n${JSON.stringify(await incidentReport(incident), null, 1)}\n</incident_record>`;
     const instruction = `${POSTMORTEM_INSTRUCTION}${options.history ? HISTORY_INSTRUCTION : ''}${languageInstruction(options.language)}`;
-    const outcome = await structuredCall({ target, schema: postmortemSchema, jsonSchema: POSTMORTEM_JSON_SCHEMA, jsonShape: POSTMORTEM_JSON_SHAPE, context, instruction, model: options.model, effort: options.effort });
+    const outcome = await structuredCall({ target, files: options.files, schema: postmortemSchema, jsonSchema: POSTMORTEM_JSON_SCHEMA, jsonShape: POSTMORTEM_JSON_SHAPE, context, instruction, model: options.model, effort: options.effort });
     const markdown = outcome.result ? postmortemMarkdown(outcome.result, postmortemLabels(options.language), factsOf(incident, options.language)) : outcome.text;
     await prisma.analysis.update({
       where: { id: analysisId },

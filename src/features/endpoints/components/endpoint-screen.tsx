@@ -2,6 +2,7 @@
 
 import useSWR from 'swr';
 import type { EndpointDerived } from '@/core/endpoints/derive';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { ResourceLive } from '@/services/live/views';
 import { useTranslator } from '@/shared/i18n/provider';
 import { fetchJson } from '@/shared/lib/fetcher';
@@ -22,16 +23,13 @@ import { ResourceMark } from '@/shared/ui/tech-logos';
 export function EndpointScreen({
   project,
   initial,
-  canOperate,
-  canConfigure,
   callers,
 }: {
   project: { id: string; slug: string; name: string };
   initial: ResourceLive;
-  canOperate: boolean;
-  canConfigure: boolean;
   callers: string[];
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const { data } = useSWR<ResourceLive>(`/api/resources/${initial.id}/live`, fetchJson, { refreshInterval: 3000, fallbackData: initial });
@@ -40,13 +38,13 @@ export function EndpointScreen({
 
   const actions = (
     <>
-      {canConfigure ? <ButtonLink href={`/p/${project.slug}/resources/${live.id}/edit`} icon="settings">{t('common.edit')}</ButtonLink> : null}
-      {canOperate ? (
+      {allowed('resources.manage') ? <ButtonLink href={`/p/${project.slug}/resources/${live.id}/edit`} icon="settings">{t('common.edit')}</ButtonLink> : null}
+      {allowed('resources.collect') ? (
         <ActionButton action={() => collectNowAction(live.id)} icon="refresh">
           {t('resources.collectNow')}
         </ActionButton>
       ) : null}
-      {canOperate ? <AskClaudeButton projectId={project.id} slug={project.slug} resourceId={live.id} title={live.name} /> : null}
+      {allowed('assistant.chat') ? <AskClaudeButton projectId={project.id} slug={project.slug} resourceId={live.id} title={live.name} /> : null}
     </>
   );
 

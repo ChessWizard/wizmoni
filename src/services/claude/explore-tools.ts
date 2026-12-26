@@ -3,7 +3,9 @@ import type { Prisma } from '@prisma/client';
 import type { AssistantGrants } from '@/core/claude/access';
 import { explorerGrant } from '@/core/claude/access';
 import { EXPLORE_TOOLS, capped } from '@/core/claude/explore';
-import { explorerQuery } from '@/core/explorer/catalog';
+import type { Feature } from '@/core/auth/features';
+import type { QueryDef } from '@/core/explorer/catalog';
+import { explorerFeature, explorerQuery } from '@/core/explorer/catalog';
 import { describeError } from '@/core/format/errors';
 import { traceSearchSchema } from '@/core/traces/model';
 import { audit } from '@/services/audit/log';
@@ -12,7 +14,6 @@ import { explorerOffer, runExplorer } from '@/services/explorer/run';
 import { querySchema } from '@/services/explorer/schema';
 import { notificationsPage } from '@/services/notifications/list';
 import { visibleResources } from './visible';
-import { localInventory } from '@/services/security/inventory';
 import { searchTraces, traceDetail, traceServices } from '@/services/traces/read';
 import { translateDynamic } from '@/shared/i18n/translate';
 import type { ChatTools } from './engines';
@@ -60,6 +61,11 @@ export interface ExploreContext {
   user: { id: string };
   grants: AssistantGrants;
   consoleAdmin: boolean;
+  shut?: (feature: Feature) => boolean;
+}
+
+function mayAsk(context: ExploreContext, query: Pick<QueryDef, 'group' | 'permission'>): boolean {
+  return context.grants[explorerGrant(query.permission)] && !context.shut?.(explorerFeature(query));
 }
 
 async function queries(context: ExploreContext, input: Input): Promise<Result> {
@@ -73,7 +79,7 @@ async function queries(context: ExploreContext, input: Input): Promise<Result> {
       kind: resource.kind,
       members: offer.members,
       queries: offer.queries
-        .filter((query) => context.grants[explorerGrant(query.permission)])
+        .filter((query) => mayAsk(context, query))
         .map((query) => ({ id: query.id, group: query.group, permission: query.permission, scope: query.scope, params: query.params.map((param) => ({ name: param.name, type: param.type, required: Boolean(param.required), default: param.default ?? null, ...('options' in param && param.options ? { options: param.options } : {}) })) })),
     }),
   };
@@ -86,13 +92,14 @@ async function query(context: ExploreContext, input: Input): Promise<Result> {
   const definition = explorerQuery(id);
   if (!definition) return fail(`Unknown query "${id}". Call explorer_queries to see what ${resource.name} offers.`);
   if (!context.grants[explorerGrant(definition.permission)]) return fail(`Your assistant access does not include ${explorerGrant(definition.permission) === 'data' ? 'stored data and SQL' : 'Explorer diagnostics'}; an owner or admin can grant it under Settings → People → Access.`);
+  if (!mayAsk(context, definition)) return fail('This kind of query is switched off for you in this project. An owner or admin can switch it on under Settings → People → Access.');
   const run = await runExplorer({
     resourceId: resource.id,
     query: id,
     params: paramsOf(input),
     member: text(input, 'member'),
     user: { id: context.user.id, access: null },
-    allow: (permission) => context.grants[explorerGrant(permission)],
+    allow: (query) => mayAsk(context, query),
     via: 'assistant',
   });
   if ('error' in run) return fail(`The query failed: ${errorText(run.error)}`);
@@ -149,11 +156,6 @@ async function notifications(context: ExploreContext, input: Input): Promise<Res
   };
 }
 
-async function security(context: ExploreContext): Promise<Result> {
-  const items = await localInventory(context.project.id);
-  return { content: capped(items.map((item) => ({ kind: item.kind, name: item.name, account: item.account, detail: item.detail, expiresAt: iso(item.expiresAt) }))) };
-}
-
 async function auditLog(context: ExploreContext, input: Input): Promise<Result> {
   const consoleWide = text(input, 'scope') === 'console' && context.consoleAdmin;
   const kind = text(input, 'kind');
@@ -194,6 +196,7 @@ async function botConversations(name: string, input: Input): Promise<Result> {
   const contains = text(input, 'text');
   const rows = await prisma.botConversation.findMany({
     where: {
+      testId: null,
       ...(bot ? { bot: { name: { equals: bot, mode: 'insensitive' } } } : {}),
       ...(status ? { status } : {}),
       ...(contains ? { messages: { some: { text: { contains, mode: 'insensitive' } } } } : {}),
@@ -229,7 +232,6 @@ export function exploreTools(context: ExploreContext): ChatTools {
     if (tool.name === 'sql_schema') return context.grants.explorer || context.grants.data;
     if (tool.name.includes('trace')) return context.grants.traces;
     if (tool.name === 'list_notifications') return context.grants.notifications;
-    if (tool.name === 'get_security') return context.grants.security;
     if (tool.name === 'search_audit') return context.grants.audit;
     if (tool.name.includes('bot_conversation')) return context.grants.bots;
     if (tool.name === 'list_flows') return context.grants.automation;
@@ -252,7 +254,6 @@ export function exploreTools(context: ExploreContext): ChatTools {
         else if (name === 'sql_schema') result = await schema(context, input);
         else if (name.includes('trace')) result = await traces(context, name, input);
         else if (name === 'list_notifications') result = await notifications(context, input);
-        else if (name === 'get_security') result = await security(context);
         else if (name === 'search_audit') result = await auditLog(context, input);
         else if (name.includes('bot_conversation')) result = await botConversations(name, input);
         else result = await flows(context, input);

@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState, useTransition } from 'react';
 import { toPlain } from '@/core/meet/format';
 import { MEETING_STATUSES, meetingOpen } from '@/core/meet/model';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { AnswerMeta } from '@/services/bots/answer';
 import type { MeetingDetail, UtteranceView } from '@/services/bots/meetings';
 import { useLocale, useTranslator } from '@/shared/i18n/provider';
@@ -113,6 +114,7 @@ function ReportBlock({ data }: { data: MeetingData }) {
 }
 
 function ActionPlan({ data }: { data: MeetingData }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const [result, setResult] = useState<FormResult | null>(null);
   const [pending, start] = useTransition();
@@ -126,7 +128,7 @@ function ActionPlan({ data }: { data: MeetingData }) {
         {items.map((item) => (
           <li key={item.id} className={item.done ? 'done' : undefined}>
             <label className="check">
-              <input type="checkbox" checked={item.done} disabled={pending} onChange={(event) => start(async () => setResult(await setActionItemAction(data.bot.id, item.id, event.target.checked)))} />
+              <input type="checkbox" checked={item.done} disabled={pending || !allowed('bots.meetings.run')} onChange={(event) => start(async () => setResult(await setActionItemAction(data.bot.id, item.id, event.target.checked)))} />
               <span className="stack-xs" style={{ minWidth: 0 }}>
                 <span className="small">{item.text}</span>
                 {item.owner || item.due ? <span className="xs muted">{[item.owner ? t('meet.items.owner', { name: item.owner }) : null, item.due ? t('meet.items.due', { due: item.due }) : null].filter(Boolean).join(' · ')}</span> : null}
@@ -208,6 +210,7 @@ function Transcript({ data }: { data: MeetingData }) {
 }
 
 export function MeetingView({ data }: { data: MeetingData }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const router = useRouter();
@@ -219,10 +222,11 @@ export function MeetingView({ data }: { data: MeetingData }) {
   const hasTalk = meeting.utterances.some((line) => line.kind === 'speech' || line.kind === 'chat');
   const waitingReport = meeting.reportStatus === 'pending' && !meeting.reportStale;
 
+  const mayRefresh = allowed('bots.meetings.run');
   useEffect(() => {
     if (open) {
       const timer = window.setInterval(() => {
-        void refreshMeetingAction(data.bot.id, meeting.id)
+        void (mayRefresh ? refreshMeetingAction(data.bot.id, meeting.id) : Promise.resolve(null))
           .catch(() => null)
           .then(() => router.refresh());
       }, 20_000);
@@ -231,7 +235,7 @@ export function MeetingView({ data }: { data: MeetingData }) {
     if (!waitingReport) return;
     const timer = window.setInterval(() => router.refresh(), 10_000);
     return () => window.clearInterval(timer);
-  }, [open, waitingReport, router, data.bot.id, meeting.id]);
+  }, [open, waitingReport, router, data.bot.id, meeting.id, mayRefresh]);
 
   const run = (action: () => Promise<FormResult>) => start(async () => setResult(await action()));
 
@@ -242,13 +246,13 @@ export function MeetingView({ data }: { data: MeetingData }) {
         title={meeting.title}
         actions={
           <>
-            {open ? (
+            {open && mayRefresh ? (
               <button type="button" className="btn btn-sm" disabled={pending} onClick={() => run(() => refreshMeetingAction(data.bot.id, meeting.id))}>
                 <Icon name="refresh" size={14} />
                 {t('meet.action.refresh')}
               </button>
             ) : null}
-            {open ? (
+            {open && mayRefresh ? (
               <ConfirmButton
                 small
                 variant="danger"
@@ -261,13 +265,13 @@ export function MeetingView({ data }: { data: MeetingData }) {
                 onConfirm={async () => setResult(await leaveMeetingAction(data.bot.id, meeting.id))}
               />
             ) : null}
-            {!open && hasTalk ? (
+            {!open && hasTalk && mayRefresh ? (
               <button type="button" className="btn btn-sm" disabled={pending || waitingReport} onClick={() => run(() => reportMeetingAction(data.bot.id, meeting.id))}>
                 <Icon name="refresh" size={14} />
                 {meeting.report ? t('meet.action.regenerate') : t('meet.action.report')}
               </button>
             ) : null}
-            {!open ? (
+            {!open && allowed('bots.meetings.delete') ? (
               <ConfirmButton
                 small
                 variant="danger"

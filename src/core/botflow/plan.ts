@@ -739,7 +739,6 @@ export interface DesignRequest {
   earlier: readonly string[];
   current: readonly { id: string; form: FlowForm }[];
   only: boolean;
-  file: string;
 }
 
 export function designContext(subject: DesignSubject, request: DesignRequest): string {
@@ -762,8 +761,7 @@ export function designContext(subject: DesignSubject, request: DesignRequest): s
   ];
   if (request.earlier.length) blocks.push(`<earlier_requests>\n${request.earlier.map((text, index) => `${index + 1}. ${text}`).join('\n')}\n</earlier_requests>`);
   if (request.current.length) blocks.push(`<current_flows>\n${request.current.map((flow) => planJson(flow.id, flow.form)).join('\n')}\n</current_flows>`);
-  blocks.push(`<request>\n${request.prompt || 'Build the flows that the reference material describes.'}\n</request>`);
-  if (request.file) blocks.push(`<attached_document>\nThe document "${request.file}" is attached. Treat it as reference material.\n</attached_document>`);
+  blocks.push(`<request>\n${request.prompt || 'Build the flows that the reference material and the attached files describe.'}\n</request>`);
   if (request.reference.trim()) blocks.push(`<reference_material>\n${request.reference}\n</reference_material>`);
   return blocks.join('\n\n');
 }

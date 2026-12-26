@@ -6,6 +6,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import type { ReleaseState } from '@/core/onprem/release';
 import { releaseMoves } from '@/core/onprem/release';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { ReleaseAudience, ReleaseView } from '@/services/onprem/view';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -17,7 +18,6 @@ import type { Flash } from '@/features/onprem/components/onprem-bits';
 import { ChannelChip, FlashNote, KindChip, Notes, Problem, ReleaseChip, SupportChip, useConfirmed, useRun, useSince } from '@/features/onprem/components/onprem-bits';
 import type { TellOutcome } from '../actions';
 import { deleteReleaseAction, moveReleaseAction, tellCustomersAction } from '../actions';
-import type { ProductRights } from './product-screen';
 import { ReleaseDialog } from './release-dialogs';
 
 type Fact = [string, ReactNode];
@@ -328,7 +328,8 @@ function Identity({ release }: { release: ReleaseView }) {
   );
 }
 
-export function ReleaseScreen({ release, audience, hidden, mailReady, rights }: { release: ReleaseView; audience: ReleaseAudience[]; hidden: number; mailReady: boolean; rights: ProductRights }) {
+export function ReleaseScreen({ release, audience, hidden, mailReady }: { release: ReleaseView; audience: ReleaseAudience[]; hidden: number; mailReady: boolean }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const router = useRouter();
   const confirmed = useConfirmed();
@@ -362,7 +363,7 @@ export function ReleaseScreen({ release, audience, hidden, mailReady, rights }: 
         }
         lede={t(`products.releaseState.${release.state}Hint`)}
         actions={
-          rights.operate ? (
+          allowed('products.releases') ? (
             <>
               <button type="button" className="btn" onClick={() => setOpen('edit')}>
                 <Icon name="edit" size={15} />
@@ -411,7 +412,7 @@ export function ReleaseScreen({ release, audience, hidden, mailReady, rights }: 
               <p className="small muted">{t('products.release.noNotes')}</p>
             )}
           </Panel>
-          <Audience release={release} audience={audience} hidden={hidden} mailReady={mailReady} onFlash={setFlash} />
+          <Audience release={release} audience={audience} hidden={hidden} mailReady={mailReady && allowed('products.releases.tell')} onFlash={setFlash} />
           <Contents release={release} />
         </div>
         <Identity release={release} />

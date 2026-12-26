@@ -27,13 +27,13 @@ Akışlar, [botun](38-bots.md) sayfasındaki **Akışlar** sekmesindedir.
 
 ## Claude'a anlatmak
 
-**Claude ile kur** bir açıklamayı bir ya da daha fazla bağlı akışa dönüştürür. Bir iş arkadaşınıza anlatır gibi yazın, varsa belge ekleyin: notlar, bir metin dosyası ya da senaryo veya sunum gibi en çok 2 MB'lık bir PDF. PDF için analiz motorunun Anthropic API anahtarı olması gerekir.
+**Claude ile kur** bir açıklamayı bir ya da daha fazla bağlı akışa dönüştürür. Bir iş arkadaşınıza anlatır gibi yazın, varsa belge ekleyin: notlar, PDF'ler, Office belgeleri ya da konuşmanın çizimi gibi görseller ([Dosyalar](11-assistant.md#dosyalar-grafikler-ve-çizimler)).
 
 *"Biri DEMO yazdığında bir görsel ve üç düğmeyle karşıla: tur, fiyatlar, bizimle konuşun. Tur dört kart göstersin ve menüye dönsün. Fiyatlar için şirket büyüklüğünü ve e-posta adresini sor, ekibe not bırak."*
 
 Claude akışları, ne kurduğunun özetiyle ve açıklamanızın açık bıraktığı noktalar varsa en çok altı soruyla getirir. Her akışın adımlarını görür, akışı hemen orada dener ve kontrollerini okursunuz. Soruları cevaplayın ya da neyin farklı olması gerektiğini yazın; söz etmediğiniz kısımlar olduğu gibi kalır. Alttaki düğme akışları taslak olarak oluşturur. O zamana kadar hiçbir şey saklanmaz ve hiçbir şey kendiliğinden yayına girmez.
 
-Tasarım ekranındaki **Claude ile değiştir** aynısını tek bir akış için yapar. Siz uygulamadan önce hangi adımların yeni, değişmiş ya da kaldırılmış olduğunu gösterir; **Geri al** önceki hâline döndürür.
+Tasarım ekranındaki **Claude** bölümü akışı anlatır, neyin eksik olduğunu söyler ve değişiklik hazırlar ([Claude danışmanınız olarak](38-bots.md#claude-danışmanınız-olarak)). **Claude ile değiştir** tek bir akışı tek adımda değiştirir. Siz uygulamadan önce hangi adımların yeni, değişmiş ya da kaldırılmış olduğunu gösterir; **Geri al** önceki hâline döndürür.
 
 Claude yazdıklarınızı, eklediğiniz belgeyi, botun ayarlarını, bilgi kayıtlarının başlıklarını, diğer akışlarını ve anahtarlarının adlarını görür; anahtarların değerlerini asla görmez. **Ayarlar → Asistan** altındaki analiz modelini ve eforunu kullanır. Adres, şablon kimliği ya da fiyat uydurmaz: eksik olan soru olarak gelir, kontroller de yalnızca örnek olan her adresi gösterir.
 
@@ -145,11 +145,45 @@ Kod bir mesajla ya da kopyalama düğmesi olan onaylı bir doğrulama şablonuyl
 
 ## Deneme, kontroller ve yayın
 
-**Dene**, ekrandaki taslağı kaydedilmemiş değişikliklerle birlikte oynatır. Kişinin yapacağı gibi dokunur, yazar, form doldurur ve bağlantı açarsınız; beklemeleri atlayabilir, süreyi doldurabilir ve kaydedilen değerlere bakabilirsiniz. Claude'a ve sistemlerinize yalnızca siz açtığınızda sorulur; kapalıyken adımların örnek cevapları kullanılır.
+**Önizleme**, ekrandaki taslağı kaydedilmemiş değişikliklerle birlikte oynatır ve hiçbir şey göndermez. Kişinin yapacağı gibi dokunur, yazar, form doldurur ve bağlantı açarsınız; beklemeleri atlayabilir, süreyi doldurabilir ve kaydedilen değerlere bakabilirsiniz. Claude'a ve sistemlerinize yalnızca siz açtığınızda sorulur; kapalıyken adımların örnek cevapları kullanılır.
 
 **Kontroller** her adımı WhatsApp'ın sınırlarıyla karşılaştırır. Düzeltilmesi gereken noktalar akışın yayınlanmasını durdurur: fazla uzun bir düğme, hiçbir adıma gitmeyen bir yol, kişiyi hiç beklemeyen bir döngü, eksik bir anahtar. Diğerleri yalnızca bilgi verir; örneğin Gateway'in herkese açık belgelerinde geçmeyen bir mesaj türünü.
 
 **Yayınla** taslağı canlı sürüm yapar. Akışın ortasında olanlar yeni sürümle devam eder. Bir akışı kapatmak onu herkes için durdurur; **Yayındaki sürüme dön** o zamandan beri yapılan değişiklikleri bırakır. Birbirine geçen akışların her biri yayınlanmış ve açık olmalıdır.
+
+## Gerçek mesajlarla test
+
+**Önizleme**'nin yanındaki **Gerçek test**, akışı botun numarasından gerçek telefonlara gönderir; Meta ile de Gateway ile de. Akışın yayında olması gerekmez; kapalı bir bot ya da numara yalnızca testteki kişilere cevap verir.
+
+1. **Ne denensin.** Akışın tamamı ya da yalnızca bir bölümü: başlangıç ve bitiş adımını seçin, daha önceki adımlardan gelecek değerleri doldurun. Art arda çalışacak on akışa kadar ekleyebilirsiniz; kişinin verdiği değerler bir akıştan ötekine taşınır.
+2. **Kime gitsin.** Bir ya da daha fazla numarayı ülke koduyla, her satıra bir tane yazın; önüne isim gelebilir. Bir testte en fazla 25 numara olur. **Yeni numaraları sonraki testler için sakla** onları kaydeder.
+3. **Nasıl başlasın.** **Hemen gönder**, siz onaylar onaylamaz ilk adımı gönderir. **Kişinin yazmasını bekle** bir QR kod ve bağlantı gösterir; akış telefondan gelen ilk mesajla başlar.
+4. **İzleyin.** Her numaranın kendi konuşması vardır; *gönderildi*, *iletildi*, *okundu* ve WhatsApp bir mesajı reddederse nedeni ile ne yapılacağı görünür. Tek numarada ya da hepsinde sıradaki akışa geçin, yeniden başlatın ya da durdurun. Telefon kimsenin elinde değilse **Kişinin yerine cevap yaz** ile panelden devam edebilirsiniz.
+
+Bilmeniz gerekenler:
+
+- Bunlar gerçek mesajlardır. WhatsApp şablonlar için ücret alabilir; akıştaki sistem istekleri, Claude çağrıları ve ekibe notlar da gerçekten yapılır. wizmoni göndermeden önce sorar.
+- Kişinin son mesajının üzerinden 24 saat geçtiyse WhatsApp yalnızca şablon iletir. Test bunun hangi numaraları ilgilendirdiğini söyler.
+- Testler akışın istatistiklerine sayılmaz. Bir test 24 saat sonra kendiliğinden biter; **Son testler** eskileri siz silene kadar tutar.
+- Gerçek test, **Gerçek test** yetkisini ister ([Roller ve izinler](12-settings-security.md#roller-ve-izinler)).
+
+### Telefon ekranında
+
+Önizleme de gerçek test de bir telefonun içinde gösterilebilir: büyük ve küçük iPhone, büyük ve küçük Android ya da çerçevesiz; açık ya da koyu. **Büyük pencerede aç** aynı konuşmayı, çevresinde düzenleyici olmadan ekranın ortasına getirir; böylece yalnızca kişinin gördüğünü görürsünüz.
+
+## Takvim ve duraklatma
+
+Yayındaki bir akış, siz başka türlü söylemedikçe her zaman çalışır. Akışın menüsündeki **Zamanla** ne zaman başlayabileceğini belirler:
+
+| Ayar | Ne yapar |
+|---|---|
+| **Başlangıç**, **Bitiş** | İlk ve son an; örneğin bir kampanya için. Boşsa hemen başlar ya da süresizdir |
+| **Gün ve saatler** | Pazartesi–cuma 09:00–18:00 gibi en fazla yedi satır. Bitiş başlangıçtan önceyse ertesi güne geçer |
+| **Saat dilimi** | Bu saatlerin ait olduğu dilim |
+| **Akış kapanırken içinde olanlar** | **Bitirebilsin** ya da **sonraki mesajlarında dursun** |
+| **Kapalıyken gönderilecek mesaj** | Akışı başlatmaya çalışan kişiye gider. `{{opens\|datetime}}` yeniden ne zaman açılacağını yazar. Boşsa bot, akış hiç yokmuş gibi cevap verir |
+
+**Duraklat** bir akışı, siz sürdürene ya da seçtiğiniz zamana kadar hemen kapatır; ayarları ve istatistikleri kalır. Liste, düzenleyici ve rapor her akışın durumunu gösterir: bir tarihte başlayacak, saatleri dışında, duraklatılmış ya da süresi dolmuş.
 
 ## Kayıtlar
 
@@ -175,6 +209,9 @@ Akışın listedeki ve düzenleyicideki menüsünde **Dosya olarak dışa aktar*
 | Bir akışın başlangıç mesajları | 20 |
 | Bir bottaki anahtarlar | 40 |
 | Claude'un bir seferde kurduğu akışlar | 8 |
+| Bir gerçek testteki numaralar, kayıtlı numaralar | 25, 50 |
+| Bir testteki akışlar | 10 |
+| Bir takvimdeki saat satırları | 7 |
 | Akışları olan bir bota bir kişiden günde gelen mesajlar | 500 |
 
 Akış mesajları botun günlük sınırına sayılmaz; bir Claude adımı ise botun her cevabı gibi sayılır.

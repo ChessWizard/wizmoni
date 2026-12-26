@@ -57,7 +57,7 @@ export function EnvironmentsScreen({ data, tab, selected }: { data: Environments
     window.history.replaceState(null, '', hrefOf(tab, key));
   };
   const open = data.requests.filter((request) => request.status === 'OPEN').length;
-  const create = data.rights.configure ? (
+  const create = data.rights.manage ? (
     <button type="button" className="btn btn-primary" onClick={() => setDialog('new')}>
       <Icon name="plus" size={16} />
       {t('env.new')}
@@ -85,7 +85,7 @@ export function EnvironmentsScreen({ data, tab, selected }: { data: Environments
               icon: 'check',
               on: tab === 'approvals',
             },
-            { href: hrefOf('activity'), label: t('env.tab.activity'), icon: 'clock', on: tab === 'activity' },
+            ...(data.rights.history ? [{ href: hrefOf('activity'), label: t('env.tab.activity'), icon: 'clock' as const, on: tab === 'activity' }] : []),
           ]}
         />
       ) : null}
@@ -114,7 +114,7 @@ export function EnvironmentsScreen({ data, tab, selected }: { data: Environments
             ))}
           </div>
           {tab === 'values' ? (
-            <EnvValues key={environment.id} data={data} environment={environment} onFlash={setFlash} onEdit={data.rights.configure ? () => setDialog('edit') : null} />
+            <EnvValues key={environment.id} data={data} environment={environment} onFlash={setFlash} onEdit={data.rights.manage ? () => setDialog('edit') : null} />
           ) : (
             <EnvTargets key={environment.id} data={data} environment={environment} onFlash={setFlash} />
           )}

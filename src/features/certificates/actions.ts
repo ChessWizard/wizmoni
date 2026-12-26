@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { parseAlert } from '@/core/certs/types';
 import { describeError } from '@/core/format/errors';
 import { audit } from '@/services/audit/log';
-import { requireAccess } from '@/services/auth/guard';
+import { requireFeature } from '@/services/auth/guard';
 import { managedCertificates, renewManagedCertificate } from '@/services/certs/cert-manager';
 import { applyAlert, forgetCertificates, refreshCertificates } from '@/services/certs/check';
 import { checkKey, findCertificate, isUploadKind, projectResourceIds, publicPem, recordRenewal, removeUpload, saveUpload, setAlert, setUsage } from '@/services/certs/store';
@@ -16,7 +16,7 @@ import { clusterMembers, getResource } from '@/services/resources/repo';
 
 /** Check every TLS address of a resource (each member's for a cluster) now, instead of waiting for the hourly check. */
 export async function checkCertificatesAction(resourceId: string): Promise<{ ok: true } | { error: string }> {
-  await requireAccess('resources', 'operate', { resource: resourceId });
+  await requireFeature('resources.certificates.renew', { resource: resourceId });
   const resource = await getResource(resourceId);
   if (!resource) return { error: 'certs.error.missing' };
   const ids = resource.kind === 'cluster' ? (await clusterMembers(resource.id)).map((member) => member.id) : [resource.id];
@@ -27,7 +27,7 @@ export async function checkCertificatesAction(resourceId: string): Promise<{ ok:
 
 /** Ask cert-manager to issue a certificate again now; a dry run has the API server check the request first. */
 export async function renewCertificateAction(resourceId: string, name: string, dryRun: boolean): Promise<{ ok: true; dryRun: boolean } | { error: string }> {
-  const user = await requireAccess('resources', 'operate', { resource: resourceId });
+  const user = await requireFeature('resources.certificates.renew', { resource: resourceId });
   const resource = await getResource(resourceId);
   if (!resource) return { error: 'certs.error.missing' };
   try {
@@ -68,7 +68,7 @@ export interface UploadPayload {
 
 async function recheck(projectId: string, ids: string[]): Promise<void> {
   if (!ids.length) return;
-  const rows = await prisma.resource.findMany({ where: { projectId, OR: [{ id: { in: ids } }, { clusterId: { in: ids } }] }, select: { id: true } });
+  const rows = await prisma.resource.findMany({ where: { projectId, OR: [{ id: { in: ids } }, { clusterId: { in: ids } }, { stackId: { in: ids } }] }, select: { id: true } });
   for (const row of rows) forgetCertificates(row.id);
 }
 
@@ -80,7 +80,7 @@ async function afterChange(projectId: string, ids: string[]): Promise<void> {
 }
 
 export async function uploadCertificateAction(projectId: string, payload: UploadPayload): Promise<CertificateResult> {
-  const user = await requireAccess('resources', 'configure', projectId);
+  const user = await requireFeature('resources.certificates.manage', projectId);
   if (!payload || typeof payload !== 'object' || !isUploadKind(payload.kind) || typeof payload.pem !== 'string' || typeof payload.name !== 'string') return { error: 'certs.error.input' };
   const usage = await projectResourceIds(projectId, Array.isArray(payload.usage) ? payload.usage : []);
   if (!usage) return { error: 'certs.error.usage' };
@@ -96,7 +96,7 @@ export async function uploadCertificateAction(projectId: string, payload: Upload
 }
 
 export async function setCertificateUsageAction(projectId: string, id: string, ids: string[]): Promise<CertificateResult> {
-  const user = await requireAccess('resources', 'configure', projectId);
+  const user = await requireFeature('resources.certificates.manage', projectId);
   const row = await findCertificate(projectId, id);
   if (!row || row.source !== 'uploaded') return { error: 'certs.error.missing' };
   const usage = await projectResourceIds(projectId, Array.isArray(ids) ? ids : []);
@@ -109,7 +109,7 @@ export async function setCertificateUsageAction(projectId: string, id: string, i
 }
 
 export async function deleteCertificateAction(projectId: string, id: string): Promise<CertificateResult> {
-  const user = await requireAccess('resources', 'configure', projectId);
+  const user = await requireFeature('resources.certificates.manage', projectId);
   const removed = await removeUpload(projectId, id);
   if (!removed) return { error: 'certs.error.missing' };
   await audit('certificate.deleted', { name: removed.name }, { projectId, userId: user.id });
@@ -118,19 +118,19 @@ export async function deleteCertificateAction(projectId: string, id: string): Pr
 }
 
 export async function certificatePemAction(projectId: string, id: string): Promise<{ name: string; pem: string } | { error: string }> {
-  await requireAccess('resources', 'view', projectId);
+  await requireFeature('resources.certificates', projectId);
   const found = await publicPem(projectId, id);
   return found ?? { error: 'certs.error.missing' };
 }
 
 export async function validateCertificateKeyAction(projectId: string, id: string, key: string, passphrase: string): Promise<{ matches: boolean } | { error: string }> {
-  await requireAccess('resources', 'operate', projectId);
+  await requireFeature('resources.certificates.renew', projectId);
   if (typeof key !== 'string' || typeof passphrase !== 'string') return { error: 'certs.error.input' };
   return checkKey(projectId, id, key, passphrase);
 }
 
 export async function setCertificateAlertAction(projectId: string, id: string, input: unknown): Promise<CertificateResult> {
-  const user = await requireAccess('resources', 'configure', projectId);
+  const user = await requireFeature('resources.certificates.manage', projectId);
   const alert = parseAlert(input);
   if (alert && 'error' in alert) return alert;
   const saved = await setAlert(projectId, id, alert);

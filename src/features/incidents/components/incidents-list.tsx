@@ -16,6 +16,7 @@ import { Chip, Empty, Panel } from '@/shared/ui/primitives';
 import { SeverityChip } from '@/shared/ui/status';
 import { SelectBox } from '@/shared/ui/select-box';
 import type { IncidentBulkAction } from '@/core/insights/lifecycle';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { BulkChoice } from '@/features/insights/components/finding-lifecycle';
 import { BulkBar, PickBox } from '@/features/insights/components/finding-lifecycle';
 import { bulkIncidentsAction, declareIncidentAction, loadIncidentsAction } from '../actions';
@@ -32,7 +33,6 @@ export function IncidentsList({
   counts,
   resources,
   policies,
-  canOperate,
 }: {
   project: { id: string; slug: string };
   first: PageOf<IncidentItem>;
@@ -40,8 +40,8 @@ export function IncidentsList({
   counts: IncidentCounts;
   resources: { id: string; name: string; kind: string }[];
   policies: { id: string; name: string; isDefault: boolean }[];
-  canOperate: boolean;
 }) {
+  const allowed = useAllowed();
   const now = useNow();
   const t = useTranslator();
   const locale = useLocale();
@@ -123,7 +123,7 @@ export function IncidentsList({
                 label: value === 'archived' ? `${t('incidents.filter.archived')}${counts.archived ? ` · ${counts.archived}` : ''}${loadingArchived ? '…' : ''}` : t(`incidents.filter.${value}`),
               }))}
             />
-            {canOperate ? (
+            {allowed('incidents.act') ? (
               <button type="button" className="btn btn-sm btn-primary" onClick={() => setDeclaring(true)}>
                 <Icon name="plus" size={13} />
                 {t('incidents.declare')}
@@ -136,7 +136,7 @@ export function IncidentsList({
           <Empty title={t(view === 'active' ? 'incidents.none.active' : view === 'archived' ? 'incidents.none.archived' : 'incidents.none.any')} body={t(view === 'archived' ? 'incidents.archivedHint' : 'incidents.none.body')} />
         ) : (
           <div className="stack">
-            {canOperate && shown.items.length > 1 ? (
+            {allowed('incidents.act') && shown.items.length > 1 ? (
               <label className="check small">
                 <input type="checkbox" checked={chosen.length === shown.items.length} onChange={(event) => setPicked(event.target.checked ? shown.items.map((item) => item.id) : [])} />
                 {t('bulk.selectAll')}
@@ -146,7 +146,7 @@ export function IncidentsList({
               const end = item.resolvedAt ?? now;
               return (
                 <div key={item.id} className="trust-pick">
-                  {canOperate ? <PickBox checked={chosen.includes(item.id)} label={t('bulk.pick')} onChange={(on) => setPicked((current) => (on ? [...current.filter((id) => id !== item.id), item.id] : current.filter((id) => id !== item.id)))} /> : null}
+                  {allowed('incidents.act') ? <PickBox checked={chosen.includes(item.id)} label={t('bulk.pick')} onChange={(on) => setPicked((current) => (on ? [...current.filter((id) => id !== item.id), item.id] : current.filter((id) => id !== item.id)))} /> : null}
                   <Link href={`${base}/${item.number}`} className="finding">
                   <span className={`sev-bar ${item.status === 'RESOLVED' ? 'OK' : item.severity}`} />
                   <div className="grow" style={{ minWidth: 0 }}>
@@ -182,7 +182,7 @@ export function IncidentsList({
               );
             })}
             <LoadMore shown={shown.items.length} next={shown.next} pending={shown.pending} error={shown.error} onMore={shown.loadMore} />
-            {canOperate ? <BulkBar count={chosen.length} choices={choices} archive={view === 'archived' ? null : (mode) => bulk('archive', mode)} onClear={() => setPicked([])} onDone={() => undefined} /> : null}
+            {allowed('incidents.act') ? <BulkBar count={chosen.length} choices={choices} archive={view === 'archived' ? null : (mode) => bulk('archive', mode)} onClear={() => setPicked([])} onDone={() => undefined} /> : null}
           </div>
         )}
       </Panel>

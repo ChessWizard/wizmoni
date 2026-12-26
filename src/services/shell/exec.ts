@@ -98,6 +98,7 @@ export async function run(
       clearTimeout(timer);
       resolve({ code: code ?? -1, stdout, stderr, command, timedOut });
     });
+    child.stdin.on('error', () => undefined);
     if (options.input !== undefined) child.stdin.write(options.input);
     child.stdin.end();
   });
@@ -149,6 +150,7 @@ export async function* stream(
     push({ exit: code ?? -1 });
     done = true;
   });
+  child.stdin.on('error', () => undefined);
   if (options.input !== undefined) child.stdin.write(options.input);
   child.stdin.end();
 

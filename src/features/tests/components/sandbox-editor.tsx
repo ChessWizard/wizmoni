@@ -8,6 +8,7 @@ import { PROTOCOL_KINDS } from '@/core/tests/generate';
 import type { ScenarioSettings } from '@/core/tests/model';
 import type { Note } from '@/core/tests/sandbox';
 import { DEFAULT_PORTS, READY_PORT, checkSpec, officialImage, placeholdersOf, serviceName } from '@/core/tests/sandbox';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { Icon } from '@/shared/ui/icons';
@@ -147,7 +148,8 @@ function ServiceCard({ service, onChange, onRemove }: { service: SandboxService;
   );
 }
 
-export function SandboxEditor({ project, resourceId, spec, onChange, canOperate }: { project: { id: string }; resourceId: string | null; spec: Spec | null; onChange: (spec: Spec | null) => void; canOperate: boolean }) {
+export function SandboxEditor({ project, resourceId, spec, onChange }: { project: { id: string }; resourceId: string | null; spec: Spec | null; onChange: (spec: Spec | null) => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const [notes, setNotes] = useState<Note[]>([]);
   const [readiness, setReadiness] = useState<{ agent: string | null; reasons: Note[] } | null>(null);
@@ -199,7 +201,7 @@ export function SandboxEditor({ project, resourceId, spec, onChange, canOperate 
     <div className="stack" style={{ gap: 10 }}>
       <p className="small muted">{t('tests.sandbox.lede')}</p>
       <div className="row wrap" style={{ gap: 8 }}>
-        <button type="button" className="btn btn-sm" disabled={pending || !resourceId || !canOperate} onClick={build}>
+        <button type="button" className="btn btn-sm" disabled={pending || !resourceId || !allowed('tests.scenarios.manage')} onClick={build}>
           <Icon name={pending ? 'refresh' : 'layers'} size={14} className={pending ? 'spin' : undefined} />
           {t('tests.sandbox.build')}
         </button>

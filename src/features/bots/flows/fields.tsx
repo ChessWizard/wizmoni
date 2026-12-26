@@ -5,6 +5,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { SYSTEM_VARS, WORD_MAX, isJump } from '@/core/botflow/model';
 import { wordKey } from '@/core/botflow/text';
+import { useAllowed } from '@/features/access/components/access-provider';
 import { useTranslator } from '@/shared/i18n/provider';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { cn } from '@/shared/lib/cn';
@@ -34,6 +35,7 @@ export function insertAt(element: Editable | null, value: string, onChange: (val
 }
 
 export function VariableMenu({ onPick, secrets = false }: { onPick: (name: string) => void; secrets?: boolean }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const { variables, borrowed, secrets: known, openSecrets } = useEditing();
   const button = useRef<HTMLButtonElement>(null);
@@ -116,10 +118,12 @@ export function VariableMenu({ onPick, secrets = false }: { onPick: (name: strin
                   <>
                     <h5>{t('botflow.field.secrets')}</h5>
                     {hidden.map((name) => row(`secret.${name}`, ''))}
-                    <button type="button" className="bf-var is-more" onClick={() => (setOpen(false), openSecrets())}>
-                      <Icon name="key" size={13} />
-                      {t('botflow.secrets.manage')}
-                    </button>
+                    {allowed('bots.flows.secrets') ? (
+                      <button type="button" className="bf-var is-more" onClick={() => (setOpen(false), openSecrets())}>
+                        <Icon name="key" size={13} />
+                        {t('botflow.secrets.manage')}
+                      </button>
+                    ) : null}
                   </>
                 ) : null}
                 {system.length ? <h5>{t('botflow.field.system')}</h5> : null}

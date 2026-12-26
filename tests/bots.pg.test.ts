@@ -26,7 +26,7 @@ describe.skipIf(!url)('bots on PostgreSQL', () => {
   async function owner() {
     const existing = await prisma.user.findFirst({ where: { email: `bots-owner-${suffix}@example.test` } });
     if (existing) return existing;
-    const created = await prisma.user.create({ data: { email: `bots-owner-${suffix}@example.test`, name: `Owner ${suffix}`, passwordHash: 'x', role: 'OWNER' } });
+    const created = await prisma.user.create({ data: { email: `bots-owner-${suffix}@example.test`, name: `Owner ${suffix}`, passwordHash: 'x', allProjects: true, role: 'OWNER' } });
     users.push(created.id);
     return created;
   }

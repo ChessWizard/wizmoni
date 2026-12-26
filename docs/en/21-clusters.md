@@ -6,6 +6,8 @@
 
 A cluster groups resources of one kind — three NATS servers, a Redis primary with its replicas, ClickHouse replicas — into one resource. Relations attach to the cluster, so a replicated stream is counted once, the servers' own chatter stays apart from real load, and findings land where they belong.
 
+To keep the different parts of one product together, such as ZITADEL with its PostgreSQL and its proxy, use a [product group](03-projects-resources.md#product-group-settings) instead.
+
 ## Making one
 
 Add a resource of kind **Cluster**, choose what its members are (NATS, Redis or ClickHouse) and pick the members on its page. A resource belongs to at most one cluster, and only resources of the chosen kind can join. The members keep their own settings, collection and history; the cluster has no connection of its own and reads everything through them.

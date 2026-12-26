@@ -8,6 +8,7 @@ import type { CostSettings } from '@/core/costs/settings';
 import type { UnitRange, UnitShare } from '@/core/costs/unit';
 import { monthlyAt, UNIT_PER, UNIT_RANGES } from '@/core/costs/unit';
 import { parseVolume } from '@/core/planning/volume';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { translateDynamic } from '@/shared/i18n/translate';
 import { useLocale, useTranslator } from '@/shared/i18n/provider';
@@ -76,7 +77,8 @@ function ShareTable({ title, rows, currency, slug }: { title: string; rows: Unit
   );
 }
 
-export function UnitView({ projectId, slug, report, settings, canConfigure }: { projectId: string; slug: string; report: UnitCostReport; settings: CostSettings; canConfigure: boolean }) {
+export function UnitView({ projectId, slug, report, settings }: { projectId: string; slug: string; report: UnitCostReport; settings: CostSettings }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const locale = useLocale();
   const format = useFormat();
@@ -112,7 +114,7 @@ export function UnitView({ projectId, slug, report, settings, canConfigure }: { 
           </div>
           <div className="field costs-resources">
             <label htmlFor="unit-source">{t('costs.unit.source')}</label>
-            <SelectBox id="unit-source" className="select" value={sourceValue} disabled={!canConfigure || pending} onChange={(event) => chooseSource(event.target.value)}>
+            <SelectBox id="unit-source" className="select" value={sourceValue} disabled={!allowed('costs.settings') || pending} onChange={(event) => chooseSource(event.target.value)}>
               <option value="">{report.source?.auto ? t('costs.unit.auto', { name: report.source.name, metric: keyLabel(report.source.key) }) : t('costs.unit.autoNone')}</option>
               {report.options.map((option) => (
                 <option key={`${option.resourceId}|${option.key}`} value={`${option.resourceId}|${option.key}`}>

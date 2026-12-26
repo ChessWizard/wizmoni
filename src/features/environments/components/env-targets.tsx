@@ -26,8 +26,8 @@ function TargetCard({ data, environment, target, onOpen, onFlash }: { data: Envi
   const t = useTranslator();
   const ago = useAgo();
   const counts = carries(environment, target);
-  const mayLook = data.rights.operate && (!target.secrets || data.rights.secretsView);
-  const mayEdit = data.rights.configure && (!target.secrets || data.rights.secretsConfigure);
+  const mayLook = data.rights.sync && (!target.secrets || data.rights.secretsView);
+  const mayEdit = data.rights.targets && (!target.secrets || data.rights.secretTargets);
   const behind = target.state === 'waiting' || target.state === 'new' || target.state === 'drift' || target.state === 'failed';
   return (
     <article className="panel env-target" data-state={target.state}>
@@ -122,7 +122,7 @@ export function EnvTargets({ data, environment, onFlash }: { data: EnvironmentsD
     onFlash(flash);
   };
   const waiting = environment.targets.filter((target) => target.state === 'waiting' || target.state === 'drift').length;
-  const add = data.rights.configure ? (
+  const add = data.rights.targets ? (
     <button type="button" className="btn btn-primary" onClick={() => setOpen({ kind: 'new' })}>
       <Icon name="plus" size={15} />
       {t('env.target.new')}

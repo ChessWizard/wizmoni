@@ -9,10 +9,11 @@ import { billingSourceSchema } from '@/core/costs/billing';
 import { dayAt } from '@/core/costs/query';
 import { COST_SPLITS } from '@/core/costs/rates';
 import type { CostSettingsInput } from '@/core/costs/settings';
-import { costSettingsInput, VOLUME_KINDS } from '@/core/costs/settings';
+import type { ResourceKind } from '@/core/resources/kinds';
+import { costSettingsInput, volumeKeysFor } from '@/core/costs/settings';
 import { describeError } from '@/core/format/errors';
 import { audit } from '@/services/audit/log';
-import { requireAccess } from '@/services/auth/guard';
+import { requireFeature } from '@/services/auth/guard';
 import { GCP_CREDENTIAL_KINDS } from '@/services/gcp/auth';
 import { deleteBudget, saveBudget } from '@/services/costs/budgets';
 import { dismissSaving, restoreSaving, scanSavings } from '@/services/costs/savings';
@@ -41,7 +42,7 @@ function configOf(input: z.output<typeof billingSourceSchema>): BillingSourceCon
 }
 
 export async function testBillingSourceAction(projectId: string, input: BillingSourceInput): Promise<CostResult> {
-  await requireAccess('costs', 'configure', projectId);
+  await requireFeature('costs.sources', projectId);
   const parsed = billingSourceSchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
   if (!(await gcpCredential(projectId, parsed.data.credentialId))) return { error: 'costs.error.credential' };
@@ -54,7 +55,7 @@ export async function testBillingSourceAction(projectId: string, input: BillingS
 }
 
 export async function saveBillingSourceAction(projectId: string, id: string | null, input: BillingSourceInput): Promise<CostResult> {
-  const user = await requireAccess('costs', 'configure', projectId, id ? { costSource: id } : null);
+  const user = await requireFeature('costs.sources', projectId, id ? { costSource: id } : null);
   const parsed = billingSourceSchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
   if (!(await gcpCredential(projectId, parsed.data.credentialId))) return { error: 'costs.error.credential' };
@@ -73,14 +74,14 @@ export async function saveBillingSourceAction(projectId: string, id: string | nu
 }
 
 export async function deleteCostSourceAction(projectId: string, id: string): Promise<void> {
-  const user = await requireAccess('costs', 'configure', projectId, id ? { costSource: id } : null);
+  const user = await requireFeature('costs.sources', projectId, id ? { costSource: id } : null);
   const source = await prisma.costSource.delete({ where: { id, projectId } });
   await audit('costs.source.delete', { name: source.name }, { projectId, userId: user.id });
   refresh();
 }
 
 export async function syncCostSourceAction(projectId: string, id: string, mode: 'recent' | 'full'): Promise<CostResult> {
-  const user = await requireAccess('costs', 'operate', projectId, id ? { costSource: id } : null);
+  const user = await requireFeature('costs.sync', projectId, id ? { costSource: id } : null);
   const source = await prisma.costSource.findFirst({ where: { id, projectId }, select: { name: true } });
   if (!source) return { error: 'costs.error.missing' };
   const outcome = await syncCostSource(id, mode);
@@ -119,7 +120,7 @@ const rateSchema = z
 export type CostRateInput = z.input<typeof rateSchema>;
 
 export async function saveCostRateAction(projectId: string, id: string | null, input: CostRateInput): Promise<CostResult> {
-  const user = await requireAccess('costs', 'configure', projectId, id ? { costRate: id } : null);
+  const user = await requireFeature('costs.rates', projectId, id ? { costRate: id } : null);
   const parsed = rateSchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
   const value = parsed.data;
@@ -144,14 +145,14 @@ export async function saveCostRateAction(projectId: string, id: string | null, i
 }
 
 export async function deleteCostRateAction(projectId: string, id: string): Promise<void> {
-  const user = await requireAccess('costs', 'configure', projectId, id ? { costRate: id } : null);
+  const user = await requireFeature('costs.rates', projectId, id ? { costRate: id } : null);
   const rate = await prisma.costRate.delete({ where: { id, projectId } });
   await audit('costs.rate.delete', { name: rate.name }, { projectId, userId: user.id });
   refresh();
 }
 
 export async function assignCostAction(projectId: string, key: string, resourceId: string): Promise<void> {
-  const user = await requireAccess('costs', 'configure', projectId);
+  const user = await requireFeature('costs.rates', projectId);
   const parsedKey = z.string().trim().min(1).max(1000).parse(key);
   const resource = await prisma.resource.findFirst({ where: { id: resourceId, projectId }, select: { id: true, name: true } });
   if (!resource) throw new Error('costs.error.rateTarget');
@@ -164,14 +165,14 @@ export async function assignCostAction(projectId: string, key: string, resourceI
 }
 
 export async function unassignCostAction(projectId: string, key: string): Promise<void> {
-  const user = await requireAccess('costs', 'configure', projectId);
+  const user = await requireFeature('costs.rates', projectId);
   await prisma.costAssignment.deleteMany({ where: { projectId, key } });
   await audit('costs.unassign', { key }, { projectId, userId: user.id });
   refresh();
 }
 
 export async function saveBudgetAction(projectId: string, id: string | null, input: BudgetInput): Promise<CostResult> {
-  const user = await requireAccess('costs', 'configure', projectId, id ? { budget: id } : null);
+  const user = await requireFeature('costs.budgets.manage', projectId, id ? { budget: id } : null);
   const parsed = budgetInputSchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
   const saved = await saveBudget(projectId, id, parsed.data);
@@ -182,7 +183,7 @@ export async function saveBudgetAction(projectId: string, id: string | null, inp
 }
 
 export async function deleteBudgetAction(projectId: string, id: string): Promise<CostResult> {
-  const user = await requireAccess('costs', 'configure', projectId, id ? { budget: id } : null);
+  const user = await requireFeature('costs.budgets.manage', projectId, id ? { budget: id } : null);
   const removed = await deleteBudget(projectId, id);
   if (!removed) return { error: 'costs.error.missing' };
   await audit('costs.budget.delete', { name: removed.name }, { projectId, userId: user.id });
@@ -191,13 +192,13 @@ export async function deleteBudgetAction(projectId: string, id: string): Promise
 }
 
 export async function saveCostSettingsAction(projectId: string, input: CostSettingsInput): Promise<CostResult> {
-  const user = await requireAccess('costs', 'configure', projectId);
+  const user = await requireFeature('costs.settings', projectId);
   const parsed = costSettingsInput.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
   const volume = parsed.data.volume;
   if (volume) {
     const resource = await prisma.resource.findFirst({ where: { id: volume.resourceId, projectId }, select: { kind: true } });
-    if (!resource || VOLUME_KINDS[volume.key] !== resource.kind) return { error: 'costs.unit.error.source' };
+    if (!resource || !volumeKeysFor(resource.kind as ResourceKind).includes(volume.key)) return { error: 'costs.unit.error.source' };
   }
   await writeCostSettings(projectId, parsed.data);
   await audit('costs.settings', { volume: volume ? `${volume.resourceId}:${volume.key}` : null, anomalyAlerts: parsed.data.anomalyAlerts, idleDays: parsed.data.idleDays }, { projectId, userId: user.id });
@@ -206,7 +207,7 @@ export async function saveCostSettingsAction(projectId: string, input: CostSetti
 }
 
 export async function scanSavingsAction(projectId: string): Promise<CostResult> {
-  const user = await requireAccess('costs', 'operate', projectId);
+  const user = await requireFeature('costs.savings.act', projectId);
   const project = await prisma.project.findUnique({ where: { id: projectId }, select: { id: true } });
   if (!project) return { error: 'costs.error.missing' };
   const outcome = await scanSavings(projectId);
@@ -218,7 +219,7 @@ export async function scanSavingsAction(projectId: string): Promise<CostResult> 
 }
 
 export async function dismissSavingAction(projectId: string, id: string, note: string): Promise<CostResult> {
-  const user = await requireAccess('costs', 'operate', projectId, id ? { saving: id } : null);
+  const user = await requireFeature('costs.savings.act', projectId, id ? { saving: id } : null);
   const text = z.string().trim().max(500).safeParse(note);
   if (!text.success) return { error: 'costs.savings.error.note' };
   const row = await dismissSaving(projectId, id, user.name || user.email, text.data || null);
@@ -229,7 +230,7 @@ export async function dismissSavingAction(projectId: string, id: string, note: s
 }
 
 export async function restoreSavingAction(projectId: string, id: string): Promise<CostResult> {
-  const user = await requireAccess('costs', 'operate', projectId, id ? { saving: id } : null);
+  const user = await requireFeature('costs.savings.act', projectId, id ? { saving: id } : null);
   const row = await restoreSaving(projectId, id);
   if (!row) return { error: 'costs.error.missing' };
   await audit('costs.savings.restore', { name: row.name }, { projectId, userId: user.id });

@@ -17,6 +17,10 @@ export const DIGEST_KEYS: Record<ResourceKind, string[]> = {
   cluster: ['cluster.entry_rate', 'total.pub_rate', 'total.processed_rate', 'cluster.load_in', 'cluster.load_out', 'cluster.internal_in', 'cluster.up', 'total.backlog'],
   worker: ['worker.arrival_rate', 'worker.ack_rate', 'worker.backlog', 'worker.instances', 'platform.cpu'],
   api: ['api.request_rate', 'api.error_pct', 'api.latency_p95', 'api.instances', 'platform.cpu'],
+  webapp: ['web.latency_ms', 'web.pages_down', 'web.assets_bytes', 'api.request_rate', 'api.error_pct', 'api.latency_p95', 'platform.cpu'],
+  proxy: ['px.request_rate', 'px.error_pct', 'px.client_error_pct', 'px.latency_p95', 'px.connections', 'px.backends_down', 'px.sites_down'],
+  zitadel: ['zt.latency_ms', 'zt.request_rate', 'zt.error_pct', 'zt.projection_lag_sec', 'zt.failed_events', 'zt.logins', 'zt.logins_failed', 'zt.pool_pct'],
+  stack: ['stack.ok', 'stack.up', 'stack.down'],
   redis: ['redis.ops_rate', 'redis.mem_pct', 'redis.hit_ratio', 'redis.latency_ms', 'redis.clients', 'redis.evicted_rate'],
   endpoint: ['endpoint.latency_ms', 'endpoint.up'],
   machine: ['machine.cpu_pct', 'machine.mem_pct', 'machine.disk_pct', 'machine.load', 'machine.containers_down'],
@@ -24,7 +28,7 @@ export const DIGEST_KEYS: Record<ResourceKind, string[]> = {
 
 /** How to read a metric name, for Claude. */
 export const METRIC_NAMING =
-  'Metric names are <scope>.<measure>. *_rate is per second; total.pub_rate is messages the streams stored and total.processed_rate messages the consumers acknowledged (the real work); server.client_* is everything on client connections, acks, pull requests and heartbeats included, and server.route_*/link_* what the servers of a cluster tell each other; cluster.load_* is the client connection traffic of all members; *_pct is percent (0-100); *_ratio is 0-1; *_ms is milliseconds; mem, storage and bytes are bytes; cpu is percent of one core for servers and 0-1 utilisation for platforms; up is 1 or 0; backlog counts messages waiting or unacknowledged; instances counts running instances.';
+  'Metric names are <scope>.<measure>. *_rate is per second; total.pub_rate is messages the streams stored and total.processed_rate messages the consumers acknowledged (the real work); server.client_* is everything on client connections, acks, pull requests and heartbeats included, and server.route_*/link_* what the servers of a cluster tell each other; cluster.load_* is the client connection traffic of all members; px.* is a web server or reverse proxy, web.* the pages of a web application, zt.* a ZITADEL (logins, logins_failed and the other event counts are per collection, not per second) and stack.* the members of a product group; *_pct is percent (0-100); *_ratio is 0-1; *_ms is milliseconds; mem, storage and bytes are bytes; cpu is percent of one core for servers and 0-1 utilisation for platforms; up is 1 or 0; backlog counts messages waiting or unacknowledged; instances counts running instances.';
 
 export const DIGEST_WINDOWS = ['24h', '7d', '30d', 'all'] as const;
 export type DigestWindow = (typeof DIGEST_WINDOWS)[number];

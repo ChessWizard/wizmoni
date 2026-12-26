@@ -11,7 +11,7 @@ import { peekLive } from '@/services/live/cache';
 import { visibleFindings, visibleResources } from './visible';
 import { statusBoard } from '@/services/status/incidents';
 import { statusPreview, statusSettings } from '@/services/status/page';
-import { translateDynamic } from '@/shared/i18n/translate';
+import { ownText, translateDynamic } from '@/shared/i18n/translate';
 import type { ChatTools } from './engines';
 
 interface Project {
@@ -187,7 +187,7 @@ async function getResource(project: Project, input: Record<string, unknown>) {
     config: maskConfig(resource.config),
     secretsSet: resource.secretFields,
     status: live?.status ?? state?.status ?? 'UNKNOWN',
-    lastError: live?.error ?? state?.lastError ?? null,
+    lastError: ownText(live?.error ?? state?.lastError),
     page: `/p/${project.slug}/resources/${resource.id}`,
   };
 }

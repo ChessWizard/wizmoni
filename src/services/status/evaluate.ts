@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { checkSeries } from '@/core/observe/rules';
+import { apiView } from '@/core/apis/derive';
 import type { ResourceKind } from '@/core/resources/kinds';
 import { readAlerting, readIndicator } from '@/core/slo/model';
 import type { ComponentSource, SourceRef, StatusComponent } from '@/core/status/model';
@@ -324,7 +325,9 @@ async function evaluateResource(ref: SourceRef, component: StatusComponent, prim
   const availabilityKeys = resourceAvailabilityKeys(kind, limits);
   const measured = availabilityKeys.length ? resourceUnits(kind, limits, await hoursOf(resource.id, availabilityKeys, context), resource.intervalSec, unreadable) : null;
   const reading = readings.at(-1)?.kind ?? 'unknown';
-  const api = derived?.kind === 'api' ? derived : null;
+  const api = apiView(derived);
+  const web = derived?.kind === 'webapp' ? derived.web : null;
+  const checked = derived?.kind === 'zitadel' ? derived.latencyMs : null;
   const endpoint = derived?.kind === 'endpoint' ? derived : null;
   return {
     readings,
@@ -348,7 +351,7 @@ async function evaluateResource(ref: SourceRef, component: StatusComponent, prim
         error: live.error ? live.error.slice(0, 300) : null,
         slowMs: limits.slowMs,
         errorPct: limits.errorPct,
-        latencyMs: endpoint?.latencyMs ?? api?.health?.latencyMs ?? null,
+        latencyMs: endpoint?.latencyMs ?? checked ?? web?.pages.find((page) => page.path === '/')?.latencyMs ?? api?.health?.latencyMs ?? null,
         errorShare: api?.errorShare ?? null,
         requestsPerMinute: api?.traffic ? api.traffic.requestRate * 60 : null,
         health: limits.health,

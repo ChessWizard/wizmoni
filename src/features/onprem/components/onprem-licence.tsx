@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react';
 import { useState } from 'react';
 import { daysSince, daysUntil } from '@/core/onprem/dates';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { InstallationView, LicenceView, OnpremView } from '@/services/onprem/view';
 import { useTranslator } from '@/shared/i18n/provider';
 import { useNow } from '@/shared/lib/clock';
@@ -84,7 +85,8 @@ function WithdrawDialog({ projectId, licence, onClose, onDone }: { projectId: st
 
 type Open = { kind: 'issue' } | { kind: 'withdraw' } | { kind: 'mail'; request: MailRequest } | null;
 
-function Current({ installation, licence, rights, onOpen }: { installation: InstallationView; licence: LicenceView; rights: Rights; onOpen: (open: Open) => void }) {
+function Current({ installation, licence, onOpen }: { installation: InstallationView; licence: LicenceView; onOpen: (open: Open) => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const file = installation.access !== 'connected';
@@ -109,7 +111,7 @@ function Current({ installation, licence, rights, onOpen }: { installation: Inst
       actions={
         <>
           <LicenceChip state={licence.state} />
-          {rights.configure ? (
+          {allowed('onprem.licences') ? (
             <button type="button" className="btn btn-sm btn-primary" disabled={!installation.product.signs} onClick={() => onOpen({ kind: 'issue' })}>
               <Icon name="refresh" size={14} />
               {t('onprem.licence.renew')}
@@ -131,22 +133,26 @@ function Current({ installation, licence, rights, onOpen }: { installation: Inst
             <span className="small">{licence.installedAt === null ? t(file ? 'onprem.licence.notInstalledFile' : 'onprem.licence.notInstalled') : missing.length ? t('onprem.licence.installedSome', { names: missing.map((server) => server.name).join(', ') }) : t('onprem.licence.installed', { date: format.date(licence.installedAt) })}</span>
           </li>
         </ul>
-        {rights.operate ? (
+        {allowed('onprem.download') || allowed('onprem.mail') || allowed('onprem.licences') ? (
           <div className="row wrap">
-            <DownloadButton path={`/api/installations/${installation.id}/licence`} name="licence.jwt" primary={file && licence.deliveredAt === null}>
-              {t('onprem.licence.download')}
-            </DownloadButton>
-            <button type="button" className="btn btn-sm" onClick={() => onOpen({ kind: 'mail', request: { kind: 'licence' } })}>
-              <Icon name="send" size={14} />
-              {t('onprem.licence.mail')}
-            </button>
-            {licence.state === 'expiring' || licence.state === 'expired' ? (
+            {allowed('onprem.download') ? (
+              <DownloadButton path={`/api/installations/${installation.id}/licence`} name="licence.jwt" primary={file && licence.deliveredAt === null}>
+                {t('onprem.licence.download')}
+              </DownloadButton>
+            ) : null}
+            {allowed('onprem.mail') ? (
+              <button type="button" className="btn btn-sm" onClick={() => onOpen({ kind: 'mail', request: { kind: 'licence' } })}>
+                <Icon name="send" size={14} />
+                {t('onprem.licence.mail')}
+              </button>
+            ) : null}
+            {allowed('onprem.mail') && (licence.state === 'expiring' || licence.state === 'expired') ? (
               <button type="button" className="btn btn-sm" onClick={() => onOpen({ kind: 'mail', request: { kind: 'expiry' } })}>
                 <Icon name="bell" size={14} />
                 {t('onprem.licence.remind')}
               </button>
             ) : null}
-            {rights.configure ? (
+            {allowed('onprem.licences') ? (
               <button type="button" className="btn btn-sm btn-ghost" onClick={() => onOpen({ kind: 'withdraw' })}>
                 <Icon name="x" size={14} />
                 {t('onprem.licence.withdraw')}
@@ -189,6 +195,7 @@ function Before({ licences }: { licences: LicenceView[] }) {
 }
 
 export function OnpremLicence({ data, installation, rights, onFlash }: { data: OnpremView; installation: InstallationView; rights: Rights; onFlash: (flash: Flash) => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const [open, setOpen] = useState<Open>(null);
   const { licence, product } = installation;
@@ -213,14 +220,14 @@ export function OnpremLicence({ data, installation, rights, onFlash }: { data: O
         </Notice>
       ) : null}
       {licence ? (
-        <Current installation={installation} licence={licence} rights={rights} onOpen={setOpen} />
+        <Current installation={installation} licence={licence} onOpen={setOpen} />
       ) : (
         <div className="panel">
           <Empty
             title={t(installation.withdrawnLicence ? 'onprem.licence.gone' : 'onprem.licence.empty')}
             body={installation.withdrawnLicence ? t('onprem.licence.goneBody', { serial: installation.withdrawnLicence }) : t('onprem.licence.emptyBody')}
             action={
-              rights.configure && product.signs ? (
+              allowed('onprem.licences') && product.signs ? (
                 <button type="button" className="btn btn-primary" onClick={() => setOpen({ kind: 'issue' })}>
                   <Icon name="plus" size={16} />
                   {t('onprem.licence.create')}

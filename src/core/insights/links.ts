@@ -13,7 +13,7 @@ import type { Severity } from '../rules/types';
  * the page that fixes it (certificates, revisions, backups, the cluster). Every link is a path
  * inside wizmoni and only offered when the resource can answer it.
  */
-export const FINDING_LINK_KINDS = ['logs', 'explorer', 'certificates', 'revisions', 'backups', 'cluster', 'remote'] as const;
+export const FINDING_LINK_KINDS = ['logs', 'explorer', 'certificates', 'revisions', 'backups', 'cluster', 'remote', 'security'] as const;
 export type FindingLinkKind = (typeof FINDING_LINK_KINDS)[number];
 
 export interface FindingLink {
@@ -95,14 +95,60 @@ const BY_RULE: readonly [string, string, Record<string, string>?][] = [
   ['cluster.version', 'nats.routez'],
   ['cluster.quorum', 'nats.jsz'],
   ['cluster.leader', 'nats.jsz'],
+  ['zitadel.projections', 'zt.failed'],
+  ['zitadel.logins', 'zt.logins'],
+  ['zitadel.roles', 'zt.audit'],
+  ['zitadel.policies', 'zt.policies'],
+  ['zitadel.pool', 'zt.metrics'],
+  ['zitadel.errors', 'zt.metrics'],
+  ['zitadel.latency', 'zt.metrics'],
+  ['zitadel.', 'zt.instance'],
+  ['proxy.backends', 'px.upstreams'],
+  ['proxy.site', 'px.sites'],
+  ['proxy.config', 'px.config'],
+  ['proxy.errors', 'req.paths', { status: '5xx' }],
+  ['proxy.client_errors', 'req.clients', { status: '4xx' }],
+  ['proxy.latency', 'req.paths'],
+  ['proxy.', 'px.status'],
+  ['webapp.page', 'web.page'],
+  ['webapp.headers', 'web.headers'],
+  ['webapp.', 'web.assets'],
   ['endpoint.', 'http.probe'],
   ['api.down', 'http.probe'],
   ['api.health', 'http.probe'],
   ['api.latency', 'http.probe'],
+  ['security.postgres.superusers', 'pg.roles'],
+  ['security.postgres.weak_hash', 'pg.roles'],
+  ['security.postgres.logging', 'pg.settings'],
+  ['security.redis.', 'redis.config'],
+  ['security.clickhouse.logging', 'ch.settings'],
+  ['security.nats.no_auth', 'nats.varz'],
+  ['security.nats.open_links', 'nats.routez'],
+  ['security.zitadel.login', 'zt.policies'],
+  ['security.zitadel.admins', 'zt.admins'],
+  ['security.zitadel.tokens', 'zt.tokens'],
+  ['security.web.headers', 'web.headers'],
+  ['security.web.cookies', 'web.headers'],
+  ['security.web.cors', 'web.headers'],
+  ['security.web.disclosure', 'web.headers'],
+  ['security.proxy.', 'px.config'],
+  ['security.attack.', 'req.clients'],
 ];
 
+const SECURITY_TAB: readonly [RegExp, string][] = [
+  [/^security\.exposure$/, 'exposure'],
+  [/^security\.(expiry|rotation|personalCredential)$/, 'keys'],
+];
+
+function securityHref(slug: string, ruleKey: string, resourceId: string | null): string {
+  if (ruleKey.startsWith('security.attack.')) return `/p/${slug}/security?tab=attacks${resourceId ? `&resource=${resourceId}` : ''}`;
+  const tab = SECURITY_TAB.find(([pattern]) => pattern.test(ruleKey))?.[1];
+  if (tab) return `/p/${slug}/security?tab=${tab}`;
+  return resourceId ? `/p/${slug}/resources/${resourceId}/security` : `/p/${slug}/security`;
+}
+
 /** Platform rules of services and workers, answered by the host's own question. */
-const PLATFORM_RULES = /^(api|worker)\.(not_ready|restarts|cpu|memory|cpu_throttled|platform|no_instances|at_max|capacity|overprovisioned|job_failed)/;
+const PLATFORM_RULES = /^(api|worker|proxy|zitadel)\.(not_ready|restarts|cpu|memory|cpu_throttled|platform|no_instances|at_max|capacity|overprovisioned|job_failed)|^security\.(container|run)\./;
 
 const PLATFORM_QUERY: Partial<Record<HostType, string>> = {
   cloud_run_service: 'cloudrun.revisions',
@@ -143,6 +189,7 @@ export function findingLinks(slug: string, finding: FindingRef, resource: Findin
     const policy = finding.subject.startsWith('policy:') ? finding.subject.slice('policy:'.length) : '';
     links.push({ kind: 'backups', href: `/p/${slug}/backups${policy ? `?policy=${encodeURIComponent(policy)}` : ''}` });
   }
+  if (finding.ruleKey.startsWith('security.')) links.push({ kind: 'security', href: securityHref(slug, finding.ruleKey, resource?.id ?? null) });
   if (!resource) return links;
   const base = `/p/${slug}/resources/${resource.id}`;
   const members = resource.members ?? [];
@@ -153,7 +200,7 @@ export function findingLinks(slug: string, finding: FindingRef, resource: Findin
     links.push({ kind: 'logs', href: logsHref(slug, resource.id, { from: window.from, to: window.to, level: window.level, source }) });
   }
   const host = resource.kind === 'cluster' ? null : hostOf(resource.kind, resource.config).type;
-  const wanted = ruleQuery(finding.ruleKey, finding.subject, host);
+  const wanted = resource.kind === 'zitadel' && finding.ruleKey.startsWith('security.attack.') ? { query: 'zt.logins' } : ruleQuery(finding.ruleKey, finding.subject, host);
   if (wanted) {
     const offered = queriesFor(settingsContext(resource, members)).some((query) => query.id === wanted.query);
     const definition = explorerQuery(wanted.query);
@@ -161,10 +208,10 @@ export function findingLinks(slug: string, finding: FindingRef, resource: Findin
     if (offered && definition) links.push({ kind: 'explorer', href: explorerHref(slug, resource.id, wanted.query, params) });
   }
   if (finding.ruleKey.startsWith('cert.') || finding.ruleKey.endsWith('cert_expiring')) links.push({ kind: 'certificates', href: `${base}/certificates` });
-  if (/^(api|worker)\.(not_ready|restarts)/.test(finding.ruleKey) && targets.some((target) => hostAbilities(hostOf(target.kind, target.config)).revisions !== null)) {
+  if (/^(api|worker|proxy|zitadel)\.(not_ready|restarts)/.test(finding.ruleKey) && targets.some((target) => hostAbilities(hostOf(target.kind, target.config)).revisions !== null)) {
     links.push({ kind: 'revisions', href: `${base}/revisions` });
   }
-  if (finding.ruleKey === 'cluster.relations.members') links.push({ kind: 'cluster', href: base });
+  if (finding.ruleKey === 'cluster.relations.members' || finding.ruleKey.startsWith('stack.')) links.push({ kind: 'cluster', href: base });
   if (/\.(down|restarting|not_ready|restarts)$/.test(finding.ruleKey) && targets.some((target) => describesRemote(target.config))) links.push({ kind: 'remote', href: `/p/${slug}/onprem?tab=remote` });
   return links;
 }

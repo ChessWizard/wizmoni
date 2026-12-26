@@ -2,12 +2,15 @@
 
 import type { FlowIssue, IssueLevel } from '@/core/botflow/check';
 import { START_KEY } from '@/core/botflow/engine';
-import type { Exit, FlowDefinition, FlowStep, HeaderKind, StepKind } from '@/core/botflow/model';
+import type { FlowDefinition, FlowStep, HeaderKind, StepKind } from '@/core/botflow/model';
 import { isJump, stepById } from '@/core/botflow/model';
 import { oneLine } from '@/core/botflow/text';
-import type { MessageKey, Params, Translator } from '@/shared/i18n/translate';
+import type { MessageKey, Translator } from '@/shared/i18n/translate';
+import { stepName } from '@/shared/i18n/flow-texts';
 import { hasKey } from '@/shared/i18n/translate';
 import type { IconName } from '@/shared/ui/icons';
+
+export { exitName, issueText, stepName } from '@/shared/i18n/flow-texts';
 
 export const KIND_ICON: Record<StepKind, IconName> = {
   message: 'message',
@@ -54,21 +57,11 @@ export const HEADER_ICON: Record<HeaderKind, IconName> = { none: 'x', text: 'edi
 
 export const LEVEL_TONE: Record<IssueLevel, 'crit' | 'warn' | 'info'> = { error: 'crit', warn: 'warn', info: 'info' };
 
-export function stepName(step: Pick<FlowStep, 'name' | 'kind'>, t: Translator): string {
-  return step.name.trim() || t(`botflow.kind.${step.kind}`);
-}
-
 export function targetName(definition: FlowDefinition, to: string, t: Translator): string {
   if (!to || to === '@end') return t('botflow.target.end');
   if (isJump(to)) return t(`botflow.target.${to.slice(1) as 'menu' | 'start' | 'back' | 'stop'}`);
   const step = stepById(definition, to);
   return step ? stepName(step, t) : t('botflow.target.missing');
-}
-
-export function exitName(exit: Pick<Exit, 'role' | 'label'>, step: FlowStep, t: Translator): string {
-  if (exit.role === 'option' || exit.role === 'rule') return exit.label.trim() || t('botflow.exit.unnamed');
-  if (exit.role === 'late' && step.kind === 'wait') return t('botflow.exit.lateWait');
-  return t(`botflow.exit.${exit.role}`);
 }
 
 export function stepSnippet(step: FlowStep, t: Translator, flows: ReadonlyMap<string, string> = new Map()): string {
@@ -103,13 +96,6 @@ export function stepSnippet(step: FlowStep, t: Translator, flows: ReadonlyMap<st
     default:
       return oneLine(step.text) || t('botflow.snippet.end');
   }
-}
-
-export function issueText(issue: Pick<FlowIssue, 'key' | 'params'>, definition: FlowDefinition, t: Translator): string {
-  const params: Params = { ...issue.params };
-  if (typeof params.what === 'string') params.what = t(`botflow.what.${params.what}` as MessageKey);
-  if (typeof params.to === 'string') params.to = stepById(definition, params.to)?.name || params.to;
-  return hasKey(issue.key) ? t(issue.key as MessageKey, params) : issue.key;
 }
 
 export function errorText(t: Translator, error: string): string {

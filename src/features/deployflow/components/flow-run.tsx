@@ -7,6 +7,7 @@ import type { FlowDefinition, FlowStep } from '@/core/deployflow/model';
 import type { ReleaseReview } from '@/core/deployflow/changes';
 import type { Preflight } from '@/core/deployflow/preflight';
 import { DONE } from '@/core/deployflow/run';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { FlowDiagnosisView } from '@/services/deployflow/diagnosis';
 import type { RunView } from '@/services/deployflow/view';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -134,7 +135,8 @@ export function StartFlowDialog({ project, flow, open, onClose }: { project: { i
   );
 }
 
-function StepLine({ step, view, catalog, selected, onSelect, project, canOperate }: { step: FlowStep; view: RunView; catalog: FlowCatalog; selected: boolean; onSelect: () => void; project: { id: string; slug: string }; canOperate: boolean }) {
+function StepLine({ step, view, catalog, selected, onSelect, project }: { step: FlowStep; view: RunView; catalog: FlowCatalog; selected: boolean; onSelect: () => void; project: { id: string; slug: string } }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const issueText = useIssueText();
   const state = view.states[step.id];
@@ -177,7 +179,7 @@ function StepLine({ step, view, catalog, selected, onSelect, project, canOperate
             {t('deployflow.run.openTest')}
           </Link>
         ) : null}
-        {step.kind === 'approval' && state.status === 'waiting' && canOperate ? (
+        {step.kind === 'approval' && state.status === 'waiting' && allowed('delivery.deployFlows.approve') ? (
           <>
             <button type="button" className="btn btn-sm btn-primary" disabled={pending} onClick={() => decide(true)}>
               {t('deployflow.run.approve')}
@@ -193,7 +195,8 @@ function StepLine({ step, view, catalog, selected, onSelect, project, canOperate
   );
 }
 
-export function FlowRunView({ project, initial, catalog, canOperate, diagnoses = [] }: { project: { id: string; slug: string }; initial: RunView; catalog: FlowCatalog; canOperate: boolean; diagnoses?: FlowDiagnosisView[] }) {
+export function FlowRunView({ project, initial, catalog, diagnoses = [] }: { project: { id: string; slug: string }; initial: RunView; catalog: FlowCatalog; diagnoses?: FlowDiagnosisView[] }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const router = useRouter();
   const issueText = useIssueText();
@@ -239,7 +242,7 @@ export function FlowRunView({ project, initial, catalog, canOperate, diagnoses =
             {view.selection.length ? <Chip tone="info">{t('deployflow.run.partial', { count: view.selection.length })}</Chip> : null}
             <Chip>{t(`deployflow.trigger.${view.trigger === 'schedule' ? 'schedule' : 'manual'}`)}</Chip>
             <RunStatusChip status={view.status} />
-            {view.status === 'running' && canOperate ? (
+            {view.status === 'running' && allowed('delivery.deployFlows.run') ? (
               <button type="button" className="btn btn-sm btn-danger" onClick={() => setCancelling(true)}>
                 {t('deployflow.run.cancel')}
               </button>
@@ -293,11 +296,11 @@ export function FlowRunView({ project, initial, catalog, canOperate, diagnoses =
       <Panel title={t('deployflow.run.steps')} icon="layers">
         <div className="flow-run-steps">
           {steps.map((step) => (
-            <StepLine key={step.id} step={step} view={view} catalog={catalog} selected={selected === step.id} onSelect={() => setSelected(step.id)} project={project} canOperate={canOperate} />
+            <StepLine key={step.id} step={step} view={view} catalog={catalog} selected={selected === step.id} onSelect={() => setSelected(step.id)} project={project} />
           ))}
         </div>
       </Panel>
-      {view.status === 'failure' ? <FlowDiagnosisPanel projectId={project.id} runId={view.id} definition={view.definition} diagnoses={diagnoses} canOperate={canOperate} onSelect={setSelected} /> : null}
+      {view.status === 'failure' ? <FlowDiagnosisPanel projectId={project.id} runId={view.id} definition={view.definition} diagnoses={diagnoses} onSelect={setSelected} /> : null}
       {view.issues.length ? (
         <Panel title={t('deployflow.run.preflightAtStart')} icon="shield">
           <IssueList issues={view.issues} steps={steps} onSelect={setSelected} />

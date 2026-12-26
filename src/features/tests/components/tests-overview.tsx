@@ -95,7 +95,7 @@ export function TestsOverviewView({ project, overview }: { project: { id: string
         </div>
         <div className={`panel tile ${judged ? (failed / judged > 0.2 ? 'crit' : failed ? 'warn' : 'ok') : ''}`}>
           <span className="tile-label">{t('tests.overview.passRate')}</span>
-          <span className="tile-value">{judged ? format.percent((passed / judged) * 100, 0) : '—'}</span>
+          <span className="tile-value">{judged ? format.percent(passed / judged, 0) : '—'}</span>
           <span className="tile-sub">{t('tests.stepsCount', { passed, failed })}</span>
         </div>
         <div className="panel tile">

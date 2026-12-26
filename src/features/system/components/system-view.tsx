@@ -6,6 +6,7 @@ import type { AssessmentItem } from '@/core/claude/assessment';
 import type { FlowRow, FlowVerdict, Impact, Note, SystemModel } from '@/core/system/model';
 import { blastRadius, entryCandidates, flowBalance, flowNotes, pathsFrom, singlePoints } from '@/core/system/model';
 import type { SystemAsk, SystemQuestion } from '@/core/system/report';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { useFormat } from '@/shared/lib/format';
@@ -32,14 +33,15 @@ const QUESTIONS: { type: Exclude<SystemQuestion, 'scenario'>; icon: IconName }[]
 ];
 
 /** Ask Claude to read a computed analysis, with the model and effort picked here. */
-export function ClaudeInterpret({ projectId, ask, label, canOperate }: { projectId: string; ask: SystemAsk; label: string; canOperate: boolean }) {
+export function ClaudeInterpret({ projectId, ask, label }: { projectId: string; ask: SystemAsk; label: string }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const choice = useModelChoice(projectId, 'analysis');
   const [pick, setPick] = useModelPick(choice);
   const [analysisId, setAnalysisId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
-  if (!canOperate) return <div className="muted small">{t('analysis.noPermission')}</div>;
+  if (!allowed('insights.claude')) return <div className="muted small">{t('analysis.noPermission')}</div>;
   return (
     <div className="stack">
       <div className="xs muted">{t('system.claudeHint')}</div>
@@ -193,7 +195,7 @@ function NodeSelect({ model, value, onChange, services }: { model: SystemModel; 
   );
 }
 
-export function SystemView({ project, model, canOperate }: { project: { id: string; slug: string }; model: SystemModel; canOperate: boolean }) {
+export function SystemView({ project, model }: { project: { id: string; slug: string }; model: SystemModel }) {
   const t = useTranslator();
   const format = useFormat();
   const [type, setType] = useState<Exclude<SystemQuestion, 'scenario'>>('flow');
@@ -283,7 +285,7 @@ export function SystemView({ project, model, canOperate }: { project: { id: stri
                                 </span>
                               ) : null}
                               <Link href={`/p/${project.slug}/resources/${hop.nodeId}`} className={`hop${weakest ? ' is-weak' : ''}`}>
-                                <ResourceMark kind={hop.kind} platform={names.get(hop.nodeId)?.platform ?? null} size={14} />
+                                <ResourceMark kind={hop.kind} platform={names.get(hop.nodeId)?.platform ?? null} variant={names.get(hop.nodeId)?.variant} size={14} />
                                 <span className="stack" style={{ gap: 0, minWidth: 0 }}>
                                   <b className="small">{hop.name}</b>
                                   <span className="xs faint">
@@ -316,7 +318,7 @@ export function SystemView({ project, model, canOperate }: { project: { id: stri
                     <div key={item.nodeId} className="action-card">
                       <div className="row spread wrap">
                         <span className="row" style={{ gap: 8 }}>
-                          <ResourceMark kind={item.kind} platform={names.get(item.nodeId)?.platform ?? null} size={14} />
+                          <ResourceMark kind={item.kind} platform={names.get(item.nodeId)?.platform ?? null} variant={names.get(item.nodeId)?.variant} size={14} />
                           <Link href={`/p/${project.slug}/resources/${item.nodeId}`}>
                             <b>{item.name}</b>
                           </Link>
@@ -345,7 +347,7 @@ export function SystemView({ project, model, canOperate }: { project: { id: stri
                       <div className="row spread wrap">
                         <span className="row" style={{ gap: 8 }}>
                           <span className={`sev-bar ${item.severity}`} style={{ minHeight: 18 }} />
-                          <ResourceMark kind={item.kind} platform={names.get(item.nodeId)?.platform ?? null} size={14} />
+                          <ResourceMark kind={item.kind} platform={names.get(item.nodeId)?.platform ?? null} variant={names.get(item.nodeId)?.variant} size={14} />
                           <Link href={`/p/${project.slug}/resources/${item.nodeId}`}>
                             <b>{item.name}</b>
                           </Link>
@@ -374,7 +376,7 @@ export function SystemView({ project, model, canOperate }: { project: { id: stri
             )}
           </Panel>
           <Panel title={t('system.claude')} icon="assistant">
-            <ClaudeInterpret projectId={project.id} ask={ask} label={label} canOperate={canOperate} />
+            <ClaudeInterpret projectId={project.id} ask={ask} label={label} />
           </Panel>
         </div>
         <div className="row wrap xs faint" style={{ gap: 8 }}>

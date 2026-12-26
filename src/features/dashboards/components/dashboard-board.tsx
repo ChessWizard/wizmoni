@@ -9,6 +9,7 @@ import { mergePlan } from '@/core/dashboards/plan';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { hasKey } from '@/shared/i18n/translate';
 import type { ShareAccess } from '@/core/dashboards/share';
+import { useAllowed } from '@/features/access/components/access-provider';
 import { useTranslator } from '@/shared/i18n/provider';
 import { cn } from '@/shared/lib/cn';
 import { useFormat } from '@/shared/lib/format';
@@ -125,6 +126,7 @@ export function DashboardBoard({
   initialPeriod?: { startDate: string; endDate: string } | null;
   startEditing: boolean;
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const router = useRouter();
@@ -383,10 +385,12 @@ export function DashboardBoard({
                   <Icon name="settings" size={16} />
                   {t('dashboards.details')}
                 </button>
-                <button type="button" className="btn" onClick={() => setPlanner(true)}>
-                  <Icon name="assistant" size={16} />
-                  {t('dashboards.plan.open')}
-                </button>
+                {allowed('dashboards.edit.claude') ? (
+                  <button type="button" className="btn" onClick={() => setPlanner(true)}>
+                    <Icon name="assistant" size={16} />
+                    {t('dashboards.plan.open')}
+                  </button>
+                ) : null}
                 <button type="button" className="btn" disabled={draft.widgets.length >= MAX_WIDGETS} onClick={() => setEditor({ widget: null })}>
                   <Icon name="plus" size={16} />
                   {t('dashboards.addWidget')}
@@ -440,7 +444,7 @@ export function DashboardBoard({
         }
       />
 
-      {reporting ? <ReportModal projectId={project.id} projectSlug={project.slug} dashboardId={dashboard.id} range={range} canOperate={canCreate} onClose={() => setReporting(false)} /> : null}
+      {reporting ? <ReportModal projectId={project.id} projectSlug={project.slug} dashboardId={dashboard.id} range={range} onClose={() => setReporting(false)} /> : null}
       {sharing ? (
         <ShareModal
           projectId={project.id}
@@ -545,17 +549,19 @@ export function DashboardBoard({
           action={
             canEdit ? (
               <div className="row wrap" style={{ justifyContent: 'center' }}>
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => {
-                    if (!editing) beginEdit();
-                    setPlanner(true);
-                  }}
-                >
-                  <Icon name="assistant" size={16} />
-                  {t('dashboards.plan.open')}
-                </button>
+                {allowed('dashboards.edit.claude') ? (
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      if (!editing) beginEdit();
+                      setPlanner(true);
+                    }}
+                  >
+                    <Icon name="assistant" size={16} />
+                    {t('dashboards.plan.open')}
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className="btn btn-primary"

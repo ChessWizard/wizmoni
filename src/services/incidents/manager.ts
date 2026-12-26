@@ -10,7 +10,7 @@ import { prisma } from '@/services/db/client';
 import type { ArchiveMode } from '@/core/insights/lifecycle';
 import { archiveSpanMs } from '@/core/insights/lifecycle';
 import type { AnnounceKind } from '@/services/insights/findings';
-import { archiveTick as findingArchiveTick, onFindingResolved, setFindingRouter } from '@/services/insights/findings';
+import { archiveTick as findingArchiveTick, findingRoute, onFindingResolved, setFindingRouter } from '@/services/insights/findings';
 import type { NotificationKind } from '@/core/notifications/types';
 import { notify, setIncidentLoader } from '@/services/notifications/notify';
 import { incidentMessageDetail, incidentPath } from './detail';
@@ -265,8 +265,11 @@ setFindingRouter(async ({ finding, kind, link, announce }) => {
 export async function announceIncident(incident: Incident, kind: NotificationKind, params: Record<string, string | number> = {}, options: { bodyKey?: string; titleKey?: string } = {}): Promise<void> {
   const lead = incident.leadFindingId ? await prisma.finding.findUnique({ where: { id: incident.leadFindingId } }) : null;
   const resource = lead?.resourceId ? await prisma.resource.findUnique({ where: { id: lead.resourceId }, select: { name: true } }) : null;
+  const route = lead ? await findingRoute(lead) : null;
   await notify({
     projectId: incident.projectId,
+    channelIds: route?.channelIds,
+    direct: route?.channelIds !== undefined,
     kind,
     severity: incident.severity,
     titleKey: options.titleKey ?? `notif.${kind}.title`,

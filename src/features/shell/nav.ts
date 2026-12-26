@@ -1,5 +1,3 @@
-import type { Area } from '@/core/auth/claims';
-import { areasOfSegment } from '@/core/auth/claims';
 import type { ProjectTrait } from '@/core/projects/traits';
 import { projectHas } from '@/core/projects/traits';
 import type { MessageKey } from '@/shared/i18n/translate';
@@ -7,9 +5,9 @@ import type { IconName } from '@/shared/ui/icons';
 
 export type NavItem = { segment: string; icon: IconName; label: MessageKey; trait?: ProjectTrait };
 
-export function opensItem(item: NavItem, project: { areas?: readonly Area[]; environment?: string | null }): boolean {
+export function opensItem(item: NavItem, project: { segments?: readonly string[]; environment?: string | null }): boolean {
   if (item.trait && !projectHas(project.environment, item.trait)) return false;
-  return !project.areas || areasOfSegment(item.segment).some((area) => project.areas?.includes(area));
+  return !project.segments || project.segments.includes(item.segment);
 }
 
 export interface NavEntry {

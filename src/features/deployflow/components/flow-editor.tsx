@@ -12,12 +12,15 @@ import { useTranslator } from '@/shared/i18n/provider';
 import { useNow, useTimeZone } from '@/shared/lib/clock';
 import { useFormat } from '@/shared/lib/format';
 import { upcoming } from '@/core/deployflow/schedule';
+import { useAllowed } from '@/features/access/components/access-provider';
 import { Icon } from '@/shared/ui/icons';
 import { ConfirmButton, Modal } from '@/shared/ui/interactive';
 import { SelectBox } from '@/shared/ui/select-box';
 import { Notice, Panel } from '@/shared/ui/primitives';
 import { ModelPicker, useModelChoice, useModelPick } from '@/features/assistant/components/ask-claude';
 import { settled } from '@/features/assistant/deferred';
+import { AttachField } from '@/features/claude-files/components/attach';
+import { useAttachments } from '@/features/claude-files/use-attachments';
 import { deleteFlowAction, draftFlowAction, preflightAction, saveFlowAction, saveScheduleAction } from '../actions';
 import { FlowGraph, KIND_ICON } from './flow-graph';
 import type { FlowCatalog } from './flow-parts';
@@ -172,7 +175,8 @@ function StepFields({ step, steps, catalog, onChange }: { step: FlowStep; steps:
   );
 }
 
-export function FlowEditor({ project, catalog, initial, canConfigure, focusStep = null }: { project: { id: string; slug: string }; catalog: FlowCatalog; initial: EditorInitial; canConfigure: boolean; focusStep?: string | null }) {
+export function FlowEditor({ project, catalog, initial, focusStep = null }: { project: { id: string; slug: string }; catalog: FlowCatalog; initial: EditorInitial; focusStep?: string | null }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const router = useRouter();
   const issueText = useIssueText();
@@ -191,6 +195,7 @@ export function FlowEditor({ project, catalog, initial, canConfigure, focusStep 
   const [error, setError] = useState<string | null>(null);
   const [errorDetail, setErrorDetail] = useState<string | null>(null);
   const [prompt, setPrompt] = useState('');
+  const attachments = useAttachments('deployflow', project.id);
   const [drafted, setDrafted] = useState<PlannedFlow | null>(null);
   const [scheduleIt, setScheduleIt] = useState(true);
   const zone = useTimeZone();
@@ -260,7 +265,7 @@ export function FlowEditor({ project, catalog, initial, canConfigure, focusStep 
         setErrorDetail(result.detail ?? null);
         return;
       }
-      if (drafted?.schedule && scheduleIt && canConfigure) {
+      if (drafted?.schedule && scheduleIt && allowed('delivery.deployFlows.manage')) {
         const scheduled = await saveScheduleAction(project.id, null, { name: name.trim(), mode: 'flow', flowId: result.id, timing: 'cron', cron: drafted.schedule.cron, timeZone: drafted.schedule.timeZone ?? zone, enabled: true, skipIfIncident: true });
         if ('error' in scheduled) {
           setError(scheduled.error);
@@ -274,7 +279,7 @@ export function FlowEditor({ project, catalog, initial, canConfigure, focusStep 
   const draft = () =>
     startDraft(async () => {
       setError(null);
-      const result = await draftFlowAction(project.id, { prompt, current: steps.length && valid ? definition : null }, pick)
+      const result = await draftFlowAction(project.id, { prompt, current: steps.length && valid ? definition : null, files: attachments.ids }, pick)
         .then((first) => settled(first))
         .catch(() => ({ error: 'deployflow.plan.error.failed' }));
       if ('error' in result) {
@@ -333,8 +338,9 @@ export function FlowEditor({ project, catalog, initial, canConfigure, focusStep 
             <ModelPicker choice={choice} value={pick} onChange={setPick} />
           </div>
           <textarea className="input" rows={3} value={prompt} maxLength={4000} onChange={(event) => setPrompt(event.target.value)} placeholder={t('deployflow.plan.placeholder')} aria-label={t('deployflow.plan.title')} />
+          {allowed('delivery.deployFlows.claude') ? <AttachField attachments={attachments} disabled={drafting} /> : null}
           <div className="row">
-            <button type="button" className="btn btn-primary" disabled={drafting || prompt.trim().length < 3 || !canConfigure} onClick={draft}>
+            <button type="button" className="btn btn-primary" disabled={drafting || attachments.busy || prompt.trim().length < 3 || !allowed('delivery.deployFlows.claude')} onClick={draft}>
               {drafting ? t('deployflow.plan.working') : steps.length ? t('deployflow.plan.change') : t('deployflow.plan.generate')}
             </button>
             <span className="hint">{t('deployflow.plan.hint')}</span>
@@ -463,13 +469,13 @@ export function FlowEditor({ project, catalog, initial, canConfigure, focusStep 
         </div>
       ) : null}
       <div className="row">
-        <button type="button" className="btn btn-primary" disabled={saving || !canConfigure || !valid || !name.trim()} onClick={save}>
+        <button type="button" className="btn btn-primary" disabled={saving || !allowed('delivery.deployFlows.manage') || !valid || !name.trim()} onClick={save}>
           {t('common.save')}
         </button>
         <Link className="btn btn-ghost" href={initial.id ? `${base}&flow=${initial.id}` : base}>
           {t('common.cancel')}
         </Link>
-        {initial.id && canConfigure ? (
+        {initial.id && allowed('delivery.deployFlows.manage') ? (
           <ConfirmButton
             variant="danger"
             icon="trash"

@@ -6,6 +6,7 @@ import { useState, useTransition } from 'react';
 import type { Proposal } from '@/core/tests/generate';
 import type { ScenarioType } from '@/core/tests/model';
 import { SCENARIO_TYPES } from '@/core/tests/model';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { ScenarioRow } from '@/services/tests/scenarios';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -23,7 +24,8 @@ export interface ResourceOption {
   kind: string;
 }
 
-function ProposalCard({ project, proposal, canOperate }: { project: { id: string; slug: string }; proposal: Proposal; canOperate: boolean }) {
+function ProposalCard({ project, proposal }: { project: { id: string; slug: string }; proposal: Proposal }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -46,7 +48,7 @@ function ProposalCard({ project, proposal, canOperate }: { project: { id: string
       </div>
       <span className="small muted">{t(proposal.reasonKey as MessageKey)}</span>
       <span className="xs faint">{t('tests.scan.steps', { count: proposal.input.steps.length })}</span>
-      {canOperate ? (
+      {allowed('tests.scenarios.manage') ? (
         <div>
           <button type="button" className="btn btn-sm btn-primary" disabled={pending} onClick={add}>
             <Icon name={pending ? 'refresh' : 'plus'} size={14} className={pending ? 'spin' : undefined} />
@@ -59,7 +61,8 @@ function ProposalCard({ project, proposal, canOperate }: { project: { id: string
   );
 }
 
-function Scanner({ project, resources, canOperate }: { project: { id: string; slug: string }; resources: ResourceOption[]; canOperate: boolean }) {
+function Scanner({ project, resources }: { project: { id: string; slug: string }; resources: ResourceOption[] }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const [resourceId, setResourceId] = useState(resources[0]?.id ?? '');
   const [proposals, setProposals] = useState<Proposal[] | null>(null);
@@ -86,7 +89,7 @@ function Scanner({ project, resources, canOperate }: { project: { id: string; sl
                 </option>
               ))}
             </SelectBox>
-            <button type="button" className="btn btn-primary" disabled={pending || !resourceId || !canOperate} onClick={scan}>
+            <button type="button" className="btn btn-primary" disabled={pending || !resourceId || !allowed('tests.scenarios.claude')} onClick={scan}>
               <Icon name={pending ? 'refresh' : 'search'} size={15} className={pending ? 'spin' : undefined} />
               {t('tests.scan.run')}
             </button>
@@ -99,7 +102,7 @@ function Scanner({ project, resources, canOperate }: { project: { id: string; sl
         {proposals?.length ? (
           <div className="grid cols-3">
             {proposals.map((proposal, index) => (
-              <ProposalCard key={`${proposal.type}-${index}`} project={project} proposal={proposal} canOperate={canOperate} />
+              <ProposalCard key={`${proposal.type}-${index}`} project={project} proposal={proposal} />
             ))}
           </div>
         ) : null}
@@ -135,19 +138,20 @@ function QuickRun({ project, row }: { project: { id: string; slug: string }; row
   );
 }
 
-export function ScenariosView({ project, rows, resources, canOperate }: { project: { id: string; slug: string }; rows: ScenarioRow[]; resources: ResourceOption[]; canOperate: boolean }) {
+export function ScenariosView({ project, rows, resources }: { project: { id: string; slug: string }; rows: ScenarioRow[]; resources: ResourceOption[] }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const router = useRouter();
   const format = useFormat();
   const [type, setType] = useState<ScenarioType>('smoke');
   return (
     <div className="stack-lg">
-      <Scanner project={project} resources={resources} canOperate={canOperate} />
+      <Scanner project={project} resources={resources} />
       <Panel
         title={t('tests.scenarios.title')}
         icon="flask"
         actions={
-          canOperate ? (
+          allowed('tests.scenarios.manage') ? (
             <>
               <SelectBox className="select input-sm" value={type} onChange={(event) => setType(event.target.value as ScenarioType)} aria-label={t('tests.field.type')}>
                 {SCENARIO_TYPES.map((value) => (
@@ -177,7 +181,7 @@ export function ScenariosView({ project, rows, resources, canOperate }: { projec
                   <th>{t('tests.col.target')}</th>
                   <th>{t('tests.col.schedule')}</th>
                   <th>{t('tests.col.lastRun')}</th>
-                  {canOperate ? <th /> : null}
+                  {allowed('tests.runs.start') ? <th /> : null}
                 </tr>
               </thead>
               <tbody>
@@ -209,7 +213,7 @@ export function ScenariosView({ project, rows, resources, canOperate }: { projec
                         <span className="faint xs">—</span>
                       )}
                     </td>
-                    {canOperate ? (
+                    {allowed('tests.runs.start') ? (
                       <td className="right">
                         <QuickRun project={project} row={row} />
                       </td>

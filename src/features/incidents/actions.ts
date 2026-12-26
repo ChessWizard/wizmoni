@@ -16,7 +16,7 @@ import type { MaintenanceInput, SilenceInput } from '@/core/incidents/silence';
 import { ruleByKey } from '@/core/rules/catalog';
 import { SEVERITIES } from '@/core/rules/types';
 import { audit } from '@/services/audit/log';
-import { requireAccess } from '@/services/auth/guard';
+import { requireAccess, requireFeature } from '@/services/auth/guard';
 import { startAnalysis } from '@/services/claude/analysis';
 import { prisma } from '@/services/db/client';
 import { runFlow } from '@/services/flows/runner';
@@ -48,6 +48,7 @@ import { incidentsPage } from '@/services/incidents/read';
 import { saveIncidentSettings } from '@/services/incidents/settings';
 import { invalidateSuppression } from '@/services/incidents/suppress';
 import type { Page } from '@/services/db/cursor';
+import { fileIdsSchema, withRequestFiles } from '@/services/files/request';
 import type { Locale } from '@/shared/i18n/config';
 import { isLocale } from '@/shared/i18n/config';
 import { translateDynamic } from '@/shared/i18n/translate';
@@ -77,7 +78,7 @@ export async function loadIncidentsAction(projectId: string, filter: IncidentFil
 const archiveModeSchema = z.enum(ARCHIVE_MODES);
 
 export async function archiveIncidentAction(incidentId: string, mode: string): Promise<Result> {
-  const user = await requireAccess('incidents', 'operate', { incident: incidentId });
+  const user = await requireFeature('incidents.act', { incident: incidentId });
   const parsed = archiveModeSchema.safeParse(mode);
   if (!parsed.success) return { error: 'form.error.invalid' };
   const incident = await incidentOf(incidentId);
@@ -89,7 +90,7 @@ export async function archiveIncidentAction(incidentId: string, mode: string): P
 }
 
 export async function unarchiveIncidentAction(incidentId: string): Promise<void> {
-  const user = await requireAccess('incidents', 'operate', { incident: incidentId });
+  const user = await requireFeature('incidents.act', { incident: incidentId });
   const incident = await incidentOf(incidentId);
   if (!incident) return;
   await withProjectLock(incident.projectId, () => unarchiveIncident(incidentId, user.id, 'manual'));
@@ -105,7 +106,7 @@ const bulkIncidentSchema = z.object({
 });
 
 export async function bulkIncidentsAction(projectId: string, input: z.input<typeof bulkIncidentSchema>): Promise<{ done: number } | { error: string }> {
-  const user = await requireAccess('incidents', 'operate', projectId);
+  const user = await requireFeature('incidents.act', projectId);
   const parsed = bulkIncidentSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   const rows = await prisma.incident.findMany({ where: { projectId, id: { in: parsed.data.ids } }, select: { id: true, number: true, status: true } });
@@ -138,7 +139,7 @@ const declareSchema = z.object({
 });
 
 export async function declareIncidentAction(projectId: string, input: z.input<typeof declareSchema>): Promise<{ number: number } | { error: string }> {
-  const user = await requireAccess('incidents', 'operate', projectId);
+  const user = await requireFeature('incidents.act', projectId);
   const parsed = declareSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   const resourceIds = parsed.data.resourceIds.length ? (await prisma.resource.findMany({ where: { projectId, id: { in: parsed.data.resourceIds } }, select: { id: true } })).map((row) => row.id) : [];
@@ -149,19 +150,19 @@ export async function declareIncidentAction(projectId: string, input: z.input<ty
 }
 
 export async function acknowledgeIncidentAction(incidentId: string): Promise<void> {
-  const user = await requireAccess('incidents', 'operate', { incident: incidentId });
+  const user = await requireFeature('incidents.act', { incident: incidentId });
   await acknowledgeIncident(incidentId, user.id, 'console');
   refresh();
 }
 
 export async function unacknowledgeIncidentAction(incidentId: string): Promise<void> {
-  const user = await requireAccess('incidents', 'operate', { incident: incidentId });
+  const user = await requireFeature('incidents.act', { incident: incidentId });
   await unacknowledgeIncident(incidentId, user.id);
   refresh();
 }
 
 export async function resolveIncidentAction(incidentId: string, note: string): Promise<void> {
-  const user = await requireAccess('incidents', 'operate', { incident: incidentId });
+  const user = await requireFeature('incidents.act', { incident: incidentId });
   const incident = await incidentOf(incidentId);
   if (!incident) return;
   await resolveIncidentManually(incidentId, user.id, note.trim().slice(0, 4000) || null);
@@ -170,7 +171,7 @@ export async function resolveIncidentAction(incidentId: string, note: string): P
 }
 
 export async function reopenIncidentAction(incidentId: string): Promise<void> {
-  const user = await requireAccess('incidents', 'operate', { incident: incidentId });
+  const user = await requireFeature('incidents.act', { incident: incidentId });
   const incident = await incidentOf(incidentId);
   if (!incident) return;
   await reopenIncidentManually(incidentId, user.id);
@@ -179,7 +180,7 @@ export async function reopenIncidentAction(incidentId: string): Promise<void> {
 }
 
 export async function setIncidentSeverityAction(incidentId: string, severity: string | null): Promise<void> {
-  const user = await requireAccess('incidents', 'operate', { incident: incidentId });
+  const user = await requireFeature('incidents.act', { incident: incidentId });
   const parsed = z.enum(SEVERITIES).nullable().safeParse(severity);
   if (!parsed.success) return;
   await setIncidentSeverity(incidentId, parsed.data, user.id);
@@ -187,26 +188,26 @@ export async function setIncidentSeverityAction(incidentId: string, severity: st
 }
 
 export async function setIncidentOwnerAction(incidentId: string, ownerId: string | null): Promise<void> {
-  const user = await requireAccess('incidents', 'operate', { incident: incidentId });
+  const user = await requireFeature('incidents.act', { incident: incidentId });
   const owner = ownerId ? await prisma.user.findFirst({ where: { id: ownerId, disabled: false }, select: { id: true } }) : null;
   await setIncidentOwner(incidentId, owner?.id ?? null, user.id);
   refresh();
 }
 
 export async function setIncidentTitleAction(incidentId: string, title: string, summary: string): Promise<void> {
-  const user = await requireAccess('incidents', 'operate', { incident: incidentId });
+  const user = await requireFeature('incidents.act', { incident: incidentId });
   await setIncidentTitle(incidentId, title.trim().slice(0, 200) || null, summary.trim().slice(0, 4000) || null, user.id);
   refresh();
 }
 
 export async function setIncidentPublicAction(incidentId: string, value: boolean, publicTitle: string): Promise<void> {
-  const user = await requireAccess('incidents', 'operate', { incident: incidentId });
+  const user = await requireFeature('incidents.act.publish', { incident: incidentId });
   await setIncidentPublic(incidentId, value, publicTitle.trim().slice(0, 200) || null, user.id);
   refresh();
 }
 
 export async function setIncidentPolicyAction(incidentId: string, choice: string): Promise<void> {
-  const user = await requireAccess('incidents', 'operate', { incident: incidentId });
+  const user = await requireFeature('incidents.act', { incident: incidentId });
   const incident = await incidentOf(incidentId);
   if (!incident) return;
   if (choice === 'off' || choice === 'default') {
@@ -220,7 +221,7 @@ export async function setIncidentPolicyAction(incidentId: string, choice: string
 }
 
 export async function addIncidentNoteAction(incidentId: string, text: string): Promise<Result> {
-  const user = await requireAccess('incidents', 'operate', { incident: incidentId });
+  const user = await requireFeature('incidents.act.notes', { incident: incidentId });
   const body = text.trim();
   if (!body) return { error: 'incident.error.emptyNote' };
   await addIncidentNote(incidentId, body.slice(0, 8000), user.id);
@@ -231,7 +232,7 @@ export async function addIncidentNoteAction(incidentId: string, text: string): P
 const updateSchema = z.object({ text: z.string().trim().min(1).max(4000), status: z.enum(['investigating', 'identified', 'monitoring', 'resolved']).nullable(), public: z.boolean() });
 
 export async function postIncidentUpdateAction(incidentId: string, input: z.input<typeof updateSchema>): Promise<Result> {
-  const user = await requireAccess('incidents', 'operate', { incident: incidentId });
+  const user = await requireFeature('incidents.act.publish', { incident: incidentId });
   const parsed = updateSchema.safeParse(input);
   if (!parsed.success) return { error: 'incident.error.emptyNote' };
   await postIncidentUpdate(incidentId, parsed.data.text, parsed.data.status, parsed.data.public, user.id);
@@ -240,7 +241,7 @@ export async function postIncidentUpdateAction(incidentId: string, input: z.inpu
 }
 
 export async function mergeIncidentAction(sourceId: string, targetId: string): Promise<void> {
-  const user = await requireAccess('incidents', 'operate', { incident: sourceId }, targetId ? { incident: targetId } : null);
+  const user = await requireFeature('incidents.act', { incident: sourceId }, targetId ? { incident: targetId } : null);
   const [source, target] = await Promise.all([incidentOf(sourceId), incidentOf(targetId)]);
   if (!source || !target || source.projectId !== target.projectId) return;
   await mergeIncidents(sourceId, targetId, user.id);
@@ -249,13 +250,13 @@ export async function mergeIncidentAction(sourceId: string, targetId: string): P
 }
 
 export async function detachFindingAction(incidentId: string, findingId: string): Promise<void> {
-  const user = await requireAccess('incidents', 'operate', { incident: incidentId }, findingId ? { finding: findingId } : null);
+  const user = await requireFeature('incidents.act', { incident: incidentId }, findingId ? { finding: findingId } : null);
   await detachFinding(incidentId, findingId, user.id);
   refresh();
 }
 
 export async function pageIncidentAction(incidentId: string, targets: unknown): Promise<Result> {
-  const user = await requireAccess('incidents', 'operate', { incident: incidentId });
+  const user = await requireFeature('incidents.act.page', { incident: incidentId });
   const parsed = z.array(escalationTargetSchema).min(1).max(10).safeParse(targets);
   if (!parsed.success) return { error: 'incident.error.noTargets' };
   await pageManually(incidentId, parsed.data, user.id);
@@ -264,7 +265,7 @@ export async function pageIncidentAction(incidentId: string, targets: unknown): 
 }
 
 export async function silenceIncidentAction(incidentId: string, minutes: number, reason: string): Promise<Result> {
-  const user = await requireAccess('incidents', 'operate', { incident: incidentId });
+  const user = await requireFeature('incidents.silences.manage', { incident: incidentId });
   const incident = await incidentOf(incidentId);
   if (!incident) return { error: 'incident.error.missing' };
   const span = Math.min(Math.max(Math.round(minutes), 5), SILENCE_MAX_MS / 60_000);
@@ -278,7 +279,7 @@ export async function silenceIncidentAction(incidentId: string, minutes: number,
 }
 
 export async function silenceFindingAction(findingId: string, minutes: number, reason: string): Promise<Result> {
-  const user = await requireAccess('incidents', 'operate', { finding: findingId });
+  const user = await requireFeature('incidents.silences.manage', { finding: findingId });
   const finding = await prisma.finding.findUnique({ where: { id: findingId }, select: { projectId: true, ruleKey: true, subject: true } });
   if (!finding) return { error: 'incident.error.missing' };
   const span = Math.min(Math.max(Math.round(minutes), 5), SILENCE_MAX_MS / 60_000);
@@ -292,7 +293,7 @@ export async function silenceFindingAction(findingId: string, minutes: number, r
 }
 
 export async function runbookStepAction(incidentId: string, runbookId: string, stepId: string, done: boolean): Promise<void> {
-  const user = await requireAccess('incidents', 'operate', { incident: incidentId }, runbookId ? { runbook: runbookId } : null);
+  const user = await requireFeature('incidents.runbooks.run', { incident: incidentId }, runbookId ? { runbook: runbookId } : null);
   const runbook = await prisma.runbook.findUnique({ where: { id: runbookId }, select: { name: true, steps: true } });
   const step = runbook ? readRunbookSteps(runbook.steps).find((item) => item.id === stepId) : undefined;
   await addEvent(incidentId, 'runbook.step', { runbookId, stepId, done, runbook: runbook?.name ?? '', step: step?.title ?? stepId }, { userId: user.id });
@@ -300,7 +301,7 @@ export async function runbookStepAction(incidentId: string, runbookId: string, s
 }
 
 export async function runRunbookFlowAction(incidentId: string, runbookId: string, stepId: string, flowId: string): Promise<{ outcome: string; reasonKey: string; params: Record<string, string | number> } | { error: string }> {
-  const user = await requireAccess('incidents', 'operate', { incident: incidentId }, runbookId ? { runbook: runbookId } : null);
+  const user = await requireFeature('incidents.runbooks.run', { incident: incidentId }, runbookId ? { runbook: runbookId } : null);
   const incident = await incidentOf(incidentId);
   const flow = incident ? await prisma.flow.findFirst({ where: { id: flowId, projectId: incident.projectId }, select: { id: true, name: true } }) : null;
   if (!incident || !flow) return { error: 'incident.error.flowMissing' };
@@ -317,7 +318,7 @@ export async function runRunbookFlowAction(incidentId: string, runbookId: string
 }
 
 export async function analyseIncidentAction(incidentId: string): Promise<{ id: string } | { error: string }> {
-  const user = await requireAccess('incidents', 'operate', { incident: incidentId });
+  const user = await requireFeature('incidents.claude', { incident: incidentId });
   const incident = await prisma.incident.findUnique({ where: { id: incidentId }, select: { projectId: true, leadFindingId: true, rootResourceId: true } });
   if (!incident) return { error: 'incident.error.missing' };
   const id = await startAnalysis({ projectId: incident.projectId, findingId: incident.leadFindingId, resourceId: incident.rootResourceId, userId: user.id, trigger: 'manual', kind: incident.leadFindingId ? 'finding' : 'resource' });
@@ -326,25 +327,28 @@ export async function analyseIncidentAction(incidentId: string): Promise<{ id: s
   return { id };
 }
 
-const draftSchema = z.object({ model: z.string().trim().max(80).nullable(), effort: z.enum(EFFORTS).nullable(), language: z.enum(OUTPUT_LANGUAGES).nullable() });
+const draftSchema = z.object({ model: z.string().trim().max(80).nullable(), effort: z.enum(EFFORTS).nullable(), language: z.enum(OUTPUT_LANGUAGES).nullable(), files: fileIdsSchema });
 
 export async function draftPostmortemAction(incidentId: string, input: z.input<typeof draftSchema>): Promise<Result> {
-  const user = await requireAccess('incidents', 'operate', { incident: incidentId });
+  const user = await requireFeature(['incidents.postmortems', 'incidents.claude'], { incident: incidentId });
   const parsed = draftSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
-  const started = await draftPostmortem(incidentId, { trigger: 'manual', userId: user.id, ...parsed.data });
+  const { files, ...choice } = parsed.data;
+  const incident = await prisma.incident.findUnique({ where: { id: incidentId }, select: { projectId: true } });
+  if (!incident) return { error: 'incident.error.missing' };
+  const started = await withRequestFiles(files, { ownerId: user.id, place: 'incident', projectId: incident.projectId }, (attached) => draftPostmortem(incidentId, { trigger: 'manual', userId: user.id, ...choice, files: attached }));
   refresh();
   return started.error ? { error: started.error } : { ok: true };
 }
 
 export async function templatePostmortemAction(incidentId: string, locale: string): Promise<void> {
-  const user = await requireAccess('incidents', 'operate', { incident: incidentId });
+  const user = await requireFeature('incidents.postmortems', { incident: incidentId });
   await startTemplate(incidentId, isLocale(locale) ? locale : 'en', user.id);
   refresh();
 }
 
 export async function savePostmortemAction(incidentId: string, markdown: string, status: 'draft' | 'final'): Promise<Result> {
-  const user = await requireAccess('incidents', 'operate', { incident: incidentId });
+  const user = await requireFeature('incidents.postmortems', { incident: incidentId });
   if (markdown.length > 200_000) return { error: 'postmortem.error.tooLong' };
   await savePostmortem(incidentId, markdown, status === 'final' ? 'final' : 'draft', user.id);
   refresh();
@@ -352,7 +356,7 @@ export async function savePostmortemAction(incidentId: string, markdown: string,
 }
 
 export async function saveRunbookAction(projectId: string, runbookId: string | null, input: RunbookInput): Promise<{ id: string } | { error: string }> {
-  const user = await requireAccess('incidents', 'configure', projectId, runbookId ? { runbook: runbookId } : null);
+  const user = await requireFeature('incidents.runbooks.manage', projectId, runbookId ? { runbook: runbookId } : null);
   const parsed = runbookSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   const ids = new Set<string>();
@@ -370,14 +374,14 @@ export async function saveRunbookAction(projectId: string, runbookId: string | n
 }
 
 export async function deleteRunbookAction(runbookId: string): Promise<void> {
-  const user = await requireAccess('incidents', 'configure', { runbook: runbookId });
+  const user = await requireFeature('incidents.runbooks.manage', { runbook: runbookId });
   const runbook = await prisma.runbook.delete({ where: { id: runbookId } });
   await audit('runbook.deleted', { name: runbook.name }, { projectId: runbook.projectId, userId: user.id });
   refresh();
 }
 
 export async function runbookFromRuleAction(projectId: string, ruleKey: string, locale: string): Promise<{ id: string } | { error: string }> {
-  await requireAccess('incidents', 'configure', projectId);
+  await requireFeature('incidents.runbooks.manage', projectId);
   const rule = ruleByKey(ruleKey);
   if (!rule) return { error: 'runbook.error.unknownRule' };
   const language: Locale = isLocale(locale) ? locale : 'en';
@@ -390,7 +394,7 @@ export async function runbookFromRuleAction(projectId: string, ruleKey: string, 
 }
 
 export async function saveSilenceAction(projectId: string, input: SilenceInput): Promise<Result> {
-  const user = await requireAccess('incidents', 'operate', projectId);
+  const user = await requireFeature('incidents.silences.manage', projectId);
   const parsed = silenceSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   const startsAt = parsed.data.startsAt ?? Date.now();
@@ -407,7 +411,7 @@ export async function saveSilenceAction(projectId: string, input: SilenceInput):
 }
 
 export async function expireSilenceAction(silenceId: string): Promise<void> {
-  const user = await requireAccess('incidents', 'operate', { silence: silenceId });
+  const user = await requireFeature('incidents.silences.manage', { silence: silenceId });
   const silence = await prisma.silence.update({ where: { id: silenceId }, data: { endsAt: new Date() } });
   invalidateSuppression(silence.projectId);
   await audit('silence.expired', { reason: silence.reason ?? '' }, { projectId: silence.projectId, userId: user.id });
@@ -415,7 +419,7 @@ export async function expireSilenceAction(silenceId: string): Promise<void> {
 }
 
 export async function saveMaintenanceAction(projectId: string, windowId: string | null, input: MaintenanceInput): Promise<{ id: string } | { error: string }> {
-  const user = await requireAccess('incidents', 'configure', projectId, windowId ? { maintenance: windowId } : null);
+  const user = await requireFeature('incidents.silences.maintenance', projectId, windowId ? { maintenance: windowId } : null);
   const parsed = maintenanceSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   const data = {
@@ -435,7 +439,7 @@ export async function saveMaintenanceAction(projectId: string, windowId: string 
 }
 
 export async function setMaintenanceEnabledAction(windowId: string, enabled: boolean): Promise<void> {
-  const user = await requireAccess('incidents', 'configure', { maintenance: windowId });
+  const user = await requireFeature('incidents.silences.maintenance', { maintenance: windowId });
   const saved = await prisma.maintenanceWindow.update({ where: { id: windowId }, data: { enabled } });
   invalidateSuppression(saved.projectId);
   await audit('maintenance.updated', { name: saved.name, enabled }, { projectId: saved.projectId, userId: user.id });
@@ -443,7 +447,7 @@ export async function setMaintenanceEnabledAction(windowId: string, enabled: boo
 }
 
 export async function endMaintenanceNowAction(windowId: string): Promise<void> {
-  const user = await requireAccess('incidents', 'operate', { maintenance: windowId });
+  const user = await requireFeature('incidents.silences.manage', { maintenance: windowId });
   const window = await prisma.maintenanceWindow.findUnique({ where: { id: windowId } });
   if (!window) return;
   const schedule = window.schedule as { type?: string; startsAt?: number };
@@ -458,7 +462,7 @@ export async function endMaintenanceNowAction(windowId: string): Promise<void> {
 }
 
 export async function deleteMaintenanceAction(windowId: string): Promise<void> {
-  const user = await requireAccess('incidents', 'configure', { maintenance: windowId });
+  const user = await requireFeature('incidents.silences.maintenance', { maintenance: windowId });
   const window = await prisma.maintenanceWindow.delete({ where: { id: windowId } });
   invalidateSuppression(window.projectId);
   await audit('maintenance.deleted', { name: window.name }, { projectId: window.projectId, userId: user.id });
@@ -466,7 +470,7 @@ export async function deleteMaintenanceAction(windowId: string): Promise<void> {
 }
 
 export async function saveScheduleAction(projectId: string, scheduleId: string | null, input: ScheduleInput): Promise<{ id: string } | { error: string }> {
-  const user = await requireAccess('incidents', 'configure', projectId, scheduleId ? { schedule: scheduleId } : null);
+  const user = await requireFeature('incidents.oncall.manage', projectId, scheduleId ? { schedule: scheduleId } : null);
   const parsed = scheduleSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   const known = await prisma.user.count({ where: { id: { in: parsed.data.rotation.participants } } });
@@ -481,7 +485,7 @@ export async function saveScheduleAction(projectId: string, scheduleId: string |
 }
 
 export async function addOverrideAction(scheduleId: string, input: ScheduleOverride): Promise<Result> {
-  const user = await requireAccess('incidents', 'operate', { schedule: scheduleId });
+  const user = await requireFeature('incidents.oncall.override', { schedule: scheduleId });
   const parsed = overrideSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   const schedule = await prisma.onCallSchedule.findUnique({ where: { id: scheduleId } });
@@ -497,7 +501,7 @@ export async function addOverrideAction(scheduleId: string, input: ScheduleOverr
 }
 
 export async function removeOverrideAction(scheduleId: string, from: number, userId: string): Promise<void> {
-  const user = await requireAccess('incidents', 'operate', { schedule: scheduleId });
+  const user = await requireFeature('incidents.oncall.override', { schedule: scheduleId });
   const schedule = await prisma.onCallSchedule.findUnique({ where: { id: scheduleId } });
   if (!schedule) return;
   const overrides = z.array(overrideSchema).safeParse(schedule.overrides);
@@ -508,7 +512,7 @@ export async function removeOverrideAction(scheduleId: string, from: number, use
 }
 
 export async function deleteScheduleAction(scheduleId: string): Promise<Result> {
-  const user = await requireAccess('incidents', 'configure', { schedule: scheduleId });
+  const user = await requireFeature('incidents.oncall.manage', { schedule: scheduleId });
   const schedule = await prisma.onCallSchedule.findUnique({ where: { id: scheduleId } });
   if (!schedule) return { ok: true };
   const policies = await prisma.escalationPolicy.findMany({ where: { projectId: schedule.projectId }, select: { name: true, steps: true } });
@@ -521,7 +525,7 @@ export async function deleteScheduleAction(scheduleId: string): Promise<Result> 
 }
 
 export async function savePolicyAction(projectId: string, policyId: string | null, input: EscalationPolicyInput): Promise<{ id: string } | { error: string }> {
-  const user = await requireAccess('incidents', 'configure', projectId, policyId ? { escalation: policyId } : null);
+  const user = await requireFeature('incidents.escalation.manage', projectId, policyId ? { escalation: policyId } : null);
   const parsed = escalationPolicySchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   const clash = await prisma.escalationPolicy.findFirst({ where: { projectId, name: parsed.data.name, ...(policyId ? { id: { not: policyId } } : {}) }, select: { id: true } });
@@ -545,7 +549,7 @@ export async function savePolicyAction(projectId: string, policyId: string | nul
 }
 
 export async function deletePolicyAction(policyId: string): Promise<void> {
-  const user = await requireAccess('incidents', 'configure', { escalation: policyId });
+  const user = await requireFeature('incidents.escalation.manage', { escalation: policyId });
   const policy = await prisma.escalationPolicy.delete({ where: { id: policyId } });
   await prisma.incident.updateMany({ where: { escalationPolicyId: policyId }, data: { escalationPolicyId: null, escalationChoice: 'default', nextEscalationAt: null } });
   await audit('escalation.deleted', { name: policy.name }, { projectId: policy.projectId, userId: user.id });
@@ -553,7 +557,7 @@ export async function deletePolicyAction(policyId: string): Promise<void> {
 }
 
 export async function saveIncidentSettingsAction(projectId: string, input: IncidentSettings): Promise<Result> {
-  const user = await requireAccess('incidents', 'configure', projectId);
+  const user = await requireFeature('incidents.settings', projectId);
   const parsed = incidentSettingsSchema.safeParse(input);
   if (!parsed.success) return { error: firstIssue(parsed.error) };
   await saveIncidentSettings(projectId, parsed.data);

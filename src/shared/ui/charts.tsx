@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { niceScale } from '@/core/format/scale';
+import { niceScale, wholeScale } from '@/core/format/scale';
 import { useNumberLocale } from '@/shared/i18n/provider';
 import { cn } from '@/shared/lib/cn';
 
@@ -487,7 +487,9 @@ export function StackedBars({
         <div className="empty small">{empty}</div>
       </div>
     );
-  const max = peak * 1.12;
+  const whole = [...buckets.flatMap((bucket) => Object.values(bucket.values)), ...lines.map((line) => line.value)].every((value) => value == null || Number.isInteger(value));
+  const scale = whole && peak <= 20 ? wholeScale(peak) : null;
+  const max = scale?.max ?? peak * 1.12;
   const left = 56;
   const top = 8;
   const bottom = 22;
@@ -496,7 +498,7 @@ export function StackedBars({
   const slot = innerW / buckets.length;
   const barW = Math.max(2, Math.min(48, slot * 0.72));
   const y = (value: number) => top + innerH - (value / max) * innerH;
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map((ratio) => max * ratio);
+  const ticks = scale?.ticks ?? [0, 0.25, 0.5, 0.75, 1].map((ratio) => max * ratio);
   const every = Math.max(1, Math.ceil(buckets.length / Math.max(2, Math.floor(innerW / 72))));
   const fits = Math.max(3, Math.floor((slot * every - 6) / 6.2));
   const active = hover === null ? null : buckets[hover];

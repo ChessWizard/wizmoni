@@ -6,6 +6,9 @@ import { useState, useTransition } from 'react';
 import type { HelpIcon, HelpKind, HelpLanguage, LanguageTexts, SectionText } from '@/core/help/model';
 import { HELP_ICONS, HELP_KINDS, KIND_ICON, helpSlug } from '@/core/help/model';
 import { LANGUAGE_INFO } from '@/core/languages/model';
+import { useAllowed } from '@/features/access/components/access-provider';
+import { AttachField } from '@/features/claude-files/components/attach';
+import { useAttachments } from '@/features/claude-files/use-attachments';
 import type { HelpCenterView, HelpPageRow, HelpSectionView } from '@/services/help/centers';
 import type { HelpStudioData } from '@/services/help/design';
 import { useFormat } from '@/shared/lib/format';
@@ -33,8 +36,6 @@ export interface HelpScreenData {
   center: HelpCenterView;
   siteUrl: string | null;
   consoleUrl: string | null;
-  canOperate: boolean;
-  canConfigure: boolean;
   studio?: HelpStudioData | null;
 }
 
@@ -149,6 +150,7 @@ function SectionModal({ centerId, section, languages, onClose }: { centerId: str
 }
 
 function PageModal({ project, center, initialSection, onClose, onWritten }: { project: HelpScreenData['project']; center: HelpCenterView; initialSection: string | null; onClose: () => void; onWritten: (pageId: string, title: string, languages: HelpLanguage[]) => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const router = useRouter();
   const sections = center.sections;
@@ -161,6 +163,7 @@ function PageModal({ project, center, initialSection, onClose, onWritten }: { pr
   const [withClaude, setWithClaude] = useState(false);
   const [prompt, setPrompt] = useState('');
   const [reference, setReference] = useState('');
+  const attachments = useAttachments('help', project.id);
   const [languages, setLanguages] = useState<HelpLanguage[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -169,7 +172,7 @@ function PageModal({ project, center, initialSection, onClose, onWritten }: { pr
       setError(null);
       const base = { title, slug: slug || helpSlug(title), sectionId: sectionId || null, kind, path: path.trim() || null };
       if (withClaude) {
-        const result = await writeHelpPageAction(center.id, { ...base, prompt, reference });
+        const result = await writeHelpPageAction(center.id, { ...base, prompt, reference, files: attachments.ids });
         if ('error' in result) setError(result.error);
         else onWritten(result.id, title, languages);
         return;
@@ -189,7 +192,7 @@ function PageModal({ project, center, initialSection, onClose, onWritten }: { pr
           <button type="button" className="btn" onClick={onClose}>
             {t('common.cancel')}
           </button>
-          <button type="button" className="btn btn-primary" disabled={pending || !title.trim() || (withClaude && !prompt.trim() && !reference.trim())} onClick={create}>
+          <button type="button" className="btn btn-primary" disabled={pending || !title.trim() || (withClaude && (attachments.busy || (!prompt.trim() && !reference.trim() && !attachments.ids.length)))} onClick={create}>
             <Icon name={pending ? 'refresh' : withClaude ? 'assistant' : 'edit'} size={16} className={pending ? 'spin' : undefined} />
             {withClaude ? (pending ? t('help.page.writing') : t('help.page.writeWithClaude')) : t('help.page.createAndEdit')}
           </button>
@@ -246,11 +249,13 @@ function PageModal({ project, center, initialSection, onClose, onWritten }: { pr
           <Segmented<HelpKind> value={kind} onChange={setKind} options={HELP_KINDS.map((value) => ({ value, label: t(`help.kind.${value}`) }))} />
           <span className="hint">{t(`help.kind.${kind}Hint`)}</span>
         </div>
-        <label className="check full">
-          <input type="checkbox" checked={withClaude} onChange={(event) => setWithClaude(event.target.checked)} />
-          <Icon name="assistant" size={14} />
-          {t('help.page.withClaude')}
-        </label>
+        {allowed('help.claude') ? (
+          <label className="check full">
+            <input type="checkbox" checked={withClaude} onChange={(event) => setWithClaude(event.target.checked)} />
+            <Icon name="assistant" size={14} />
+            {t('help.page.withClaude')}
+          </label>
+        ) : null}
         {withClaude ? (
           <>
             <div className="field full">
@@ -261,6 +266,9 @@ function PageModal({ project, center, initialSection, onClose, onWritten }: { pr
               <summary className="small">{t('help.claude.reference')}</summary>
               <textarea className="textarea mono" rows={5} maxLength={60_000} value={reference} placeholder={t('help.claude.referencePlaceholder')} aria-label={t('help.claude.reference')} onChange={(event) => setReference(event.target.value)} />
             </details>
+            <div className="full">
+              <AttachField attachments={attachments} disabled={pending} hint={t('help.claude.files')} />
+            </div>
             {center.languages.length ? (
               <div className="field full">
                 <span className="label">{t('help.page.alsoIn')}</span>
@@ -301,7 +309,8 @@ function LanguageMarks({ project, centerId, page, languages }: { project: HelpSc
   );
 }
 
-function PageRows({ project, centerId, pages, canOperate, languages }: { project: HelpScreenData['project']; centerId: string; pages: HelpPageRow[]; canOperate: boolean; languages: HelpLanguage[] }) {
+function PageRows({ project, centerId, pages, languages }: { project: HelpScreenData['project']; centerId: string; pages: HelpPageRow[]; languages: HelpLanguage[] }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const router = useRouter();
@@ -331,7 +340,7 @@ function PageRows({ project, centerId, pages, canOperate, languages }: { project
                 {format.ago(page.updatedAt)}
               </span>
             </span>
-            {canOperate ? (
+            {allowed('help.write') ? (
               <span className="hc-admin-move">
                 <button type="button" className="btn btn-sm btn-ghost" disabled={pending || index === 0} onClick={() => move(page.id, -1)} aria-label={t('help.moveUp')} title={t('help.moveUp')}>
                   <Icon name="chevron" size={14} style={{ transform: 'rotate(-90deg)' }} />
@@ -349,13 +358,14 @@ function PageRows({ project, centerId, pages, canOperate, languages }: { project
 }
 
 function Pages({ data, center }: { data: HelpScreenData; center: HelpCenterView }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const router = useRouter();
   const [sectionModal, setSectionModal] = useState<HelpSectionView | 'new' | null>(null);
   const [pageModal, setPageModal] = useState<{ section: string | null } | null>(null);
   const [pending, start] = useTransition();
   const [message, setMessage] = useState<{ tone: 'ok' | 'crit'; text: string } | null>(null);
-  const { project, canOperate } = data;
+  const { project } = data;
   const runner = useTranslationRunner(project.slug, center.id);
   const known = new Set(center.sections.map((section) => section.id));
   const loose = center.pages.filter((page) => !page.sectionId || !known.has(page.sectionId));
@@ -370,7 +380,7 @@ function Pages({ data, center }: { data: HelpScreenData; center: HelpCenterView 
 
   return (
     <div className="stack">
-      {!center.enabled ? <Notice tone="warn">{data.canConfigure ? t('help.notLiveConfigure') : t('help.notLive')}</Notice> : null}
+      {!center.enabled ? <Notice tone="warn">{allowed('help.centers') ? t('help.notLiveConfigure') : t('help.notLive')}</Notice> : null}
       <div className="hc-admin-bar">
         <div className="hc-admin-stats">
           <span>
@@ -388,7 +398,7 @@ function Pages({ data, center }: { data: HelpScreenData; center: HelpCenterView 
             </span>
           ) : null}
         </div>
-        {canOperate ? (
+        {allowed('help.publish') ? (
           <div className="row wrap">
             {changed + drafts ? (
               <ConfirmButton
@@ -423,12 +433,14 @@ function Pages({ data, center }: { data: HelpScreenData; center: HelpCenterView 
           title={t('help.emptyTitle')}
           body={t('help.emptyBody')}
           action={
-            canOperate ? (
+            allowed('help.write') ? (
               <div className="row wrap" style={{ justifyContent: 'center' }}>
-                <Link href={centerPath(project.slug, center.id, 'claude')} className="btn btn-primary">
-                  <Icon name="assistant" size={16} />
-                  {t('help.emptyClaude')}
-                </Link>
+                {allowed('help.claude') ? (
+                  <Link href={centerPath(project.slug, center.id, 'claude')} className="btn btn-primary">
+                    <Icon name="assistant" size={16} />
+                    {t('help.emptyClaude')}
+                  </Link>
+                ) : null}
                 <button type="button" className="btn" onClick={() => setSectionModal('new')}>
                   <Icon name="layers" size={16} />
                   {t('help.section.new')}
@@ -449,7 +461,7 @@ function Pages({ data, center }: { data: HelpScreenData; center: HelpCenterView 
             </span>
           }
           actions={
-            canOperate ? (
+            allowed('help.write') ? (
               <>
                 <button type="button" className="btn btn-sm btn-ghost" onClick={() => setPageModal({ section: section.id })} title={t('help.page.newIn')}>
                   <Icon name="plus" size={14} />
@@ -481,12 +493,12 @@ function Pages({ data, center }: { data: HelpScreenData; center: HelpCenterView 
           }
         >
           {section.description ? <p className="small muted" style={{ marginBottom: 8 }}>{section.description}</p> : null}
-          <PageRows project={project} centerId={center.id} pages={center.pages.filter((page) => page.sectionId === section.id)} canOperate={canOperate} languages={center.languages} />
+          <PageRows project={project} centerId={center.id} pages={center.pages.filter((page) => page.sectionId === section.id)} languages={center.languages} />
         </Panel>
       ))}
       {loose.length ? (
         <Panel icon="layers" title={t('help.section.loose')}>
-          <PageRows project={project} centerId={center.id} pages={loose} canOperate={canOperate} languages={center.languages} />
+          <PageRows project={project} centerId={center.id} pages={loose} languages={center.languages} />
         </Panel>
       ) : null}
       {sectionModal ? <SectionModal centerId={center.id} section={sectionModal === 'new' ? null : sectionModal} languages={center.languages} onClose={() => setSectionModal(null)} /> : null}
@@ -509,9 +521,10 @@ function Pages({ data, center }: { data: HelpScreenData; center: HelpCenterView 
 }
 
 export function HelpScreen({ data, tab }: { data: HelpScreenData; tab: HelpCenterTab }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const { project, center } = data;
-  const tabs = visibleTabs(data.canConfigure);
+  const tabs = visibleTabs(allowed);
   const items: TabNavItem[] = HELP_CENTER_TABS.filter((spec) => tabs.includes(spec.key)).map((spec) => ({ href: centerPath(project.slug, center.id, spec.key), label: t(`help.tab.${spec.key}`), icon: spec.icon, on: tab === spec.key }));
   const shown = tabs.includes(tab) ? tab : 'content';
   return (
@@ -536,9 +549,9 @@ export function HelpScreen({ data, tab }: { data: HelpScreenData; tab: HelpCente
       />
       <TabNav label={center.title} items={items} />
       {shown === 'content' ? <Pages data={data} center={center} /> : null}
-      {shown === 'languages' ? <HelpLanguages project={project} center={center} canOperate={data.canOperate} /> : null}
+      {shown === 'languages' ? <HelpLanguages project={project} center={center} /> : null}
       {shown === 'routing' ? <HelpRouting data={data} center={center} /> : null}
-      {shown === 'claude' ? <HelpClaude project={project} center={center} canOperate={data.canOperate} canConfigure={data.canConfigure} /> : null}
+      {shown === 'claude' ? <HelpClaude project={project} center={center} /> : null}
       {shown === 'design' && data.studio ? <HelpStudio center={center} studio={data.studio} /> : null}
       {shown === 'settings' ? <HelpSettings data={data} center={center} /> : null}
     </div>

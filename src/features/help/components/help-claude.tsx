@@ -6,12 +6,16 @@ import { useMemo, useState, useTransition } from 'react';
 import { parseHelp } from '@/core/help/content';
 import { KIND_ICON } from '@/core/help/model';
 import type { PlannedSection } from '@/core/help/plan';
+import { useAllowed } from '@/features/access/components/access-provider';
+import { AttachField } from '@/features/claude-files/components/attach';
+import { useAttachments } from '@/features/claude-files/use-attachments';
 import type { HelpCenterView } from '@/services/help/centers';
 import { useTranslator } from '@/shared/i18n/provider';
 import { useFormat } from '@/shared/lib/format';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { hasKey } from '@/shared/i18n/translate';
 import { Icon } from '@/shared/ui/icons';
+import { InlineMarkdown } from '@/shared/ui/markdown';
 import { Segmented } from '@/shared/ui/interactive';
 import { Chip, Notice, Panel } from '@/shared/ui/primitives';
 import { applyHelpPlanAction, planHelpAction } from '../actions';
@@ -32,12 +36,13 @@ function Draft({ body }: { body: string }) {
   );
 }
 
-export function HelpClaude({ project, center, canOperate, canConfigure }: { project: { id: string; slug: string }; center: HelpCenterView; canOperate: boolean; canConfigure: boolean }) {
+export function HelpClaude({ project, center }: { project: { id: string; slug: string }; center: HelpCenterView }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const router = useRouter();
   const [mode, setMode] = useState<'pages' | 'setup'>('pages');
   const [done, setDone] = useState<string | null>(null);
-  if (!canConfigure) return <HelpPlanner project={project} center={center} canOperate={canOperate} />;
+  if (!allowed('help.centers') || !allowed('help.claude')) return <HelpPlanner project={project} center={center} />;
   return (
     <div className="stack">
       <Segmented<'pages' | 'setup'>
@@ -53,7 +58,7 @@ export function HelpClaude({ project, center, canOperate, canConfigure }: { proj
       />
       {done ? <Notice tone="ok">{done}</Notice> : null}
       {mode === 'pages' ? (
-        <HelpPlanner project={project} center={center} canOperate={canOperate} />
+        <HelpPlanner project={project} center={center} />
       ) : (
         <HelpBlueprintPanel
           projectId={project.id}
@@ -68,12 +73,14 @@ export function HelpClaude({ project, center, canOperate, canConfigure }: { proj
   );
 }
 
-function HelpPlanner({ project, center, canOperate }: { project: { id: string; slug: string }; center: HelpCenterView; canOperate: boolean }) {
+function HelpPlanner({ project, center }: { project: { id: string; slug: string }; center: HelpCenterView }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const router = useRouter();
   const [prompt, setPrompt] = useState('');
   const [reference, setReference] = useState('');
+  const attachments = useAttachments('help', project.id);
   const [plan, setPlan] = useState<{ sections: PlannedSection[]; summary: string } | null>(null);
   const [skipped, setSkipped] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
@@ -88,7 +95,7 @@ function HelpPlanner({ project, center, canOperate }: { project: { id: string; s
     startPlan(async () => {
       setError(null);
       setAdded(null);
-      const result = await planHelpAction(center.id, { prompt, reference });
+      const result = await planHelpAction(center.id, { prompt, reference, files: attachments.ids });
       if ('error' in result) {
         setError(result.error);
         setPlan(null);
@@ -129,17 +136,18 @@ function HelpPlanner({ project, center, canOperate }: { project: { id: string; s
           <Notice>{t('help.claude.privacy')}</Notice>
           <div className="field">
             <label htmlFor="help-claude-prompt">{t('help.claude.prompt')}</label>
-            <textarea id="help-claude-prompt" className="textarea" rows={4} maxLength={MAX_PROMPT} value={prompt} disabled={!canOperate || planning} placeholder={t('help.claude.promptPlaceholder')} onChange={(event) => setPrompt(event.target.value)} />
+            <textarea id="help-claude-prompt" className="textarea" rows={4} maxLength={MAX_PROMPT} value={prompt} disabled={!allowed('help.claude') || planning} placeholder={t('help.claude.promptPlaceholder')} onChange={(event) => setPrompt(event.target.value)} />
           </div>
+          <AttachField attachments={attachments} disabled={planning} hint={t('help.claude.files')} />
           <div className="field">
             <label htmlFor="help-claude-reference">{t('help.claude.reference')}</label>
-            <textarea id="help-claude-reference" className="textarea mono" rows={8} maxLength={MAX_REFERENCE} value={reference} disabled={!canOperate || planning} placeholder={t('help.claude.referencePlaceholder')} onChange={(event) => setReference(event.target.value)} />
+            <textarea id="help-claude-reference" className="textarea mono" rows={8} maxLength={MAX_REFERENCE} value={reference} disabled={!allowed('help.claude') || planning} placeholder={t('help.claude.referencePlaceholder')} onChange={(event) => setReference(event.target.value)} />
             <span className="hint">
               {t('help.claude.referenceHint')} · {format.number(reference.length)} / {format.number(MAX_REFERENCE)}
             </span>
           </div>
           <div className="row wrap">
-            <button type="button" className="btn btn-primary" disabled={!canOperate || planning || (!prompt.trim() && !reference.trim())} onClick={run}>
+            <button type="button" className="btn btn-primary" disabled={!allowed('help.claude') || planning || attachments.busy || (!prompt.trim() && !reference.trim() && !attachments.ids.length)} onClick={run}>
               <Icon name={planning ? 'refresh' : 'assistant'} size={16} className={planning ? 'spin' : undefined} />
               {planning ? t('help.claude.planning') : t('help.claude.plan')}
             </button>
@@ -163,7 +171,7 @@ function HelpPlanner({ project, center, canOperate }: { project: { id: string; s
               <button type="button" className="btn btn-sm" disabled={applying} onClick={() => setPlan(null)}>
                 {t('help.claude.discard')}
               </button>
-              <button type="button" className="btn btn-sm btn-primary" disabled={applying || !count} onClick={apply}>
+              <button type="button" className="btn btn-sm btn-primary" disabled={applying || !count || !allowed('help.write')} onClick={apply}>
                 <Icon name={applying ? 'refresh' : 'check'} size={14} className={applying ? 'spin' : undefined} />
                 {t('help.claude.apply', { count })}
               </button>
@@ -171,7 +179,7 @@ function HelpPlanner({ project, center, canOperate }: { project: { id: string; s
           }
         >
           <div className="stack">
-            {plan.summary ? <p className="small">{plan.summary}</p> : null}
+            {plan.summary ? <p className="small"><InlineMarkdown text={plan.summary} /></p> : null}
             <p className="xs faint">{t('help.claude.proposalHint')}</p>
             {plan.sections.map((section) => (
               <div key={section.slug} className="hc-plan-section">

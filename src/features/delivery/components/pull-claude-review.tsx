@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState, useTransition } from 'react';
 import type { CodeReviewCheck, CodeReviewProblem, CodeReviewResult } from '@/core/delivery/review';
 import { checkComment, problemComment, reviewBodyOf } from '@/core/delivery/review';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { CodeReviewView } from '@/services/delivery/review';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -314,7 +315,6 @@ export function CodeReviewPanel({
   number,
   headSha,
   reviews,
-  canOperate,
   canDraft,
   review,
   setReview,
@@ -326,13 +326,13 @@ export function CodeReviewPanel({
   number: number;
   headSha: string;
   reviews: CodeReviewView[];
-  canOperate: boolean;
   canDraft: boolean;
   review: PendingReview;
   setReview: (update: (current: PendingReview) => PendingReview) => void;
   onJump: (target: LineTarget) => void;
   onFinish: () => void;
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const router = useRouter();
@@ -384,7 +384,7 @@ export function CodeReviewPanel({
       icon="assistant"
       className="pr-code-panel"
       actions={
-        canOperate ? (
+        allowed('delivery.pulls.claude') ? (
           <div className="impact-actions">
             <ModelPicker choice={choice} value={pick} onChange={setPick} />
             <button type="button" className="btn btn-sm btn-primary" disabled={pending} onClick={run}>
@@ -415,14 +415,14 @@ export function CodeReviewPanel({
           </label>
         ) : null}
         {!current ? (
-          pending ? null : <p className="small muted">{t(canOperate ? 'delivery.pr.code.empty' : 'delivery.pr.code.emptyViewer')}</p>
+          pending ? null : <p className="small muted">{t(allowed('delivery.pulls.claude') ? 'delivery.pr.code.empty' : 'delivery.pr.code.emptyViewer')}</p>
         ) : running ? (
           pending ? null : <Running elapsed="—" />
         ) : current.review ? (
           <ReviewBody view={current} headSha={headSha} canDraft={canDraft} review={review} setReview={setReview} onJump={onJump} onFinish={onFinish} />
         ) : (
           <Notice tone="crit">
-            {t('delivery.pr.code.failed', { error: current.error ?? '—' })} {canOperate ? t('delivery.pull.impact.failedHint') : ''}
+            {t('delivery.pr.code.failed', { error: current.error ?? '—' })} {allowed('delivery.pulls.claude') ? t('delivery.pull.impact.failedHint') : ''}
           </Notice>
         )}
       </div>

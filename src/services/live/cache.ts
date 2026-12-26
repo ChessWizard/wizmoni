@@ -1,7 +1,9 @@
 import type { ClickHouseCounters } from '@/core/clickhouse/derive';
 import type { PostgresCounters } from '@/core/postgres/derive';
 import type { NatsCounters } from '@/core/nats/derive';
+import type { ProxyCounters } from '@/core/proxies/derive';
 import type { RedisCounters } from '@/core/redis/derive';
+import type { ZitadelCounters } from '@/core/zitadel/derive';
 import type { ResourceDerived } from '@/core/resources/derived';
 import type { HistoryFrame } from '@/core/rules/types';
 import type { ResourceKind } from '@/core/resources/kinds';
@@ -20,7 +22,7 @@ export interface LiveEntry {
   name: string;
   status: LiveStatus;
   derived: ResourceDerived | null;
-  counters: NatsCounters | RedisCounters | ClickHouseCounters | PostgresCounters | null;
+  counters: NatsCounters | RedisCounters | ClickHouseCounters | PostgresCounters | ProxyCounters | ZitadelCounters | null;
   /**
    * For a NATS server: subject → ids of the connections subscribed to it, from its last
    * connection list. Kept in memory only, for the cluster that counts a consumer's instances

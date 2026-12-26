@@ -423,7 +423,7 @@ wizmoni bir sunucudaki betiği hiçbir zaman kendiliğinden değiştirmez. Yenis
 
 ## Kim ne yapabilir
 
-Buna iki alan karar verir ([Roller](12-settings-security.md#roller)): her projede **On-prem**, konsolun tamamında **Ürünler**.
+Buna iki alan karar verir ([Roller](12-settings-security.md#roller-ve-izinler)): her projede **On-prem**, konsolun tamamında **Ürünler**.
 
 | Düzey | On-prem | Ürünler |
 |---|---|---|

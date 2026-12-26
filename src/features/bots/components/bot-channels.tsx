@@ -60,7 +60,7 @@ function SlackForm({ data, channel, onDone }: { data: BotDetail; channel: Channe
   const t = useTranslator();
   const base = channel?.slack?.settings ?? { ...BLANK, askers: data.bot.audience === 'external' ? ('anyone' as const) : ('members' as const) };
   const projects: Projects = data.grants.map((grant) => ({ id: grant.projectId, slug: grant.slug, name: grant.name }));
-  const [enabled, setEnabled] = useState(channel?.enabled ?? true);
+  const [enabled, setEnabled] = useState(channel ? channel.enabled || channel.needsKeys : true);
   const [askers, setAskers] = useState<SlackAskers>(base.askers);
   const [userIds, setUserIds] = useState<string[]>(base.userIds);
   const [channels, setChannels] = useState(base.channels.join(', '));
@@ -132,7 +132,10 @@ function SlackForm({ data, channel, onDone }: { data: BotDetail; channel: Channe
             {data.users.map((user) => (
               <label key={user.id} className="check">
                 <input type="checkbox" checked={userIds.includes(user.id)} onChange={(event) => setUserIds((current) => (event.target.checked ? [...current, user.id] : current.filter((id) => id !== user.id)))} />
-                {user.name} <span className="small muted">{user.email}</span>
+                <span className="check-two">
+                  {user.name}
+                  <small>{user.email}</small>
+                </span>
               </label>
             ))}
           </div>
@@ -204,14 +207,16 @@ function ChannelCard({ data, channel, title, summary, children, onEdit }: { data
       <div className="row spread wrap">
         <div className="row" style={{ minWidth: 0 }}>
           <strong className="trunc">{title}</strong>
-          <Chip tone={channelTone(live, channel.status)}>{t(`bots.channel.status.${channel.enabled ? channelStatus(channel.status) : 'off'}`)}</Chip>
+          {channel.needsKeys ? <Chip tone="warn">{t('bots.channel.status.keys')}</Chip> : <Chip tone={channelTone(live, channel.status)}>{t(`bots.channel.status.${channel.enabled ? channelStatus(channel.status) : 'off'}`)}</Chip>}
         </div>
         <div className="row">
-          <button type="button" className="btn btn-sm" disabled={pending} onClick={() => start(async () => setResult(await setChannelEnabledAction(data.bot.id, channel.id, !channel.enabled)))}>
-            {channel.enabled ? t('bots.channel.disable') : t('bots.channel.enable')}
-          </button>
-          <button type="button" className="btn btn-sm" onClick={onEdit}>
-            {t('common.edit')}
+          {channel.needsKeys ? null : (
+            <button type="button" className="btn btn-sm" disabled={pending} onClick={() => start(async () => setResult(await setChannelEnabledAction(data.bot.id, channel.id, !channel.enabled)))}>
+              {channel.enabled ? t('bots.channel.disable') : t('bots.channel.enable')}
+            </button>
+          )}
+          <button type="button" className={channel.needsKeys ? 'btn btn-sm btn-primary' : 'btn btn-sm'} onClick={onEdit}>
+            {channel.needsKeys ? t('bots.channel.enterKeys') : t('common.edit')}
           </button>
           <ConfirmButton
             small
@@ -229,7 +234,7 @@ function ChannelCard({ data, channel, title, summary, children, onEdit }: { data
       {summary ? <div className="small muted">{summary}</div> : null}
       {times ? <div className="xs muted">{times}</div> : null}
       {channel.lastError && channel.status === 'error' ? <p className="notice crit small">{t('slack.lastError', { error: translateDynamic(locale, channel.lastError, undefined, channel.lastError) })}</p> : null}
-      {children}
+      {channel.needsKeys ? null : children}
       <FormResultLine result={result} />
     </div>
   );
@@ -258,7 +263,7 @@ function WhatsAppForm({ data, channel, onDone }: { data: BotDetail; channel: Cha
   const base = channel?.whatsapp?.settings ?? { via: 'meta' as const, phoneNumberId: '', phone: '', graphVersion: DEFAULT_GRAPH_VERSION, contacts: internal ? ('list' as const) : ('anyone' as const), allowList: [], defaultProjectId: null, webhookBase: '' };
   const projects: Projects = data.grants.map((grant) => ({ id: grant.projectId, slug: grant.slug, name: grant.name }));
   const [via, setVia] = useState<WhatsAppVia>(base.via);
-  const [enabled, setEnabled] = useState(channel?.enabled ?? true);
+  const [enabled, setEnabled] = useState(channel ? channel.enabled || channel.needsKeys : true);
   const [phoneNumberId, setPhoneNumberId] = useState(base.phoneNumberId);
   const [phone, setPhone] = useState(base.phone ? `+${base.phone}` : '');
   const [graphVersion, setGraphVersion] = useState(base.graphVersion);
@@ -468,7 +473,7 @@ function MeetForm({ data, channel, onDone }: { data: BotDetail; channel: Channel
   const t = useTranslator();
   const base = channel?.meet?.settings ?? MEET_BLANK;
   const projects: Projects = data.grants.map((grant) => ({ id: grant.projectId, slug: grant.slug, name: grant.name }));
-  const [enabled, setEnabled] = useState(channel?.enabled ?? true);
+  const [enabled, setEnabled] = useState(channel ? channel.enabled || channel.needsKeys : true);
   const [backend, setBackend] = useState<MeetBackend>(base.backend);
   const [region, setRegion] = useState<RecallRegion>(base.region);
   const [baseUrl, setBaseUrl] = useState(base.baseUrl);

@@ -33,12 +33,24 @@ wizmoni knows resources by the role they play, not by product, so the map and th
 | Redis | Store: holds data services use | Its INFO over a direct connection; for Memorystore also the instance from the Redis admin API and its Cloud Monitoring metrics | 10 s |
 | ClickHouse | Store: holds data services write and query | Its system tables over the HTTP interface ([Watching ClickHouse](20-clickhouse.md)) | 30 s |
 | PostgreSQL | Store: holds data services write and query | Its statistics views over a normal connection ([Watching PostgreSQL](25-postgres.md)) | 30 s |
+| Web server / proxy | Service: stands in front of others and passes requests on | Its status address, its access log, and the sites it serves ([Watching web servers and web apps](45-web.md)) | 30 s |
+| Web app | Service: the pages visitors open; may call other services | Its pages from outside, their files and headers, and its platform ([Watching web servers and web apps](45-web.md#web-app)) | 60 s |
+| ZITADEL | Service: the server users sign in with; others call it or depend on it | Its API and events, its process metrics, and where it runs ([Watching ZITADEL](46-zitadel.md)) | 60 s |
 | Machine | Host: a customer's server that runs your product | The agent on that server: processor, memory, disks and the product's containers ([Remote access](44-remote-access.md)) | 60 s |
 | Cluster | Takes the role of its members: NATS servers, Redis or ClickHouse grouped into one | Its members' latest readings, merged ([Clusters](21-clusters.md)) | 10 s |
+| Product group | The resources that make up one product, such as ZITADEL with its database and its proxy; each stays a resource of its own | Its members' latest readings ([Product group settings](#product-group-settings)) | 30 s |
 
 Every resource has a name unique in the project, an interval, a **Collect** switch and an optional description. **Test connection** checks the settings as typed, with the stored secrets filled in, before saving; **Collect now** runs a collection immediately. A new kind of resource is added in code once and then appears everywhere: see [Working on wizmoni](14-development.md).
 
 Each kind declares its traits in one place: its role, whether it can be grouped in a cluster, which relations it can start and accept, whether it has channels and readable messages, and its default interval. The forms, the relation editor, the map, the rules, the Explorer and the backups read those traits instead of naming kinds, so nothing assumes NATS is there: a project of APIs, a Redis and a ClickHouse works the same as one built around a queue.
+
+### Recognising and changing a kind
+
+When resources are added from a server, wizmoni works out what each container is: first from its image, then from its settings, its name and its ports. nginx becomes a proxy, a Next.js container a web app, a ZITADEL image a ZITADEL server. Containers that only prepare or check others, such as `migrate` or `healthcheck`, are listed as helpers and are not selected. What nothing says becomes a worker.
+
+- The list shows why each kind was chosen, and you can change it before adding.
+- If existing resources look like another kind, the **Resources** page says so. **Review kinds** proposes the right ones; change them together, or keep them as they are and the note goes away.
+- Workers, APIs, web apps, proxies and ZITADEL can also be changed into one another in their settings. Relations, history and the connection to where they run stay, and open findings move to the matching rule of the new kind.
 
 ### NATS server settings
 
@@ -66,7 +78,9 @@ Secrets — passwords, tokens, seeds, `.creds` files and private keys — are st
 - **NATS connection name** — as for a worker, when no platform reports instances.
 - **Health check** — optional: an `http://` or `https://` address wizmoni calls on every collection, with the method, expected status, body text, timeout, headers, authentication and TLS of an endpoint check.
 
-A worker can be switched to an API, and an API back to a worker, on its settings; relations, history and the platform connection stay.
+### Web server, web app and ZITADEL settings
+
+See [Watching web servers and web apps](45-web.md) and [Watching ZITADEL](46-zitadel.md#settings).
 
 ### Redis settings
 
@@ -89,6 +103,20 @@ None: a machine is added on the **Remote access** tab of the On-prem page, and i
 
 The kind of its members, an optional quorum and a note; the members are picked on the cluster's page. See [Clusters](21-clusters.md).
 
+### Product group settings
+
+A group belongs to a **product**: ZITADEL, Keycloak or another one. Choose its members on the form, or start from **Create the group** on the page of a ZITADEL. For each member, say whether the product **needs** it: when a needed member is down, the product counts as down; when another one is down, it counts as degraded.
+
+The group's page shows how many members are healthy, degraded or down, each member with its role (sign-in, database, proxy…) and state, and what is missing, such as a ZITADEL without its database. On the **Resources** page and the map its members stand inside one frame. One backup policy can save the whole group in one set ([Backups](09-backups.md)).
+
+| Rule | Watches |
+|---|---|
+| `stack.member.down` | A member that is down; critical when the product needs it |
+| `stack.role.missing` | A part the product has, but the group does not |
+| `stack.empty` | A group without members |
+
+A product group and a [cluster](21-clusters.md) are different things: a cluster joins servers of one kind that hold the same data, a group joins different parts of one product. A member may be a cluster.
+
 ### Endpoint settings
 
 - **Address** — `https://api.example.com/health`, `http://10.0.0.7:8080/ready` or `tcp://db.internal:5432`.
@@ -105,9 +133,13 @@ The kind of its members, an optional quorum and a note; the members are picked o
 | Logs | It runs somewhere with logs (Compute Engine, Cloud Run, Memorystore, Kubernetes, Docker) or it is a ClickHouse | The [Logs Explorer](23-logs.md) |
 | Revisions & traffic | It runs on Cloud Run or Kubernetes | [Revisions and traffic](24-revisions-certificates.md) |
 | Certificates | It has a TLS address | [Certificates](24-revisions-certificates.md#certificates) |
+| Executions | It is a Cloud Run job or a Kubernetes CronJob | [Job executions](35-executions.md) |
+| Backups | It can be backed up | Its policies and runs ([Backups](09-backups.md)) |
+| Security | Always, except for machines | Its checks, attacks and scans ([Security](31-security.md)) |
+| Costs | It has costs | Its share of the [costs](30-costs.md) |
 | Settings | Always | The form above |
 
-A member of a cluster links to its cluster from its tabs; a cluster lists its members.
+A member of a cluster or a product group links to it from its tabs, and the group lists its members.
 
 ## The overview
 

@@ -70,6 +70,7 @@ const SCOPE_TEXT: Record<AccessScope, string> = {
   jobs: 'job executions',
   costs: 'costs and budgets',
   dashboards: 'dashboards and their widgets',
+  security: 'the results of the security scans, the attacks seen in the logs and the blocked addresses',
 };
 
 function block(tag: string, lines: readonly string[]): string[] {

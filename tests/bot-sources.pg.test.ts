@@ -104,7 +104,7 @@ describe.skipIf(!url)('bot sources on PostgreSQL', () => {
   async function newBot(name: string) {
     const { botFormSchema } = await import('@/core/bots/model');
     const repo = await import('@/services/bots/repo');
-    const user = await prisma.user.create({ data: { email: `src-${name}-${suffix}@example.test`, name: `Src ${suffix}`, passwordHash: 'x', role: 'OWNER' } });
+    const user = await prisma.user.create({ data: { email: `src-${name}-${suffix}@example.test`, name: `Src ${suffix}`, passwordHash: 'x', allProjects: true, role: 'OWNER' } });
     users.push(user.id);
     const bot = await repo.createBot(botFormSchema.parse({ name: `${name} ${suffix}`, purpose: 'support', audience: 'external', config: {} }), [], user.id);
     bots.push(bot.id);

@@ -19,14 +19,14 @@ export interface BackupRunView {
 
 type StoredDestination = { name: string; kind: string; location: string; verified: boolean; manifest?: { encrypted?: boolean } };
 
-export async function backupRunsPage(projectId: string, options: { policyId?: string | null; cursor?: string | null; size?: number } = {}): Promise<Page<BackupRunView>> {
+export async function backupRunsPage(projectId: string, options: { policyId?: string | null; policyIds?: readonly string[] | null; cursor?: string | null; size?: number } = {}): Promise<Page<BackupRunView>> {
   const take = pageSize(options.size);
   const after = decodeCursor(options.cursor, ['number', 'string']);
   const startedAt = after ? new Date(after[0] as number) : null;
   const rows = await prisma.backupRun.findMany({
     where: {
       projectId,
-      ...(options.policyId ? { policyId: options.policyId } : {}),
+      ...(options.policyId ? { policyId: options.policyId } : options.policyIds ? { policyId: { in: [...options.policyIds] } } : {}),
       ...(after && startedAt ? { OR: [{ startedAt: { lt: startedAt } }, { startedAt, id: { lt: after[1] as string } }] } : {}),
     },
     orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],

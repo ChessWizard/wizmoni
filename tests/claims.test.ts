@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { adviceContext, cleanAdvice } from '@/core/auth/advisor';
 import { AREAS, AREA_GROUPS, DEFAULT_CLAIMS, PROJECT_AREAS, areaOfSegment, areasAbove, claimChanges, claimsOf, overridesAgainst, parseClaims, permits, roleClaims, visibleAreas } from '@/core/auth/claims';
+import { isFeature } from '@/core/auth/features';
 import { scopesOfAccess } from '@/core/auth/scopes';
 import { ROLES, canAssign, canManagePerson } from '@/core/auth/roles';
 import { parseRoleMap, ssoNeedsOwner, ssoSettingsSchema } from '@/core/auth/sso';
@@ -9,7 +10,7 @@ import { PROJECT_SECTIONS } from '@/features/shell/nav';
 
 describe('role claims', () => {
   it('gives every role a level for every area', () => {
-    for (const claims of Object.values(DEFAULT_CLAIMS)) expect(Object.keys(claims).sort()).toEqual([...AREAS].sort());
+    for (const claims of Object.values(DEFAULT_CLAIMS)) expect(Object.keys(claims).filter((key) => !isFeature(key)).sort()).toEqual([...AREAS].sort());
   });
 
   it('lets an editor work on dashboards and help centers but not see resources', () => {
@@ -150,6 +151,12 @@ describe('access advice', () => {
           { area: 'incidents', level: 'operate', reason: 'Already the default' },
           { area: 'help', level: 'view', reason: 'Duplicate' },
         ],
+        switches: [
+          { permission: 'incidents.act.publish', open: false, reason: 'Must not talk to the public' },
+          { permission: 'incidents.act', open: true, reason: 'Already open' },
+          { permission: 'incidents.fly', open: true, reason: 'Unknown' },
+        ],
+        allProjects: false,
         projects: [
           { slug: 'shop', role: 'SUPPORT', reason: 'Works on the shop' },
           { slug: 'ghost', role: 'ADMIN', reason: 'Unknown' },
@@ -160,12 +167,15 @@ describe('access advice', () => {
     expect(advice).toMatchObject({ summary: 'Support lead.', role: 'SUPPORT', changes: [{ area: 'help', level: 'configure' }], projects: [{ slug: 'shop', role: 'SUPPORT' }] });
     expect(advice?.claims.help).toBe('configure');
     expect(advice?.claims.resources).toBe('none');
-    expect(cleanAdvice({ summary: '', role: 'ADMIN', claims: [], projects: [] }, { roles, assignable: ['SUPPORT'], projectSlugs: new Set() })).toBeNull();
+    expect(advice?.switches).toEqual([{ feature: 'incidents.act.publish', open: false, reason: 'Must not talk to the public' }]);
+    expect(advice?.claims['incidents.act.publish']).toBe('off');
+    expect(cleanAdvice({ summary: '', role: 'ADMIN', claims: [], switches: [], allProjects: false, projects: [] }, { roles, assignable: ['SUPPORT'], projectSlugs: new Set() })).toBeNull();
   });
 
   it('describes areas, roles and projects to Claude', () => {
-    const text = adviceContext({ subject: null, roles, projects: [{ slug: 'shop', name: 'Shop', restricted: true, memberRole: null }], assignable: ['EDITOR'] });
+    const text = adviceContext({ subject: null, roles, projects: [{ slug: 'shop', name: 'Shop', restricted: true, memberRole: null }], assignable: ['EDITOR'], info: (feature) => `about ${feature}` });
     expect(text).toContain('help:');
+    expect(text).toContain('resources.explorer (comes with view): about resources.explorer');
     expect(text).toContain('- EDITOR: resources=none');
     expect(text).toContain('shop (Shop) [restricted');
     expect(text).not.toContain('- VIEWER:');

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { HostType } from '@/core/hosts/target';
 import { hostOf } from '@/core/hosts/target';
+import { describesRemote } from '@/core/remote/model';
 import type { MemberKind, RedisPlatform, ResourceKind } from '@/core/resources/kinds';
 
 /**
@@ -14,6 +15,9 @@ export const BACKUP_STRATEGIES = [
   'clickhouse-export',
   'clickhouse-native',
   'postgres-dump',
+  'zitadel-export',
+  'proxy-config',
+  'stack-set',
   'platform-config',
   'gce-disk-snapshot',
 ] as const;
@@ -33,6 +37,9 @@ export const STRATEGY_STORAGE: Record<BackupStrategy, StrategyStorage> = {
   'clickhouse-export': 'targets',
   'postgres-dump': 'targets',
   'platform-config': 'targets',
+  'zitadel-export': 'targets',
+  'proxy-config': 'targets',
+  'stack-set': 'targets',
   'memorystore-export': 'bucket',
   'gce-disk-snapshot': 'provider',
   'clickhouse-native': 'provider',
@@ -51,10 +58,14 @@ export interface BackupSubject {
   redisPlatform: RedisPlatform | null;
   /** The Compute Engine disks the resource's settings name, from its host or from older settings that named them without one. */
   gce: { project: string; zone: string; disks: string[] } | null;
+  adminConfig?: boolean;
+  remote?: boolean;
 }
 
+const ADMIN_CONFIG: ReadonlySet<string> = new Set(['caddy', 'traefik', 'envoy']);
+
 export function backupSubject(kind: ResourceKind, config: unknown): BackupSubject {
-  const record = (config ?? {}) as { memberKind?: MemberKind; platform?: string; gce?: { project?: string; zone?: string; disks?: string[] } };
+  const record = (config ?? {}) as { memberKind?: MemberKind; platform?: string; engine?: string; statusUrl?: string; gce?: { project?: string; zone?: string; disks?: string[] } };
   const host = hostOf(kind, config);
   const named = record.gce?.project && record.gce.zone && record.gce.disks?.length ? { project: record.gce.project, zone: record.gce.zone, disks: record.gce.disks } : null;
   return {
@@ -63,6 +74,8 @@ export function backupSubject(kind: ResourceKind, config: unknown): BackupSubjec
     host: host.type,
     redisPlatform: kind === 'redis' ? (record.platform === 'gcp_memorystore' ? 'gcp_memorystore' : 'self_managed') : null,
     gce: host.type === 'gce' ? { project: host.project, zone: host.zone, disks: host.disks } : named,
+    ...(kind === 'proxy' && describesRemote(config) ? { remote: true } : {}),
+    ...(kind === 'proxy' && record.statusUrl && ADMIN_CONFIG.has(record.engine ?? '') ? { adminConfig: true } : {}),
   };
 }
 
@@ -80,9 +93,30 @@ export function strategiesFor(subject: BackupSubject): BackupStrategy[] {
   if (subject.kind === 'redis') out.push(subject.redisPlatform === 'gcp_memorystore' ? 'memorystore-export' : 'redis-rdb');
   if (subject.kind === 'clickhouse') out.push('clickhouse-export', 'clickhouse-native');
   if (subject.kind === 'postgres') out.push('postgres-dump');
+  if (subject.kind === 'zitadel') out.push('zitadel-export');
+  if (subject.kind === 'proxy' && ((DEFINITION_HOSTS.has(subject.host) && !subject.remote) || subject.adminConfig)) out.push('proxy-config');
+  if (subject.kind === 'stack') out.push('stack-set');
   if (DEFINITION_HOSTS.has(subject.host)) out.push('platform-config');
   if (subject.host === 'gce' || subject.gce) out.push('gce-disk-snapshot');
   return out;
+}
+
+export const STRATEGY_HOLDS: Record<BackupStrategy, 'data' | 'settings'> = {
+  'nats-stream-backup': 'data',
+  'redis-rdb': 'data',
+  'memorystore-export': 'data',
+  'clickhouse-export': 'data',
+  'clickhouse-native': 'data',
+  'postgres-dump': 'data',
+  'zitadel-export': 'data',
+  'stack-set': 'data',
+  'gce-disk-snapshot': 'data',
+  'proxy-config': 'settings',
+  'platform-config': 'settings',
+};
+
+export function partStrategies(subject: BackupSubject, definitions: boolean): BackupStrategy[] {
+  return strategiesFor(subject).filter((strategy) => STRATEGY_STORAGE[strategy] === 'targets' && strategy !== 'stack-set' && (definitions || strategy !== 'platform-config'));
 }
 
 export const TARGET_KINDS = ['local', 'gcs', 'sftp'] as const;
@@ -192,6 +226,24 @@ export type PostgresDumpOptions = z.infer<typeof postgresDumpOptionsSchema>;
 
 export const platformConfigOptionsSchema = z.object({ ...deliveredFields });
 
+export const zitadelExportOptionsSchema = z.object({
+  organizations: z.array(z.string().trim().regex(/^\d{1,30}$/)).max(200).default([]),
+  passwords: z.boolean().default(false),
+  otp: z.boolean().default(false),
+  settings: z.boolean().default(true),
+  ...deliveredFields,
+});
+export type ZitadelExportOptions = z.infer<typeof zitadelExportOptionsSchema>;
+
+export const proxyConfigOptionsSchema = z.object({ ...deliveredFields });
+
+export const stackSetOptionsSchema = z.object({
+  members: z.array(z.string().min(1).max(60)).max(200).default([]),
+  definitions: z.boolean().default(true),
+  ...deliveredFields,
+});
+export type StackSetOptions = z.infer<typeof stackSetOptionsSchema>;
+
 /** The options each strategy reads, checked before a policy is saved and again when it runs. */
 export const STRATEGY_OPTIONS = {
   'nats-stream-backup': streamBackupOptionsSchema,
@@ -201,6 +253,9 @@ export const STRATEGY_OPTIONS = {
   'clickhouse-native': clickhouseNativeOptionsSchema,
   'postgres-dump': postgresDumpOptionsSchema,
   'platform-config': platformConfigOptionsSchema,
+  'zitadel-export': zitadelExportOptionsSchema,
+  'proxy-config': proxyConfigOptionsSchema,
+  'stack-set': stackSetOptionsSchema,
   'gce-disk-snapshot': diskSnapshotOptionsSchema,
 } as const satisfies Record<BackupStrategy, z.ZodType>;
 

@@ -3,6 +3,8 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { readFailure } from '@/core/claude/failures';
+import { plainText } from '@/core/markdown/plain';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { AnalysisFilter, AnalysisItem, PlaybookItem } from '@/services/claude/history';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { translateDynamic } from '@/shared/i18n/translate';
@@ -61,7 +63,7 @@ function AnalysisList({ project, filter, first, selectedId }: { project: { id: s
                     </span>
                   </div>
                   {item.question ? <div className="msg clamp-2 analysis-text">{item.question}</div> : null}
-                  {item.summary ? <div className="msg clamp-2">{item.summary}</div> : item.error ? <div className="msg error-text clamp-2 analysis-text">{readFailure(item.error).message}</div> : null}
+                  {item.summary ? <div className="msg clamp-2">{plainText(item.summary)}</div> : item.error ? <div className="msg error-text clamp-2 analysis-text">{readFailure(item.error).message}</div> : null}
                   <div className="faint xs row wrap" style={{ marginTop: 4 }}>
                     <span>{t(`analyses.kind.${item.kind}` as MessageKey)}</span>·<span>{t(`analyses.trigger.${item.trigger}` as MessageKey)}</span>·
                     <span>{item.reused ? t('analyses.noCall') : [item.model, item.effort].filter(Boolean).join(' · ')}</span>·<span title={format.dateTime(item.createdAt)}>{format.ago(item.createdAt)}</span>
@@ -123,7 +125,7 @@ function SelectedAnalysis({ project, id, title, base }: { project: { id: string;
         <Panel title={t('analysisDetail.thread')} icon="message">
           <div className="stack">
             <ThreadLinks data={data} base={base} />
-            {followable ? <FollowUpComposer parentId={data.id} choice={choice} pick={pick} onPick={setPick} onStarted={(next) => router.push(`${base}&a=${next}`, { scroll: false })} disabled={busy} /> : null}
+            {followable ? <FollowUpComposer parentId={data.id} projectId={data.projectId} choice={choice} pick={pick} onPick={setPick} onStarted={(next) => router.push(`${base}&a=${next}`, { scroll: false })} disabled={busy} /> : null}
           </div>
         </Panel>
       ) : null}
@@ -131,7 +133,8 @@ function SelectedAnalysis({ project, id, title, base }: { project: { id: string;
   );
 }
 
-function PlaybookList({ project, first, canOperate }: { project: { id: string; slug: string }; first: PageOf<PlaybookItem>; canOperate: boolean }) {
+function PlaybookList({ project, first }: { project: { id: string; slug: string }; first: PageOf<PlaybookItem> }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const locale = useLocale();
   const format = useFormat();
@@ -158,10 +161,10 @@ function PlaybookList({ project, first, canOperate }: { project: { id: string; s
                   <Chip tone="muted">{translateDynamic(locale, `analysis.languageName.${item.language}`, undefined, item.language.toUpperCase())}</Chip>
                 </span>
               </div>
-              <div className="small muted clamp-2">{item.summary}</div>
+              <div className="small muted clamp-2">{plainText(item.summary)}</div>
               <div className="row spread wrap">
                 <span className="xs faint">{t('playbook.meta', { uses: item.uses, model: item.model ?? '—', date: format.dateTime(item.updatedAt) })}</span>
-                {canOperate ? (
+                {allowed('assistant.playbooks') ? (
                   <span className="row wrap" style={{ gap: 6 }}>
                     {item.sourceAnalysisId ? (
                       <Link className="btn btn-sm btn-ghost" href={`/p/${project.slug}/insights?tab=analyses&a=${item.sourceAnalysisId}`}>
@@ -202,7 +205,6 @@ export function AnalysesView({
   playbooks,
   counts,
   selectedId,
-  canOperate,
 }: {
   project: { id: string; slug: string };
   view: 'analyses' | 'playbooks';
@@ -211,7 +213,6 @@ export function AnalysesView({
   playbooks: PageOf<PlaybookItem>;
   counts: { all: number; reused: number; running: number; playbooks: number; today: number };
   selectedId: string | null;
-  canOperate: boolean;
 }) {
   const t = useTranslator();
   const router = useRouter();
@@ -260,7 +261,7 @@ export function AnalysesView({
           </SelectBox>
         ) : null}
       </div>
-      {view === 'analyses' ? <AnalysisList key={filter} project={project} filter={filter} first={analyses} selectedId={selectedId} /> : <PlaybookList project={project} first={playbooks} canOperate={canOperate} />}
+      {view === 'analyses' ? <AnalysisList key={filter} project={project} filter={filter} first={analyses} selectedId={selectedId} /> : <PlaybookList project={project} first={playbooks} />}
     </div>
   );
 }

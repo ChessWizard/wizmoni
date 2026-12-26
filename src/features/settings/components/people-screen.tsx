@@ -95,11 +95,16 @@ function PersonHistory({ personId }: { personId: string }) {
                       {t(`claims.area.${change.area}`)} <LevelChip level={change.from} /> → <LevelChip level={change.to} />
                     </span>
                   ))}
+                  {event.change.features.map((change) => (
+                    <span key={change.feature}>{t(change.open ? 'people.bar.opened' : 'people.bar.closed', { feature: t(`claims.feature.${change.feature}`) })}</span>
+                  ))}
+                  {event.change.allProjects === null ? null : <span>{t(event.change.allProjects ? 'people.bar.allOn' : 'people.bar.allOff')}</span>}
                   {event.change.granted.length ? <span>{t('people.history.granted', { grants: event.change.granted.map((grant) => t(`assistantAccess.grant.${grant}`)).join(', ') })}</span> : null}
                   {event.change.revoked.length ? <span>{t('people.history.revoked', { grants: event.change.revoked.map((grant) => t(`assistantAccess.grant.${grant}`)).join(', ') })}</span> : null}
                   {event.change.projects.map((project) => (
                     <span key={project.slug}>
                       {project.slug}: {t(project.from ? `members.role.${project.from}` : 'members.role.default')} → {t(project.to ? `members.role.${project.to}` : 'members.role.default')}
+                      {project.exceptions ? <span className="muted">{t('people.exceptions', { count: project.exceptions.to })}</span> : null}
                     </span>
                   ))}
                 </div>
@@ -180,7 +185,8 @@ export function PeopleScreen({ data, me, origin }: { data: PeopleData; me: { id:
     () =>
       users.map((user) => ({
         ...user,
-        exceptions: exceptionCount(effectiveClaims(catalog, user), catalog.roles[user.role], effectiveGrants(catalog, user), catalog.assistant[user.role]) + user.projects.length,
+        exceptions: exceptionCount(effectiveClaims(catalog, user), catalog.roles[user.role], effectiveGrants(catalog, user), catalog.assistant[user.role]) + user.projects.reduce((sum, project) => sum + Object.keys(project.claims).length, 0),
+        open: user.role === 'OWNER' ? null : catalog.projects.filter((project) => { const role = user.projects.find((item) => item.slug === project.slug)?.role; return role ? role !== 'NONE' : user.allProjects && !project.restricted; }).length,
         text: foldText(`${user.name} ${user.email} ${t(`role.${user.role}`)}`),
       })),
     [users, catalog, t],
@@ -258,7 +264,7 @@ export function PeopleScreen({ data, me, origin }: { data: PeopleData; me: { id:
                   </span>
                   <span className="person-row-side">
                     <span className="xs">{t(`role.${row.role}`)}</span>
-                    {row.disabled ? <span className="xs warn-text">{t('users.disabled')}</span> : row.exceptions ? <span className="xs accent-text">{t('people.exceptions', { count: row.exceptions })}</span> : null}
+                    {row.disabled ? <span className="xs warn-text">{t('users.disabled')}</span> : row.open === 0 ? <span className="xs warn-text">{t('people.noProject')}</span> : row.exceptions ? <span className="xs accent-text">{t('people.exceptions', { count: row.exceptions })}</span> : null}
                   </span>
                 </button>
               </li>
@@ -296,7 +302,7 @@ export function PeopleScreen({ data, me, origin }: { data: PeopleData; me: { id:
               {notice?.id === person.id ? <FormResultLine result={notice.result} /> : null}
             </header>
             <PersonAccess
-              key={`${person.id}:${JSON.stringify([person.role, person.claims, person.assistant, person.projects])}`}
+              key={`${person.id}:${JSON.stringify([person.role, person.claims, person.assistant, person.allProjects, person.projects])}`}
               person={person}
               people={rows}
               catalog={catalog}
@@ -317,7 +323,7 @@ export function PeopleScreen({ data, me, origin }: { data: PeopleData; me: { id:
         )}
       </section>
 
-      {adding ? <AddPersonDialog me={me} origin={origin} open={adding} onClose={() => setAdding(false)} /> : null}
+      {adding ? <AddPersonDialog me={me} projects={catalog.projects} origin={origin} open={adding} onClose={() => setAdding(false)} /> : null}
       <Modal
         open={next !== null}
         onClose={() => setNext(null)}

@@ -7,6 +7,7 @@ import { MAX_DOMAINS } from '@/core/help/model';
 import type { HelpLanguageStyle, HelpPageStyle, HelpRedirect, HelpRouting as Routing, HelpTarget } from '@/core/help/routing';
 import { HELP_LANGUAGE_STYLES, HELP_PAGE_STYLES, MAX_REDIRECTS, locateHelp, routeProblems } from '@/core/help/routing';
 import { LANGUAGE_INFO } from '@/core/languages/model';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { HelpCenterView, HelpDomainView } from '@/services/help/centers';
 import type { DomainCheck } from '@/services/status/domains';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -75,13 +76,14 @@ function Examples({ center, routing }: { center: HelpCenterView; routing: Routin
   );
 }
 
-function RoutingPanel({ center, canConfigure }: { center: HelpCenterView; canConfigure: boolean }) {
+function RoutingPanel({ center }: { center: HelpCenterView }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const router = useRouter();
   const [routing, setRouting] = useState<Routing>(center.routing);
   const [result, setResult] = useState<{ tone: 'ok' | 'crit'; text: string } | null>(null);
   const [pending, start] = useTransition();
-  const readOnly = !canConfigure;
+  const readOnly = !allowed('help.centers.routing');
   const patch = (change: Partial<Routing>) => setRouting((current) => ({ ...current, ...change }));
   const setRedirect = (index: number, change: Partial<HelpRedirect>) => patch({ redirects: routing.redirects.map((item, at) => (at === index ? { ...item, ...change } : item)) });
   const problems = useMemo(() => routeProblems({ ...center.route, routing }), [center.route, routing]);
@@ -161,7 +163,7 @@ function RoutingPanel({ center, canConfigure }: { center: HelpCenterView; canCon
               </button>
             </div>
           ))}
-          {canConfigure && routing.redirects.length < MAX_REDIRECTS ? (
+          {allowed('help.centers.routing') && routing.redirects.length < MAX_REDIRECTS ? (
             <div>
               <button type="button" className="btn btn-sm" onClick={() => patch({ redirects: [...routing.redirects, { from: '', to: '', permanent: true }] })}>
                 <Icon name="plus" size={14} />
@@ -170,7 +172,7 @@ function RoutingPanel({ center, canConfigure }: { center: HelpCenterView; canCon
             </div>
           ) : null}
         </div>
-        {canConfigure ? (
+        {allowed('help.centers.routing') ? (
           <div className="row wrap">
             <button type="button" className="btn btn-primary" disabled={pending} onClick={save}>
               <Icon name={pending ? 'refresh' : 'check'} size={16} className={pending ? 'spin' : undefined} />
@@ -184,7 +186,8 @@ function RoutingPanel({ center, canConfigure }: { center: HelpCenterView; canCon
   );
 }
 
-function DomainRow({ center, domain, consoleHost, canConfigure, languageStyle }: { center: HelpCenterView; domain: HelpDomainView; consoleHost: string | null; canConfigure: boolean; languageStyle: HelpLanguageStyle }) {
+function DomainRow({ center, domain, consoleHost, languageStyle }: { center: HelpCenterView; domain: HelpDomainView; consoleHost: string | null; languageStyle: HelpLanguageStyle }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const router = useRouter();
@@ -214,7 +217,7 @@ function DomainRow({ center, domain, consoleHost, canConfigure, languageStyle }:
         {domain.language ? <Chip tone="muted">{LANGUAGE_INFO[domain.language].native}</Chip> : null}
       </div>
       <div className="row wrap">
-        <SelectBox className="select hc-select-sm" value={domain.language ?? ''} disabled={!canConfigure || pending} aria-label={t('help.domain.language')} onChange={(event) => update({ language: (event.target.value || null) as HelpLanguage | null })}>
+        <SelectBox className="select hc-select-sm" value={domain.language ?? ''} disabled={!allowed('help.centers.domains') || pending} aria-label={t('help.domain.language')} onChange={(event) => update({ language: (event.target.value || null) as HelpLanguage | null })}>
           <option value="">{t('help.domain.anyLanguage')}</option>
           {offered.map((code) => (
             <option key={code} value={code}>
@@ -222,12 +225,12 @@ function DomainRow({ center, domain, consoleHost, canConfigure, languageStyle }:
             </option>
           ))}
         </SelectBox>
-        {!domain.primary && canConfigure ? (
+        {!domain.primary && allowed('help.centers.domains') ? (
           <button type="button" className="btn btn-sm" disabled={pending} onClick={() => update({ primary: true })}>
             {t('help.domain.makePrimary')}
           </button>
         ) : null}
-        {canConfigure ? (
+        {allowed('help.centers.domains') ? (
           <button
             type="button"
             className="btn btn-sm"
@@ -245,7 +248,7 @@ function DomainRow({ center, domain, consoleHost, canConfigure, languageStyle }:
         ) : null}
         <CopyButton text={`https://${domain.host}/`} />
         <span className="grow" />
-        {canConfigure ? (
+        {allowed('help.centers.domains') ? (
           <ConfirmButton
             label={<Icon name="trash" size={14} />}
             title={t('help.domain.removeTitle', { host: domain.host })}
@@ -277,6 +280,7 @@ function DomainRow({ center, domain, consoleHost, canConfigure, languageStyle }:
 }
 
 function DomainsPanel({ data, center }: { data: HelpScreenData; center: HelpCenterView }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const router = useRouter();
   const [host, setHost] = useState('');
@@ -302,13 +306,13 @@ function DomainsPanel({ data, center }: { data: HelpScreenData; center: HelpCent
         {center.domains.length ? (
           <ul className="hc-domains">
             {center.domains.map((domain) => (
-              <DomainRow key={domain.id} center={center} domain={domain} consoleHost={consoleHost} canConfigure={data.canConfigure} languageStyle={center.routing.languageStyle} />
+              <DomainRow key={domain.id} center={center} domain={domain} consoleHost={consoleHost} languageStyle={center.routing.languageStyle} />
             ))}
           </ul>
         ) : (
           <p className="small faint">{t('help.domain.none')}</p>
         )}
-        {data.canConfigure && center.domains.length < MAX_DOMAINS ? (
+        {allowed('help.centers.domains') && center.domains.length < MAX_DOMAINS ? (
           <div className="hc-domain-add">
             <input className="input mono" value={host} maxLength={253} placeholder="help.example.com" aria-label={t('statusPage.domain.field')} onChange={(event) => setHost(event.target.value)} />
             <SelectBox className="select" value={language} aria-label={t('help.domain.language')} onChange={(event) => setLanguage(event.target.value as HelpLanguage | '')}>
@@ -336,7 +340,7 @@ export function HelpRouting({ data, center }: { data: HelpScreenData; center: He
   return (
     <div className="stack">
       <DomainsPanel data={data} center={center} />
-      <RoutingPanel key={JSON.stringify(center.routing)} center={center} canConfigure={data.canConfigure} />
+      <RoutingPanel key={JSON.stringify(center.routing)} center={center} />
     </div>
   );
 }

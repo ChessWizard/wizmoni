@@ -25,11 +25,8 @@ export type Failure = { error: string; detail?: string };
 export type Flash = { tone: 'ok' | 'info' | 'warn'; text: string } | null;
 
 export interface Rights {
-  configure: boolean;
-  operate: boolean;
   products: boolean;
   productSetup: boolean;
-  resources: boolean;
 }
 
 export const LICENCE_TONE: Record<LicenceState, Tone> = { waiting: 'info', active: 'ok', expiring: 'warn', expired: 'crit', replaced: 'muted', withdrawn: 'crit' };

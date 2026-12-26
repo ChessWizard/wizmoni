@@ -2,15 +2,19 @@
 
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
+import type { SharedKind } from '@/core/bots/files';
+import { sharedFiles, sharedKind, sharedName, wordsBeside } from '@/core/bots/files';
 import type { BotProvider, ConversationStatus } from '@/core/bots/model';
 import { BOT_PROVIDERS, CONVERSATION_STATUSES } from '@/core/bots/model';
 import type { OutSummary } from '@/core/botflow/message';
 import { isDeliveryState } from '@/core/whatsapp/events';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { AnswerMeta } from '@/services/bots/answer';
 import type { MessageView } from '@/services/bots/conversations';
 import { useTranslator } from '@/shared/i18n/provider';
 import { useFormat } from '@/shared/lib/format';
 import { AutoRefresh } from '@/shared/ui/auto-refresh';
+import type { IconName } from '@/shared/ui/icons';
 import { Icon } from '@/shared/ui/icons';
 import { ConfirmButton } from '@/shared/ui/interactive';
 import { Markdown } from '@/shared/ui/markdown';
@@ -54,9 +58,31 @@ function noteText(message: MessageView, t: ReturnType<typeof useTranslator>): st
   if (event === 'status' && typeof message.meta?.to === 'string' && (CONVERSATION_STATUSES as readonly string[]).includes(message.meta.to)) return t('bots.note.status', { name: message.author, status: t(`bots.conversation.status.${message.meta.to as ConversationStatus}`) });
   if (event === 'action') return t('bots.note.action', { name: message.author, text: message.text });
   if (event === 'undelivered') return t('bots.note.undelivered', { reason: failureText(t, message.text) || message.text });
+  if (event === 'fileRefused') return t(`bots.note.file.${message.meta?.problem === 'size' || message.meta?.problem === 'scope' ? message.meta.problem : 'failed'}`, { name: typeof message.meta?.name === 'string' ? message.meta.name : '', reason: message.text });
   if (event === 'flowNote') return t('botflow.note.team', { text: message.text });
+  if (event === 'testPart') return t('botflow.sim.part', { text: message.text });
   if (event === 'flowError') return t(message.meta?.stopped === true ? 'botflow.note.stopped' : 'botflow.note.failed', { step: placeOf(message.meta)?.step || '—', reason: failureText(t, message.text) || message.text });
   return message.text;
+}
+
+const SHARED_ICONS: Record<SharedKind, IconName> = { image: 'image', document: 'file', audio: 'audio', video: 'video', other: 'clip' };
+
+function SharedLine({ message }: { message: MessageView }) {
+  const files = sharedFiles(message.meta);
+  const words = wordsBeside(message.text, files);
+  return (
+    <div className="body">
+      <span className="bot-shared">
+        {files.map((file) => (
+          <span key={file.id} className="bot-shared-file">
+            <Icon name={SHARED_ICONS[sharedKind(file)]} size={14} />
+            <span className="trunc">{sharedName(file)}</span>
+          </span>
+        ))}
+      </span>
+      {words ? <span className="bot-shared-words">{words}</span> : null}
+    </div>
+  );
 }
 
 function FlowLine({ meta }: { meta: Record<string, unknown> | null }) {
@@ -135,6 +161,7 @@ function ReplyBox({ botId, conversationId, botName, status }: { botId: string; c
 }
 
 export function ConversationView({ data }: { data: ConversationData }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const router = useRouter();
@@ -142,6 +169,7 @@ export function ConversationView({ data }: { data: ConversationData }) {
   const [pending, start] = useTransition();
   const provider: BotProvider = (BOT_PROVIDERS as readonly string[]).includes(data.provider) ? (data.provider as BotProvider) : 'slack';
   const status: ConversationStatus = (CONVERSATION_STATUSES as readonly string[]).includes(data.status) ? (data.status as ConversationStatus) : 'open';
+  const mayReply = allowed('bots.conversations.reply');
   const move = (to: ConversationStatus) => start(async () => setResult(await setConversationStatusAction(data.bot.id, data.id, to)));
 
   return (
@@ -151,17 +179,17 @@ export function ConversationView({ data }: { data: ConversationData }) {
         title={data.title}
         actions={
           <>
-            {status === 'handoff' ? (
+            {status === 'handoff' && mayReply ? (
               <button type="button" className="btn btn-sm btn-primary" disabled={pending} onClick={() => move('open')}>
                 {t('bots.conversation.handBack')}
               </button>
             ) : null}
-            {status === 'open' ? (
+            {status === 'open' && mayReply ? (
               <button type="button" className="btn btn-sm" disabled={pending} onClick={() => move('handoff')}>
                 {t('bots.conversation.takeOver')}
               </button>
             ) : null}
-            {status !== 'closed' ? (
+            {!mayReply ? null : status !== 'closed' ? (
               <button type="button" className="btn btn-sm" disabled={pending} onClick={() => move('closed')}>
                 {t('bots.conversation.close')}
               </button>
@@ -170,21 +198,23 @@ export function ConversationView({ data }: { data: ConversationData }) {
                 {t('bots.conversation.reopen')}
               </button>
             )}
-            <ConfirmButton
-              small
-              variant="danger"
-              icon="trash"
-              label={t('common.delete')}
-              title={t('bots.conversation.deleteTitle')}
-              body={t('bots.conversation.deleteBody')}
-              confirmLabel={t('common.delete')}
-              disabled={pending}
-              onConfirm={async () => {
-                const done = await deleteConversationAction(data.bot.id, data.id);
-                setResult(done);
-                if (done && 'ok' in done) router.push(`/bots/${data.bot.id}?tab=conversations`);
-              }}
-            />
+            {allowed('bots.conversations.delete') ? (
+              <ConfirmButton
+                small
+                variant="danger"
+                icon="trash"
+                label={t('common.delete')}
+                title={t('bots.conversation.deleteTitle')}
+                body={t('bots.conversation.deleteBody')}
+                confirmLabel={t('common.delete')}
+                disabled={pending}
+                onConfirm={async () => {
+                  const done = await deleteConversationAction(data.bot.id, data.id);
+                  setResult(done);
+                  if (done && 'ok' in done) router.push(`/bots/${data.bot.id}?tab=conversations`);
+                }}
+              />
+            ) : null}
           </>
         }
       />
@@ -233,6 +263,8 @@ export function ConversationView({ data }: { data: ConversationData }) {
                       </div>
                     ) : message.role !== 'user' ? (
                       <Markdown text={message.text} />
+                    ) : sharedFiles(message.meta).length ? (
+                      <SharedLine message={message} />
                     ) : typeof message.meta?.type === 'string' && message.meta.type !== 'text' && message.text === `[${message.meta.type}]` ? (
                       <div className="body muted">{t('bots.conversation.media', { type: message.meta.type })}</div>
                     ) : (
@@ -246,7 +278,7 @@ export function ConversationView({ data }: { data: ConversationData }) {
                 ),
               )}
             </div>
-            {provider === 'whatsapp' && status !== 'closed' ? <ReplyBox botId={data.bot.id} conversationId={data.id} botName={data.bot.name} status={status} /> : null}
+            {provider === 'whatsapp' && status !== 'closed' && mayReply ? <ReplyBox botId={data.bot.id} conversationId={data.id} botName={data.bot.name} status={status} /> : null}
           </Panel>
         </div>
       </div>

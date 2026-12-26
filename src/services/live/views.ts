@@ -1,15 +1,18 @@
-import type { ApiDerived } from '@/core/apis/derive';
+import type { ApiView } from '@/core/apis/derive';
 import type { ClickHouseDerived } from '@/core/clickhouse/derive';
 import type { PostgresDerived } from '@/core/postgres/derive';
 import type { ClusterDerived } from '@/core/clusters/derive';
 import type { EndpointDerived } from '@/core/endpoints/derive';
 import { fullestDisk, troubledContainers } from '@/core/machines/derive';
 import type { NatsDerived } from '@/core/nats/derive';
+import type { ProxyDerived } from '@/core/proxies/derive';
+import { downPools } from '@/core/proxies/derive';
 import type { RedisDerived } from '@/core/redis/derive';
 import type { ApiConfig, CallsConfig, ClusterConfig, ConsumesConfig, DependsConfig, ProducesConfig, RelationShape, ResourceKind, UsesConfig, WorkerConfig } from '@/core/resources/kinds';
-import { assertNever, isResourceKind, shownPlatform } from '@/core/resources/kinds';
+import { assertNever, isResourceKind, runsOnPlatform, shownPlatform } from '@/core/resources/kinds';
 import type { ResourceDerived } from '@/core/resources/derived';
 import type { WorkerDerived } from '@/core/workers/derive';
+import type { ZitadelDerived } from '@/core/zitadel/derive';
 import type { ResourceInput } from '@/core/system/adapters';
 import { buildModel } from '@/core/system/adapters';
 import type { NodeStatus, WorkSummary } from '@/core/system/model';
@@ -46,6 +49,7 @@ export interface ResourceSummary {
   memberKind: string | null;
   /** The cluster this resource is a member of. */
   clusterId: string | null;
+  stackId: string | null;
   status: LiveStatus;
   enabled: boolean;
   collectedAt: number | null;
@@ -117,8 +121,12 @@ function sparkKeys(derived: ResourceDerived | null): string[] {
   if (derived.kind === 'redis') {
     return ['redis.ops_rate', 'redis.mem_pct', 'redis.mem_used', 'redis.hit_ratio', 'redis.latency_ms', 'redis.clients', 'redis.evicted_rate', 'redis.cpu', 'redis.keys', 'redis.net_in_rate'];
   }
-  if (derived.kind === 'api') {
+  if (derived.kind === 'proxy') return ['px.request_rate', 'px.error_pct', 'px.latency_p95', 'px.connections', 'px.out_bytes_rate', 'px.clients', 'px.status_ms', 'platform.cpu', 'platform.memory', ...derived.sites.slice(0, 30).map((site) => `px.site.${site.url}.latency_ms`)];
+  if (derived.kind === 'zitadel') return ['zt.latency_ms', 'zt.request_rate', 'zt.error_pct', 'zt.request_p95_ms', 'zt.logins', 'zt.logins_failed', 'zt.projection_lag_sec', 'zt.pool_used', 'zt.memory_bytes', 'zt.cpu', 'zt.event_rate', 'zt.users', 'zt.sessions'];
+  if (derived.kind === 'stack') return ['stack.up', 'stack.down'];
+  if (derived.kind === 'api' || derived.kind === 'webapp') {
     return [
+      ...(derived.kind === 'webapp' ? ['web.latency_ms', 'web.assets_bytes', 'web.pages_down', ...(derived.web?.pages ?? []).map((page) => `web.page.${page.path}.latency_ms`)] : []),
       'api.request_rate',
       'api.error_pct',
       'api.latency_p95',
@@ -247,6 +255,46 @@ function headline(derived: ResourceDerived | null): Record<string, number | stri
       latencyMs: derived.latencyMs,
     };
   }
+  if (derived.kind === 'proxy') {
+    return {
+      engine: derived.engine,
+      version: derived.version,
+      requestRate: derived.traffic.requestRate,
+      errorPct: derived.traffic.errorShare === null ? null : derived.traffic.errorShare * 100,
+      p95: derived.traffic.latency.p95,
+      connections: derived.connections.active,
+      sites: derived.sites.length,
+      sitesDown: derived.sites.filter((site) => !site.up).length,
+      backendsDown: downPools(derived).reduce((total, pool) => total + pool.down.length, 0),
+    };
+  }
+  if (derived.kind === 'zitadel') {
+    return {
+      version: derived.version,
+      hosting: derived.hosting,
+      latencyMs: derived.latencyMs,
+      requestRate: derived.traffic.requestRate,
+      logins: derived.events?.counts.loginOk ?? (derived.events ? 0 : null),
+      loginsFailed: derived.events?.counts.loginFailed ?? (derived.events ? 0 : null),
+      users: derived.counts.users,
+      lagSec: derived.projections.maxLagSec,
+    };
+  }
+  if (derived.kind === 'stack') return { template: derived.template, up: derived.health.up, size: derived.health.total, down: derived.health.down, degraded: derived.health.degraded };
+  if (derived.kind === 'webapp') {
+    const [home] = derived.web?.pages ?? [];
+    return {
+      platform: derived.platform,
+      framework: derived.web?.framework ?? null,
+      instances: derived.instances,
+      requestRate: derived.traffic?.requestRate ?? null,
+      errorPct: derived.errorShare === null ? null : derived.errorShare * 100,
+      latencyMs: home?.latencyMs ?? derived.health?.latencyMs ?? null,
+      pages: derived.web?.pages.length ?? null,
+      pagesDown: derived.web ? derived.web.pages.filter((page) => !page.up).length : null,
+      assetsKb: derived.web?.assets?.totalKb ?? null,
+    };
+  }
   if (derived.kind === 'api') {
     return {
       platform: derived.platform,
@@ -355,7 +403,9 @@ interface LiveMaps {
   natsById: Map<string, NatsDerived | null>;
   workerById: Map<string, WorkerDerived | null>;
   endpointById: Map<string, EndpointDerived | null>;
-  apiById: Map<string, ApiDerived | null>;
+  apiById: Map<string, ApiView | null>;
+  proxyById: Map<string, ProxyDerived | null>;
+  zitadelById: Map<string, ZitadelDerived | null>;
   redisById: Map<string, RedisDerived | null>;
   clickhouseById: Map<string, ClickHouseDerived | null>;
   postgresById: Map<string, PostgresDerived | null>;
@@ -371,11 +421,13 @@ function storeRate(id: string, maps: LiveMaps): number | null {
   if (clickhouse) return clickhouse.load.queryRate;
   const postgres = maps.postgresById.get(id);
   if (postgres) return postgres.load.tps;
+  const zitadel = maps.zitadelById.get(id);
+  if (zitadel) return zitadel.traffic.requestRate;
   return maps.clusterById.get(id)?.load.inRate ?? null;
 }
 
 function relationLive(relation: RelationShape, maps: LiveMaps, names: Map<string, string>): RelationLive {
-  const { natsById, workerById, endpointById, apiById, statusById } = maps;
+  const { natsById, workerById, endpointById, apiById, proxyById, zitadelById, statusById } = maps;
   if (relation.kind === 'depends') {
     const note = (relation.config as DependsConfig).note;
     return {
@@ -409,7 +461,7 @@ function relationLive(relation: RelationShape, maps: LiveMaps, names: Map<string
   if (relation.kind === 'calls') {
     const endpoint = endpointById.get(relation.toId) ?? null;
     const health = apiById.get(relation.toId)?.health ?? null;
-    const target = endpoint ?? health;
+    const target = endpoint ?? health ?? zitadelById.get(relation.toId) ?? null;
     const note = (relation.config as CallsConfig).note;
     return {
       id: relation.id,
@@ -419,9 +471,9 @@ function relationLive(relation: RelationShape, maps: LiveMaps, names: Map<string
       label: note || (names.get(relation.toId) ?? ''),
       stream: null,
       streamRate: null,
-      rate: null,
+      rate: proxyById.get(relation.toId)?.traffic.requestRate ?? null,
       backlog: null,
-      stalled: Boolean(target && !target.up),
+      stalled: Boolean(target && !target.up) || (proxyById.has(relation.toId) && statusById.get(relation.toId) === 'DOWN'),
     };
   }
   const nats = natsById.get(relation.toId) ?? null;
@@ -480,7 +532,9 @@ export async function projectLive(projectId: string): Promise<ProjectLive> {
   const natsById = new Map<string, NatsDerived | null>();
   const workerById = new Map<string, WorkerDerived | null>();
   const endpointById = new Map<string, EndpointDerived | null>();
-  const apiById = new Map<string, ApiDerived | null>();
+  const apiById = new Map<string, ApiView | null>();
+  const proxyById = new Map<string, ProxyDerived | null>();
+  const zitadelById = new Map<string, ZitadelDerived | null>();
   const redisById = new Map<string, RedisDerived | null>();
   const clickhouseById = new Map<string, ClickHouseDerived | null>();
   const postgresById = new Map<string, PostgresDerived | null>();
@@ -497,7 +551,16 @@ export async function projectLive(projectId: string): Promise<ProjectLive> {
         workerById.set(resource.id, state.derived?.kind === 'worker' ? state.derived : null);
         break;
       case 'api':
-        apiById.set(resource.id, state.derived?.kind === 'api' ? state.derived : null);
+      case 'webapp':
+        apiById.set(resource.id, state.derived?.kind === 'api' || state.derived?.kind === 'webapp' ? state.derived : null);
+        break;
+      case 'proxy':
+        proxyById.set(resource.id, state.derived?.kind === 'proxy' ? state.derived : null);
+        break;
+      case 'zitadel':
+        zitadelById.set(resource.id, state.derived?.kind === 'zitadel' ? state.derived : null);
+        break;
+      case 'stack':
         break;
       case 'redis':
         redisById.set(resource.id, state.derived?.kind === 'redis' ? state.derived : null);
@@ -523,7 +586,7 @@ export async function projectLive(projectId: string): Promise<ProjectLive> {
         assertNever(resource.kind);
     }
     statusById.set(resource.id, resource.enabled ? state.status : 'UNKNOWN');
-    const { platform } = resource.kind === 'worker' || resource.kind === 'api' ? { platform: shownPlatform(resource.config as WorkerConfig | ApiConfig) } : (resource.config as { platform?: unknown });
+    const { platform } = runsOnPlatform(resource.kind) ? { platform: shownPlatform(resource.config as WorkerConfig | ApiConfig) } : (resource.config as { platform?: unknown });
     inputs.push({
       id: resource.id,
       name: resource.name,
@@ -540,6 +603,7 @@ export async function projectLive(projectId: string): Promise<ProjectLive> {
       kind: resource.kind,
       memberKind: resource.kind === 'cluster' ? (resource.config as ClusterConfig).memberKind : null,
       clusterId: resource.clusterId,
+      stackId: resource.stackId,
       status: resource.enabled ? state.status : 'UNKNOWN',
       enabled: resource.enabled,
       collectedAt: state.collectedAt,
@@ -562,7 +626,7 @@ export async function projectLive(projectId: string): Promise<ProjectLive> {
   return {
     at: Date.now(),
     resources: summaries,
-    relations: relations.map((relation) => relationLive(relation, { natsById, workerById, endpointById, apiById, redisById, clickhouseById, postgresById, clusterById, statusById }, names)),
+    relations: relations.map((relation) => relationLive(relation, { natsById, workerById, endpointById, apiById, proxyById, zitadelById, redisById, clickhouseById, postgresById, clusterById, statusById }, names)),
     findings: counts,
     unread,
     work: workSummary(model),

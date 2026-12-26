@@ -1,4 +1,5 @@
 import { FLOW_PICK_INSTRUCTION, FLOW_PICK_JSON_SCHEMA, FLOW_PICK_JSON_SHAPE, flowPickSchema, pickContext } from '@/core/botflow/claude';
+import { FILE_WITHOUT_WORDS } from '@/core/bots/files';
 import { effectiveAccess } from '@/core/bots/model';
 import { resolveChoice } from '@/core/claude/processes';
 import { structuredCall } from '@/services/claude/engines';
@@ -8,27 +9,34 @@ import { answerAsBot } from './answer';
 import { recentTurns } from './conversations';
 import type { BotRecord } from './repo';
 import { botGrants, botKnowledge } from './repo';
+import type { SharedSource } from './shared-files';
+import { readShared, withSharedFiles } from './shared-files';
 
 const PICK_TURNS = 6;
 const WRITE = 'Write the message this step asks for, and nothing else: no introduction, no quotation marks around it.';
 
-async function earlierTurns(conversationId: string, question: string) {
+async function talkOf(conversationId: string, question: string, source: SharedSource | null) {
   const turns = await recentTurns(conversationId);
-  if (question && turns.at(-1)?.role === 'user') turns.pop();
-  return turns;
+  const last = turns.at(-1)?.role === 'user' ? turns.at(-1) : undefined;
+  const files = last?.shared && source ? (await readShared(last.shared, source)).files : [];
+  if (last && (question || files.length)) turns.pop();
+  const sent = last?.shared?.some((file) => file.id === question.trim()) ?? false;
+  return { turns, files, question: sent && files.length ? FILE_WITHOUT_WORDS : question };
 }
 
-export async function flowAnswer(input: { bot: BotRecord; conversationId: string; person: string; instruction: string; question: string; write: boolean }): Promise<AnswerResult> {
+export async function flowAnswer(input: { bot: BotRecord; conversationId: string; person: string; instruction: string; question: string; write: boolean; source?: SharedSource | null }): Promise<AnswerResult> {
   const { bot } = input;
-  const [grants, knowledge, history] = await Promise.all([botGrants(bot.id), botKnowledge(bot.id, true), earlierTurns(input.conversationId, input.write ? '' : input.question)]);
+  const source = bot.config.files ? (input.source ?? null) : null;
+  const [grants, knowledge, talk] = await Promise.all([botGrants(bot.id), botKnowledge(bot.id, true), talkOf(input.conversationId, input.write ? '' : input.question, source)]);
   const access = effectiveAccess({ audience: bot.audience, actions: 'none', grants, member: null, membersOnly: false });
-  const question = input.write || !input.question.trim() ? WRITE : input.question;
-  while (history.at(-1)?.role === 'user') history.pop();
-  return answerAsBot({ bot, knowledge, access, provider: 'whatsapp', mode: 'chat', asker: { name: input.person, userId: null }, focus: null, history, question, guidance: input.instruction.trim() || "Answer the person's message from what you know." });
+  const question = input.write || !talk.question.trim() ? WRITE : talk.question;
+  while (talk.turns.at(-1)?.role === 'user') talk.turns.pop();
+  const history = await withSharedFiles(talk.turns, source);
+  return answerAsBot({ bot, knowledge, access, provider: 'whatsapp', mode: 'chat', asker: { name: input.person, userId: null }, focus: null, history, question, files: talk.files, guidance: input.instruction.trim() || "Answer the person's message from what you know." });
 }
 
-export async function flowPick(input: { bot: BotRecord; conversationId: string; instruction: string; question: string; options: readonly { id: string; label: string; text: string }[] }): Promise<{ ok: true; choice: string } | { ok: false; error: string }> {
-  const [{ key }, settings, turns] = await Promise.all([anthropicKey(), assistantSettings(), earlierTurns(input.conversationId, input.question)]);
+export async function flowPick(input: { bot: BotRecord; conversationId: string; instruction: string; question: string; options: readonly { id: string; label: string; text: string }[]; source?: SharedSource | null }): Promise<{ ok: true; choice: string } | { ok: false; error: string }> {
+  const [{ key }, settings, talk] = await Promise.all([anthropicKey(), assistantSettings(), talkOf(input.conversationId, input.question, input.bot.config.files ? (input.source ?? null) : null)]);
   if (!key) return { ok: false, error: 'bots.error.noKey' };
   const choice = resolveChoice(settings, null, 'chat', { model: input.bot.config.model, effort: 'low' });
   const outcome = await structuredCall({
@@ -36,7 +44,8 @@ export async function flowPick(input: { bot: BotRecord; conversationId: string; 
     schema: flowPickSchema,
     jsonSchema: FLOW_PICK_JSON_SCHEMA,
     jsonShape: FLOW_PICK_JSON_SHAPE,
-    context: pickContext({ instruction: input.instruction, question: input.question, options: input.options, turns: turns.slice(-PICK_TURNS) }),
+    files: talk.files,
+    context: pickContext({ instruction: input.instruction, question: talk.question, options: input.options, turns: talk.turns.slice(-PICK_TURNS) }),
     instruction: FLOW_PICK_INSTRUCTION,
     model: choice.model,
     effort: choice.effort,

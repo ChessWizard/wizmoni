@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import type { KeyState } from '@/core/onprem/model';
 import { looksPrivate } from '@/core/onprem/model';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { KeyView, PlaceChoice, ProductView } from '@/services/onprem/view';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -21,7 +22,8 @@ const KEY_TONE: Record<KeyState, Tone> = { next: 'info', active: 'ok', accepted:
 const addressOf = (product: ProductView) => product.address ?? 'https://updates.example.com';
 const download = (product: ProductView) => `curl -fsSLO ${addressOf(product)}/api/onprem/tool/release/${product.tool}`;
 
-function KeyRow({ product, row, canConfigure, onFlash }: { product: ProductView; row: KeyView; canConfigure: boolean; onFlash: (flash: Flash) => void }) {
+function KeyRow({ product, row, onFlash }: { product: ProductView; row: KeyView; onFlash: (flash: Flash) => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const confirmed = useConfirmed();
@@ -46,7 +48,7 @@ function KeyRow({ product, row, canConfigure, onFlash }: { product: ProductView;
       </div>
       <div className="row wrap op-end">
         {row.state === 'retired' ? null : <CopyButton text={row.publicKey} label={t('products.key.copyPublic')} />}
-        {canConfigure && row.state === 'next' ? (
+        {allowed('products.keys') && row.state === 'next' ? (
           <ConfirmButton
             label={t('products.key.activate')}
             title={t('products.key.activateTitle', { key: row.kid })}
@@ -61,7 +63,7 @@ function KeyRow({ product, row, canConfigure, onFlash }: { product: ProductView;
             }}
           />
         ) : null}
-        {canConfigure && retirable ? (
+        {allowed('products.keys') && retirable ? (
           <ConfirmButton
             label={t('products.key.retire')}
             title={t('products.key.retireTitle', { key: row.kid })}
@@ -149,7 +151,8 @@ function ReleaseKeyDialog({ product, onClose, onDone }: { product: ProductView; 
   );
 }
 
-function Publishing({ product, canConfigure, onFlash }: { product: ProductView; canConfigure: boolean; onFlash: (flash: Flash) => void }) {
+function Publishing({ product, onFlash }: { product: ProductView; onFlash: (flash: Flash) => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const since = useSince();
   const confirmed = useConfirmed();
@@ -160,7 +163,7 @@ function Publishing({ product, canConfigure, onFlash }: { product: ProductView; 
       title={t('products.publish.title')}
       icon="rocket"
       actions={
-        canConfigure ? (
+        allowed('products.registry') ? (
           product.publish ? (
             <>
               <ConfirmButton
@@ -235,7 +238,8 @@ function Publishing({ product, canConfigure, onFlash }: { product: ProductView; 
   );
 }
 
-export function ProductKeys({ product, stores, canConfigure, onFlash }: { product: ProductView; stores: PlaceChoice[]; canConfigure: boolean; onFlash: (flash: Flash) => void }) {
+export function ProductKeys({ product, stores, onFlash }: { product: ProductView; stores: PlaceChoice[]; onFlash: (flash: Flash) => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const [open, setOpen] = useState<'licence' | 'release' | null>(null);
   const licence = product.keys.filter((key) => key.purpose === 'licence');
@@ -253,7 +257,7 @@ export function ProductKeys({ product, stores, canConfigure, onFlash }: { produc
         title={t('products.licenceKeys.title')}
         icon="shield"
         actions={
-          canConfigure && !waiting ? (
+          allowed('products.keys') && !waiting ? (
             <button type="button" className={signing ? 'btn btn-sm' : 'btn btn-sm btn-primary'} onClick={() => setOpen('licence')}>
               <Icon name={signing ? 'refresh' : 'plus'} size={14} />
               {t(signing ? 'products.key.rotate' : 'products.key.create')}
@@ -268,7 +272,7 @@ export function ProductKeys({ product, stores, canConfigure, onFlash }: { produc
           {licence.length ? (
             <ul className="env-tokens">
               {licence.map((row) => (
-                <KeyRow key={row.id} product={product} row={row} canConfigure={canConfigure} onFlash={onFlash} />
+                <KeyRow key={row.id} product={product} row={row} onFlash={onFlash} />
               ))}
             </ul>
           ) : (
@@ -280,7 +284,7 @@ export function ProductKeys({ product, stores, canConfigure, onFlash }: { produc
         title={t('products.releaseKeys.title')}
         icon="package"
         actions={
-          canConfigure ? (
+          allowed('products.keys') ? (
             <button type="button" className={release.length ? 'btn btn-sm' : 'btn btn-sm btn-primary'} onClick={() => setOpen('release')}>
               <Icon name="plus" size={14} />
               {t('products.releaseKey.add')}
@@ -293,7 +297,7 @@ export function ProductKeys({ product, stores, canConfigure, onFlash }: { produc
           {release.length ? (
             <ul className="env-tokens">
               {release.map((row) => (
-                <KeyRow key={row.id} product={product} row={row} canConfigure={canConfigure} onFlash={onFlash} />
+                <KeyRow key={row.id} product={product} row={row} onFlash={onFlash} />
               ))}
             </ul>
           ) : (
@@ -301,7 +305,7 @@ export function ProductKeys({ product, stores, canConfigure, onFlash }: { produc
           )}
         </div>
       </Panel>
-      <Publishing product={product} canConfigure={canConfigure} onFlash={onFlash} />
+      <Publishing product={product} onFlash={onFlash} />
       {open === 'licence' ? <LicenceKeyDialog product={product} stores={stores} rotating={signing} onClose={() => setOpen(null)} onDone={done} /> : null}
       {open === 'release' ? <ReleaseKeyDialog product={product} onClose={() => setOpen(null)} onDone={done} /> : null}
     </>

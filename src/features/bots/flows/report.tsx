@@ -3,24 +3,27 @@
 import { flowOrder } from '@/core/botflow/layout';
 import type { FlowDefinition } from '@/core/botflow/model';
 import { stepById } from '@/core/botflow/model';
+import type { FlowTiming } from '@/core/botflow/schedule';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { FlowRunView, FlowStats } from '@/services/bots/flows';
 import { useTranslator } from '@/shared/i18n/provider';
 import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
 import { ButtonLink, PageHead, Panel, Trail } from '@/shared/ui/primitives';
 import { KIND_ICON, KIND_TONE, stepName } from './bits';
-import { FlowState } from './list';
+import { FlowState } from './timing';
 import { FlowRuns } from './runs';
 
 export interface FlowReportData {
   bot: { id: string; name: string };
-  flow: { id: string; name: string; description: string; enabled: boolean; version: number; changed: boolean; definition: FlowDefinition };
+  flow: { id: string; name: string; description: string; enabled: boolean; version: number; changed: boolean; timing: FlowTiming; definition: FlowDefinition };
   stats: FlowStats | null;
   reach: Record<string, number>;
   runs: { items: FlowRunView[]; next: string | null };
 }
 
-export function FlowReport({ data, canConfigure }: { data: FlowReportData; canConfigure: boolean }) {
+export function FlowReport({ data }: { data: FlowReportData }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const { bot, flow, stats, reach } = data;
@@ -55,7 +58,7 @@ export function FlowReport({ data, canConfigure }: { data: FlowReportData; canCo
           </span>
         }
         lede={flow.description || t('botflow.run.lede')}
-        actions={canConfigure ? <ButtonLink href={`/bots/${bot.id}/flows/${flow.id}`} variant="primary">{t('common.edit')}</ButtonLink> : null}
+        actions={allowed('bots.flows.edit') ? <ButtonLink href={`/bots/${bot.id}/flows/${flow.id}`} variant="primary">{t('common.edit')}</ButtonLink> : null}
       />
       <div className="bot-stats">
         {cards.map((card) => (

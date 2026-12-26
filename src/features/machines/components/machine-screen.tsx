@@ -3,6 +3,7 @@
 import useSWR from 'swr';
 import type { ContainerTrouble, MachineContainer, MachineDerived } from '@/core/machines/derive';
 import { fullestDisk, withoutContainers } from '@/core/machines/derive';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { ResourceLive } from '@/services/live/views';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -34,7 +35,8 @@ function ContainerState({ container }: { container: MachineContainer }) {
   return <Chip tone={container.state === 'running' ? 'ok' : 'muted'}>{container.state === 'running' ? t('machine.state.running') : t('machine.state.finished')}</Chip>;
 }
 
-export function MachineScreen({ project, initial, canOperate, canConfigure }: { project: { id: string; slug: string; name: string }; initial: ResourceLive; canOperate: boolean; canConfigure: boolean }) {
+export function MachineScreen({ project, initial }: { project: { id: string; slug: string; name: string }; initial: ResourceLive }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const { data } = useSWR<ResourceLive>(`/api/resources/${initial.id}/live`, fetchJson, { refreshInterval: 5000, fallbackData: initial });
@@ -43,13 +45,13 @@ export function MachineScreen({ project, initial, canOperate, canConfigure }: { 
 
   const actions = (
     <>
-      {canConfigure ? <ButtonLink href={`/p/${project.slug}/resources/${live.id}/edit`} icon="settings">{t('common.edit')}</ButtonLink> : null}
-      {canOperate ? (
+      {allowed('resources.manage') ? <ButtonLink href={`/p/${project.slug}/resources/${live.id}/edit`} icon="settings">{t('common.edit')}</ButtonLink> : null}
+      {allowed('resources.collect') ? (
         <ActionButton action={() => collectNowAction(live.id)} icon="refresh">
           {t('resources.collectNow')}
         </ActionButton>
       ) : null}
-      {canOperate ? <AskClaudeButton projectId={project.id} slug={project.slug} resourceId={live.id} title={live.name} /> : null}
+      {allowed('assistant.chat') ? <AskClaudeButton projectId={project.id} slug={project.slug} resourceId={live.id} title={live.name} /> : null}
     </>
   );
   const eyebrow = <Trail steps={[{ label: t('nav.resources'), href: `/p/${project.slug}/resources` }]} />;

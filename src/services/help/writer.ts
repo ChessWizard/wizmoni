@@ -1,3 +1,4 @@
+import type { EngineFile } from '@/core/files/claude';
 import type { HelpKind, HelpLanguage } from '@/core/help/model';
 import { centerTextsSchema, extraLanguages, helpConfigSchema, helpLanguagesOf, sectionTextsSchema } from '@/core/help/model';
 import type { HelpBlueprint, HelpDraft, PlannedSection } from '@/core/help/plan';
@@ -92,7 +93,7 @@ async function record<T>(input: { projectId: string; userId: string; engine: str
   }
 }
 
-export async function planHelpCenter(request: { centerId: string; userId: string; prompt: string; reference: string }): Promise<{ sections: PlannedSection[]; summary: string; model: string; analysisId: string } | Failure> {
+export async function planHelpCenter(request: { centerId: string; userId: string; prompt: string; reference: string; files?: readonly EngineFile[] }): Promise<{ sections: PlannedSection[]; summary: string; model: string; analysisId: string } | Failure> {
   const center = await centerOf(request.centerId);
   if (!center) return { error: 'help.error.missing' };
   const target = await analysisTarget(request.userId, TARGET_ERRORS);
@@ -104,7 +105,7 @@ export async function planHelpCenter(request: { centerId: string; userId: string
   if (request.reference.trim()) blocks.push(`<reference_material>\n${request.reference}\n</reference_material>`);
   const routing = routingOf(center.routing);
   const result = await record({ projectId: center.projectId, centerId: center.id, userId: request.userId, engine: target.engine, model: scope.model, effort: scope.effort, language, label: request.prompt }, async () => {
-    const outcome = await structuredCall({ target: target.target, schema: helpPlanSchema, jsonSchema: HELP_PLAN_JSON_SCHEMA, jsonShape: HELP_PLAN_JSON_SHAPE, context: blocks.join('\n\n'), instruction: planInstruction(language, mode), model: scope.model, effort: scope.effort });
+    const outcome = await structuredCall({ target: target.target, files: request.files, schema: helpPlanSchema, jsonSchema: HELP_PLAN_JSON_SCHEMA, jsonShape: HELP_PLAN_JSON_SHAPE, context: blocks.join('\n\n'), instruction: planInstruction(language, mode), model: scope.model, effort: scope.effort });
     if (!outcome.result) throw new Error(outcome.text.trim().slice(0, 400) || 'Claude returned no plan.');
     const sections = cleanPlan(outcome.result, { sections: new Set(center.sections.map((section) => section.slug)), pages: new Set(center.pages.map((page) => page.slug)), searchPath: routing.searchPath });
     if (!sections.length) throw new Error('Claude proposed no new pages.');
@@ -115,7 +116,7 @@ export async function planHelpCenter(request: { centerId: string; userId: string
   return { ...result.value, model: result.model, analysisId: result.analysisId };
 }
 
-export async function blueprintHelpCenter(request: { projectId: string; centerId: string | null; userId: string; prompt: string; reference: string }): Promise<{ blueprint: HelpBlueprint; model: string; analysisId: string } | Failure> {
+export async function blueprintHelpCenter(request: { projectId: string; centerId: string | null; userId: string; prompt: string; reference: string; files?: readonly EngineFile[] }): Promise<{ blueprint: HelpBlueprint; model: string; analysisId: string } | Failure> {
   const center = request.centerId ? await centerOf(request.centerId) : null;
   if (request.centerId && (!center || center.projectId !== request.projectId)) return { error: 'help.error.missing' };
   const target = await analysisTarget(request.userId, TARGET_ERRORS);
@@ -129,7 +130,7 @@ export async function blueprintHelpCenter(request: { projectId: string; centerId
   if (request.reference.trim()) blocks.push(`<reference_material>\n${request.reference}\n</reference_material>`);
   const fixed = center ? { language: languageOf(center.language) } : null;
   const result = await record({ projectId: request.projectId, centerId: center?.id ?? null, userId: request.userId, engine: target.engine, model: scope.model, effort: scope.effort, language: fixed?.language ?? 'en', label: request.prompt }, async () => {
-    const outcome = await structuredCall({ target: target.target, schema: helpBlueprintSchema, jsonSchema: HELP_BLUEPRINT_JSON_SCHEMA, jsonShape: HELP_BLUEPRINT_JSON_SHAPE, context: blocks.join('\n\n'), instruction: blueprintInstruction(center ? 'existing' : 'new', fixed?.language ?? 'en'), model: scope.model, effort: scope.effort });
+    const outcome = await structuredCall({ target: target.target, files: request.files, schema: helpBlueprintSchema, jsonSchema: HELP_BLUEPRINT_JSON_SCHEMA, jsonShape: HELP_BLUEPRINT_JSON_SHAPE, context: blocks.join('\n\n'), instruction: blueprintInstruction(center ? 'existing' : 'new', fixed?.language ?? 'en'), model: scope.model, effort: scope.effort });
     if (!outcome.result) throw new Error(outcome.text.trim().slice(0, 400) || 'Claude returned no blueprint.');
     const blueprint = cleanBlueprint(outcome.result, { sections: new Set(center?.sections.map((section) => section.slug) ?? []), pages: new Set(center?.pages.map((page) => page.slug) ?? []) }, fixed);
     const text = [blueprint.summary, '', `**${blueprint.title}** (${[blueprint.language, ...blueprint.languages].join(', ')})`, ...blueprint.sections.flatMap((section) => [`- **${section.title}**`, ...section.pages.map((page) => `  - ${page.title} (${page.kind})`)])].join('\n').trim();
@@ -139,7 +140,7 @@ export async function blueprintHelpCenter(request: { projectId: string; centerId
   return { blueprint: result.value, model: result.model, analysisId: result.analysisId };
 }
 
-export async function draftHelpPage(request: { centerId: string; userId: string; pageId: string | null; language?: HelpLanguage | null; mode: 'write' | 'improve'; prompt: string; reference: string; current: { title: string; summary: string; kind: string; tags: string[]; body: string } }): Promise<{ draft: HelpDraft; model: string; analysisId: string } | Failure> {
+export async function draftHelpPage(request: { centerId: string; userId: string; pageId: string | null; language?: HelpLanguage | null; mode: 'write' | 'improve'; prompt: string; reference: string; current: { title: string; summary: string; kind: string; tags: string[]; body: string }; files?: readonly EngineFile[] }): Promise<{ draft: HelpDraft; model: string; analysisId: string } | Failure> {
   const center = await centerOf(request.centerId);
   if (!center) return { error: 'help.error.missing' };
   if (request.pageId && !center.pages.some((page) => page.id === request.pageId)) return { error: 'help.error.pageMissing' };
@@ -157,7 +158,7 @@ export async function draftHelpPage(request: { centerId: string; userId: string;
   if (request.prompt.trim()) blocks.push(`<request>\n${request.prompt}\n</request>`);
   if (request.reference.trim()) blocks.push(`<reference_material>\n${request.reference}\n</reference_material>`);
   const result = await record({ projectId: center.projectId, centerId: center.id, userId: request.userId, engine: target.engine, model: scope.model, effort: scope.effort, language, label: `${page.title}: ${request.prompt}` }, async () => {
-    const outcome = await structuredCall({ target: target.target, schema: helpDraftSchema, jsonSchema: HELP_DRAFT_JSON_SCHEMA, jsonShape: HELP_DRAFT_JSON_SHAPE, context: blocks.join('\n\n'), instruction: draftInstruction(language, request.mode), model: scope.model, effort: scope.effort });
+    const outcome = await structuredCall({ target: target.target, files: request.files, schema: helpDraftSchema, jsonSchema: HELP_DRAFT_JSON_SCHEMA, jsonShape: HELP_DRAFT_JSON_SHAPE, context: blocks.join('\n\n'), instruction: draftInstruction(language, request.mode), model: scope.model, effort: scope.effort });
     if (!outcome.result) throw new Error(outcome.text.trim().slice(0, 400) || 'Claude returned no page.');
     const draft = cleanDraft(outcome.result, page.title);
     if (!draft.body) throw new Error('Claude returned an empty page.');
@@ -283,8 +284,8 @@ export async function translateHelpBatch(request: { centerId: string; userId: st
   return runLimited(jobs, TRANSLATE_CONCURRENCY, (job) => translateHelpItem({ centerId: request.centerId, userId: request.userId, item: job.item, language: job.language, publish: request.publish }), onDone ? (result) => onDone(result) : undefined);
 }
 
-export async function writePageDraft(request: { centerId: string; userId: string; title: string; kind: HelpKind; prompt: string; reference: string }): Promise<{ draft: HelpDraft; analysisId: string } | Failure> {
-  const result = await draftHelpPage({ centerId: request.centerId, userId: request.userId, pageId: null, language: null, mode: 'write', prompt: request.prompt, reference: request.reference, current: { title: request.title, summary: '', kind: request.kind, tags: [], body: '' } });
+export async function writePageDraft(request: { centerId: string; userId: string; title: string; kind: HelpKind; prompt: string; reference: string; files?: readonly EngineFile[] }): Promise<{ draft: HelpDraft; analysisId: string } | Failure> {
+  const result = await draftHelpPage({ centerId: request.centerId, userId: request.userId, pageId: null, language: null, mode: 'write', prompt: request.prompt, reference: request.reference, files: request.files, current: { title: request.title, summary: '', kind: request.kind, tags: [], body: '' } });
   if ('error' in result) return result;
   return { draft: result.draft, analysisId: result.analysisId };
 }

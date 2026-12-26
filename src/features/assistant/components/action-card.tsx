@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from 'react';
 import type { ActionStatus, ActionView } from '@/core/claude/console';
+import { useAllowed } from '@/features/access/components/access-provider';
 import { useLocale, useTranslator } from '@/shared/i18n/provider';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { translateDynamic } from '@/shared/i18n/translate';
@@ -12,7 +13,8 @@ import { decideAssistantActionAction } from '../change-actions';
 
 const TONE: Record<ActionStatus, Tone> = { PENDING: 'accent', APPLYING: 'info', APPLIED: 'ok', REJECTED: 'muted', FAILED: 'crit', EXPIRED: 'muted' };
 
-export function ActionCard({ action: initial, canOperate }: { action: ActionView; canOperate: boolean }) {
+export function ActionCard({ action: initial }: { action: ActionView }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const locale = useLocale();
   const format = useFormat();
@@ -56,7 +58,7 @@ export function ActionCard({ action: initial, canOperate }: { action: ActionView
       {action.status === 'FAILED' && action.error ? <div className="notice crit small">{shown(action.error)}</div> : null}
       {error ? <div className="notice crit small">{shown(error)}</div> : null}
       {action.status === 'PENDING' ? (
-        canOperate ? (
+        allowed('assistant.act') ? (
           <div className="row wrap">
             <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => decide('apply')}>
               {t('assistant.action.apply')}

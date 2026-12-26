@@ -72,6 +72,10 @@ export function hasKey(key: string): boolean {
  * Translate a key chosen at runtime (a rule, a reason, a notification). Unknown keys
  * return the fallback rather than printing the key into the screen.
  */
+export function ownText(error: string | null | undefined): string | null {
+  return error ? translateDynamic(DEFAULT_LOCALE, error, undefined, error) : null;
+}
+
 export function translateDynamic(locale: Locale, key: string | null | undefined, params?: Params, fallbackText = ''): string {
   if (!key) return fallbackText;
   const template = catalogue(locale)[key] ?? catalogue(DEFAULT_LOCALE)[key];

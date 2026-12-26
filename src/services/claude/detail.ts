@@ -1,7 +1,9 @@
 import { isPeriodicAnalysis } from '@/core/claude/periodic';
 import type { PeriodicAnalysis } from '@/core/claude/periodic';
 import { ANALYSIS_KINDS } from '@/core/claude/prompts';
+import type { FileView } from '@/core/files/model';
 import { prisma } from '@/services/db/client';
+import { filesOfAnalyses } from '@/services/files/store';
 
 export type RetryMode = 'here' | 'periodic' | 'source' | 'none';
 
@@ -29,6 +31,7 @@ export interface AnalysisDetail {
   question: string | null;
   parentId: string | null;
   rootId: string | null;
+  files: FileView[];
   followUps: { id: string; question: string; status: 'RUNNING' | 'SUCCEEDED' | 'FAILED'; createdAt: number }[];
   periodic: PeriodicAnalysis | null;
   window: { from: number; to: number } | null;
@@ -74,9 +77,10 @@ export async function analysisDetail(id: string): Promise<AnalysisDetail | null>
   const input = (row.input ?? {}) as StoredInput;
   const rootId = text(input.followUp?.rootId);
   const threadRoot = rootId ?? row.id;
-  const [resource, user, followUps] = await Promise.all([
+  const [resource, user, files, followUps] = await Promise.all([
     row.resourceId ? prisma.resource.findUnique({ where: { id: row.resourceId }, select: { name: true } }) : Promise.resolve(null),
     row.createdById ? prisma.user.findUnique({ where: { id: row.createdById }, select: { name: true } }) : Promise.resolve(null),
+    filesOfAnalyses([row.id]),
     prisma.analysis.findMany({
       where: { projectId: row.projectId, input: { path: ['followUp', 'rootId'], equals: threadRoot } },
       orderBy: { createdAt: 'asc' },
@@ -111,6 +115,7 @@ export async function analysisDetail(id: string): Promise<AnalysisDetail | null>
     question: text(input.followUp?.question),
     parentId: text(input.followUp?.parentId),
     rootId,
+    files: files.get(row.id) ?? [],
     followUps: followUps.map((item) => {
       const stored = (item.input ?? {}) as StoredInput;
       return { id: item.id, question: text(stored.followUp?.question) ?? '', status: item.status, createdAt: item.createdAt.getTime() };

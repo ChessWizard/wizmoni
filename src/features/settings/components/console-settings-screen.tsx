@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
+import type { Claims } from '@/core/auth/claims';
 import type { Role } from '@/core/auth/roles';
 import { PASSWORD_MIN } from '@/core/auth/roles';
 import type { ScopesInput } from '@/core/claude/scopes';
@@ -291,7 +292,7 @@ export interface SettingsData {
   general?: { retention: { notificationDays: number }; console: { targetUtilization: number }; brand: BrandView & { faviconUrl: string | null }; storedBrand: { name: string; description: string } | null };
   appearance?: AppearanceData;
   people?: PeopleData;
-  roles?: { catalog: AccessCatalog };
+  roles?: { catalog: AccessCatalog; own: Claims };
   assistant?: { assistant: ScopesInput; ready: AssistantReadiness; search?: SearchView };
   machines?: { machines: MachineRow[]; pendingPairing: { expiresAt: number } | null };
   data?: { retention: { rawDays: number; minuteDays: number; hourDays: number; notificationDays: number }; storage: StorageStatus };
@@ -338,7 +339,7 @@ export function ConsoleSettingsScreen({
       {tab === 'people' && data.people ? <PeopleScreen data={data.people} me={me} origin={panelUrl} /> : null}
       {tab === 'roles' && data.roles ? (
         <>
-          <RolesPanel catalog={data.roles.catalog} me={me} />
+          <RolesPanel catalog={data.roles.catalog} own={data.roles.own} me={me} />
           <AssistantRolesPanel catalog={data.roles.catalog} me={me} />
         </>
       ) : null}

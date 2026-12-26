@@ -5,6 +5,7 @@ import { useState } from 'react';
 import type { AssessmentItem } from '@/core/claude/assessment';
 import type { ForecastStatus } from '@/core/planning/forecast';
 import { DAY_MS } from '@/core/planning/forecast';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { ForecastReport, ForecastRow } from '@/services/planning/forecast';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -124,7 +125,8 @@ function Settings({ project, report }: { project: { id: string }; report: Foreca
   );
 }
 
-export function ForecastView({ project, report, canConfigure }: { project: { id: string; slug: string }; report: ForecastReport; canConfigure: boolean }) {
+export function ForecastView({ project, report }: { project: { id: string; slug: string }; report: ForecastReport }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const value = useUnitValue();
@@ -149,7 +151,7 @@ export function ForecastView({ project, report, canConfigure }: { project: { id:
           <Empty title={t('forecast.empty')} body={t('forecast.emptyBody')} />
         </Panel>
         {report.short.length ? <Notice tone="info">{t('forecast.shortList', { list: report.short.map((item) => `${item.name} · ${metricLabel(t, item.key)} (${format.number(item.days, 1)} d)`).join(', ') })}</Notice> : null}
-        {canConfigure ? <Settings project={project} report={report} /> : null}
+        {allowed('planning.settings') ? <Settings project={project} report={report} /> : null}
       </div>
     );
 
@@ -250,7 +252,7 @@ export function ForecastView({ project, report, canConfigure }: { project: { id:
             <li>{t('forecast.how.4')}</li>
           </ul>
         </Panel>
-        {canConfigure ? <Settings project={project} report={report} /> : null}
+        {allowed('planning.settings') ? <Settings project={project} report={report} /> : null}
       </div>
     </div>
   );

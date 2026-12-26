@@ -169,7 +169,7 @@ Yanıt bir `ETag` taşır; `If-None-Match` ile geri gönderilirse, hiçbir şey 
 
 ## Kim ne yapabilir
 
-Buna iki alan karar verir ([Roller](12-settings-security.md#roller)): düz değişkenler ve hedefler için **Ortamlar**, gizli olan her şey için **Gizli değerler**.
+Buna iki alan karar verir ([Roller](12-settings-security.md#roller-ve-izinler)): düz değişkenler ve hedefler için **Ortamlar**, gizli olan her şey için **Gizli değerler**.
 
 | Düzey | Ortamlar | Gizli değerler |
 |---|---|---|

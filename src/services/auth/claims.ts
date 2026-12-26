@@ -1,10 +1,11 @@
 import type { Access, Claims, ClaimOverrides, EditableRole, RoleTemplates } from '@/core/auth/claims';
-import { AREAS, claimsOf, isEditableRole, overridesAgainst, parseClaims, permits, roleClaims } from '@/core/auth/claims';
+import { claimsOf, isEditableRole, limited, overridesAgainst, parseClaims, permits, roleClaims } from '@/core/auth/claims';
 import type { Permission, Role } from '@/core/auth/roles';
 import { ROLES, can } from '@/core/auth/roles';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/services/db/client';
-import { projectRoleOf, projectRoles } from './access';
+import type { ProjectStanding } from './access';
+import { projectStanding, projectStandings } from './access';
 
 const TTL = 15_000;
 const state = globalThis as unknown as { __wizmoniRoleTemplates?: { at: number; value: RoleTemplates } };
@@ -39,9 +40,26 @@ export async function holdsPermission(user: { role: Role; claims?: ClaimOverride
   return permits(await accessFor(user, user.role), 'settings', 'configure');
 }
 
+export function accessWithin(user: { role: Role; claims?: ClaimOverrides | null }, standing: ProjectStanding, templates: RoleTemplates): Access {
+  const claims = claimsOf(standing.role, templates, user.claims ?? null, user.role);
+  return { role: standing.role, claims: standing.role === 'OWNER' ? claims : limited({ ...claims, ...standing.own }, standing.limits) };
+}
+
+export async function projectAccess(user: ClaimedUser, projectId: string): Promise<Access | null> {
+  const [standing, templates] = await Promise.all([projectStanding(user, projectId), roleTemplates()]);
+  return standing ? accessWithin(user, standing, templates) : null;
+}
+
 export async function projectAccesses(user: ClaimedUser): Promise<Map<string, Access>> {
-  const [roles, templates] = await Promise.all([projectRoles(user), roleTemplates()]);
-  return new Map([...roles].map(([projectId, role]) => [projectId, { role, claims: claimsOf(role, templates, user.claims ?? null, user.role) }]));
+  const [standings, templates] = await Promise.all([projectStandings(user), roleTemplates()]);
+  return new Map([...standings].map(([projectId, standing]) => [projectId, accessWithin(user, standing, templates)]));
+}
+
+export async function claimsWithoutLimits(userId: string, projectId: string): Promise<Claims | null> {
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, role: true, claims: true } });
+  if (!user) return null;
+  const [standing, templates] = await Promise.all([projectStanding(user, projectId), roleTemplates()]);
+  return standing ? accessWithin({ role: user.role, claims: parseClaims(user.claims) }, { ...standing, limits: {} }, templates).claims : null;
 }
 
 export interface ProjectActor {
@@ -53,9 +71,8 @@ export interface ProjectActor {
 export async function projectActor(userId: string, projectId: string): Promise<ProjectActor | null> {
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, role: true, claims: true, disabled: true } });
   if (!user || user.disabled) return null;
-  const role = await projectRoleOf(user, projectId);
-  if (!role) return null;
-  return { id: user.id, role, access: await accessFor({ role: user.role, claims: parseClaims(user.claims) }, role) };
+  const access = await projectAccess({ id: user.id, role: user.role, claims: parseClaims(user.claims) }, projectId);
+  return access ? { id: user.id, role: access.role, access } : null;
 }
 
 export async function templateClaims(): Promise<Record<Role, Claims>> {
@@ -64,8 +81,7 @@ export async function templateClaims(): Promise<Record<Role, Claims>> {
 }
 
 export async function saveRoleTemplate(role: EditableRole, claims: Claims, actorId: string | null): Promise<Claims> {
-  const clean = Object.fromEntries(AREAS.map((area) => [area, claims[area]])) as Claims;
-  const value = overridesAgainst(role, {}, clean);
+  const value = overridesAgainst(role, {}, claims);
   await prisma.roleTemplate.upsert({ where: { role }, create: { role, claims: value, updatedById: actorId }, update: { claims: value, updatedById: actorId } });
   forgetRoleTemplates();
   return roleClaims(role, { [role]: value });

@@ -1,7 +1,9 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { readCapped } from '@/services/ingest/body';
 
 const BASE = 'https://graph.facebook.com/';
 const TIMEOUT_MS = 15_000;
+const FILE_TIMEOUT_MS = 30_000;
 
 export class WhatsAppError extends Error {
   constructor(
@@ -14,7 +16,9 @@ export class WhatsAppError extends Error {
   }
 
   get detail(): string {
-    return /^\d+$/.test(this.code) ? `#${this.code} ${this.message}` : this.message;
+    if (!/^\d+$/.test(this.code)) return this.message;
+    const prefix = `(#${this.code})`;
+    return `#${this.code} ${this.message.startsWith(prefix) ? this.message.slice(prefix.length).trim() : this.message}`;
   }
 }
 
@@ -43,6 +47,29 @@ export async function graphCall<T>(token: string, version: string, path: string,
   return json;
 }
 
+export async function downloadFile(url: string, token: string, limit: number, from: string): Promise<Buffer> {
+  let response: Response;
+  try {
+    response = await fetch(url, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(FILE_TIMEOUT_MS) });
+  } catch (error) {
+    const timeout = error instanceof Error && error.name === 'TimeoutError';
+    throw new WhatsAppError(timeout ? 'timeout' : 'unreachable', 0, timeout ? `${from} did not send the file in time` : `${from} is unreachable`);
+  }
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new WhatsAppError(`http_${response.status}`, response.status, `${from} did not send the file: HTTP ${response.status}`);
+  }
+  const data = await readCapped(response, limit);
+  if (!data) throw new WhatsAppError('too_large', response.status, 'The file is too large');
+  return data;
+}
+
+export interface WhatsAppMedia {
+  id: string;
+  number: string;
+  limit: number;
+}
+
 export interface WhatsAppNumber {
   displayPhone: string;
   verifiedName: string;
@@ -57,6 +84,7 @@ export interface WhatsAppClient {
   sendText(input: { to: string | null; userId: string | null; text: string }): Promise<string>;
   send(recipient: WhatsAppRecipient, payload: { type: string } & Record<string, unknown>): Promise<string>;
   markRead(messageId: string, typing: boolean): Promise<void>;
+  media(file: WhatsAppMedia): Promise<Buffer>;
 }
 
 export interface GraphClient extends WhatsAppClient {
@@ -84,6 +112,12 @@ export function whatsappClient(input: { token: string; version: string; phoneNum
         method: 'POST',
         body: { messaging_product: 'whatsapp', status: 'read', message_id: messageId, ...(typing ? { typing_indicator: { type: 'text' } } : {}) },
       });
+    },
+    async media({ id, limit }) {
+      const found = await graphCall<{ url?: string; file_size?: number | string }>(input.token, input.version, `${encodeURIComponent(id)}?phone_number_id=${path}`);
+      if (!found.url?.startsWith('https://')) throw new WhatsAppError('no_url', 200, 'graph.facebook.com gave no address for the file');
+      if (Number(found.file_size) > limit) throw new WhatsAppError('too_large', 200, 'The file is too large');
+      return downloadFile(found.url, input.token, limit, 'WhatsApp');
     },
     async phoneNumber() {
       const result = await graphCall<{ display_phone_number?: string; verified_name?: string }>(input.token, input.version, `${path}?fields=display_phone_number,verified_name`);

@@ -3,7 +3,7 @@ import { checkFlow } from '@/core/botflow/check';
 import type { FlowForm } from '@/core/botflow/model';
 import type { DesignOutside, DesignRequest } from '@/core/botflow/plan';
 import { DESIGN_QUESTION_MAX, FLOW_DESIGN_JSON_SCHEMA, FLOW_DESIGN_JSON_SHAPE, MAX_DESIGN_FLOWS, MAX_DESIGN_QUESTIONS, applyPlan, designContext, designInstruction, flowDesignSchema, relink } from '@/core/botflow/plan';
-import type { PdfFile } from '@/services/claude/engines';
+import type { EngineFile } from '@/core/files/claude';
 import { structuredCall } from '@/services/claude/engines';
 import { assistantSettings } from '@/services/settings/settings';
 import { targetFor } from './designer';
@@ -27,11 +27,10 @@ export interface FlowDesignResult {
   model: string;
 }
 
-export async function designFlows(input: { bot: BotRecord; userId: string; request: DesignRequest; file: PdfFile | null; fallbackName: string }): Promise<FlowDesignResult | { error: string }> {
+export async function designFlows(input: { bot: BotRecord; userId: string; request: DesignRequest; files?: readonly EngineFile[]; fallbackName: string }): Promise<FlowDesignResult | { error: string }> {
   const { bot, request } = input;
   const target = await targetFor(input.userId);
   if ('error' in target) return target;
-  if (input.file && target.target.engine !== 'api') return { error: 'botflow.claude.pdfEngine' };
   const [records, secrets, setup, knowledge, settings] = await Promise.all([botFlows(bot.id), flowSecretNames(bot.id), flowSetup(bot.id), botKnowledge(bot.id), assistantSettings()]);
   const names = secrets.map((secret) => secret.name);
   const own = new Set(request.current.map((flow) => flow.id));
@@ -47,7 +46,7 @@ export async function designFlows(input: { bot: BotRecord; userId: string; reque
     },
     request,
   );
-  const outcome = await structuredCall({ target: target.target, schema: flowDesignSchema, jsonSchema: FLOW_DESIGN_JSON_SCHEMA, jsonShape: FLOW_DESIGN_JSON_SHAPE, context, instruction: designInstruction(request), model: scope.model, effort: scope.effort, files: input.file ? [input.file] : [] });
+  const outcome = await structuredCall({ target: target.target, schema: flowDesignSchema, jsonSchema: FLOW_DESIGN_JSON_SCHEMA, jsonShape: FLOW_DESIGN_JSON_SHAPE, context, instruction: designInstruction(request), model: scope.model, effort: scope.effort, files: input.files });
   if (!outcome.result) return { error: outcome.text.trim().slice(0, 400) || 'botflow.claude.nothing' };
   const plans = (request.only ? outcome.result.flows.slice(0, 1) : outcome.result.flows).slice(0, MAX_DESIGN_FLOWS);
   if (!plans.length && !request.current.length) return { error: 'botflow.claude.nothing' };

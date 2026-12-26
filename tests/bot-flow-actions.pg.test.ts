@@ -7,6 +7,7 @@ import type * as ActionsModule from '@/features/bots/flow-actions';
 import type { prisma as Client } from '@/services/db/client';
 import type * as EnginesModule from '@/services/claude/engines';
 import type * as SessionModule from '@/services/auth/session';
+import type * as LocaleModule from '@/services/panel/locale';
 import type * as SettingsModule from '@/services/settings/settings';
 import { everyStep } from './fixtures/bot-flow';
 
@@ -20,6 +21,8 @@ const fake = vi.hoisted(() => ({
 }));
 
 vi.mock('@/services/auth/session', async (importOriginal) => ({ ...(await importOriginal<typeof SessionModule>()), currentUser: vi.fn(async () => fake.user) }));
+
+vi.mock('@/services/panel/locale', async (importOriginal) => ({ ...(await importOriginal<typeof LocaleModule>()), getLocale: vi.fn(async () => 'en' as const) }));
 
 vi.mock('next/cache', async (importOriginal) => ({ ...(await importOriginal<typeof CacheModule>()), revalidatePath: vi.fn() }));
 
@@ -66,6 +69,11 @@ describe.skipIf(!url)('managing bot flows on PostgreSQL', () => {
     actions = await import('@/features/bots/flow-actions');
   });
 
+  async function brief() {
+    const { storeUpload } = await import('@/services/files/store');
+    return storeUpload({ place: 'bots', projectId: null, ownerId: fake.user!.id, name: 'brief.pdf', data: Buffer.from('%PDF-1.7 brief') });
+  }
+
   beforeEach(async () => {
     await signIn('ADMIN');
     fake.engine = 'api';
@@ -90,7 +98,7 @@ describe.skipIf(!url)('managing bot flows on PostgreSQL', () => {
   });
 
   async function signIn(role: Role) {
-    const user = await prisma.user.create({ data: { email: `flows-${role.toLowerCase()}-${suffix}-${users.length}@example.test`, name: `${role} ${suffix}`, passwordHash: 'x', role } });
+    const user = await prisma.user.create({ data: { email: `flows-${role.toLowerCase()}-${suffix}-${users.length}@example.test`, name: `${role} ${suffix}`, passwordHash: 'x', allProjects: true, role } });
     users.push(user.id);
     fake.user = { id: user.id, email: user.email, name: user.name, role, locale: 'en' };
     return user;
@@ -213,7 +221,7 @@ describe.skipIf(!url)('managing bot flows on PostgreSQL', () => {
 
   it('has Claude design connected flows, then change only what was asked for', async () => {
     expect(await actions.designFlowsAction(botId, { prompt: '  ' })).toEqual({ error: 'botflow.claude.promptMissing' });
-    expect(await actions.designFlowsAction(botId, { prompt: 'x', file: { name: 'a.pdf', data: Buffer.from('plain text').toString('base64') } })).toEqual({ error: 'bots.draft.fileUnreadable' });
+    expect(await actions.designFlowsAction(botId, { prompt: 'x', files: ['somebody-elses'] })).toMatchObject({ error: expect.stringMatching(/no longer there/) });
     expect(fake.asked).toHaveLength(0);
 
     fake.answer = {
@@ -225,11 +233,10 @@ describe.skipIf(!url)('managing bot flows on PostgreSQL', () => {
         { ...blankPlan('#2'), name: 'Survey', words: ['SURVEY'], start: 'thanks', ends: [{ id: 'thanks', name: 'Thanks', mark: '', text: 'Thank you!' }] },
       ],
     };
-    const pdf = { name: 'brief.pdf', data: Buffer.from('%PDF-1.7 brief').toString('base64') };
-    const designed = ok(await actions.designFlowsAction(botId, { prompt: 'Build what the document describes', file: pdf }));
+    const pdf = await brief();
+    const designed = ok(await actions.designFlowsAction(botId, { prompt: 'Build what the document describes', files: [pdf.id] }));
     if (!('flows' in designed)) throw new Error('deferred');
     expect(fake.asked[0].files).toBe(1);
-    expect(fake.asked[0].context).toContain('<attached_document>');
     expect(fake.asked[0].context).toContain('Build what the document describes');
     expect(designed).toMatchObject({ summary: 'Two flows.', questions: ['Where does the video come from?'], outside: 'claude' });
     expect(designed.flows.map((flow) => [flow.id, flow.form.name, flow.returned])).toEqual([['#1', 'Demo', true], ['#2', 'Survey', true]]);
@@ -255,11 +262,13 @@ describe.skipIf(!url)('managing bot flows on PostgreSQL', () => {
     expect(await kinds()).toEqual(['bots.flow.designed', 'bots.flow.created', 'bots.flow.created', 'bots.flow.designed']);
   });
 
-  it('reads a PDF only where the API is used', async () => {
+  it('gives the files to Claude Code as well', async () => {
     fake.engine = 'claude-code';
-    const refused = await actions.designFlowsAction(botId, { prompt: 'x', file: { name: 'brief.pdf', data: Buffer.from('%PDF-1.7 brief').toString('base64') } });
-    expect(refused).toHaveProperty('error');
-    expect(fake.asked).toHaveLength(0);
+    const pdf = await brief();
+    fake.answer = { summary: 'One flow.', questions: [], outside: 'keep', flows: [{ ...blankPlan('#1'), name: 'Demo', words: ['DEMO'], start: 'thanks', ends: [{ id: 'thanks', name: 'Thanks', mark: '', text: 'Thank you!' }] }] };
+    ok(await actions.designFlowsAction(botId, { prompt: '', files: [pdf.id] }));
+    expect(fake.asked[0].files).toBe(1);
+    expect(fake.asked[0].context).toContain('the attached files describe');
   });
 
   it('is only for people who may configure bots', async () => {

@@ -17,8 +17,8 @@ import { RELEASE_SCRIPT, chosenPlace } from '@/core/onprem/tool';
 import type { StepRecord, UpgradeKind, UpgradeOrigin, UpgradeState } from '@/core/onprem/upgrade';
 import { isOpenUpgrade, shownSteps } from '@/core/onprem/upgrade';
 import { compareVersions, isNewer } from '@/core/onprem/version';
-import type { Area, AreaPermission } from '@/core/auth/claims';
-import { permits } from '@/core/auth/claims';
+import type { Access } from '@/core/auth/claims';
+import { allows, permits } from '@/core/auth/claims';
 import type { SignedInUser } from '@/services/auth/session';
 import { projectAccesses } from '@/services/auth/claims';
 import { prisma } from '@/services/db/client';
@@ -432,8 +432,8 @@ export interface FleetRow {
   open: { state: UpgradeState; to: string } | null;
 }
 
-export async function projectsWith(user: SignedInUser, area: Area, permission: AreaPermission): Promise<string[]> {
-  return [...(await projectAccesses(user))].flatMap(([id, access]) => (permits(access, area, permission) ? [id] : []));
+async function projectsWhere(user: SignedInUser, may: (access: Access) => boolean): Promise<string[]> {
+  return [...(await projectAccesses(user))].flatMap(([id, access]) => (may(access) ? [id] : []));
 }
 
 export interface PlaceChoice {
@@ -443,17 +443,17 @@ export interface PlaceChoice {
 }
 
 export async function storeChoices(user: SignedInUser): Promise<PlaceChoice[]> {
-  const rows = await prisma.secretStore.findMany({ where: { projectId: { in: await projectsWith(user, 'secrets', 'configure') } }, orderBy: { name: 'asc' }, select: { id: true, name: true, project: { select: { name: true } } } });
+  const rows = await prisma.secretStore.findMany({ where: { projectId: { in: await projectsWhere(user, (access) => allows(access, 'secrets.stores')) } }, orderBy: { name: 'asc' }, select: { id: true, name: true, project: { select: { name: true } } } });
   return rows.map((row) => ({ id: row.id, name: row.name, project: row.project.name }));
 }
 
 export async function credentialChoices(user: SignedInUser): Promise<PlaceChoice[]> {
-  const rows = await prisma.credential.findMany({ where: { kind: { in: [...GCP_CREDENTIAL_KINDS] }, projectId: { in: await projectsWith(user, 'settings', 'configure') } }, orderBy: { name: 'asc' }, select: { id: true, name: true, project: { select: { name: true } } } });
+  const rows = await prisma.credential.findMany({ where: { kind: { in: [...GCP_CREDENTIAL_KINDS] }, projectId: { in: await projectsWhere(user, (access) => allows(access, 'settings.credentials')) } }, orderBy: { name: 'asc' }, select: { id: true, name: true, project: { select: { name: true } } } });
   return rows.map((row) => ({ id: row.id, name: row.name, project: row.project.name }));
 }
 
 export async function fleet(user: SignedInUser, productId: string | null = null, now = Date.now()): Promise<{ rows: FleetRow[]; hidden: number }> {
-  const visible = await projectsWith(user, 'onprem', 'view');
+  const visible = await projectsWhere(user, (access) => permits(access, 'onprem', 'view'));
   const where = productId ? { productId } : {};
   const [rows, total] = await Promise.all([
     prisma.installation.findMany({
@@ -671,9 +671,13 @@ export interface ReleaseAudience {
 
 export async function releaseAudience(user: SignedInUser, release: Pick<ReleaseView, 'version' | 'state' | 'releasedAt'> & { product: { id: string } }, now = Date.now()): Promise<{ rows: ReleaseAudience[]; hidden: number }> {
   const accesses = await projectAccesses(user);
-  const may = (projectId: string, permission: AreaPermission) => {
+  const seenBy = (projectId: string) => {
     const access = accesses.get(projectId);
-    return access !== undefined && permits(access, 'onprem', permission);
+    return access !== undefined && permits(access, 'onprem', 'view');
+  };
+  const mailedBy = (projectId: string) => {
+    const access = accesses.get(projectId);
+    return access !== undefined && allows(access, 'onprem.mail');
   };
   const rows = await prisma.installation.findMany({
     where: { productId: release.product.id },
@@ -681,7 +685,7 @@ export async function releaseAudience(user: SignedInUser, release: Pick<ReleaseV
     include: { project: { select: { name: true, slug: true } }, licences: { where: { state: 'active' }, orderBy: { createdAt: 'desc' }, take: 1 }, mails: { where: { kind: 'release', about: release.version, error: null }, orderBy: { sentAt: 'desc' }, take: 1, select: { sentAt: true } } },
   });
   const older = rows.filter((row) => !row.version || isNewer(release.version, row.version));
-  const seen = older.filter((row) => may(row.projectId, 'view'));
+  const seen = older.filter((row) => seenBy(row.projectId));
   return {
     hidden: older.length - seen.length,
     rows: seen.map((row) => ({
@@ -696,7 +700,7 @@ export async function releaseAudience(user: SignedInUser, release: Pick<ReleaseV
       autoMail: row.autoMail,
       recipients: recipientsOf(row.contacts),
       mailedAt: row.mails[0]?.sentAt.getTime() ?? null,
-      mayTell: may(row.projectId, 'operate'),
+      mayTell: mailedBy(row.projectId),
     })),
   };
 }

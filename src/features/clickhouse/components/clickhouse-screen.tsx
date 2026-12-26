@@ -1,9 +1,10 @@
 'use client';
 
-import Link from 'next/link';
 import useSWR from 'swr';
 import type { ClickHouseDerived } from '@/core/clickhouse/derive';
 import { explorerHref } from '@/core/explorer/catalog';
+import { useAllowed } from '@/features/access/components/access-provider';
+import { ExploreButton, ExploreText } from '@/features/explorer/components/explore-link';
 import type { ResourceLive } from '@/services/live/views';
 import { useTranslator } from '@/shared/i18n/provider';
 import { fetchJson } from '@/shared/lib/fetcher';
@@ -29,16 +30,13 @@ import { CollectNotice } from '@/features/resources/components/collect-error';
 export function ClickHouseScreen({
   project,
   initial,
-  canOperate,
-  canConfigure,
   users,
 }: {
   project: { id: string; slug: string; name: string };
   initial: ResourceLive;
-  canOperate: boolean;
-  canConfigure: boolean;
   users: string[];
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const { data } = useSWR<ResourceLive>(`/api/resources/${initial.id}/live`, fetchJson, { refreshInterval: 5000, fallbackData: initial });
@@ -48,14 +46,14 @@ export function ClickHouseScreen({
 
   const actions = (
     <>
-      {canConfigure ? <ButtonLink href={`/p/${project.slug}/resources/${live.id}/edit`} icon="settings">{t('common.edit')}</ButtonLink> : null}
-      <ButtonLink href={explore('ch.sql')} icon="terminal">{t('clickhouse.openSql')}</ButtonLink>
-      {canOperate ? (
+      {allowed('resources.manage') ? <ButtonLink href={`/p/${project.slug}/resources/${live.id}/edit`} icon="settings">{t('common.edit')}</ButtonLink> : null}
+      <ExploreButton large feature="resources.explorer.sql" href={explore('ch.sql')}>{t('clickhouse.openSql')}</ExploreButton>
+      {allowed('resources.collect') ? (
         <ActionButton action={() => collectNowAction(live.id)} icon="refresh">
           {t('resources.collectNow')}
         </ActionButton>
       ) : null}
-      {canOperate ? <AskClaudeButton projectId={project.id} slug={project.slug} resourceId={live.id} title={live.name} /> : null}
+      {allowed('assistant.chat') ? <AskClaudeButton projectId={project.id} slug={project.slug} resourceId={live.id} title={live.name} /> : null}
     </>
   );
 
@@ -207,7 +205,7 @@ export function ClickHouseScreen({
               ]}
             />
           </Panel>
-          <Panel title={t('clickhouse.disks')} icon="database" actions={<ButtonLink small variant="ghost" href={explore('ch.disks')}>{t('clickhouse.explore')}</ButtonLink>}>
+          <Panel title={t('clickhouse.disks')} icon="database" actions={<ExploreButton href={explore('ch.disks')}>{t('clickhouse.explore')}</ExploreButton>}>
             <div className="stack">
               {derived.disks.map((disk) => (
                 <div key={disk.name} className="stack" style={{ gap: 4 }}>
@@ -220,7 +218,7 @@ export function ClickHouseScreen({
               ))}
             </div>
           </Panel>
-          <Panel title={t('clickhouse.background')} icon="layers" actions={<ButtonLink small variant="ghost" href={explore('ch.merges')}>{t('clickhouse.explore')}</ButtonLink>}>
+          <Panel title={t('clickhouse.background')} icon="layers" actions={<ExploreButton href={explore('ch.merges')}>{t('clickhouse.explore')}</ExploreButton>}>
             <Kv
               items={[
                 [t('clickhouse.merges'), derived.merges.running],
@@ -235,7 +233,7 @@ export function ClickHouseScreen({
       </div>
 
       <div className="grid cols-2 align-start">
-        <Panel title={t('clickhouse.tables')} icon="columns" actions={<ButtonLink small variant="ghost" href={explore('ch.tables')}>{t('clickhouse.explore')}</ButtonLink>}>
+        <Panel title={t('clickhouse.tables')} icon="columns" actions={<ExploreButton href={explore('ch.tables')}>{t('clickhouse.explore')}</ExploreButton>}>
           {derived.tables.length ? (
             <div className="table-wrap">
               <table className="table">
@@ -252,7 +250,7 @@ export function ClickHouseScreen({
                   {derived.tables.slice(0, 12).map((table) => (
                     <tr key={`${table.database}.${table.table}`}>
                       <td className="mono xs">
-                        <Link href={explore('ch.columns', { database: table.database, table: table.table })}>{`${table.database}.${table.table}`}</Link>
+                        <ExploreText href={explore('ch.columns', { database: table.database, table: table.table })}>{`${table.database}.${table.table}`}</ExploreText>
                       </td>
                       <td className="xs">{table.engine}</td>
                       <td className="num">{format.compact(table.rows)}</td>
@@ -268,7 +266,7 @@ export function ClickHouseScreen({
           )}
         </Panel>
         <div className="stack-lg">
-          <Panel title={t('clickhouse.errors')} icon="alert" actions={<ButtonLink small variant="ghost" href={explore('ch.errors')}>{t('clickhouse.explore')}</ButtonLink>}>
+          <Panel title={t('clickhouse.errors')} icon="alert" actions={<ExploreButton href={explore('ch.errors')}>{t('clickhouse.explore')}</ExploreButton>}>
             {derived.errors.recent.length ? (
               <div className="stack">
                 <span className="faint xs">{t('clickhouse.errorsRate', { rate: derived.errors.newPerMin === null ? '—' : format.number(derived.errors.newPerMin, 1) })}</span>
@@ -291,7 +289,7 @@ export function ClickHouseScreen({
             )}
           </Panel>
           {derived.mutations.failing.length ? (
-            <Panel title={t('clickhouse.failingMutations')} icon="alert" actions={<ButtonLink small variant="ghost" href={explore('ch.mutations')}>{t('clickhouse.explore')}</ButtonLink>}>
+            <Panel title={t('clickhouse.failingMutations')} icon="alert" actions={<ExploreButton href={explore('ch.mutations')}>{t('clickhouse.explore')}</ExploreButton>}>
               <div className="stack">
                 {derived.mutations.failing.map((mutation) => (
                   <div key={`${mutation.database}.${mutation.table}.${mutation.id}`} className="row wrap">

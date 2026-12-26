@@ -16,6 +16,7 @@ export const SCOPE_TOOLS: Record<AccessScope, readonly string[]> = {
   jobs: ['list_job_runs'],
   costs: ['get_costs'],
   dashboards: ['list_dashboards', 'read_dashboard'],
+  security: ['get_security'],
 };
 
 export const PUBLIC_STATUS_TOOL = 'get_public_status';
@@ -25,7 +26,7 @@ export const PROPOSE_TOOL = 'propose_change';
 export const HAND_OFF_TOOL = 'hand_off';
 export const PROJECT_PARAM = 'project';
 
-export const RESOURCE_INPUT_TOOLS: ReadonlySet<string> = new Set(['get_resource', 'search_logs', 'list_metrics', 'metric_history', 'list_findings']);
+export const RESOURCE_INPUT_TOOLS: ReadonlySet<string> = new Set(['get_resource', 'search_logs', 'list_metrics', 'metric_history', 'list_findings', 'get_security']);
 
 export function toolNames(access: ProjectAccess, audience: Audience): Set<string> {
   const names = new Set<string>();

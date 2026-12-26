@@ -6,6 +6,7 @@ import { useMemo, useState, useTransition } from 'react';
 import type { LintIssue, TemplateKey } from '@/core/delivery/workflows';
 import { WORKFLOW_PATH, blockingIssues, lintWorkflow, workflowTemplate } from '@/core/delivery/workflows';
 import type { HostTarget } from '@/core/hosts/target';
+import { useAllowed } from '@/features/access/components/access-provider';
 import { ModelPicker, useModelChoice, useModelPick } from '@/features/assistant/components/ask-claude';
 import type { WorkflowFileItem } from '@/services/delivery/authoring';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -14,6 +15,7 @@ import type { LineMark } from '@/shared/ui/code-editor';
 import { CodeEditor } from '@/shared/ui/code-editor';
 import { HelpTip } from '@/shared/ui/help-tip';
 import { Icon } from '@/shared/ui/icons';
+import { InlineMarkdown } from '@/shared/ui/markdown';
 import { ConfirmButton, Segmented } from '@/shared/ui/interactive';
 import { ButtonLink, Chip, Notice, Panel } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
@@ -22,6 +24,8 @@ import { useErrorText } from './delivery-parts';
 import { LineDiff } from './line-diff';
 import { RunWorkflowDialog } from './run-workflow-dialog';
 import { settled } from '@/features/assistant/deferred';
+import { AttachField } from '@/features/claude-files/components/attach';
+import { useAttachments } from '@/features/claude-files/use-attachments';
 
 export interface StudioRepository {
   id: string;
@@ -73,8 +77,6 @@ export function WorkflowStudio({
   branches,
   resources,
   initial,
-  canOperate,
-  canConfigure,
 }: {
   project: { id: string; slug: string };
   repositories: StudioRepository[];
@@ -84,9 +86,8 @@ export function WorkflowStudio({
   branches: string[];
   resources: StudioResource[];
   initial: StudioInitial;
-  canOperate: boolean;
-  canConfigure: boolean;
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const router = useRouter();
   const errorText = useErrorText();
@@ -111,6 +112,7 @@ export function WorkflowStudio({
   const activeTemplate = templateKey && templateKeys.includes(templateKey) ? templateKey : templateKeys[0];
   const [name, setName] = useState('');
   const [request, setRequest] = useState('');
+  const attachments = useAttachments('workflow', project.id);
   const choice = useModelChoice(project.id, 'workflows');
   const [pick, setPick] = useModelPick(choice);
   const [drafting, startDraft] = useTransition();
@@ -139,7 +141,7 @@ export function WorkflowStudio({
   const verb = existing || initial.source !== 'new' ? 'update' : 'add';
   const effectiveMessage = message ?? (initial.source === 'patch' ? t('delivery.workflow.message.fix', { path }) : verb === 'update' ? t('delivery.workflow.message.update', { path }) : t('delivery.workflow.message.add', { path }));
   const unchanged = existing !== null && content === original && path === initial.path;
-  const canSave = canConfigure && pathValid && !blocking.length && Boolean(content.trim()) && Boolean(effectiveMessage.trim()) && !unchanged;
+  const canSave = allowed('delivery.workflows.save') && pathValid && !blocking.length && Boolean(content.trim()) && Boolean(effectiveMessage.trim()) && !unchanged;
 
   const replace = (next: string) => {
     setPrevious(content);
@@ -161,7 +163,7 @@ export function WorkflowStudio({
     setError(null);
     const editing = Boolean(content.trim()) && (initial.source !== 'new' || existing !== null || previous !== null);
     startDraft(async () => {
-      const result = await draftWorkflowAction(project.id, { repositoryId: repository.id, request, path: editing && pathValid ? path : null, current: editing ? content : null, resourceId: resourceId || null }, pick).then((first) => settled(first)).catch(() => ({
+      const result = await draftWorkflowAction(project.id, { repositoryId: repository.id, request, path: editing && pathValid ? path : null, current: editing ? content : null, resourceId: resourceId || null, files: attachments.ids }, pick).then((first) => settled(first)).catch(() => ({
         error: 'delivery.workflow.error.draft',
       }));
       if ('error' in result) {
@@ -365,7 +367,7 @@ export function WorkflowStudio({
                   </Link>
                 </div>
               </div>
-              {canOperate && initial.source === 'file' && WORKFLOW_PATH.test(initial.path) ? (
+              {allowed('delivery.runs.start') && initial.source === 'file' && WORKFLOW_PATH.test(initial.path) ? (
                 <button type="button" className="btn btn-sm btn-primary" onClick={() => setRunning(true)}>
                   <Icon name="play" size={14} />
                   {t('delivery.workflow.run')}
@@ -397,16 +399,17 @@ export function WorkflowStudio({
               </button>
             </div>
           </Panel>
-          {canOperate ? (
+          {allowed('delivery.workflows.draft') ? (
             <Panel title={t('delivery.workflow.claude')} icon="assistant">
               <div className="stack" style={{ gap: 10 }}>
                 <p className="small muted" style={{ margin: 0 }}>
                   {content.trim() ? t('delivery.workflow.claudeEditLede') : t('delivery.workflow.claudeLede')}
                 </p>
                 <textarea className="textarea" rows={4} value={request} onChange={(event) => setRequest(event.target.value)} placeholder={content.trim() ? t('delivery.workflow.claudeEditPlaceholder') : t('delivery.workflow.claudePlaceholder')} />
+                <AttachField attachments={attachments} disabled={drafting} hint={t('delivery.workflow.files')} />
                 <div className="row wrap" style={{ gap: 8 }}>
                   <ModelPicker choice={choice} value={pick} onChange={setPick} />
-                  <button type="button" className="btn btn-sm btn-primary" disabled={drafting || request.trim().length < 3} onClick={draft}>
+                  <button type="button" className="btn btn-sm btn-primary" disabled={drafting || attachments.busy || request.trim().length < 3} onClick={draft}>
                     <Icon name={drafting ? 'refresh' : 'assistant'} size={13} className={drafting ? 'spin' : undefined} />
                     {content.trim() ? t('delivery.workflow.claudeEdit') : t('delivery.workflow.claudeWrite')}
                   </button>
@@ -416,7 +419,7 @@ export function WorkflowStudio({
                 {draftInfo ? (
                   <div className="stack" style={{ gap: 6 }}>
                     <p className="small" style={{ margin: 0 }}>
-                      {draftInfo.summary}
+                      <InlineMarkdown text={draftInfo.summary} />
                     </p>
                     {draftInfo.setup.length ? (
                       <>
@@ -444,7 +447,7 @@ export function WorkflowStudio({
             </Panel>
           ) : null}
           <Panel title={t('delivery.workflow.save')} icon="upload">
-            {canConfigure ? (
+            {allowed('delivery.workflows.save') ? (
               <div className="stack" style={{ gap: 10 }}>
                 <Segmented
                   value={mode}

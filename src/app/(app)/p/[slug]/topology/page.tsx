@@ -1,15 +1,14 @@
-import { permits } from '@/core/auth/claims';
 import { parsePositions } from '@/core/topology/layout';
 import { requireUser } from '@/services/auth/guard';
 import { natsDerivedOf } from '@/services/collectors/collect';
 import { projectLive } from '@/services/live/views';
 import { listResources } from '@/services/resources/repo';
-import { loadProjectArea } from '@/features/projects/load';
+import { loadProjectFeature } from '@/features/projects/load';
 import { TopologyScreen } from '@/features/topology/components/topology-screen';
 
 export default async function TopologyPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const [, project] = await Promise.all([requireUser(), loadProjectArea(slug, 'resources')]);
+  const [, project] = await Promise.all([requireUser(), loadProjectFeature(slug, 'resources.topology')]);
   const [live, resources] = await Promise.all([projectLive(project.id), listResources(project.id)]);
   const memberKindOf = (config: unknown) => ((config as { memberKind?: string }).memberKind ?? null);
   const nats = await Promise.all(
@@ -29,10 +28,9 @@ export default async function TopologyPage({ params }: { params: Promise<{ slug:
     <TopologyScreen
       project={{ id: project.id, slug: project.slug }}
       initial={live}
-      resources={resources.map((resource) => ({ id: resource.id, name: resource.name, kind: resource.kind, memberKind: resource.kind === 'cluster' ? memberKindOf(resource.config) : null, clusterId: resource.clusterId }))}
+      resources={resources.map((resource) => ({ id: resource.id, name: resource.name, kind: resource.kind, memberKind: resource.kind === 'cluster' ? memberKindOf(resource.config) : null, clusterId: resource.clusterId, stackId: resource.stackId }))}
       layout={parsePositions(project.topologyLayout, new Set(resources.map((resource) => resource.id)))}
       nats={nats}
-      canConfigure={permits(project.access, 'resources', 'configure')}
     />
   );
 }

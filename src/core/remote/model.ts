@@ -10,10 +10,10 @@ export const WINDOW = 1024 * 1024;
 export const GRANTS = ['observe', 'logs', 'data', 'export', 'operate', 'settings', 'commands', 'assistant'] as const;
 export type Grant = (typeof GRANTS)[number];
 
-export const REMOTE_TYPES = ['postgres', 'redis', 'clickhouse', 'nats', 'app'] as const;
+export const REMOTE_TYPES = ['postgres', 'redis', 'clickhouse', 'nats', 'zitadel', 'app'] as const;
 export type RemoteType = (typeof REMOTE_TYPES)[number];
 
-export const REMOTE_GUARDS = ['postgres', 'redis', 'clickhouse', 'nats', 'nats-monitor', 'http', 'open'] as const;
+export const REMOTE_GUARDS = ['postgres', 'redis', 'clickhouse', 'nats', 'nats-monitor', 'zitadel', 'http', 'open'] as const;
 export type RemoteGuard = (typeof REMOTE_GUARDS)[number];
 
 const PLAIN = /^[^\u0000-\u001f\u007f<>]*$/;
@@ -43,6 +43,9 @@ const serviceSchema = z.object({
   database: plain(80).optional(),
   kept: z.boolean().catch(false).default(false),
   unit: z.boolean().optional().catch(undefined),
+  image: plain(300).default(''),
+  address: plain(200).default(''),
+  exposes: z.array(z.number().int().min(1).max(65_535)).max(20).catch([]).default([]),
   ports: z.array(portSchema).max(20).catch([]),
 });
 export type RemoteService = z.infer<typeof serviceSchema>;

@@ -2,6 +2,7 @@ import { inOrder } from '@/core/bots/queue';
 import { describeError } from '@/core/format/errors';
 import { contactKeyOf, deliveryUpdates, incomingMessages } from '@/core/whatsapp/events';
 import { channelById, markChannelLive, touchChannel } from '@/services/bots/channels';
+import { hasActiveTest } from '@/services/bots/tests';
 import { sameToken, validSignature } from '@/services/whatsapp/api';
 import { validBearer } from '@/services/whatsapp/gateway';
 import { whatsappLink } from '@/services/whatsapp/link';
@@ -55,12 +56,13 @@ export async function receiveWhatsApp(channelId: string, raw: Buffer, proof: Web
   }
   await touchChannel(channel.row.id);
   if (channel.row.status === 'idle') await markChannelLive(channel.row.id);
-  if (!channel.row.enabled || !channel.row.bot.enabled) return { status: 200, work: null };
+  const testsOnly = !channel.row.enabled || !channel.row.bot.enabled;
+  if (testsOnly && !(await hasActiveTest(channel.row.id))) return { status: 200, work: null };
   const number = { via: link.via, phoneNumberId: link.settings.phoneNumberId, phone: link.settings.phone };
   const messages = incomingMessages(payload, number);
   const updates = deliveryUpdates(payload, number);
   if (!messages.length && !updates.length) return { status: 200, work: null };
-  const ctx: WhatsAppBotContext = { channelId: channel.row.id, botId: channel.row.botId, settings: link.settings, client: link.client, receivedAt };
+  const ctx: WhatsAppBotContext = { channelId: channel.row.id, botId: channel.row.botId, settings: link.settings, client: link.client, receivedAt, testsOnly };
   const work = async () => {
     await Promise.all([
       ...messages.map((message) =>

@@ -99,7 +99,7 @@ function Compare({ data, onOpen }: { data: EnvironmentsData; onOpen: (environmen
     });
   }, [data.environments]);
   const shown = onlyDifferent ? rows.filter((row) => !row.same) : rows;
-  const canAdd = data.rights.operate || data.rights.secretsOperate;
+  const canAdd = data.rights.values || data.rights.secretValues;
   return (
     <section className="panel env-compare">
       <header className="panel-head">
@@ -171,7 +171,7 @@ export function EnvValues({ data, environment, onFlash, onEdit }: { data: Enviro
   const [mode, setMode] = useState<'list' | 'compare'>('list');
   const [dialog, setDialog] = useState<{ environment: EnvironmentView; entry: EntryView | null; key: string } | null>(null);
   const [importing, setImporting] = useState(false);
-  const canAdd = data.rights.operate || data.rights.secretsOperate;
+  const canAdd = data.rights.values || data.rights.secretValues;
   const counts: Record<Filter, number> = {
     all: environment.entries.length,
     variable: environment.entries.filter((entry) => entry.kind === 'variable').length,

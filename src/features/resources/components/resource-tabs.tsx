@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { useId } from 'react';
 import { shownHost } from '@/core/hosts/target';
 import type { ResourceKind } from '@/core/resources/kinds';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { ResourceFrame } from '@/services/hosts/frame';
 import type { RemotePlace } from '@/services/remote/view';
 import type { MessageKey } from '@/shared/i18n/translate';
@@ -37,19 +38,22 @@ export function ResourceTabs({
   base,
   kind,
   frame,
-  canOperate,
-  canConfigure,
   clusterHref,
+  stackHref,
   remoteHref,
+  backups,
+  security,
 }: {
   base: string;
   kind: ResourceKind;
   frame: ResourceFrame;
-  canOperate: boolean;
-  canConfigure: boolean;
   clusterHref: string | null;
+  stackHref: string | null;
   remoteHref: string | null;
+  backups: boolean;
+  security: boolean;
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const scope = useId();
   const pending = usePendingHref(scope);
@@ -58,13 +62,15 @@ export function ResourceTabs({
   const memberKind = kind === 'cluster' ? frame.members[0]?.kind : undefined;
   const tabs: { href: string; label: MessageKey; icon: IconName; show: boolean }[] = [
     { href: base, label: 'resourceTab.overview', icon: 'overview', show: true },
-    { href: `${base}/explorer`, label: 'resourceTab.explorer', icon: 'terminal', show: frame.tabs.explorer },
-    { href: `${base}/logs`, label: 'resourceTab.logs', icon: 'logs', show: frame.tabs.logs && canOperate },
-    { href: `${base}/certificates`, label: 'resourceTab.certificates', icon: 'lock', show: frame.tabs.certificates },
-    { href: `${base}/revisions`, label: 'resourceTab.revisions', icon: 'split', show: frame.tabs.revisions },
-    { href: `${base}/executions`, label: 'resourceTab.executions', icon: 'play', show: frame.tabs.executions },
-    { href: `${base}/costs`, label: 'resourceTab.costs', icon: 'coins', show: kind !== 'endpoint' && kind !== 'machine' },
-    { href: `${base}/edit`, label: 'resourceTab.settings', icon: 'settings', show: canConfigure },
+    { href: `${base}/explorer`, label: 'resourceTab.explorer', icon: 'terminal', show: frame.tabs.explorer && allowed('resources.explorer') },
+    { href: `${base}/logs`, label: 'resourceTab.logs', icon: 'logs', show: frame.tabs.logs && allowed('resources.logs') },
+    { href: `${base}/certificates`, label: 'resourceTab.certificates', icon: 'lock', show: frame.tabs.certificates && allowed('resources.certificates') },
+    { href: `${base}/revisions`, label: 'resourceTab.revisions', icon: 'split', show: frame.tabs.revisions && allowed('resources.revisions') },
+    { href: `${base}/executions`, label: 'resourceTab.executions', icon: 'play', show: frame.tabs.executions && allowed('resources.executions') },
+    { href: `${base}/backups`, label: 'resourceTab.backups', icon: 'backups', show: frame.tabs.backups && backups },
+    { href: `${base}/security`, label: 'resourceTab.security', icon: 'shield', show: frame.tabs.security && security },
+    { href: `${base}/costs`, label: 'resourceTab.costs', icon: 'coins', show: kind !== 'endpoint' && kind !== 'machine' && kind !== 'stack' && allowed('resources.costs') },
+    { href: `${base}/edit`, label: 'resourceTab.settings', icon: 'settings', show: allowed('resources.manage') },
   ];
   const active = (href: string) => (href === base ? pathname.replace(/\/$/, '').endsWith(base) : pathname.startsWith(href));
   return (
@@ -82,7 +88,7 @@ export function ResourceTabs({
       </div>
       <div className="resource-tabs-meta">
         <span className="chip">
-          <Icon name={kind === 'cluster' ? 'cluster' : 'resources'} size={12} />
+          <Icon name={kind === 'cluster' ? 'cluster' : kind === 'stack' ? 'stack' : 'resources'} size={12} />
           {memberKind ? t('cluster.eyebrow', { kind: t(`kind.${memberKind}`) }) : t(`kind.${kind}`)}
         </span>
         {frame.cluster && clusterHref ? (
@@ -91,7 +97,13 @@ export function ResourceTabs({
             {t('resourceTab.memberOf', { cluster: frame.cluster.name })}
           </Link>
         ) : null}
-        {kind === 'cluster' ? (
+        {frame.stack && stackHref ? (
+          <Link href={stackHref} className="chip accent">
+            <Icon name="stack" size={12} />
+            {t('resourceTab.partOf', { stack: frame.stack.name })}
+          </Link>
+        ) : null}
+        {kind === 'cluster' || kind === 'stack' ? (
           <span className="chip">
             <Icon name="layers" size={12} />
             {t('resourceTab.members', { count: frame.members.length })}

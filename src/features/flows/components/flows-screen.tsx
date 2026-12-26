@@ -4,7 +4,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import type { FlowAction, FlowCondition, FlowTrigger } from '@/core/flows/types';
-import { ROLLBACK_FROM_TRIGGER, isSloCondition } from '@/core/flows/types';
+import { isSloCondition } from '@/core/flows/types';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { FlowRunView } from '@/services/flows/history';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { translateDynamic } from '@/shared/i18n/translate';
@@ -16,6 +17,7 @@ import { Icon } from '@/shared/ui/icons';
 import { CommandBlock, ConfirmButton, LoadMore } from '@/shared/ui/interactive';
 import { ButtonLink, Chip, Empty, PageHead, Panel } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
+import { describeAction, describeTrigger } from '../describe';
 import { deleteFlowAction, flowRunsAction, rotateFlowTokenAction, runFlowNowAction, setFlowFlagAction } from '../actions';
 
 export interface FlowRow {
@@ -68,8 +70,6 @@ export function FlowsScreen({
   runs: firstRuns,
   runFilter,
   names,
-  canOperate,
-  canConfigure,
   publicBase,
 }: {
   project: { id: string; slug: string };
@@ -77,10 +77,9 @@ export function FlowsScreen({
   runs: PageOf<FlowRunRow>;
   runFilter: string | null;
   names: Record<string, string>;
-  canOperate: boolean;
-  canConfigure: boolean;
   publicBase: string;
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const locale = useLocale();
   const format = useFormat();
@@ -88,40 +87,7 @@ export function FlowsScreen({
   const paged = usePaged(firstRuns, (cursor) => flowRunsAction(project.id, { flowId: runFilter, cursor }));
   const runs = paged.items;
   const filterRuns = (flowId: string) => router.push(`/p/${project.slug}/flows${flowId ? `?flow=${encodeURIComponent(flowId)}` : ''}`, { scroll: false });
-  const add = canConfigure ? <ButtonLink href={`/p/${project.slug}/flows/new`} variant="primary" icon="plus">{t('flow.create')}</ButtonLink> : null;
-
-  const describeTrigger = (trigger: FlowTrigger | null) => {
-    if (!trigger) return '—';
-    if (trigger.type === 'interval') return t('flow.summary.interval', { every: format.duration(trigger.everySec) });
-    if (trigger.type === 'finding') return t('flow.summary.finding', { count: trigger.ruleKeys.length || t('flow.summary.any'), severity: t(`severity.${trigger.minSeverity}`) });
-    if (trigger.type === 'schedule') return t('flow.summary.schedule', { cron: trigger.cron, zone: trigger.timeZone });
-    if (trigger.type === 'regression') return trigger.resourceIds.length ? t('flow.summary.regression', { targets: trigger.resourceIds.map((id) => names[id] ?? '?').join(', ') }) : t('flow.summary.regressionAny');
-    if (trigger.type === 'deploy') return trigger.resourceIds.length ? t('flow.summary.deploy', { targets: trigger.resourceIds.map((id) => names[id] ?? '?').join(', ') }) : t('flow.summary.deployAny');
-    return t('flow.summary.external');
-  };
-  const describeAction = (action: FlowAction | null) => {
-    if (!action) return '—';
-    switch (action.type) {
-      case 'scale_fixed':
-        return t('flow.summary.scaleFixed', { worker: names[action.workerId] ?? '?', instances: action.instances });
-      case 'scale_auto':
-        return t('flow.summary.scaleAuto', { worker: names[action.workerId] ?? '?', min: action.min, max: action.max, util: Math.round(action.targetUtilization * 100) });
-      case 'notify':
-        return t('flow.summary.notify', { message: action.message });
-      case 'webhook':
-        return t('flow.summary.webhook', { host: action.url.replace(/^https?:\/\//, '').split('/')[0] });
-      case 'backup':
-        return t('flow.summary.backup', { policy: names[action.policyId] ?? '?' });
-      case 'resize':
-        return t('flow.summary.resize', { worker: names[action.workerId] ?? '?', cpu: action.cpu, memory: action.memory });
-      case 'pipeline':
-        return t('flow.summary.pipeline', { workflow: action.workflow.split('/').pop() ?? action.workflow, repository: names[action.repositoryId] ?? '?', ref: action.ref ?? t('flow.summary.defaultRef') });
-      case 'slo_limit':
-        return t('flow.summary.sloLimit', { slo: names[action.sloId] ?? '?', factor: action.factor, min: action.min, max: action.max, window: Math.round(action.windowSec / 60) });
-      case 'rollback':
-        return action.linkId === ROLLBACK_FROM_TRIGGER ? t('flow.summary.rollbackTrigger') : t('flow.summary.rollback', { target: names[action.linkId] ?? '?' });
-    }
-  };
+  const add = allowed('flows.manage') ? <ButtonLink href={`/p/${project.slug}/flows/new`} variant="primary" icon="plus">{t('flow.create')}</ButtonLink> : null;
 
   return (
     <div className="page">
@@ -147,7 +113,7 @@ export function FlowsScreen({
               <div className="stack">
                 <div className="row small">
                   <Icon name="clock" size={14} />
-                  {describeTrigger(flow.trigger)}
+                  {describeTrigger(t, format.duration, flow.trigger, names)}
                 </div>
                 {flow.condition ? (
                   <div className="row small">
@@ -164,12 +130,12 @@ export function FlowsScreen({
                 ) : null}
                 <div className="row small">
                   <Icon name="zap" size={14} />
-                  {describeAction(flow.action)}
+                  {describeAction(t, flow.action, names)}
                 </div>
                 <div className="faint xs">
                   {flow.lastRunAt ? t('flow.lastRun', { ago: format.ago(flow.lastRunAt) }) : t('flow.neverRun')} · {flow.lastActedAt ? t('flow.lastActed', { ago: format.ago(flow.lastActedAt) }) : t('flow.neverActed')}
                 </div>
-                {flow.trigger?.type === 'external' && flow.token && canConfigure ? (
+                {flow.trigger?.type === 'external' && flow.token && allowed('flows.manage.tokens') ? (
                   <details>
                     <summary className="small muted" style={{ cursor: 'pointer' }}>
                       {t('flow.external.show')}
@@ -195,8 +161,8 @@ export function FlowsScreen({
                   </details>
                 ) : null}
                 <div className="row wrap">
-                  {canOperate ? <RunNow flowId={flow.id} /> : null}
-                  {canConfigure ? (
+                  {allowed('flows.run') ? <RunNow flowId={flow.id} /> : null}
+                  {allowed('flows.manage') ? (
                     <>
                       <button type="button" className="btn btn-sm" onClick={() => setFlowFlagAction(flow.id, 'enabled', !flow.enabled)}>
                         <Icon name={flow.enabled ? 'stop' : 'play'} size={13} />

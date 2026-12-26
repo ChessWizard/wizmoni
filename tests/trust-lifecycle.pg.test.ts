@@ -44,7 +44,7 @@ describe.skipIf(!url)('trustworthy findings on PostgreSQL', () => {
 
     await prisma.project.deleteMany({ where: { slug: { startsWith: 'trust-pg-' } } });
     await prisma.user.deleteMany({ where: { email: { startsWith: 'trust-pg-' }, AND: { email: { endsWith: '@example.com' } } } });
-    userId = (await prisma.user.create({ data: { email: `trust-pg-${suffix}@example.com`, name: 'Deniz', passwordHash: 'x' } })).id;
+    userId = (await prisma.user.create({ data: { email: `trust-pg-${suffix}@example.com`, name: 'Deniz', passwordHash: 'x', allProjects: true } })).id;
     quiet.id = (await prisma.project.create({ data: { slug: quiet.slug, name: 'Trust quiet' } })).id;
     paged.id = (await prisma.project.create({ data: { slug: paged.slug, name: 'Trust paged' } })).id;
     await saveIncidentSettings(quiet.id, { enabled: false });

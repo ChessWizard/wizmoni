@@ -7,6 +7,7 @@ import { SILENT_AFTER_MS } from '@/core/onprem/attention';
 import type { ServiceReport } from '@/core/onprem/report';
 import { troubled } from '@/core/onprem/report';
 import { isOlderScript, likelyPlace, scriptPath, setupCommand } from '@/core/onprem/tool';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { InstallationView, OnpremView, ServerView } from '@/services/onprem/view';
 import { useTranslator } from '@/shared/i18n/provider';
 import { useNow } from '@/shared/lib/clock';
@@ -56,7 +57,8 @@ function Services({ services }: { services: ServiceReport[] }) {
   );
 }
 
-function ServerCard({ data, installation, server, rights, onOpen, onFlash }: { data: OnpremView; installation: InstallationView; server: ServerView; rights: Rights; onOpen: (open: Open) => void; onFlash: (flash: Flash) => void }) {
+function ServerCard({ data, installation, server, onOpen, onFlash }: { data: OnpremView; installation: InstallationView; server: ServerView; onOpen: (open: Open) => void; onFlash: (flash: Flash) => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const since = useSince();
@@ -103,7 +105,7 @@ function ServerCard({ data, installation, server, rights, onOpen, onFlash }: { d
             {server.role ? <Chip title={t('onprem.server.role')}>{server.role}</Chip> : null}
           </div>
         </div>
-        {rights.operate ? (
+        {allowed('onprem.servers') ? (
           <button type="button" className="icon-btn" aria-label={t('common.edit')} title={t('common.edit')} onClick={() => onOpen({ kind: 'edit', id: server.id })}>
             <Icon name="edit" size={15} />
           </button>
@@ -113,7 +115,7 @@ function ServerCard({ data, installation, server, rights, onOpen, onFlash }: { d
         <Notice tone="warn">
           <div className="stack">
             <span>{t('onprem.server.moved', { before: server.machineBefore, now: server.machine ?? '', at: server.machineAt ? when(server.machineAt) : '' })}</span>
-            {rights.operate ? (
+            {allowed('onprem.servers') ? (
               <div>
                 <ConfirmButton
                   label={t('onprem.server.accept')}
@@ -135,19 +137,19 @@ function ServerCard({ data, installation, server, rights, onOpen, onFlash }: { d
       <Kv items={rows} />
       <Services services={facts.services} />
       <footer className="op-server-foot">
-        {rights.operate && reports ? (
+        {allowed('onprem.servers') && reports ? (
           <button type="button" className={server.connected ? 'btn btn-sm' : 'btn btn-sm btn-primary'} onClick={() => onOpen({ kind: 'connect', id: server.id })}>
             <Icon name="link" size={14} />
             {t(server.connected ? 'onprem.server.reconnect' : 'onprem.server.connect')}
           </button>
         ) : null}
-        {rights.operate ? (
+        {allowed('onprem.servers') ? (
           <button type="button" className="btn btn-sm" onClick={() => onOpen({ kind: 'script', id: server.id })}>
             <Icon name="terminal" size={14} />
             {t('onprem.script.open')}
           </button>
         ) : null}
-        {rights.operate && server.connected ? (
+        {allowed('onprem.servers') && server.connected ? (
           <ConfirmButton
             label={t('onprem.server.disconnect')}
             title={t('onprem.server.disconnectTitle', { server: server.name })}
@@ -162,7 +164,7 @@ function ServerCard({ data, installation, server, rights, onOpen, onFlash }: { d
             }}
           />
         ) : null}
-        {rights.configure && !server.connected ? (
+        {allowed('onprem.servers.remove') && !server.connected ? (
           <ConfirmButton
             label={t('common.remove')}
             title={t('onprem.server.removeTitle', { server: server.name })}
@@ -184,7 +186,8 @@ function ServerCard({ data, installation, server, rights, onOpen, onFlash }: { d
 
 type Open = { kind: 'add' } | { kind: 'edit' | 'connect' | 'script'; id: string } | { kind: 'scripts' | 'report' | 'images' } | null;
 
-function Prepare({ data, installation, rights }: { data: OnpremView; installation: InstallationView; rights: Rights }) {
+function Prepare({ data, installation }: { data: OnpremView; installation: InstallationView }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const { servers } = installation;
   const [name, setName] = useState(servers[0].name);
@@ -196,7 +199,7 @@ function Prepare({ data, installation, rights }: { data: OnpremView; installatio
       title={t('onprem.prepare.title')}
       icon="terminal"
       actions={
-        rights.operate ? (
+        allowed('onprem.download') ? (
           <DownloadButton path={`/api/installations/${installation.id}/package`} name={file} primary>
             {t('onprem.prepare.download')}
           </DownloadButton>
@@ -220,7 +223,7 @@ function Prepare({ data, installation, rights }: { data: OnpremView; installatio
         <CommandBlock command={setupCommand(place, file, { server, services: installation.place.services })} />
         <div className="row spread wrap">
           <p className="xs muted op-lede">{t('onprem.prepare.place', { path: scriptPath(place) })}</p>
-          {rights.configure ? (
+          {allowed('onprem.manage') ? (
             <ButtonLink href={`/p/${data.project.slug}/onprem?tab=settings`} small variant="ghost" icon="settings">
               {t('onprem.prepare.change')}
             </ButtonLink>
@@ -232,12 +235,13 @@ function Prepare({ data, installation, rights }: { data: OnpremView; installatio
 }
 
 export function OnpremServers({ data, installation, rights, onFlash }: { data: OnpremView; installation: InstallationView; rights: Rights; onFlash: (flash: Flash) => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const [open, setOpen] = useState<Open>(null);
   const close = () => setOpen(null);
   const reports = can(installation.access, 'reports');
   const chosen = open && 'id' in open ? (installation.servers.find((server) => server.id === open.id) ?? null) : null;
-  const add = rights.operate ? (
+  const add = allowed('onprem.servers') ? (
     <button type="button" className="btn btn-primary" onClick={() => setOpen({ kind: 'add' })}>
       <Icon name="plus" size={16} />
       {t('onprem.server.add')}
@@ -249,19 +253,19 @@ export function OnpremServers({ data, installation, rights, onFlash }: { data: O
       <div className="env-tools">
         <p className="small muted op-lede">{t(reports ? 'onprem.servers.connected' : 'onprem.servers.hand')}</p>
         <div className="row wrap">
-          {rights.operate && !reports && installation.servers.length ? (
+          {allowed('onprem.servers') && !reports && installation.servers.length ? (
             <button type="button" className="btn" onClick={() => setOpen({ kind: 'report' })}>
               <Icon name="upload" size={15} />
               {t('onprem.report.import')}
             </button>
           ) : null}
-          {rights.operate && !reports && can(installation.access, 'images') && installation.product.registry === 'gcp' ? (
+          {allowed('onprem.images') && !reports && can(installation.access, 'images') && installation.product.registry === 'gcp' ? (
             <button type="button" className="btn" onClick={() => setOpen({ kind: 'images' })}>
               <Icon name="key" size={15} />
               {t('onprem.images.open')}
             </button>
           ) : null}
-          {rights.operate ? (
+          {allowed('onprem.servers') ? (
             <button type="button" className="btn" onClick={() => setOpen({ kind: 'scripts' })}>
               <Icon name="terminal" size={15} />
               {t('onprem.script.get')}
@@ -274,7 +278,7 @@ export function OnpremServers({ data, installation, rights, onFlash }: { data: O
       {installation.servers.length ? (
         <div className="op-servers">
           {installation.servers.map((server) => (
-            <ServerCard key={server.id} data={data} installation={installation} server={server} rights={rights} onOpen={setOpen} onFlash={onFlash} />
+            <ServerCard key={server.id} data={data} installation={installation} server={server} onOpen={setOpen} onFlash={onFlash} />
           ))}
         </div>
       ) : (
@@ -282,7 +286,7 @@ export function OnpremServers({ data, installation, rights, onFlash }: { data: O
           <Empty title={t('onprem.servers.empty')} body={t(reports ? 'onprem.servers.emptyConnected' : 'onprem.servers.emptyHand')} action={add} />
         </div>
       )}
-      {!reports && installation.servers.length ? <Prepare data={data} installation={installation} rights={rights} /> : null}
+      {!reports && installation.servers.length ? <Prepare data={data} installation={installation} /> : null}
       {open?.kind === 'add' || (open?.kind === 'edit' && chosen) ? (
         <ServerDialog
           data={data}

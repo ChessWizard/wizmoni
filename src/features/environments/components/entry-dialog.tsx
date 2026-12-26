@@ -160,7 +160,7 @@ function History({ data, environment, entry, canWrite, onRestore }: { data: Envi
       if ('error' in outcome) setFailure(outcome);
       else setVersions((current) => current?.map((item) => (item.version === version ? { ...item, retiredAt: data.at, value: null } : item)) ?? null);
     });
-  const canErase = entry.kind === 'secret' ? data.rights.secretsConfigure && data.rights.configure : data.rights.configure;
+  const canErase = entry.kind === 'secret' ? data.rights.secretDelete && data.rights.manage : data.rights.manage;
   return (
     <div className="env-history">
       <h4>{t('env.history.title')}</h4>
@@ -237,9 +237,9 @@ export function EntryDialog({ data, environment, entry, presetKey, onClose, onDo
   const type = chosen ?? guessType(key, value);
   const kind = kindOf(type);
   const guide = TYPE_GUIDE[type];
-  const canType = (item: EntryType) => (kindOf(item) === 'secret' ? data.rights.secretsOperate : data.rights.operate);
+  const canType = (item: EntryType) => (kindOf(item) === 'secret' ? data.rights.secretValues : data.rights.values);
   const canWrite = canType(type) && (!entry || canType(entry.type));
-  const canDelete = entry !== null && (entry.kind === 'secret' ? data.rights.secretsConfigure : data.rights.operate);
+  const canDelete = entry !== null && (entry.kind === 'secret' ? data.rights.secretDelete : data.rights.values);
   const rotateDays = rotate === undefined ? guide.rotateDays : rotate;
   const taken = !entry && environment.entries.some((item) => item.key === key.trim());
   const badKey = key.trim() !== '' && !KEY_PATTERN.test(key.trim());
@@ -365,7 +365,7 @@ export function EntryDialog({ data, environment, entry, presetKey, onClose, onDo
                     />
                   </label>
                 ) : null}
-                {entry?.kind === 'secret' && !touched && environment.revealable && data.rights.secretsConfigure ? <Reveal data={data} environment={environment} entry={entry} /> : null}
+                {entry?.kind === 'secret' && !touched && environment.revealable && data.rights.reveal ? <Reveal data={data} environment={environment} entry={entry} /> : null}
               </div>
               {large ? <span className="error-text xs">{t('env.error.large')}</span> : null}
               {entry && entry.kind === 'secret' && kind === 'variable' && !touched ? <span className="error-text xs">{t('env.error.kindValue')}</span> : null}

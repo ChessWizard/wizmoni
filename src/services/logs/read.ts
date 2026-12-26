@@ -2,6 +2,7 @@ import type { LogEntry, LogPage, LogQuery } from '@/core/logs/query';
 import { cloudLoggingConsoleUrl, cloudLoggingFilter, demuxDockerLogs, levelOfClickHouse, levelOfSeverity, matchesQuery, newestFirst, timestampedLines } from '@/core/logs/query';
 import { hostAbilities, hostProject, shownHost } from '@/core/hosts/target';
 import type { ClickHouseConfig, ClickHouseSecret, PostgresConfig, PostgresSecret } from '@/core/resources/kinds';
+import { isGroup } from '@/core/resources/kinds';
 import { parsePostgresLog } from '@/core/postgres/sql';
 import { pgQuery, postgresAccess } from '@/services/postgres/client';
 import { describeError } from '@/core/format/errors';
@@ -188,7 +189,7 @@ async function logsOf(resource: ResourceRecord, query: LogQuery): Promise<LogPag
   await Promise.all(
     targets.map(async (target) => {
       const logs = hostAbilities(target.host).logs;
-      const memberFilter = resource.kind === 'cluster' && query.source && targets.some((item) => item.name === query.source);
+      const memberFilter = isGroup(resource.kind) && query.source && targets.some((item) => item.name === query.source);
       if (memberFilter && target.name !== query.source) return;
       const scoped = memberFilter ? { ...query, source: '' } : query;
       try {
@@ -210,7 +211,7 @@ async function logsOf(resource: ResourceRecord, query: LogQuery): Promise<LogPag
         }
         if (logs === 'cloud_logging') {
           const page = await cloudLogs(target, scoped);
-          entries.push(...page.entries.map((entry) => (resource.kind === 'cluster' ? { ...entry, source: target.name } : entry)));
+          entries.push(...page.entries.map((entry) => (isGroup(resource.kind) ? { ...entry, source: target.name } : entry)));
           consoleUrl = targets.length === 1 ? page.consoleUrl : null;
           origins.add('cloud_logging');
         } else if (logs === 'kubernetes') {
@@ -230,8 +231,8 @@ async function logsOf(resource: ResourceRecord, query: LogQuery): Promise<LogPag
       }
     }),
   );
-  const sources = [...new Set([...(resource.kind === 'cluster' ? targets.map((target) => target.name) : []), ...entries.map((entry) => entry.source)])].sort();
-  const memberFilter = resource.kind === 'cluster' && targets.some((item) => item.name === query.source);
+  const sources = [...new Set([...(isGroup(resource.kind) ? targets.map((target) => target.name) : []), ...entries.map((entry) => entry.source)])].sort();
+  const memberFilter = isGroup(resource.kind) && targets.some((item) => item.name === query.source);
   const kept = entries.filter((entry) => matchesQuery(entry, memberFilter ? { ...query, source: '' } : query));
   const page = newestFirst(kept, query.limit);
   return { entries: page.entries, truncated: page.truncated, origin: [...origins].join(', '), consoleUrl, notes, sources };

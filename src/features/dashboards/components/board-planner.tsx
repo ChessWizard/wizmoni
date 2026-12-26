@@ -10,6 +10,7 @@ import { hasKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { FieldLabel } from '@/shared/ui/help-tip';
 import { Icon } from '@/shared/ui/icons';
+import { InlineMarkdown } from '@/shared/ui/markdown';
 import { Modal, Segmented } from '@/shared/ui/interactive';
 import { planDashboardAction } from '../actions';
 import type { DashboardSources } from './labels';
@@ -17,6 +18,8 @@ import { sourceNames } from './labels';
 import type { WidgetProject } from './widget-content';
 import { WidgetFrame } from './widget-editor';
 import { settled } from '@/features/assistant/deferred';
+import { AttachField } from '@/features/claude-files/components/attach';
+import { useAttachments } from '@/features/claude-files/use-attachments';
 
 export interface PlanFailure {
   error: string;
@@ -135,6 +138,7 @@ export function BoardPlanner({
   const t = useTranslator();
   const names = useMemo(() => sourceNames(sources), [sources]);
   const [prompt, setPrompt] = useState('');
+  const attachments = useAttachments('dashboard', project.id);
   const [mode, setMode] = useState<'append' | 'replace'>(current.length ? 'append' : 'replace');
   const [result, setResult] = useState<{ plan: PlannedBoard; model: string } | null>(null);
   const [failure, setFailure] = useState<PlanFailure | null>(null);
@@ -143,10 +147,10 @@ export function BoardPlanner({
   const error = failure?.error ?? null;
 
   const ask = () => {
-    if (pending || !prompt.trim() || full) return;
+    if (pending || attachments.busy || !prompt.trim() || full) return;
     start(async () => {
       setFailure(null);
-      const outcome = await settled(await planDashboardAction(project.id, { prompt, mode, widgets: mode === 'append' ? current : undefined }));
+      const outcome = await settled(await planDashboardAction(project.id, { prompt, mode, widgets: mode === 'append' ? current : undefined, files: attachments.ids }));
       if ('error' in outcome) setFailure(outcome);
       else setResult(outcome);
     });
@@ -170,7 +174,7 @@ export function BoardPlanner({
           {mode === 'append' ? t('dashboards.plan.apply.append') : t('dashboards.plan.apply.replace')}
         </button>
       ) : (
-        <button type="button" className="btn btn-primary" disabled={pending || !prompt.trim() || full} onClick={ask}>
+        <button type="button" className="btn btn-primary" disabled={pending || attachments.busy || !prompt.trim() || full} onClick={ask}>
           {pending ? <Icon name="refresh" size={16} className="spin" /> : <Icon name="assistant" size={16} />}
           {t('dashboards.plan.ask')}
         </button>
@@ -188,7 +192,7 @@ export function BoardPlanner({
             </span>
             <div className="grow">
               <b>{result.plan.name}</b>
-              {result.plan.summary ? <p className="muted small">{result.plan.summary}</p> : null}
+              {result.plan.summary ? <p className="muted small"><InlineMarkdown text={result.plan.summary} /></p> : null}
             </div>
             <span className="xs faint">{t('dashboards.plan.proposal', { count: result.plan.widgets.length })}</span>
           </div>
@@ -220,6 +224,7 @@ export function BoardPlanner({
           }}
         >
           <PlanPrompt id="plan-prompt" value={prompt} onChange={setPrompt} onSubmit={ask} />
+          <AttachField attachments={attachments} disabled={pending} hint={t('dashboards.plan.files')} />
           {current.length ? (
             <div className="field">
               <FieldLabel help={t('dashboards.plan.modeHelp')} helpLabel={t('dashboards.help.aria')}>

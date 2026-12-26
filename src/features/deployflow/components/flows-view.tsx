@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { FlowDetail, FlowRow, RunRow } from '@/services/deployflow/flows';
 import type { FlowDiagnosisView } from '@/services/deployflow/diagnosis';
 import type { RunView } from '@/services/deployflow/view';
@@ -58,8 +59,6 @@ export function FlowsView({
   flow,
   run,
   editing,
-  canOperate,
-  canConfigure,
   schedules,
   diagnoses = [],
 }: {
@@ -70,11 +69,10 @@ export function FlowsView({
   flow: FlowDetail | null;
   run: RunView | null;
   editing: 'new' | 'edit' | null;
-  canOperate: boolean;
-  canConfigure: boolean;
   schedules?: ReactNode;
   diagnoses?: FlowDiagnosisView[];
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const [starting, setStarting] = useState(false);
   const [shape, setShape] = useState<'steps' | 'topology'>('steps');
@@ -94,9 +92,9 @@ export function FlowsView({
   let main: ReactNode;
   if (editing) {
     const initial: EditorInitial = editing === 'edit' && flow ? { id: flow.id, name: flow.name, description: flow.description, definition: flow.definition } : { id: null, name: '', description: '', definition: null };
-    main = <FlowEditor key={initial.id ?? 'new'} project={project} catalog={catalog} initial={initial} canConfigure={canConfigure} focusStep={focusStep} />;
+    main = <FlowEditor key={initial.id ?? 'new'} project={project} catalog={catalog} initial={initial} focusStep={focusStep} />;
   } else if (run) {
-    main = <FlowRunView key={run.id} project={project} initial={run} catalog={catalog} canOperate={canOperate} diagnoses={diagnoses} />;
+    main = <FlowRunView key={run.id} project={project} initial={run} catalog={catalog} diagnoses={diagnoses} />;
   } else if (flow) {
     const flowRuns = runs.filter((item) => item.flowId === flow.id);
     main = (
@@ -106,12 +104,12 @@ export function FlowsView({
           icon="split"
           actions={
             <div className="row">
-              {canConfigure ? (
+              {allowed('delivery.deployFlows.manage') ? (
                 <ButtonLink href={`${base}&flow=${flow.id}&edit=1`} small icon="edit">
                   {t('common.edit')}
                 </ButtonLink>
               ) : null}
-              {canOperate ? (
+              {allowed('delivery.deployFlows.run') ? (
                 <button type="button" className="btn btn-sm btn-primary" onClick={() => setStarting(true)}>
                   <Icon name="play" size={13} /> {t('deployflow.start.button')}
                 </button>
@@ -160,12 +158,12 @@ export function FlowsView({
           openId={openStep}
           onOpen={setOpenStep}
           onClose={() => setOpenStep(null)}
-          editHref={canConfigure ? (id) => `${base}&flow=${flow.id}&edit=1&step=${id}` : undefined}
+          editHref={allowed('delivery.deployFlows.manage') ? (id) => `${base}&flow=${flow.id}&edit=1&step=${id}` : undefined}
         />
         <Panel title={t('deployflow.runs.title')} icon="clock">
           <RunList runs={flowRuns} base={base} flows={flows} current={null} />
         </Panel>
-        {canOperate ? <StartFlowDialog project={project} flow={{ id: flow.id, name: flow.name, definition: flow.definition }} open={starting} onClose={() => setStarting(false)} /> : null}
+        {allowed('delivery.deployFlows.run') ? <StartFlowDialog project={project} flow={{ id: flow.id, name: flow.name, definition: flow.definition }} open={starting} onClose={() => setStarting(false)} /> : null}
       </div>
     );
   } else {
@@ -175,7 +173,7 @@ export function FlowsView({
           title={flows.length ? t('deployflow.pick') : t('deployflow.empty')}
           body={t('deployflow.lede')}
           action={
-            canConfigure ? (
+            allowed('delivery.deployFlows.manage') ? (
               <ButtonLink href={`${base}&edit=new`} icon="plus">
                 {t('deployflow.new')}
               </ButtonLink>
@@ -196,7 +194,7 @@ export function FlowsView({
           title={t('deployflow.list')}
           icon="split"
           actions={
-            canConfigure ? (
+            allowed('delivery.deployFlows.manage') ? (
               <ButtonLink href={`${base}&edit=new`} small icon="plus">
                 {t('deployflow.new')}
               </ButtonLink>

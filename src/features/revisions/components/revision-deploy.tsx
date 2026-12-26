@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import type { DeployPlan, EnvChange, SplitTarget, TemplateChange } from '@/core/revisions/template';
 import { checkPlan, CURRENT_TEMPLATE } from '@/core/revisions/template';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { RevisionRow, RevisionsView } from '@/services/revisions/read';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -60,7 +61,8 @@ function splitText(split: SplitTarget[]): string {
   return split.map((target) => `${target.revision ?? 'latest'} ${target.percent ?? 0}%${target.tag ? ` (${target.tag})` : ''}`).join(' · ');
 }
 
-export function RevisionDetail({ resourceId, row, view, canOperate, onRedeploy }: { resourceId: string; row: RevisionRow; view: RevisionsView; canOperate: boolean; onRedeploy: (revision: string) => void }) {
+export function RevisionDetail({ resourceId, row, view, onRedeploy }: { resourceId: string; row: RevisionRow; view: RevisionsView; onRedeploy: (revision: string) => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const router = useRouter();
   const [changes, setChanges] = useState<TemplateChange[] | null>(null);
@@ -123,13 +125,13 @@ export function RevisionDetail({ resourceId, row, view, canOperate, onRedeploy }
             {t('revisions.compare')}
           </button>
         ) : null}
-        {canOperate ? (
+        {allowed('resources.revisions.change') ? (
           <button type="button" className="btn btn-sm" onClick={() => onRedeploy(row.name)}>
             <Icon name="upload" size={14} />
             {t('revisions.redeploy')}
           </button>
         ) : null}
-        {canOperate && view.kind === 'service' ? (
+        {allowed('resources.revisions.change') && view.kind === 'service' ? (
           <span className="row">
             <input className="input input-sm mono" style={{ width: 140 }} placeholder={t('revisions.tag.placeholder')} value={tag} onChange={(event) => setTag(event.target.value.trim().toLowerCase())} />
             <ConfirmButton
@@ -165,7 +167,7 @@ export function RevisionDetail({ resourceId, row, view, canOperate, onRedeploy }
             ) : null}
           </span>
         ) : null}
-        {canOperate && row.deletable ? (
+        {allowed('resources.revisions.change') && row.deletable ? (
           <ConfirmButton
             small
             variant="danger"

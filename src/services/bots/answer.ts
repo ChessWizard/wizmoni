@@ -5,6 +5,7 @@ import { RESOURCE_SCOPES } from '@/core/bots/model';
 import type { ReplyMode } from '@/core/bots/prompt';
 import { botSystemPrompt, botTurnContext } from '@/core/bots/prompt';
 import type { ActionView } from '@/core/claude/console';
+import type { EngineFile } from '@/core/files/claude';
 import { resolveChoice } from '@/core/claude/processes';
 import { describeError } from '@/core/format/errors';
 import type { Language } from '@/core/languages/model';
@@ -33,6 +34,7 @@ export interface AnswerInput {
   focus: ProjectAccess | null;
   history: HistoryTurn[];
   question: string;
+  files?: readonly EngineFile[];
   meeting?: { title: string; transcript: string; language?: Language | null } | null;
   greeted?: string | null;
   openWith?: string | null;
@@ -172,7 +174,7 @@ export async function answerAsBot(request: AnswerInput): Promise<AnswerResult> {
   let cacheWriteTokens = 0;
   const actions: ActionView[] = [];
   try {
-    for await (const chunk of apiChat({ apiKey: key, model: choice.model, effort: choice.effort, fallbacks: settings.fallbacks, history: input.history, context, question: input.question, tools, system })) {
+    for await (const chunk of apiChat({ apiKey: key, model: choice.model, effort: choice.effort, fallbacks: settings.fallbacks, history: input.history, context, question: input.question, files: input.files ?? [], tools, system })) {
       if (chunk.kind === 'delta') streamed += chunk.text;
       else if (chunk.kind === 'action') actions.push(chunk.action);
       else if (chunk.kind === 'error') error = chunk.message;

@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RemoteCommand } from '@/core/remote/model';
 import { askedInShort } from '@/core/remote/model';
 import { MACHINE_SERVICE } from '@/core/remote/drafts';
+import type { ResourceKind } from '@/core/resources/kinds';
+import { useKindReason } from '@/features/resources/components/kind-review';
 import type { ConsoleAnswer, RemoteLogEntry, RemoteTask } from '@/services/remote/agent';
 import type { RemoteLinkView, RemoteServerView } from '@/services/remote/view';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -12,6 +14,7 @@ import { Icon } from '@/shared/ui/icons';
 import { DialogButtons, Modal, Segmented } from '@/shared/ui/interactive';
 import { Chip, Empty, Notice } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
+import { ResourceMark } from '@/shared/ui/tech-logos';
 import { addRemoteResourcesAction, remoteCommandAction, remoteConsoleAction, remoteConsoleResultAction, remoteLogAction, remoteTaskAction } from '../remote-actions';
 import type { Failure } from './onprem-bits';
 import { Problem, useRun, useWhen } from './onprem-bits';
@@ -21,34 +24,64 @@ const TASK_MISSES = 5;
 
 export function AddResourcesDialog({ projectId, server, link, onClose, onDone }: { projectId: string; server: RemoteServerView; link: RemoteLinkView; onClose: () => void; onDone: (count: number) => void }) {
   const t = useTranslator();
+  const reasonOf = useKindReason();
   const [names] = useState(link.missing);
-  const [picked, setPicked] = useState<string[]>(link.missing);
-  const { pending, failure, run } = useRun();
   const byName = new Map(link.services.map((service) => [service.name, service]));
+  const [picked, setPicked] = useState<string[]>(() => link.missing.filter((name) => !byName.get(name)?.suggestion.helper));
+  const [kinds, setKinds] = useState<Record<string, ResourceKind>>({});
+  const [addresses, setAddresses] = useState<Record<string, string>>({});
+  const { pending, failure, run } = useRun();
+  const kindOf = (name: string) => kinds[name] ?? byName.get(name)?.suggestion.kind ?? 'machine';
+  const ordered = [...names].sort((a, b) => Number(byName.get(a)?.suggestion.helper ?? false) - Number(byName.get(b)?.suggestion.helper ?? false));
   return (
-    <Modal open onClose={onClose} title={t('remote.add.title', { server: server.name })} footer={<DialogButtons form="op-remote-add" onCancel={onClose} pending={pending} disabled={!picked.length} icon="plus" label={t('remote.add.submit', { count: picked.length })} />}>
+    <Modal open onClose={onClose} size="lg" title={t('remote.add.title', { server: server.name })} footer={<DialogButtons form="op-remote-add" onCancel={onClose} pending={pending} disabled={!picked.length} icon="plus" label={t('remote.add.submit', { count: picked.length })} />}>
       <form
         id="op-remote-add"
         className="form"
         onSubmit={(event) => {
           event.preventDefault();
           run(
-            () => addRemoteResourcesAction(projectId, server.id, picked),
+            () => addRemoteResourcesAction(projectId, server.id, picked.map((service) => ({ service, ...(service === MACHINE_SERVICE ? {} : { kind: kindOf(service) }), ...(addresses[service] ? { url: addresses[service] } : {}) }))),
             (outcome) => onDone(outcome.count),
           );
         }}
       >
         <p className="small muted">{t('remote.add.body')}</p>
-        <ul className="env-picks">
-          {names.map((name) => {
+        <ul className="kind-review">
+          {ordered.map((name) => {
             const service = byName.get(name);
+            const suggestion = service?.suggestion;
+            const kind = kindOf(name);
+            const on = picked.includes(name);
+            const asks = on && suggestion && ((kind === 'zitadel' && suggestion.needsAddress) || (kind === 'webapp' && suggestion.needsAddress));
             return (
-              <li key={name}>
+              <li key={name} data-on={on}>
                 <label className="check">
-                  <input type="checkbox" checked={picked.includes(name)} onChange={(event) => setPicked((current) => (event.target.checked ? [...current, name] : current.filter((item) => item !== name)))} />
-                  <span className="break">{name === MACHINE_SERVICE ? t('remote.add.machine') : service?.title || name}</span>
-                  <span className="xs muted">{name === MACHINE_SERVICE ? t('kind.machine') : service ? t(`remote.type.${service.type}`) : ''}</span>
+                  <input type="checkbox" checked={on} onChange={(event) => setPicked((current) => (event.target.checked ? [...current, name] : current.filter((item) => item !== name)))} />
+                  <ResourceMark kind={kind} variant={suggestion && kind === suggestion.kind ? (suggestion.engine ?? suggestion.framework) : null} size={18} />
+                  <span className="kind-review-name">
+                    <strong className="break">{name === MACHINE_SERVICE ? t('remote.add.machine') : service?.title || name}</strong>
+                    <span className="xs muted break">{suggestion ? [suggestion.label, suggestion.helper ? t('recognize.helper') : reasonOf(suggestion)].filter(Boolean).join(' · ') : t('kind.machine')}</span>
+                  </span>
                 </label>
+                {suggestion ? (
+                  <div className="kind-review-change">
+                    <SelectBox className="select" aria-label={t('recognize.review.newKind', { name })} value={kind} onChange={(event) => setKinds((current) => ({ ...current, [name]: event.target.value as ResourceKind }))}>
+                      {suggestion.choices.map((choice) => (
+                        <option key={choice} value={choice}>
+                          {t(`kind.${choice}`)}
+                        </option>
+                      ))}
+                    </SelectBox>
+                  </div>
+                ) : null}
+                {asks ? (
+                  <div className="field kind-review-address">
+                    <label htmlFor={`ra-${name}`}>{t(kind === 'zitadel' ? 'zitadel.field.url' : 'webapp.field.url')}</label>
+                    <input id={`ra-${name}`} className="input mono" type="url" required={kind === 'zitadel'} placeholder={kind === 'zitadel' ? 'https://auth.example.com' : 'https://app.example.com'} value={addresses[name] ?? ''} onChange={(event) => setAddresses((current) => ({ ...current, [name]: event.target.value }))} />
+                    <span className="hint">{t(kind === 'zitadel' ? 'zitadel.field.urlHint' : 'webapp.field.urlHint')}</span>
+                  </div>
+                ) : null}
               </li>
             );
           })}

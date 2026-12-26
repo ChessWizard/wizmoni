@@ -1,6 +1,7 @@
 export interface GraphResource {
   id: string;
   clusterId: string | null;
+  stackId?: string | null;
 }
 
 export interface GraphEdge {
@@ -17,6 +18,7 @@ export function dependencyEdges(graph: ProjectGraph): GraphEdge[] {
   const edges = graph.edges.filter((edge) => edge.from !== edge.to);
   for (const resource of graph.resources) {
     if (resource.clusterId) edges.push({ from: resource.clusterId, to: resource.id });
+    if (resource.stackId) edges.push({ from: resource.stackId, to: resource.id });
   }
   return edges;
 }
@@ -55,6 +57,8 @@ export function neighborhood(start: string, graph: ProjectGraph, hops: number): 
   walk(start, up, hops, seen);
   const cluster = graph.resources.find((resource) => resource.id === start)?.clusterId;
   if (cluster) for (const resource of graph.resources) if (resource.clusterId === cluster) seen.add(resource.id);
+  const stack = graph.resources.find((resource) => resource.id === start)?.stackId;
+  if (stack) for (const resource of graph.resources) if (resource.stackId === stack) seen.add(resource.id);
   return seen;
 }
 

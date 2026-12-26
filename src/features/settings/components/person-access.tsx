@@ -5,23 +5,27 @@ import type { ProjectRole } from '@/core/auth/access';
 import { PROJECT_ROLES } from '@/core/auth/access';
 import type { CleanAdvice } from '@/core/auth/advisor';
 import type { Area, ClaimOverrides, Claims } from '@/core/auth/claims';
-import { AREAS, AREA_GROUPS, CONSOLE_AREAS, areasOfSegment, claimChanges, claimsOf, levelAtLeast, permits } from '@/core/auth/claims';
-import { capClaims, capGrants, levelAllowed, rebase } from '@/core/auth/drafts';
+import { claimChanges, claimsOf, featureChanges, opensSegment, overridesOn, permits } from '@/core/auth/claims';
+import { capClaims, capGrants, rebase, sameClaims } from '@/core/auth/drafts';
+import type { Feature } from '@/core/auth/features';
 import type { Role } from '@/core/auth/roles';
 import { ROLES, canAssign } from '@/core/auth/roles';
 import type { AssistantGrants, AssistantOverrides } from '@/core/claude/access';
 import { ASSISTANT_GRANTS, FULL_ACCESS, assistantOf } from '@/core/claude/access';
+import { ClaimSwitch, ClaimTree } from '@/features/access/components/claim-tree';
+import { ProjectClaimsDialog } from '@/features/access/components/project-claims-dialog';
 import { PROJECT_SECTIONS } from '@/features/shell/nav';
 import { useTranslator } from '@/shared/i18n/provider';
 import { cn } from '@/shared/lib/cn';
+import { HelpTip } from '@/shared/ui/help-tip';
 import { Icon } from '@/shared/ui/icons';
-import { Chip, Notice } from '@/shared/ui/primitives';
-import { SelectBox } from '@/shared/ui/select-box';
+import { Notice } from '@/shared/ui/primitives';
+import { SelectBox, foldText } from '@/shared/ui/select-box';
 import type { FormResult } from '../actions';
 import { saveUserAccessAction } from '../role-actions';
 import { AdvicePanel } from './advice-panel';
 import { FormResultLine } from './form-result';
-import { LevelChip, LevelSteps } from './level-steps';
+import { LevelChip } from './level-steps';
 import type { AccessCatalog } from './roles-panel';
 
 export interface PersonAccessRow {
@@ -31,7 +35,8 @@ export interface PersonAccessRow {
   role: Role;
   claims: ClaimOverrides;
   assistant: AssistantOverrides;
-  projects: { slug: string; role: ProjectRole }[];
+  allProjects: boolean;
+  projects: { slug: string; role: ProjectRole; claims: ClaimOverrides }[];
 }
 
 export interface OwnAccess {
@@ -39,7 +44,19 @@ export interface OwnAccess {
   grants: AssistantGrants;
 }
 
-type ProjectDraft = Record<string, ProjectRole | null>;
+interface ProjectSetting {
+  role: ProjectRole | null;
+  claims: ClaimOverrides;
+}
+
+type ProjectDraft = Record<string, ProjectSetting>;
+
+const UNSET: ProjectSetting = { role: null, claims: {} };
+
+function sameSetting(a: ProjectSetting, b: ProjectSetting): boolean {
+  const keys = Object.keys({ ...a.claims, ...b.claims }) as (keyof ClaimOverrides)[];
+  return a.role === b.role && keys.every((key) => a.claims[key] === b.claims[key]);
+}
 
 export function effectiveClaims(catalog: AccessCatalog, person: Pick<PersonAccessRow, 'role' | 'claims'>): Claims {
   return claimsOf(person.role, { [person.role]: catalog.roles[person.role] }, person.claims);
@@ -51,7 +68,7 @@ export function effectiveGrants(catalog: AccessCatalog, person: Pick<PersonAcces
 
 function Preview({ claims, name }: { claims: Claims; name: string }) {
   const t = useTranslator();
-  const items = PROJECT_SECTIONS.flatMap((section) => section.items).map((item) => ({ ...item, open: areasOfSegment(item.segment).some((area) => permits({ claims }, area, 'view')) }));
+  const items = PROJECT_SECTIONS.flatMap((section) => section.items).map((item) => ({ ...item, open: opensSegment({ claims }, item.segment) }));
   const open = items.filter((item) => item.open).length;
   return (
     <div className="person-preview">
@@ -80,6 +97,120 @@ function Preview({ claims, name }: { claims: Claims; name: string }) {
   );
 }
 
+function ProjectAccessList({
+  person,
+  catalog,
+  me,
+  own,
+  role,
+  claims,
+  allProjects,
+  projects,
+  saved,
+  locked,
+  onChange,
+}: {
+  person: PersonAccessRow;
+  catalog: AccessCatalog;
+  me: { role: Role };
+  own: OwnAccess;
+  role: Role;
+  claims: Claims;
+  allProjects: boolean;
+  projects: ProjectDraft;
+  saved: ProjectDraft;
+  locked: boolean;
+  onChange: (next: { allProjects?: boolean; projects?: ProjectDraft }) => void;
+}) {
+  const t = useTranslator();
+  const [query, setQuery] = useState('');
+  const [editing, setEditing] = useState<string | null>(null);
+  const words = foldText(query.trim()).split(/\s+/).filter(Boolean);
+  const shown = catalog.projects.filter((project) => words.every((word) => foldText(`${project.name} ${project.slug}`).includes(word)));
+  const personal = overridesOn(catalog.roles[role], claims);
+  const opened = catalog.projects.filter((project) => {
+    const wanted = projects[project.slug]?.role ?? null;
+    return wanted ? wanted !== 'NONE' : allProjects && !project.restricted;
+  }).length;
+  const set = (slug: string, next: ProjectSetting) => onChange({ projects: { ...projects, [slug]: next } });
+  const dialog = editing ? catalog.projects.find((project) => project.slug === editing) : undefined;
+  const dialogRole = dialog ? (projects[dialog.slug]?.role ?? role) : role;
+  return (
+    <>
+      <div className="access-all">
+        <div className="claim-feature-text">
+          <strong className="small">{t('people.projects.all')}</strong>
+          <HelpTip icon="help" label={t('claims.tree.help', { name: t('people.projects.all') })}>
+            {t('people.projects.allHint')}
+          </HelpTip>
+        </div>
+        <ClaimSwitch on={allProjects} label={t('people.projects.all')} disabled={locked} onChange={(on) => onChange({ allProjects: on })} />
+      </div>
+      <div className="row spread wrap">
+        <span className="xs muted">{t('people.projects.count', { open: opened, total: catalog.projects.length })}</span>
+        {catalog.projects.length > 8 ? (
+          <label className="people-search access-search">
+            <Icon name="search" size={15} />
+            <span className="sr-only">{t('people.projects.search')}</span>
+            <input type="search" value={query} placeholder={t('people.projects.search')} onChange={(event) => setQuery(event.target.value)} />
+          </label>
+        ) : null}
+      </div>
+      {opened === 0 ? <Notice tone="warn">{t('people.projects.none')}</Notice> : null}
+      <div className="access-projects">
+        {shown.map((project) => {
+          const current = projects[project.slug] ?? UNSET;
+          const stored = saved[project.slug] ?? UNSET;
+          const above = stored.role !== null && stored.role !== 'NONE' && !canAssign(me.role, stored.role);
+          const byDefault = allProjects && !project.restricted;
+          const reachable = current.role ? current.role !== 'NONE' : byDefault;
+          const exceptions = Object.keys(current.claims).length;
+          return (
+            <div key={project.slug} className={cn('access-project', !sameSetting(current, stored) && 'is-changed', !reachable && 'is-closed')}>
+              <div className="access-project-name">
+                <span className="truncate" title={project.name}>
+                  {project.name}
+                </span>
+                {project.restricted ? <span className="xs faint">{t('claims.user.restricted')}</span> : null}
+              </div>
+              <div className="access-project-tools">
+                <SelectBox className="select select-sm" aria-label={t('people.projects.role', { project: project.name })} value={current.role ?? ''} disabled={locked || above} onChange={(event) => set(project.slug, { role: (event.target.value || null) as ProjectRole | null, claims: event.target.value === 'NONE' ? {} : current.claims })}>
+                  <option value="">{byDefault ? t('members.role.default') : t('members.role.NONE')}</option>
+                  {PROJECT_ROLES.filter((item) => (item === 'NONE' ? byDefault || current.role === 'NONE' : item === current.role || canAssign(me.role, item))).map((item) => (
+                    <option key={item} value={item}>
+                      {t(`members.role.${item}`)}
+                    </option>
+                  ))}
+                </SelectBox>
+                <button type="button" className={cn('btn btn-sm', exceptions > 0 && 'is-accent')} disabled={!reachable} onClick={() => setEditing(project.slug)}>
+                  <Icon name="shield" size={14} />
+                  {exceptions ? t('people.exceptions', { count: exceptions }) : t('people.projects.permissions')}
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {dialog ? (
+        <ProjectClaimsDialog
+          title={t('people.projects.dialog', { name: person.name, project: dialog.name })}
+          lede={t('people.projects.dialogLede', { role: t(`role.${dialogRole === 'NONE' ? role : dialogRole}`) })}
+          base={claimsOf(dialogRole === 'NONE' ? role : dialogRole, catalog.roles, personal, role)}
+          value={projects[dialog.slug]?.claims ?? {}}
+          own={own.claims}
+          disabled={locked}
+          confirmLabel={t('people.projects.take')}
+          onClose={() => setEditing(null)}
+          onSave={(overrides) => {
+            set(dialog.slug, { role: projects[dialog.slug]?.role ?? null, claims: overrides });
+            setEditing(null);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
 export function PersonAccess({
   person,
   people,
@@ -104,7 +235,12 @@ export function PersonAccess({
     () => ({
       claims: effectiveClaims(catalog, person),
       grants: effectiveGrants(catalog, person),
-      projects: Object.fromEntries(catalog.projects.map((project) => [project.slug, person.projects.find((item) => item.slug === project.slug)?.role ?? null])) as ProjectDraft,
+      projects: Object.fromEntries(
+        catalog.projects.map((project) => {
+          const found = person.projects.find((item) => item.slug === project.slug);
+          return [project.slug, found ? { role: found.role, claims: found.claims } : UNSET];
+        }),
+      ) as ProjectDraft,
     }),
     [catalog, person],
   );
@@ -112,64 +248,75 @@ export function PersonAccess({
   const [claims, setClaims] = useState<Claims>(saved.claims);
   const [grants, setGrants] = useState<AssistantGrants>(saved.grants);
   const [projects, setProjects] = useState<ProjectDraft>(saved.projects);
+  const [allProjects, setAllProjects] = useState(person.allProjects);
   const [result, setResult] = useState<FormResult | null>(null);
-  const [capped, setCapped] = useState<Area[]>([]);
+  const [capped, setCapped] = useState<{ areas: Area[]; features: Feature[] } | null>(null);
   const [pending, start] = useTransition();
   const base = catalog.roles[role];
   const grantBase = catalog.assistant[role];
   const baselines = [saved.claims, base];
   const locked = !editable || pending;
 
-  const report = (next: { role?: Role; claims?: Claims; grants?: AssistantGrants; projects?: ProjectDraft }) => {
-    const state = { role, claims, grants, projects, ...next };
+  const settingOf = (slug: string, from: ProjectDraft) => from[slug] ?? UNSET;
+
+  const report = (next: { role?: Role; claims?: Claims; grants?: AssistantGrants; projects?: ProjectDraft; allProjects?: boolean }) => {
+    const state = { role, claims, grants, projects, allProjects, ...next };
     if (next.role) setRole(next.role);
     if (next.claims) setClaims(next.claims);
     if (next.grants) setGrants(next.grants);
     if (next.projects) setProjects(next.projects);
+    if (next.allProjects !== undefined) setAllProjects(next.allProjects);
     setResult(null);
     onDirty(
       state.role !== person.role ||
-        AREAS.some((area) => state.claims[area] !== saved.claims[area]) ||
+        state.allProjects !== person.allProjects ||
+        !sameClaims(state.claims, saved.claims) ||
         ASSISTANT_GRANTS.some((grant) => state.grants[grant] !== saved.grants[grant]) ||
-        catalog.projects.some((project) => (state.projects[project.slug] ?? null) !== (saved.projects[project.slug] ?? null)),
+        catalog.projects.some((project) => !sameSetting(settingOf(project.slug, state.projects), settingOf(project.slug, saved.projects))),
     );
   };
 
-  const setArea = (areas: readonly Area[], from: Claims) => report({ claims: { ...claims, ...Object.fromEntries(areas.map((area) => [area, from[area]])) } });
-
   const changeRole = (next: Role) => report({ role: next, claims: rebase(claims, base, catalog.roles[next]), grants: rebase(grants, grantBase, catalog.assistant[next]) });
 
-  const take = (wanted: { role: Role; claims: Claims; grants?: AssistantGrants; projects?: ProjectDraft }) => {
+  const take = (wanted: { role: Role; claims: Claims; grants?: AssistantGrants; projects?: ProjectDraft; allProjects?: boolean }) => {
     const nextRole = canAssign(me.role, wanted.role) ? wanted.role : role;
-    const limit = [saved.claims, catalog.roles[nextRole]];
-    const fitted = capClaims(own.claims, wanted.claims, limit);
-    setCapped(fitted.capped);
+    const fitted = capClaims(own.claims, wanted.claims, [saved.claims, catalog.roles[nextRole]]);
+    setCapped(fitted.capped.length || fitted.closed.length ? { areas: fitted.capped, features: fitted.closed } : null);
+    const personal = overridesOn(catalog.roles[nextRole], fitted.claims);
+    const allowedProjects = Object.entries(wanted.projects ?? {}).flatMap(([slug, setting]): [string, ProjectSetting][] => {
+      if (setting.role && setting.role !== 'NONE' && !canAssign(me.role, setting.role)) return [];
+      const within = claimsOf(setting.role && setting.role !== 'NONE' ? setting.role : nextRole, catalog.roles, personal, nextRole);
+      return [[slug, { role: setting.role, claims: overridesOn(within, capClaims(own.claims, { ...within, ...setting.claims }, [within]).claims) }]];
+    });
     report({
       role: nextRole,
       claims: fitted.claims,
       ...(wanted.grants ? { grants: capGrants(own.grants, wanted.grants, [saved.grants, catalog.assistant[nextRole]]) } : {}),
-      ...(wanted.projects ? { projects: { ...projects, ...wanted.projects } } : {}),
+      ...(wanted.projects ? { projects: { ...projects, ...Object.fromEntries(allowedProjects) } } : {}),
+      ...(wanted.allProjects === undefined ? {} : { allProjects: wanted.allProjects }),
     });
   };
 
-  const applyAdvice = (advice: CleanAdvice) => take({ role: advice.role, claims: advice.claims, projects: Object.fromEntries(advice.projects.map((project) => [project.slug, project.role])) });
+  const applyAdvice = (advice: CleanAdvice) =>
+    take({ role: advice.role, claims: advice.claims, projects: Object.fromEntries(advice.projects.map((project) => [project.slug, { role: project.role, claims: settingOf(project.slug, projects).claims }])), ...(advice.allProjects === null ? {} : { allProjects: advice.allProjects }) });
 
   const discard = () => {
-    setCapped([]);
-    report({ role: person.role, claims: saved.claims, grants: saved.grants, projects: saved.projects });
+    setCapped(null);
+    report({ role: person.role, claims: saved.claims, grants: saved.grants, projects: saved.projects, allProjects: person.allProjects });
   };
 
   const save = () =>
     start(async () => {
-      const done = await saveUserAccessAction(person.id, { role, claims, assistant: grants, projects: catalog.projects.map((project) => ({ slug: project.slug, role: projects[project.slug] ?? null })) });
+      const done = await saveUserAccessAction(person.id, { role, claims, assistant: grants, allProjects, projects: catalog.projects.map((project) => ({ slug: project.slug, ...settingOf(project.slug, projects) })) });
       if (done && 'ok' in done) onSaved(done);
       else setResult(done);
     });
 
   const changes = claimChanges(saved.claims, claims);
+  const switches = featureChanges(saved.claims, claims).filter((change) => claims[change.feature] !== saved.claims[change.feature]);
   const grantChanges = ASSISTANT_GRANTS.filter((grant) => grants[grant] !== saved.grants[grant]);
-  const projectChanges = catalog.projects.filter((project) => (projects[project.slug] ?? null) !== (saved.projects[project.slug] ?? null));
-  const total = (role === person.role ? 0 : 1) + changes.length + grantChanges.length + projectChanges.length;
+  const projectChanges = catalog.projects.filter((project) => !sameSetting(settingOf(project.slug, projects), settingOf(project.slug, saved.projects)));
+  const total = (role === person.role ? 0 : 1) + (allProjects === person.allProjects ? 0 : 1) + changes.length + switches.length + grantChanges.length + projectChanges.length;
   const grantLocked = (grant: (typeof ASSISTANT_GRANTS)[number]) => !grants[grant] && !own.grants[grant] && !saved.grants[grant] && !grantBase[grant];
   const templates = people.filter((item) => item.id !== person.id && item.role !== 'OWNER');
 
@@ -207,7 +354,14 @@ export function PersonAccess({
               disabled={pending}
               onChange={(event) => {
                 const source = templates.find((item) => item.id === event.target.value);
-                if (source) take({ role: source.role, claims: effectiveClaims(catalog, source), grants: effectiveGrants(catalog, source) });
+                if (source)
+                  take({
+                    role: source.role,
+                    claims: effectiveClaims(catalog, source),
+                    grants: effectiveGrants(catalog, source),
+                    allProjects: source.allProjects,
+                    projects: Object.fromEntries(catalog.projects.map((project) => [project.slug, source.projects.find((item) => item.slug === project.slug) ?? UNSET])),
+                  });
               }}
             >
               <option value="">{t('people.copy.placeholder')}</option>
@@ -219,7 +373,7 @@ export function PersonAccess({
             </SelectBox>
           </div>
         ) : null}
-        {capped.length ? <Notice tone="warn">{t('people.capped', { areas: capped.map((area) => t(`claims.area.${area}`)).join(', ') })}</Notice> : null}
+        {capped ? <Notice tone="warn">{t('people.capped', { areas: [...capped.areas.map((area) => t(`claims.area.${area}`)), ...capped.features.map((feature) => t(`claims.feature.${feature}`))].join(', ') })}</Notice> : null}
       </section>
 
       {editable ? (
@@ -232,61 +386,22 @@ export function PersonAccess({
         </details>
       ) : null}
 
+      {catalog.projects.length && role !== 'OWNER' ? (
+        <section className="person-block">
+          <header className="person-block-head">
+            <h4>{t('claims.user.projects')}</h4>
+            <p className="xs muted">{t('claims.user.projectsHint')}</p>
+          </header>
+          <ProjectAccessList person={person} catalog={catalog} me={me} own={own} role={role} claims={claims} allProjects={allProjects} projects={projects} saved={saved.projects} locked={locked} onChange={report} />
+        </section>
+      ) : null}
+
       <section className="person-block">
         <header className="person-block-head">
           <h4>{t('people.areas.title')}</h4>
           <p className="xs muted">{t('people.areas.lede')}</p>
         </header>
-        {AREA_GROUPS.map((group) => {
-          const own_ = group.areas.filter((area) => claims[area] !== base[area]);
-          return (
-            <div key={group.id} className="perm-group" role="group" aria-label={t(`claims.group.${group.id}`)}>
-              <div className="perm-group-head">
-                <span className="eyebrow">{t(`claims.group.${group.id}`)}</span>
-                {own_.length ? <Chip tone="accent">{t('claims.user.overrides', { count: own_.length })}</Chip> : null}
-                {own_.length && editable ? (
-                  <button type="button" className="link-btn" disabled={pending} onClick={() => setArea(group.areas, base)}>
-                    {t('people.resetGroup')}
-                  </button>
-                ) : null}
-              </div>
-              {group.areas.map((area) => {
-                const differs = claims[area] !== base[area];
-                const raised = differs && levelAtLeast(claims[area], base[area]);
-                return (
-                  <div key={area} className={cn('perm-row', differs && (raised ? 'is-raised' : 'is-lowered'))}>
-                    <div className="perm-text">
-                      <div className="perm-name">
-                        {t(`claims.area.${area}`)}
-                        {(CONSOLE_AREAS as readonly Area[]).includes(area) ? <span className="xs faint">{t('claims.consoleWide')}</span> : null}
-                        {differs ? (
-                          <span className="perm-flag">
-                            {raised ? t('people.raised') : t('people.lowered')}
-                            {editable ? (
-                              <button type="button" className="link-btn" disabled={pending} onClick={() => setArea([area], base)}>
-                                {t('people.reset')}
-                              </button>
-                            ) : null}
-                          </span>
-                        ) : null}
-                      </div>
-                      <div className="xs muted">{t(`claims.area.${area}Hint`)}</div>
-                    </div>
-                    <LevelSteps
-                      value={claims[area]}
-                      base={base[area]}
-                      label={t(`claims.area.${area}`)}
-                      disabled={locked}
-                      locked={(level) => !levelAllowed(level, area, own.claims, baselines)}
-                      onChange={(level) => report({ claims: { ...claims, [area]: level } })}
-                    />
-                  </div>
-                );
-              })}
-            </div>
-          );
-        })}
-        <p className="xs muted">{t('people.areas.legend')}</p>
+        <ClaimTree claims={claims} base={base} own={own.claims} baselines={baselines} disabled={locked} onChange={(next) => report({ claims: next })} />
       </section>
 
       <section className="person-block">
@@ -316,38 +431,6 @@ export function PersonAccess({
         ) : null}
       </section>
 
-      {catalog.projects.length && person.role !== 'OWNER' ? (
-        <section className="person-block">
-          <header className="person-block-head">
-            <h4>{t('claims.user.projects')}</h4>
-            <p className="xs muted">{t('claims.user.projectsHint')}</p>
-          </header>
-          <div className="access-projects">
-            {catalog.projects.map((project) => {
-              const current = projects[project.slug] ?? null;
-              const stored = saved.projects[project.slug] ?? null;
-              const above = stored !== null && stored !== 'NONE' && !canAssign(me.role, stored);
-              return (
-                <label key={project.slug} className={cn('access-project', current !== stored && 'is-changed')}>
-                  <span className="truncate" title={project.name}>
-                    {project.name}
-                    {project.restricted ? <span className="xs faint"> · {t('claims.user.restricted')}</span> : null}
-                  </span>
-                  <SelectBox className="select select-sm" value={current ?? ''} disabled={locked || above} onChange={(event) => report({ projects: { ...projects, [project.slug]: (event.target.value || null) as ProjectRole | null } })}>
-                    <option value="">{t('members.role.default')}</option>
-                    {PROJECT_ROLES.filter((item) => item === 'NONE' || item === current || canAssign(me.role, item)).map((item) => (
-                      <option key={item} value={item}>
-                        {t(`members.role.${item}`)}
-                      </option>
-                    ))}
-                  </SelectBox>
-                </label>
-              );
-            })}
-          </div>
-        </section>
-      ) : null}
-
       <section className="person-block">
         <header className="person-block-head">
           <h4>{t('people.preview.title', { name: person.name })}</h4>
@@ -366,6 +449,10 @@ export function PersonAccess({
                   {t(`claims.area.${change.area}`)} <LevelChip level={change.from} /> → <LevelChip level={change.to} />
                 </span>
               ))}
+              {switches.map((change) => (
+                <span key={change.feature}>{t(change.open ? 'people.bar.opened' : 'people.bar.closed', { feature: t(`claims.feature.${change.feature}`) })}</span>
+              ))}
+              {allProjects !== person.allProjects ? <span>{t(allProjects ? 'people.bar.allOn' : 'people.bar.allOff')}</span> : null}
               {grantChanges.length ? <span>{t('people.bar.grants', { count: grantChanges.length })}</span> : null}
               {projectChanges.length ? <span>{t('people.bar.projects', { count: projectChanges.length })}</span> : null}
             </div>

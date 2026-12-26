@@ -119,7 +119,7 @@ describe.skipIf(!url)('assistant conversations: cursor pages and search on Postg
     const project = await prisma.project.create({ data: { slug: `convo-act-${suffix}`, name: `convo act ${suffix}` } });
     const other = await prisma.project.create({ data: { slug: `convo-act-other-${suffix}`, name: `convo act other ${suffix}`, restricted: true } });
     projects.push(project.id, other.id);
-    const created = await prisma.user.create({ data: { email: `convo-viewer-${suffix}@example.test`, name: `viewer ${suffix}`, passwordHash: 'x', role: 'VIEWER' } });
+    const created = await prisma.user.create({ data: { email: `convo-viewer-${suffix}@example.test`, name: `viewer ${suffix}`, passwordHash: 'x', allProjects: true, role: 'VIEWER' } });
     users.push(created.id);
     fake.user = { id: created.id, email: created.email, name: created.name, role: 'VIEWER', locale: null };
     const id = await chat(project.id, 'Capacity of the fulfiller workers', base, [['user', 'How many workers do we need?']]);

@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import type { AttentionTab } from '@/core/onprem/attention';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { OnpremView } from '@/services/onprem/view';
 import type { RemoteServerView } from '@/services/remote/view';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -11,7 +12,7 @@ import type { IconName } from '@/shared/ui/icons';
 import { ButtonLink, Empty, PageHead, Panel } from '@/shared/ui/primitives';
 import { TabNav } from '@/shared/ui/tab-nav';
 import type { OnpremTab } from '../tabs';
-import { ONPREM_TABS } from '../tabs';
+import { ONPREM_TABS, ONPREM_TAB_FEATURE } from '../tabs';
 import { InstallationForm } from './installation-form';
 import type { Flash, Rights } from './onprem-bits';
 import { AccessMark, ChannelChip, FlashNote } from './onprem-bits';
@@ -25,6 +26,7 @@ import { OnpremUpgrades } from './onprem-upgrades';
 const TAB_ICON: Record<OnpremTab, IconName> = { overview: 'overview', licence: 'shield', upgrades: 'rocket', servers: 'server', remote: 'link', settings: 'settings' };
 
 function SetUp({ data, rights, onFlash }: { data: OnpremView; rights: Rights; onFlash: (flash: Flash) => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const ready = data.products.length > 0;
   return (
@@ -55,7 +57,7 @@ function SetUp({ data, rights, onFlash }: { data: OnpremView; rights: Rights; on
       </div>
       {ready ? (
         <Panel title={t('onprem.setup.form')} icon="server">
-          {rights.configure ? <InstallationForm data={data} onSaved={onFlash} /> : <p className="small muted">{t('onprem.setup.ask')}</p>}
+          {allowed('onprem.manage') ? <InstallationForm data={data} onSaved={onFlash} /> : <p className="small muted">{t('onprem.setup.ask')}</p>}
         </Panel>
       ) : null}
     </>
@@ -63,6 +65,7 @@ function SetUp({ data, rights, onFlash }: { data: OnpremView; rights: Rights; on
 }
 
 export function OnpremScreen({ data, remote, tab, rights }: { data: OnpremView; remote: RemoteServerView[]; tab: OnpremTab; rights: Rights }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const now = useNow();
   const [note, setNote] = useState<{ tab: OnpremTab; flash: Flash } | null>(null);
@@ -91,7 +94,7 @@ export function OnpremScreen({ data, remote, tab, rights }: { data: OnpremView; 
       {installation ? (
         <TabNav
           label={t('onprem.title')}
-          items={ONPREM_TABS.map((name) => ({
+          items={ONPREM_TABS.filter((name) => !ONPREM_TAB_FEATURE[name] || allowed(ONPREM_TAB_FEATURE[name])).map((name) => ({
             href: name === 'overview' ? base : `${base}?tab=${name}`,
             label: (
               <>
@@ -111,7 +114,7 @@ export function OnpremScreen({ data, remote, tab, rights }: { data: OnpremView; 
       {installation && tab === 'upgrades' ? <OnpremUpgrades data={data} installation={installation} rights={rights} onFlash={onFlash} /> : null}
       {installation && tab === 'servers' ? <OnpremServers data={data} installation={installation} rights={rights} onFlash={onFlash} /> : null}
       {installation && tab === 'remote' ? <OnpremRemote data={data} installation={installation} servers={remote} rights={rights} onFlash={onFlash} /> : null}
-      {installation && tab === 'settings' ? <OnpremSettings data={data} installation={installation} rights={rights} onFlash={onFlash} /> : null}
+      {installation && tab === 'settings' ? <OnpremSettings data={data} installation={installation} onFlash={onFlash} /> : null}
     </div>
   );
 }

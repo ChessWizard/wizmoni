@@ -1,7 +1,9 @@
+import type { BotChannel } from '@prisma/client';
 import type { CheckContext, FlowIssue, KnownFlow } from '@/core/botflow/check';
 import { blocking, checkFlow, isPublicBase, knownFlow } from '@/core/botflow/check';
 import type { FlowDefinition, FlowView } from '@/core/botflow/model';
 import { linkedFlows } from '@/core/botflow/model';
+import type { FlowTiming } from '@/core/botflow/schedule';
 import type { OutsideMode } from '@/core/bots/model';
 import type { WhatsAppStored } from '@/core/whatsapp/model';
 import { numberLabel, whatsappStoredSchema } from '@/core/whatsapp/model';
@@ -19,6 +21,7 @@ export interface FlowNumber {
   phone: string;
   enabled: boolean;
   base: string;
+  heardAt: number | null;
 }
 
 export interface FlowSetup {
@@ -45,6 +48,7 @@ export interface FlowCardView {
   problems: number;
   linked: number;
   stats: FlowStats | null;
+  timing: FlowTiming;
 }
 
 export interface FlowsDetail {
@@ -69,19 +73,26 @@ export interface FlowEditorData {
   started: number;
 }
 
-export async function flowNumbers(botId: string): Promise<{ number: FlowNumber; settings: WhatsAppStored }[]> {
-  const rows = await prisma.botChannel.findMany({ where: { botId, provider: 'whatsapp' }, orderBy: { createdAt: 'asc' } });
+export function numbersOf(rows: readonly BotChannel[]): { number: FlowNumber; settings: WhatsAppStored }[] {
   return rows.flatMap((row) => {
+    if (row.provider !== 'whatsapp') return [];
     const settings = channelSettings(row, whatsappStoredSchema);
     if (!settings) return [];
-    return [{ number: { id: row.id, via: settings.via, phone: numberLabel(settings).replace(/\D/g, ''), enabled: row.enabled, base: settings.webhookBase || publicUrl('') || '' }, settings }];
+    return [{ number: { id: row.id, via: settings.via, phone: numberLabel(settings).replace(/\D/g, ''), enabled: row.enabled, base: settings.webhookBase || publicUrl('') || '', heardAt: row.lastEventAt?.getTime() ?? null }, settings }];
   });
+}
+
+export async function flowNumbers(botId: string): Promise<{ number: FlowNumber; settings: WhatsAppStored }[]> {
+  return numbersOf(await prisma.botChannel.findMany({ where: { botId, provider: 'whatsapp' }, orderBy: { createdAt: 'asc' } }));
+}
+
+export function setupOf(numbers: FlowNumber[], claude: boolean): FlowSetup {
+  return { numbers, gateway: numbers.some((number) => number.via === 'gateway'), claude, base: numbers.find((number) => number.enabled && number.base)?.base || numbers.find((number) => number.base)?.base || publicUrl('') || '' };
 }
 
 export async function flowSetup(botId: string): Promise<FlowSetup> {
   const [rows, key] = await Promise.all([flowNumbers(botId), anthropicKey()]);
-  const numbers = rows.map((row) => row.number);
-  return { numbers, gateway: numbers.some((number) => number.via === 'gateway'), claude: Boolean(key.key), base: numbers.find((number) => number.enabled && number.base)?.base || numbers.find((number) => number.base)?.base || publicUrl('') || '' };
+  return setupOf(rows.map((row) => row.number), Boolean(key.key));
 }
 
 export function otherFlow(record: Pick<FlowRecord, 'id' | 'name' | 'description' | 'enabled' | 'definition'>): OtherFlow {
@@ -116,6 +127,7 @@ export async function flowsDetail(botId: string): Promise<FlowsDetail> {
       problems: blocking(checkFlow(record.definition, checkContextOf(record.id, setup, others.filter((flow) => flow.id !== record.id), names))).length,
       linked: closureOf(records, linkedFlows(record.definition), record.id).length,
       stats: stats.get(record.id) ?? null,
+      timing: record.timing,
     })),
   };
 }

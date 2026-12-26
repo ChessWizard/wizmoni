@@ -1,4 +1,3 @@
-import { permits } from '@/core/auth/claims';
 import { notFound } from 'next/navigation';
 import { WATCH_HORIZON_MS } from '@/core/delivery/regression';
 import { requireUser } from '@/services/auth/guard';
@@ -10,7 +9,7 @@ import { serverTranslator } from '@/services/panel/translator';
 import { AutoRefresh } from '@/shared/ui/auto-refresh';
 import { ButtonLink, Notice, PageHead, Trail } from '@/shared/ui/primitives';
 import { PullDetailView } from '@/features/delivery/components/pull-detail';
-import { loadProjectArea } from '@/features/projects/load';
+import { loadProjectFeature } from '@/features/projects/load';
 import type { MessageKey } from '@/shared/i18n/translate';
 
 function renderedAt(): number {
@@ -28,7 +27,7 @@ function live(detail: PullDetail, now: number): boolean {
 
 export default async function PullPage({ params }: { params: Promise<{ slug: string; repositoryId: string; number: string }> }) {
   const { slug, repositoryId, number } = await params;
-  const [, project, t] = await Promise.all([requireUser(), loadProjectArea(slug, 'delivery'), serverTranslator()]);
+  const [, project, t] = await Promise.all([requireUser(), loadProjectFeature(slug, 'delivery.pulls'), serverTranslator()]);
   const parsed = Number(number);
   if (!Number.isInteger(parsed) || parsed <= 0) notFound();
   const base = `/p/${project.slug}/delivery`;
@@ -52,7 +51,7 @@ export default async function PullPage({ params }: { params: Promise<{ slug: str
         title={detail ? detail.pull.title : t('delivery.pull.title', { number: parsed })}
       />
       {detail ? (
-        <PullDetailView project={ref} detail={detail} targets={targets} canOperate={permits(project.access, 'delivery', 'operate')} canConfigure={permits(project.access, 'delivery', 'configure')} />
+        <PullDetailView project={ref} detail={detail} targets={targets} />
       ) : (
         <div className="stack">
           <Notice tone="crit">{error ?? t('delivery.error.notFound')}</Notice>

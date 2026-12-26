@@ -1,4 +1,5 @@
 import { readState, remoteKeysIn } from '@/core/remote/model';
+import { ownersOf } from '@/core/stacks/members';
 import { prisma } from '@/services/db/client';
 
 export async function foreignAddress(projectId: string, value: unknown): Promise<boolean> {
@@ -12,7 +13,7 @@ export async function hiddenFromAssistant(projectId: string): Promise<Set<string
   const links = await prisma.remoteLink.findMany({ where: { server: { installation: { projectId } } }, select: { key: true, state: true } });
   const closed = new Set(links.filter((link) => !readState(link.state).allow.includes('assistant')).map((link) => link.key));
   if (!closed.size) return new Set();
-  const resources = await prisma.resource.findMany({ where: { projectId }, select: { id: true, clusterId: true, config: true } });
+  const resources = await prisma.resource.findMany({ where: { projectId }, select: { id: true, clusterId: true, stackId: true, config: true } });
   const hidden = resources.filter((resource) => remoteKeysIn(resource.config).some((key) => closed.has(key)));
-  return new Set(hidden.flatMap((resource) => (resource.clusterId ? [resource.id, resource.clusterId] : [resource.id])));
+  return new Set(hidden.flatMap((resource) => [resource.id, ...ownersOf(resource.id, resources)]));
 }

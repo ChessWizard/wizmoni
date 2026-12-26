@@ -15,6 +15,7 @@ import { Chip, Empty, Notice, PageHead, Panel, Trail } from '@/shared/ui/primiti
 import { rolloutAction, setTrafficAction } from '../actions';
 import { DeployPanel, RevisionDetail } from './revision-deploy';
 import { CURRENT_TEMPLATE } from '@/core/revisions/template';
+import { useAllowed } from '@/features/access/components/access-provider';
 
 /**
  * What a service has deployed and where its traffic goes. Cloud Run revisions get a split
@@ -114,7 +115,8 @@ function SplitEditor({ resourceId, view }: { resourceId: string; view: Revisions
   );
 }
 
-export function RevisionsScreen({ slug, resource, view, canOperate }: { slug: string; resource: { id: string; name: string }; view: RevisionsView; canOperate: boolean }) {
+export function RevisionsScreen({ slug, resource, view }: { slug: string; resource: { id: string; name: string }; view: RevisionsView }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const router = useRouter();
@@ -138,7 +140,7 @@ export function RevisionsScreen({ slug, resource, view, canOperate }: { slug: st
         title={resource.name}
         lede={t(isRun ? 'revisions.lede.cloudRun' : 'revisions.lede.kubernetes')}
         actions={
-          canOperate && !isRun ? (
+          allowed('resources.revisions.change') && !isRun ? (
             <>
               <ConfirmButton icon="refresh" label={t('revisions.restart')} title={t('revisions.restart')} body={t('revisions.restartBody')} confirmLabel={t('revisions.restart')} onConfirm={() => rollout('restart')} />
               {view.kind === 'deployment' ? (
@@ -167,7 +169,7 @@ export function RevisionsScreen({ slug, resource, view, canOperate }: { slug: st
                   <th>{t('revisions.col.ready')}</th>
                   <th>{t('revisions.col.image')}</th>
                   <th>{t('revisions.col.detail')}</th>
-                  {canOperate || isRun ? <th /> : null}
+                  {allowed('resources.revisions.change') || isRun ? <th /> : null}
                 </tr>
               </thead>
               <tbody>
@@ -197,7 +199,7 @@ export function RevisionsScreen({ slug, resource, view, canOperate }: { slug: st
                       {row.image || '—'}
                     </td>
                     <td className="xs">{row.detail || '—'}</td>
-                    {canOperate || isRun ? (
+                    {allowed('resources.revisions.change') || isRun ? (
                       <td>
                         <span className="row">
                         {isRun && row.config ? (
@@ -206,7 +208,7 @@ export function RevisionsScreen({ slug, resource, view, canOperate }: { slug: st
                             {t('revisions.details')}
                           </button>
                         ) : null}
-                        {canOperate && isRun && row.ready !== false && (row.sharePct ?? 0) < 100 ? (
+                        {allowed('resources.revisions.change') && isRun && row.ready !== false && (row.sharePct ?? 0) < 100 ? (
                           <ConfirmButton
                             small
                             icon="split"
@@ -221,7 +223,7 @@ export function RevisionsScreen({ slug, resource, view, canOperate }: { slug: st
                             }}
                           />
                         ) : null}
-                        {canOperate && !isRun && view.kind === 'deployment' && !row.current ? (
+                        {allowed('resources.revisions.change') && !isRun && view.kind === 'deployment' && !row.current ? (
                           <ConfirmButton small icon="refresh" label={t('revisions.rollback')} title={t('revisions.rollback')} body={t('revisions.rollbackBody', { revision: row.name })} confirmLabel={t('revisions.rollback')} onConfirm={() => rollout('undo', row.name)} />
                         ) : null}
                         </span>
@@ -230,8 +232,8 @@ export function RevisionsScreen({ slug, resource, view, canOperate }: { slug: st
                   </tr>
                   {open === row.name ? (
                     <tr>
-                      <td colSpan={canOperate || isRun ? 7 : 6}>
-                        <RevisionDetail resourceId={resource.id} row={row} view={view} canOperate={canOperate} onRedeploy={redeploy} />
+                      <td colSpan={allowed('resources.revisions.change') || isRun ? 7 : 6}>
+                        <RevisionDetail resourceId={resource.id} row={row} view={view} onRedeploy={redeploy} />
                       </td>
                     </tr>
                   ) : null}
@@ -244,8 +246,8 @@ export function RevisionsScreen({ slug, resource, view, canOperate }: { slug: st
           <Empty title={t('revisions.empty')} />
         )}
       </Panel>
-      {isRun && canOperate && view.rows.length ? <SplitEditor resourceId={resource.id} view={view} /> : null}
-      {isRun && canOperate && !view.error ? (
+      {isRun && allowed('resources.revisions.change') && view.rows.length ? <SplitEditor resourceId={resource.id} view={view} /> : null}
+      {isRun && allowed('resources.revisions.change') && !view.error ? (
         <div id="revision-deploy">
           <DeployPanel key={source} resourceId={resource.id} view={view} source={source} onSource={setSource} />
         </div>

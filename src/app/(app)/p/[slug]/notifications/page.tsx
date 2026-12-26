@@ -1,4 +1,4 @@
-import { permits } from '@/core/auth/claims';
+import { allows } from '@/core/auth/claims';
 import { decryptSecret } from '@/services/auth/crypto';
 import { channelEditView, channelTarget, readChannelConfig } from '@/core/notifications/channels';
 import type { ChannelEditView } from '@/core/notifications/channels';
@@ -15,7 +15,7 @@ import { loadProjectArea } from '@/features/projects/load';
 export default async function NotificationsPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const [, project] = await Promise.all([requireUser(), loadProjectArea(slug, 'notifications')]);
-  const canConfigure = permits(project.access, 'notifications', 'configure');
+  const managesChannels = allows(project.access, 'notifications.channels');
   const [first, unread, channels, mailReady] = await Promise.all([
     getLocale().then((locale) => notificationsPage(project.id, null, undefined, locale)),
     unreadCount(project.id),
@@ -29,7 +29,6 @@ export default async function NotificationsPage({ params }: { params: Promise<{ 
   return (
     <NotificationsScreen
       project={{ id: project.id, slug: project.slug }}
-      canConfigure={canConfigure}
       mailReady={mailReady}
       first={first}
       unread={unread}
@@ -41,7 +40,7 @@ export default async function NotificationsPage({ params }: { params: Promise<{ 
         locale: channel.locale === 'tr' ? ('tr' as const) : ('en' as const),
         kinds: Array.isArray(channel.kinds) ? (channel.kinds as string[]) : [],
         enabled: channel.enabled,
-        config: canConfigure ? editViewOf(channel.kind, decryptSecret(channel.secret)) : null,
+        config: managesChannels ? editViewOf(channel.kind, decryptSecret(channel.secret)) : null,
         target: targetOf(channel.kind, decryptSecret(channel.secret)),
         createdAt: channel.createdAt.getTime(),
         deliveries: channel.deliveries.map((delivery) => ({ ok: delivery.ok, error: delivery.error, at: delivery.at.getTime() })),

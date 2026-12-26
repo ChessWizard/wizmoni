@@ -64,6 +64,13 @@ export interface ApiDerived {
   produces: ProducePerf[];
 }
 
+export type ApiView = Omit<ApiDerived, 'kind'> & { kind: 'api' | 'webapp' };
+
+export function apiView(derived: unknown): ApiView | null {
+  const kind = (derived as { kind?: string } | null | undefined)?.kind;
+  return kind === 'api' || kind === 'webapp' ? (derived as ApiView) : null;
+}
+
 /** The health check as an endpoint check, so both are made and judged the same way. */
 export function healthEndpointConfig(health: ApiHealthConfig): EndpointConfig {
   return { ...health, slowMs: health.timeoutMs };

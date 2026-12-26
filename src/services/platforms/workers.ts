@@ -1,5 +1,5 @@
 import type { ApiConfig, WorkerConfig, WorkerPlatform, WorkerSecret } from '@/core/resources/kinds';
-import { assertNever } from '@/core/resources/kinds';
+import { assertNever, runsOnPlatform, servesHttp } from '@/core/resources/kinds';
 import type { PlatformInfo } from '@/core/workers/derive';
 import { EMPTY_PLATFORM } from '@/core/workers/derive';
 import { dockerWorkerInfo, scaleCompose } from '@/services/docker/engine';
@@ -52,9 +52,9 @@ export async function platformInfo(target: PlatformTarget, credentialId: string 
 
 async function workerOf(workerId: string): Promise<{ worker: NonNullable<Awaited<ReturnType<typeof getResource>>>; config: PlatformTarget; secret: WorkerSecret }> {
   const worker = await getResource(workerId);
-  if (!worker || (worker.kind !== 'worker' && worker.kind !== 'api')) throw new Error('The service no longer exists.');
-  const target = worker.kind === 'api' ? (worker.config as ApiConfig) : (worker.config as WorkerConfig);
-  const resolved = await withConnection(target, worker.credentialId, worker.kind === 'api' ? await apiSecretOf(workerId) : await workerSecretOf(workerId));
+  if (!worker || !runsOnPlatform(worker.kind)) throw new Error('The service no longer exists.');
+  const target = worker.config as WorkerConfig | ApiConfig;
+  const resolved = await withConnection(target, worker.credentialId, servesHttp(worker.kind) ? await apiSecretOf(workerId) : await workerSecretOf(workerId));
   return { worker, ...resolved };
 }
 

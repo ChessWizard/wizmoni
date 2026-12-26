@@ -73,11 +73,6 @@ export const EXPLORE_TOOLS: ToolDefinition[] = [
     input_schema: { type: 'object', properties: { limit: LIMIT(200, 50) } },
   },
   {
-    name: 'get_security',
-    description: 'The security inventory of the project: exposed ports, keys and tokens with their age and state, certificates and accepted risks.',
-    input_schema: { type: 'object', properties: {} },
-  },
-  {
     name: 'search_audit',
     description: 'The audit log: who did what and when, newest first. Filter by kind prefix (e.g. explorer.read, logs.read, settings.), a person (name or email) and a time range. scope "console" also returns console-wide events.',
     input_schema: {

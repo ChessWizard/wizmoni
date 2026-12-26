@@ -122,7 +122,7 @@ describe.skipIf(!url)('environments on PostgreSQL', () => {
 
   const person = async (name: string, role: Role, claims?: Record<string, string>, password = 'x') => {
     const { prisma } = await load();
-    return prisma.user.create({ data: { email: `${name}@${domain}`, name, role, passwordHash: password, ...(claims ? { claims } : {}) } });
+    return prisma.user.create({ data: { email: `${name}@${domain}`, name, role, passwordHash: password, allProjects: true, ...(claims ? { claims } : {}) } });
   };
   const signIn = (user: { id: string; role: string; claims: unknown; name: string }) => {
     session.user = { id: user.id, role: user.role, claims: user.claims ?? {}, name: user.name, email: '' };

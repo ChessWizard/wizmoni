@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState, useTransition } from 'react';
 import useSWR from 'swr';
 import type { CostGranularity, CostGroup, CostGroupRow, CostMetric, CostRange } from '@/core/costs/query';
 import { COST_GROUPS, COST_RANGES, costQueryParams, OTHER, UNASSIGNED } from '@/core/costs/query';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { translateDynamic } from '@/shared/i18n/translate';
 import { useLocale, useNumberLocale, useTranslator } from '@/shared/i18n/provider';
@@ -65,7 +66,6 @@ export function CostsScreen({
   scope,
   initial,
   resources,
-  canConfigure,
   embedded = false,
   children,
 }: {
@@ -74,10 +74,10 @@ export function CostsScreen({
   scope: CostsScope;
   initial: CostsInitial;
   resources: PickableResource[];
-  canConfigure: boolean;
   embedded?: boolean;
   children?: ReactNode;
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const locale = useLocale();
   const numberLocale = useNumberLocale();
@@ -373,7 +373,7 @@ export function CostsScreen({
                       <th>{t('costs.col.item')}</th>
                       <th className="hide-sm">{t('costs.group.service')}</th>
                       <th className="num">{t('costs.col.total')}</th>
-                      {canConfigure ? <th>{t('costs.col.assign')}</th> : null}
+                      {allowed('costs.rates') ? <th>{t('costs.col.assign')}</th> : null}
                     </tr>
                   </thead>
                   <tbody>
@@ -387,7 +387,7 @@ export function CostsScreen({
                         </td>
                         <td className="hide-sm small">{item.service}</td>
                         <td className="num">{money.full(item.total)}</td>
-                        {canConfigure ? (
+                        {allowed('costs.rates') ? (
                           <td>
                             <SelectBox
                               className="select input-sm"

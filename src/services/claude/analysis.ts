@@ -4,11 +4,15 @@ import type { AnalysisTrigger } from '@/core/claude/scopes';
 import { processOfTrigger, resolveChoice } from '@/core/claude/processes';
 import { analysisEngine, languageOf, scopeOf } from '@/core/claude/scopes';
 import type { AnalysisKind, Effort, OutputLanguage, Risk } from '@/core/claude/prompts';
-import { ANALYSIS_INSTRUCTION, CAPACITY_INSTRUCTION, HISTORY_INSTRUCTION, REVIEW_INSTRUCTION, SYSTEM_INSTRUCTION, followUpInstruction, isOutputLanguage, languageInstruction, riskRank } from '@/core/claude/prompts';
+import { ANALYSIS_INSTRUCTION, CAPACITY_INSTRUCTION, HISTORY_INSTRUCTION, REVIEW_INSTRUCTION, SECURITY_INSTRUCTION, SYSTEM_INSTRUCTION, followUpInstruction, isOutputLanguage, languageInstruction, riskRank } from '@/core/claude/prompts';
+import type { EngineFile } from '@/core/files/claude';
+import { keptFiles } from '@/core/files/claude';
 import { describeError } from '@/core/format/errors';
 import { severityRank } from '@/core/rules/types';
+import type { SecuritySubject } from '@/core/security/subjects';
 import { readyAgentFor } from '@/services/agent/registry';
 import { prisma } from '@/services/db/client';
+import { attachFiles, engineFiles, filesOfAnalyses } from '@/services/files/store';
 import { onFinding } from '@/services/insights/findings';
 import { notify } from '@/services/notifications/notify';
 import { hiddenFromAssistant } from '@/services/remote/addresses';
@@ -49,6 +53,8 @@ export interface StartAnalysis {
   /** Words shown in the list for a capacity or system analysis: the scenario or the question. */
   label?: string | null;
   followUp?: FollowUp | null;
+  subject?: SecuritySubject | null;
+  files?: readonly string[];
 }
 
 export interface FollowUp {
@@ -68,7 +74,7 @@ export async function startAnalysis(input: StartAnalysis): Promise<string> {
   const trigger = input.trigger ?? 'manual';
   const settings = await assistantSettings();
   const engine = analysisEngine(settings, trigger);
-  const choice = resolveChoice(settings, await projectClaude(input.projectId), processOfTrigger(trigger), { model: input.model, effort: input.effort });
+  const choice = resolveChoice(settings, await projectClaude(input.projectId), input.kind === 'security' && trigger === 'manual' ? 'security' : processOfTrigger(trigger), { model: input.model, effort: input.effort });
   const model = choice.model;
   const effort: Effort = choice.effort;
   const language = languageOf(settings, trigger, isOutputLanguage(input.language) ? input.language : null);
@@ -89,11 +95,13 @@ export async function startAnalysis(input: StartAnalysis): Promise<string> {
         ...(finding && !input.followUp ? { params: findingParams(finding) } : {}),
         ...(input.report !== undefined ? { report: input.report as object } : {}),
         ...(input.label ? { label: input.label.slice(0, 200) } : {}),
+        ...(input.subject ? { subject: { ...input.subject } } : {}),
         ...(input.followUp ? { followUp: { parentId: input.followUp.parentId, rootId: input.followUp.rootId, question: input.followUp.question } } : {}),
       },
       createdById: input.userId ?? null,
     },
   });
+  await attachFiles(input.files ?? [], { analysisId: row.id });
   if (engine === 'agent' && !agent) {
     await prisma.analysis.update({
       where: { id: row.id },
@@ -113,6 +121,7 @@ function instructionFor(kind: AnalysisKind, params: Record<string, string | numb
   if (kind === 'project') return REVIEW_INSTRUCTION;
   if (kind === 'capacity') return CAPACITY_INSTRUCTION;
   if (kind === 'system') return SYSTEM_INSTRUCTION;
+  if (kind === 'security') return SECURITY_INSTRUCTION;
   if (kind === 'finding' && params) return `${ANALYSIS_INSTRUCTION}${placeholderInstruction(params)}`;
   return ANALYSIS_INSTRUCTION;
 }
@@ -125,7 +134,7 @@ interface StoredInput {
   followUp?: FollowUp;
 }
 
-async function threadBlock(followUp: FollowUp): Promise<string> {
+async function threadBlock(followUp: FollowUp): Promise<{ block: string; ids: string[] }> {
   const rows = await prisma.analysis.findMany({
     where: { OR: [{ id: followUp.rootId }, { input: { path: ['followUp', 'rootId'], equals: followUp.rootId } }], status: 'SUCCEEDED' },
     orderBy: { createdAt: 'asc' },
@@ -136,7 +145,15 @@ async function threadBlock(followUp: FollowUp): Promise<string> {
     const stored = (row.input ?? {}) as StoredInput;
     return { question: stored.followUp?.question ?? null, answer: row.actions ?? row.text ?? row.summary };
   });
-  return `<earlier_analysis>\n${JSON.stringify(turns, null, 1)}\n</earlier_analysis>`;
+  return { block: `<earlier_analysis>\n${JSON.stringify(turns, null, 1)}\n</earlier_analysis>`, ids: rows.map((row) => row.id) };
+}
+
+async function analysisFiles(id: string, earlier: readonly string[]): Promise<EngineFile[]> {
+  const byAnalysis = await filesOfAnalyses([id, ...earlier]);
+  const own = await engineFiles((byAnalysis.get(id) ?? []).map((file) => file.id));
+  const order = [...earlier].filter((item) => item !== id).reverse();
+  const kept = keptFiles(byAnalysis, order, own);
+  return [...own, ...(await engineFiles([...kept]))];
 }
 
 async function execute(id: string, machine: { id: string; name: string } | null): Promise<void> {
@@ -160,17 +177,19 @@ async function execute(id: string, machine: { id: string; name: string } | null)
       history: settings.history,
     });
     if (stored.report !== undefined) context += `\n\n<computed_analysis>\n${JSON.stringify(stored.report, null, 1)}\n</computed_analysis>`;
-    if (stored.followUp) context += `\n\n${await threadBlock(stored.followUp)}`;
+    const thread = stored.followUp ? await threadBlock(stored.followUp) : null;
+    if (thread) context += `\n\n${thread.block}`;
+    const files = await analysisFiles(id, thread?.ids ?? []);
     let outcome: AnalysisOutcome;
     if (row.engine === 'claude-code') {
-      outcome = await cliAnalysis({ context, instruction, model, effort });
+      outcome = await cliAnalysis({ context, instruction, model, effort, files });
     } else if (row.engine === 'agent' && machine) {
-      outcome = await agentAnalysis({ agentId: machine.id, context, instruction, model, effort });
+      outcome = await agentAnalysis({ agentId: machine.id, context, instruction, model, effort, files });
       outcome = { ...outcome, model: `${outcome.model ?? model} · ${machine.name}` };
     } else {
       const { key } = await anthropicKey();
       if (!key) throw new Error('No Anthropic API key is configured. Add one in Settings.');
-      outcome = await apiAnalysis({ apiKey: key, model, effort, fallbacks: settings.fallbacks, context, instruction });
+      outcome = await apiAnalysis({ apiKey: key, model, effort, fallbacks: settings.fallbacks, context, instruction, files });
     }
     const template = outcome.result;
     const result = template && params ? renderResult(template, params) : template;
@@ -237,8 +256,8 @@ function startOfUtcDay(now: number): Date {
 }
 
 /** A finding that opens without a playbook is analysed by itself, within the daily allowance; one with a playbook was already answered by the announcement. */
-onFinding(async (finding, change) => {
-  if (change !== 'opened') return;
+onFinding(async (finding, change, quiet) => {
+  if (change !== 'opened' || quiet) return;
   const settings = await assistantSettings();
   if (!settings.auto.enabled) return;
   if (severityRank(finding.severity) < severityRank(settings.auto.severity)) return;

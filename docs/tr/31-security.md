@@ -4,19 +4,161 @@
 
 # Güvenlik
 
-**Yönetim → Güvenlik**, bir projenin dışa açıklığını ve gizli bilgilerini tek yerde gösterir: güvenlik duvarı kurallarının tüm internete açtığı yönetim portlarını, wizmoni'nin tuttuğu her anahtarın, sertifikanın ve token'ın yaşını ve bitiş tarihini, projeyi kimlerin açabileceğini. Konsolun tamamı için **Ayarlar → Güvenlik**, Google Workspace ya da herhangi bir OpenID Connect sağlayıcısıyla tek oturum açma (SSO) ekler ve denetim kaydını Cloud Storage'a, BigQuery'ye, bir SIEM'e veya bir syslog sunucusuna kopyalar.
+**Yönetim → Güvenlik**, bir projenin denetlendiği ve savunulduğu yerdir. wizmoni her kaynağı zayıf noktalar için tarar, loglarda saldırı arar, arkasındaki adresleri engeller ve önce ne yapman gerektiğini söyler. Projenin açık portları, anahtarları, sertifikaları ve erişim yetkileri de aynı sayfadadır.
+
+Konsolun tamamı için **Ayarlar → Güvenlik**, Google Workspace ya da herhangi bir OpenID Connect sağlayıcısıyla tek oturum açma (SSO) ekler ve denetim kaydını Cloud Storage'a, BigQuery'ye, bir SIEM'e veya bir syslog sunucusuna kopyalar.
 
 ## Sekmeler
 
-| Sekme | Soru | Neyden oluşur |
-|---|---|---|
-| Genel bakış | Kaç şey ilgi bekliyor, son tarama ne zamandı? | Aşağıdakilerin tümü ve projenin güvenlik ayarları |
-| Açık portlar | Hangi VM'ler SSH, Redis, NATS izleme ve benzeri portlara her yerden bağlantı kabul ediyor? | Bağlı Google Cloud projelerinin güvenlik duvarı kuralları ve VM'leri, günde bir kez okunur |
-| Anahtarlar ve sertifikalar | Hangi anahtarlar eskidi, hangi sertifika ve token'ların süresi yakında doluyor? | Projenin bağlantıları (CI/CD sağlayıcı token'ları dahil), kaynak gizli bilgileri, yedek hedefleri ve veri alım token'ları, ayrıca IAM'deki anahtar tarihleri |
-| Sertifikalar | Sunucular hangi sertifikaları sunuyor, hangileri yüklendi, ne zaman bitiyorlar ve doğrulanıyorlar mı? | Saatlik sertifika kontrolleri ve burada yüklenen sertifikalar |
-| Erişim | Bu projeyi kimler, hangi rolle açabilir? | Konsol rolleri ve projenin kendi rolleri |
+| Sekme | Neyi yanıtlar |
+|---|---|
+| Genel bakış | Proje ne kadar güvende, ne değişti, önce ne yapılmalı? |
+| Taramalar | Neler, ne kadar derin ve ne sıklıkla kontrol ediliyor? Her tarama ne buldu? |
+| Saldırılar | Kim saldırıyor, ne deniyor, işe yaradı mı, kim engelli? |
+| Açık portlar | Hangi VM'ler SSH, Redis, NATS izleme ve benzeri portlara her yerden bağlantı kabul ediyor? |
+| Anahtarlar ve sertifikalar | Hangi anahtarlar eskidi, hangi sertifika ve token'ların süresi yakında doluyor? |
+| Sertifikalar | Sunucular hangi sertifikaları sunuyor, ne zaman bitiyorlar ve doğrulanıyorlar mı? |
+| Erişim | Bu projeyi kimler açabilir ve içinde neler yapabilir? |
+| Ayarlar | Saldırıların nerede aranacağı, nasıl engelleneceği, kime güvenileceği, kayıtların ne kadar saklanacağı |
 
-İlgi bekleyen her öge **İçgörüler** altında bir bulguya da dönüşür (`security.exposure`, `security.expiry`, `security.rotation`, `security.personalCredential`). Bu bulgular diğer bulgular gibi gelen kutusuna, nöbet rotasına ve olaylara ulaşır. Öge art arda üç değerlendirmede görünmezse bulgu kendiliğinden kapanır; değerlendirmeler her saat ve her taramadan sonra çalışır. Riski kabul etmek bulguyu hemen kapatır.
+Her kaynağın kendi **Güvenlik** sekmesi de vardır; kontrolleri, saldırıları ve taramaları orada görünür.
+
+İlgi bekleyen her şey **İçgörüler** altında bir bulguya da dönüşür; böylece diğer bulgular gibi gelen kutusuna, nöbet rotasına ve olaylara ulaşır. Sonraki bir tarama geçince kendiliğinden kapanır. Riski kabul etmek bulguyu hemen kapatır.
+
+## Taramalar
+
+Tarama, her kaynak için bir kontrol listesinden geçer ve **geçti**, **geçemedi**, **okunamadı** ya da **uygun değil** der. Okunamayan bir kontrol hiçbir zaman geçti sayılmaz. Taramalar yalnızca okur; sunucularında hiçbir şey değişmez.
+
+### Neler kontrol edilir
+
+| Alan | Örnekler |
+|---|---|
+| Dışarıdan erişim | Açık yönetim portları, genel adresteki veri sunucuları, herkesin açabildiği yönetim ve ölçüm sayfaları, dışa açılmış konteyner portları |
+| Giriş ve yetkiler | Şifresiz Redis, NATS ve ClickHouse, şifre sormayan PostgreSQL bağlantıları, süper kullanıcı olarak çalışan uygulamalar, ZITADEL politikaları, yöneticileri ve bitiş tarihi olmayan token'ları |
+| Şifreleme | TLS kullanmayan veri sunucuları, HTTPS'siz siteler, eski TLS sürümleri, geçerli olmayan sertifikalar |
+| Web sayfaları | Güvenlik başlıkları, çerezler, CORS; derin taramada ayrıca gizli dosyalar, hata ayıklama sayfaları, klasör listeleri, hata sayfaları, açık yönlendirmeler ve HTTP yöntemleri |
+| Ayarlar | Makineyi yönetebilen ya da root olarak çalışan konteynerler, eksik bellek sınırları, düz ayarlarda duran şifreler, hız sınırı olmayan proxy'ler, girişleri kaydetmeyen veritabanları |
+| Sürümler | Güvenlik düzeltmesi almayan sürümler, eksik güncellemeler, sürümü sabit olmayan imajlar |
+| Yedekler | Güncel yedeği olmayan veriler, şifresiz yedekler |
+| Anahtar ve sırlar | Süresi dolan ya da eskiyenler ([aşağıda](#anahtarlar-sertifikalar-ve-tokenlar)) |
+| Loglardaki saldırılar | [Saldırı izlemenin](#saldırılar) buldukları |
+
+Toplam 60 kontrol vardır ve her biri yalnızca uygun olduğu türlerde çalışır: bir Redis'e sorulanlar bir web uygulamasına sorulanlardan farklıdır. Kontrol [OWASP Top 10](https://owasp.org/Top10/2025/) risklerinden birine giriyorsa sonuç hangisi olduğunu söyler; genel bakış da bunlara göre sayar.
+
+### Ne kadar derin
+
+| Derinlik | Ne yapar |
+|---|---|
+| **Hızlı** | wizmoni'nin zaten bildiklerini, sürümleri ve giriş ayarlarını kullanır. Neredeyse hiç istek göndermez |
+| **Standart** | Sunucuların ve konteynerlerin ayarlarını, sitelerin başlıklarını ve erişim loglarını da okur |
+| **Derin** | Kendi sitelerinde gizli dosyaları, hata ayıklama sayfalarını ve yönlendirmeleri de bir saldırgan gibi dener. Yalnızca okur ama istekler loglarında görünür |
+
+### Tarama planları
+
+Her proje, her gün 03:20'de çalışan standart bir taramayla başlar. Onu değiştirebilir, duraklatabilir ya da **Taramalar → Yeni plan** ile kendi planını ekleyebilirsin:
+
+- **Ne taransın**: projenin tamamı, bazı türler ya da seçtiğin kaynaklar. Projenin tamamını tarayan plan sonradan eklediğin kaynakları da kapsar.
+- **Ne kadar derin**, hangi **alanlar** ve dışarıda bırakılacak tek tek kontroller.
+- **Ne sıklıkla**: hazır bir seçenek ya da kendi cron ifaden, saat dilimiyle.
+- **Bildirimler**: kanallar, hangi önemden itibaren ve yalnızca yeni bir şey bulunduğunda mı yazılacağı.
+
+**Şimdi tara** bir planı ya da tek seferlik bir taramayı hemen başlatır. Sonuçlar tarama sürerken görünür; **Taramayı durdur** onu bitirir.
+
+### Sonuçları okumak
+
+Bir taramanın sayfası neye bakıldığını, neyin geçemediğini, bir önceki taramadan bu yana neyin yeni olduğunu ve neyin giderildiğini gösterir. Sonuçlar alana ya da kaynağa göre dizilebilir ve dosya olarak indirilebilir. Geçemeyen her kontrol ne bulunduğunu, neden önemli olduğunu ve nasıl giderileceğini söyler.
+
+Genel bakıştaki **Yapılacaklar**, açık sorunların tümünü sıraya koyar: şimdi, bu hafta, sonra. Bazı şeyler bilerek öyledir; onların [riskini bir notla kabul et](#riski-kabul-etmek), bulgu üretmeyi bıraksınlar.
+
+## Saldırılar
+
+wizmoni yeni log satırlarını beş dakikada bir okur ve saldırı izi arar. Satırların kendisini değil; sayıları, adresleri ve yolları saklar.
+
+| Log | Ne gösterir |
+|---|---|
+| Web sunucularının, web uygulamalarının ve API'lerin erişim logları | Denenen açıklar, tarayıcılar, gizli sayfa aramaları, şifre tahmini, botlar, istek yağmurları |
+| PostgreSQL, ClickHouse ve NATS logları ile Redis'in ACL logu | Reddedilen girişler |
+| ZITADEL event'leri | Başarısız girişler, kilitlenen hesaplar, yeni yönetici yetkileri |
+
+**İzlenen** bölümü her kaynağı en son okunan satır sayısıyla listeler. Logu okunamayan bir kaynak kördür; liste nedenini de söyler.
+
+### Saldırı türleri
+
+| Grup | Türler |
+|---|---|
+| Sızma denemeleri | SQL enjeksiyonu, betik enjeksiyonu (XSS), komut çalıştırma, site dışındaki dosyalar, iç adreslere istekler, bozuk istekler |
+| Zayıf nokta arama | Gizli dosyalar, yönetim sayfaları, zafiyet tarayıcıları, gizli adresler |
+| Şifre saldırıları | Çok sayıda şifre deneyen tek adres, birkaç şifre deneyen çok adres, veri sunucusunun reddettiği girişler |
+| İstek selleri | Az sayıda adresten gelen aşırı istek |
+| Botlar | Trafikte programların büyük payı |
+| Giriş sunucusu | ZITADEL'de çok sayıda başarısız giriş, değişen yönetici yetkileri |
+
+Her saldırının ne kadar ilerlediği de yazar:
+
+| Aşama | Anlamı |
+|---|---|
+| **Deneme** | Sunucu reddetti ya da adresi tanımadı |
+| **Yanıtlandı** | Sunucu bazı istekleri başarıyla yanıtladı. Bu bir sızmayı kanıtlamaz ama ne döndüğüne bak |
+| **Olası ihlal** | Gizli bir dosya verildi ya da çok sayıda hatadan sonra bir giriş başarılı oldu |
+
+Bir saldırının sayfası adresleri ağlarıyla birlikte, istenen yolları, sunucunun ne yanıt verdiğini, ilgili saldırıları ve aynı kaynağın açık zayıf noktalarını, ne yapılacağını ve nginx, Caddy, Traefik, HAProxy, Envoy, Apache, ufw ya da iptables için yapıştırılacak satırları gösterir.
+
+### Ne zaman saldırı sayılır
+
+| Sınır | Varsayılan |
+|---|---|
+| Tek adresten başarısız giriş, 10 dakikada | 20 |
+| Çok adresten toplam başarısız giriş, 10 dakikada | 60 |
+| Tek adresten dakikadaki istek | 600 |
+| Tek adresin istediği olmayan sayfa, 10 dakikada | 25 |
+| Trafikteki bot payı; bilinen iyi tarayıcılar sayılmaz | %50 |
+
+Bunları **Ayarlar** altında değiştirebilir, istemediğin türleri kapatabilir ya da bazı kaynakları dışarıda bırakabilirsin. Ofisini, VPN'ini, izleme araçlarını ve iş ortaklarını **güvenilen adresler** olarak yaz: hiçbir zaman bildirilmez ve engellenmezler.
+
+## Adres engelleme
+
+Bir saldırının kaynaklarını kendi sayfasından engelle ya da **Saldırılar → Engellenen** altında adres yaz. Bunun nasıl yapılacağını **Ayarlar** belirler:
+
+| Yöntem | Ne olur |
+|---|---|
+| **Elle** (varsayılan) | wizmoni listeyi tutar ve yapıştırılacak satırları gösterir. Kendisi hiçbir şeyi değiştirmez |
+| **Google Cloud güvenlik duvarı** | wizmoni, VPC ağında tek bir engelleme kuralı tutar. VM'leri ve Kubernetes node'larını korur, Cloud Run'ı korumaz |
+| **Cloud Armor** | wizmoni, yük dengeleyicinin önündeki güvenlik ilkesine engelleme kuralları ekler |
+
+- Engel 24 saat sonra ya da seçtiğin süre dolunca kendiliğinden kalkar.
+- Özel, iç ve güvenilen adresler ile fazla geniş aralıklar hiçbir zaman engellenmez.
+- Flow'lar ve asistan birlikte saatte en çok 20 adres engelleyebilir; böylece bir hata herkesi dışarıda bırakamaz.
+- wizmoni yalnızca kendi oluşturduğu kuralları değiştirir. Google Cloud kimlik bilgisi `compute.firewalls.create`, `get`, `update`, `delete` ve `compute.networks.updatePolicy` yetkilerini, Cloud Armor için `compute.securityPolicies.get` ve `update` yetkilerini ister.
+
+## Otomatik yanıtlar
+
+**Saldırılar → Otomasyon**, güvenliğe tepki veren [flow'ları](08-flows.md) listeler ve başlamak için dört örnek sunar:
+
+| Örnek | Ne yapar |
+|---|---|
+| Saldırganları engelle | Bir saldırının arkasındaki adresleri bir süreliğine engeller |
+| Olası ihlal uyarısı | Belirtiler sızmaya işaret eder etmez kritik bir mesaj gönderir |
+| Saldırıdan sonra yeniden tara | Bir sunucu saldırıya yanıt verdiyse onu hemen tarar |
+| Başka bir sisteme haber ver | Kritik sorun bulan taramanın sonucunu kendi adresine gönderir |
+
+Bir flow **saldırı görüldüğünde** (tür, önem, aşama, kaynak) ya da **bir tarama yeni bir şey bulduğunda** başlayabilir. Engelleyebilir, tarama başlatabilir ya da bir flow'un yaptığı başka her şeyi yapabilir: webhook çağırmak, pipeline çalıştırmak, servisi yeniden başlatmak gibi. Yeni flow'lar sen canlıya alana kadar kapalı ve deneme modundadır.
+
+## Bildirimler
+
+| Bildirim | Ne zaman |
+|---|---|
+| Sızma belirtisi | Bir saldırı **olası ihlal** aşamasına geldiğinde |
+| Saldırı | **Ayarlar** altında seçilen önemden itibaren bir saldırı başladığında ya da kötüleştiğinde |
+| Tarama bitti | Tarama planının bildirim ayarlarına göre |
+| Güvenlik bulgusu | Bir güvenlik kontrolünün bulgusu açıldığında |
+
+Bunlar her bildirim gibi Slack'e, e-postaya, webhook'a ve diğer kanallara gider; hangisini alacağını her kanal kendi seçer ([Bildirimler](10-notifications.md)).
+
+## Claude
+
+**Claude'a sor** genel bakışta, taramada, saldırıda ve kaynağın Güvenlik sekmesinde bulunur. Claude sonuçları, saldırıları ve açık olan korumaları okur, burada neyin gerçekten tehlikeli olduğunu söyler ve bir aksiyon planı yazar. **Asistanda devam et** oradan sürdürür.
+
+[Asistan](11-assistant.md) "hangi sunucular internete açık?" ya da "dün geceki saldırı işe yaradı mı?" gibi soruları yanıtlayabilir. Ayrıca tarama, engelleme, engel kaldırma, yok sayma ya da koruma flow'u hazırlayabilir. Her biri senin onayladığın bir karttır; onaydan önce hiçbir şey olmaz.
 
 ## Açık yönetim portları
 
@@ -53,9 +195,9 @@ Kritik bir port kritik bir bulgu, yüksek riskli bir port ise bir uyarı açar. 
 2. SSH ve RDP için açık port yerine Identity-Aware Proxy (`35.235.240.0/20`) ya da OS Login kullan.
 3. Redis, NATS izleme, ClickHouse ve etcd gibi iç servisleri özel adreslere bağla; VM'in harici IP'ye ihtiyacı yoksa onu kaldır.
 
-Tarama yalnızca okur; wizmoni hiçbir güvenlik duvarı kuralını değiştirmez. Bir Google Cloud projesi okunamazsa (çoğunlukla eksik bir rol yüzünden), Genel bakış o projenin hatasını gösterir ve daha önce bulunan açık portları listede tutar. Kaybedilen bir izin, açıkta kalan bir portu hiçbir zaman çözülmüş gibi göstermez.
+Bu kontrol yalnızca okur. wizmoni'nin değiştirdiği tek güvenlik duvarı kuralı kendi engelleme kuralıdır; onu da yalnızca [adres engellemenin](#adres-engelleme) bu yolunu seçtiysen değiştirir. Bir Google Cloud projesi okunamazsa (çoğunlukla eksik bir rol yüzünden), Genel bakış o projenin hatasını gösterir ve daha önce bulunan açık portları listede tutar. Kaybedilen bir izin, açıkta kalan bir portu hiçbir zaman çözülmüş gibi göstermez.
 
-Tarama, okuduğu her Google Cloud projesinde `roles/compute.viewer` rolüne ihtiyaç duyar. Bu rol `compute.firewalls.list` ve `compute.instances.list` izinlerini içerir. wizmoni, Google Cloud dışındaki sunucuların portlarını tarayamaz, çünkü orada okuyabileceği bir güvenlik duvarı API'si yoktur. Bu sunucuların anahtarlarını, sertifikalarını ve gizli bilgilerini yine de denetler.
+Bu kontrol, okuduğu her Google Cloud projesinde `roles/compute.viewer` rolüne ihtiyaç duyar. Bu rol `compute.firewalls.list` ve `compute.instances.list` izinlerini içerir. Google Cloud dışındaki sunucularda okunacak bir güvenlik duvarı yoktur. Orada [taramalar](#taramalar) konuya öbür taraftan bakar: her adrese açılmış container portları, genel adreslerdeki veri sunucuları ve herkesin açabildiği yönetim ya da ölçüm sayfaları.
 
 ### Riski kabul etmek
 
@@ -110,6 +252,8 @@ wizmoni, servis hesabının bağlı olduğu projede `roles/iam.serviceAccountVie
 
 ### Ayarlar
 
+Bunlar **Güvenlik → Ayarlar** altında, izleme ve engelleme ayarlarının altındadır:
+
 | Ayar | Varsayılan | Aralık |
 |---|---|---|
 | Anahtar yenileme (gün): servis hesabı anahtarları ve veri alım token'ları | 90 | 7–730 |
@@ -139,19 +283,14 @@ Bu sayfa wizmoni'nin tuttuğu ve okuduğu sertifikaları ve anahtarları kapsar.
 
 ## Proje erişimi
 
-Varsayılan olarak giriş yapan herkes her projeyi kendi konsol rolüyle kullanır. **Erişim** bunu tek bir proje için değiştirir:
+**Erişim**, projeyi kimlerin açabildiğini ve içinde neler yapabildiğini gösterir. Yeni bir kişinin, biri onu ekleyene kadar hiçbir projesi yoktur.
 
-- **Proje rolü.** İzleyici, Geliştirici, Yönetici ya da Erişim yok, konsol rolünün yerini yalnızca bu projede alır; rol yükselebilir de düşebilir de. Bir geliştirici kendi ekibinin projesinde yönetici olabilir; bir yönetici de **Erişim yok** ile bir projenin dışında tutulabilir.
-- **Bu projeyi yalnızca üyelerine aç.** Proje rolü olmayan herkesten projeyi gizler. Sahipler her projeyi her zaman tam yetkiyle görür.
+- **Projeye ekle** bir kişiye burada rol verir: İzleyici, Destek, Editör, Geliştirici ya da Yönetici. Rol yalnızca bu projede geçerlidir; biri burada yönetici, başka yerde izleyici olabilir.
+- Kişinin yanındaki **Yetkiler** bütün yetki ağacını açar. Her alan görmeye, işlem yapmaya ya da yapılandırmaya açılabilir; altındaki tek tek yetkiler de açılıp kapatılabilir. Örneğin **Kaynaklar** açık kalırken **Sorgular** kapatılabilir.
+- **Bu projede herkes için sınırlar**, kişinin rolü ne olursa olsun bir yetkiyi projenin tamamında kapatır ya da bir alanın en yüksek düzeyini belirler. Sahipler etkilenmez.
+- **Bu projeyi yalnızca üyelerine aç**, projeyi tüm projeleri açabilen hesaplardan da gizler. Sahipler her projeyi her zaman görür.
 
-Birkaç kural geçerlidir:
-
-- Proje rollerini değiştirmek, projede yapılandırma (configure) iznini gerektirir.
-- En fazla kendi rolün kadar rol verebilirsin.
-- Kendi rolünü ya da bir sahibin rolünü değiştiremezsin.
-- Üyesi olmadığın bir projeyi kısıtlarsan wizmoni seni o anki rolünle üye olarak ekler; böylece kendini dışarıda bırakmazsın.
-
-Projedeki her sayfa ve her işlem geçerli rolü denetler. Her işlem ayrıca değiştirdiği nesnenin o projeye ait olduğunu da denetler.
+Birkaç kural geçerlidir: yalnızca kendinde olan yetkileri verebilirsin; kendi yetkilerini ya da bir sahibinkileri değiştiremezsin. Her sayfa ve her işlem ortaya çıkan yetkiyi ve nesnenin bu projeye ait olduğunu denetler. Rollerin ve yetkilerin nasıl çalıştığı [Ayarlar ve güvenlik](12-settings-security.md#roller-ve-izinler) sayfasında anlatılır.
 
 ## Tek oturum açma
 
@@ -175,6 +314,7 @@ Projedeki her sayfa ve her işlem geçerli rolü denetler. Her işlem ayrıca de
 - **Mevcut hesaplar** kendi hesaplarıyla giriş yapar. Devre dışı bırakılmış hesaplar giriş yapamaz.
 - **Davetler.** Bir adresin bekleyen bir daveti varsa giriş o daveti kullanır: hesap davetteki rolle oluşturulur.
 - **İlk girişte hesap oluştur.** İzin verilen bir alan adından gelen herkes **Yeni hesapların rolü** ile (ya da gruplarından eşlenen rolle) bir hesap alır. Bu seçenek en az bir izin verilen alan adı gerektirir. Seçenek kapalıyken yalnızca mevcut ve davetli kişiler giriş yapabilir.
+- Daveti başka türlü söylemedikçe **yeni bir hesap**, biri onu bir projeye ekleyene kadar **hiçbir projeyi görmez** ([Bir kişinin projeleri](12-settings-security.md#bir-kişinin-projeleri)).
 - Tek oturum açmayla oluşturulan hesapların şifresi yoktur. Bir yönetici **Kişiler** altında şifre belirleyebilir.
 
 ### Gruplardan rol almak
@@ -317,16 +457,20 @@ Hedeflerdeki değişiklikler denetim kaydına `auditExport.created`, `auditExpor
 
 | İzin | Burada |
 |---|---|
-| view | Her sekme ve her öge |
-| operate | **Şimdi tara**, riski kabul etmek ve yeniden açmak |
-| configure | Güvenlik ayarları, veri alım token'larını yenilemek, servis hesabı anahtarlarını değiştirmek, proje rolleri ve projeyi kısıtlamak |
+| view | **Ayarlar** dışındaki her sekme: taramalar, saldırılar, açık portlar, anahtarlar, sertifikalar, üyeler |
+| operate | **Şimdi tara**, saldırılar üzerinde çalışmak, riski kabul etmek ve yeniden açmak, Claude'a sormak |
+| configure | Tarama planları, adres engellemek, anahtar yenilemek, üyeleri ve yetkilerini yönetmek, güvenlik ayarları |
 | admin (konsol) | Tek oturum açma ve denetim kaydı dışa aktarımı |
+
+Bir alanın her satırı kendi başına açılıp kapatılabilir; böylece biri adres engelleyemeden saldırılar üzerinde çalışabilir ([Roller ve izinler](12-settings-security.md#roller-ve-izinler)).
 
 Şu işlemler denetim kaydına yazılır:
 
-- **Güvenlik:** `security.scan`, `security.accept`, `security.reopen`, `security.settings`
+- **Taramalar:** `security.scan.start`, `security.scan.cancel`, `security.scan`, `security.profile.create`, `security.profile.update`, `security.profile.delete`
+- **Saldırılar:** `security.attack.dismiss`, `security.block.add`, `security.block.remove`
+- **Riskler ve ayarlar:** `security.accept`, `security.reopen`, `security.risk.accept`, `security.risk.withdraw`, `security.watch.settings`, `security.blocking.settings`, `security.settings`
 - **Yenileme:** `ingestToken.rotated`, `credential.rotated`
-- **Proje erişimi:** `project.member`, `project.restricted`
+- **Proje erişimi:** `project.member`, `project.member.claims`, `project.limits`, `project.restricted`
 - **Tek oturum açma:** `sso.saved`, `auth.sso_signed_in`, `auth.sso_failed`, `auth.password_blocked` ve bir giriş birinin rolünü değiştirdiğinde `user.role`
 - **Denetim kaydı dışa aktarımı:** yukarıda listelenen `auditExport.*` olayları
 
@@ -337,7 +481,8 @@ payments projesi NATS'ı üç Compute Engine VM'inde çalıştırıyor ve ekip i
 1. **Açık bir port.** İlk günlük tarama, `nats-1`'i `allow-admin` kuralı üzerinden `0.0.0.0/0`'a açık 22 ve 8222 portlarıyla listeler. Durum kritiktir, çünkü izleme portu parola sormadan yanıt verir. Ekip kuralı VPN aralığıyla sınırlar ve 22 portunu Identity-Aware Proxy'ye bırakır. Bir sonraki **Şimdi tara** satırı kaldırır ve bulgu üç değerlendirme sonra kapanır.
 2. **Eski bir anahtar.** İzleme bağlantısının servis hesabı anahtarı 90 günlük politikaya karşı 120 günlüktür ve IAM bu tarihi doğrular. Bir yönetici yeni bir JSON anahtarı oluşturur, **Anahtarı değiştir**'e yapıştırır, veri toplamanın sürdüğünü kontrol eder ve eski anahtarı Google Cloud'da siler.
 3. **Bir token.** CI veri alım token'ı yenilenir ve dağıtım hattı yeni token'ı 24 saatlik geçiş süresi içinde alır.
-4. **Erişim ve denetim.** Google Workspace ile tek oturum açma `example.com` ile sınırlanır ve payments projesi payments ekibine kısıtlanır. Her denetim olayı BigQuery'ye akıtılır; böylece denetçilerin sorgulayacağı tek bir tablo olur:
+4. **Bir saldırı.** Gece tek bir adres ödeme API'sinden `/.env`, `/wp-login.php` ve var olmayan kırk sayfa daha ister. Saldırı bir **denemedir**: sunucu hepsini reddetmiştir. Bir flow adresi 24 saatliğine engeller ve Slack'e yazar. Claude'un planı, taramanın aynı sunucuda bulduğu şeye işaret eder: proxy'de istek sınırı yoktur. Ekip bir sınır ekler ve sonraki tarama kontrolü geçer.
+5. **Erişim ve denetim.** Google Workspace ile tek oturum açma `example.com` ile sınırlanır ve payments projesi payments ekibine kısıtlanır. Her denetim olayı BigQuery'ye akıtılır; böylece denetçilerin sorgulayacağı tek bir tablo olur:
 
 ```sql
 SELECT `at`, user, kind, detail

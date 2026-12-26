@@ -49,8 +49,14 @@ Bir tür özelliklerini bildirir; harita, ilişkiler, canlı görünümler, kura
 5. Ona neler sorulabileceği: `src/core/explorer/catalog.ts` içindeki sorular ve `src/services/explorer/` içindeki yanıtları; `src/core/certs/targets.ts` içinde TLS adresleri; altyapısında yoksa kendi logları `src/services/logs/read.ts` içinde; yedek stratejileri `strategiesFor` (`src/core/backups/types.ts`) ve `src/services/backups/strategies.ts` içinde.
 6. Cluster oluşturabiliyorsa üyelerin nasıl birleştiği `src/core/clusters/derive.ts` içinde.
 7. `features/resources/components/resource-form.tsx` içinde form alanları, bir ekran, `KIND_ICON` içinde bir ikon ve `kind.*` metinleri.
+8. Bir sunucuda nasıl tanındığı: imajları, adları, ayarları ve portları `src/core/resources/recognize.ts` içinde; erişim ajanının onun için ayrı bir kapı açması gerekiyorsa `public/onprem-access.mjs` içinde.
+9. Güvenlik taramasının onda neyi kontrol ettiği: kontrolleri `src/core/security/checks.ts` içinde, varsa saldırı izlemenin okuyacağı logu.
 
-Endpoint ve API türleri daha küçük örneklerdir; API türü ayrıca bir rolü başka bir türle paylaşan bir türü de gösterir (`canSwitchKind`).
+Endpoint ve API türleri daha küçük örneklerdir; API türü ayrıca bir rolü başka bir türle paylaşan bir türü de gösterir (`canSwitchKind`, `src/core/resources/convert.ts`).
+
+## Yetki eklemek
+
+Bir kişinin açabildiği ya da yapabildiği her şey `src/core/auth/features.ts` içindeki bir yetkidir: alanının altında noktalı bir anahtar ve onu getiren seviye; örneğin `resources.explorer.sql`. Başka bir anahtarın altındaki anahtar onunla birlikte kapanır. Anahtarı ve metinlerini ekle (ad için `claims.feature.*`, soru işaretinin arkasındaki açıklama için `claims.featureHint.*`), sonra gerektiği yerde iste: server action ya da sayfada `requireFeature`, route'ta `apiFeature`; bileşende `useAllowed()` yalnızca düğmeyi gizlemek içindir. `tests/access-features.test.ts` ve `tests/security.test.ts` eksik metinleri ve korumasız action'ları bulur.
 
 ## Flow aksiyonu eklemek
 

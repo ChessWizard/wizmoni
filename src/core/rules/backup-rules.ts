@@ -1,3 +1,4 @@
+import { savesData } from '../backups/coverage';
 import type { ResourceDerived } from '../resources/derived';
 import type { RuleDefinition, RuleHit } from './types';
 
@@ -14,7 +15,10 @@ export function heldData(derived: ResourceDerived | null): { streams?: number; k
     case 'redis':
       return derived.keyspace.keys ? { keys: derived.keyspace.keys } : null;
     case 'clickhouse':
+    case 'postgres':
       return derived.storage.bytes ? { bytes: derived.storage.bytes } : null;
+    case 'zitadel':
+      return derived.counts.organizations ? { keys: derived.counts.organizations } : null;
     default:
       return null;
   }
@@ -30,7 +34,7 @@ export const backupUnprotected: RuleDefinition<{ _: boolean }> = {
   evaluate({ resource, derived, backups }) {
     if (!backups || !backups.strategies.length) return [];
     if (resource.kind === 'nats' && resource.clusterId) return [];
-    if (backups.policies.some((policy) => policy.enabled)) return [];
+    if (backups.policies.some((policy) => policy.enabled && savesData(policy.strategy))) return [];
     const held = heldData(derived);
     if (!held) return [];
     return [
@@ -54,7 +58,7 @@ export const backupFailing: RuleDefinition<{ warnRuns: number; critRuns: number 
   evaluate({ backups, params }) {
     const hits: RuleHit[] = [];
     for (const policy of backups?.policies ?? []) {
-      if (!policy.enabled) continue;
+      if (!policy.enabled || policy.shared) continue;
       const finished = policy.runs.filter((run) => run.status !== 'RUNNING');
       const failedRuns = finished.findIndex((run) => run.status !== 'FAILED');
       const failed = failedRuns === -1 ? finished.length : failedRuns;

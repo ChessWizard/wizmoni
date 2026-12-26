@@ -33,6 +33,7 @@ type Gesture =
 const MIN_K = 0.12;
 const MAX_K = 1.75;
 const PAD = 40;
+const EDGE = 64;
 const SLOP = 4;
 
 const clampK = (k: number) => Math.min(MAX_K, Math.max(MIN_K, k));
@@ -46,7 +47,7 @@ function dotGap(k: number): number {
 
 function fitView(boxes: Iterable<NodeBox>, size: Size, closest = 1): View {
   const bounds = boundsOf(boxes);
-  const k = clampK(Math.min(closest, (size.w - PAD * 2) / bounds.w, (size.h - PAD * 2) / bounds.h));
+  const k = clampK(Math.min(closest, (size.w - PAD * 2) / bounds.w, (size.h - EDGE * 2) / bounds.h));
   return { k, x: (size.w - bounds.w * k) / 2 - bounds.x * k, y: (size.h - bounds.h * k) / 2 - bounds.y * k };
 }
 
@@ -55,7 +56,7 @@ function openingView(boxes: ReadonlyMap<string, NodeBox>, start: string, size: S
   if (fit.k >= 0.6 || !boxes.size) return fit;
   const k = size.w < 640 ? 0.7 : 0.8;
   const box = boxes.get(start) ?? [...boxes.values()][0];
-  return { k, x: PAD - box.x * k, y: Math.max(PAD, size.h / 3) - box.y * k };
+  return { k, x: PAD - box.x * k, y: Math.max(EDGE, size.h / 3) - box.y * k };
 }
 
 export interface CanvasProps {

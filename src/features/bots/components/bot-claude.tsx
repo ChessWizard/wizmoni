@@ -4,22 +4,24 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import type { BotDesign, DesignArea } from '@/core/bots/design';
-import { DESIGN_AREAS, MAX_DESIGN_PROMPT, MAX_DESIGN_REFERENCE } from '@/core/bots/design';
+import { DESIGN_AREAS, MAX_DESIGN_PROMPT } from '@/core/bots/design';
+import { useAttachments } from '@/features/claude-files/use-attachments';
 import type { BotDetail } from '@/services/bots/views';
+import { LONG_FIELDS, settingText } from '@/shared/i18n/bot-texts';
 import { useTranslator } from '@/shared/i18n/provider';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { hasKey } from '@/shared/i18n/translate';
 import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
+import { InlineMarkdown } from '@/shared/ui/markdown';
 import { Notice, Panel } from '@/shared/ui/primitives';
 import { applyBotDesignAction, designBotAction } from '../actions';
 import { FIELD_LABEL } from './bot-bits';
+import { ReferenceField } from './reference-field';
 
 const FIELDS = ['description', 'persona', 'tone', 'answerLength', 'addressForm', 'emoji', 'language', 'languages', 'primaryLanguage', 'greeting', 'unknownPolicy', 'handoffMessage', 'avoid'] as const;
 type DesignField = (typeof FIELDS)[number];
 type Values = Pick<BotDesign, DesignField>;
-
-const LONG: ReadonlySet<DesignField> = new Set(['persona', 'greeting', 'handoffMessage', 'avoid', 'description']);
 
 function same(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
@@ -33,6 +35,7 @@ export function BotClaude({ data }: { data: BotDetail }) {
   const [areas, setAreas] = useState<ReadonlySet<DesignArea>>(() => new Set(DESIGN_AREAS));
   const [prompt, setPrompt] = useState('');
   const [reference, setReference] = useState('');
+  const attachments = useAttachments('bots', null);
   const [design, setDesign] = useState<BotDesign | null>(null);
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(() => new Set());
   const [error, setError] = useState<string | null>(null);
@@ -60,25 +63,6 @@ export function BotClaude({ data }: { data: BotDetail }) {
   const chosenKnowledge = design ? design.knowledge.filter((entry, index) => !skipped.has(`k${index}`)) : [];
   const count = chosenFields.length + chosenKnowledge.length;
 
-  const shown = <F extends DesignField>(field: F, value: Values[F]): string => {
-    if (value === null || value === '') return t('bots.design.empty');
-    if (field === 'tone') return t(`bots.tone.${value as Values['tone']}`);
-    if (field === 'answerLength') return t(`bots.length.${value as Values['answerLength']}`);
-    if (field === 'addressForm') return t(`bots.address.${value as Values['addressForm']}`);
-    if (field === 'emoji') return t(`bots.emoji.${value as Values['emoji']}`);
-    if (field === 'unknownPolicy') return t(`bots.unknown.${value as Values['unknownPolicy']}`);
-    if (field === 'language') {
-      const language = value as Values['language'];
-      return language === 'auto' ? t('bots.language.auto') : t('bots.language.fixed', { language: t(`language.${language}`) });
-    }
-    if (field === 'languages') {
-      const list = value as Values['languages'];
-      return list.length ? list.map((code) => t(`language.${code}`)).join(', ') : t('bots.design.anyLanguage');
-    }
-    if (field === 'primaryLanguage') return t(`language.${value as NonNullable<Values['primaryLanguage']>}`);
-    return String(value);
-  };
-
   const toggleArea = (area: DesignArea, on: boolean) =>
     setAreas((now) => {
       const next = new Set(now);
@@ -99,7 +83,7 @@ export function BotClaude({ data }: { data: BotDetail }) {
     startRun(async () => {
       setError(null);
       setApplied(null);
-      const result = await designBotAction(bot.id, { prompt, reference, areas: DESIGN_AREAS.filter((area) => areas.has(area)) });
+      const result = await designBotAction(bot.id, { prompt, reference, files: attachments.ids, areas: DESIGN_AREAS.filter((area) => areas.has(area)) });
       if ('error' in result) {
         setError(result.error);
         setDesign(null);
@@ -149,15 +133,9 @@ export function BotClaude({ data }: { data: BotDetail }) {
             <label htmlFor="bot-design-prompt">{t('bots.design.prompt')}</label>
             <textarea id="bot-design-prompt" className="textarea" rows={4} maxLength={MAX_DESIGN_PROMPT} value={prompt} disabled={running} placeholder={t('bots.design.promptPlaceholder')} onChange={(event) => setPrompt(event.target.value)} />
           </div>
-          <div className="field">
-            <label htmlFor="bot-design-reference">{t('bots.design.reference')}</label>
-            <textarea id="bot-design-reference" className="textarea mono" rows={6} maxLength={MAX_DESIGN_REFERENCE} value={reference} disabled={running} placeholder={t('bots.design.referencePlaceholder')} onChange={(event) => setReference(event.target.value)} />
-            <span className="hint">
-              {t('bots.design.referenceHint')} · {format.number(reference.length)} / {format.number(MAX_DESIGN_REFERENCE)}
-            </span>
-          </div>
+          <ReferenceField value={reference} disabled={running} onChange={setReference} attachments={attachments} />
           <div className="row wrap">
-            <button type="button" className="btn btn-primary" disabled={running || !areas.size || (!prompt.trim() && !reference.trim())} onClick={run}>
+            <button type="button" className="btn btn-primary" disabled={running || attachments.busy || !areas.size || (!prompt.trim() && !reference.trim() && !attachments.ids.length)} onClick={run}>
               <Icon name={running ? 'refresh' : 'assistant'} size={16} className={running ? 'spin' : undefined} />
               {running ? t('bots.design.running') : t('bots.design.run')}
             </button>
@@ -188,7 +166,7 @@ export function BotClaude({ data }: { data: BotDetail }) {
           }
         >
           <div className="stack">
-            {design.summary ? <p className="small">{design.summary}</p> : null}
+            {design.summary ? <p className="small"><InlineMarkdown text={design.summary} /></p> : null}
             {changed.length || design.knowledge.length ? <p className="xs faint">{t('bots.design.proposalHint')}</p> : <Notice>{t('bots.design.noChanges')}</Notice>}
             {changed.length ? (
               <ul className="bot-design-list">
@@ -201,11 +179,11 @@ export function BotClaude({ data }: { data: BotDetail }) {
                     <div className="bot-design-values">
                       <div className="bot-design-value">
                         <span className="xs faint">{t('bots.design.now')}</span>
-                        <div className={LONG.has(field) ? 'bot-design-text' : 'small'}>{shown(field, current[field])}</div>
+                        <div className={LONG_FIELDS.has(field) ? 'bot-design-text' : 'small'}>{settingText(field, current[field], t)}</div>
                       </div>
                       <div className="bot-design-value is-new">
                         <span className="xs faint">{t('bots.design.proposed')}</span>
-                        <div className={LONG.has(field) ? 'bot-design-text' : 'small'}>{shown(field, design[field])}</div>
+                        <div className={LONG_FIELDS.has(field) ? 'bot-design-text' : 'small'}>{settingText(field, design[field], t)}</div>
                       </div>
                     </div>
                   </li>

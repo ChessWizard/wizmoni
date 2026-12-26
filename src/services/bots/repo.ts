@@ -189,9 +189,9 @@ export async function listBotSummaries(now = Date.now()): Promise<BotSummary[]> 
   const since = new Date(now - 7 * 86_400_000);
   const [rows, recent, handoffs, latest] = await Promise.all([
     prisma.bot.findMany({ orderBy: { name: 'asc' }, include: { channels: { select: { id: true, provider: true, enabled: true, status: true }, orderBy: { createdAt: 'asc' } }, _count: { select: { grants: true, knowledge: true } } } }),
-    prisma.botConversation.groupBy({ by: ['botId'], where: { lastMessageAt: { gte: since } }, _count: { _all: true } }),
-    prisma.botConversation.groupBy({ by: ['botId'], where: { status: 'handoff' }, _count: { _all: true } }),
-    prisma.botConversation.groupBy({ by: ['botId'], _max: { lastMessageAt: true } }),
+    prisma.botConversation.groupBy({ by: ['botId'], where: { testId: null, lastMessageAt: { gte: since } }, _count: { _all: true } }),
+    prisma.botConversation.groupBy({ by: ['botId'], where: { testId: null, status: 'handoff' }, _count: { _all: true } }),
+    prisma.botConversation.groupBy({ by: ['botId'], where: { testId: null }, _max: { lastMessageAt: true } }),
   ]);
   const countOf = (list: { botId: string; _count: { _all: number } }[], id: string) => list.find((item) => item.botId === id)?._count._all ?? 0;
   return rows.map((row) => {

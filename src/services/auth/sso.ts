@@ -9,7 +9,7 @@ import { decryptSecret, encryptSecret } from '@/services/auth/crypto';
 import { prisma } from '@/services/db/client';
 import { publicUrl } from '@/services/paths';
 import { BASE_PATH } from '@/shared/lib/base-path';
-import { invitationState } from './invitations';
+import { enterInvited, invitationState } from './invitations';
 import { serverSecret } from './secret';
 import { createSession } from './session';
 
@@ -294,7 +294,8 @@ async function provision(claims: IdClaims, settings: SsoSettings, now: number): 
     const user = await prisma.$transaction(async (tx) => {
       const claimed = await tx.invitation.updateMany({ where: { id: invitation.id, acceptedAt: null, revokedAt: null }, data: { acceptedAt: new Date(now) } });
       if (claimed.count === 0) throw new SsoError('sso.error.notInvited');
-      const created = await tx.user.create({ data: { email, name, passwordHash: await unusablePassword(), role: invitation.role, externalId } });
+      const created = await tx.user.create({ data: { email, name, passwordHash: await unusablePassword(), role: invitation.role, allProjects: invitation.allProjects, externalId } });
+      await enterInvited(tx, invitation, created.id);
       await tx.invitation.update({ where: { id: invitation.id }, data: { userId: created.id } });
       return created;
     });

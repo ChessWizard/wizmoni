@@ -1,3 +1,4 @@
+import type { EngineFile } from '@/core/files/claude';
 import type { OutputLanguage } from '@/core/claude/prompts';
 import { languageOf } from '@/core/claude/scopes';
 import type { FlowDefinition } from '@/core/deployflow/model';
@@ -11,7 +12,7 @@ import { planCatalog } from './facts';
 
 export type FlowDraftOutcome = { flow: PlannedFlow; model: string; analysisId: string } | { error: string; analysisId?: string };
 
-export async function draftFlow(request: { projectId: string; userId: string; prompt: string; current: FlowDefinition | null; language: OutputLanguage | null; pick?: { model?: string | null; effort?: string | null } | null }): Promise<FlowDraftOutcome> {
+export async function draftFlow(request: { projectId: string; userId: string; prompt: string; current: FlowDefinition | null; language: OutputLanguage | null; pick?: { model?: string | null; effort?: string | null } | null; files?: readonly EngineFile[] }): Promise<FlowDraftOutcome> {
   const catalog = await planCatalog(request.projectId);
   if (!catalog.links.length) return { error: 'deployflow.plan.error.noTargets' };
   const run = await claudeFor(request.projectId, 'deployFlows', request.pick);
@@ -33,6 +34,7 @@ export async function draftFlow(request: { projectId: string; userId: string; pr
     const context = [catalogBlock(catalog), request.current ? currentFlowBlock(request.current) : '', `<flow_request>\n${request.prompt.slice(0, 4000)}\n</flow_request>`].filter(Boolean).join('\n\n');
     const outcome = await structuredCall({
       target: target.target,
+      files: request.files,
       schema: flowPlanSchema,
       jsonSchema: FLOW_PLAN_JSON_SCHEMA,
       jsonShape: FLOW_PLAN_JSON_SHAPE,

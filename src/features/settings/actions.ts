@@ -3,6 +3,8 @@
 import { Prisma } from '@prisma/client';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
+import type { ProjectRole } from '@/core/auth/access';
+import { PROJECT_ROLES } from '@/core/auth/access';
 import type { Role } from '@/core/auth/roles';
 import { canAssign, canManagePerson, passwordProblem, ROLES } from '@/core/auth/roles';
 import type { ProjectClaudeInput } from '@/core/claude/processes';
@@ -12,7 +14,7 @@ import { scopesInputSchema } from '@/core/claude/scopes';
 import { RETENTION_LIMITS, retentionProblem } from '@/core/metrics/tiers';
 import { dockerConnectionSchema, kubernetesConnectionSchema } from '@/core/providers/registry';
 import { audit } from '@/services/audit/log';
-import { requirePermission, requireAccess } from '@/services/auth/guard';
+import { requirePermission, requireFeature } from '@/services/auth/guard';
 import { createInvitation, revokeInvitation } from '@/services/auth/invitations';
 import { hashPassword, verifyPassword } from '@/services/auth/password';
 import { removeBrandImages, saveBrandImage, saveStoredBranding, storedBranding } from '@/services/branding/branding';
@@ -40,7 +42,7 @@ const credentialSchema = z.object({
 });
 
 export async function saveCredentialAction(projectId: string, input: z.input<typeof credentialSchema>): Promise<FormResult> {
-  const user = await requireAccess('settings', 'configure', projectId);
+  const user = await requireFeature('settings.credentials', projectId);
   const parsed = credentialSchema.safeParse(input);
   if (!parsed.success) return { error: 'form.error.invalid' };
   if (parsed.data.source === 'key' && !parsed.data.keyText?.trim()) return { error: 'credential.error.key' };
@@ -57,7 +59,7 @@ export async function saveCredentialAction(projectId: string, input: z.input<typ
 
 /** Prove a connection works without changing anything: a Google token, an engine's or a cluster's version. */
 export async function testCredentialAction(id: string): Promise<FormResult> {
-  await requireAccess('settings', 'configure', { credential: id });
+  await requireFeature('settings.credentials', { credential: id });
   const result = await testConnection(id);
   return result.ok ? { ok: result.google ? 'credential.test.ok' : 'connection.test.ok', detail: result.detail || undefined } : { error: 'credential.test.fail', detail: result.detail };
 }
@@ -69,7 +71,7 @@ const connectionSchema = z.discriminatedUnion('kind', [
 
 /** Add a Docker engine or a Kubernetes cluster that this project's services can name. */
 export async function saveConnectionAction(projectId: string, input: z.input<typeof connectionSchema>): Promise<FormResult> {
-  const user = await requireAccess('settings', 'configure', projectId);
+  const user = await requireFeature('settings.credentials', projectId);
   const parsed = connectionSchema.safeParse(input);
   if (!parsed.success) {
     const message = parsed.error.issues[0]?.message ?? '';
@@ -87,7 +89,7 @@ export async function saveConnectionAction(projectId: string, input: z.input<typ
 }
 
 export async function deleteCredentialAction(id: string): Promise<void> {
-  const user = await requireAccess('settings', 'configure', { credential: id });
+  const user = await requireFeature('settings.credentials', { credential: id });
   const credential = await prisma.credential.findUniqueOrThrow({ where: { id } });
   await deleteCredential(id);
   await audit('credential.deleted', { name: credential.name }, { projectId: credential.projectId, userId: user.id });
@@ -108,7 +110,7 @@ export async function saveAssistantAction(input: ScopesInput): Promise<FormResul
 
 /** Store a new key (encrypted), or clear the stored one with null; the env key stays a fallback. */
 export async function saveProjectClaudeAction(projectId: string, input: ProjectClaudeInput): Promise<FormResult> {
-  const user = await requireAccess('settings', 'configure', projectId);
+  const user = await requireFeature('settings.claude', projectId);
   const parsed = projectClaudeInputSchema.safeParse(input);
   if (!parsed.success) return { error: 'claudeProcess.error.model' };
   const saved = await saveProjectClaude(projectId, parsed.data);
@@ -171,12 +173,29 @@ export async function saveConsoleAction(input: z.input<typeof consoleSchema>): P
 }
 
 
+const joinSchema = { allProjects: z.boolean().default(false), projects: z.array(z.object({ slug: z.string().max(120), role: z.enum(PROJECT_ROLES).exclude(['NONE']) })).max(500).default([]) };
+
+async function joinedProjects(actor: Role, wanted: readonly { slug: string; role: Exclude<ProjectRole, 'NONE'> }[]): Promise<{ id: string; slug: string; role: Exclude<ProjectRole, 'NONE'> }[] | null> {
+  if (wanted.some((item) => !canAssign(actor, item.role))) return null;
+  const roles = new Map(wanted.map((item) => [item.slug, item.role]));
+  const projects = await prisma.project.findMany({ where: { slug: { in: [...roles.keys()] } }, select: { id: true, slug: true } });
+  return projects.flatMap((project) => {
+    const role = roles.get(project.slug);
+    return role ? [{ ...project, role }] : [];
+  });
+}
+
 const newUserSchema = z.object({
   email: z.email().transform((value) => value.trim().toLowerCase()),
   name: z.string().trim().min(1).max(80),
   role: z.enum(ROLES),
   password: z.string(),
+  ...joinSchema,
 });
+
+function joinedDetail(allProjects: boolean, projects: readonly { slug: string; role: ProjectRole }[]) {
+  return { ...(allProjects ? { allProjects } : {}), projects: projects.map(({ slug, role }) => ({ slug, from: null, to: role })) };
+}
 
 export async function addUserAction(input: z.input<typeof newUserSchema>): Promise<FormResult> {
   const actor = await requirePermission('admin');
@@ -184,15 +203,24 @@ export async function addUserAction(input: z.input<typeof newUserSchema>): Promi
   if (!parsed.success) return { error: 'form.error.invalid' };
   if (!canAssign(actor.role, parsed.data.role)) return { error: 'users.error.role' };
   if (passwordProblem(parsed.data.password)) return { error: 'auth.error.short' };
+  const projects = await joinedProjects(actor.role, parsed.data.projects);
+  if (!projects) return { error: 'members.error.above' };
   try {
     await prisma.user.create({
-      data: { email: parsed.data.email, name: parsed.data.name, role: parsed.data.role, passwordHash: await hashPassword(parsed.data.password) },
+      data: {
+        email: parsed.data.email,
+        name: parsed.data.name,
+        role: parsed.data.role,
+        allProjects: parsed.data.allProjects,
+        passwordHash: await hashPassword(parsed.data.password),
+        memberships: { create: projects.map((project) => ({ projectId: project.id, role: project.role, createdBy: actor.name || actor.email })) },
+      },
     });
   } catch (error) {
     if (uniqueViolation(error)) return { error: 'users.error.exists' };
     throw error;
   }
-  await audit('user.created', { email: parsed.data.email, role: parsed.data.role }, { userId: actor.id });
+  await audit('user.created', { email: parsed.data.email, role: parsed.data.role, ...joinedDetail(parsed.data.allProjects, projects) }, { userId: actor.id });
   revalidatePath('/settings');
   return { ok: 'users.added' };
 }
@@ -248,6 +276,7 @@ const invitationSchema = z.object({
   email: z.email().transform((value) => value.trim().toLowerCase()),
   name: z.string().trim().max(80).optional(),
   role: z.enum(ROLES),
+  ...joinSchema,
 });
 
 /** Invite someone: a one-time link that lets them set up their own account with this role. */
@@ -256,9 +285,11 @@ export async function createInvitationAction(input: z.input<typeof invitationSch
   const parsed = invitationSchema.safeParse(input);
   if (!parsed.success) return { error: 'form.error.invalid' };
   if (!canAssign(actor.role, parsed.data.role)) return { error: 'users.error.role' };
+  const projects = await joinedProjects(actor.role, parsed.data.projects);
+  if (!projects) return { error: 'members.error.above' };
   try {
-    const { invitation, token } = await createInvitation({ ...parsed.data, createdById: actor.id });
-    await audit('user.invited', { email: invitation.email, role: invitation.role }, { userId: actor.id });
+    const { invitation, token } = await createInvitation({ ...parsed.data, projects, createdById: actor.id });
+    await audit('user.invited', { email: invitation.email, role: invitation.role, ...joinedDetail(invitation.allProjects, projects) }, { userId: actor.id });
     revalidatePath('/settings');
     return { token, expiresAt: invitation.expiresAt.getTime() };
   } catch (error) {

@@ -6,6 +6,10 @@ import type { CodeHost } from '@/core/delivery/model';
 import { nextRuns, parseCron } from '@/core/flows/cron';
 import type { FlowAction, FlowCondition, FlowTrigger, Operator } from '@/core/flows/types';
 import { OPERATORS, ROLLBACK_FROM_TRIGGER, isSloCondition } from '@/core/flows/types';
+import type { AttackStage } from '@/core/security/attacks';
+import { ATTACK_GROUPS, ATTACK_STAGES } from '@/core/security/attacks';
+import type { BlockMethod } from '@/core/security/blocks';
+import { BLOCK_HOURS_MAX } from '@/core/security/blocks';
 import { useNow } from '@/shared/lib/clock';
 import { useFormat } from '@/shared/lib/format';
 import type { MessageKey } from '@/shared/i18n/translate';
@@ -13,19 +17,23 @@ import { translateDynamic } from '@/shared/i18n/translate';
 import { useLocale, useTranslator } from '@/shared/i18n/provider';
 import { Icon } from '@/shared/ui/icons';
 import { Segmented } from '@/shared/ui/interactive';
-import { Panel } from '@/shared/ui/primitives';
+import { Notice, Panel } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
 import { saveFlowAction } from '../actions';
 import { PipelineActionFields } from './pipeline-action';
 
 export interface FlowEditorOptions {
   resources: { id: string; name: string; kind: string; keys: string[] }[];
-  workers: { id: string; name: string; kind: 'worker' | 'api'; relations: { id: string; label: string }[] }[];
+  workers: { id: string; name: string; kind: 'worker' | 'api' | 'webapp'; relations: { id: string; label: string }[] }[];
   policies: { id: string; name: string }[];
   ruleKeys: string[];
   repositories: { id: string; fullName: string; provider: CodeHost }[];
   links: { id: string; label: string }[];
   slos: { id: string; name: string; threshold: { sourceId: string; key: string; op: 'below' | 'above'; value: number } | null }[];
+  scans: { id: string; name: string }[];
+  watched: { id: string; name: string }[];
+  watching: boolean;
+  blocking: { method: BlockMethod; ready: boolean; hours: number };
 }
 
 export interface FlowEditorValue {
@@ -61,10 +69,36 @@ function defaultAction(type: ActionType, options: FlowEditorOptions): FlowAction
       return { type, repositoryId: options.repositories[0]?.id ?? '', workflow: '', ref: null, inputs: {} };
     case 'rollback':
       return { type, linkId: options.links[0]?.id ?? '' };
+    case 'block':
+      return { type, hours: null, minRequests: 20, most: 10 };
+    case 'scan':
+      return { type, profileId: '' };
     case 'slo_limit': {
       const slo = options.slos.find((item) => item.threshold);
       return { type, sloId: slo?.id ?? '', sourceId: slo?.threshold?.sourceId ?? options.resources[0]?.id ?? '', key: '', windowSec: 900, factor: 60, min: 10, max: 120, minChangePct: 20, fallback: slo?.threshold?.value ?? null };
     }
+  }
+}
+
+type TriggerType = FlowTrigger['type'];
+
+function defaultTrigger(type: TriggerType): FlowTrigger {
+  switch (type) {
+    case 'interval':
+      return { type, everySec: 60 };
+    case 'schedule':
+      return { type, cron: '0 9 * * 1-5', timeZone: 'Europe/Istanbul' };
+    case 'finding':
+      return { type, ruleKeys: [], minSeverity: 'WARN' };
+    case 'regression':
+    case 'deploy':
+      return { type, resourceIds: [] };
+    case 'attack':
+      return { type, groups: [], minSeverity: 'WARN', minStage: 'attempt', resourceIds: [] };
+    case 'scan':
+      return { type, profileIds: [], minSeverity: 'CRIT' };
+    case 'external':
+      return { type };
   }
 }
 
@@ -79,6 +113,39 @@ function SchedulePreview({ cron, timeZone }: { cron: string; timeZone: string })
   if (!spec) return <span className="error-text small">{t('flow.trigger.cronInvalid')}</span>;
   const runs = nextRuns(spec, timeZone, now, 3);
   return <span className="hint">{runs.length ? t('flow.trigger.nextRuns', { runs: runs.map((at) => format.dateTime(at)).join(' · ') }) : t('flow.trigger.never')}</span>;
+}
+
+const PICKS_SEARCHED = 10;
+
+function CheckPicks({ id, items, selected, onPick }: { id: string; items: readonly { id: string; name: string }[]; selected: readonly string[]; onPick: (ids: string[]) => void }) {
+  const t = useTranslator();
+  const [query, setQuery] = useState('');
+  const wanted = query.trim().toLowerCase();
+  const shown = wanted ? items.filter((item) => item.name.toLowerCase().includes(wanted) || item.id.toLowerCase().includes(wanted)) : items;
+  return (
+    <div id={id} className="flow-picks" role="group" aria-labelledby={`${id}-label`}>
+      {items.length > PICKS_SEARCHED ? <input className="input" type="search" value={query} placeholder={t('flow.picks.search')} aria-label={t('flow.picks.search')} onChange={(event) => setQuery(event.target.value)} /> : null}
+      <div className="check-list sec-scroll">
+        {shown.map((item) => (
+          <label key={item.id} className="check">
+            <input type="checkbox" checked={selected.includes(item.id)} onChange={(event) => onPick(event.target.checked ? [...selected, item.id] : selected.filter((one) => one !== item.id))} />
+            <span className="trunc" title={item.name}>
+              {item.name}
+            </span>
+          </label>
+        ))}
+        {shown.length ? null : <span className="hint">{t(items.length ? 'flow.picks.noMatch' : 'flow.picks.none')}</span>}
+      </div>
+      {selected.length ? (
+        <span className="row">
+          <span className="hint">{t('flow.picks.count', { count: selected.length })}</span>
+          <button type="button" className="link-btn small" onClick={() => onPick([])}>
+            {t('flow.picks.clear')}
+          </button>
+        </span>
+      ) : null}
+    </div>
+  );
 }
 
 export function FlowEditor({ projectId, slug, options, initial }: { projectId: string; slug: string; options: FlowEditorOptions; initial?: FlowEditorValue }) {
@@ -99,15 +166,7 @@ export function FlowEditor({ projectId, slug, options, initial }: { projectId: s
   const limitSlos = options.slos.filter((slo) => slo.threshold);
   const limitSlo = action.type === 'slo_limit' ? options.slos.find((slo) => slo.id === action.sloId) : undefined;
   const limitKeys = action.type === 'slo_limit' ? (options.resources.find((resource) => resource.id === action.sourceId)?.keys ?? []) : [];
-  const resourcePicker = (id: string, selected: string[], onPick: (ids: string[]) => void) => (
-    <select id={id} className="select" multiple size={6} value={selected} onChange={(event) => onPick(Array.from(event.target.selectedOptions).map((option) => option.value))}>
-      {options.resources.map((resource) => (
-        <option key={resource.id} value={resource.id}>
-          {resource.name}
-        </option>
-      ))}
-    </select>
-  );
+  const resourcePicker = (id: string, selected: string[], onPick: (ids: string[]) => void) => <CheckPicks id={id} items={options.resources} selected={selected} onPick={onPick} />;
   const worker = 'workerId' in action ? options.workers.find((item) => item.id === action.workerId) : undefined;
 
   return (
@@ -133,23 +192,13 @@ export function FlowEditor({ projectId, slug, options, initial }: { projectId: s
       <Panel title={`1 · ${t('flow.trigger')}`} icon="clock" bodyClassName="stack">
         <Segmented
           value={trigger.type}
-          onChange={(type) =>
-            setTrigger(
-              type === 'interval'
-                ? { type, everySec: 60 }
-                : type === 'finding'
-                  ? { type, ruleKeys: [], minSeverity: 'WARN' }
-                  : type === 'schedule'
-                    ? { type, cron: '0 9 * * 1-5', timeZone: 'Europe/Istanbul' }
-                    : type === 'regression' || type === 'deploy'
-                      ? { type, resourceIds: [] }
-                      : { type: 'external' },
-            )
-          }
+          onChange={(type) => setTrigger(defaultTrigger(type))}
           options={[
             { value: 'interval', label: t('flow.trigger.interval') },
             { value: 'schedule', label: t('flow.trigger.schedule') },
             { value: 'finding', label: t('flow.trigger.finding') },
+            { value: 'attack', label: t('flow.trigger.attack') },
+            { value: 'scan', label: t('flow.trigger.scan') },
             { value: 'regression', label: t('flow.trigger.regression') },
             { value: 'deploy', label: t('flow.trigger.deploy') },
             { value: 'external', label: t('flow.trigger.external') },
@@ -164,21 +213,13 @@ export function FlowEditor({ projectId, slug, options, initial }: { projectId: s
         {trigger.type === 'finding' ? (
           <div className="form-grid">
             <div className="field">
-              <label htmlFor="flow-rules">{t('flow.trigger.rules')}</label>
-              <select
+              <label id="flow-rules-label">{t('flow.trigger.rules')}</label>
+              <CheckPicks
                 id="flow-rules"
-                className="select"
-                multiple
-                size={6}
-                value={trigger.ruleKeys}
-                onChange={(event) => setTrigger({ ...trigger, ruleKeys: Array.from(event.target.selectedOptions).map((option) => option.value) })}
-              >
-                {options.ruleKeys.map((key) => (
-                  <option key={key} value={key}>
-                    {translateDynamic(locale, `rule.${key}.title`, undefined, key)}
-                  </option>
-                ))}
-              </select>
+                items={options.ruleKeys.map((key) => ({ id: key, name: translateDynamic(locale, `rule.${key}.title`, undefined, key) }))}
+                selected={trigger.ruleKeys}
+                onPick={(ruleKeys) => setTrigger({ ...trigger, ruleKeys })}
+              />
               <span className="hint">{t('flow.trigger.rulesHint')}</span>
             </div>
             <div className="field">
@@ -188,6 +229,65 @@ export function FlowEditor({ projectId, slug, options, initial }: { projectId: s
                 <option value="WARN">{t('severity.WARN')}</option>
                 <option value="CRIT">{t('severity.CRIT')}</option>
               </SelectBox>
+            </div>
+          </div>
+        ) : null}
+        {trigger.type === 'attack' ? (
+          <div className="form-grid">
+            <div className="field full">
+              <span className="label">{t('flow.trigger.attackGroups')}</span>
+              <div className="row wrap">
+                {ATTACK_GROUPS.map((group) => (
+                  <label key={group} className="check">
+                    <input
+                      type="checkbox"
+                      checked={trigger.groups.includes(group)}
+                      onChange={(event) => setTrigger({ ...trigger, groups: event.target.checked ? [...trigger.groups, group] : trigger.groups.filter((item) => item !== group) })}
+                    />
+                    {t(`attack.group.${group}`)}
+                  </label>
+                ))}
+              </div>
+              <span className="hint">{t('flow.trigger.attackGroupsHint')}</span>
+            </div>
+            <div className="field">
+              <label htmlFor="flow-attack-sev">{t('flow.trigger.minSeverity')}</label>
+              <SelectBox id="flow-attack-sev" className="select" value={trigger.minSeverity} onChange={(event) => setTrigger({ ...trigger, minSeverity: event.target.value as 'INFO' | 'WARN' | 'CRIT' })}>
+                <option value="WARN">{t('severity.WARN')}</option>
+                <option value="CRIT">{t('severity.CRIT')}</option>
+              </SelectBox>
+            </div>
+            <div className="field">
+              <label htmlFor="flow-attack-stage">{t('flow.trigger.attackStage')}</label>
+              <SelectBox id="flow-attack-stage" className="select" value={trigger.minStage} onChange={(event) => setTrigger({ ...trigger, minStage: event.target.value as AttackStage })}>
+                {ATTACK_STAGES.map((stage) => (
+                  <option key={stage} value={stage}>
+                    {t(`flow.trigger.stage.${stage}`)}
+                  </option>
+                ))}
+              </SelectBox>
+            </div>
+            <div className="field full">
+              <label id="flow-attack-resources-label">{t('flow.trigger.deployResources')}</label>
+              <CheckPicks id="flow-attack-resources" items={options.watched} selected={trigger.resourceIds} onPick={(resourceIds) => setTrigger({ ...trigger, resourceIds })} />
+              <span className="hint">{options.watching ? t('flow.trigger.attackHint') : t('flow.trigger.attackOff')}</span>
+            </div>
+          </div>
+        ) : null}
+        {trigger.type === 'scan' ? (
+          <div className="form-grid">
+            <div className="field">
+              <label id="flow-scan-plans-label">{t('flow.trigger.scanPlans')}</label>
+              <CheckPicks id="flow-scan-plans" items={options.scans} selected={trigger.profileIds} onPick={(profileIds) => setTrigger({ ...trigger, profileIds })} />
+              <span className="hint">{t('flow.trigger.scanPlansHint')}</span>
+            </div>
+            <div className="field">
+              <label htmlFor="flow-scan-sev">{t('flow.trigger.scanSeverity')}</label>
+              <SelectBox id="flow-scan-sev" className="select" value={trigger.minSeverity} onChange={(event) => setTrigger({ ...trigger, minSeverity: event.target.value as 'INFO' | 'WARN' | 'CRIT' })}>
+                <option value="WARN">{t('severity.WARN')}</option>
+                <option value="CRIT">{t('severity.CRIT')}</option>
+              </SelectBox>
+              <span className="hint">{t('flow.trigger.scanHint')}</span>
             </div>
           </div>
         ) : null}
@@ -214,14 +314,14 @@ export function FlowEditor({ projectId, slug, options, initial }: { projectId: s
         ) : null}
         {trigger.type === 'regression' ? (
           <div className="field">
-            <label htmlFor="flow-regression">{t('flow.trigger.regressionResources')}</label>
+            <label id="flow-regression-label">{t('flow.trigger.regressionResources')}</label>
             {resourcePicker('flow-regression', trigger.resourceIds, (resourceIds) => setTrigger({ type: 'regression', resourceIds }))}
             <span className="hint">{t('flow.trigger.regressionHint')}</span>
           </div>
         ) : null}
         {trigger.type === 'deploy' ? (
           <div className="field">
-            <label htmlFor="flow-deploy">{t('flow.trigger.deployResources')}</label>
+            <label id="flow-deploy-label">{t('flow.trigger.deployResources')}</label>
             {resourcePicker('flow-deploy', trigger.resourceIds, (resourceIds) => setTrigger({ type: 'deploy', resourceIds }))}
             <span className="hint">{t('flow.trigger.deployHint')}</span>
           </div>
@@ -332,6 +432,8 @@ export function FlowEditor({ projectId, slug, options, initial }: { projectId: s
           <option value="resize">{t('flow.action.resize')}</option>
           <option value="pipeline">{t('flow.action.pipeline')}</option>
           <option value="rollback">{t('flow.action.rollback')}</option>
+          <option value="block">{t('flow.action.block')}</option>
+          <option value="scan">{t('flow.action.scan')}</option>
           <option value="slo_limit">{t('flow.action.slo_limit')}</option>
         </SelectBox>
         <span className="hint">{t(`flow.actionHint.${action.type}` as MessageKey)}</span>
@@ -446,8 +548,57 @@ export function FlowEditor({ projectId, slug, options, initial }: { projectId: s
             <input id="act-url" className="input mono" value={action.url} onChange={(event) => setAction({ ...action, url: event.target.value })} required />
           </div>
         ) : null}
+        {action.type === 'block' ? (
+          <div className="form-grid">
+            <div className="field">
+              <label htmlFor="act-block-hours">{t('flow.block.hours')}</label>
+              <input
+                id="act-block-hours"
+                className="input"
+                type="number"
+                min={0}
+                max={BLOCK_HOURS_MAX}
+                value={action.hours ?? ''}
+                placeholder={String(options.blocking.hours)}
+                onChange={(event) => setAction({ ...action, hours: event.target.value === '' ? null : Number(event.target.value) })}
+              />
+              <span className="hint">{t('flow.block.hoursHint', { hours: options.blocking.hours })}</span>
+            </div>
+            <div className="field">
+              <label htmlFor="act-block-min">{t('flow.block.minRequests')}</label>
+              <input id="act-block-min" className="input" type="number" min={1} value={action.minRequests} onChange={(event) => setAction({ ...action, minRequests: Number(event.target.value) })} />
+              <span className="hint">{t('flow.block.minRequestsHint')}</span>
+            </div>
+            <div className="field">
+              <label htmlFor="act-block-most">{t('flow.block.most')}</label>
+              <input id="act-block-most" className="input" type="number" min={1} max={50} value={action.most} onChange={(event) => setAction({ ...action, most: Number(event.target.value) })} />
+            </div>
+            <div className="field full">
+              <span className="hint">{t('flow.block.safe')}</span>
+              {!options.blocking.ready ? (
+                <Notice tone="warn">{t('flow.block.notReady')}</Notice>
+              ) : options.blocking.method === 'manual' ? (
+                <Notice tone="info">{t('flow.block.manual')}</Notice>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+        {action.type === 'scan' ? (
+          <div className="field" style={{ maxWidth: 420 }}>
+            <label htmlFor="act-scan-plan">{t('flow.scan.plan')}</label>
+            <SelectBox id="act-scan-plan" className="select" value={action.profileId} onChange={(event) => setAction({ ...action, profileId: event.target.value })}>
+              <option value="">{trigger.type === 'attack' ? t('flow.scan.attacked') : t('flow.scan.whole')}</option>
+              {options.scans.map((scan) => (
+                <option key={scan.id} value={scan.id}>
+                  {scan.name}
+                </option>
+              ))}
+            </SelectBox>
+          </div>
+        ) : null}
         {action.type === 'pipeline' ? <PipelineActionFields projectId={projectId} action={action} onChange={setAction} repositories={options.repositories} /> : null}
         {trigger.type === 'deploy' && (action.type === 'pipeline' || action.type === 'notify') ? <span className="hint">{t('flow.deploy.placeholders')}</span> : null}
+        {trigger.type === 'attack' && (action.type === 'pipeline' || action.type === 'notify') ? <span className="hint">{t('flow.attack.placeholders')}</span> : null}
         {action.type === 'slo_limit' ? (
           limitSlos.length ? (
             <div className="form-grid">
@@ -568,7 +719,7 @@ export function FlowEditor({ projectId, slug, options, initial }: { projectId: s
       <div className="row">
         <button type="submit" className="btn btn-primary" disabled={pending}>
           {pending ? <Icon name="refresh" size={14} className="spin" /> : <Icon name="check" size={16} />}
-          {initial ? t('common.save') : t('flow.create')}
+          {initial?.id ? t('common.save') : t('flow.create')}
         </button>
       </div>
     </form>

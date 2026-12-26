@@ -4,6 +4,46 @@ Her sürümün getirdikleri, en yenisi önce. Her sürümün imajı Docker Hub'd
 
 [English](CHANGELOG.md)
 
+## 0.1.0-beta.19
+
+### Yeni
+
+- **Güvenlik taramaları** — wizmoni her kaynağı, türüne göre seçilen 60 kontrolle zayıf noktalar için tarar: açık portlar, eksik parola ve şifreleme, güvenlik başlıkları, riskli konteyner ayarları, düzeltmesi yayımlanmış sürümler, eksik yedekler. Neyin, ne kadar derin (hızlı, standart, derin) ve ne sıklıkta taranacağını siz seçersiniz; her tarama bütün sonuçlarıyla saklanır ve bir öncekiyle karşılaştırılır ([Taramalar](docs/tr/31-security.md#taramalar)).
+- **Saldırılar** — sitelerinizin, veritabanlarınızın ve ZITADEL'in logları; sızma girişimleri, tarayıcılar, parola denemeleri, botlar ve istek yağmurları için OWASP Top 10'a göre izlenir. Her saldırı kimin, neyi denediğini, nereye kadar ulaştığını ve ne yapılacağını gösterir ([Saldırılar](docs/tr/31-security.md#saldırılar)).
+- **Saldırılara yanıt** — adresleri elle, Google Cloud güvenlik duvarı ya da Cloud Armor üzerinden engelleyin veya bunu bir flow yapsın. Flow'lar bir saldırıyla ya da tarama sonucuyla başlar; kritik olanları Slack, e-posta ve diğer kanallar haber verir ([Otomatik yanıtlar](docs/tr/31-security.md#otomatik-yanıtlar)).
+- **Claude ile güvenlik** — proje, tarama, saldırı ya da kaynak için analiz ve aksiyon planı. Asistan bunların hepsiyle ilgili soruları yanıtlar; tarama ve engelleme önerir, siz onaylarsınız ([Claude](docs/tr/31-security.md#claude)).
+- **ZITADEL** — giriş sunucunuz için, kendi kurduğunuz ya da Cloud, bir kaynak türü: girişler, olaylar, denetim kaydı, organizasyonlar, kullanıcılar, politikalar ve projeksiyonlar; kendi bulguları, sorguları, logları ve dışa aktarımıyla ([ZITADEL'i izlemek](docs/tr/46-zitadel.md)).
+- **Web sunucuları ve proxy'ler** — nginx, NGINX Plus, Traefik, Caddy, HAProxy, Envoy ve Apache: istekler, hatalar, hız, upstream'ler, sertifikalar ve yapılandırma; durum sayfasından, metriklerden ya da erişim logundan okunur ([Web sunucusu / proxy](docs/tr/45-web.md#web-sunucusu--proxy)).
+- **Web uygulamaları** — Next.js, React, Vue, Nuxt, Angular ve diğerleri: seçtiğiniz sayfaların hızı, boyutu, başlıkları, sıkıştırması ve bozuk dosyaları, uygulamanın çalıştığı platformla yan yana ([Web uygulaması](docs/tr/45-web.md#web-uygulaması)).
+- **Ürün grupları** — bir ürünün farklı sunucuları tek yerde; örneğin PostgreSQL'i ve proxy'siyle ZITADEL. Ortak sağlık durumu, kendi sayfası ve hepsi için tek yedekle ([Ürün grubu ayarları](docs/tr/03-projects-resources.md#ürün-grubu-ayarları)).
+- **Her kaynağa doğru tür** — bir sunucudan eklenen kaynaklar artık worker olarak kalmaz; imajından, ayarlarından, adından ve portlarından tanınır, nedeni de yanında yazar. **Türleri gözden geçir** elinizdekileri düzeltir ve geçmişlerini korur ([Türü tanımak ve değiştirmek](docs/tr/03-projects-resources.md#türü-tanımak-ve-değiştirmek)).
+- **Claude'a ve Claude'dan dosyalar** — Claude'a yazdığınız her yerde görsel, PDF, Office belgesi ve metin ekleyin. Yanıtlarda önizlenip indirilebilen dosyalar, grafikler, diyagramlar ve renkli kod olabilir ([Dosyalar, grafikler ve çizimler](docs/tr/11-assistant.md#dosyalar-grafikler-ve-çizimler)).
+- **Botlar ve akışlar için danışman olarak Claude** — botu olduğu hâliyle bilir, neyin eksik olduğunu söyler, anlatır ve değişiklikleri sizin inceleyip uygulayacağınız kartlar olarak hazırlar; yeni bir botun tamamına kadar ([Claude danışmanınız olarak](docs/tr/38-bots.md#claude-danışmanınız-olarak)).
+- **Tek tek yetkiler** — her alan, her birinin açıklaması olan 200'den fazla yetkiden oluşan bir ağaca açılır. Kaynaklar'ı açık bırakıp yalnızca sorgularını kapatın; bir rol, bir kişi, bir kişinin tek bir projesi ya da projedeki herkes için ([Tek tek yetkiler](docs/tr/12-settings-security.md#tek-tek-yetkiler)).
+- **WhatsApp akışlarının gerçek testi** — bir akışı, bir bölümünü ya da art arda birkaç akışı Meta veya Gateway üzerinden kendi numaralarınıza gönderin; her konuşmayı bir telefonun içinde, isterseniz büyük pencerede izleyin ([Gerçek mesajlarla test](docs/tr/42-whatsapp-flows.md#gerçek-mesajlarla-test)).
+- **Akışlar için takvim** — başlangıç ve bitiş tarihi, günler ve saatler, kapalıyken gönderilecek mesaj ve duraklatma ([Takvim ve duraklatma](docs/tr/42-whatsapp-flows.md#takvim-ve-duraklatma)).
+- **Botu dışa ve içe aktarmak** — botun tamamı tek dosyada, yedek olarak ya da başka bir wizmoni için; anahtarları olmadan ([Botu yedeklemek ve taşımak](docs/tr/38-bots.md#botu-yedeklemek-ve-taşımak)).
+- **Yeni türler için yedekler** — ZITADEL dışa aktarımları, web sunucusu yapılandırmaları ve bütün ürün grupları; her kaynakta bir **Yedekler** sekmesi ([Stratejiler](docs/tr/09-backups.md#stratejiler)).
+
+### İyileştirmeler
+
+- **Kişiler** proje başına rol alır. Yeni bir kişi, biri onu ekleyene kadar hiçbir projeyi görmez ([Bir kişinin projeleri](docs/tr/12-settings-security.md#bir-kişinin-projeleri)).
+- **Botlar**, insanların WhatsApp'ta ve Slack'te gönderdiği fotoğraf ve belgeleri okuyabilir ([Kişilerin gönderdiği dosyalar](docs/tr/38-bots.md#kişilerin-gönderdiği-dosyalar)).
+- **Claude'un yanıtı** siz sayfadan ayrılsanız da sürer; **Durdur** onu bitirir.
+- **Worker, API, web uygulaması, proxy ve ZITADEL** türleri, geçmiş ve ilişkiler kaybolmadan birbirine çevrilebilir.
+- **Okunacak hiçbir şey vermeyen bir kaynak** artık bunu söyler ve çalışıyor değil, bilinmiyor olarak görünür.
+- **Bildirim kanalları** her bildirim türünü kutusunun yanında açıklar ([Bildirimler](docs/tr/10-notifications.md)).
+- **Bir toplamanın neden başarısız olduğu** kaynakta, bulgusunda ve Claude'da sizin dilinizde görünür.
+
+### Yükseltme notları
+
+- Yedi veritabanı migration'ı (`20261231232000_access_tree` ile `20261231238000_bot_tests` arası) konteyner açılırken uygulanır. On iki tablo ve birkaç kolon ekler, hiçbir şeyi silmez.
+- Bugünkü kişiler, açık davetler ve girişler bütün projeleri açmaya devam eder. Yalnızca bundan sonra eklenenler projesiz başlar; projelerini eklerken verin. Rollerin seviyeleri aynı kalır; yük testi ve kaos deneyi çalıştırabilenler yine çalıştırabilir.
+- Her proje, her gün 03.20'de çalışan standart bir tarama alır ve loglar beş dakikada bir saldırılar için gözden geçirilir. İkisi de yalnızca okur. Planı **Güvenlik → Taramalar**'dan, izlemeyi **Güvenlik → Ayarlar**'dan durdurabilirsiniz.
+- wizmoni'nin önündeki web sunucusu daha büyük yüklemeleri kabul etmelidir: nginx'te `client_max_body_size 32m;`. Bir yol altında çalışıyorsa akış bloğu bot danışmanını da kapsasın ([Bir yol altında, nginx arkasında](docs/tr/15-docker.md#bir-yol-altında-nginx-arkasında)).
+- Slack botları dosyaları yalnızca `files:read` izniyle okur: izni Slack uygulamasına ekleyip uygulamayı yeniden kurun.
+- Claude Code ile eşleştirilmiş makinelerde dosyalar için ajan 1.3.0 gerekir: `node ~/.wizmoni-agent/wizmoni-agent.mjs update`. Müşteri sunucularında, imajları ve portları bildiren ajan güncel betikle gelir.
+
 ## 0.1.0-beta.18
 
 ### Yeni
@@ -116,14 +156,14 @@ Her sürümün getirdikleri, en yenisi önce. Her sürümün imajı Docker Hub'd
 - **Anlamsal arama** — yardım merkezleri ve bot kaynakları kelimelere olduğu kadar anlama göre de aranır; bir soru, ortak tek bir kelimesi olmasa da diller arasında bile doğru sayfayı bulur. Embedding'ler yerel çok dilli bir modelden (varsayılan, hiçbir şey sunucudan çıkmaz), Voyage AI'dan ya da OpenAI'dan gelir ve PostgreSQL'de, varsa `pgvector` ile tutulur ([Anlamsal arama](docs/tr/40-semantic-search.md)).
 - **Botlar için dış kaynaklar ve MCP** — yardım merkezinin yanında bir bot, eklediğiniz doküman sayfalarından ve sitelerin tamamından (indekslenir, eşitlenir, gerektiğinde canlı okunur) ve uzak MCP sunucularından yanıt verebilir. Her yanıt hangi yardım sayfalarını, pasajları ve MCP araçlarını kullandığını kaydeder; bunlar her yanıtın altında ve **Kaynaklar** sekmesinde görünür ([Dış kaynaklar](docs/tr/38-bots.md#dış-kaynaklar)).
 - **Botlar ve asistan için prompt önbelleği** — her isteğin değişmeyen kısımları (talimatlar, araçlar ve o ana kadarki konuşma) Anthropic'te önbelleğe alınır; devam soruları daha ucuz ve hızlı yanıtlanır. Önbellek okuma ve yazmaları her yanıtın token'larıyla gösterilir.
-- **Düzenlenebilir izinlerle Editör ve Destek rolleri** — izinler artık alan başına (kaynaklar, loglar, panolar, yardım merkezi, botlar ve daha fazlası) dört seviyede ayarlanır: yok, görüntüle, işlem yap ve yapılandır. Geliştirici (Operatör'ün yerine), Editör, Destek ve İzleyici, sahip ve yöneticilerin değiştirebildiği varsayılanlarla başlar; her kişiye özel istisnalar verilebilir ve Claude, kişinin ne yaptığının anlatımından rol ve izin önerebilir ([Roller](docs/tr/12-settings-security.md#roller)).
+- **Düzenlenebilir izinlerle Editör ve Destek rolleri** — izinler artık alan başına (kaynaklar, loglar, panolar, yardım merkezi, botlar ve daha fazlası) dört seviyede ayarlanır: yok, görüntüle, işlem yap ve yapılandır. Geliştirici (Operatör'ün yerine), Editör, Destek ve İzleyici, sahip ve yöneticilerin değiştirebildiği varsayılanlarla başlar; her kişiye özel istisnalar verilebilir ve Claude, kişinin ne yaptığının anlatımından rol ve izin önerebilir ([Roller](docs/tr/12-settings-security.md#roller-ve-izinler)).
 - **İzin verilen her şeyi okuyan asistan** — asistan artık erişemediğini söylemek yerine ClickHouse ve PostgreSQL'de salt-okunur SQL çalıştırır; Redis değerlerini ve NATS mesaj içeriklerini, tam içerikleri ve istek/yanıt gövdeleriyle logları, izleri, denetim kaydını, bildirimleri, güvenlik envanterini, akış ve yedekleri ve bot konuşmalarını okur. Her okuma denetim kaydına yazılır ([Her veriyi okumak](docs/tr/11-assistant.md#her-veriyi-okumak-sql-içerikler-izler-ve-denetim-kaydı)).
 - **Rol ve kişi bazlı asistan erişimi** — sahipler ve yöneticiler her zaman tam erişime sahiptir; diğer herkes için asistanın yirmi veri türünden hangilerini okuyabileceğini sahip ve yöneticiler rol ve kişi bazında seçer ([Asistan erişimi](docs/tr/11-assistant.md#asistan-erişimi)).
 
 ### Yükseltme notları
 
 - Altı veritabanı migration'ı (`20261231120000_roles_claims`, `20261231130000_help_centers`, `20261231140000_knowledge`, `20261231150000_assistant_access`, `20261231160000_help_design`, `20261231170000_developer_role`) konteyner açılırken uygulanır. Her yardım merkezinin alan adı yeni alan adları tablosuna taşınır ve çalışmaya devam eder.
-- **Operatör rolü artık Geliştirici.** Her operatör, davet, proje rolü ve SSO rol eşlemesi geliştirici olur; SSO rol eşlemelerinde `OPERATOR` hâlâ kabul edilir. Geliştiriciler ayrıca kaynakları, akışları ve testleri yapılandırabilir. Özelleştirilmiş operatör rolü taşınmaz ([Roller](docs/tr/12-settings-security.md#roller)).
+- **Operatör rolü artık Geliştirici.** Her operatör, davet, proje rolü ve SSO rol eşlemesi geliştirici olur; SSO rol eşlemelerinde `OPERATOR` hâlâ kabul edilir. Geliştiriciler ayrıca kaynakları, akışları ve testleri yapılandırabilir. Özelleştirilmiş operatör rolü taşınmaz ([Roller](docs/tr/12-settings-security.md#roller-ve-izinler)).
 - İmaj artık gömülü PostgreSQL'i için `pgvector` ile gelir. Kendi PostgreSQL'inizi kullanıyorsanız büyük yardım merkezlerinde hızlı anlamsal arama için `pgvector` kurun; kurmasanız da arama çalışır.
 - Yerel embedding modeli (yaklaşık 135 MB) yalnızca **Ayarlar → Asistan → Anlamsal arama**'dan ya da `WIZMONI_EMBED_AUTO_DOWNLOAD=true` ile açılışta indirilir; o zamana kadar arama kelimeyle çalışır ([Kurulum](docs/tr/02-install.md)).
 

@@ -94,7 +94,7 @@ describe.skipIf(!url)('whatsapp numbers connected through Gateway on PostgreSQL'
     const { channelView } = await import('@/services/bots/views');
     const { gatewaySecretSchema } = await import('@/core/whatsapp/model');
     const { gatewayApiBase } = await import('@/services/whatsapp/gateway');
-    const admin = await prisma.user.create({ data: { email: `gw-admin-${suffix}@example.test`, name: `Admin ${suffix}`, passwordHash: 'x', role: 'ADMIN' } });
+    const admin = await prisma.user.create({ data: { email: `gw-admin-${suffix}@example.test`, name: `Admin ${suffix}`, passwordHash: 'x', allProjects: true, role: 'ADMIN' } });
     users.push(admin.id);
     fake.user = { id: admin.id, email: admin.email, name: admin.name, role: 'ADMIN', locale: 'en' };
     const project = await prisma.project.create({ data: { slug: `gw-${suffix}`, name: `Store ${suffix}` } });

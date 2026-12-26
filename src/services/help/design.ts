@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import type { EngineFile } from '@/core/files/claude';
 import type { HelpDesignDraft } from '@/core/help-design/claude';
 import { HELP_DESIGN_JSON_SCHEMA, HELP_DESIGN_JSON_SHAPE, cleanDesignDraft, designContext, designInstruction, helpDesignDraftSchema } from '@/core/help-design/claude';
 import type { Design } from '@/core/help-design/model';
@@ -99,7 +100,7 @@ async function record<T>(input: { projectId: string; centerId: string; userId: s
   }
 }
 
-export async function designHelpWithClaude(request: { centerId: string; userId: string; prompt: string; current: Design | null }): Promise<{ design: Design; summary: string; model: string; analysisId: string; projectId: string } | { error: string; analysisId?: string }> {
+export async function designHelpWithClaude(request: { centerId: string; userId: string; prompt: string; current: Design | null; files?: readonly EngineFile[] }): Promise<{ design: Design; summary: string; model: string; analysisId: string; projectId: string } | { error: string; analysisId?: string }> {
   const center = await prisma.helpCenter.findUnique({
     where: { id: request.centerId },
     include: { sections: { orderBy: [{ position: 'asc' }, { createdAt: 'asc' }], select: { slug: true, title: true } }, _count: { select: { pages: true } } },
@@ -114,7 +115,7 @@ export async function designHelpWithClaude(request: { centerId: string; userId: 
   const base = request.current ?? parseDesign(center.design, center.accent);
   const context = [designContext(subject, request.current), `<request>\n${request.prompt}\n</request>`].join('\n\n');
   const result = await record({ projectId: center.projectId, centerId: center.id, userId: request.userId, engine: target.engine, model: scope.model, effort: scope.effort, language, label: request.prompt }, async () => {
-    const outcome = await structuredCall({ target: target.target, schema: helpDesignDraftSchema, jsonSchema: HELP_DESIGN_JSON_SCHEMA, jsonShape: HELP_DESIGN_JSON_SHAPE, context, instruction: designInstruction(subject, request.current !== null), model: scope.model, effort: scope.effort });
+    const outcome = await structuredCall({ target: target.target, files: request.files, schema: helpDesignDraftSchema, jsonSchema: HELP_DESIGN_JSON_SCHEMA, jsonShape: HELP_DESIGN_JSON_SHAPE, context, instruction: designInstruction(subject, request.current !== null), model: scope.model, effort: scope.effort });
     const draft = outcome.result as HelpDesignDraft | null;
     if (!draft) throw new Error(outcome.text.trim().slice(0, 400) || 'Claude returned no design.');
     const design = cleanDesignDraft(draft, { base: request.current ?? base, language, languages, sections: center.sections.map((section) => section.slug) });

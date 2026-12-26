@@ -2,7 +2,9 @@
 
 import { useState, useTransition } from 'react';
 import type { RunbookAction, RunbookInput } from '@/core/incidents/runbooks';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { IncidentDirectory, RunbookRow } from '@/services/incidents/read';
+import { RESOURCE_KINDS } from '@/core/resources/kinds';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { translateDynamic } from '@/shared/i18n/translate';
 import { useLocale, useTranslator } from '@/shared/i18n/provider';
@@ -38,7 +40,7 @@ interface Draft {
 }
 
 const ACTION_TYPES: ActionType[] = ['none', 'flow', 'link', 'command', 'analysis'];
-const KINDS = ['nats', 'redis', 'clickhouse', 'postgres', 'worker', 'api', 'endpoint', 'machine', 'cluster'];
+const KINDS = RESOURCE_KINDS;
 
 function stepDraft(index: number, step?: RunbookRow['steps'][number]): StepDraft {
   const action = step?.action ?? { type: 'none' as const };
@@ -86,7 +88,8 @@ function actionOf(step: StepDraft): RunbookAction {
   }
 }
 
-export function RunbooksView({ project, rows, directory, ruleKeys, canConfigure }: { project: { id: string; slug: string }; rows: RunbookRow[]; directory: IncidentDirectory; ruleKeys: string[]; canConfigure: boolean }) {
+export function RunbooksView({ project, rows, directory, ruleKeys }: { project: { id: string; slug: string }; rows: RunbookRow[]; directory: IncidentDirectory; ruleKeys: string[] }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const locale = useLocale();
   const format = useFormat();
@@ -104,7 +107,7 @@ export function RunbooksView({ project, rows, directory, ruleKeys, canConfigure 
         title={t('runbooks.title')}
         icon="book"
         actions={
-          canConfigure ? (
+          allowed('incidents.runbooks.manage') ? (
             <button type="button" className="btn btn-sm btn-primary" onClick={() => setEditing('new')}>
               <Icon name="plus" size={13} />
               {t('runbooks.new')}
@@ -115,7 +118,7 @@ export function RunbooksView({ project, rows, directory, ruleKeys, canConfigure 
         <p className="small muted" style={{ marginBottom: 12 }}>
           {t('runbooks.lede')}
         </p>
-        {canConfigure ? (
+        {allowed('incidents.runbooks.manage') ? (
           <div className="row wrap" style={{ gap: 8, marginBottom: 16 }}>
             <SelectBox className="select input-sm" value={fromRule} onChange={(event) => setFromRule(event.target.value)} aria-label={t('runbooks.fromRule')} style={{ maxWidth: 360 }}>
               <option value="">{t('runbooks.fromRulePick')}</option>
@@ -185,7 +188,7 @@ export function RunbooksView({ project, rows, directory, ruleKeys, canConfigure 
                 </ol>
                 <div className="row spread">
                   <span className="faint xs">{t('runbooks.updated', { ago: format.ago(row.updatedAt) })}</span>
-                  {canConfigure ? (
+                  {allowed('incidents.runbooks.manage') ? (
                     <span className="row">
                       <button type="button" className="btn btn-sm btn-ghost" onClick={() => setEditing(row)}>
                         <Icon name="edit" size={13} />
@@ -310,7 +313,7 @@ function RunbookEditor({ project, row, directory, ruleKeys, onClose }: { project
           </div>
           <div className="field">
             <span className="label">{t('runbooks.field.kinds')}</span>
-            <MultiPick options={KINDS.map((kind) => ({ id: kind, label: t(`kind.${kind}` as MessageKey) }))} value={draft.kinds} onChange={(value) => set('kinds', value)} />
+            <MultiPick options={KINDS.map((kind) => ({ id: kind, label: t(`kind.${kind}`) }))} value={draft.kinds} onChange={(value) => set('kinds', value)} />
           </div>
           <div className="field">
             <span className="label">{t('runbooks.field.resources')}</span>

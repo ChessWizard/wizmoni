@@ -1,15 +1,17 @@
-import type { ApiDerived } from '../apis/derive';
+import type { ApiView } from '../apis/derive';
 import type { ClickHouseDerived } from '../clickhouse/derive';
 import type { PostgresDerived } from '../postgres/derive';
 import { XID_LIMIT } from '../postgres/derive';
 import type { ClusterDerived } from '../clusters/derive';
 import type { EndpointDerived } from '../endpoints/derive';
 import type { NatsDerived } from '../nats/derive';
+import type { ProxyDerived } from '../proxies/derive';
 import type { RedisDerived } from '../redis/derive';
 import type { ResourceDerived } from '../resources/derived';
 import type { ResourceKind } from '../resources/kinds';
 import { roleOf } from '../resources/kinds';
 import type { ConsumePerf, PlatformInfo, ProducePerf, WorkerDerived } from '../workers/derive';
+import type { ZitadelDerived } from '../zitadel/derive';
 import type { ChannelInfo, Dimension, EdgeKind, NodeStatus, Redundancy, SystemEdge, SystemModel, SystemNode, Throughput } from './model';
 
 /**
@@ -94,7 +96,7 @@ function workerNode(base: Omit<SystemNode, 'throughput' | 'latencyMs' | 'errorSh
   };
 }
 
-function apiNode(base: Omit<SystemNode, 'throughput' | 'latencyMs' | 'errorShare' | 'dimensions' | 'channels' | 'redundancy'>, derived: ApiDerived): SystemNode {
+function apiNode(base: Omit<SystemNode, 'throughput' | 'latencyMs' | 'errorShare' | 'dimensions' | 'channels' | 'redundancy'>, derived: ApiView): SystemNode {
   const max = derived.platformInfo.maxInstances;
   const meanSec = derived.traffic?.latency.mean ? derived.traffic.latency.mean / 1000 : null;
   const limit = derived.capacity.limit;
@@ -301,11 +303,55 @@ function endpointNode(base: Omit<SystemNode, 'throughput' | 'latencyMs' | 'error
   };
 }
 
+function hostedRedundancy(info: PlatformInfo | null): Redundancy {
+  return info?.reachable ? serviceRedundancy(info, info.instances) : { level: 'unknown', noteKey: 'system.redundancy.unknown' };
+}
+
+function proxyNode(base: Omit<SystemNode, 'throughput' | 'latencyMs' | 'errorShare' | 'dimensions' | 'channels' | 'redundancy'>, derived: ProxyDerived): SystemNode {
+  const { active, limit } = derived.connections;
+  return {
+    ...base,
+    throughput: { rate: derived.traffic.requestRate, capacityNow: null, capacityMax: null, sourceKey: derived.traffic.source === 'log' ? 'system.source.accessLog' : 'system.source.proxy' },
+    latencyMs: derived.traffic.latency.p95 ?? derived.traffic.latency.mean,
+    errorShare: derived.traffic.errorShare,
+    dimensions: active === null ? [] : [{ key: 'connections', labelKey: 'system.dim.connections', unit: 'count', current: active, limit, scales: 'load', raise: 'config', assumptionKey: 'system.assume.connections' }],
+    channels: [],
+    redundancy: hostedRedundancy(derived.platformInfo),
+  };
+}
+
+function zitadelNode(base: Omit<SystemNode, 'throughput' | 'latencyMs' | 'errorShare' | 'dimensions' | 'channels' | 'redundancy'>, derived: ZitadelDerived): SystemNode {
+  const { used, max } = derived.pool;
+  return {
+    ...base,
+    throughput: { rate: derived.traffic.requestRate, capacityNow: null, capacityMax: null, sourceKey: 'system.source.zitadel' },
+    latencyMs: derived.traffic.p95 ?? derived.rolling.p95 ?? derived.latencyMs,
+    errorShare: derived.traffic.errorShare,
+    dimensions: used === null ? [] : [{ key: 'pool', labelKey: 'system.dim.pool', unit: 'count', current: used, limit: max, scales: 'load', raise: 'config', assumptionKey: 'system.assume.pool' }],
+    channels: [],
+    redundancy: derived.hosting === 'cloud' ? { level: 'unknown', noteKey: 'system.redundancy.external' } : hostedRedundancy(derived.platformInfo),
+  };
+}
+
+function variantOf(derived: ResourceDerived | null): string | null {
+  if (derived?.kind === 'proxy') return derived.engine;
+  if (derived?.kind === 'webapp') return derived.web?.framework ?? null;
+  if (derived?.kind === 'stack') return derived.template;
+  return null;
+}
+
 export function nodeOf(resource: ResourceInput): SystemNode {
-  const base = { id: resource.id, name: resource.name, kind: resource.kind, role: roleOf(resource.kind, resource.memberKind), status: resource.status, enabled: resource.enabled, platform: resource.platform };
+  const variant = variantOf(resource.derived);
+  const base = { ...(variant ? { variant } : {}), id: resource.id, name: resource.name, kind: resource.kind, role: roleOf(resource.kind, resource.memberKind), status: resource.status, enabled: resource.enabled, platform: resource.platform };
   const derived = resource.derived;
   if (derived?.kind === 'worker') return workerNode(base, derived);
   if (derived?.kind === 'api') return apiNode(base, derived);
+  if (derived?.kind === 'webapp') {
+    const node = apiNode(base, derived);
+    return { ...node, latencyMs: derived.traffic?.latency.p95 ?? derived.web?.rolling.p95 ?? derived.web?.pages[0]?.latencyMs ?? node.latencyMs };
+  }
+  if (derived?.kind === 'proxy') return proxyNode(base, derived);
+  if (derived?.kind === 'zitadel') return zitadelNode(base, derived);
   if (derived?.kind === 'nats') return natsNode(base, derived);
   if (derived?.kind === 'redis') return redisNode(base, derived);
   if (derived?.kind === 'clickhouse') return clickhouseNode(base, derived);
@@ -316,7 +362,7 @@ export function nodeOf(resource: ResourceInput): SystemNode {
 }
 
 function servicePerf(derived: ResourceDerived | null): { consumes: ConsumePerf[]; produces: ProducePerf[]; maxInstances: number | null } {
-  if (derived?.kind === 'worker' || derived?.kind === 'api') return { consumes: derived.consumes, produces: derived.produces, maxInstances: derived.platformInfo.maxInstances };
+  if (derived?.kind === 'worker' || derived?.kind === 'api' || derived?.kind === 'webapp') return { consumes: derived.consumes, produces: derived.produces, maxInstances: derived.platformInfo.maxInstances };
   return { consumes: [], produces: [], maxInstances: null };
 }
 
@@ -354,7 +400,7 @@ export function edgeOf(relation: RelationInputLite, byId: Map<string, ResourceIn
     const channel = item?.stream ?? config.stream ?? null;
     return { ...blank, channel, label: channel ?? to.name, rate: item?.pubRate ?? null, isDlq: item?.isDlq ?? false };
   }
-  if (kind === 'calls' && to.derived?.kind === 'api') return { ...blank, rate: to.derived.traffic?.requestRate ?? null };
+  if (kind === 'calls' && (to.derived?.kind === 'api' || to.derived?.kind === 'webapp' || to.derived?.kind === 'proxy')) return { ...blank, rate: to.derived.traffic?.requestRate ?? null };
   return blank;
 }
 

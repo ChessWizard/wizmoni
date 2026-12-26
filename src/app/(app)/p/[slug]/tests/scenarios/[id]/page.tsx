@@ -1,4 +1,4 @@
-import { permits } from '@/core/auth/claims';
+import { allows } from '@/core/auth/claims';
 import { notFound } from 'next/navigation';
 import { blankScenario } from '@/core/tests/generate';
 import type { ScenarioType } from '@/core/tests/model';
@@ -10,21 +10,19 @@ import { baseUrlOf } from '@/services/tests/facts';
 import { runRows } from '@/services/tests/runs';
 import { scenarioDetail } from '@/services/tests/scenarios';
 import { PageHead, Trail } from '@/shared/ui/primitives';
-import { loadProjectArea } from '@/features/projects/load';
+import { loadProjectFeature } from '@/features/projects/load';
 import { ScenarioEditor } from '@/features/tests/components/scenario-editor';
 
 export default async function ScenarioPage({ params, searchParams }: { params: Promise<{ slug: string; id: string }>; searchParams: Promise<{ type?: string; resource?: string; run?: string }> }) {
   const { slug, id } = await params;
   const query = await searchParams;
-  const [, project, t] = await Promise.all([requireUser(), loadProjectArea(slug, 'tests'), serverTranslator()]);
+  const [, project, t] = await Promise.all([requireUser(), loadProjectFeature(slug, 'tests.scenarios'), serverTranslator()]);
   const resources = await prisma.resource.findMany({ where: { projectId: project.id, enabled: true }, select: { id: true, name: true, kind: true }, orderBy: { name: 'asc' } });
-  const canOperate = permits(project.access, 'tests', 'operate');
-  const canConfigure = permits(project.access, 'tests', 'configure');
   const ref = { id: project.id, slug: project.slug };
   const eyebrow = <Trail steps={[{ label: t('nav.tests'), href: `/p/${project.slug}/tests` }, { label: t('tests.tab.scenarios'), href: `/p/${project.slug}/tests?tab=scenarios` }]} />;
 
   if (id === 'new') {
-    if (!canOperate) notFound();
+    if (!allows(project.access, 'tests.scenarios.manage')) notFound();
     const type: ScenarioType = (SCENARIO_TYPES as readonly string[]).includes(query.type ?? '') ? (query.type as ScenarioType) : 'smoke';
     const resource = resources.find((item) => item.id === query.resource) ?? null;
     const base = resource ? await baseUrlOf(project.id, resource.id) : '';
@@ -32,7 +30,7 @@ export default async function ScenarioPage({ params, searchParams }: { params: P
     return (
       <div className="page">
         <PageHead eyebrow={eyebrow} title={t('tests.scenarios.new')} lede={t('tests.editor.lede')} />
-        <ScenarioEditor project={ref} scenario={null} initial={initial} resources={resources} runs={[]} canOperate={canOperate} canConfigure={canConfigure} openRun={false} />
+        <ScenarioEditor project={ref} scenario={null} initial={initial} resources={resources} runs={[]} openRun={false} />
       </div>
     );
   }
@@ -43,7 +41,7 @@ export default async function ScenarioPage({ params, searchParams }: { params: P
   return (
     <div className="page">
       <PageHead eyebrow={eyebrow} title={scenario.name} lede={t('tests.editor.lede')} />
-      <ScenarioEditor project={ref} scenario={scenario} initial={scenario.input} resources={resources} runs={runs} canOperate={canOperate} canConfigure={canConfigure} openRun={query.run === '1'} />
+      <ScenarioEditor project={ref} scenario={scenario} initial={scenario.input} resources={resources} runs={runs} openRun={query.run === '1'} />
     </div>
   );
 }

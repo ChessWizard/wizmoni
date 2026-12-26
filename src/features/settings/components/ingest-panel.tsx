@@ -4,6 +4,7 @@ import { useState, useTransition } from 'react';
 import type { IngestScope } from '@/core/ingest/tokens';
 import { INGEST_SCOPES, TOKEN_EXPIRY_DAYS } from '@/core/ingest/tokens';
 import type { TraceSettings } from '@/core/traces/model';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { IngestTokenRow } from '@/services/ingest/tokens';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -109,7 +110,8 @@ function NewToken({ projectId, onClose }: { projectId: string; onClose: () => vo
   );
 }
 
-function TraceSettingsForm({ projectId, initial, resources, services, canConfigure }: { projectId: string; initial: TraceSettings; resources: { id: string; name: string }[]; services: string[]; canConfigure: boolean }) {
+function TraceSettingsForm({ projectId, initial, resources, services }: { projectId: string; initial: TraceSettings; resources: { id: string; name: string }[]; services: string[] }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const [enabled, setEnabled] = useState(initial.enabled);
   const [sampleRate, setSampleRate] = useState(String(Math.round(initial.sampleRate * 1000) / 10));
@@ -137,7 +139,7 @@ function TraceSettingsForm({ projectId, initial, resources, services, canConfigu
   return (
     <div className="form">
       <label className="check small">
-        <input type="checkbox" checked={enabled} disabled={!canConfigure} onChange={(event) => setEnabled(event.target.checked)} />
+        <input type="checkbox" checked={enabled} disabled={!allowed('settings.ingest')} onChange={(event) => setEnabled(event.target.checked)} />
         {t('traces.settings.enabled')}
       </label>
       <div className="form-grid">
@@ -145,21 +147,21 @@ function TraceSettingsForm({ projectId, initial, resources, services, canConfigu
           <label className="label" htmlFor="trace-sample">
             {t('traces.settings.sampleRate')}
           </label>
-          <input id="trace-sample" className="input" type="number" min={0} max={100} step={0.1} value={sampleRate} disabled={!canConfigure} onChange={(event) => setSampleRate(event.target.value)} />
+          <input id="trace-sample" className="input" type="number" min={0} max={100} step={0.1} value={sampleRate} disabled={!allowed('settings.ingest')} onChange={(event) => setSampleRate(event.target.value)} />
           <span className="hint">{t('traces.settings.sampleRateHint')}</span>
         </div>
         <div className="field">
           <label className="label" htmlFor="trace-slow">
             {t('traces.settings.slowMs')}
           </label>
-          <input id="trace-slow" className="input" type="number" min={1} max={600000} value={slowMs} disabled={!canConfigure} onChange={(event) => setSlowMs(event.target.value)} />
+          <input id="trace-slow" className="input" type="number" min={1} max={600000} value={slowMs} disabled={!allowed('settings.ingest')} onChange={(event) => setSlowMs(event.target.value)} />
           <span className="hint">{t('traces.settings.slowMsHint')}</span>
         </div>
         <div className="field">
           <label className="label" htmlFor="trace-retention">
             {t('traces.settings.retention')}
           </label>
-          <input id="trace-retention" className="input" type="number" min={1} max={90} value={retentionDays} disabled={!canConfigure} onChange={(event) => setRetentionDays(event.target.value)} />
+          <input id="trace-retention" className="input" type="number" min={1} max={90} value={retentionDays} disabled={!allowed('settings.ingest')} onChange={(event) => setRetentionDays(event.target.value)} />
           <span className="hint">{t('traces.settings.retentionHint')}</span>
         </div>
       </div>
@@ -168,8 +170,8 @@ function TraceSettingsForm({ projectId, initial, resources, services, canConfigu
         <span className="hint">{t('traces.settings.mappingHint')}</span>
         {mapping.map((row, index) => (
           <div key={index} className="row" style={{ gap: 6 }}>
-            <input className="input mono" style={{ width: 220 }} value={row.service} disabled={!canConfigure} onChange={(event) => setMapping(mapping.map((item, at) => (at === index ? { ...item, service: event.target.value } : item)))} placeholder="service.name" />
-            <SelectBox className="select" style={{ flex: 1 }} value={row.resourceId} disabled={!canConfigure} onChange={(event) => setMapping(mapping.map((item, at) => (at === index ? { ...item, resourceId: event.target.value } : item)))}>
+            <input className="input mono" style={{ width: 220 }} value={row.service} disabled={!allowed('settings.ingest')} onChange={(event) => setMapping(mapping.map((item, at) => (at === index ? { ...item, service: event.target.value } : item)))} placeholder="service.name" />
+            <SelectBox className="select" style={{ flex: 1 }} value={row.resourceId} disabled={!allowed('settings.ingest')} onChange={(event) => setMapping(mapping.map((item, at) => (at === index ? { ...item, resourceId: event.target.value } : item)))}>
               <option value="">{t('traces.settings.unmapped')}</option>
               {resources.map((resource) => (
                 <option key={resource.id} value={resource.id}>
@@ -177,21 +179,21 @@ function TraceSettingsForm({ projectId, initial, resources, services, canConfigu
                 </option>
               ))}
             </SelectBox>
-            {canConfigure ? (
+            {allowed('settings.ingest') ? (
               <button type="button" className="btn btn-sm btn-ghost" onClick={() => setMapping(mapping.filter((_, at) => at !== index))} aria-label={t('common.remove')}>
                 <Icon name="x" size={13} />
               </button>
             ) : null}
           </div>
         ))}
-        {canConfigure ? (
+        {allowed('settings.ingest') ? (
           <button type="button" className="btn btn-sm btn-ghost" style={{ alignSelf: 'flex-start' }} onClick={() => setMapping([...mapping, { service: '', resourceId: '' }])}>
             <Icon name="plus" size={13} />
             {t('traces.settings.addMapping')}
           </button>
         ) : null}
       </div>
-      {canConfigure ? (
+      {allowed('settings.ingest') ? (
         <div className="row">
           <button type="button" className="btn btn-primary" disabled={pending} onClick={save}>
             <Icon name="check" size={14} />
@@ -211,7 +213,6 @@ export function IngestPanel({
   resources,
   services,
   endpoints,
-  canConfigure,
 }: {
   projectId: string;
   tokens: IngestTokenRow[];
@@ -219,8 +220,8 @@ export function IngestPanel({
   resources: { id: string; name: string }[];
   services: string[];
   endpoints: { traces: string | null; deploys: string | null };
-  canConfigure: boolean;
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const now = useNow();
@@ -231,7 +232,7 @@ export function IngestPanel({
         title={t('ingest.tokens')}
         icon="key"
         actions={
-          canConfigure ? (
+          allowed('settings.ingest') ? (
             <button type="button" className="btn btn-primary btn-sm" onClick={() => setCreating(true)}>
               <Icon name="plus" size={14} />
               {t('ingest.newToken')}
@@ -270,7 +271,7 @@ export function IngestPanel({
                       <td className="small">{row.lastUsedAt ? format.ago(row.lastUsedAt) : t('ingest.neverUsed')}</td>
                       <td className="small">{row.expiresAt ? format.dateTime(row.expiresAt) : t('ingest.never')}</td>
                       <td>
-                        {canConfigure && !row.revokedAt ? (
+                        {allowed('settings.ingest') && !row.revokedAt ? (
                           <ConfirmButton label={t('ingest.revoke')} icon="x" small variant="ghost" title={t('ingest.revokeTitle', { name: row.name })} body={t('ingest.revokeBody')} confirmLabel={t('ingest.revoke')} onConfirm={() => revokeIngestTokenAction(projectId, row.id)} />
                         ) : null}
                       </td>
@@ -284,7 +285,7 @@ export function IngestPanel({
       </Panel>
       <Panel title={t('traces.settings.title')} icon="trace">
         <p className="small muted">{t('traces.settings.lede')}</p>
-        <TraceSettingsForm projectId={projectId} initial={settings} resources={resources} services={services} canConfigure={canConfigure} />
+        <TraceSettingsForm projectId={projectId} initial={settings} resources={resources} services={services} />
       </Panel>
       <Panel title={t('traces.setup.title')} icon="code">
         <OtlpSnippet endpoint={endpoints.traces} />

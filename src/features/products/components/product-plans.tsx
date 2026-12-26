@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import type { LicencePlan } from '@/core/onprem/licence';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { ProductView } from '@/services/onprem/view';
 import { useTranslator } from '@/shared/i18n/provider';
 import { useFormat } from '@/shared/lib/format';
@@ -105,12 +106,13 @@ function PlanEditor({ product, plan, onClose, onDone }: { product: ProductView; 
   );
 }
 
-export function ProductPlans({ product, canConfigure, onFlash }: { product: ProductView; canConfigure: boolean; onFlash: (flash: Flash) => void }) {
+export function ProductPlans({ product, onFlash }: { product: ProductView; onFlash: (flash: Flash) => void }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const confirmed = useConfirmed();
   const [editing, setEditing] = useState<{ plan: LicencePlan | null } | null>(null);
-  const add = canConfigure ? (
+  const add = allowed('products.plans') ? (
     <button type="button" className="btn btn-primary" onClick={() => setEditing({ plan: null })}>
       <Icon name="plus" size={16} />
       {t('products.plan.new')}
@@ -152,7 +154,7 @@ export function ProductPlans({ product, canConfigure, onFlash }: { product: Prod
                   ))}
                 </div>
               ) : null}
-              {canConfigure ? (
+              {allowed('products.plans') ? (
                 <div className="row wrap">
                   <button type="button" className="btn btn-sm" onClick={() => setEditing({ plan })}>
                     <Icon name="edit" size={14} />

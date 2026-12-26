@@ -2,7 +2,7 @@ import type { ResourceKind } from '@/core/resources/kinds';
 import type { Sample } from './forecast';
 import { DAY_MS, HOUR_MS, cleanSamples } from './forecast';
 
-export const RATE_KEYS: Partial<Record<ResourceKind, string>> = { api: 'api.request_rate', worker: 'worker.arrival_rate' };
+export const RATE_KEYS: Partial<Record<ResourceKind, string>> = { api: 'api.request_rate', webapp: 'api.request_rate', proxy: 'px.request_rate', worker: 'worker.arrival_rate' };
 
 export interface EntryProfile {
   entryId: string;

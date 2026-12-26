@@ -1,15 +1,15 @@
 import { cookies } from 'next/headers';
 import type { ReactNode } from 'react';
 import { ensureOwner } from '@/services/auth/bootstrap';
-import { CONSOLE_AREAS, visibleAreas } from '@/core/auth/claims';
-import { projectRoles } from '@/services/auth/access';
-import { accessFor } from '@/services/auth/claims';
+import { CONSOLE_AREAS, allows, closedFeatures, openSegments, visibleAreas } from '@/core/auth/claims';
+import { accessFor, projectAccesses } from '@/services/auth/claims';
 import { requireUser } from '@/services/auth/guard';
 import { branding } from '@/services/branding/branding';
 import { prisma } from '@/services/db/client';
 import { shownAppearance } from '@/services/panel/appearance';
 import { getLocale, getTheme } from '@/services/panel/locale';
 import { I18nProvider } from '@/shared/i18n/provider';
+import { AccessProvider } from '@/features/access/components/access-provider';
 import { AppearanceProvider } from '@/features/appearance/components/appearance-provider';
 import { AppShell } from '@/features/shell/components/app-shell';
 
@@ -20,17 +20,20 @@ function renderedAt(): number {
 export default async function AppLayout({ children }: { children: ReactNode }) {
   await ensureOwner();
   const user = await requireUser();
-  const roles = await projectRoles(user);
+  const accesses = await projectAccesses(user);
   const [locale, theme, rows, jar, brand, own, shown] = await Promise.all([
     getLocale(),
     getTheme(),
-    prisma.project.findMany({ where: { id: { in: [...roles.keys()] } }, orderBy: { name: 'asc' }, select: { id: true, slug: true, name: true, environment: true } }),
+    prisma.project.findMany({ where: { id: { in: [...accesses.keys()] } }, orderBy: { name: 'asc' }, select: { id: true, slug: true, name: true, environment: true } }),
     cookies(),
     branding(),
     accessFor(user, user.role),
     shownAppearance(),
   ]);
-  const projects = await Promise.all(rows.map(async (row) => ({ ...row, areas: visibleAreas(await accessFor(user, roles.get(row.id) ?? user.role)) })));
+  const projects = rows.flatMap((row) => {
+    const access = accesses.get(row.id);
+    return access ? [{ ...row, segments: openSegments(access), views: allows(access, 'dashboards.views') }] : [];
+  });
   return (
     <I18nProvider locale={locale} renderedAt={renderedAt()}>
       <AppearanceProvider initial={shown}>
@@ -41,7 +44,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           theme={theme}
           brand={{ name: brand.name, description: brand.description, logoUrl: brand.logoUrl }}
         >
-          {children}
+          <AccessProvider closed={closedFeatures(own)}>{children}</AccessProvider>
         </AppShell>
       </AppearanceProvider>
     </I18nProvider>

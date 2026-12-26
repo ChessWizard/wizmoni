@@ -6,9 +6,9 @@
 
 Who can do what, what the console-wide settings hold, and how secrets, sessions and paired machines are protected.
 
-## Roles
+## Roles and permissions
 
-wizmoni splits the console into **areas** and gives every person a **level** in each area.
+wizmoni splits the console into **areas** and gives every person a **level** in each area. Below the levels, every area is a tree of single **permissions** that can be opened and closed one by one.
 
 | Level | Means |
 |---|---|
@@ -36,6 +36,31 @@ Developer replaces the former Operator role: people, invitations, project roles 
 
 The assistant follows the same levels: it only reads the areas the person can see, and its tools are offered accordingly. Console administration — people, roles, single sign-on, mail, giving bots access to projects — stays with admins and owners.
 
+### Single permissions
+
+An area opens into its single permissions, more than 200 in all. The level decides which of them come with it; the switch beside each one opens or closes it on its own. This is how you keep **Resources** visible and close only its queries:
+
+| Area | Some of its permissions |
+|---|---|
+| Resources | Topology map · Traces · **Queries** → Performance queries, Stored data queries, Own SQL · Logs · Messages in streams · Certificates → Check and renew, Upload and delete · Revisions → Deploy and move traffic · Executions → Run and cancel · Scale · Add and edit → Delete |
+| Delivery | Pipelines → Job logs, Start runs, Roll back · Pull requests → Review and comment, Merge · Deploy flows → Start and cancel, Approve steps |
+| Security and access | Scans → Scan now, Scan plans · Attacks → Work on attacks, Block addresses · Keys → Replace keys · Members → Manage members |
+| Bots | Conversations → Reply, Delete · Flows → Edit, Publish, Secrets · Try the bot → Real test · Knowledge · Sources · Channels · Export and import |
+
+- Closing a permission closes everything below it. The line then says why: *Closed because Queries is closed*.
+- The question mark beside a permission says what it allows.
+- **Find a permission** searches the tree, **Only differences** shows what is not as the role has it, and each area says how many of its permissions are open.
+- A closed permission is closed everywhere: the page or button disappears, the address answers with no access, search and the assistant leave it out, and the server refuses the action.
+
+The same tree is used in four places:
+
+| Where | Applies to |
+|---|---|
+| **Settings → Roles and permissions** | Everyone with the role |
+| **Settings → People** → a person | That person, in every project |
+| **Permissions** next to a person's project role | That person, in that project only |
+| **Limits for everyone in this project** (**Security → Access**) | Everyone in that project except owners; it only takes away |
+
 ### One person's access
 
 On top of the role, each person can have **their own exceptions**. **Settings → People** lists everyone, with search and filters by role, for people with exceptions and for disabled accounts. Choose a person to see and change what they can do:
@@ -43,19 +68,28 @@ On top of the role, each person can have **their own exceptions**. **Settings �
 | Part | What it does |
 |---|---|
 | **Role** | One card per role with what it starts with. A person's exceptions stay when you change the role. |
-| **Permissions by area** | Every area has four steps: no access, view, operate and configure. Click a step to raise or lower this person there. The dot under a step marks what the role gives; a green edge means more than the role, an amber edge less. **Back to the role** removes the exception. |
+| **Permissions by area** | Every area has four steps: no access, view, operate and configure. Click a step to raise or lower this person there, or open the area to switch single permissions. The dot under a step marks what the role gives; a green edge means more than the role, an amber edge less. **Back to the role** removes the exception. |
 | **Assistant access** | Which kinds of data the assistant may read for this person ([Assistant access](11-assistant.md#assistant-access)). |
-| **Projects** | Their role in each project: the default, no access, or another role. |
+| **Projects** | Which projects they open and with which role ([below](#projects-of-a-person)). |
 | **What … sees** | The project pages they can open with the settings on the screen, before you save them. |
 | **Access history** | Who changed what for this person, and when. |
 
-A bar counts the unsaved changes, and nothing changes until **Save access**; a saved change applies from the person's next click. Two shortcuts fill in the form for you: **Copy access from** takes over another person's access, and **Set up with Claude** takes a plain description — "support lead, writes help articles in every language, answers WhatsApp, must not see costs" — and suggests a role, area exceptions and project access with a reason for each.
+A bar counts the unsaved changes, and nothing changes until **Save access**; a saved change applies from the person's next click. Two shortcuts fill in the form for you: **Copy access from** takes over another person's access, and **Set up with Claude** takes a plain description — "support lead, writes help articles in every language, answers WhatsApp, must not see costs" — and suggests a role, exceptions down to single permissions and project access, with a reason for each. You check the form and save it.
 
 **Who may change whom.** The owner can change everyone else. An admin can change people whose role is below admin, can give them only such roles, and can raise nobody above the admin's own level in an area. Nobody can change their own access.
 
 **Add** creates people in one of two ways: an invitation link they open themselves, or an account with a password you set and pass on. From a person's page you can also set a new password or disable the account; both end their open sessions. Everyone can change their own password under **My account**. Passwords are at least 10 characters and stored with scrypt.
 
-**Project roles.** A person can have a different role in one project than in the console: higher, lower or no access at all. A project can also be restricted to its members. Owners always keep full access. Both are set under the project's **Security → Access**; see [Security](31-security.md#project-access).
+### Projects of a person
+
+**A new person sees no project until somebody adds them.** They can sign in, and their projects appear the moment they get a role in one. Choose the projects while you add the person, or later:
+
+- **Role per project.** Give a role in each project the person works in. It can be higher or lower than their role in the console, and it counts only there. **Permissions** beside it fine-tunes that one project.
+- **All projects, including new ones.** Turn this on for people who should open everything, now and later, with their console role. Projects restricted to their members stay closed to them.
+
+Project admins do the same from the project itself under **Security → Access**, where they can also set limits for everyone and restrict the project to its members ([Project access](31-security.md#project-access)). Owners open every project and cannot be limited.
+
+People, open invitations and sign-ins from before 0.1.0-beta.19 keep opening all projects, as they did; turn the switch off for those who should not.
 
 **Assistant access** is set beside the areas: the role matrix has an **Assistant access by role** table, and a person's page under **People** has their own boxes. Owners and admins always have full assistant access. See [Assistant access](11-assistant.md#assistant-access).
 
@@ -66,7 +100,7 @@ A bar counts the unsaved changes, and nothing changes until **Save access**; a s
 - **General** — the target utilisation capacity estimates aim at (70%), how long notifications are kept, and the **branding**: the console's name, description, logo and favicon, dropped or chosen from your computer (PNG, JPEG, WebP, SVG or ICO, up to 1 MB) and kept in wizmoni's data folder (`/data` in the container) rather than linked from elsewhere, shown in the side bar, on the sign-in page and in the browser tab.
 - **Appearance** (owners) — the console's theme for everyone and the default color mode; see [Themes](#themes).
 - **People** (admins) — the accounts, what each person can do ([One person's access](#one-persons-access)), and **invitations**: an admin enters an address, a name and a role and gets a link that works once, for seven days, to set up that account with its own password. A newer invitation to the same address replaces the older; any can be withdrawn.
-- **Roles and permissions** (admins) — what each role starts with; see [Roles](#roles).
+- **Roles and permissions** (admins) — what each role starts with, **Compare all roles** side by side, and **Back to defaults**; see [Roles and permissions](#roles-and-permissions).
 - **Security** (admins) — **single sign-on** with Google Workspace or any OpenID Connect provider (who can sign in, roles from groups, and whether passwords stay allowed), and **audit log export** to Cloud Storage, BigQuery, a webhook, Splunk or a syslog server. See [Security](31-security.md).
 - **Claude assistant** — the engine, model and effort of each scope (chat, on-demand analysis, automatic analysis, periodic review), when the background scopes run, server-side fallback, and the API key. See [The Claude assistant](11-assistant.md).
 - **Email** (admins) — how wizmoni sends email for pages to on-call people and email channels: through an SMTP server or through Brevo. For SMTP, the connection is TLS from the first byte (usually port 465), STARTTLS (usually 587) or plain for a relay on a trusted network; the server's certificate is checked unless you turn that off for a self-signed one. For **Brevo**, paste a v3 API key (`xkeysib-…`, from **SMTP & API → API keys** in Brevo; an SMTP key does not work here) and a sender address verified in Brevo; wizmoni checks the key with Brevo when you save it and sends through Brevo's transactional email API over HTTPS, so no SMTP port needs to be open. Passwords and API keys are stored encrypted; **Send me a test email** checks it all. See [Incidents](26-incidents.md).

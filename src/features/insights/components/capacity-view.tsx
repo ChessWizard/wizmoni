@@ -114,7 +114,7 @@ function Timeline({ profile, currentRate, peak, target, firstFactor, now, claude
   );
 }
 
-export function CapacityView({ project, model, canOperate, profiles, now = model.at }: { project: { id: string; slug: string }; model: SystemModel; canOperate: boolean; profiles?: Record<string, EntryProfile>; now?: number }) {
+export function CapacityView({ project, model, profiles, now = model.at }: { project: { id: string; slug: string }; model: SystemModel; profiles?: Record<string, EntryProfile>; now?: number }) {
   const t = useTranslator();
   const format = useFormat();
   const value = useValue();
@@ -314,7 +314,7 @@ export function CapacityView({ project, model, canOperate, profiles, now = model
                     <tr key={`${row.nodeId}:${row.key}`} className={row.scaled ? undefined : 'is-dim'}>
                       <td>
                         <span className="row" style={{ gap: 6 }}>
-                          <ResourceMark kind={row.kind} platform={names.get(row.nodeId)?.platform ?? null} size={13} />
+                          <ResourceMark kind={row.kind} platform={names.get(row.nodeId)?.platform ?? null} variant={names.get(row.nodeId)?.variant} size={13} />
                           <Link href={`/p/${project.slug}/resources/${row.nodeId}`}>{row.node}</Link>
                         </span>
                         <div className="xs muted">
@@ -367,7 +367,6 @@ export function CapacityView({ project, model, canOperate, profiles, now = model
                 projectId={project.id}
                 ask={{ type: 'scenario', factor: simulation.scenario.factor, entryId: scope === 'entry' ? entryId : null, targetUtilization: target / 100 }}
                 label={label}
-                canOperate={canOperate}
               />
             ) : (
               <div className="muted small">{t('capacity.noFactor')}</div>

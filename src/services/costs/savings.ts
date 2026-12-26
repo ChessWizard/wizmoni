@@ -93,7 +93,7 @@ function ownerKey(item: SavingItem): string | null {
 
 async function oversizedItems(projectId: string, now: number): Promise<{ items: SavingItem[]; unknown: Set<string> }> {
   const [resources, settings] = await Promise.all([
-    prisma.resource.findMany({ where: { projectId, kind: { in: ['api', 'worker'] } }, select: { id: true, name: true, kind: true, state: { select: { derived: true } } } }),
+    prisma.resource.findMany({ where: { projectId, kind: { in: ['api', 'webapp', 'worker'] } }, select: { id: true, name: true, kind: true, state: { select: { derived: true } } } }),
     consoleSettings(),
   ]);
   const out: SavingItem[] = [];

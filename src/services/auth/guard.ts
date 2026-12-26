@@ -2,11 +2,11 @@ import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { loginPathFor, RETURN_PATH_HEADER } from '@/core/auth/return-path';
 import type { Access, Area, AreaPermission } from '@/core/auth/claims';
-import { permits } from '@/core/auth/claims';
+import { allows, permits } from '@/core/auth/claims';
+import type { Feature } from '@/core/auth/features';
 import type { Permission } from '@/core/auth/roles';
 import { prisma } from '@/services/db/client';
-import { projectRoleOf } from './access';
-import { accessFor, holdsPermission } from './claims';
+import { accessFor, holdsPermission, projectAccess } from './claims';
 import type { SignedInUser } from './session';
 import { currentUser } from './session';
 
@@ -77,18 +77,18 @@ export async function projectOfTarget(target: AccessTarget): Promise<string | nu
   return (await lookup(id))?.projectId ?? null;
 }
 
-async function scopedArea(user: SignedInUser, area: Area, permission: AreaPermission, target: AccessTarget | undefined, belongs: AccessTarget | null | undefined): Promise<(SignedInUser & { access: Access }) | null> {
+type Scoped = SignedInUser & { access: Access };
+
+async function scoped(user: SignedInUser, test: (access: Access) => boolean, target: AccessTarget | undefined, belongs: AccessTarget | null | undefined): Promise<Scoped | null> {
   const projectId = target === undefined ? null : await projectOfTarget(target);
   if (target !== undefined && !projectId) return null;
   if (projectId && belongs) {
     const owner = await projectOfTarget(belongs);
     if (owner && owner !== projectId) return null;
   }
-  const role = projectId ? await projectRoleOf(user, projectId) : user.role;
-  if (!role) return null;
-  const access = await accessFor(user, role);
-  if (!permits(access, area, permission)) return null;
-  return { ...user, role, access };
+  const access = projectId ? await projectAccess(user, projectId) : await accessFor(user, user.role);
+  if (!access || !test(access)) return null;
+  return { ...user, role: access.role, access };
 }
 
 export async function signInPath(): Promise<string> {
@@ -109,18 +109,43 @@ export async function requirePermission(permission: Permission): Promise<SignedI
   return user;
 }
 
-export async function requireAccess(area: Area, permission: AreaPermission, target?: AccessTarget, belongs?: AccessTarget | null): Promise<SignedInUser & { access: Access }> {
+async function demanded(test: (access: Access) => boolean, target?: AccessTarget, belongs?: AccessTarget | null): Promise<Scoped> {
   const user = await currentUser();
-  if (!user) throw new Forbidden();
-  const allowed = await scopedArea(user, area, permission, target, belongs);
+  const allowed = user ? await scoped(user, test, target, belongs) : null;
   if (!allowed) throw new Forbidden();
   return allowed;
 }
 
-export async function apiAccess(area: Area, permission: AreaPermission, target?: AccessTarget): Promise<(SignedInUser & { access: Access }) | null> {
+export function requireAccess(area: Area, permission: AreaPermission, target?: AccessTarget, belongs?: AccessTarget | null): Promise<Scoped> {
+  return demanded((access) => permits(access, area, permission), target, belongs);
+}
+
+function opened(wanted: Feature | readonly Feature[]): (access: Access) => boolean {
+  const features = typeof wanted === 'string' ? [wanted] : wanted;
+  return (access) => features.every((feature) => allows(access, feature));
+}
+
+export function requireFeature(feature: Feature | readonly Feature[], target?: AccessTarget, belongs?: AccessTarget | null): Promise<Scoped> {
+  return demanded(opened(feature), target, belongs);
+}
+
+export function requireAnyFeature(features: readonly Feature[], target?: AccessTarget, belongs?: AccessTarget | null): Promise<Scoped> {
+  return demanded((access) => features.some((feature) => allows(access, feature)), target, belongs);
+}
+
+export async function apiAccess(area: Area, permission: AreaPermission, target?: AccessTarget): Promise<Scoped | null> {
   const user = await currentUser();
-  if (!user) return null;
-  return scopedArea(user, area, permission, target, undefined);
+  return user ? scoped(user, (access) => permits(access, area, permission), target, undefined) : null;
+}
+
+export async function apiFeature(feature: Feature | readonly Feature[], target?: AccessTarget): Promise<Scoped | null> {
+  const user = await currentUser();
+  return user ? scoped(user, opened(feature), target, undefined) : null;
+}
+
+export async function apiAnyFeature(features: readonly Feature[], target?: AccessTarget): Promise<Scoped | null> {
+  const user = await currentUser();
+  return user ? scoped(user, (access) => features.some((feature) => allows(access, feature)), target, undefined) : null;
 }
 
 export async function apiUser(permission: Permission = 'view'): Promise<SignedInUser | null> {

@@ -202,8 +202,8 @@ describe.skipIf(!url)('Regression watch, confirmation and regression-triggered r
     const other = await prisma.project.create({ data: { slug: `regress-other-${suffix}`, name: `regress other ${suffix}` } });
     projects.push(project.id, other.id);
     const foreign = await prisma.resource.create({ data: { projectId: other.id, kind: 'service', name: `foreign-${suffix}`, config: {} } });
-    const admin = await prisma.user.create({ data: { email: `regress-admin-${suffix}@example.test`, name: `admin ${suffix}`, passwordHash: 'x', role: 'ADMIN' } });
-    const viewer = await prisma.user.create({ data: { email: `regress-viewer-${suffix}@example.test`, name: `viewer ${suffix}`, passwordHash: 'x', role: 'VIEWER' } });
+    const admin = await prisma.user.create({ data: { email: `regress-admin-${suffix}@example.test`, name: `admin ${suffix}`, passwordHash: 'x', allProjects: true, role: 'ADMIN' } });
+    const viewer = await prisma.user.create({ data: { email: `regress-viewer-${suffix}@example.test`, name: `viewer ${suffix}`, passwordHash: 'x', allProjects: true, role: 'VIEWER' } });
     users.push(admin.id, viewer.id);
 
     fake.user = { id: viewer.id, email: viewer.email, name: viewer.name, role: 'VIEWER', locale: null };

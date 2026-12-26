@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import type { StatusComponent, StatusImpact, UpdateStatus } from '@/core/status/model';
 import { STATUS_IMPACTS, UPDATE_STATUSES } from '@/core/status/model';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { BoardIncident, StatusBoard } from '@/services/status/incidents';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { hasKey } from '@/shared/i18n/translate';
@@ -143,7 +144,8 @@ function ReportForm({ projectId, components, onDone }: { projectId: string; comp
   );
 }
 
-function BoardItem({ projectId, slug, incident, components, canOperate }: { projectId: string; slug: string; incident: BoardIncident; components: StatusComponent[]; canOperate: boolean }) {
+function BoardItem({ projectId, slug, incident, components }: { projectId: string; slug: string; incident: BoardIncident; components: StatusComponent[] }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const router = useRouter();
@@ -196,7 +198,7 @@ function BoardItem({ projectId, slug, incident, components, canOperate }: { proj
           <div style={{ whiteSpace: 'pre-wrap' }}>{incident.lastUpdate.text}</div>
         </div>
       ) : null}
-      {canOperate ? (
+      {allowed('reliability.statusPage.publish') ? (
         <div className="row wrap" style={{ gap: 6 }}>
           <button type="button" className="btn btn-sm" aria-pressed={mode === 'display'} onClick={() => setMode(mode === 'display' ? null : 'display')}>
             <Icon name="eye" size={14} />
@@ -294,7 +296,8 @@ function BoardItem({ projectId, slug, incident, components, canOperate }: { proj
   );
 }
 
-export function StatusIncidentsPanel({ projectId, slug, board, components, canOperate }: { projectId: string; slug: string; board: StatusBoard; components: StatusComponent[]; canOperate: boolean }) {
+export function StatusIncidentsPanel({ projectId, slug, board, components }: { projectId: string; slug: string; board: StatusBoard; components: StatusComponent[] }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const [reporting, setReporting] = useState(false);
   return (
@@ -302,7 +305,7 @@ export function StatusIncidentsPanel({ projectId, slug, board, components, canOp
       title={t('statusPage.board.title')}
       icon="incident"
       actions={
-        canOperate && board.exists && !reporting ? (
+        allowed('reliability.statusPage.publish') && board.exists && !reporting ? (
           <button type="button" className="btn btn-sm" onClick={() => setReporting(true)}>
             <Icon name="plus" size={14} />
             {t('statusPage.board.report')}
@@ -316,14 +319,14 @@ export function StatusIncidentsPanel({ projectId, slug, board, components, canOp
         {reporting ? <ReportForm projectId={projectId} components={components} onDone={() => setReporting(false)} /> : null}
         {board.exists && !board.active.length ? <div className="empty small">{t('statusPage.board.noActive')}</div> : null}
         {board.active.map((incident) => (
-          <BoardItem key={incident.id} projectId={projectId} slug={slug} incident={incident} components={components} canOperate={canOperate} />
+          <BoardItem key={incident.id} projectId={projectId} slug={slug} incident={incident} components={components} />
         ))}
         {board.resolved.length ? (
           <details>
             <summary className="small">{t('statusPage.board.recentResolved', { count: board.resolved.length })}</summary>
             <div className="stack" style={{ marginTop: 8 }}>
               {board.resolved.map((incident) => (
-                <BoardItem key={incident.id} projectId={projectId} slug={slug} incident={incident} components={components} canOperate={canOperate} />
+                <BoardItem key={incident.id} projectId={projectId} slug={slug} incident={incident} components={components} />
               ))}
             </div>
           </details>

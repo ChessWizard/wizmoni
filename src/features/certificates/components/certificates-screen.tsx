@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import type { RenewalState } from '@/core/certs/renewal';
 import type { CertificateCheck, ExpirySteps } from '@/core/certs/types';
 import { effectiveSteps, expiryLevel } from '@/core/certs/types';
+import { useAllowed } from '@/features/access/components/access-provider';
 import type { ManagedCertificate } from '@/services/certs/cert-manager';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -175,7 +176,6 @@ export function CertificatesScreen({
   renewals,
   steps,
   hostType,
-  canOperate,
 }: {
   resource: { id: string; name: string };
   slug: string;
@@ -185,8 +185,8 @@ export function CertificatesScreen({
   renewals: Record<string, RenewalView>;
   steps: ExpirySteps;
   hostType: string;
-  canOperate: boolean;
 }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const router = useRouter();
@@ -209,7 +209,7 @@ export function CertificatesScreen({
         title={resource.name}
         lede={t('certs.lede')}
         actions={
-          canOperate ? (
+          allowed('resources.certificates.renew') ? (
             <ActionButton
               icon="refresh"
               action={async () => {
@@ -285,7 +285,7 @@ export function CertificatesScreen({
                       <th>{t('certs.manager.notAfter')}</th>
                       <th>{t('certs.manager.renewal')}</th>
                       <th>{t('certs.renewal.status')}</th>
-                      {canOperate ? <th /> : null}
+                      {allowed('resources.certificates.renew') ? <th /> : null}
                     </tr>
                   </thead>
                   <tbody>
@@ -308,7 +308,7 @@ export function CertificatesScreen({
                             '—'
                           )}
                         </td>
-                        {canOperate ? (
+                        {allowed('resources.certificates.renew') ? (
                           <td>
                             <ConfirmButton small icon="refresh" disabled={certificate.issuing} label={t('certs.manager.renew')} title={t('certs.manager.renew')} body={t('certs.manager.renewBody', { name: certificate.name })} confirmLabel={t('certs.manager.renew')} onConfirm={() => renew(certificate.name)} />
                           </td>

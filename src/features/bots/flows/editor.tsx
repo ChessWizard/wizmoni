@@ -9,7 +9,10 @@ import { addStep, connect, copyStep, moveStep, openExit, patchStep } from '@/cor
 import { GRID, boxesOf, placeAll } from '@/core/botflow/layout';
 import type { FlowForm, FlowSettings, StepKind } from '@/core/botflow/model';
 import { exitsOf, removeStep, savedVariables, stepById } from '@/core/botflow/model';
-import { sampleOf } from '@/core/botflow/sim';
+import type { FlowTiming } from '@/core/botflow/schedule';
+import { wholeFlow } from '@/core/botflow/part';
+import { useAllowed } from '@/features/access/components/access-provider';
+import type { AdvicePayload, AdviceStepView } from '@/core/bots/advice';
 import type { FlowRecord } from '@/services/bots/flows';
 import type { FlowEditorData } from '@/services/bots/flow-views';
 import type { Locale } from '@/shared/i18n/config';
@@ -21,7 +24,8 @@ import type { IconName } from '@/shared/ui/icons';
 import { Icon } from '@/shared/ui/icons';
 import { Modal } from '@/shared/ui/interactive';
 import { Notice, Trail } from '@/shared/ui/primitives';
-import { currentFlowAction, deleteFlowAction, publishFlowAction, restoreFlowAction, saveFlowAction, setFlowEnabledAction } from '../flow-actions';
+import { AdvisorPane } from '../advisor/advisor-pane';
+import { currentFlowAction, deleteFlowAction, publishFlowAction, restoreFlowAction, resumeFlowAction, saveFlowAction, setFlowEnabledAction } from '../flow-actions';
 import { KIND_ICON, KIND_TONE, errorText, exitName, stepName, worstLevel } from './bits';
 import { FlowCanvas } from './canvas';
 import { FlowChecks, IssueList } from './checks';
@@ -29,7 +33,6 @@ import { ClaudeEdit } from './claude';
 import type { FlowEditing } from './context';
 import { EditingProvider } from './context';
 import { dropDraft, useFoundDraft, useNarrow, writeDraft } from './draft';
-import { FlowState } from './list';
 import { flowFile } from './new-flow';
 import { FlowOutline } from './outline';
 import { StepPicker } from './picker';
@@ -39,12 +42,14 @@ import { FlowSecrets } from './secrets';
 import { SettingsForm } from './settings-form';
 import { ShareFlow } from './share';
 import { TemplateSheets } from './sheet';
-import { Simulator } from './simulator';
 import { sameForm, useFlowHistory } from './state';
 import { StepForm } from './step-form';
+import { FlowPauseDialog, FlowSchedule, FlowState } from './timing';
+import type { TryBegin } from '../try/desk';
+import { TryDesk } from '../try/desk';
 
-type Pane = 'step' | 'settings' | 'checks' | 'try';
-type Dialog = 'sheet' | 'share' | 'secrets' | 'publish' | 'delete' | 'restore' | 'claude' | null;
+type Pane = 'step' | 'settings' | 'checks' | 'try' | 'claude';
+type Dialog = 'sheet' | 'share' | 'secrets' | 'publish' | 'delete' | 'restore' | 'claude' | 'schedule' | 'pause' | null;
 
 interface Picking {
   from: string | null;
@@ -53,7 +58,7 @@ interface Picking {
   targets: boolean;
 }
 
-const PANE_ICON: Record<Pane, IconName> = { step: 'edit', settings: 'settings', checks: 'check', try: 'play' };
+const PANE_ICON: Record<Pane, IconName> = { step: 'edit', settings: 'settings', checks: 'check', try: 'play', claude: 'assistant' };
 
 function formOf(flow: Pick<FlowRecord, 'name' | 'description' | 'definition'>): FlowForm {
   return { name: flow.name, description: flow.description, definition: flow.definition };
@@ -65,6 +70,7 @@ function typing(target: EventTarget | null): boolean {
 }
 
 export function FlowEditor({ data, problem, locale }: { data: FlowEditorData; problem: string | null; locale: Locale }) {
+  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const router = useRouter();
@@ -79,14 +85,16 @@ export function FlowEditor({ data, problem, locale }: { data: FlowEditorData; pr
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<'map' | 'list' | null>(null);
   const [focus, setFocus] = useState<{ id: string; tick: number } | null>(null);
-  const [from, setFrom] = useState<{ step: string | null; tick: number } | null>(null);
+  const [trial, setTrial] = useState<TryBegin | null>(null);
   const [live, setLive] = useState<string | null>(null);
   const [picking, setPicking] = useState<Picking | null>(null);
+  const mayPublish = allowed('bots.flows.publish');
   const [dialog, setDialog] = useState<Dialog>(null);
   const [menu, setMenu] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [draftSeen, setDraftSeen] = useState(false);
+  const [advised, setAdvised] = useState(false);
   const [turnOn, setTurnOn] = useState(true);
   const [busy, startWork] = useTransition();
   const menuRoot = useRef<HTMLDivElement>(null);
@@ -109,7 +117,7 @@ export function FlowEditor({ data, problem, locale }: { data: FlowEditorData; pr
   const flowNames = useMemo(() => new Map(data.others.map((flow) => [flow.id, flow.name])), [data.others]);
   const borrowed = useMemo(() => sharedVariables(definition, context), [definition, context]);
   const variables = useMemo(() => [...savedVariables(definition), ...[...borrowed.keys()].sort()], [definition, borrowed]);
-  const given = useMemo(() => Object.fromEntries([...borrowed.keys()].map((name) => [name, sampleOf(name)])), [borrowed]);
+  const tried = useMemo(() => [{ id: record.id, name: form.name }, ...data.others.map(({ id, name }) => ({ id, name }))], [data.others, form.name, record.id]);
   const step = selected ? stepById(definition, selected) : null;
   const flowView = useMemo(() => ({ id: record.id, name: form.name, description: form.description, definition }), [record.id, form.name, form.description, definition]);
   const talks = bot.language === 'tr' || bot.language === 'en' ? bot.language : locale;
@@ -267,6 +275,19 @@ export function FlowEditor({ data, problem, locale }: { data: FlowEditorData; pr
       setDone(record.enabled ? 'botflow.list.turnedOff' : 'botflow.list.turnedOn');
     });
 
+  const retimed = (timing: FlowTiming, key: string) => {
+    setSaved((now) => ({ ...now, record: { ...now.record, timing } }));
+    setError(null);
+    setDone(key);
+  };
+
+  const resume = () =>
+    startWork(async () => {
+      const result = await resumeFlowAction(bot.id, record.id);
+      if ('error' in result) return setError(result.error);
+      retimed(result.timing, 'botflow.pause.resumed');
+    });
+
   const destroy = () =>
     startWork(async () => {
       const result = await deleteFlowAction(bot.id, record.id);
@@ -280,11 +301,27 @@ export function FlowEditor({ data, problem, locale }: { data: FlowEditorData; pr
     });
 
   const tryFrom = (id: string | null) => {
-    setFrom((now) => ({ step: id, tick: (now?.tick ?? 0) + 1 }));
+    setTrial((now) => ({ parts: [id ? { flow: record.id, from: id, to: '' } : wholeFlow(record.id)], tick: (now?.tick ?? 0) + 1 }));
     show('try');
   };
 
-  const openPane = (id: Pane) => (id === 'try' && !from ? tryFrom(null) : show(id));
+  const openPane = (id: Pane) => {
+    if (id === 'claude') setAdvised(true);
+    if (id === 'try' && !trial) tryFrom(null);
+    else show(id);
+  };
+
+  const holdAdvice = (payload: AdvicePayload) => (dirty && payload.input.kind === 'flow.publish' && payload.flow?.id === record.id ? 'bots.advisor.saveFirst' : null);
+
+  const onAdvice = (step: AdviceStepView) => {
+    if (step.status !== 'done') return;
+    router.refresh();
+    if (step.payload.flow?.id !== record.id || (step.payload.input.kind !== 'flow.publish' && step.payload.input.kind !== 'flow.switch')) return;
+    startWork(async () => {
+      const result = await currentFlowAction(bot.id, record.id);
+      if ('flow' in result) setSaved((now) => ({ ...now, record: result.flow }));
+    });
+  };
 
   const keys = useRef<(event: KeyboardEvent) => void>(() => undefined);
   useEffect(() => {
@@ -352,6 +389,7 @@ export function FlowEditor({ data, problem, locale }: { data: FlowEditorData; pr
     { id: 'settings', label: t('botflow.tab.settings') },
     { id: 'checks', label: t('botflow.tab.checks'), ...(errors ? { badge: format.number(errors), tone: 'crit' as const } : warnings ? { badge: format.number(warnings), tone: 'warn' as const } : {}) },
     { id: 'try', label: t('botflow.tab.try') },
+    ...(allowed('bots.claude') ? [{ id: 'claude' as const, label: t('botflow.tab.claude') }] : []),
   ];
 
   return (
@@ -385,14 +423,16 @@ export function FlowEditor({ data, problem, locale }: { data: FlowEditorData; pr
                 <Icon name="redo" size={15} />
               </button>
             </span>
-            <button type="button" className="btn btn-sm" title={t('botflow.claude.change')} onClick={() => setDialog('claude')}>
-              <Icon name="assistant" size={14} />
-              <span className="bf-hide">{t('botflow.claude.change')}</span>
-            </button>
+            {allowed('bots.claude') ? (
+              <button type="button" className="btn btn-sm" title={t('botflow.claude.change')} onClick={() => setDialog('claude')}>
+                <Icon name="assistant" size={14} />
+                <span className="bf-hide">{t('botflow.claude.change')}</span>
+              </button>
+            ) : null}
             <button type="button" className="btn btn-sm" disabled={!dirty || busy || !form.name.trim()} onClick={onSave}>
               {t('botflow.editor.save')}
             </button>
-            {canPublish ? (
+            {!mayPublish ? null : canPublish ? (
               <button type="button" className="btn btn-sm btn-primary" disabled={busy || !form.name.trim()} onClick={() => (errors ? show('checks') : (setTurnOn(true), setDialog('publish')))}>
                 {t('botflow.editor.publish')}
               </button>
@@ -419,10 +459,12 @@ export function FlowEditor({ data, problem, locale }: { data: FlowEditorData; pr
                     <Icon name="activity" size={15} />
                     {t('botflow.run.title')}
                   </Link>
-                  <button type="button" role="menuitem" className="menu-item" onClick={() => setDialog('secrets')}>
-                    <Icon name="key" size={15} />
-                    {t('botflow.secrets.manage')}
-                  </button>
+                  {allowed('bots.flows.secrets') ? (
+                    <button type="button" role="menuitem" className="menu-item" onClick={() => setDialog('secrets')}>
+                      <Icon name="key" size={15} />
+                      {t('botflow.secrets.manage')}
+                    </button>
+                  ) : null}
                   <button type="button" role="menuitem" className="menu-item" onClick={() => download(`${fileName(form.name)}.json`, flowFile([flowView, ...data.linked]), 'application/json')}>
                     <Icon name="download" size={15} />
                     {t(data.linked.length ? 'botflow.editor.exportLinked' : 'botflow.editor.export')}
@@ -433,7 +475,26 @@ export function FlowEditor({ data, problem, locale }: { data: FlowEditorData; pr
                       {t('botflow.editor.restore')}
                     </button>
                   ) : null}
-                  {record.version > 0 && record.enabled ? (
+                  {mayPublish ? (
+                    <button type="button" role="menuitem" className="menu-item" onClick={() => setDialog('schedule')}>
+                      <Icon name="calendar" size={15} />
+                      {t('botflow.timing.menu')}
+                    </button>
+                  ) : null}
+                  {record.version > 0 && record.enabled && mayPublish ? (
+                    record.timing.pause ? (
+                      <button type="button" role="menuitem" className="menu-item" disabled={busy} onClick={resume}>
+                        <Icon name="play" size={15} />
+                        {t('botflow.pause.resume')}
+                      </button>
+                    ) : (
+                      <button type="button" role="menuitem" className="menu-item" onClick={() => setDialog('pause')}>
+                        <Icon name="pause" size={15} />
+                        {t('botflow.pause.menu')}
+                      </button>
+                    )
+                  ) : null}
+                  {record.version > 0 && record.enabled && mayPublish ? (
                     <button type="button" role="menuitem" className="menu-item" disabled={busy} onClick={toggle}>
                       <Icon name="stop" size={15} />
                       {t('botflow.list.turnOff')}
@@ -541,7 +602,7 @@ export function FlowEditor({ data, problem, locale }: { data: FlowEditorData; pr
                 <Icon name="x" size={16} />
               </button>
             </div>
-            <div className={cn('bf-side-body', pane === 'try' && 'is-try')} role="tabpanel">
+            <div className={cn('bf-side-body', pane === 'try' && 'is-try', pane === 'claude' && 'is-claude')} role="tabpanel">
               {pane === 'step' ? (
                 step ? (
                   <>
@@ -595,9 +656,14 @@ export function FlowEditor({ data, problem, locale }: { data: FlowEditorData; pr
                 />
               ) : null}
               {pane === 'checks' ? <FlowChecks issues={issues} definition={definition} onOpen={(id) => (id ? openStep(id) : show('settings'))} /> : null}
-              {from ? (
+              {trial ? (
                 <div hidden={pane !== 'try'} className="bf-sim-keep">
-                  <Simulator botId={bot.id} flow={flowView} linked={data.linked} given={given} bot={bot} locale={talks} from={from} onStep={setLive} />
+                  <TryDesk bot={bot} locale={talks} names={tried} own={flowView} dirty={dirty} linked={data.linked} secrets={data.secrets} setup={setup} begin={trial} onStep={setLive} />
+                </div>
+              ) : null}
+              {advised ? (
+                <div hidden={pane !== 'claude'} className="bf-sim-keep">
+                  <AdvisorPane botId={bot.id} flowId={record.id} form={form} locale={talks} hold={holdAdvice} onApplyFlow={(next) => (edit(() => next), setSelected(null))} onStep={onAdvice} />
                 </div>
               ) : null}
             </div>
@@ -632,6 +698,8 @@ export function FlowEditor({ data, problem, locale }: { data: FlowEditorData; pr
       />
       <TemplateSheets open={dialog === 'sheet'} form={form} base={setup.base} onClose={() => setDialog(null)} />
       <ShareFlow open={dialog === 'share'} name={form.name} words={definition.settings.words} numbers={setup.numbers} live={record.enabled && record.version > 0} onClose={() => setDialog(null)} />
+      {dialog === 'schedule' ? <FlowSchedule botId={bot.id} flow={{ ...record, name: form.name }} timeZone={bot.timeZone} onSaved={(timing) => retimed(timing, 'botflow.timing.saved')} onClose={() => setDialog(null)} /> : null}
+      {dialog === 'pause' ? <FlowPauseDialog botId={bot.id} flow={{ ...record, name: form.name }} timeZone={bot.timeZone} onSaved={(timing) => retimed(timing, 'botflow.pause.done')} onClose={() => setDialog(null)} /> : null}
       <FlowSecrets open={dialog === 'secrets'} botId={bot.id} secrets={data.secrets.map((name) => ({ name, updatedAt: null }))} onClose={() => setDialog(null)} />
       {dialog === 'claude' ? <ClaudeEdit botId={bot.id} flowId={record.id} form={form} bot={bot} problem={problem} locale={talks} onApply={(next) => (edit(() => next), setSelected(null), setDialog(null))} onClose={() => setDialog(null)} /> : null}
       <Modal
