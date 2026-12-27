@@ -6,6 +6,8 @@
 
 **Govern → Security** is where a project is checked and defended. wizmoni scans every resource for weak spots, reads the logs for attacks, blocks the addresses behind them, and tells you what to do first. The open ports, keys, certificates and access rights of the project are on the same page.
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="../assets/security-en-dark.gif"><img alt="A security scan running, the list of what to fix first, attacks per day and the details of one attack" src="../assets/security-en.gif"></picture>
+
 For the whole console, **Settings → Security** adds single sign-on with Google Workspace or any OpenID Connect provider, and copies the audit log to Cloud Storage, BigQuery, a SIEM or a syslog server.
 
 ## The tabs

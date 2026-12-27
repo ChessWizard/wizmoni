@@ -6,6 +6,8 @@
 
 A flow is a trigger, an optional condition and an action. New flows start **disabled** and in **dry run**.
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="../assets/automation-en-dark.gif"><img alt="Three flows with their latest runs, a new flow being built and the backup page" src="../assets/automation-en.gif"></picture>
+
 ## Triggers
 
 | Trigger | Runs |

@@ -6,6 +6,8 @@
 
 Some customers run your product on their own servers, where you cannot reach it. wizmoni manages those installations: it issues their licences, offers each customer the right version, tells them about it and shows what runs where. It never opens a connection to a customer's server: the servers connect to it. When a customer also wants you to see and operate their server, they can open [remote access](44-remote-access.md).
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="../assets/onprem-en-dark.gif"><img alt="Releases, the installations of four customers, one customer's licence and upgrades, and remote access" src="../assets/onprem-en.gif"></picture>
+
 The pages are **Operate → On-prem** in a project whose type is on-premises or hybrid, and **Products** in the console menu.
 
 ## How it works

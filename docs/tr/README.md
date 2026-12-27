@@ -7,7 +7,7 @@
 Tek kılavuz, bölüm başına bir dosya. Genel bakışla başla; her sayfa bir sonrakine bağlanır.
 
 <!-- tour -->
-![wizmoni'de kısa bir tur: genel bakış, harita, kaynaklar, bulgular, sistem analizi, kapasite, asistan ve koyu tema](../assets/wizmoni-tr.gif)
+<picture><source media="(prefers-color-scheme: dark)" srcset="../assets/wizmoni-tr-dark.gif"><img alt="wizmoni'de kısa bir tur: canlı harita, bir olay, Claude'dan bir yanıt, saldırılar, bir pano, bir WhatsApp akışı ve on-prem müşteriler" src="../assets/wizmoni-tr.gif"></picture>
 <!-- /tour -->
 
 | Bölüm | Ne anlatıyor |

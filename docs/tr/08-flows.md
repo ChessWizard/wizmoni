@@ -6,6 +6,8 @@
 
 Bir flow; bir tetikleyici, isteğe bağlı bir koşul ve bir aksiyondur. Yeni flow'lar **kapalı** ve **dry run** modunda başlar.
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="../assets/automation-tr-dark.gif"><img alt="Son çalışmalarıyla üç flow, kurulan yeni bir flow ve yedek sayfası" src="../assets/automation-tr.gif"></picture>
+
 ## Tetikleyiciler
 
 | Tetikleyici | Ne zaman çalışır |

@@ -20,7 +20,7 @@ Komutlar, kodun uyduğu kurallar ve bir kural, bir flow aksiyonu ya da yepyeni b
 | `npm run db:studio` | Veritabanını gezmek için |
 | `npm run docs:nav` | Dokümantasyon gezinmesini ve dizinlerini yeniden yazar |
 | `npm run demo:nats` | Geliştirme NATS'ına demo trafiği |
-| `npm run docs:tour -- --project <slug>` | Dokümantasyonun tur GIF'lerini (`docs/assets/wizmoni-en.gif`, `-tr.gif`) çalışan konsoldan bu makinedeki Chrome ile, `WIZMONI_TOUR_EMAIL` / `WIZMONI_TOUR_PASSWORD` hesabıyla kaydeder, sonra README'leri yeniler. Yalnızca demo trafiğini izleyen bir projeyi kaydet, gerçek sistemleri asla |
+| `npm run docs:tour -- --project <slug>` | Dokümantasyonun GIF'lerini (`docs/assets/<klip>-en.gif`, `-tr.gif`), her büyük özellik için bir tane olmak üzere, bu makinedeki Chrome ile çalışan konsoldan kaydeder; `WIZMONI_TOUR_EMAIL` / `WIZMONI_TOUR_PASSWORD` ile giriş yapar. Her klip açık ve koyu temada kaydedilir (`<klip>-tr-dark.gif`); sayfalar açık olanı, GitHub'ı koyu temada olan okuyuculara ise koyu olanı gösterir. `--clips security,bots`, `--languages tr` ve `--themes dark` yalnızca onları kaydeder. Klipler ve ihtiyaç duydukları örnek sistemlerin adları `scripts/tour-clips.mjs` içindedir. Klipler gerçekten tıklar; yalnızca örnek veriyle çalışan bir projeyi kaydet, asla gerçek sistemleri değil |
 
 ## Kodun kuralları
 

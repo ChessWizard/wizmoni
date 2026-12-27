@@ -1,8 +1,21 @@
 # wizmoni
 
-**See inside every resource, know when to act, act from the same screen.**
+**See everything you run. Ask why it broke. Fix it from the same screen.**
 
-wizmoni is a self-hosted console for monitoring and operating the resources your systems run on. It collects their metrics, explains what it sees, raises findings with concrete fixes, analyses capacity and failure impact, acts on the measurements through flows (scale, resize, notify, webhook, backup), and lets you ask Claude about the system at any moment and act on the answer from the same screen. Resources today: NATS servers, workers and APIs on Cloud Run, Kubernetes or Docker, Redis (self-managed or Memorystore), ClickHouse, PostgreSQL, ZITADEL, web servers and proxies (nginx, Traefik, Caddy, HAProxy, Envoy, Apache), web applications (Next.js, React and others), HTTP/TCP endpoints and clusters of servers. Security scans check every resource for weak spots, and its logs are watched for attacks. Each resource has a Query Explorer with read-only SQL where the kind has it and a Logs Explorer, and backups cover NATS, Redis, ClickHouse, PostgreSQL, ZITADEL, web server configurations and platform definitions. No telemetry.
+wizmoni is an open source, self-hosted control room for the systems behind your product: monitoring, security, automation and AI in one console. It watches your servers, databases, queues, websites and sign-in, scans them for security holes, catches attacks as they happen, and acts on what it finds: scale, back up, block, deploy, tell the right person.
+
+Claude is on every screen to explain what is going on and prepare the fix, and nothing changes until you approve it. Turn your own data into dashboards, build bots that answer your team and your customers from the data you choose, and look after the customers who run your product on their own servers.
+
+**Works with** NATS, Redis, ClickHouse, PostgreSQL, ZITADEL, nginx, Traefik, Next.js, your own APIs and workers, on Google Cloud, Kubernetes, Docker or plain servers. One container, your server, no telemetry.
+
+- **Watch every system**: live metrics, a map of how systems feed each other, logs, traces and a year of history
+- **Find the cause**: findings with a fix, incidents with a probable cause, on-call, what-if capacity
+- **Scan and block**: 60 security checks, attacks read from your own logs, blocking from the same page
+- **Automate**: flows that scale, notify, block and back up; encrypted backups; deploy flows with approval and rollback
+- **Ask Claude**: answers from live data, dashboards from one sentence, bots for WhatsApp, Slack and Google Meet
+- **Run on-prem customers**: signed licences, releases, approved upgrades and remote help without a VPN
+
+See it move: [recordings of every feature on GitHub](https://github.com/ChessWizard/wizmoni#what-you-can-do-with-it).
 
 What each version brings: [CHANGELOG](https://github.com/ChessWizard/wizmoni/blob/main/CHANGELOG.md) and the repository's releases.
 

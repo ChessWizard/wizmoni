@@ -6,6 +6,8 @@
 
 İhtiyacın olana daha hızlı ulaşmanın üç yolu var. **Gözlem → Panolar**, metriklerden, bulgulardan, olaylardan, SLO'lardan, kontrollerden, bütçelerden ve kendi sorgularından kendi panolarını kurar; bunları paylaşabilir ve rapor olarak gönderebilirsin. **Kayıtlı görünüm**, bir sayfayı filtreleri ve sekmeleriyle hatırlar. **Arama** (⌘K ya da Ctrl K), açabildiğin projelerdeki her şeyi bulur ve sık kullanılan komutları çalıştırır.
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="../assets/dashboards-tr-dark.gif"><img alt="Claude'un tek cümleden kurduğu bir pano, ardından siparişleri ve sistem sağlığını gösteren hazır bir pano" src="../assets/dashboards-tr.gif"></picture>
+
 ## Panolar
 
 Bir projenin panoları **Gözlem → Panolar** altında listelenir. Her kart panonun adını ve açıklamasını, kaç widget'ı olduğunu ve bunların türlerini, varsayılan zaman aralığını, panoyu kimin kurduğunu ve en son ne zaman değiştiğini gösterir.

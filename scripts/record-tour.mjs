@@ -1,18 +1,20 @@
 #!/usr/bin/env node
 /**
- * Records the documentation's tour of the console: one GIF per language, each scene a
- * real screen of a running wizmoni with its title and one line written into the frame, in
- * the light theme with one scene in the dark one. It drives the Chrome already installed on
- * this machine (no browser download) and encodes the GIF in plain JavaScript.
+ * Records the GIFs of the documentation: one clip per big feature (scripts/tour-clips.mjs),
+ * in each language and in the light and dark themes, from the real screens of a running wizmoni. A strip above the screen
+ * carries the title of each scene, and a drawn pointer moves and clicks. It drives the
+ * Chrome already installed on this machine (no browser download) and encodes the GIFs in
+ * plain JavaScript, storing only what changes between two frames.
  *
- *   npm run docs:tour -- --project demo        # docs/assets/wizmoni-en.gif and -tr.gif
- *   npm run docs:tour -- --project demo --languages tr --url http://localhost:3200
+ *   npm run docs:tour -- --project acme                       # every clip, language and theme
+ *   npm run docs:tour -- --project acme --clips security,bots --languages tr --themes dark
  *
  * It films the project named by --project and signs in with WIZMONI_TOUR_EMAIL and
- * WIZMONI_TOUR_PASSWORD. Film a project that runs on demo traffic only (npm run demo:nats,
- * npm run demo:redis), never a real one, and let it run for a quarter of an hour first, so
- * the charts have history. `--icon` also writes docs/assets/icon.png from the favicon, and
- * `--frames <dir>` keeps the first frame of every scene as a PNG, to review them.
+ * WIZMONI_TOUR_PASSWORD. The clips click for real: they acknowledge an incident, start a
+ * scan and ask Claude. Film a project with sample data only, never a real one; the names
+ * its systems need are in SAMPLE in scripts/tour-clips.mjs. `--icon` also writes
+ * docs/assets/icon.png from the favicon, and `--frames <dir>` keeps the first and last
+ * frame of every scene as a PNG, to review them.
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -22,6 +24,7 @@ import gifenc from 'gifenc';
 import { chromium } from 'playwright-core';
 import pngjs from 'pngjs';
 import { run as writeDocsNavigation } from './docs-nav.mjs';
+import { SAMPLE, clips } from './tour-clips.mjs';
 
 const { GIFEncoder, applyPalette, quantize } = gifenc;
 const { PNG } = pngjs;
@@ -33,156 +36,251 @@ const { values: args } = parseArgs({
     url: { type: 'string', default: 'http://localhost:3200' },
     project: { type: 'string' },
     languages: { type: 'string', default: 'en,tr' },
+    themes: { type: 'string', default: 'light,dark' },
     out: { type: 'string', default: join(ROOT, 'docs', 'assets') },
-    width: { type: 'string', default: '1440' },
-    height: { type: 'string', default: '900' },
-    scale: { type: 'string', default: '0.8333' },
+    clips: { type: 'string', default: '' },
     chrome: { type: 'string' },
     icon: { type: 'boolean', default: false },
     frames: { type: 'string' },
   },
 });
 
-/** The screens are filmed at a desktop size, where every layout is the one people see, and the GIF is drawn smaller. */
-const WIDTH = Number(args.width);
-const HEIGHT = Number(args.height);
-const SCALE = Math.min(1, Math.max(0.25, Number(args.scale)));
+const WIDTH = 1280;
+const SCREEN = 720;
+const STRIP = 72;
+const HEIGHT = SCREEN + STRIP;
+const SAME = 3;
+const MOVE_STEPS = 7;
+const SCROLL_STEPS = 3;
 
-/** Area-averaged downscale of RGBA pixels, enough for text to stay readable in the GIF. */
-function shrink(data, width, height, scale) {
-  if (scale >= 1) return { data, width, height };
-  const outWidth = Math.round(width * scale);
-  const outHeight = Math.round(height * scale);
-  const out = new Uint8Array(outWidth * outHeight * 4);
-  const step = 1 / scale;
-  for (let y = 0; y < outHeight; y += 1) {
-    const top = y * step;
-    const bottom = Math.min(height, top + step);
-    for (let x = 0; x < outWidth; x += 1) {
-      const left = x * step;
-      const right = Math.min(width, left + step);
-      const sum = [0, 0, 0, 0];
-      let weight = 0;
-      for (let sy = Math.floor(top); sy < Math.ceil(bottom); sy += 1) {
-        const wy = Math.min(sy + 1, bottom) - Math.max(sy, top);
-        for (let sx = Math.floor(left); sx < Math.ceil(right); sx += 1) {
-          const w = wy * (Math.min(sx + 1, right) - Math.max(sx, left));
-          const at = (sy * width + sx) * 4;
-          sum[0] += data[at] * w;
-          sum[1] += data[at + 1] * w;
-          sum[2] += data[at + 2] * w;
-          sum[3] += data[at + 3] * w;
-          weight += w;
-        }
+const QUIET_CSS =
+  'html{scrollbar-width:none} ::-webkit-scrollbar{display:none} *{caret-color:transparent!important} nextjs-portal{display:none}';
+
+const quietPage = (css) => {
+  const style = document.createElement('style');
+  style.textContent = css;
+  const add = () => (document.head ? document.head.append(style) : setTimeout(add, 5));
+  add();
+};
+
+const drawPointer = ({ x, y, pressed }) => {
+  const layer = 'position:fixed;left:0;top:0;pointer-events:none;';
+  let pointer = document.getElementById('tour-pointer');
+  let ring = document.getElementById('tour-ring');
+  if (!pointer) {
+    ring = document.createElement('div');
+    ring.id = 'tour-ring';
+    ring.style.cssText = `${layer}z-index:2147483646;width:36px;height:36px;border-radius:50%;border:2px solid #4cc9f0;background:rgba(76,201,240,.22)`;
+    pointer = document.createElement('div');
+    pointer.id = 'tour-pointer';
+    pointer.style.cssText = `${layer}z-index:2147483647;width:28px;height:28px;filter:drop-shadow(0 2px 4px rgba(0,0,0,.5))`;
+    pointer.innerHTML =
+      '<svg width="28" height="28" viewBox="0 0 24 24"><path d="M4 2.5 20 11.4l-7 1.7-3.6 6.4z" fill="#fff" stroke="#0b1020" stroke-width="1.4" stroke-linejoin="round"/></svg>';
+    document.documentElement.append(ring, pointer);
+  }
+  pointer.style.transform = `translate(${x - 4}px,${y - 3}px)`;
+  ring.style.transform = `translate(${x - 18}px,${y - 18}px)`;
+  ring.style.display = pressed ? 'block' : 'none';
+};
+
+const scrollPage = (by) => {
+  const main = document.querySelector('main');
+  const inner = main && main.scrollHeight > main.clientHeight + 4 && getComputedStyle(main).overflowY !== 'visible';
+  (inner ? main : document.scrollingElement).scrollBy(0, by);
+};
+
+const STRIP_COLOURS = {
+  dark: { back: '#111a30', line: '#26324f', title: '#f5f7fb', text: '#b4bfd8', dot: '#33405e' },
+  light: { back: '#f3f6fd', line: '#d5deee', title: '#0f1a33', text: '#4a5876', dot: '#c0cbe0' },
+};
+
+const MARK =
+  '<svg viewBox="0 0 48 48" width="34" height="34"><defs><linearGradient id="tour-mark" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4cc9f0"/><stop offset="1" stop-color="#8b7bff"/></linearGradient></defs><ellipse cx="24" cy="24" rx="21" ry="12" fill="none" stroke="url(#tour-mark)" stroke-width="3"/><ellipse cx="24" cy="24" rx="12" ry="21" fill="none" stroke="url(#tour-mark)" stroke-width="2" opacity=".55"/><circle cx="24" cy="24" r="6" fill="url(#tour-mark)"/></svg>';
+
+const escaped = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+
+function stripHtml(index, total, [title, text], colours) {
+  const dot = (at) => (at === index ? 'width:26px;background:linear-gradient(90deg,#4cc9f0,#8b7bff)' : `width:8px;background:${colours.dot}`);
+  const dots = Array.from({ length: total }, (_, at) => `<i style="height:8px;border-radius:8px;${dot(at)}"></i>`).join('');
+  return [
+    `<div style="position:fixed;inset:0;height:${STRIP}px;box-sizing:border-box;padding:0 24px;display:flex;align-items:center;gap:16px;background:${colours.back};border-bottom:1px solid ${colours.line};color:${colours.title}">`,
+    MARK,
+    `<div style="flex:1;min-width:0"><div style="font-weight:700;font-size:22px;line-height:1.25;letter-spacing:-.01em">${escaped(title)}</div>`,
+    `<div style="font-size:15.5px;line-height:1.35;color:${colours.text};white-space:nowrap">${escaped(text)}</div></div>`,
+    `<div style="display:flex;gap:6px">${dots}</div></div>`,
+  ].join('');
+}
+
+const eased = (part) => (part < 0.5 ? 2 * part * part : 1 - (-2 * part + 2) ** 2 / 2);
+
+function director(page, { lang, base, snap }) {
+  const at = { x: 900, y: 420 };
+  const point = (pressed = false) => page.evaluate(drawPointer, { ...at, pressed }).catch(() => {});
+  const find = (target) => (typeof target === 'string' ? page.locator(target) : target).filter({ visible: true }).first();
+  const tools = {
+    page,
+    lang,
+    hold: snap,
+    say: (en, tr) => (lang === 'tr' ? tr : en),
+    wait: (ms) => page.waitForTimeout(ms),
+    goto: async (path, settle = 2200) => {
+      await page.goto(`${base}${path}`, { waitUntil: 'domcontentloaded' });
+      await page.waitForTimeout(settle);
+      await point();
+    },
+    move: async (target) => {
+      const item = find(target);
+      await item.waitFor({ timeout: 8000 });
+      await item.scrollIntoViewIfNeeded();
+      const box = await item.boundingBox();
+      const from = { ...at };
+      const to = { x: box.x + Math.min(box.width / 2, 160), y: box.y + box.height / 2 };
+      for (let step = 1; step < MOVE_STEPS; step += 1) {
+        const part = eased(step / MOVE_STEPS);
+        at.x = from.x + (to.x - from.x) * part;
+        at.y = from.y + (to.y - from.y) * part;
+        await point();
+        await snap(45);
       }
-      const to = (y * outWidth + x) * 4;
-      for (let channel = 0; channel < 4; channel += 1) out[to + channel] = Math.round(sum[channel] / weight);
+      Object.assign(at, to);
+      await point();
+      await page.mouse.move(at.x, at.y);
+      await page.waitForTimeout(120);
+      await snap(260);
+    },
+    click: async (target, settle = 900, { hold = 500 } = {}) => {
+      await tools.move(target);
+      await point(true);
+      await snap(130);
+      await point();
+      await page.mouse.click(at.x, at.y);
+      await page.waitForTimeout(settle);
+      await point();
+      await snap(hold);
+    },
+    type: async (target, text, size = 5) => {
+      const item = find(target);
+      await item.focus();
+      for (let from = 0; from < text.length; from += size) {
+        await item.pressSequentially(text.slice(from, from + size), { delay: 0 });
+        await snap(80);
+      }
+      await snap(500);
+    },
+    scroll: async (distance) => {
+      for (let step = 1; step <= SCROLL_STEPS; step += 1) {
+        await page.evaluate(scrollPage, distance / SCROLL_STEPS);
+        await page.waitForTimeout(40);
+        await snap(step === SCROLL_STEPS ? 400 : 90);
+      }
+    },
+    jump: async (distance) => {
+      await page.evaluate(scrollPage, distance);
+      await page.waitForTimeout(300);
+    },
+    live: async (ms, every = 400) => {
+      const until = Date.now() + ms;
+      while (Date.now() < until) {
+        const started = Date.now();
+        await snap(every);
+        await page.waitForTimeout(Math.max(0, every - (Date.now() - started)));
+      }
+    },
+  };
+  return tools;
+}
+
+async function film(context, { clip, lang, base, theme }) {
+  const name = `${clip.name}-${lang}${theme === 'dark' ? '-dark' : ''}`;
+  await context.addCookies([
+    { name: 'wizmoni_locale', value: lang, url: base },
+    { name: 'wizmoni_theme', value: theme, url: base },
+  ]);
+  const page = await context.newPage();
+  const strip = await context.newPage();
+  await strip.setViewportSize({ width: WIDTH, height: STRIP });
+  await strip.goto(`${base}/login`, { waitUntil: 'networkidle' });
+  const shots = [];
+  let bar = null;
+  let scene = 0;
+  const snap = async (delay) => {
+    shots.push({ png: await page.screenshot({ type: 'png' }), bar, delay, scene });
+  };
+  const tools = director(page, { lang, base, snap });
+  for (const [index, item] of clip.scenes.entries()) {
+    scene = index;
+    const first = shots.length;
+    if (item.path) await tools.goto(item.path, item.settle);
+    if (item.before) await item.before(tools);
+    await strip.evaluate((html) => {
+      document.body.innerHTML = html;
+    }, stripHtml(index, clip.scenes.length, item[lang], STRIP_COLOURS[theme]));
+    bar = await strip.screenshot({ type: 'png' });
+    await snap(item.first);
+    if (item.run) await item.run(tools);
+    if (item.last) await snap(item.last);
+    if (args.frames) {
+      const kept = [['first', shots[first]], ['last', shots.at(-1)]];
+      for (const [edge, shot] of kept) await writeFile(join(args.frames, `${name}-${index + 1}-${edge}.png`), pngOf(compose(shot)));
     }
   }
-  return { data: out, width: outWidth, height: outHeight };
+  await page.close();
+  await strip.close();
+  const bytes = encode(shots);
+  await writeFile(join(args.out, `${name}.gif`), bytes);
+  const seconds = shots.reduce((sum, shot) => sum + shot.delay, 0) / 1000;
+  console.log(`tour: ${name}, ${seconds.toFixed(1)} s, ${(bytes.length / 1e6).toFixed(2)} MB`);
 }
 
-/** wizmoni's own mark and name in the side bar, whatever branding this installation was given, so the tour shows the product as it ships. */
-async function defaultBrand(page) {
-  await page.evaluate(() => {
-    const lockup = document.querySelector('.rail .brand .brand-lockup');
-    if (!lockup) return;
-    lockup.innerHTML =
-      '<svg viewBox="0 0 48 48" class="brand-mark" aria-hidden="true"><defs><linearGradient id="tour-mark" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4cc9f0"/><stop offset="1" stop-color="#8b7bff"/></linearGradient></defs><ellipse cx="24" cy="24" rx="21" ry="12" fill="none" stroke="url(#tour-mark)" stroke-width="3"/><ellipse cx="24" cy="24" rx="12" ry="21" fill="none" stroke="url(#tour-mark)" stroke-width="2" opacity=".55"/><circle cx="24" cy="24" r="6" fill="url(#tour-mark)"/></svg><span class="brand-name">wiz<span>moni</span></span>';
-  });
+function compose(shot) {
+  const app = PNG.sync.read(shot.png);
+  const bar = PNG.sync.read(shot.bar);
+  return Buffer.concat([bar.data, app.data]);
 }
 
-/** Each scene: where it is, what it shows (by language), how many frames and how far apart. */
-const SCENES = [
-  {
-    path: (p) => `/p/${p}`,
-    en: ['See the whole system at a glance', 'Incoming, processed and waiting work across every kind of resource, the live map and what needs attention.'],
-    tr: ['Tüm sistem tek bakışta', 'Her kaynak türü için gelen, işlenen ve bekleyen iş; canlı harita ve dikkat isteyenler.'],
-  },
-  {
-    path: (p) => `/p/${p}/topology`,
-    en: ['Every relation, live', 'Producers, queues, consumers and dependencies, with the flow along each line.'],
-    tr: ['Her ilişki, canlı', "Üreticiler, kuyruklar, consumer'lar ve bağımlılıklar; her çizgide akan iş."],
-  },
-  {
-    resource: 'nats-local',
-    en: ['Inside each resource', 'Streams, consumers, rates and history, read live from the source.'],
-    tr: ['Her kaynağın içi', "Stream'ler, consumer'lar, hızlar ve geçmiş; doğrudan kaynağından canlı okunur."],
-  },
-  {
-    resource: 'fulfiller',
-    en: ['Workers sized from measurements', 'Arrival, processing, backlog and the instances each consumer needs.'],
-    tr: ["Ölçüme göre boyutlanan worker'lar", "Gelen, işlenen, backlog ve her consumer'ın ihtiyaç duyduğu instance."],
-  },
-  {
-    resource: 'cache',
-    en: ['Any technology, one language', 'Redis memory, hit ratio and latency beside NATS and the services around it.'],
-    tr: ['Her teknoloji, tek dil', 'Redis belleği, isabet oranı ve gecikmesi; NATS ve servislerin yanında.'],
-  },
-  {
-    path: (p) => `/p/${p}/insights`,
-    en: ['Findings with evidence and a fix', 'Rules run after every collection; each finding says what it saw and what to do.'],
-    tr: ['Kanıtı ve çözümüyle bulgular', 'Kurallar her toplamadan sonra çalışır; her bulgu ne gördüğünü ve ne yapılacağını söyler.'],
-  },
-  {
-    path: (p) => `/p/${p}/insights?tab=system`,
-    en: ['How the parts behave together', 'Flow balance, end-to-end paths, blast radius and single points of failure.'],
-    tr: ['Parçalar birlikte nasıl davranıyor', 'Akış dengesi, uçtan uca yollar, etki alanı ve tek hata noktaları.'],
-  },
-  {
-    path: (p) => `/p/${p}/insights?tab=capacity`,
-    en: ['What breaks first under more load', 'Scenarios from measured rates: the instances, storage and memory each part would need.'],
-    tr: ['Daha fazla yükte ilk ne kırılır', 'Ölçülmüş hızlardan senaryolar: her parçanın ihtiyaç duyacağı instance, depolama ve bellek.'],
-  },
-  {
-    path: (p) => `/p/${p}/assistant?new=1`,
-    en: ['Ask Claude about your system', 'Every question carries the live state and the collected history; answers come as actions.'],
-    tr: ["Sistemini Claude'a sor", 'Her soru canlı durumu ve toplanan geçmişi taşır; yanıtlar aksiyon olarak gelir.'],
-  },
-  {
-    path: (p) => `/p/${p}`,
-    theme: 'dark',
-    en: ['Light or dark, English or Turkish', 'Your name and logo on it, on your own servers. No telemetry.'],
-    tr: ['Açık ya da koyu, Türkçe ya da İngilizce', 'Kendi adın ve logonla, kendi sunucularında. Telemetri yok.'],
-  },
-];
-
-const FRAMES_PER_SCENE = 4;
-const FRAME_MS = 900;
-const SETTLE_MS = 2500;
-
-function caption(language, index, total, [title, text]) {
-  return { language, step: `${index + 1}/${total}`, title, text };
+function pngOf(data) {
+  const png = new PNG({ width: WIDTH, height: HEIGHT });
+  data.copy(png.data);
+  return PNG.sync.write(png);
 }
 
-async function overlay(page, content) {
-  await page.evaluate((value) => {
-    document.getElementById('tour-caption')?.remove();
-    const box = document.createElement('div');
-    box.id = 'tour-caption';
-    box.setAttribute('style', 'position:fixed;left:50%;bottom:26px;transform:translateX(-50%);z-index:2147483647;max-width:min(920px,86vw);padding:14px 22px 15px;border-radius:16px;background:rgba(12,18,32,.93);color:#f5f7fb;box-shadow:0 18px 50px rgba(8,12,24,.35);border:1px solid rgba(255,255,255,.14);font-family:Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif;display:flex;gap:16px;align-items:flex-start;');
-    const step = document.createElement('div');
-    step.textContent = value.step;
-    step.setAttribute('style', 'flex:none;margin-top:2px;padding:3px 9px;border-radius:999px;background:linear-gradient(90deg,#4cc9f0,#8b7bff);color:#0b1020;font:700 12px/1.4 ui-monospace,Menlo,monospace;');
-    const words = document.createElement('div');
-    const title = document.createElement('div');
-    title.textContent = value.title;
-    title.setAttribute('style', 'font-weight:700;font-size:19px;line-height:1.3;');
-    const text = document.createElement('div');
-    text.textContent = value.text;
-    text.setAttribute('style', 'margin-top:3px;font-size:14.5px;line-height:1.45;color:#c7cede;');
-    words.append(title, text);
-    box.append(step, words);
-    document.body.append(box);
-    document.documentElement.style.scrollbarWidth = 'none';
-  }, content);
+function paletteOf(shots) {
+  const picks = shots.length <= 4 ? shots : [0, 0.35, 0.7, 1].map((part) => shots[Math.round(part * (shots.length - 1))]);
+  return quantize(Buffer.concat(picks.map(compose)), 255, { format: 'rgb565' });
 }
 
-function frameOf(png) {
-  const decoded = PNG.sync.read(png);
-  const image = shrink(decoded.data, decoded.width, decoded.height, SCALE);
-  const palette = quantize(image.data, 256, { format: 'rgb565' });
-  return { index: applyPalette(image.data, palette, 'rgb565'), palette, width: image.width, height: image.height };
+function encode(shots) {
+  const gif = GIFEncoder();
+  let shown = null;
+  for (const scene of new Set(shots.map((shot) => shot.scene))) {
+    const list = shots.filter((shot) => shot.scene === scene);
+    const palette = paletteOf(list);
+    const clear = palette.length;
+    const table = [...palette, [0, 0, 0]];
+    let held = null;
+    const flush = () => held && gif.writeFrame(held.index, WIDTH, HEIGHT, { palette: table, delay: held.delay, transparent: !held.full, transparentIndex: clear, dispose: 1 });
+    for (const [position, shot] of list.entries()) {
+      const data = compose(shot);
+      const index = applyPalette(data, palette, 'rgb565');
+      const full = position === 0;
+      let changed = 0;
+      for (let pixel = 0, at = 0; pixel < index.length; pixel += 1, at += 4) {
+        if (!full && Math.abs(data[at] - shown[at]) + Math.abs(data[at + 1] - shown[at + 1]) + Math.abs(data[at + 2] - shown[at + 2]) <= SAME) {
+          index[pixel] = clear;
+          for (let channel = 0; channel < 3; channel += 1) data[at + channel] = shown[at + channel];
+        } else changed += 1;
+      }
+      if (held && !changed) held.delay += shot.delay;
+      else {
+        flush();
+        held = { index, full, delay: shot.delay };
+      }
+      shown = data;
+    }
+    flush();
+  }
+  gif.finish();
+  return Buffer.from(gif.bytes());
 }
 
 async function signIn(page, base) {
@@ -197,48 +295,49 @@ async function signIn(page, base) {
   await Promise.all([page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 30_000 }), page.click('button[type="submit"]')]);
 }
 
-async function resourcePath(page, base, project, name) {
-  await page.goto(`${base}/p/${project}/resources`, { waitUntil: 'domcontentloaded' });
-  const link = page.locator(`a[href*="/p/${project}/resources/"]`, { hasText: name }).first();
-  await link.waitFor({ timeout: 20_000 });
-  return new URL((await link.getAttribute('href')) ?? '', base).pathname;
+async function idsOf(page, base, language) {
+  const linked = async (path, prefix, name) => {
+    await page.goto(`${base}${path}`, { waitUntil: 'domcontentloaded' });
+    const link = page.locator(`a[href^="${prefix}"]`, { hasText: name }).first();
+    await link.waitFor({ timeout: 20_000 });
+    return new URL((await link.getAttribute('href')) ?? '', base).pathname.slice(prefix.length).split('/')[0];
+  };
+  const project = `/p/${args.project}`;
+  const id = {};
+  for (const role of ['hub', 'store', 'proxy', 'identity', 'webapp']) id[role] = await linked(`${project}/resources`, `${project}/resources/`, SAMPLE[role]);
+  id.dashboard = await linked(`${project}/dashboards`, `${project}/dashboards/`, SAMPLE.dashboard[language]);
+  id.blank = await linked(`${project}/dashboards`, `${project}/dashboards/`, SAMPLE.blankDashboard[language]);
+  id.bot = await linked('/bots', '/bots/', SAMPLE.customerBot[language]);
+  id.ops = await linked('/bots', '/bots/', SAMPLE.teamBot[language]);
+  id.product = await linked('/products', '/products/', SAMPLE.product[language]);
+  id.incident = await linked(`${project}/incidents`, `${project}/incidents/`, '#');
+  id.flow = await linked(`/bots/${id.bot}?tab=flows`, `/bots/${id.bot}/flows/`, '');
+  const query = async (path, key) => {
+    await page.goto(`${base}${path}`, { waitUntil: 'domcontentloaded' });
+    const link = page.locator(`a[href*="${key}="]`).first();
+    return (await link.count()) ? new URL((await link.getAttribute('href')) ?? '', base).searchParams.get(key) : '';
+  };
+  id.deploy = await query(`${project}/delivery?tab=flows`, 'flow');
+  id.chat = await query(`${project}/assistant`, 's');
+  return id;
 }
 
 async function recordLanguage(browser, language) {
   const base = args.url.replace(/\/$/, '');
-  const { hostname } = new URL(base);
-  const context = await browser.newContext({ viewport: { width: WIDTH, height: HEIGHT }, deviceScaleFactor: 1, locale: language === 'tr' ? 'tr-TR' : 'en-GB' });
-  const setPreferences = (theme) =>
-    context.addCookies([
-      { name: 'wizmoni_locale', value: language, domain: hostname, path: '/' },
-      { name: 'wizmoni_theme', value: theme, domain: hostname, path: '/' },
-    ]);
-  await setPreferences('light');
+  const context = await browser.newContext({ viewport: { width: WIDTH, height: SCREEN }, deviceScaleFactor: 1, locale: language === 'tr' ? 'tr-TR' : 'en-GB' });
+  await context.addCookies([{ name: 'wizmoni_locale', value: language, url: base }]);
+  await context.addInitScript(quietPage, QUIET_CSS);
   const page = await context.newPage();
   await signIn(page, base);
-  const gif = GIFEncoder();
-  for (const [index, scene] of SCENES.entries()) {
-    await setPreferences(scene.theme ?? 'light');
-    const path = scene.resource ? await resourcePath(page, base, args.project, scene.resource) : scene.path(args.project);
-    await page.goto(`${base}${path}`, { waitUntil: 'domcontentloaded' });
-    await page.waitForTimeout(SETTLE_MS);
-    await defaultBrand(page);
-    await overlay(page, caption(language, index, SCENES.length, scene[language]));
-    for (let frame = 0; frame < FRAMES_PER_SCENE; frame += 1) {
-      const shot = await page.screenshot({ type: 'png' });
-      if (args.frames && frame === 0) await writeFile(join(args.frames, `${language}-${String(index + 1).padStart(2, '0')}.png`), shot);
-      const encoded = frameOf(shot);
-      const last = frame === FRAMES_PER_SCENE - 1;
-      gif.writeFrame(encoded.index, encoded.width, encoded.height, { palette: encoded.palette, delay: last ? FRAME_MS * 2 : FRAME_MS });
-      if (!last) await page.waitForTimeout(FRAME_MS);
-    }
-    console.log(`tour ${language}: ${index + 1}/${SCENES.length} ${scene[language][0]}`);
+  const id = await idsOf(page, base, language);
+  await page.close();
+  const wanted = args.clips.split(',').map((name) => name.trim()).filter(Boolean);
+  const themes = args.themes.split(',').map((name) => name.trim()).filter((name) => name in STRIP_COLOURS);
+  for (const clip of clips(`/p/${args.project}`, id)) {
+    if (wanted.length && !wanted.includes(clip.name)) continue;
+    for (const theme of themes) await film(context, { clip, lang: language, base, theme });
   }
-  gif.finish();
   await context.close();
-  const file = join(args.out, `wizmoni-${language}.gif`);
-  await writeFile(file, gif.bytes());
-  return file;
 }
 
 async function writeIcon(browser) {
@@ -252,15 +351,14 @@ async function writeIcon(browser) {
 }
 
 async function main() {
-  if (!args.project) throw new Error('say which project to film: --project <slug>, one that runs on demo traffic only');
+  if (!args.project) throw new Error('say which project to film: --project <slug>, one with sample data only');
   await mkdir(args.out, { recursive: true });
   if (args.frames) await mkdir(args.frames, { recursive: true });
   const browser = await chromium.launch(args.chrome ? { executablePath: args.chrome } : { channel: 'chrome' });
   try {
     if (args.icon) console.log(`icon: ${await writeIcon(browser)}`);
     for (const language of args.languages.split(',').map((item) => item.trim()).filter(Boolean)) {
-      const file = await recordLanguage(browser, language);
-      console.log(`tour ${language}: ${file}`);
+      await recordLanguage(browser, language);
     }
     writeDocsNavigation();
   } finally {

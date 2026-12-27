@@ -6,6 +6,8 @@
 
 A project groups everything about one system; a resource is one thing in it that wizmoni watches.
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="../assets/resources-en-dark.gif"><img alt="Adding a system, then the pages of an nginx server, a ZITADEL and a Next.js web app" src="../assets/resources-en.gif"></picture>
+
 ## Projects
 
 Create a project from **Projects → New project** with a name, an optional description and where it runs: **cloud**, **on-premises** or **hybrid**. Its address is derived from the name. Where it runs decides which providers are suggested first, Google Cloud for cloud and Docker for on-premises; every provider stays available. An on-premises or hybrid project also gets the **On-prem** page, which manages the installation of your product at a customer: its licence, versions and upgrades ([On-premises customers](43-onprem.md)), and with the customer's permission their servers ([Remote access](44-remote-access.md)). The projects list shows each project's resources by kind, the providers they run on and their open findings.

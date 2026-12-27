@@ -6,6 +6,8 @@
 
 Her projenin Claude ile kendi konuşmaları vardır; Claude bulguları analiz edebilir ve projenin tamamını kendiliğinden inceleyebilir. Her soru taze ölçümlerle gönderilir; yanıtlar sistemin şu anki haliyle ilgilidir.
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="../assets/assistant-tr-dark.gif"><img alt="Claude'a dün geceki saldırıları sormak, grafikli bir yanıt ve bir engellemeyi onaylamak" src="../assets/assistant-tr.gif"></picture>
+
 ## Üç motor
 
 | Motor | Neyle yanıt verir | Neye uyar |

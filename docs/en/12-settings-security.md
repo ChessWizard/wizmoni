@@ -6,6 +6,8 @@
 
 Who can do what, what the console-wide settings hold, and how secrets, sessions and paired machines are protected.
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="../assets/access-en-dark.gif"><img alt="The permission tree of a role, then two of the seven themes" src="../assets/access-en.gif"></picture>
+
 ## Roles and permissions
 
 wizmoni splits the console into **areas** and gives every person a **level** in each area. Below the levels, every area is a tree of single **permissions** that can be opened and closed one by one.

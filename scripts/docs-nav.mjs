@@ -79,8 +79,8 @@ const TOP = ['<!-- nav -->', '<!-- /nav -->'];
 const TOUR = ['<!-- tour -->', '<!-- /tour -->'];
 
 const TOUR_ALT = {
-  en: 'A short tour of wizmoni: the overview, the map, resources, findings, system analysis, capacity, the assistant and the dark theme',
-  tr: "wizmoni'de kısa bir tur: genel bakış, harita, kaynaklar, bulgular, sistem analizi, kapasite, asistan ve koyu tema",
+  en: 'A short tour of wizmoni: the live map, an incident, an answer from Claude, attacks, a dashboard, a WhatsApp flow and on-prem customers',
+  tr: "wizmoni'de kısa bir tur: canlı harita, bir olay, Claude'dan bir yanıt, saldırılar, bir pano, bir WhatsApp akışı ve on-prem müşteriler",
 };
 
 /** The recorded tour of one language, once `npm run docs:tour` has made it. */
@@ -88,9 +88,14 @@ export function tourPath(language) {
   return join(DOCS, 'assets', `wizmoni-${language}.gif`);
 }
 
+export function renderClip(clip, language, alt, prefix) {
+  const file = `${prefix}assets/${clip}-${language}`;
+  return `<picture><source media="(prefers-color-scheme: dark)" srcset="${file}-dark.gif"><img alt="${alt}" src="${file}.gif"></picture>`;
+}
+
 /** The README's tour block: the GIF when it exists, else nothing, so no page points at a missing file. */
 export function renderTourBlock(language, prefix) {
-  const lines = existsSync(tourPath(language)) ? [`![${TOUR_ALT[language]}](${prefix}assets/wizmoni-${language}.gif)`] : [];
+  const lines = existsSync(tourPath(language)) ? [renderClip('wizmoni', language, TOUR_ALT[language], prefix)] : [];
   return [TOUR[0], ...lines, TOUR[1]].join('\n');
 }
 

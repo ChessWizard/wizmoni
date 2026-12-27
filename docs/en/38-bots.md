@@ -6,6 +6,8 @@
 
 **Bots** are assistants your team builds for a job: each has its own name, role, knowledge and project access, and answers people on Slack, WhatsApp and Google Meet within exactly the access you give it. One bot can serve the team on technical questions, another can answer customers from the public status page and hand them to a person when it cannot help. Every conversation is kept, so you can read what was asked and what the bot answered. Who sees the **Bots** section and what they may do in it follows their [permissions](12-settings-security.md#roles-and-permissions): by default owners and admins everything, support the conversations.
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="../assets/bots-en-dark.gif"><img alt="A bot made from a description, the data it may read, and a WhatsApp flow being tried" src="../assets/bots-en.gif"></picture>
+
 ## The Bots section
 
 **Bots** in the side menu lists every bot as a card: whether it is on, its channels and their state, its messages today against its daily limit, its conversations in the last 7 days and how many wait for the team.

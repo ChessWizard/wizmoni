@@ -6,6 +6,8 @@
 
 Kim neyi yapabilir, konsol çapındaki ayarlar neleri tutar ve gizli bilgiler, oturumlar ve eşleştirilmiş makineler nasıl korunur.
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="../assets/access-tr-dark.gif"><img alt="Bir rolün izin ağacı, ardından yedi temadan ikisi" src="../assets/access-tr.gif"></picture>
+
 ## Roller ve izinler
 
 wizmoni konsolu **alanlara** ayırır ve her kişiye her alanda bir **seviye** verir. Seviyelerin altında her alan, tek tek açılıp kapatılabilen **yetkilerden** oluşan bir ağaçtır.
