@@ -6,6 +6,8 @@
 
 **İşletim → Teslimat**, bir değişikliği pull request'inden çalıştığı sunuculara kadar izler. GitHub'ı bağlar, her repoyu deploy ettiği sunuculara bağlar ve bütün yolu tek bir yerden yönetirsin.
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="../assets/delivery-tr-dark.gif"><img alt="Pipeline'lar, onay bekleyen bir deploy flow'u ve yan yana karşılaştırılan ortamlar" src="../assets/delivery-tr.gif"></picture>
+
 Burada yapabileceklerin:
 
 - her CI/CD çalıştırmasını görmek ve loglarını canlı izlemek;

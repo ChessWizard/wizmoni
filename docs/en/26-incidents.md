@@ -6,6 +6,8 @@
 
 Related findings become one incident with an owner, a timeline, runbooks, paging through on-call schedules and escalation policies, and a postmortem; silences and maintenance windows keep known noise quiet.
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="../assets/incidents-en-dark.gif"><img alt="A finding with its fix, an incident being acknowledged and a what-if for three times the traffic" src="../assets/incidents-en.gif"></picture>
+
 ## Why incidents
 
 When Redis runs out of memory, the API behind it starts failing, its latency rises and the workers that use it fall behind. Each of those is a finding of its own, and without incidents each would send its own message and wake someone up on its own. An incident collects them: one message, one owner, one page, one timeline and, afterwards, one postmortem. **Incidents** in the side bar lists them; its number counts the open incidents waiting for someone (red) or, when everything open is already acknowledged, those being worked on (grey).

@@ -8,7 +8,7 @@ import { bodyOf, DOCS, LANGUAGES, renderFile, renderIndex, SECTIONS } from '../s
  * page opens with a heading and a summary, the navigation is what the generator writes,
  * and no relative link points at a missing file.
  */
-const LINK = /\]\((?!https?:|mailto:|#)([^)\s]+)\)/g;
+const LINK = /(?:\]\(|(?:src|srcset)=")(?!https?:|mailto:|#)([^)\s"]+)[)"]/g;
 
 describe('sections', () => {
   it.each(LANGUAGES)('%s has exactly the listed sections', (language) => {

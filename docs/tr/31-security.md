@@ -6,6 +6,8 @@
 
 **Yönetim → Güvenlik**, bir projenin denetlendiği ve savunulduğu yerdir. wizmoni her kaynağı zayıf noktalar için tarar, loglarda saldırı arar, arkasındaki adresleri engeller ve önce ne yapman gerektiğini söyler. Projenin açık portları, anahtarları, sertifikaları ve erişim yetkileri de aynı sayfadadır.
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="../assets/security-tr-dark.gif"><img alt="Çalışan bir güvenlik taraması, önce neyin düzeltileceği, günlere göre saldırılar ve bir saldırının ayrıntısı" src="../assets/security-tr.gif"></picture>
+
 Konsolun tamamı için **Ayarlar → Güvenlik**, Google Workspace ya da herhangi bir OpenID Connect sağlayıcısıyla tek oturum açma (SSO) ekler ve denetim kaydını Cloud Storage'a, BigQuery'ye, bir SIEM'e veya bir syslog sunucusuna kopyalar.
 
 ## Sekmeler

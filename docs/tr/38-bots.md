@@ -6,6 +6,8 @@
 
 **Botlar**, ekibinizin belirli bir iş için kurduğu asistanlardır: her birinin kendi adı, rolü, bilgi bankası ve proje erişimi vardır ve insanlara Slack'te, WhatsApp'ta ve Google Meet'te tam olarak verdiğiniz erişimle cevap verir. Bir bot ekibin teknik sorularını cevaplarken bir başkası müşterilere herkese açık durum sayfasından cevap verip yardımcı olamadığında konuşmayı bir kişiye devredebilir. Her konuşma saklanır; ne sorulduğunu ve botun ne cevap verdiğini okuyabilirsiniz. **Botlar** bölümünü kimin gördüğü ve orada neler yapabildiği [yetkilerine](12-settings-security.md#roller-ve-izinler) bağlıdır: varsayılan olarak sahipler ve yöneticiler her şeyi, destek konuşmaları görür.
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="../assets/bots-tr-dark.gif"><img alt="Anlatarak kurulan bir bot, okuyabildiği veriler ve denenen bir WhatsApp akışı" src="../assets/bots-tr.gif"></picture>
+
 ## Botlar bölümü
 
 Yan menüdeki **Botlar** her botu bir kart olarak listeler: açık olup olmadığı, kanalları ve durumları, bugünkü mesajları ve günlük sınırı, son 7 gündeki konuşmaları ve kaçının ekibi beklediği.

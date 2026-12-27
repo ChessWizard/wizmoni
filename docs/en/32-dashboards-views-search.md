@@ -6,6 +6,8 @@
 
 Three ways to reach what you need faster. **Observe → Dashboards** builds boards of your own from metrics, findings, incidents, SLOs, checks, budgets and your own queries, which you can share and send as reports. A **saved view** remembers a page with its filters and tabs. **Search** (⌘K, or Ctrl K) finds anything in the projects you can open and runs common commands.
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="../assets/dashboards-en-dark.gif"><img alt="Claude building a dashboard from one sentence, then a finished board with orders and system health" src="../assets/dashboards-en.gif"></picture>
+
 ## Dashboards
 
 A project's dashboards are listed under **Observe → Dashboards**. Each card shows the board's name and description, how many widgets it has and of which kinds, its default time range, who made it and when it last changed.

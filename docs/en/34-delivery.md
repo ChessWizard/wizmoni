@@ -6,6 +6,8 @@
 
 **Operate → Delivery** follows a change from its pull request to the servers it runs on. You connect GitHub, link each repository to the servers it deploys, and manage the whole path from one place.
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="../assets/delivery-en-dark.gif"><img alt="Pipelines, a deploy flow waiting for approval and environments compared side by side" src="../assets/delivery-en.gif"></picture>
+
 What you can do here:
 
 - see every CI/CD run and follow its logs live;

@@ -1,7 +1,12 @@
 # <img src="docs/assets/icon.png" alt="" width="34" align="top"> wizmoni
 
-**See inside every resource, know when to act, act from the same screen.**
-A self-hosted observability and operations console for the systems behind your product: NATS, Redis, ClickHouse, PostgreSQL, ZITADEL, web servers, web apps, APIs and workers on Google Cloud, Kubernetes, Docker or plain servers, with Claude built in.
+**See everything you run. Ask why it broke. Fix it from the same screen.**
+
+wizmoni is an open source, self-hosted control room for the systems behind your product: monitoring, security, automation and AI in one console. It watches your servers, databases, queues, websites and sign-in, scans them for security holes, catches attacks as they happen, and acts on what it finds: scale, back up, block, deploy, tell the right person.
+
+Claude is on every screen to explain what is going on and prepare the fix, and nothing changes until you approve it. Turn your own data into dashboards, build bots that answer your team and your customers from the data you choose, and look after the customers who run your product on their own servers.
+
+**Works with** NATS, Redis, ClickHouse, PostgreSQL, ZITADEL, nginx, Traefik, Next.js, your own APIs and workers, on Google Cloud, Kubernetes, Docker or plain servers. One container, your server, no telemetry.
 
 [![CI](https://github.com/ChessWizard/wizmoni/actions/workflows/ci.yml/badge.svg)](https://github.com/ChessWizard/wizmoni/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/ChessWizard/wizmoni?include_prereleases&sort=semver&logo=github)](https://github.com/ChessWizard/wizmoni/releases)
@@ -9,10 +14,10 @@ A self-hosted observability and operations console for the systems behind your p
 [![Image version](https://img.shields.io/docker/v/chesswizard07/wizmoni?sort=semver&label=image&logo=docker&logoColor=white)](https://hub.docker.com/r/chesswizard07/wizmoni/tags)
 [![License](https://img.shields.io/github/license/ChessWizard/wizmoni)](LICENSE)
 
-[Try it](#try-it-in-one-minute) · [Documentation](docs/en/README.md) · [Changelog](CHANGELOG.md) · [Discussions](https://github.com/ChessWizard/wizmoni/discussions) · [Contributing](CONTRIBUTING.md) · [Türkçe](README.tr.md)
+[Try it](#try-it-in-one-minute) · [What it does](#what-you-can-do-with-it) · [Documentation](docs/en/README.md) · [Changelog](CHANGELOG.md) · [Discussions](https://github.com/ChessWizard/wizmoni/discussions) · [Contributing](CONTRIBUTING.md) · [Türkçe](README.tr.md)
 
 <!-- tour -->
-![A short tour of wizmoni: the overview, the map, resources, findings, system analysis, capacity, the assistant and the dark theme](docs/assets/wizmoni-en.gif)
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/wizmoni-en-dark.gif"><img alt="A short tour of wizmoni: the live map, an incident, an answer from Claude, attacks, a dashboard, a WhatsApp flow and on-prem customers" src="docs/assets/wizmoni-en.gif"></picture>
 <!-- /tour -->
 
 ## Try it in one minute
@@ -23,6 +28,107 @@ docker run -d --name wizmoni -p 3200:3200 -v wizmoni-data:/data chesswizard07/wi
 
 Open http://localhost:3200 and create the first owner. It is one container with its own database inside, for Linux (x86-64 and ARM64), macOS and Windows. To keep it on a server, see [On a server](#on-a-server).
 
+## What you can do with it
+
+The recordings show **Acme**, a made-up online store with sample data; Claude's answers in them are examples written for the recording.
+
+| | |
+|---|---|
+| [👀 Watch every system](#-watch-every-system) | [🚨 Find the cause, not just the alarm](#-find-the-cause-not-just-the-alarm) |
+| [🔌 Connect what you already run](#-connect-what-you-already-run) | [⚡ Let routine work run itself](#-let-routine-work-run-itself) |
+| [🔒 Scan for holes, stop attacks](#-scan-for-holes-stop-attacks) | [✨ Ask Claude, approve the fix](#-ask-claude-approve-the-fix) |
+| [📊 Describe a dashboard, get it live](#-describe-a-dashboard-get-it-live) | [🤖 Build bots for your team and customers](#-build-bots-for-your-team-and-customers) |
+| [🏢 Run on-prem customers](#-run-on-prem-customers) | [🚀 Release many services in order](#-release-many-services-in-order) |
+| [🔐 Decide who can do what](#-decide-who-can-do-what) | |
+
+### 👀 Watch every system
+
+Your databases, queues, servers, websites and sign-in on one page, live. A map draws itself from the real connections, so you see what feeds what and what stops if one part goes down. Open any system to go deeper: NATS streams, slow SQL queries, Redis keys, logs, traces, certificates and up to a year of history.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/monitoring-en-dark.gif"><img alt="Acme Store in wizmoni: the overview, the live map, a NATS server and a PostgreSQL database" src="docs/assets/monitoring-en.gif"></picture>
+
+[Overview](docs/en/01-overview.md) · [Query Explorer](docs/en/22-explorer.md) · [Logs](docs/en/23-logs.md) · [Traces](docs/en/28-traces.md)
+
+### 🔌 Connect what you already run
+
+Pick a kind, give the address, and measuring starts. NATS, Redis, ClickHouse, PostgreSQL, APIs and workers, **web servers and proxies** (nginx, Traefik, Caddy, HAProxy, Envoy), **web apps** (Next.js, React and others) and **ZITADEL** sign-in, on Google Cloud, Kubernetes, Docker or plain servers. **Product groups** keep the parts of one product together, such as ZITADEL with its database.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/resources-en-dark.gif"><img alt="Adding a system, then the pages of an nginx server, a ZITADEL and a Next.js web app" src="docs/assets/resources-en.gif"></picture>
+
+[Resources](docs/en/03-projects-resources.md) · [Web servers and web apps](docs/en/45-web.md) · [ZITADEL](docs/en/46-zitadel.md)
+
+### 🚨 Find the cause, not just the alarm
+
+Rules check every measurement and say what is wrong, why, and how to fix it. Related problems become **one incident** with a probable cause, an owner and a timeline, and on-call schedules reach the right person. Ask "what if traffic triples?" and see which part breaks first, before it happens.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/incidents-en-dark.gif"><img alt="A finding with its fix, an incident being acknowledged and a what-if for three times the traffic" src="docs/assets/incidents-en.gif"></picture>
+
+[Findings](docs/en/06-findings-rules.md) · [Incidents and on-call](docs/en/26-incidents.md) · [Planning](docs/en/29-planning.md)
+
+### ⚡ Let routine work run itself
+
+A flow is a trigger, a condition and an action. Add workers when orders pile up, block an attacker for a day, tell the team when checkout slows down, back up every night. Try each flow in **dry run** first; every action is written to the audit log. Backups are encrypted, checked where they land and can be opened without wizmoni.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/automation-en-dark.gif"><img alt="Three flows with their latest runs, a new flow being built and the backup page" src="docs/assets/automation-en.gif"></picture>
+
+[Flows and autoscaling](docs/en/08-flows.md) · [Backups](docs/en/09-backups.md)
+
+### 🔒 Scan for holes, stop attacks
+
+**60 security checks**, matched to each system and the OWASP Top 10, look for open doors, old versions, weak settings, missing headers and unprotected backups. Your own logs are read for password guessing, SQL injection and scanners, and you block the addresses from the same page, or let a flow do it.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/security-en-dark.gif"><img alt="A security scan running, the list of what to fix first, attacks per day and the details of one attack" src="docs/assets/security-en.gif"></picture>
+
+[Security](docs/en/31-security.md)
+
+### ✨ Ask Claude, approve the fix
+
+"Who attacked us last night, and what should I do?" Claude reads your live measurements, logs and incidents, answers with tables and charts, and prepares the action for you to **apply or reject**. Add screenshots, PDFs and documents to a question; get files and diagrams back. Use the Anthropic API or your own Claude Code.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/assistant-en-dark.gif"><img alt="Asking Claude about last night's attacks, an answer with a chart, and approving a block" src="docs/assets/assistant-en.gif"></picture>
+
+[The Claude assistant](docs/en/11-assistant.md)
+
+### 📊 Describe a dashboard, get it live
+
+Say what you want to see every morning and Claude builds the board, from system metrics **and SQL on your own databases**: orders and revenue beside the health of the servers that carry them. Move and resize anything, share the board by link, or send it as a PDF or Excel report.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/dashboards-en-dark.gif"><img alt="Claude building a dashboard from one sentence, then a finished board with orders and system health" src="docs/assets/dashboards-en.gif"></picture>
+
+[Dashboards, saved views and search](docs/en/32-dashboards-views-search.md)
+
+### 🤖 Build bots for your team and customers
+
+Describe the bot you need and Claude prepares its character, limits and knowledge. You choose **exactly which projects and which data it may read**. It answers on WhatsApp, Slack and Google Meet; guided WhatsApp flows add buttons, lists, forms and requests to your own systems, and a colleague takes over when needed. Customer bots answer from your help center and status page only.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/bots-en-dark.gif"><img alt="A bot made from a description, the data it may read, and a WhatsApp flow being tried" src="docs/assets/bots-en.gif"></picture>
+
+[Bots](docs/en/38-bots.md) · [WhatsApp flows](docs/en/42-whatsapp-flows.md) · [Help center](docs/en/39-help-center.md)
+
+### 🏢 Run on-prem customers
+
+When customers run your product on their own servers, see every installation in one table: version, licence, servers and who still waits for a security update. Issue **signed licences**, open releases to pilots first and approve upgrades, also for networks with no internet. With the customer's permission, help on their server **without a VPN**; they set the limits and can close the door at any time.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/onprem-en-dark.gif"><img alt="Releases, the installations of four customers, one customer's licence and upgrades, and remote access" src="docs/assets/onprem-en.gif"></picture>
+
+[On-premises customers](docs/en/43-onprem.md) · [Remote access](docs/en/44-remote-access.md)
+
+### 🚀 Release many services in order
+
+Follow every pipeline of GitHub Actions, GitLab, Cloud Build and Argo CD beside the servers it changes. A deploy flow releases services one after another, compares the speed before and after, waits for your yes, and rolls back if something fails. Compare the settings and secrets of each environment side by side and spot what is missing before the release does.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/delivery-en-dark.gif"><img alt="Pipelines, a deploy flow waiting for approval and environments compared side by side" src="docs/assets/delivery-en.gif"></picture>
+
+[Delivery](docs/en/34-delivery.md) · [Environments and secrets](docs/en/41-environments-secrets.md)
+
+### 🔐 Decide who can do what
+
+Start with six roles and change any of **217 permissions** for a role, a person or a project. Sign in with Google Workspace or any OpenID Connect provider. Make the console yours with seven themes, each in dark and light, in English and Turkish.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/access-en-dark.gif"><img alt="The permission tree of a role, then two of the seven themes" src="docs/assets/access-en.gif"></picture>
+
+[Settings, people and security](docs/en/12-settings-security.md)
+
 ## Why wizmoni
 
 - **One container, nothing else to run.** The console, its background jobs and its database ship as one image; upgrades are one command.
@@ -30,16 +136,6 @@ Open http://localhost:3200 and create the first owner. It is one container with 
 - **From a metric to an action on the same screen.** Findings come with evidence and numbered fixes; flows scale, resize, back up and notify on their own; every action is confirmed and audited.
 - **Claude with your live measurements.** Ask from any finding, resource or analysis and get prioritised actions it can carry out, through the Anthropic API or Claude Code on the server or on your own machine.
 - **Yours.** Self-hosted, no telemetry, Apache 2.0, in English and Turkish.
-
-## At a glance
-
-| | |
-|---|---|
-| **Observe** | Live metrics and a year of history, a moving map of how resources feed and call each other, the Query and Logs Explorers, OpenTelemetry traces, dashboards |
-| **Understand** | Findings with evidence, system analysis and blast radius, forecasts and what-if capacity, costs and savings, security scans and attacks |
-| **Act** | Flows that scale, resize, back up, notify and block attackers; encrypted backups; deploy flows across GitHub, GitLab, Cloud Build and Argo CD; tests, load tests and chaos experiments; licences and upgrades for customers who run your product on their own servers |
-| **Respond** | Incidents with a probable root, on-call and escalation, SLOs and synthetic checks, a public status page, postmortems drafted by Claude |
-| **Assist** | Claude on every screen; bots for your team on Slack and Google Meet and for your customers on WhatsApp, answering from the same data, your status page and your help center |
 
 <details>
 <summary><b>Everything it does</b></summary>

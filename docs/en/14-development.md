@@ -20,7 +20,7 @@ The commands, the rules the code keeps, and how to add a rule, a flow action or 
 | `npm run db:studio` | Browse the database |
 | `npm run docs:nav` | Rewrite the documentation navigation and indexes |
 | `npm run demo:nats` | Demo traffic against the development NATS |
-| `npm run docs:tour -- --project <slug>` | Record the documentation's tour GIFs (`docs/assets/wizmoni-en.gif`, `-tr.gif`) from the running console with the Chrome on this machine, signed in as `WIZMONI_TOUR_EMAIL` / `WIZMONI_TOUR_PASSWORD`, then refresh the READMEs. Film a project that watches demo traffic only, never real systems |
+| `npm run docs:tour -- --project <slug>` | Record the GIFs of the documentation (`docs/assets/<clip>-en.gif`, `-tr.gif`), one per big feature, from the running console with the Chrome on this machine, signed in as `WIZMONI_TOUR_EMAIL` / `WIZMONI_TOUR_PASSWORD`. Each clip is recorded in the light theme and in the dark one (`<clip>-en-dark.gif`); pages show the light one, and the dark one to readers whose GitHub is dark. `--clips security,bots`, `--languages tr` and `--themes dark` record only those. The clips and the names of the sample systems they need are in `scripts/tour-clips.mjs`. They click for real, so film a project with sample data only, never real systems |
 
 ## Rules of the code
 

@@ -6,6 +6,8 @@
 
 Each project has its own conversations with Claude, and Claude can analyse findings and review the whole project by itself. Every question is sent with fresh measurements, so answers are about the system as it is now.
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="../assets/assistant-en-dark.gif"><img alt="Asking Claude about last night's attacks, an answer with a chart, and approving a block" src="../assets/assistant-en.gif"></picture>
+
 ## Three engines
 
 | Engine | Answers with | Fits |

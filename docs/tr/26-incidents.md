@@ -6,6 +6,8 @@
 
 Birbiriyle ilişkili bulgular tek bir olayda toplanır: sahibi, zaman çizelgesi, runbook'ları, nöbet çizelgeleri ve eskalasyon politikalarıyla çağrısı ve bir postmortem'i olur; susturmalar ve bakım pencereleri bilinen gürültüyü sessiz tutar.
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="../assets/incidents-tr-dark.gif"><img alt="Çözümüyle bir bulgu, üstlenilen bir olay ve üç kat trafik senaryosu" src="../assets/incidents-tr.gif"></picture>
+
 ## Neden olaylar
 
 Redis'in belleği dolduğunda arkasındaki API hata vermeye başlar, gecikmesi artar ve onu kullanan worker'lar geride kalır. Bunların her biri ayrı bir bulgudur; olaylar olmasaydı her biri kendi mesajını gönderir, birini ayrı ayrı uyandırırdı. Olay hepsini toplar: tek mesaj, tek sahip, tek çağrı, tek zaman çizelgesi ve sonrasında tek postmortem. Yan çubuktaki **Olaylar** bunları listeler; yanındaki sayı birini bekleyen açık olayları (kırmızı) ya da açık olanların hepsi zaten üstlenildiyse üzerinde çalışılanları (gri) gösterir.

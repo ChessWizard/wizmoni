@@ -6,6 +6,8 @@
 
 Bir proje tek bir sistemle ilgili her şeyi gruplar; kaynak ise içinde wizmoni'nin izlediği tek bir şeydir.
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="../assets/resources-tr-dark.gif"><img alt="Yeni sistem eklemek, ardından bir nginx sunucusunun, bir ZITADEL'in ve bir Next.js uygulamasının sayfaları" src="../assets/resources-tr.gif"></picture>
+
 ## Projeler
 
 **Projeler → Yeni proje** ile bir ad, isteğe bağlı bir açıklama ve nerede çalıştığıyla bir proje oluştur: **bulut**, **on-prem** ya da **hibrit**. Adresi addan türetilir. Nerede çalıştığı, hangi sağlayıcıların önce önerileceğini belirler: bulut için Google Cloud, on-prem için Docker; tüm sağlayıcılar kullanılabilir kalır. On-prem ya da hibrit bir projede ayrıca **On-prem** sayfası açılır; ürününün bir müşterideki kurulumunu, yani lisansını, sürümlerini ve yükseltmelerini oradan yönetirsin ([On-prem müşteriler](43-onprem.md)); müşteri izin verirse sunucularını da ([Uzaktan erişim](44-remote-access.md)). Projeler listesi her projenin kaynaklarını türe göre, üzerinde çalıştıkları sağlayıcıları ve açık bulgularını gösterir.

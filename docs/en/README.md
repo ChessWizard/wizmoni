@@ -7,7 +7,7 @@
 One guide, one file per section. Start with the overview; every page links to the next.
 
 <!-- tour -->
-![A short tour of wizmoni: the overview, the map, resources, findings, system analysis, capacity, the assistant and the dark theme](../assets/wizmoni-en.gif)
+<picture><source media="(prefers-color-scheme: dark)" srcset="../assets/wizmoni-en-dark.gif"><img alt="A short tour of wizmoni: the live map, an incident, an answer from Claude, attacks, a dashboard, a WhatsApp flow and on-prem customers" src="../assets/wizmoni-en.gif"></picture>
 <!-- /tour -->
 
 | Section | What it covers |

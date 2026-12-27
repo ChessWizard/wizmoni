@@ -6,6 +6,8 @@
 
 Bazı müşteriler ürününüzü kendi sunucularında çalıştırır ve siz o sunuculara erişemezsiniz. wizmoni bu kurulumları yönetir: lisanslarını oluşturur, her müşteriye doğru sürümü sunar, yeni sürümü haber verir ve nerede neyin çalıştığını gösterir. Müşterinin sunucusuna hiçbir zaman bağlantı açmaz; bağlantıyı sunucular kurar. Müşteri sunucusunu görmenizi ve yönetmenizi de isterse [uzaktan erişimi](44-remote-access.md) açabilir.
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="../assets/onprem-tr-dark.gif"><img alt="Sürümler, dört müşterinin kurulumu, bir müşterinin lisansı ve yükseltmeleri, uzaktan erişim" src="../assets/onprem-tr.gif"></picture>
+
 Sayfalar, türü on-prem ya da hibrit olan projede **İşletim → On-prem**, konsol menüsünde ise **Ürünler** altındadır.
 
 ## Nasıl çalışır
