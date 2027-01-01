@@ -31,9 +31,9 @@ describe('kept conversations through the API', () => {
     server = await makeApi();
     secret = await makeKey({ kind: 'secret', name: 'Backend' });
     store = new MemoryStore();
-    fake.stores.set('one.acme.test', store);
+    fake.stores.set('kept.acme.test', store);
     const { saveStore } = await import('@/services/bots/stores/repo');
-    storeId = (await saveStore(null, storeFormSchema.parse({ name: 'Archive', config: { kind: 'postgres', address: 'one.acme.test', database: 'talks', username: 'wizmoni' }, password: 'store-password' }), 'user-1')).id;
+    storeId = (await saveStore(null, storeFormSchema.parse({ name: 'Archive', config: { kind: 'postgres', address: 'kept.acme.test', database: 'talks', username: 'wizmoni' }, password: 'kept-password' }), 'user-1')).id;
   });
 
   afterAll(() => restore());
@@ -128,7 +128,7 @@ describe('kept conversations through the API', () => {
 
     const changed = as<ApiBotStorage>(await server.call('PATCH', path, { headers: secret.auth, body: { days: 365, databaseId: storeId } }));
     expect(changed).toMatchObject({ keep: 'all', days: 365, mask: false, database: { id: storeId, name: 'Archive' }, waiting: 1 });
-    expect(JSON.stringify(changed)).not.toMatch(/one\.acme\.test|store-password/);
+    expect(JSON.stringify(changed)).not.toMatch(/kept\.acme\.test|kept-password/);
     expect(as<ApiBotStorage>(await server.call('PATCH', path, { headers: secret.auth, body: { mask: true } }))).toMatchObject({ days: 365, mask: true, database: { id: storeId } });
 
     const wrong = async (body: object) => (await server.call('PATCH', path, { headers: secret.auth, body })).json as unknown as { error: { code: string; param?: string } };
