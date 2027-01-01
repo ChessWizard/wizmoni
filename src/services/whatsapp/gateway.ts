@@ -1,5 +1,5 @@
-import type { WhatsAppClient } from './api';
-import { WhatsAppError, downloadFile, sameToken } from './api';
+import type { SentMessage, WhatsAppClient } from './api';
+import { WhatsAppError, downloadFile, messageBody, metaFailure, sameToken, sentMessage } from './api';
 
 const DEFAULT_API_URL = 'https://api.gateway.connexease.com';
 const DEFAULT_API_VERSION = 'v1';
@@ -19,11 +19,12 @@ interface GatewayFailure {
   code?: string;
   group?: string;
   description?: string;
+  provider?: { httpStatus?: number; error?: Parameters<typeof metaFailure>[0] } | null;
 }
 
 interface GatewayAnswer {
   isSuccess?: boolean;
-  data?: { messages?: { id?: string }[] };
+  data?: Parameters<typeof sentMessage>[0];
   errors?: GatewayFailure | GatewayFailure[];
 }
 
@@ -33,7 +34,7 @@ function failureOf(answer: GatewayAnswer | null): GatewayFailure | null {
   return Array.isArray(errors) ? (errors[0] ?? null) : errors;
 }
 
-export async function gatewaySend(apiKey: string, body: object, sandbox = false): Promise<string> {
+export async function gatewaySend(apiKey: string, body: object, sandbox = false): Promise<SentMessage> {
   const base = gatewayApiBase();
   let response: Response;
   try {
@@ -51,20 +52,20 @@ export async function gatewaySend(apiKey: string, body: object, sandbox = false)
   if (!response.ok || !answer || answer.isSuccess === false) {
     const failure = failureOf(answer);
     const code = failure?.code?.trim() || `http_${response.status}`;
-    throw new WhatsAppError(code, response.status, `${failure?.code ? `${failure.code} ` : ''}${failure?.description?.slice(0, 300) || `HTTP ${response.status}`}`);
+    const meta = metaFailure(failure?.provider?.error);
+    const status = meta && typeof failure?.provider?.httpStatus === 'number' ? failure.provider.httpStatus : response.status;
+    throw new WhatsAppError(code, status, `${failure?.code ? `${failure.code} ` : ''}${failure?.description?.slice(0, 300) || `HTTP ${response.status}`}`, meta);
   }
-  return answer.data?.messages?.[0]?.id ?? '';
+  return sentMessage(answer.data);
 }
 
 export function gatewayClient(input: { apiKey: string }): WhatsAppClient {
   return {
     async sendText({ to, userId, text }) {
-      const recipient = to ? { to } : { recipient: userId };
-      return gatewaySend(input.apiKey, { messaging_product: 'whatsapp', recipient_type: 'individual', ...recipient, type: 'text', text: { body: text, preview_url: false } });
+      return (await gatewaySend(input.apiKey, messageBody({ to, userId }, { type: 'text', text: { body: text, preview_url: false } }))).id;
     },
-    async send({ to, userId }, payload) {
-      const recipient = to ? { to } : { recipient: userId };
-      return gatewaySend(input.apiKey, { messaging_product: 'whatsapp', recipient_type: 'individual', ...recipient, ...payload });
+    async send(recipient, payload) {
+      return gatewaySend(input.apiKey, messageBody(recipient, payload));
     },
     async markRead() {},
     async media({ id, number, limit }) {
@@ -74,11 +75,11 @@ export function gatewayClient(input: { apiKey: string }): WhatsAppClient {
 }
 
 export async function checkGatewayKey(apiKey: string, phone: string): Promise<void> {
-  await gatewaySend(apiKey, { messaging_product: 'whatsapp', recipient_type: 'individual', to: phone, type: 'text', text: { body: 'wizmoni connection check', preview_url: false } }, true);
+  await gatewaySend(apiKey, messageBody({ to: phone, userId: null }, { type: 'text', text: { body: 'wizmoni connection check', preview_url: false } }), true);
 }
 
 export function gatewayAuthError(error: unknown): boolean {
-  return error instanceof WhatsAppError && (error.status === 401 || error.status === 403 || error.code.startsWith('AUTH_'));
+  return error instanceof WhatsAppError && !error.meta && (error.status === 401 || error.status === 403 || error.code.startsWith('AUTH_'));
 }
 
 export function validBearer(header: string | null, secret: string): boolean {

@@ -1,6 +1,7 @@
 import { mean } from '../metrics/flatten';
 import type { RedisDerived } from '../redis/derive';
 import { evictsWhenFull } from '../redis/derive';
+import { hasNoReplica } from '../redis/managed';
 import type { ForecastParams } from './forecast';
 import { FORECAST_DEFAULTS, forecastTo, trendEvidence } from './forecast';
 import { CONFIRM_REPEAT, CONFIRM_STATE } from '../insights/confirm';
@@ -494,8 +495,8 @@ export const redisNoReplica: RuleDefinition<{ _: boolean }> = {
   fixes: 2,
   evaluate({ derived }) {
     const managed = redis(derived)?.managed;
-    if (!managed || managed.tier !== 'BASIC') return [];
-    return [{ subject: 'instance', severity: 'INFO', params: { tier: managed.tier }, evidence: { replicaCount: managed.replicaCount } }];
+    if (!managed || !hasNoReplica(managed)) return [];
+    return [{ subject: 'instance', severity: 'INFO', params: { tier: managed.tier ?? '—' }, evidence: { replicaCount: managed.replicaCount } }];
   },
 };
 

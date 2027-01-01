@@ -84,10 +84,10 @@ describe.skipIf(!url)('testing bot flows for real on PostgreSQL', () => {
         const body = (init.body ? JSON.parse(String(init.body)) : {}) as Record<string, unknown>;
         const gateway = String(target).includes('/wa/message');
         if (body.status === 'read') return Response.json({ success: true });
-        if (refuse.to && body.to === refuse.to) return Response.json({ error: { message: 'Recipient phone number not in allowed list', code: 131030 } }, { status: 401 });
+        if (refuse.to && body.to === `+${refuse.to}`) return Response.json({ error: { message: 'Recipient phone number not in allowed list', code: 131030 } }, { status: 401 });
         ids += 1;
         const interactive = body.interactive as { body?: { text: string } } | undefined;
-        sent.push({ to: String(body.to), type: String(body.type), text: (body.text as { body?: string } | undefined)?.body ?? interactive?.body?.text ?? '', body });
+        sent.push({ to: String(body.to).replace(/^\+/, ''), type: String(body.type), text: (body.text as { body?: string } | undefined)?.body ?? interactive?.body?.text ?? '', body });
         refuse.run?.();
         const messages = [{ id: `wamid.live.${suffix}.${ids}` }];
         return Response.json(gateway ? { isSuccess: true, data: { messages } } : { messages });
@@ -224,7 +224,7 @@ describe.skipIf(!url)('testing bot flows for real on PostgreSQL', () => {
     expect(fake.asked).toBe(0);
 
     const { flowStats, flowRuns } = await import('@/services/bots/flows');
-    const { listConversations } = await import('@/services/bots/conversations');
+    const { listConversations } = await import('@/services/bots/conversation-reads');
     expect((await flowStats(bot.botId)).get(flow)).toBeUndefined();
     expect((await flowRuns(bot.botId, flow, {})).items).toEqual([]);
     expect(await prisma.botFlowVisit.count({ where: { run: { botId: bot.botId } } })).toBe(0);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_ATTEMPTS, StructuredFailure, failureReason, nextAttempt } from '@/core/claude/attempts';
+import { MAX_ATTEMPTS, StructuredFailure, failureReason, nextAttempt, saidInstead } from '@/core/claude/attempts';
 
 describe('analysis retries', () => {
   it('drops to medium, then low effort when the output budget runs out', () => {
@@ -27,5 +27,11 @@ describe('analysis retries', () => {
   it('reads the reason from a structured failure only', () => {
     expect(failureReason(new StructuredFailure('cut off', 'budget'))).toBe('budget');
     expect(failureReason(new Error('The Anthropic API key was rejected.'))).toBeNull();
+  });
+
+  it('passes on what Claude said instead of an answer, but never the data of an answer nobody could read', () => {
+    expect(saidInstead('  I cannot design a board without any resource.  ')).toBe('I cannot design a board without any resource.');
+    expect(saidInstead('x'.repeat(900))).toHaveLength(400);
+    for (const data of ['{"name":"Queues","changes":[]}', '[{"a":1}]', '```json\n{"name":"Queues"}\n```', '\n  {"cut":"o', '']) expect(saidInstead(data)).toBe('');
   });
 });

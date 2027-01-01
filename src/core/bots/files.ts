@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { IMAGE_TYPES, extensionOf, isOffice, languageOf } from '../files/model';
+import type { SharedLimits } from './limits';
 
-export const SHARED_LIMITS = { files: 5, image: 5_000_000, file: 10_000_000, again: 2, days: 6 } as const;
+export const SHARED_DAYS = 6;
 
 const sharedFileSchema = z.object({
   id: z.string().min(1).max(200),
@@ -39,8 +40,8 @@ export function readsShared(file: Pick<SharedFile, 'mediaType' | 'name'>): boole
   return kind === 'image' || kind === 'document';
 }
 
-export function sharedLimit(file: Pick<SharedFile, 'mediaType' | 'name'>): number {
-  return sharedKind(file) === 'image' ? SHARED_LIMITS.image : SHARED_LIMITS.file;
+export function sharedLimit(file: Pick<SharedFile, 'mediaType' | 'name'>, limits: Pick<SharedLimits, 'image' | 'file'>): number {
+  return sharedKind(file) === 'image' ? limits.image : limits.file;
 }
 
 export function sharedName(file: Pick<SharedFile, 'mediaType' | 'name'>): string {

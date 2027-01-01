@@ -9,7 +9,7 @@ import { audit } from '@/services/audit/log';
 import type { Feature } from '@/core/auth/features';
 import { requireAnyFeature, requireFeature } from '@/services/auth/guard';
 import type { Started } from '@/services/claude/ask';
-import { QUESTION_LIMIT, askAboutFinding, followUpAnalysis, retryAnalysis } from '@/services/claude/ask';
+import { askAboutFinding, followUpAnalysis, retryAnalysis } from '@/services/claude/ask';
 import type { AnalysisDetail } from '@/services/claude/detail';
 import { analysisDetail } from '@/services/claude/detail';
 import type { AssessmentState } from '@/services/claude/periodic';
@@ -57,7 +57,6 @@ export async function followUpAction(analysisId: string, question: string, pick:
   const text = typeof question === 'string' ? question.trim() : '';
   const attached = fileIdsSchema.parse(files);
   if (!text && !attached.length) return { error: 'claudeAsk.error.empty' };
-  if (text.length > QUESTION_LIMIT) return { error: 'claudeAsk.error.long' };
   const row = await prisma.analysis.findUnique({ where: { id }, select: { projectId: true } });
   if (!row) return { error: 'claudeAsk.error.missing' };
   const started = await withClaimedFiles(attached, { ownerId: user.id, place: 'analysis', projectId: row.projectId }, () => followUpAnalysis({ analysisId: id, question: text, userId: user.id, pick: pickSchema.parse(pick ?? {}), files: attached }));

@@ -14,9 +14,13 @@ What a service has deployed, where its traffic goes and when its certificates ex
 | Cloud Run worker pool | Revisions and their share of instances; each revision's settings and a comparison | The instance split; a new revision; deleting an unused revision |
 | Kubernetes deployment | The rollout history: each revision with its image and pods | Restart, pause, resume, roll back to a revision |
 | Kubernetes stateful set | Its revision history | — |
-| Docker, Compute Engine | — | — |
+| Amazon ECS service | Its task definitions with image, size and the tasks each one runs | A new revision; restart; going back to an earlier one |
+| AWS Lambda | The versions of the function with their aliases and the share an alias gives them | For a function named with an alias: the split between two versions and going back. A new version when it runs a container image |
+| Azure Container Apps | Revisions with image, replicas, labels and share of traffic; each revision's settings and a comparison | A new revision; restart; going back. The traffic split in multiple revision mode |
+| Azure App Service | The deployment slots with their image, state and share of the requests | The share of the slots; swapping a slot into production; restart; a new image when it runs a container |
+| Docker, virtual machines | — | — |
 
-Every change is an outward action, so it goes through a confirmation that names what changes, with **Check (dry run)** first: Cloud Run validates the new split without applying it, Kubernetes runs the change as a server-side dry run. A split must use whole percentages that add up to 100, each revision once. A change made is written to the audit log with the split it replaced, and notified to channels that follow **Changes made in wizmoni**.
+Every change is an outward action, so it goes through a confirmation that names what changes, with **Check (dry run)** first: Cloud Run validates the new split without applying it, Kubernetes runs the change as a server-side dry run. AWS and Azure offer no such trial for most changes, so there wizmoni reads the current state and shows what would be different. A split must use whole percentages that add up to 100, each revision once. A change made is written to the audit log with the split it replaced, and notified to channels that follow **Changes made in wizmoni**.
 
 ### Cloud Run revisions in detail
 
@@ -25,6 +29,17 @@ Every change is an outward action, so it goes through a confirmation that names 
 - **Tags** give a revision its own URL without a share of the traffic; a tag already on another revision moves. **Delete** removes a revision that serves no traffic, has no tag and is not the newest one; it can't be undone.
 - Deploying needs `roles/run.developer` on the service and `iam.serviceAccounts.actAs` on the service's runtime service account; reading needs `roles/run.viewer`. A service deployed by CI keeps being deployed by CI: the next CI run replaces what was changed here.
 - Each deploy, tag and delete is written to the audit log (with the fields that changed, never variable values) and notified as **Revision change**.
+
+### ECS, Lambda, Container Apps and App Service
+
+| Service | How a new version is made | How going back works | Good to know |
+|---|---|---|---|
+| ECS | A new revision of the task definition is registered, and the service rolls to it | The service runs the earlier task definition again. One that was deregistered cannot run | An ECS service has no share per revision: a deployment replaces all of its tasks |
+| Lambda | Variables or image are changed, then a version is published and the alias pointed at it | The alias points to the earlier version | Name the function with its alias, such as `orders:live`. Without one every call goes to the newest code. An alias shares calls between two versions at most, and never with `$LATEST` |
+| Container Apps | The template is changed, which creates a revision | In multiple revision mode the earlier revision gets all the traffic; in single revision mode its template becomes the newest revision, named `back-…` | Traffic can be shared out only in multiple revision mode, which you switch on in Azure |
+| App Service | The new image is set and the app restarts | The slot is swapped with production | Slots need the Standard plan or a higher one |
+
+These changes need the rights under **Rights it needs → Scale, deploy and run** on the connection ([Google Cloud, AWS and Azure](48-clouds.md#the-rights-a-connection-needs)).
 
 ## Certificates
 

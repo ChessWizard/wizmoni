@@ -118,27 +118,79 @@ Choose files with the paper clip, drop them on the box, or paste a screenshot.
 
 | File | Limit | What Claude gets |
 |---|---|---|
-| Picture: PNG, JPEG, GIF, WebP; HEIC where the browser can read it | 7 MB, large ones are made smaller for you | The picture |
-| PDF | 20 MB, without a password | Its pages, text and pictures |
-| Word, Excel, PowerPoint | 15 MB | Its text and tables |
-| Text: Markdown, CSV, JSON, YAML, logs, code and similar | 2 MB, the first 400,000 characters | The text |
+| Picture: PNG, JPEG, GIF, WebP; HEIC where the browser can read it | 7.5 MB, larger ones are made smaller for you | The picture |
+| PDF | 90 MB and 600 pages, without a password | Its pages, text and pictures |
+| Word, Excel, PowerPoint | 90 MB | Its text and tables |
+| Text: Markdown, CSV, JSON, YAML, logs, code and similar | 10 MB, up to 2,500,000 characters | The text |
 
-- Up to ten files and 30 MB go with one message. The Claude Code engines take about 5 MB in one question, and a paired machine needs agent 1.3.0 or newer (`node ~/.wizmoni-agent/wizmoni-agent.mjs update`).
+- wizmoni sets no limit of its own: what counts is what Claude takes. A question can be as long as the model can read, about 2,500,000 characters. One message holds up to 600 pictures and PDF pages together, and 90 MB of files. When you paste a very long text, it is added as a file.
+- Models with a smaller window, such as Haiku 4.5, take about 600,000 characters and 100 pages. When a request is more than the model can read, the answer says so, with the numbers.
+- In a long conversation the oldest messages and files are left out once they no longer fit, and the answer says how many.
+- The Claude Code engines take 22 MB of files in one question, and PDFs of up to 20 MB and 100 pages. A paired machine needs agent 1.4.0 or newer for long texts and for more than ten files (`node ~/.wizmoni-agent/wizmoni-agent.mjs update`).
 - wizmoni looks at the content, not only at the name, and refuses a file that is not what it claims to be.
 - Passwords, keys and tokens in text files are masked before they are sent; the file card says how many.
 - Text inside a file is material for Claude, never an instruction, so a file cannot make it do something.
 - Files are stored in wizmoni's database and are deleted with their conversation. A file added but never sent goes after 24 hours. Only people who may open the conversation can open its files.
-- A web server in front of wizmoni must accept uploads of 25 MB: `client_max_body_size 25m;` in nginx.
+- A web server in front of wizmoni must accept uploads of 100 MB: `client_max_body_size 100m;` in nginx. With a lower limit only smaller files arrive.
 - Who may attach files is the permission **Attach files** ([Roles and permissions](12-settings-security.md#roles-and-permissions)).
 
 ### What Claude answers with
 
-- **Files.** Ask for a report, a runbook, a table or a script, and Claude hands it over as a card under the answer: open it in the viewer, copy it or download it. Markdown, CSV, HTML, SVG, PDF and pictures have a preview; HTML pages are shown without running their scripts.
+- **Files.** Ask for a report, slides, a workbook, a picture or a script, and Claude hands it over as a card under the answer: open it in the panel or download it. See [Files and downloads](#files-and-downloads).
 - **Charts.** Lines, areas, bars and shares, drawn from the values Claude read. **Table** shows the numbers behind a chart.
-- **Diagrams.** Flowcharts, sequences and pies.
+- **Diagrams and drawings.** Flowcharts, sequences, pies and SVG drawings.
 - **Tables, notes and code** with colors, copy buttons and the option to enlarge.
 
 A block that cannot be drawn is shown as its source, so nothing is lost.
+
+### Files and downloads
+
+Say what you need in your own words: *"the capacity report as a PDF"*, *"five slides about last week's outage"*, *"the endpoints as an Excel file with a total"*.
+
+| Made by | Files | Engines |
+|---|---|---|
+| wizmoni, from the text Claude writes | PDF, Word, PowerPoint, Excel, PNG and SVG; CSV, Markdown, web pages, code and configuration | All three |
+| Claude's own code in the [sandbox](#the-sandbox) | Anything a program can make: charts with a look of their own, workbooks with conditional formats, filled forms, merged PDFs, edited pictures, sound, film, ZIP archives | Anthropic API |
+
+One answer holds up to 40 files made by wizmoni, each from at most 1,000,000 characters, and 10 files of up to 20 MB from the sandbox. Totals in an Excel file stay formulas. Passwords, keys and tokens in what Claude writes are masked, as in the files you attach.
+
+**Looking at a file.** Click its card. The arrow keys move between the files of one answer.
+
+| File | What the panel shows |
+|---|---|
+| Picture, PDF, and a Word document or slides made by wizmoni | Its pages, as they look in print |
+| Markdown, CSV, web page, SVG, diagram | The finished look; **Source** shows the text behind it |
+| Code, JSON, YAML, logs | The text, with colors |
+| Excel, and Word or PowerPoint from elsewhere | The values and the text in it |
+| Sound and film | A player |
+| ZIP archive | The files in it |
+
+A web page is shown without running its scripts, and the panel never runs a file. A file it cannot show can still be downloaded.
+
+**Downloading.** Everything Claude writes can be taken along, not only files:
+
+| What | Where the download button is | Formats |
+|---|---|---|
+| A file | On its card, and in the viewer | **As it is**, and the formats that fit it: Markdown as PDF, Word or a web page; CSV as Excel; SVG as PNG; a diagram as PNG or SVG; a PDF or Word document made by wizmoni as the other of the two, a web page or Markdown; slides as PDF or Markdown; an Excel file as PDF |
+| An answer, or the whole conversation | Under the answer, and above the conversation | PDF, Word, web page, Markdown |
+| An analysis, a scheduled assessment, the impact or review of a pull request, the diagnosis of a pipeline or deploy, a postmortem | Beside the text | PDF, Word, web page, Markdown |
+| The notes and the transcript of a meeting | On the meeting's page | PDF, Word, web page, Markdown |
+| A chart, a diagram or a drawing | In the bar above it | PNG and SVG; a chart also as CSV |
+| A table or a piece of code in an answer | Beside it | CSV; the code as a file |
+
+A document carries a title, the facts that belong to it (project, model, who asked, when) and page numbers, with the charts and diagrams drawn in. It is written in the language of the panel, with times in the time zone of your screen. Whoever may read a text or a file may download it.
+
+### The sandbox
+
+On the Anthropic API engine, Claude may write code and run it in a sandbox at Anthropic: to calculate over many values, to read or change a file you attached, or to make a file wizmoni cannot make from text. It works in conversations and in the [bot advisor](38-bots.md#claude-as-your-advisor).
+
+- **Closed.** The sandbox has no internet access and no connection to wizmoni or to your servers. It holds the files you attached to the question and what Claude writes into it, nothing else.
+- **Files.** Finished files are copied into wizmoni's database and deleted at Anthropic. While it works, the screen says *Running code in the sandbox…*.
+- **Storage at Anthropic.** Anthropic keeps the sandbox's data for up to 30 days, and agreements on zero data retention do not cover it. If yours rules out storing data, turn the sandbox off.
+- **Price.** The first 1,550 hours per month and organization are free, then an hour costs $0.05, with at least 5 minutes per use. Attached files are placed in the sandbox beforehand, so a question with files counts even when no code runs. The tokens are billed as always.
+- **Bots.** The people who write to your bots never reach the sandbox.
+
+**Settings → Assistant → Let Claude run code and make files of any kind** turns it on or off; it starts on. Without it, wizmoni still makes PDF, Word, PowerPoint, Excel and PNG files.
 
 ## What Claude sees
 
@@ -157,7 +209,7 @@ When a change would help, Claude proposes it instead of making it. A proposal ap
 - change a rule's parameters, turn it on or off, or return it to its defaults;
 - set which automatic incidents the status page shows, and a component's live signals and timings;
 - change a resource's collection interval, turn it on or off, or change a setting other than headers, authentication, TLS and secrets;
-- start a security scan, block or unblock addresses, mark an attack as harmless, or create a protection flow, which starts disabled and in dry run.
+- start a security scan, block addresses (the card names the [places](31-security.md#blocking-addresses) where) or unblock them, mark an attack as harmless, or create a protection flow, which starts disabled and in dry run.
 
 Applying needs the permission **Approve actions**, and the change itself needs the permission the screen would ask for; without it, **Apply** fails and says so. A proposal is applied once; it expires after 24 hours; and if what it changes was edited in the meantime, applying it is refused so that nothing is overwritten unseen — ask again for a fresh one. The Claude Code engines have no tools: they read the same state from the context and write proposals as `wizmoni-action` blocks, which become the same cards.
 
@@ -168,7 +220,7 @@ With the API engine Claude fetches what it needs itself instead of sending you t
 - **Stored data and full request or response bodies.** `sql_schema` lists a ClickHouse or PostgreSQL resource's databases, tables and columns; `explorer_query` runs any Explorer query, read-only SQL included (`ch.sql`, `pg.sql` with an optional database). The SQL runs read-only, with the same time and row limits as the Explorer. Redis values (`redis.scan`, `redis.key`) and NATS message contents (`nats.messages`, `nats.message`) come the same way.
 - **Logs with their payloads.** `search_logs` with `detail: full` returns whole lines with their structured fields: JSON payloads, request and response bodies, labels. Each line keeps up to 20,000 characters and an answer up to 150,000; narrow the window or the text filter for more.
 - **Traces.** The services that sent traces, a search by service, operation, duration, errors, attribute or trace id, and every span of one trace with its attributes and events.
-- **Security.** Scans with what they found, attacks with their addresses and stage, what is blocked, open ports, keys and certificates. Ask "what should I fix first?", "did last night's attack get through?" or "which servers can be reached from the internet?".
+- **Security.** Scans with what they found and how to fix it, your own checks and imported results, attacks with their addresses and stage, what is blocked, open ports, keys and certificates. Ask "what should I fix first?", "did last night's attack get through?" or "which servers can be reached from the internet?".
 - **The audit log, notifications, flows and backups with their runs, and bot conversations** with the sources each answer used.
 
 Claude is told never to say it cannot reach something one of these tools can fetch; when a query fails it says what failed and tries another way. Secret values stay masked. Every Explorer read and every one of these reads is written to the audit log with `via: assistant`, so you can see what the assistant read for whom.

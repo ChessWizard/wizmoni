@@ -5,11 +5,13 @@ import { useEffect, useMemo, useState, useTransition } from 'react';
 import type { FormEvent } from 'react';
 import type { BoardPeriod, DashboardRange, DashboardSources, Widget } from '@/core/dashboards/model';
 import { DASHBOARD_RANGES, isDashboardWindow } from '@/core/dashboards/model';
+import { arrange } from '@/core/dashboards/layout';
 import type { ShareDenial } from '@/core/dashboards/share';
 import { SHARE_PASSWORD_MAX } from '@/core/dashboards/share';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { hasKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
+import { showAddress } from '@/shared/lib/address-bar';
 import { withBasePath } from '@/shared/lib/base-path';
 import { useTimeZone } from '@/shared/lib/clock';
 import { cn } from '@/shared/lib/cn';
@@ -23,10 +25,11 @@ import { ChartSkeleton } from '@/shared/ui/skeleton';
 import { LanguageSwitch } from '@/features/shell/components/language-switch';
 import type { CustomPeriod } from './board-period';
 import { PeriodModal, resolvePeriod, usePeriodText, useShortPeriod } from './board-period';
+import { cellOf } from './cells';
 import { sourceNames, useWidgetTitle } from './labels';
 import { WidgetContent } from './widget-content';
 import { WidgetSourceProvider } from './widget-source';
-import { KIND_ICON } from './widget-editor';
+import { KIND_ICON } from './kind-gallery';
 
 const SHARED_PROJECT = { id: 'shared', slug: 'shared' };
 const FORMATS = ['pdf', 'xlsx', 'csv'] as const;
@@ -115,6 +118,7 @@ export function SharedBoard({ token, board, sources, initialRange, initialPeriod
   const [resolving, setResolving] = useState(Boolean(initialPeriod));
   const [picking, setPicking] = useState(false);
   const names = useMemo(() => sourceNames(sources), [sources]);
+  const placed = useMemo(() => arrange(board.widgets), [board.widgets]);
   const period: BoardPeriod = custom ?? range;
   const askedStart = initialPeriod?.startDate ?? null;
   const askedEnd = initialPeriod?.endDate ?? null;
@@ -141,7 +145,7 @@ export function SharedBoard({ token, board, sources, initialRange, initialPeriod
       url.searchParams.delete('startDate');
       url.searchParams.delete('endDate');
     }
-    if (url.href !== window.location.href) window.history.replaceState(window.history.state, '', url);
+    showAddress(url);
   }, [range, initialRange, custom, resolving]);
 
   return (
@@ -191,10 +195,10 @@ export function SharedBoard({ token, board, sources, initialRange, initialPeriod
             <SharedPreferences theme={theme} />
           </div>
         </header>
-        {board.widgets.length ? (
+        {placed.length ? (
           <main className="dash-grid shared-grid">
-            {board.widgets.map((widget) => (
-              <section key={widget.id} className={cn('panel dash-widget', `kind-${widget.kind}`)} style={{ gridColumn: `span ${widget.w}`, gridRow: `span ${widget.h}` }} aria-label={titleOf(widget, sources)}>
+            {placed.map((widget) => (
+              <section key={widget.id} className={cn('panel dash-widget', `kind-${widget.kind}`)} style={cellOf(widget)} aria-label={titleOf(widget, sources)}>
                 <header className="dash-widget-head">
                   <span className="widget-kind">
                     <Icon name={KIND_ICON[widget.kind]} size={14} />

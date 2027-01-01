@@ -10,7 +10,7 @@ export interface PublishedPort {
 }
 
 export interface RuntimeFacts {
-  platform: 'docker' | 'kubernetes' | 'cloud_run';
+  platform: 'docker' | 'kubernetes' | 'cloud_run' | 'aws_ecs' | 'aws_lambda' | 'azure_container_app' | 'azure_app_service';
   name: string;
   image: string;
   user: string | null;
@@ -23,6 +23,10 @@ export interface RuntimeFacts {
   memoryLimit: boolean | null;
   published: PublishedPort[];
   plainSecrets: string[];
+  writableRoot: boolean | null;
+  gainsRights: boolean | null;
+  shares: string[];
+  token: { account: string; mounted: boolean } | null;
 }
 
 export const SECRET_NAME = /^(PG|MYSQL|REDIS|REDISCLI)(PASSWORD|_?AUTH)$|(^|_)(PASSWORD|PASSWD|PASS|PWD|SECRET|TOKEN|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|ENCRYPTION_?KEY|MASTERKEY|MASTER_?KEY|CREDENTIALS?|DSN|DATABASE_URL|CONNECTION_STRING)($|_)/i;
@@ -71,12 +75,17 @@ export function dockerFacts(inspect: unknown): RuntimeFacts {
     memoryLimit: typeof host.Memory === 'number' ? host.Memory > 0 : null,
     published: published.filter((port, index) => port.port > 0 && published.findIndex((other) => other.port === port.port && other.address === port.address) === index),
     plainSecrets: secretNames(env),
+    writableRoot: typeof host.ReadonlyRootfs === 'boolean' ? !host.ReadonlyRootfs : null,
+    gainsRights: !list(host.SecurityOpt).some((item) => /^no-new-privileges(?:[:=]true)?$/.test(String(item))),
+    shares: [...(host.NetworkMode === 'host' ? ['host network'] : []), ...(host.IpcMode === 'host' ? ['host IPC'] : []), ...(host.UTSMode === 'host' ? ['host UTS'] : []), ...list(host.Devices).map((device) => text(raw(device).PathOnHost)).filter(Boolean)],
+    token: null,
   };
 }
 
 export function podFacts(spec: unknown, name: string): RuntimeFacts[] {
   const pod = raw(spec);
   const base = raw(pod.securityContext);
+  const account = { account: text(pod.serviceAccountName) || text(pod.serviceAccount) || 'default', mounted: pod.automountServiceAccountToken !== false };
   const paths = new Map(list(pod.volumes).map((volume) => raw(volume)).filter((volume) => volume.hostPath).map((volume) => [text(volume.name), text(raw(volume.hostPath).path)]));
   return list(pod.containers).map((entry) => {
     const container = raw(entry);
@@ -97,31 +106,27 @@ export function podFacts(spec: unknown, name: string): RuntimeFacts[] {
       memoryLimit: Boolean(raw(raw(container.resources).limits).memory),
       published: list(container.ports).map((port) => raw(port)).filter((port) => typeof port.hostPort === 'number').map((port) => ({ port: Number(port.hostPort), inside: Number(port.containerPort) || 0, address: text(port.hostIP) || '0.0.0.0' })),
       plainSecrets: secretNames(list(container.env).map((item) => ({ name: text(raw(item).name), value: text(raw(item).value) }))),
+      writableRoot: context.readOnlyRootFilesystem !== true,
+      gainsRights: context.allowPrivilegeEscalation !== false,
+      shares: [...(pod.hostNetwork === true ? ['host network'] : []), ...(pod.hostIPC === true ? ['host IPC'] : [])],
+      token: account,
     };
   });
+}
+
+const DECIDED_THERE: Omit<RuntimeFacts, 'platform' | 'name' | 'image' | 'plainSecrets'> = { user: null, privileged: false, hostNetwork: false, hostPid: false, hostPaths: [], capabilities: [], unconfined: false, memoryLimit: null, published: [], writableRoot: null, gainsRights: null, shares: [], token: null };
+
+/** A container on a platform that keeps it apart by itself: only its image and its settings are left to look at. */
+export function managedFacts(platform: RuntimeFacts['platform'], name: string, image: string, settings: readonly { name: string; value: string }[]): RuntimeFacts {
+  return { ...DECIDED_THERE, platform, name, image, plainSecrets: secretNames(settings) };
 }
 
 export function cloudRunFacts(service: unknown): RuntimeFacts[] {
   const template = raw(raw(service).template);
   const body = template.containers ? template : raw(template.template);
-  return list(body.containers).map((entry) => {
-    const container = raw(entry);
-    return {
-      platform: 'cloud_run' as const,
-      name: text(container.name),
-      image: text(container.image),
-      user: null,
-      privileged: false,
-      hostNetwork: false,
-      hostPid: false,
-      hostPaths: [],
-      capabilities: [],
-      unconfined: false,
-      memoryLimit: null,
-      published: [],
-      plainSecrets: secretNames(list(container.env).map((item) => ({ name: text(raw(item).name), value: text(raw(item).value) }))),
-    };
-  });
+  return list(body.containers).map(raw).map((container) =>
+    managedFacts('cloud_run', text(container.name), text(container.image), list(container.env).map(raw).map((item) => ({ name: text(item.name), value: text(item.value) }))),
+  );
 }
 
 const DANGEROUS = new Set(['ALL', 'SYS_ADMIN', 'SYS_PTRACE', 'SYS_MODULE', 'NET_ADMIN', 'DAC_READ_SEARCH', 'SYS_RAWIO', 'BPF']);
@@ -147,15 +152,32 @@ export function looseTag(image: string): boolean {
 
 const EVERYWHERE = new Set(['0.0.0.0', '::', '']);
 const STORE = new Set<ResourceKind>(['nats', 'redis', 'clickhouse', 'postgres']);
+export const isStoreKind = (kind: ResourceKind): boolean => STORE.has(kind);
+
+const MANAGED = new Set<RuntimeFacts['platform']>(['cloud_run', 'aws_lambda', 'azure_container_app', 'azure_app_service']);
 
 export function runtimeOutcomes(kind: ResourceKind, facts: readonly RuntimeFacts[]): CheckOutcome[] {
   if (!facts.length) return [];
   const out: CheckOutcome[] = [];
-  const cloudRun = facts.every((item) => item.platform === 'cloud_run');
+  const managed = facts.every((item) => MANAGED.has(item.platform));
   const each = (item: RuntimeFacts, what: string) => (facts.length > 1 ? `${item.name}: ${what}` : what);
 
-  if (cloudRun) out.push(skipped('security.container.privileged', 'platform'), skipped('security.container.root', 'platform'), skipped('security.container.limits', 'platform'), skipped('security.container.ports', 'platform'));
+  if (managed) out.push(...['security.container.privileged', 'security.container.root', 'security.container.limits', 'security.container.ports', 'security.container.writable', 'security.container.privilege_gain', 'security.container.namespaces', 'security.kubernetes.token'].map((key) => skipped(key, 'platform')));
   else {
+    const writable = facts.filter((item) => item.writableRoot === true);
+    out.push(writable.length ? failed('security.container.writable', 'INFO', { items: listed(writable.map((item) => item.name)), count: writable.length }) : passed('security.container.writable'));
+
+    const gaining = facts.filter((item) => item.gainsRights === true);
+    if (facts.every((item) => item.gainsRights === null)) out.push(skipped('security.container.privilege_gain', 'platform'));
+    else out.push(gaining.length ? failed('security.container.privilege_gain', 'INFO', { items: listed(gaining.map((item) => item.name)), count: gaining.length }) : passed('security.container.privilege_gain'));
+
+    const sharing = facts.filter((item) => item.shares.length);
+    out.push(sharing.length ? failed('security.container.namespaces', kind === 'proxy' && sharing.every((item) => item.shares.every((share) => share === 'host network')) ? 'INFO' : 'WARN', { items: listed(sharing.map((item) => each(item, item.shares.join(', ')))), count: sharing.length }, { containers: sharing.map((item) => ({ name: item.name, shares: item.shares })) }) : passed('security.container.namespaces'));
+
+    const pods = facts.flatMap((item) => (item.token ? [item.token] : []));
+    if (!pods.length) out.push(skipped('security.kubernetes.token', 'notApplicable'));
+    else out.push(pods[0].mounted && pods[0].account === 'default' ? failed('security.kubernetes.token', 'INFO', { account: pods[0].account }, pods[0]) : passed('security.kubernetes.token', pods[0]));
+
     const strong = facts.map((item) => ({ item, ...strongRights(item) })).filter((entry) => entry.items.length);
     out.push(strong.length ? failed('security.container.privileged', strong.some((entry) => entry.full || (entry.socket && kind !== 'proxy')) ? 'CRIT' : 'WARN', { items: listed(strong.map((entry) => each(entry.item, entry.items.join(', ')))) }, { containers: strong.map((entry) => ({ name: entry.item.name, rights: entry.items })) }) : passed('security.container.privileged'));
 
@@ -180,8 +202,31 @@ export function runtimeOutcomes(kind: ResourceKind, facts: readonly RuntimeFacts
   out.push(secrets.length ? failed('security.container.env', facts.some((item) => item.platform !== 'docker') ? 'WARN' : 'INFO', { items: listed(secrets), count: new Set(secrets).size }, { names: [...new Set(secrets)].slice(0, 50) }) : passed('security.container.env'));
 
   const loose = facts.filter((item) => looseTag(item.image));
-  out.push(loose.length ? failed('security.container.image', 'INFO', { items: listed(loose.map((item) => item.image)), count: loose.length }, { images: loose.map((item) => item.image) }) : passed('security.container.image', { images: [...new Set(facts.map((item) => item.image))].slice(0, 20) }));
+  if (facts.every((item) => !item.image)) out.push(skipped('security.container.image', 'notApplicable'));
+  else out.push(loose.length ? failed('security.container.image', 'INFO', { items: listed(loose.map((item) => item.image)), count: loose.length }, { images: loose.map((item) => item.image) }) : passed('security.container.image', { images: [...new Set(facts.map((item) => item.image))].slice(0, 20) }));
   return out;
+}
+
+export interface NetworkPolicyFacts {
+  name: string;
+  labels: Record<string, string>;
+  anyPod: boolean;
+}
+
+export function networkPolicies(list: unknown): NetworkPolicyFacts[] {
+  const items = (list as { items?: unknown[] } | null)?.items ?? [];
+  return items.map((item) => {
+    const selector = raw(raw(raw(item).spec).podSelector);
+    const labels = raw(selector.matchLabels) as Record<string, string>;
+    return { name: text(raw(raw(item).metadata).name), labels, anyPod: !Object.keys(labels).length && !Array.isArray(selector.matchExpressions) };
+  });
+}
+
+export function networkPolicyOutcome(policies: readonly NetworkPolicyFacts[] | null, labels: Readonly<Record<string, string>>, namespace: string): CheckOutcome {
+  const key = 'security.kubernetes.network';
+  if (policies === null) return skipped(key, 'privilege');
+  const covering = policies.filter((policy) => policy.anyPod || (Object.keys(policy.labels).length > 0 && Object.entries(policy.labels).every(([name, value]) => labels[name] === value)));
+  return covering.length ? passed(key, { policies: covering.map((policy) => policy.name) }) : failed(key, 'INFO', { namespace, count: policies.length }, { namespace, policies: policies.map((policy) => policy.name) });
 }
 
 export interface InstanceFacts {

@@ -24,6 +24,13 @@ export function shortImage(image: string | null | undefined): string {
   return digest ? `${name}@${digest.replace(/^sha256:/, '').slice(0, 12)}` : name;
 }
 
+const RUNTIME = /^(?:nodejs|python|java|dotnet|ruby|go|provided)[\d.]*(?:x|\.al\d+)?$|^(?!docker\|)[^|/:]+\|/i;
+
+/** Lambda and App Service run code as well as images, and then name the language they run it with. */
+export function isRuntime(image: string | null | undefined): boolean {
+  return RUNTIME.test(image ?? '');
+}
+
 export const deployInputSchema = z.object({
   resource: z.string().trim().max(200).optional(),
   version: z.string().trim().max(200).optional(),

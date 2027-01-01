@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((entry) => {
@@ -37,5 +37,42 @@ describe('base path', () => {
   it('sends every internal link, request and asset through Link, the router or withBasePath', () => {
     const offenders = files('src').flatMap((path) => rawPaths(readFileSync(path, 'utf8')).map((hit) => `${path}:${hit}`));
     expect(offenders).toEqual([]);
+  });
+
+  it('writes the address bar in one place only', () => {
+    const writers = files('src').filter((path) => /\bhistory\s*\.\s*(?:push|replace)State\b/.test(readFileSync(path, 'utf8')));
+    expect(writers).toEqual(['src/shared/lib/address-bar.ts']);
+  });
+});
+
+describe('the address bar', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  async function written(basePath: string, at: string, address: string | URL): Promise<string[]> {
+    vi.stubEnv('NEXT_PUBLIC_WIZMONI_BASE_PATH', basePath);
+    vi.resetModules();
+    const shown: string[] = [];
+    vi.stubGlobal('window', { location: { href: at }, history: { replaceState: (_state: unknown, _title: string, next: URL) => shown.push(next.href) } });
+    const { showAddress } = await import('@/shared/lib/address-bar');
+    showAddress(address);
+    return shown;
+  }
+
+  it('keeps the path wizmoni is served under', async () => {
+    expect(await written('/wizmoni', 'https://acme.test/wizmoni/p/shop/environments', '/p/shop/environments?env=staging')).toEqual(['https://acme.test/wizmoni/p/shop/environments?env=staging']);
+    expect(await written('', 'https://acme.test/p/shop/environments', '/p/shop/environments?env=staging')).toEqual(['https://acme.test/p/shop/environments?env=staging']);
+  });
+
+  it('takes a changed copy of the current address as it is, and writes nothing when nothing changed', async () => {
+    const at = 'https://acme.test/wizmoni/p/shop/dashboards/1?range=1h';
+    const changed = new URL(at);
+    changed.searchParams.set('range', '6h');
+    expect(await written('/wizmoni', at, changed)).toEqual(['https://acme.test/wizmoni/p/shop/dashboards/1?range=6h']);
+    expect(await written('/wizmoni', at, new URL(at))).toEqual([]);
+    expect(await written('/wizmoni', at, '/p/shop/dashboards/1?range=1h')).toEqual([]);
   });
 });

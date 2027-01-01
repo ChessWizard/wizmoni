@@ -2,10 +2,11 @@
 
 import { useState, useTransition } from 'react';
 import type { CleanAdvice } from '@/core/auth/advisor';
-import { ADVICE_PROMPT_MAX } from '@/core/auth/advisor';
 import { AttachField } from '@/features/claude-files/components/attach';
 import { useAttachments } from '@/features/claude-files/use-attachments';
 import { useTranslator } from '@/shared/i18n/provider';
+import { saidText } from '@/shared/i18n/translate';
+import { ClaudeTextarea } from '@/shared/ui/claude-text';
 import { Icon } from '@/shared/ui/icons';
 import { InlineMarkdown } from '@/shared/ui/markdown';
 import { Chip, Notice } from '@/shared/ui/primitives';
@@ -26,7 +27,7 @@ export function AdvicePanel({ userId, onApply }: { userId: string | null; onAppl
         <strong>{t('claims.advice.title')}</strong>
       </div>
       <p className="xs muted">{t('claims.advice.lede')}</p>
-      <textarea className="input" rows={3} maxLength={ADVICE_PROMPT_MAX} value={prompt} placeholder={t('claims.advice.placeholder')} onChange={(event) => setPrompt(event.target.value)} />
+      <ClaudeTextarea className="input" rows={3} value={prompt} placeholder={t('claims.advice.placeholder')} onChange={(event) => setPrompt(event.target.value)} />
       <AttachField attachments={attachments} disabled={pending} />
       <div className="row wrap">
         <button
@@ -48,7 +49,7 @@ export function AdvicePanel({ userId, onApply }: { userId: string | null; onAppl
           {pending ? t('claims.advice.thinking') : t('claims.advice.ask')}
         </button>
       </div>
-      {error ? <Notice tone="crit">{error.includes('.') && !error.includes(' ') ? t(error as never) : error}</Notice> : null}
+      {error ? <Notice tone="crit">{saidText(t, error)}</Notice> : null}
       {advice ? (
         <div className="stack advice-result">
           <div className="small">

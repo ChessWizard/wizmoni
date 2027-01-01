@@ -9,17 +9,17 @@ import { fetchJson } from '@/shared/lib/fetcher';
 import { useFormat } from '@/shared/lib/format';
 import { AnimatedNumber, Gauge, Meter, QueueTank, Sparkline } from '@/shared/ui/charts';
 import { Icon } from '@/shared/ui/icons';
-import { ActionButton } from '@/shared/ui/interactive';
-import { ButtonLink, Chip, Empty, Kv, Notice, PageHead, Panel, Trail } from '@/shared/ui/primitives';
+import { ButtonLink, Chip, Kv, Notice, PageHead, Panel, Trail } from '@/shared/ui/primitives';
 import { StatusChip } from '@/shared/ui/status';
 import { AnalyseButton, AskClaudeButton } from '@/features/assistant/components/ask-claude';
-import { collectNowAction } from '@/features/resources/actions';
 import { CollectNotice } from '@/features/resources/components/collect-error';
+import { CollectButton, ScreenWaiting } from '@/features/resources/components/screen-parts';
 import type { ChartPreset } from './history-chart';
 import { HistoryChart } from './history-chart';
 import { PipelineView } from './pipeline-view';
 import { StreamTools } from './stream-tools';
 import { TechLogo } from '@/shared/ui/tech-logos';
+import { HostPanel } from '@/features/resources/components/platform-view';
 
 export function NatsScreen({
   project,
@@ -43,26 +43,12 @@ export function NatsScreen({
   const actions = (
     <>
       {allowed('resources.manage') ? <ButtonLink href={`/p/${project.slug}/resources/${live.id}/edit`} icon="settings">{t('common.edit')}</ButtonLink> : null}
-      {allowed('resources.collect') ? (
-        <ActionButton action={() => collectNowAction(live.id)} icon="refresh">
-          {t('resources.collectNow')}
-        </ActionButton>
-      ) : null}
+      <CollectButton id={live.id} />
       {allowed('assistant.chat') ? <AskClaudeButton projectId={project.id} slug={project.slug} resourceId={live.id} title={live.name} /> : null}
     </>
   );
 
-  if (!derived) {
-    return (
-      <div className="page">
-        <PageHead eyebrow={<Trail steps={[{ label: t('nav.resources'), href: `/p/${project.slug}/resources` }]} />} title={live.name} actions={actions} />
-        <CollectNotice error={live.error} />
-        <div className="panel">
-          <Empty title={t('resources.waiting.title')} body={t('resources.waiting.body', { interval: live.intervalSec })} />
-        </div>
-      </div>
-    );
-  }
+  if (!derived) return <ScreenWaiting project={project} live={live} />;
 
   const { server, jetstream } = derived;
   const clientIn = server.traffic.clientInMsgsRate ?? server.inMsgsRate;
@@ -232,10 +218,7 @@ export function NatsScreen({
         <div className="tile-pair">
           <div className="panel tile">
             <span className="tile-label">CPU</span>
-            <span className="tile-value">
-              {format.number(server.cpu, 1)}
-              <small>%</small>
-            </span>
+            <span className="tile-value">{format.percent(server.cpu / 100, 1)}</span>
             <span className="tile-sub">{t('nats.kpi.cores', { cores: server.cores, procs: server.gomaxprocs })}</span>
           </div>
           <div className="panel tile">
@@ -417,6 +400,8 @@ export function NatsScreen({
           </table>
         </div>
       </Panel>
+
+      <HostPanel info={derived.platformInfo} />
 
       <div className="split">
         <Panel title={t('nats.history')} icon="clock">

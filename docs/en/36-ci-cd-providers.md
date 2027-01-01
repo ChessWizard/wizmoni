@@ -159,5 +159,5 @@ The rollback window of GitHub, 30 days, does not apply to the other providers.
 4. **The rollback.** The regression watch flags the sync. **Roll back** shows the previous history entry, and Argo CD returns the application to it once automated sync is turned off.
 
 <!-- foot -->
-← Previous: [Job executions: Cloud Run jobs and Kubernetes CronJobs](35-executions.md) · [Documentation](README.md) · Next: [Tests](37-tests.md) →
+← Previous: [Job executions: cloud jobs and Kubernetes CronJobs](35-executions.md) · [Documentation](README.md) · Next: [Tests](37-tests.md) →
 <!-- /foot -->

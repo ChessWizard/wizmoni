@@ -64,10 +64,14 @@ export async function createDenyRule(credentialId: string | null, project: strin
   await settled(credentialId, project, operation);
 }
 
+export async function patchFirewall(credentialId: string | null, project: string, name: string, patch: Pick<FirewallRule, 'sourceRanges' | 'disabled'>): Promise<void> {
+  const operation = await gcpFetch<Operation>(credentialId, `${base(project)}/firewalls/${encodeURIComponent(name)}`, { method: 'PATCH', quotaProject: project, body: patch });
+  await settled(credentialId, project, operation);
+}
+
 export async function setDenyRanges(credentialId: string | null, project: string, name: string, ranges: readonly string[]): Promise<void> {
   if (!ranges.length) throw new Error('A blocking rule needs at least one address.');
-  const operation = await gcpFetch<Operation>(credentialId, `${base(project)}/firewalls/${encodeURIComponent(name)}`, { method: 'PATCH', quotaProject: project, body: { sourceRanges: ranges } });
-  await settled(credentialId, project, operation);
+  await patchFirewall(credentialId, project, name, { sourceRanges: [...ranges] });
 }
 
 export async function deleteFirewallRule(credentialId: string | null, project: string, name: string): Promise<void> {
@@ -103,4 +107,18 @@ export async function setArmorRanges(credentialId: string | null, project: strin
 export async function removeArmorRule(credentialId: string | null, project: string, policy: string, priority: number): Promise<void> {
   const operation = await orNull(gcpFetch<Operation>(credentialId, `${base(project)}/securityPolicies/${encodeURIComponent(policy)}/removeRule?priority=${priority}`, { method: 'POST', quotaProject: project }));
   if (operation) await settled(credentialId, project, operation);
+}
+
+async function names(credentialId: string | null, project: string, collection: string, fits: (item: { name?: string; type?: string }) => boolean): Promise<string[]> {
+  const { items = [] } = await gcpFetch<{ items?: { name?: string; type?: string }[] }>(credentialId, `${base(project)}/${collection}?maxResults=500`, { quotaProject: project });
+  return items.flatMap((item) => (item.name && fits(item) ? [item.name] : []));
+}
+
+export function networkNames(credentialId: string | null, project: string): Promise<string[]> {
+  return names(credentialId, project, 'networks', () => true);
+}
+
+/** The security policies that look at web requests; those for network load balancers take other rules. */
+export function armorPolicies(credentialId: string | null, project: string): Promise<string[]> {
+  return names(credentialId, project, 'securityPolicies', ({ type }) => type !== 'CLOUD_ARMOR_NETWORK');
 }

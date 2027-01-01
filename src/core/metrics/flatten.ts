@@ -206,9 +206,18 @@ export function flattenCluster(derived: ClusterDerived): Frame {
   return frame;
 }
 
+/** What a platform says about its instances, for a server that has numbers of its own as well. */
+export function flattenPlatform(info: WorkerDerived['platformInfo']): Frame {
+  const frame: Frame = {};
+  put(frame, 'platform.instances', info.instances);
+  putPlatform(frame, info);
+  return frame;
+}
+
 function putPlatform(frame: Frame, info: WorkerDerived['platformInfo']): void {
   put(frame, 'platform.cpu', info.cpuUtilization === null ? null : info.cpuUtilization * 100);
   put(frame, 'platform.memory', info.memoryUtilization === null ? null : info.memoryUtilization * 100);
+  put(frame, 'platform.disk_pct', info.disk?.size ? Math.min(100, (info.disk.used / info.disk.size) * 100) : null);
   put(frame, 'platform.min_instances', info.minInstances);
   put(frame, 'platform.max_instances', info.maxInstances);
   put(frame, 'platform.restarts', info.restarts);

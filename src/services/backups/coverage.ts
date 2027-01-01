@@ -1,6 +1,7 @@
 import type { CoverageRow } from '@/core/backups/coverage';
 import { coverageOf } from '@/core/backups/coverage';
-import { gcsTargetSchema, localTargetSchema, sftpTargetSchema } from '@/core/backups/types';
+import type { TargetKind } from '@/core/backups/types';
+import { targetSchemaFor } from '@/core/backups/types';
 import { prisma } from '@/services/db/client';
 import type { ResourceRecord } from '@/services/resources/repo';
 
@@ -18,8 +19,7 @@ export async function projectCoverage(projectId: string, resources: readonly Res
 }
 
 function encrypts(target: { kind: string; config: unknown }): boolean {
-  const schema = target.kind === 'gcs' ? gcsTargetSchema : target.kind === 'sftp' ? sftpTargetSchema : localTargetSchema;
-  const parsed = schema.safeParse(target.config);
+  const parsed = targetSchemaFor(target.kind as TargetKind).safeParse(target.config);
   return parsed.success && parsed.data.encrypt;
 }
 

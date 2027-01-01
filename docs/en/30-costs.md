@@ -4,26 +4,28 @@
 
 # Costs
 
-**Operate → Costs** shows what the project's resources cost per day, week and month, keeps each month inside a budget, says what 1,000 messages cost and lists what you pay for without using. It reads the Google Cloud bill where there is one and the prices you enter for servers that have none, so a project that mixes Cloud Run, Docker hosts and on-premises machines gets one view. Every resource also has a **Costs** tab with its own share.
+**Operate → Costs** shows what the project's resources cost per day, week and month, keeps each month inside a budget, says what 1,000 messages cost and lists what you pay for without using. It reads the bills of Google Cloud, AWS and Azure and the prices you enter for servers that have none, so a project that mixes cloud services, Docker hosts and on-premises machines gets one view. Every resource also has a **Costs** tab with its own share.
 
 ## The five tabs
 
 | Tab | Question | Built from |
 |---|---|---|
-| Overview | Where does the money go, and where is the month heading? | The billing export and the entered prices |
+| Overview | Where does the money go, and where is the month heading? | The cloud bills and the entered prices |
 | Budgets | Will this month stay within its limit, and who hears about it if not? | The same figures for each budget's scope, checked every hour |
 | Unit cost | What do 1,000 messages cost, and what would 50 million a day cost? | Each day's bill divided by that day's message count from a metric |
-| Savings | What do we pay for without using it? | The Compute Engine inventory, 14 days of CPU and memory, and the bill |
-| Bills & prices | Where do the numbers come from? | Export connections, entered prices and billed items given to resources |
+| Savings | What do we pay for without using it? | The inventory of the cloud accounts, 14 days of CPU and memory, and the bill |
+| Bills & prices | Where do the numbers come from? | The connected bills, entered prices and billed items given to resources |
 
 ## Where the numbers come from
 
 | Source | What it gives | How |
 |---|---|---|
 | Cloud Billing export to BigQuery (Google Cloud) | Every billed item per day: service, SKU, region, cloud project, the resource it was billed to, cost and credits | wizmoni queries the export table every 6 hours with the project's Google Cloud connection and keeps a daily summary |
+| Cost Explorer (AWS) | The bill per day and service or usage type, and on request per resource or per value of a tag | wizmoni asks once a day, because AWS bills every request with $0.01 |
+| Cost Management (Azure) | The bill per day and resource | wizmoni asks every 6 hours; Azure charges nothing for it |
 | Entered prices | A monthly price for something without a bill of its own: a VPS, a Docker host, a Kubernetes node pool, a licence | You enter it; wizmoni turns it into a daily amount (monthly × 12 ÷ 365) |
 
-**What was really spent comes only from the export.** Google's other billing interfaces do not return spend: the Budget API stores budgets and their thresholds, the Cloud Billing API manages accounts and project links, and the Cloud Billing Catalog (pricing) API lists prices, not what you used. Cloud Monitoring has no billing metrics either. So a role given to the service account cannot make those APIs report cost; the export is the one place Google writes it. See Google's [Export Cloud Billing data to BigQuery](https://docs.cloud.google.com/billing/docs/how-to/export-data-bigquery) and [Set up Cloud Billing data export to BigQuery](https://docs.cloud.google.com/billing/docs/how-to/export-data-bigquery-setup).
+**On Google Cloud, what was really spent comes only from the export.** Google's other billing interfaces do not return spend: the Budget API stores budgets and their thresholds, the Cloud Billing API manages accounts and project links, and the Cloud Billing Catalog (pricing) API lists prices, not what you used. Cloud Monitoring has no billing metrics either. So a role given to the service account cannot make those APIs report cost; the export is the one place Google writes it. See Google's [Export Cloud Billing data to BigQuery](https://docs.cloud.google.com/billing/docs/how-to/export-data-bigquery) and [Set up Cloud Billing data export to BigQuery](https://docs.cloud.google.com/billing/docs/how-to/export-data-bigquery-setup).
 
 Google gives the cost of each resource only through the **detailed** export (`gcp_billing_export_resource_v1_…`). The standard export (`gcp_billing_export_v1_…`) works too, but it only knows services, so nothing is tied to a resource.
 
@@ -43,12 +45,38 @@ Google gives the cost of each resource only through the **detailed** export (`gc
    ```
 
    `JOB_PROJECT` is the project BigQuery bills the queries to; it can be the billing project itself.
-3. Open **Costs → Bills & prices → Connect a billing export**, choose the connection, paste the full table name and press **Test**. The test is a dry run: it costs nothing and tells how much data a full read would scan.
+3. Open **Costs → Bills & prices → Connect a cloud bill**, choose Google Cloud and the connection, paste the full table name and press **Test**. The test is a dry run: it costs nothing and tells how much data a full read would scan.
 4. Save. The first sync reads the number of days you set (90 by default); after that every sync reads the last 7 days, and once a day the current and previous month again, because Google adds credits and corrections to past days.
 
 Every query carries a byte ceiling (**Most data one query may scan**, 50 GB by default). BigQuery refuses a query that would scan more, so a sync never costs more than that. Queries use the export's partitions, so a 7-day sync scans about 7 days of the table.
 
 Days are cut in `America/Los_Angeles` by default, the time zone of Google's own billing reports, so the totals match the console. Change it on the source if you prefer your own. Budgets, the unit cost and the savings amounts all use the days of the bill.
+
+### Connecting an AWS bill
+
+1. Open Cost Explorer once in the AWS console. AWS prepares its data within a day.
+2. Give the user or role of the AWS connection the right `ce:GetCostAndUsage`. **Rights it needs → Show costs** writes the policy ([The rights a connection needs](48-clouds.md#the-rights-a-connection-needs)).
+3. Open **Costs → Bills & prices → Connect a cloud bill**, choose AWS and the connection.
+4. Choose under **Split the costs** how fine the bill should be:
+
+| Split | What it gives | What it needs |
+|---|---|---|
+| **Per service** | The bill per service and usage type. You can give a whole service to one resource | Nothing more |
+| **Per resource** | The cost of each instance, function, database and cache | *Resource-level data* switched on in the settings of Cost Explorer, and the right `ce:GetCostAndUsageWithResources`. AWS keeps it for 14 days; wizmoni keeps what it has read |
+| **By a tag** | The cost of everything that carries the tag. Its value is matched with the name of your resource in AWS | The tag switched on as a cost allocation tag |
+
+- **ECS on Fargate** is billed per task, not per service. Split by the tag `aws:ecs:serviceName` instead.
+- **Spread the upfront price** divides reservations and savings plans over their days. Without it the day you paid shows the whole amount.
+- Without a list of accounts, wizmoni reads everything the connection may see as one account. List up to 20 accounts to read each on its own.
+- **Test** asks a few times as well, so AWS bills up to $0.03 for it.
+
+### Connecting an Azure bill
+
+1. Give the application or managed identity of the Azure connection the role *Cost Management Reader* or *Reader* on the subscription.
+2. Open **Costs → Bills & prices → Connect a cloud bill**, choose Azure and the connection. Leave the subscriptions empty to read the connection's own, or list up to 20.
+3. Press **Test**. It reads one day.
+
+Azure bills every resource under its full ID, so the costs find their resources by themselves. Reservations can be spread over their days here too.
 
 ### Which billed items belong to which resource
 
@@ -56,7 +84,9 @@ Days are cut in `America/Los_Angeles` by default, the time zone of Google's own 
 |---|---|
 | Cloud Run service or worker pool | Service *Cloud Run*, the service name, its region and cloud project |
 | Compute Engine VM | Service *Compute Engine*, the instance name or one of its disks |
-| Memorystore | Service *Memorystore*, the instance name |
+| Memorystore, Cloud SQL | Service *Memorystore* or *Cloud SQL*, the instance name |
+| EC2, ECS, Lambda, RDS, ElastiCache | The ID or ARN of the resource when the bill is split per resource; its name when it is split by a tag |
+| Azure | The full ID of the resource |
 
 Everything else (load balancers, buckets, databases wizmoni does not watch, networking) is listed under **Billed items without a resource** on the Overview. Choose a resource next to one and its cost moves there, for every past day as well; the choice is kept and can be undone under **Items given by hand** on Bills & prices.
 
@@ -148,16 +178,16 @@ The rates are per second; an hour's average × 3,600 is that hour's count and a 
 
 ## Savings
 
-Once a day, and when someone presses **Scan now**, wizmoni reads the Compute Engine inventory of every Google Cloud project it knows: the projects that resources run in, the projects listed on billing exports and the project of each Google Cloud connection (up to 20). It lists:
+Once a day, and when someone presses **Scan now**, wizmoni reads the inventory of every cloud account it knows: the Google Cloud projects, AWS regions and Azure subscriptions of your resources, bills and connections (up to 20 for each cloud). It lists:
 
 | Suggestion | Rule | What to do |
 |---|---|---|
 | Unattached disk | A disk with no VM using it, since its last detach (or creation, if it was never attached) at least **N** days ago | Snapshot it if the data may be needed, then delete the disk |
-| Unused external IP | A reserved external address, status `RESERVED`, created at least **N** days ago | Release it under VPC network → IP addresses |
+| Unused external IP | A reserved address nothing uses: on Google Cloud status `RESERVED` for at least **N** days, on AWS an Elastic IP without an association, on Azure a public IP without a configuration | Release it |
 | Stopped VM | A VM stopped or suspended for at least **N** days: CPU and memory cost nothing, but its disks and static IP keep billing | Delete it, or keep only a snapshot of its boot disk |
 | Oversized service | An API or worker whose busiest hours used under half of what it has (see below) | Fewer instances, a lower minimum, or half the CPU or memory |
 
-**N** is **Count as idle after (days)**, 7 by default, between 1 and 90. A stopped VM or a disk that belongs to a Compute Engine resource in wizmoni is linked to it and shows on that resource's Costs tab too.
+**N** is **Count as idle after (days)**, 7 by default, between 1 and 90. A stopped VM or a disk that belongs to a resource in wizmoni is linked to it and shows on that resource's Costs tab too.
 
 **Oversized services** use wizmoni's own CPU and memory figures (percent of the limit): the 95th percentile of the hourly peaks over 14 days, with at least 7 days of data. The need is that peak divided by the target utilization (**Console settings → General**, 70% by default). When the need is 0.5 or less:
 
@@ -169,9 +199,9 @@ Once a day, and when someone presses **Scan now**, wizmoni reads the Compute Eng
 
 **Amounts.** A suggestion's monthly amount comes from its own lines on the last 30 complete days of the bill, averaged per day and multiplied by 365 ÷ 12; without a matching line it says so instead of guessing. The total on top adds the suggestions with an amount.
 
-**Decisions stay.** **Dismiss** hides a suggestion with an optional note (why the disk is kept, for example) until someone restores it; later scans keep it dismissed. A suggestion disappears when a scan no longer finds it, except when its project could not be read (the error is shown with the project) or, for an oversized service, when its metrics could not be read. wizmoni does not call Google's Recommender API: these checks need only Compute Viewer and use the same figures as the rest of wizmoni.
+**Decisions stay.** **Dismiss** hides a suggestion with an optional note (why the disk is kept, for example) until someone restores it; later scans keep it dismissed. A suggestion disappears when a scan no longer finds it, except when its project could not be read (the error is shown with the project) or, for an oversized service, when its metrics could not be read. wizmoni does not ask the clouds for their own savings advice: these checks need only the right to look, and use the same figures as the rest of wizmoni.
 
-The scan needs `roles/compute.viewer` on every project it reads:
+On AWS the scan needs `ec2:DescribeVolumes`, `ec2:DescribeAddresses` and `ec2:DescribeInstances`, on Azure the role *Reader*. On Google Cloud it needs `roles/compute.viewer` on every project it reads:
 
 ```bash
 gcloud projects add-iam-policy-binding PROJECT_ID \
@@ -180,7 +210,7 @@ gcloud projects add-iam-policy-binding PROJECT_ID \
 
 ## A resource's Costs tab
 
-Every resource except an endpoint has a **Costs** tab: the Overview narrowed to that resource (a cluster with its members), grouped by service by default, then the budgets that cover exactly this resource and the open savings suggestions for it, with links to the full tabs.
+Every resource except an endpoint and a product group has a **Costs** tab: the Overview narrowed to that resource (a cluster with its members), grouped by service by default, then the budgets that cover exactly this resource and the open savings suggestions for it, with links to the full tabs.
 
 ## Who can do what
 
@@ -188,7 +218,7 @@ Every resource except an endpoint has a **Costs** tab: the Overview narrowed to 
 |---|---|
 | view | Reading costs, budgets, the unit cost and savings |
 | operate | Starting a sync, scanning for savings, dismissing and restoring suggestions |
-| configure | Connecting exports, entering prices, giving billed items to resources, budgets, the unit cost metric, the unusual-day alert and the idle days |
+| configure | Connecting bills, entering prices, giving billed items to resources, budgets, the unit cost metric, the unusual-day alert and the idle days |
 
 Connecting, syncing, prices and assignments are written to the audit log, and so are `costs.budget.create`, `costs.budget.update`, `costs.budget.delete`, `costs.settings`, `costs.savings.scan`, `costs.savings.dismiss` and `costs.savings.restore`.
 

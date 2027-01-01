@@ -1,8 +1,10 @@
 import type { ConsumerDerived, NatsDerived, StreamDerived } from '../nats/derive';
+import type { ManagedDatabase } from '../postgres/managed';
 import type { ConsumesConfig, ProducesConfig, ShownPlatform, WorkerConfig } from '../resources/kinds';
 import { shownPlatform } from '../resources/kinds';
 import type { CapacityEstimate } from './capacity';
 import { estimateCapacity } from './capacity';
+import type { PlatformInstance, PlatformNote } from './instances';
 
 /** What a platform API reported about the worker's compute, when it is connected. */
 export interface PlatformInfo {
@@ -26,7 +28,18 @@ export interface PlatformInfo {
   concurrencyLimit: number | null;
   /** The address the platform serves the service at, when it gives one. */
   url: string | null;
-  job?: { lastFinished: string | null; lastState: string | null };
+  /** The runs of a job by their names. Readings from before 0.1.0-beta.20 hold the newest one in `revision` instead of `latest`. */
+  job?: { lastFinished: string | null; lastState: string | null; latest?: string | null };
+  /** Each instance on its own, where the platform names them. */
+  instanceList?: PlatformInstance[];
+  /** Why there is no instance, or fewer than there should be. */
+  note?: PlatformNote | null;
+  /** The storage of a managed database or a machine, in bytes, where the cloud tells it. */
+  disk?: { used: number; size: number };
+  /** What the cloud says about a database it runs. */
+  managed?: ManagedDatabase;
+  /** The App Service plan whose size and number of instances every app on it gets. */
+  shared?: { plan: string; apps: number };
 }
 
 export const EMPTY_PLATFORM: PlatformInfo = {

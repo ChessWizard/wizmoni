@@ -3,6 +3,7 @@ import { rm } from 'node:fs/promises';
 import type { Socket } from 'node:net';
 import type { SyncHeader } from '@/core/backups/formats';
 import { parseSyncHeader } from '@/core/backups/formats';
+import { readableAddress } from '@/core/remote/model';
 import type { RedisConfig, RedisSecret } from '@/core/resources/kinds';
 import { dial, dialTls } from '@/services/net/dial';
 
@@ -87,7 +88,7 @@ function openSocket(config: RedisConfig, secret: RedisSecret): Promise<Socket> {
       socket.destroy();
       reject(error);
     };
-    socket.setTimeout(config.timeoutMs, () => fail(new Error(`No answer from ${host}:${port} within ${config.timeoutMs} ms.`)));
+    socket.setTimeout(config.timeoutMs, () => fail(new Error(`No answer from ${readableAddress(host)}:${port} within ${config.timeoutMs} ms.`)));
     socket.once('error', fail);
     socket.once(secure ? 'secureConnect' : 'connect', () => {
       socket.off('error', fail);

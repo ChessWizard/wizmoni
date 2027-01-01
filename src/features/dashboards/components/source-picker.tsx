@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { DEFAULT_QUERY } from '@/core/dashboards/blank';
 import { QUERY_GROUPS } from '@/core/explorer/catalog';
 import type { SqlDialect } from '@/core/sql/complete';
 import type { QueryOffer } from '@/services/explorer/run';
@@ -15,12 +16,10 @@ import { SelectBox } from '@/shared/ui/select-box';
 import { queryOffersAction } from '@/features/dashboards/actions';
 import { SqlEditor } from './sql-editor';
 import type { DashboardSources } from './labels';
-import type { WidgetProject } from './widget-content';
+import type { WidgetProject } from './widget-parts';
 import { useQueryError } from './query-widget';
 
 const WORD_OPTIONS = new Set(['all', 'any', 'slow', 'failed']);
-
-export const DEFAULT_QUERY: Record<string, string> = { postgres: 'pg.sql', clickhouse: 'ch.sql', nats: 'nats.streams', redis: 'redis.info' };
 
 export interface SourceValue {
   resourceId: string;

@@ -84,11 +84,11 @@ export async function run(
       child.kill('SIGTERM');
     }, options.timeoutMs ?? 120_000);
 
-    child.stdout.on('data', (chunk: Buffer) => {
-      stdout += chunk.toString();
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+      stdout += chunk;
     });
-    child.stderr.on('data', (chunk: Buffer) => {
-      stderr += chunk.toString();
+    child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+      stderr += chunk;
     });
     child.on('error', (error) => {
       clearTimeout(timer);
@@ -130,8 +130,8 @@ export async function* stream(
   options.signal?.addEventListener('abort', () => child.kill('SIGTERM'));
 
   const tails: Record<'stdout' | 'stderr', string> = { stdout: '', stderr: '' };
-  const lines = (name: 'stdout' | 'stderr') => (data: Buffer) => {
-    tails[name] += data.toString();
+  const lines = (name: 'stdout' | 'stderr') => (data: string) => {
+    tails[name] += data;
     let index = tails[name].indexOf('\n');
     while (index !== -1) {
       push({ stream: name, line: tails[name].slice(0, index) });
@@ -139,8 +139,8 @@ export async function* stream(
       index = tails[name].indexOf('\n');
     }
   };
-  child.stdout.on('data', lines('stdout'));
-  child.stderr.on('data', lines('stderr'));
+  child.stdout.setEncoding('utf8').on('data', lines('stdout'));
+  child.stderr.setEncoding('utf8').on('data', lines('stderr'));
   child.on('error', (error) => {
     push({ stream: 'stderr', line: error.message });
   });

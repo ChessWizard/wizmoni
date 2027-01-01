@@ -1,7 +1,8 @@
 import { allows } from '@/core/auth/claims';
 import { notFound } from 'next/navigation';
+import { ownersOn } from '@/core/remote/drafts';
 import { describesRemote } from '@/core/remote/model';
-import type { ClusterConfig, ConsumesConfig, NatsConfig } from '@/core/resources/kinds';
+import type { ClusterConfig, ConsumesConfig, MachineConfig, NatsConfig } from '@/core/resources/kinds';
 import { requireUser } from '@/services/auth/guard';
 import { resourceLive } from '@/services/live/views';
 import { listRelations } from '@/services/relations/repo';
@@ -65,7 +66,7 @@ export default async function ResourcePage({ params }: { params: Promise<{ slug:
     const users = relations.filter((relation) => relation.toId === id && relation.kind === 'uses').map((relation) => nameOf[relation.fromId] ?? '');
     return <RedisScreen {...shared} users={users.filter(Boolean)} />;
   }
-  if (resource.kind === 'machine') return <MachineScreen {...shared} />;
+  if (resource.kind === 'machine') return <MachineScreen {...shared} owners={ownersOn((resource.config as MachineConfig).address, resources)} />;
   if (resource.kind === 'stack') return <StackScreen {...shared} />;
   if (resource.kind === 'zitadel') {
     const users = relations.filter((relation) => relation.toId === id).map((relation) => nameOf[relation.fromId] ?? '');

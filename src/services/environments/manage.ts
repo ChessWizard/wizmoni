@@ -1,18 +1,21 @@
 import { Prisma } from '@prisma/client';
-import type { EnvTarget, SecretStore } from '@prisma/client';
+import type { EnvEntry, EnvTarget, SecretStore } from '@prisma/client';
 import type { EntryInput, EnvironmentInput, ImportInput, StoreInput, TargetInput } from '@/core/environments/model';
-import { MAX_ENTRIES, STAGES, TARGET_SCHEMAS, gcpStoreSchema, kindOf, slugOf, targetNeeds, vaultStoreSchema } from '@/core/environments/model';
+import { TARGET_HOSTS } from '@/core/environments/clouds';
+import { MAX_ENTRIES, STAGES, STORE_CLOUD, STORE_SCHEMAS, TARGET_SCHEMAS, kindOf, slugOf, targetNeeds } from '@/core/environments/model';
 import { hostOf } from '@/core/hosts/target';
+import { cloudOfConnection } from '@/core/providers/registry';
 import { describesRemote } from '@/core/remote/model';
 import { encryptSecret } from '@/services/auth/crypto';
 import { prisma } from '@/services/db/client';
-import { GCP_CREDENTIAL_KINDS } from '@/services/gcp/auth';
 import { storesHoldingKeys } from '@/services/onprem/keys';
 import type { ResourceRecord } from '@/services/resources/repo';
+import type { PutOutcome } from './bulk';
+import { putEntries } from './bulk';
 import { EnvError } from './errors';
 import { forgetVaultToken, storeClient } from './stores';
 import type { EnvironmentWithStore } from './values';
-import { currentValues, dropHistory, moveToStore, removeEntries, writeValues } from './values';
+import { currentValues, dropHistory, moveToStore, refreshFacts, removeEntries, writeValues } from './values';
 
 function taken(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
@@ -98,10 +101,20 @@ export async function saveEntry(environment: EnvironmentWithStore, id: string | 
   try {
     const [written] = value === null ? [] : await writeValues(environment, [{ entry: turned ? { ...entry, print: '' } : entry, value }], actor);
     if (written && turned) await dropHistory(written);
+    if (!written && current.type !== input.type) await rereadFacts(environment, entry);
     return { id: entry.id, key: entry.key, kind, version: written?.version ?? entry.version, created: false, changed: Boolean(written) };
   } catch (error) {
     await prisma.envEntry.update({ where: { id: current.id }, data: { type: current.type, kind: current.kind, note: current.note, rotateDays: current.rotateDays, expiresAt: current.expiresAt } }).catch(() => undefined);
     throw error;
+  }
+}
+
+async function rereadFacts(environment: EnvironmentWithStore, entry: EnvEntry): Promise<void> {
+  try {
+    const [held] = await currentValues(environment, [entry]);
+    if (held) await refreshFacts(held.entry, held.value);
+  } catch {
+    return;
   }
 }
 
@@ -121,22 +134,8 @@ async function addEntry(environment: EnvironmentWithStore, input: EntryInput, ki
   }
 }
 
-export async function importEntries(environment: EnvironmentWithStore, input: ImportInput, actor: string | null): Promise<{ created: string[]; changed: string[]; kept: string[] }> {
-  const wanted = new Map(input.entries.map((entry) => [entry.key, entry]));
-  const existing = new Map((await prisma.envEntry.findMany({ where: { environmentId: environment.id } })).map((entry) => [entry.key, entry]));
-  const fresh = [...wanted.values()].filter((entry) => !existing.has(entry.key));
-  if (existing.size + fresh.length > MAX_ENTRIES) throw new EnvError('env.error.tooMany');
-  const kept = input.overwrite ? [] : [...wanted.keys()].filter((key) => existing.has(key));
-  const created = await prisma.$transaction(fresh.map((entry) => prisma.envEntry.create({ data: { projectId: environment.projectId, environmentId: environment.id, key: entry.key, type: entry.type, kind: kindOf(entry.type) } })));
-  const updates = input.overwrite ? [...wanted.values()].flatMap((entry) => (existing.has(entry.key) ? [{ entry: existing.get(entry.key)!, value: entry.value }] : [])) : [];
-  try {
-    const written = await writeValues(environment, [...created.map((entry) => ({ entry, value: wanted.get(entry.key)!.value })), ...updates], actor);
-    const names = new Set(written.map((entry) => entry.key));
-    return { created: fresh.map((entry) => entry.key), changed: updates.map(({ entry }) => entry.key).filter((key) => names.has(key)), kept };
-  } catch (error) {
-    await prisma.envEntry.deleteMany({ where: { id: { in: created.map((entry) => entry.id) }, version: 0 } }).catch(() => undefined);
-    throw error;
-  }
+export function importEntries(environment: EnvironmentWithStore, input: ImportInput, actor: string | null): Promise<PutOutcome> {
+  return putEntries(environment, input.entries, input.overwrite, actor);
 }
 
 async function targetData(projectId: string, input: TargetInput, current: EnvTarget | null) {
@@ -150,7 +149,7 @@ async function targetData(projectId: string, input: TargetInput, current: EnvTar
   if (needs === 'resource') {
     const resource = await prisma.resource.findFirst({ where: { id: input.resourceId ?? '', projectId } });
     const host = resource ? hostOf((resource as unknown as ResourceRecord).kind, resource.config).type : 'none';
-    const fits = input.kind === 'customer_server' ? resource?.kind === 'machine' : input.kind === 'cloud_run' ? host.startsWith('cloud_run') : host === input.kind && !describesRemote(resource?.config);
+    const fits = input.kind === 'customer_server' ? resource?.kind === 'machine' && host === 'none' : (TARGET_HOSTS[input.kind]?.includes(host) ?? false) && !describesRemote(resource?.config);
     if (!resource || !fits) throw new EnvError('env.error.resource');
   }
   if (needs === 'server' && !input.secret && !current?.secret) throw new EnvError('env.error.sshKey');
@@ -191,11 +190,12 @@ export async function saveTarget(environment: EnvironmentWithStore, id: string |
 export async function saveStore(projectId: string, id: string | null, input: StoreInput): Promise<SecretStore> {
   const current = id ? await prisma.secretStore.findFirst({ where: { id, projectId } }) : null;
   if (id && !current) throw new EnvError('env.store.error.missing');
-  const parsed = input.kind === 'gcp' ? gcpStoreSchema.safeParse(input.config) : vaultStoreSchema.safeParse(input.config);
+  const cloud = STORE_CLOUD[input.kind];
+  const parsed = STORE_SCHEMAS[input.kind].safeParse(input.config);
   if (!parsed.success) throw new EnvError(parsed.error.issues[0]?.message ?? 'form.error.invalid');
-  if (input.kind === 'gcp') {
-    const credential = await prisma.credential.findFirst({ where: { id: input.credentialId ?? '', projectId, kind: { in: [...GCP_CREDENTIAL_KINDS] } }, select: { id: true } });
-    if (!credential) throw new EnvError('env.store.error.credential');
+  if (cloud) {
+    const credential = await prisma.credential.findFirst({ where: { id: input.credentialId ?? '', projectId }, select: { kind: true } });
+    if (cloudOfConnection(credential?.kind) !== cloud) throw new EnvError(`env.store.error.credential.${cloud}`);
   } else if (!input.secret && !current?.secret) throw new EnvError('env.store.error.secret');
   if (current && current.kind !== input.kind) throw new EnvError('env.store.error.kind');
   const inUse = current ? await prisma.envVersion.count({ where: { storeId: current.id, retiredAt: null } }) : 0;
@@ -204,7 +204,7 @@ export async function saveStore(projectId: string, id: string | null, input: Sto
     name: input.name,
     kind: input.kind,
     config: parsed.data as object,
-    credentialId: input.kind === 'gcp' ? input.credentialId : null,
+    credentialId: cloud ? input.credentialId : null,
     secret: input.kind === 'vault' ? (input.secret ? encryptSecret(input.secret.trim()) : (current?.secret ?? null)) : null,
   };
   const draft = { id: current?.id ?? 'new', ...data } as SecretStore;
@@ -222,8 +222,8 @@ export async function saveStore(projectId: string, id: string | null, input: Sto
 }
 
 function placeOf(config: unknown): string {
-  const { project, prefix, address, mount, path, namespace } = (config ?? {}) as Record<string, unknown>;
-  return JSON.stringify([project, prefix, address, mount, path, namespace]);
+  const { project, prefix, address, mount, path, namespace, service, region, vault } = (config ?? {}) as Record<string, unknown>;
+  return JSON.stringify([project, prefix, address, mount, path, namespace, service, region, vault]);
 }
 
 export async function deleteStore(projectId: string, id: string): Promise<SecretStore> {

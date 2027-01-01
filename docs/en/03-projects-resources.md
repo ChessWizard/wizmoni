@@ -10,12 +10,12 @@ A project groups everything about one system; a resource is one thing in it that
 
 ## Projects
 
-Create a project from **Projects → New project** with a name, an optional description and where it runs: **cloud**, **on-premises** or **hybrid**. Its address is derived from the name. Where it runs decides which providers are suggested first, Google Cloud for cloud and Docker for on-premises; every provider stays available. An on-premises or hybrid project also gets the **On-prem** page, which manages the installation of your product at a customer: its licence, versions and upgrades ([On-premises customers](43-onprem.md)), and with the customer's permission their servers ([Remote access](44-remote-access.md)). The projects list shows each project's resources by kind, the providers they run on and their open findings.
+Create a project from **Projects → New project** with a name, an optional description and where it runs: **cloud**, **on-premises** or **hybrid**. Its address is derived from the name. Where it runs decides which providers are suggested first, Google Cloud, AWS and Azure for cloud and Docker for on-premises; every provider stays available. An on-premises or hybrid project also gets the **On-prem** page, which manages the installation of your product at a customer: its licence, versions and upgrades ([On-premises customers](43-onprem.md)), and with the customer's permission their servers ([Remote access](44-remote-access.md)). The projects list shows each project's resources by kind, the providers they run on and their open findings.
 
 **Project settings** has seven tabs:
 
 - **General** — name, description and where it runs. A project with an installation cannot become a cloud project.
-- **Providers and connections** — one card per provider (Google Cloud, Docker, Kubernetes; AWS and Azure are listed as planned) with what wizmoni does with it and its connections. A connection is one way in: a Google Cloud key file, application default credentials or the metadata server; a Docker engine through its unix socket or its TLS port; a Kubernetes API server with a service-account token. Each can be tested without changing anything (a Google token, the engine's or the cluster's version). Workers and APIs on Docker or Kubernetes pick a connection instead of repeating its address and key, so ten services on one engine share one connection.
+- **Providers and connections** — one card per provider (Google Cloud, AWS, Azure, Docker, Kubernetes) with what wizmoni does with it and its connections. A connection is one way in: a cloud account with a key or with the identity of the machine wizmoni runs on ([Google Cloud, AWS and Azure](48-clouds.md)); a Docker engine through its unix socket or its TLS port; a Kubernetes API server with a service-account token, or a cluster of a cloud account. Each can be tested without changing anything (a Google token, the engine's or the cluster's version). Workers and APIs on Docker or Kubernetes pick a connection instead of repeating its address and key, so ten services on one engine share one connection. **Rights it needs** on a cloud's card writes the policy or role for the work you choose, and **Find resources** lists what runs behind a connection so you can add it together.
 - **Incidents** — how findings become incidents, what channels receive and the deploy grace; see [Incidents](26-incidents.md).
 - **Ingest** — the tokens services and pipelines send traces and deploy reports with, and the trace settings; see [Traces](28-traces.md).
 - **Status page** — the project's public status page; see [Status page and mobile on-call](33-status-page-oncall.md).
@@ -29,16 +29,16 @@ wizmoni knows resources by the role they play, not by product, so the map and th
 | Kind | Role | Collected from | Typical interval |
 |---|---|---|---|
 | NATS server | Hub: carries messages in channels (streams) | Its HTTP monitoring endpoint (`nats-server -m 8222`), optionally a client connection | 10 s |
-| Worker | Service: consumes from and publishes into a hub, calls endpoints and other services | Its platform (Cloud Run, Kubernetes, Docker) when connected, and what NATS reports about the consumers it reads | 30 s (10 s for demos) |
-| API | Service: answers requests, and may publish into and read from a hub and call endpoints and other services | Its platform; on Cloud Run also requests by status, latency percentiles and concurrency from Cloud Monitoring; its own health check from wizmoni | 30 s |
+| Worker | Service: consumes from and publishes into a hub, calls endpoints and other services | Its platform (Cloud Run, ECS, Lambda, Container Apps, App Service, Kubernetes, Docker) when connected, and what NATS reports about the consumers it reads | 30 s (10 s for demos) |
+| API | Service: answers requests, and may publish into and read from a hub and call endpoints and other services | Its platform; in a cloud also requests by status and latency from the cloud's own metrics; its own health check from wizmoni | 30 s |
 | Endpoint | Endpoint: an HTTP or TCP address something depends on | A request from wizmoni: status, latency, body, certificate | 30 s |
-| Redis | Store: holds data services use | Its INFO over a direct connection; for Memorystore also the instance from the Redis admin API and its Cloud Monitoring metrics | 10 s |
+| Redis | Store: holds data services use | Its INFO over a direct connection; for Memorystore, ElastiCache and Azure Redis also the instance and its metrics from the cloud | 10 s |
 | ClickHouse | Store: holds data services write and query | Its system tables over the HTTP interface ([Watching ClickHouse](20-clickhouse.md)) | 30 s |
-| PostgreSQL | Store: holds data services write and query | Its statistics views over a normal connection ([Watching PostgreSQL](25-postgres.md)) | 30 s |
+| PostgreSQL | Store: holds data services write and query | Its statistics views over a normal connection; for Cloud SQL, RDS, Aurora and Azure also the instance from the cloud ([Watching PostgreSQL](25-postgres.md)) | 30 s |
 | Web server / proxy | Service: stands in front of others and passes requests on | Its status address, its access log, and the sites it serves ([Watching web servers and web apps](45-web.md)) | 30 s |
 | Web app | Service: the pages visitors open; may call other services | Its pages from outside, their files and headers, and its platform ([Watching web servers and web apps](45-web.md#web-app)) | 60 s |
 | ZITADEL | Service: the server users sign in with; others call it or depend on it | Its API and events, its process metrics, and where it runs ([Watching ZITADEL](46-zitadel.md)) | 60 s |
-| Machine | Host: a customer's server that runs your product | The agent on that server: processor, memory, disks and the product's containers ([Remote access](44-remote-access.md)) | 60 s |
+| Machine | Host: a virtual machine in a cloud, or a customer's server that runs your product | Its cloud, for a Compute Engine, EC2 or Azure machine; otherwise the agent on that server: processor, memory, disks and the product's containers ([Remote access](44-remote-access.md)) | 60 s |
 | Cluster | Takes the role of its members: NATS servers, Redis or ClickHouse grouped into one | Its members' latest readings, merged ([Clusters](21-clusters.md)) | 10 s |
 | Product group | The resources that make up one product, such as ZITADEL with its database and its proxy; each stays a resource of its own | Its members' latest readings ([Product group settings](#product-group-settings)) | 30 s |
 
@@ -61,19 +61,19 @@ When resources are added from a server, wizmoni works out what each container is
 - **Client authentication** — none, token, user and password, NKey seed, or a `.creds` file. **Client TLS** takes a private CA, a client certificate and key for mutual TLS, the expected server name, and a switch to skip verification on a test bench. The server name is what the certificate is checked against, on every client connection and in the certificate check, when the address is an internal host name the certificate does not list.
 - **Account** — the JetStream account to read, `$G` when there are no accounts.
 - **Dead-letter streams** — names that count as dead-letter streams in addition to names containing `dlq` or `dead`.
-- **Runs on** — Compute Engine VM, Docker, Kubernetes or other; the same field is on Redis and ClickHouse. It decides what wizmoni reads beside the server's own protocol: on a VM its state, its logs in Cloud Logging and disk snapshots as backups; on Docker the container's state, processes and logs and its definition as a backup; on Kubernetes the pods, their logs and events, rollouts and the namespace's cert-manager certificates. With **Other** wizmoni reads only the server itself.
+- **Runs on** — a virtual machine (Compute Engine, EC2 or Azure), a service (ECS or Container Apps), Docker, Kubernetes or other; the same field is on Redis, ClickHouse and PostgreSQL, where PostgreSQL can also be Cloud SQL, RDS or Azure Database for PostgreSQL. It decides what wizmoni reads beside the server's own protocol: on a virtual machine its state, its logs in the cloud and disk snapshots as backups; on ECS and Container Apps the tasks or replicas, their logs and versions; on Docker the container's state, processes and logs and its definition as a backup; on Kubernetes the pods, their logs and events, rollouts and the namespace's cert-manager certificates. With **Other** wizmoni reads only the server itself.
 
 Secrets — passwords, tokens, seeds, `.creds` files and private keys — are stored encrypted and never shown again. Leave a secret field empty to keep the stored value; **Remove the stored secret** drops all of them.
 
 ### Worker settings
 
-- **Platform** — none, Cloud Run service, Cloud Run worker pool, Kubernetes or Docker. See [Workers, APIs, endpoints and relations](05-workers-relations.md).
+- **Platform** — none, or one of the services of Google Cloud, AWS and Azure, Kubernetes or Docker. See [Workers, APIs, endpoints and relations](05-workers-relations.md).
 - **NATS connection name** — the name the worker's NATS connections use; `*` is a wildcard (`order-worker-*`). Matching connections are counted as instances when no platform reports them.
 - **Concurrency per instance** and **messages per second per instance** — optional knowledge that improves capacity estimates.
 
 ### API settings
 
-- **Platform** — none, Cloud Run service, Kubernetes or Docker, with the same fields as a worker. See [Workers, APIs, endpoints and relations](05-workers-relations.md).
+- **Platform** — none, Cloud Run service, ECS service, Lambda, Container App, App Service, Kubernetes or Docker, with the same fields as a worker. See [Workers, APIs, endpoints and relations](05-workers-relations.md).
 - **Latency target** — the 95th percentile, in milliseconds, the API is judged by (2000 by default).
 - **Error target** — the share of 5xx answers the API may have, in percent (1 by default).
 - **Concurrent requests per instance** — off Cloud Run only, the most requests one instance serves at once, for the capacity reading; Cloud Run reports its own.
@@ -86,12 +86,12 @@ See [Watching web servers and web apps](45-web.md) and [Watching ZITADEL](46-zit
 
 ### Redis settings
 
-- **Where it runs** — self-managed (any Redis, anywhere) or Google Cloud Memorystore. For Memorystore give the project, region and instance with a Google Cloud connection that has the *Memorystore Redis Viewer* role; the address and the server CA then come from the instance.
+- **Where it runs** — self-managed (any Redis, anywhere), Google Cloud Memorystore, Amazon ElastiCache or Azure Redis (Azure Managed Redis and Azure Cache for Redis). For a managed one give its name and a connection to its cloud; the address then comes from the instance, for Memorystore together with the server CA. Memorystore also needs the project and region, and the role *Memorystore Redis Viewer*.
 - **Address** — `redis://host:port`, or `rediss://` for TLS. No user or password in the address.
 - **ACL user and password** — stored encrypted; leave the user empty for the default user.
 - **Timeout** and **TLS** — for a direct connection.
 
-With a direct connection wizmoni reads INFO, PING and SLOWLOG: memory against `maxmemory` and the eviction policy, fragmentation, clients, commands per second with p50/p99 per command, hit ratio, evictions, expirations, rejected connections, persistence and replication. For Memorystore without a direct connection the same figures come from Cloud Monitoring, together with the instance's state, tier, size, version, maintenance window and node memory.
+With a direct connection wizmoni reads INFO, PING and SLOWLOG: memory against `maxmemory` and the eviction policy, fragmentation, clients, commands per second with p50/p99 per command, hit ratio, evictions, expirations, rejected connections, persistence and replication. For a managed Redis without a direct connection the figures its cloud measures come from there, together with the instance's state, tier, size, version, maintenance window and node memory.
 
 ### ClickHouse settings
 
@@ -99,7 +99,9 @@ The HTTP address, a read-only user, the default database, TLS, the `remote_serve
 
 ### Machine settings
 
-None: a machine is added on the **Remote access** tab of the On-prem page, and its address exists only inside the connection its agent opened. The same goes for the other services of a customer's server: they are added there without an address or a password, and their other settings, such as thresholds and the interval, are changed here as usual.
+A machine in a cloud is added like any other resource: choose Compute Engine, EC2 or Azure and give its name and connection, or let **Find resources** list your machines. Its cloud reports the state, processor and network without anything installed on it. Memory and disks need the cloud's own agent on the machine (CloudWatch agent, Ops Agent); Azure reports memory by itself, but not how full a disk is.
+
+A customer's machine has no settings: it is added on the **Remote access** tab of the On-prem page, and its address exists only inside the connection its agent opened. The same goes for the other services of a customer's server: they are added there without an address or a password, and their other settings, such as thresholds and the interval, are changed here as usual.
 
 ### Cluster settings
 
@@ -132,13 +134,13 @@ A product group and a [cluster](21-clusters.md) are different things: a cluster 
 |---|---|---|
 | Overview | Always | Live metrics, history, relations and findings, laid out for the kind |
 | Query Explorer | The kind or where it runs can answer questions | The [Server Query Explorer](22-explorer.md) |
-| Logs | It runs somewhere with logs (Compute Engine, Cloud Run, Memorystore, Kubernetes, Docker) or it is a ClickHouse | The [Logs Explorer](23-logs.md) |
-| Revisions & traffic | It runs on Cloud Run or Kubernetes | [Revisions and traffic](24-revisions-certificates.md) |
+| Logs | It runs somewhere with logs (a cloud, Kubernetes, Docker), or it is a ClickHouse or a PostgreSQL | The [Logs Explorer](23-logs.md) |
+| Revisions & traffic | It runs on Cloud Run, ECS, Lambda, Container Apps, App Service or Kubernetes | [Revisions and traffic](24-revisions-certificates.md) |
 | Certificates | It has a TLS address | [Certificates](24-revisions-certificates.md#certificates) |
-| Executions | It is a Cloud Run job or a Kubernetes CronJob | [Job executions](35-executions.md) |
+| Executions | It is a Cloud Run job, an ECS scheduled task, a Container Apps job or a Kubernetes CronJob | [Job executions](35-executions.md) |
 | Backups | It can be backed up | Its policies and runs ([Backups](09-backups.md)) |
-| Security | Always, except for machines | Its checks, attacks and scans ([Security](31-security.md)) |
-| Costs | It has costs | Its share of the [costs](30-costs.md) |
+| Security | Always, except for a customer's machines | Its checks, attacks and scans ([Security](31-security.md)) |
+| Costs | Always, except for endpoints and product groups | Its share of the [costs](30-costs.md) |
 | Settings | Always | The form above |
 
 A member of a cluster or a product group links to it from its tabs, and the group lists its members.

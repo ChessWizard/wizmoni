@@ -3,9 +3,11 @@
 import { Fragment, useEffect, useState, useTransition } from 'react';
 import type { CheckStatus, WatchConfig, WatchResult } from '@/core/delivery/regression';
 import { DEFAULT_WATCH, WATCH_RULES } from '@/core/delivery/regression';
+import { formatPercent } from '@/core/format/units';
 import { describeMetric } from '@/core/metrics/catalog';
 import type { CheckView, WatchView } from '@/services/delivery/regression';
 import type { Locale } from '@/shared/i18n/config';
+import { NUMBER_LOCALE } from '@/shared/i18n/config';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { translateDynamic } from '@/shared/i18n/translate';
 import { useLocale, useTranslator } from '@/shared/i18n/provider';
@@ -73,7 +75,7 @@ export function ResultsTable({ results }: { results: WatchResult[] }) {
               <td className="right num xs">{format.number(result.before, 2)}</td>
               <td className="right num xs">{format.number(result.after, 2)}</td>
               {confirmed ? <td className="right num xs">{typeof result.confirm === 'number' ? format.number(result.confirm, 2) : '—'}</td> : null}
-              <td className={`right num xs${result.regressed ? ' warn-text' : ''}`}>{result.changePct === null ? '—' : `${result.changePct > 0 ? '+' : ''}${format.number(result.changePct, 1)}%`}</td>
+              <td className={`right num xs${result.regressed ? ' warn-text' : ''}`}>{result.changePct === null ? '—' : `${result.changePct > 0 ? '+' : ''}${format.percent(result.changePct / 100)}`}</td>
               <td className="xs">
                 {result.regressed ? (
                   <span className="warn-text">{t(result.worse === 'up' ? 'delivery.watch.worseUp' : 'delivery.watch.worseDown')}</span>
@@ -96,7 +98,7 @@ export function ResultsTable({ results }: { results: WatchResult[] }) {
 function changes(locale: Locale, check: CheckView): string {
   const list = check.results.filter((result) => result.regressed);
   const shown = (list.length ? list : check.results).slice(0, 3);
-  return shown.map((result) => `${metricLabel(locale, result.key)} ${result.changePct === null ? '' : `${result.changePct > 0 ? '+' : ''}${Math.round(result.changePct)}%`}`.trim()).join(' · ');
+  return shown.map((result) => `${metricLabel(locale, result.key)} ${result.changePct === null ? '' : `${result.changePct > 0 ? '+' : ''}${formatPercent(result.changePct / 100, NUMBER_LOCALE[locale], 0)}`}`.trim()).join(' · ');
 }
 
 function NumberField({ id, label, hint, value, min, max, disabled, onChange }: { id: string; label: string; hint: string; value: number; min: number; max: number; disabled: boolean; onChange: (value: number) => void }) {

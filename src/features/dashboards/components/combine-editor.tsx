@@ -1,8 +1,9 @@
 'use client';
 
+import { DEFAULT_QUERY } from '@/core/dashboards/blank';
 import type { ComputedColumn, ComputedError, ExtraSource, JoinKey, KeySuggestion } from '@/core/dashboards/combine';
 import { BUCKETS, COMBINE_MODES, JOIN_TYPES, MAX_COMPUTED, MAX_EXTRA_SOURCES, MAX_JOIN_KEYS, joinSchema, nextAlias } from '@/core/dashboards/combine';
-import type { QueryDefinition, Widget, WidgetOf } from '@/core/dashboards/model';
+import type { QueryDefinition, WidgetOf } from '@/core/dashboards/model';
 import type { PartInfo } from '@/services/dashboards/query';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -11,8 +12,8 @@ import { FieldLabel } from '@/shared/ui/help-tip';
 import { Icon } from '@/shared/ui/icons';
 import { SelectBox } from '@/shared/ui/select-box';
 import type { DashboardSources } from './labels';
-import type { WidgetProject } from './widget-content';
-import { DEFAULT_QUERY, SourcePicker } from './source-picker';
+import type { WidgetProject } from './widget-parts';
+import { SourcePicker } from './source-picker';
 
 function leftColumns(parts: readonly PartInfo[], upTo: number): string[] {
   const out: string[] = [];
@@ -269,7 +270,7 @@ export function CombineFields({
   computedErrors: ComputedError[];
   help: (key: string) => string;
   helpLabel: string;
-  update: (patch: Partial<Widget>) => void;
+  update: (patch: Partial<WidgetOf<'query'>>) => void;
   onRun: (definition: QueryDefinition | null) => void;
 }) {
   const t = useTranslator();
@@ -279,7 +280,7 @@ export function CombineFields({
   const runnable = (list: ExtraSource[]) => Boolean(draft.query) && list.every((source) => source.query);
 
   const setSources = (next: ExtraSource[], run: boolean) => {
-    update({ sources: next } as Partial<Widget>);
+    update({ sources: next });
     if (run && runnable(next)) onRun({ ...definition, sources: next });
   };
   const addSource = () => {
@@ -296,7 +297,7 @@ export function CombineFields({
           <FieldLabel help={help('combineMode')} helpLabel={helpLabel}>
             {t('dashboards.combine.modeLabel')}
           </FieldLabel>
-          <div className="query-views" role="radiogroup" aria-label={t('dashboards.combine.modeLabel')}>
+          <div className="query-views is-pair" role="radiogroup" aria-label={t('dashboards.combine.modeLabel')}>
             {COMBINE_MODES.map((item) => (
               <button
                 key={item}
@@ -305,7 +306,7 @@ export function CombineFields({
                 aria-checked={mode === item}
                 className={cn('query-view-btn', mode === item && 'is-on')}
                 onClick={() => {
-                  update({ combine: item } as Partial<Widget>);
+                  update({ combine: item });
                   if (runnable(extra)) onRun({ ...definition, combine: item });
                 }}
               >
@@ -351,7 +352,7 @@ export function CombineFields({
         help={help}
         helpLabel={helpLabel}
         onChange={(next, run) => {
-          update({ computed: next } as Partial<Widget>);
+          update({ computed: next });
           const ready = next.filter((item) => item.key && item.expr);
           if (run && draft.query) onRun({ ...definition, computed: ready });
         }}

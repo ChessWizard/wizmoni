@@ -1,6 +1,6 @@
 import { inOrder } from '@/core/bots/queue';
 import { describeError } from '@/core/format/errors';
-import { contactKeyOf, deliveryUpdates, incomingMessages } from '@/core/whatsapp/events';
+import { contactKeyOf, deliveryUpdates, incomingMessages, whatsappNews } from '@/core/whatsapp/events';
 import { channelById, markChannelLive, touchChannel } from '@/services/bots/channels';
 import { hasActiveTest } from '@/services/bots/tests';
 import { sameToken, validSignature } from '@/services/whatsapp/api';
@@ -9,6 +9,7 @@ import { whatsappLink } from '@/services/whatsapp/link';
 import type { WhatsAppBotContext } from './handle';
 import { deliveryTurn } from './flows';
 import { handleWhatsAppMessage } from './handle';
+import { hasNews, takeNews } from './news';
 
 export const MAX_WEBHOOK_BYTES = 1_000_000;
 
@@ -56,15 +57,22 @@ export async function receiveWhatsApp(channelId: string, raw: Buffer, proof: Web
   }
   await touchChannel(channel.row.id);
   if (channel.row.status === 'idle') await markChannelLive(channel.row.id);
-  const testsOnly = !channel.row.enabled || !channel.row.bot.enabled;
-  if (testsOnly && !(await hasActiveTest(channel.row.id))) return { status: 200, work: null };
   const number = { via: link.via, phoneNumberId: link.settings.phoneNumberId, phone: link.settings.phone };
-  const messages = incomingMessages(payload, number);
-  const updates = deliveryUpdates(payload, number);
-  if (!messages.length && !updates.length) return { status: 200, work: null };
+  const news = whatsappNews(payload, number);
+  const fresh = hasNews(news, link.settings);
+  const testsOnly = !channel.row.enabled || !channel.row.bot.enabled;
+  const quiet = testsOnly && !(await hasActiveTest(channel.row.id));
+  const messages = quiet ? [] : incomingMessages(payload, number);
+  const updates = quiet ? [] : deliveryUpdates(payload, number);
+  if (!messages.length && !updates.length && !fresh) return { status: 200, work: null };
   const ctx: WhatsAppBotContext = { channelId: channel.row.id, botId: channel.row.botId, settings: link.settings, client: link.client, receivedAt, testsOnly };
   const work = async () => {
     await Promise.all([
+      fresh
+        ? inOrder(`${ctx.channelId}:news`, () => takeNews(channel.row, link.settings, link.client.templates ?? null, news)).catch((error: unknown) => {
+            console.error(`[wizmoni] whatsapp news ${channel.row.bot.name}: ${describeError(error)}`);
+          })
+        : null,
       ...messages.map((message) =>
         inOrder(`${ctx.channelId}:${contactKeyOf(message)}`, () => handleWhatsAppMessage(ctx, message)).catch((error: unknown) => {
           console.error(`[wizmoni] whatsapp bot ${channel.row.bot.name}: ${describeError(error)}`);

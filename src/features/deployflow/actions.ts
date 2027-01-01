@@ -2,6 +2,7 @@
 
 import { z } from 'zod';
 import { claudePickSchema } from '@/core/claude/processes';
+import { TEXT_TOO_LONG, claudeQuestion } from '@/core/claude/text';
 import type { FlowDefinition, FlowInput } from '@/core/deployflow/model';
 import { flowDefinitionSchema } from '@/core/deployflow/model';
 import type { ReleaseReview, StepChanges } from '@/core/deployflow/changes';
@@ -104,12 +105,15 @@ export async function cancelFlowRunAction(projectId: string, runId: string, stop
   return { ok: true, ...result };
 }
 
-const draftInput = z.object({ prompt: z.string().trim().min(3, 'deployflow.plan.error.prompt').max(4000), current: flowDefinitionSchema.nullable().default(null), files: fileIdsSchema });
+const draftInput = z.object({ prompt: claudeQuestion().min(3, 'deployflow.plan.error.prompt'), current: flowDefinitionSchema.nullable().default(null), files: fileIdsSchema });
 
 export async function draftFlowAction(projectId: string, input: { prompt: string; current: FlowDefinition | null; files?: string[] }, pick?: unknown): Promise<Deferred<{ ok: true; flow: PlannedFlow; model: string } | Failed>> {
   const user = await requireFeature(['delivery.deployFlows.manage', 'delivery.deployFlows.claude'], projectId);
   const parsed = draftInput.safeParse(input);
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message.startsWith('deployflow.') ? parsed.error.issues[0].message : 'deployflow.error.invalid' };
+  if (!parsed.success) {
+    const message = parsed.error.issues[0]?.message ?? '';
+    return { error: message === TEXT_TOO_LONG || message.startsWith('deployflow.') ? message : 'deployflow.error.invalid' };
+  }
   const chosen = claudePickSchema.safeParse(pick ?? {});
   const language = (chosen.success ? chosen.data.language : null) ?? (await getLocale());
   return settleOrDefer(user.id, async () => {

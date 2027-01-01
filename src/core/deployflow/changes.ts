@@ -115,8 +115,8 @@ export function releaseBlock(definition: FlowDefinition, selection: readonly str
   return lines.join('\n');
 }
 
-export const PATCH_BUDGET = 80_000;
-export const FILE_PATCH_LIMIT = 6_000;
+export const PATCH_BUDGET = 300_000;
+export const FILE_PATCH_LIMIT = 40_000;
 
 export function changesBlock(step: StepChanges, patches: ReadonlyMap<string, string>, budget: { left: number }): string {
   const lines = [`<service_changes step="${step.stepId}" service="${step.resource}" repository="${step.repository}" from="${step.from ?? 'none'}" to="${step.to}">`];

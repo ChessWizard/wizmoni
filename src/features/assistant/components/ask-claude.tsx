@@ -16,6 +16,7 @@ import { ActionButton, Segmented } from '@/shared/ui/interactive';
 import { InlineMarkdown, Markdown } from '@/shared/ui/markdown';
 import { Chip } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
+import { ExportMenu } from '@/features/claude-files/components/export-menu';
 import { FailureBox } from '@/features/insights/components/claude-parts';
 import { reusePlaybookAction, setPlaybookStatusAction, startAnalysisAction } from '../actions';
 import { draftHref } from '../draft';
@@ -238,6 +239,7 @@ export function AnalysisView({ id, onFinished }: { id: string; onFinished?: () =
         {' · '}
         {format.dateTime(data.finishedAt ?? data.createdAt)}
       </span>
+      <ExportMenu of="analysis" id={id} />
     </div>
   );
   if (!result)

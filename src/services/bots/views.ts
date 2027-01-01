@@ -1,20 +1,27 @@
 import type { BotChannel } from '@prisma/client';
+import type { Amount } from '@/core/bots/amounts';
 import type { BotProvider } from '@/core/bots/model';
 import { BOT_PROVIDERS, dayKey } from '@/core/bots/model';
 import type { MeetSettings } from '@/core/meet/model';
 import { meetSecretSchema, meetSettingsSchema } from '@/core/meet/model';
 import type { SlackSettings } from '@/core/slack/model';
 import { slackSecretSchema, slackSettingsSchema, slackStoredSchema } from '@/core/slack/model';
+import type { WebSettings } from '@/core/webchat/model';
+import { webSettingsSchema } from '@/core/webchat/model';
 import type { WhatsAppSettings } from '@/core/whatsapp/model';
 import { gatewaySecretSchema, numberLabel, webhookAddress, whatsappSecretSchema, whatsappSettingsSchema, whatsappStoredSchema } from '@/core/whatsapp/model';
+import { apiUrl } from '@/services/api/address';
+import { publishableKeysFor } from '@/services/api/keys';
+import { liveApiServers } from '@/services/api/servers';
 import { maskSecret } from '@/services/auth/crypto';
 import { prisma } from '@/services/db/client';
 import { GCP_CREDENTIAL_KINDS } from '@/services/gcp/auth';
 import { publicUrl } from '@/services/paths';
 import { anthropicKey } from '@/services/settings/settings';
+import { messageAmount, talkAmount } from './amounts';
 import { channelSecret, channelSettings } from './channels';
-import type { ConversationListItem } from './conversations';
-import { listConversations } from './conversations';
+import type { ConversationListItem } from './conversation-reads';
+import { listConversations } from './conversation-reads';
 import { meetingCounts } from './meetings';
 import { sourceCount } from './sources';
 import type { BotRecord, BotSummary, GrantView, KnowledgeView } from './repo';
@@ -35,6 +42,7 @@ export interface WhatsAppChannelView {
   appSecretHint: string | null;
   verifyToken: string | null;
   apiKeyHint: string | null;
+  templateTokenHint: string | null;
   webhookSecret: string | null;
   webhookUrl: string | null;
   defaultWebhookUrl: string | null;
@@ -46,6 +54,16 @@ export interface MeetChannelView {
   webhookSecretHint: string | null;
   statusSecretHint: string | null;
   webhookUrl: string | null;
+}
+
+export interface WebChannelView {
+  settings: WebSettings;
+}
+
+export interface SiteView {
+  keys: { id: string; name: string; value: string; origins: string[] }[];
+  apiUrl: string | null;
+  servers: number;
 }
 
 export interface ChannelView {
@@ -60,14 +78,15 @@ export interface ChannelView {
   slack: SlackChannelView | null;
   whatsapp: WhatsAppChannelView | null;
   meet: MeetChannelView | null;
+  web: WebChannelView | null;
 }
 
 export interface BotStats {
   usedToday: number;
-  conversations7d: number;
-  messages7d: number;
-  handoffs: number;
-  total: number;
+  conversations7d: Amount;
+  messages7d: Amount;
+  handoffs: Amount;
+  total: Amount;
   meetings: number;
   liveMeetings: number;
   openItems: number;
@@ -93,8 +112,10 @@ export interface BotDetail {
   keyReady: boolean;
   jobsOn: boolean;
   webhookBase: string | null;
+  site: SiteView | null;
   sourceCount: number;
   flowCount: number;
+  store: string | null;
 }
 
 export function jobsOn(): boolean {
@@ -125,6 +146,7 @@ export function channelView(row: BotChannel): ChannelView {
       appSecretHint: meta ? maskSecret(meta.appSecret) : null,
       verifyToken: meta?.verifyToken ?? null,
       apiKeyHint: gateway ? maskSecret(gateway.apiKey) : null,
+      templateTokenHint: gateway?.templateToken ? maskSecret(gateway.templateToken) : null,
       webhookSecret: gateway?.webhookSecret ?? null,
       webhookUrl: webhookAddress(number.webhookBase, `/api/bots/whatsapp/${row.id}`) ?? publicUrl(`/api/bots/whatsapp/${row.id}`) ?? null,
       defaultWebhookUrl: publicUrl(`/api/bots/whatsapp/${row.id}`) ?? null,
@@ -142,6 +164,7 @@ export function channelView(row: BotChannel): ChannelView {
       webhookUrl: publicUrl(`/api/bots/meet/${row.id}`) ?? null,
     };
   }
+  const site = row.provider === 'web' ? channelSettings(row, webSettingsSchema) : null;
   return {
     id: row.id,
     provider: providerOf(row.provider),
@@ -154,6 +177,35 @@ export function channelView(row: BotChannel): ChannelView {
     slack,
     whatsapp,
     meet,
+    web: site ? { settings: site } : null,
+  };
+}
+
+async function siteView(botId: string): Promise<SiteView> {
+  const [keys, servers] = await Promise.all([publishableKeysFor(botId), liveApiServers()]);
+  return { keys, apiUrl: apiUrl(), servers: servers.count };
+}
+
+/** The page of a bot carries more than every role may see. What belongs to a closed tab is left out before it reaches the browser. */
+export function visibleDetail(data: BotDetail, may: { manage: boolean; channels: boolean; knowledge: boolean }): BotDetail {
+  return {
+    ...data,
+    projects: may.manage ? data.projects : [],
+    knowledge: may.knowledge ? data.knowledge : data.knowledge.map((entry) => ({ ...entry, title: '', content: '' })),
+    ...(may.channels
+      ? {}
+      : {
+          users: [],
+          gcpCredentials: [],
+          webhookBase: null,
+          site: null,
+          channels: data.channels.map((channel) => ({
+            ...channel,
+            slack: channel.slack ? { ...channel.slack, botTokenHint: null, appTokenHint: null } : null,
+            whatsapp: channel.whatsapp ? { ...channel.whatsapp, accessTokenHint: null, appSecretHint: null, verifyToken: null, apiKeyHint: null, templateTokenHint: null, webhookSecret: null, webhookUrl: null, defaultWebhookUrl: null, settings: { ...channel.whatsapp.settings, allowList: [] } } : null,
+            meet: channel.meet ? { ...channel.meet, apiKeyHint: null, webhookSecretHint: null, statusSecretHint: null, webhookUrl: null } : null,
+          })),
+        }),
   };
 }
 
@@ -166,10 +218,10 @@ async function botStats(botId: string, now: number): Promise<BotStats> {
   const since = new Date(now - 7 * 86_400_000);
   const [usage, conversations7d, messages7d, handoffs, total, meetings] = await Promise.all([
     prisma.botUsage.findUnique({ where: { botId_day_key: { botId, day: dayKey(now), key: '' } } }),
-    prisma.botConversation.count({ where: { botId, testId: null, lastMessageAt: { gte: since } } }),
-    prisma.botMessage.count({ where: { conversation: { botId, testId: null }, role: 'user', createdAt: { gte: since } } }),
-    prisma.botConversation.count({ where: { botId, testId: null, status: 'handoff' } }),
-    prisma.botConversation.count({ where: { botId, testId: null } }),
+    talkAmount(botId, { since }),
+    messageAmount(botId, { since, role: 'user' }),
+    talkAmount(botId, { status: 'handoff' }),
+    talkAmount(botId),
     meetingCounts(botId),
   ]);
   return { usedToday: usage?.messages ?? 0, conversations7d, messages7d, handoffs, total, meetings: meetings.total, liveMeetings: meetings.live, openItems: meetings.openItems };
@@ -178,7 +230,7 @@ async function botStats(botId: string, now: number): Promise<BotStats> {
 export async function botDetail(id: string, now = Date.now()): Promise<BotDetail | null> {
   const bot = await botById(id);
   if (!bot) return null;
-  const [grants, knowledge, channels, stats, recent, projects, users, key, credentials, sources, flows] = await Promise.all([
+  const [grants, knowledge, channels, stats, recent, projects, users, key, credentials, sources, flows, store] = await Promise.all([
     botGrants(id),
     botKnowledge(id),
     prisma.botChannel.findMany({ where: { botId: id }, orderBy: { createdAt: 'asc' } }),
@@ -190,7 +242,9 @@ export async function botDetail(id: string, now = Date.now()): Promise<BotDetail
     prisma.credential.findMany({ where: { kind: { in: [...GCP_CREDENTIAL_KINDS] } }, orderBy: { name: 'asc' }, select: { id: true, name: true, project: { select: { name: true } } } }),
     sourceCount(id),
     prisma.botFlow.count({ where: { botId: id } }),
+    bot.storeId ? prisma.botStore.findUnique({ where: { id: bot.storeId }, select: { name: true } }) : null,
   ]);
+  const site = channels.some((channel) => channel.provider === 'web') ? await siteView(id) : null;
   return {
     bot,
     grants,
@@ -204,7 +258,9 @@ export async function botDetail(id: string, now = Date.now()): Promise<BotDetail
     keyReady: Boolean(key.key),
     jobsOn: jobsOn(),
     webhookBase: publicUrl('') ?? null,
+    site,
     sourceCount: sources,
     flowCount: flows,
+    store: store?.name ?? null,
   };
 }

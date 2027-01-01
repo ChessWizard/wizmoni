@@ -459,6 +459,25 @@ describe('waiting', () => {
     expect(s.outs.at(-1)).toMatchObject({ text: 'Got 2 × City Bag, 1 × bag-2, 1 × other for 40 USD' });
   });
 
+  it('goes on when an order comes from the button of a template', () => {
+    const template = (id: string, extra: Record<string, unknown>) => ({ id, kind: 'template', template: 'autumn_bags', language: 'en_US', category: 'marketing', text: 'Our new bags are here.', next: 'thanks', ...extra });
+    const thanks = { id: 'thanks', kind: 'message', text: 'Got {{order_items}} for {{order_total|—}}: {{order_note|—}}' };
+    const catalog = sim([flowOf('catalog', { start: 'bags', steps: [template('bags', { buttons: [{ id: 'see', type: 'catalog', label: 'View catalog' }] }), thanks] })]);
+    catalog.start();
+    expect(catalog.run.state.waiting).toMatchObject({ for: 'order' });
+    expect(catalog.send({ type: 'order', items: '2 × bag-1', total: '40 USD', note: 'Gift wrap' })).toBe('handled');
+    expect(catalog.outs.at(-1)).toMatchObject({ text: 'Got 2 × bag-1 for 40 USD: Gift wrap' });
+
+    const mixed = sim([flowOf('mixed', { start: 'bags', steps: [template('bags', { products: [{ section: 'Bags', id: 'bag-1', name: 'City Bag' }], buttons: [{ id: 'see', type: 'products', label: 'View items' }, { id: 'no', type: 'reply', label: 'Not now', to: 'bye' }] }), thanks, { id: 'bye', kind: 'message', text: 'Another time' }] })]);
+    mixed.start();
+    expect(mixed.run.state.waiting).toMatchObject({ for: 'choice' });
+    expect(mixed.send({ type: 'order', items: '1 × bag-1', total: '20 USD' })).toBe('handled');
+    expect(mixed.outs.at(-1)).toMatchObject({ text: 'Got 1 × City Bag for 20 USD: —' });
+    mixed.start();
+    expect(mixed.tap('bags', 'no')).toBe('handled');
+    expect(mixed.outs.at(-1)).toMatchObject({ text: 'Another time' });
+  });
+
   it('takes data from an outside event', () => {
     const s = sim([flowOf('e', { start: 'w', steps: [{ id: 'w', kind: 'wait', until: 'event', amount: 1, unit: 'hours', next: 'end' }, { id: 'end', kind: 'end', text: 'Kargo: {{carrier}}' }] })]);
     s.start();

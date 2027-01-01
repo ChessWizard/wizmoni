@@ -40,15 +40,14 @@ function read(): string | null {
   }
 }
 
-function parse(raw: string | null): PhoneLook {
+function chosen(raw: string | null): Partial<PhoneLook> {
   try {
     const value = JSON.parse(raw ?? '') as Partial<PhoneLook> | null;
-    return {
-      phone: PHONES.find((item) => item === value?.phone) ?? START.phone,
-      theme: CHAT_THEMES.find((item) => item === value?.theme) ?? START.theme,
-    };
+    const phone = PHONES.find((item) => item === value?.phone);
+    const theme = CHAT_THEMES.find((item) => item === value?.theme);
+    return { ...(phone ? { phone } : {}), ...(theme ? { theme } : {}) };
   } catch {
-    return START;
+    return {};
   }
 }
 
@@ -63,14 +62,14 @@ function subscribe(changed: () => void): () => void {
 
 export function setPhoneLook(change: Partial<PhoneLook>): void {
   try {
-    window.localStorage.setItem(KEY, JSON.stringify({ ...parse(read()), ...change }));
+    window.localStorage.setItem(KEY, JSON.stringify({ ...chosen(read()), ...change }));
   } catch {
     return;
   }
   window.dispatchEvent(new Event(CHANGED));
 }
 
-export function usePhoneLook(): PhoneLook {
+export function usePhoneLook(start: PhoneKind = START.phone): PhoneLook {
   const raw = useSyncExternalStore(subscribe, read, () => null);
-  return useMemo(() => parse(raw), [raw]);
+  return useMemo(() => ({ ...START, phone: start, ...chosen(raw) }), [raw, start]);
 }

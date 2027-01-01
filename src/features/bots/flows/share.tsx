@@ -4,12 +4,13 @@ import { useState } from 'react';
 import { qrSvg } from '@/core/qr';
 import type { FlowNumber } from '@/services/bots/flow-views';
 import { useTranslator } from '@/shared/i18n/provider';
+import { downloadText } from '@/shared/lib/download';
 import { Icon } from '@/shared/ui/icons';
 import { CopyButton, Modal } from '@/shared/ui/interactive';
 import { Notice } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
 import { startLink } from './bits';
-import { download, fileName } from './runs';
+import { fileName } from './runs';
 
 function pngOf(svg: string, name: string): void {
   const image = new Image();
@@ -92,7 +93,7 @@ export function ShareFlow({ open, name, words, numbers, live, onClose }: { open:
                       <Icon name="download" size={14} />
                       PNG
                     </button>
-                    <button type="button" className="btn btn-sm" onClick={() => download(`${fileName(name)}.svg`, svg, 'image/svg+xml')}>
+                    <button type="button" className="btn btn-sm" onClick={() => downloadText(`${fileName(name)}.svg`, svg, 'image/svg+xml')}>
                       <Icon name="download" size={14} />
                       SVG
                     </button>

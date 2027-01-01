@@ -128,7 +128,7 @@ function apiNode(base: Omit<SystemNode, 'throughput' | 'latencyMs' | 'errorShare
       sourceKey: configured ? 'system.source.configuredRate' : 'system.source.concurrency',
       completed: sum([derived.traffic?.requestRate ?? null, ...derived.consumes.map((item) => item.ackRate)]),
     },
-    latencyMs: derived.traffic?.latency.p95 ?? derived.health?.latencyMs ?? null,
+    latencyMs: derived.traffic?.latency.p95 ?? derived.traffic?.latency.mean ?? derived.health?.latencyMs ?? null,
     errorShare: derived.errorShare,
     dimensions,
     channels: [],
@@ -348,7 +348,7 @@ export function nodeOf(resource: ResourceInput): SystemNode {
   if (derived?.kind === 'api') return apiNode(base, derived);
   if (derived?.kind === 'webapp') {
     const node = apiNode(base, derived);
-    return { ...node, latencyMs: derived.traffic?.latency.p95 ?? derived.web?.rolling.p95 ?? derived.web?.pages[0]?.latencyMs ?? node.latencyMs };
+    return { ...node, latencyMs: derived.traffic?.latency.p95 ?? derived.traffic?.latency.mean ?? derived.web?.rolling.p95 ?? derived.web?.pages[0]?.latencyMs ?? node.latencyMs };
   }
   if (derived?.kind === 'proxy') return proxyNode(base, derived);
   if (derived?.kind === 'zitadel') return zitadelNode(base, derived);

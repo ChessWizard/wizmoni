@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import { AWS_REGION, AWS_ROLE } from '../aws/places';
+import type { CloudId } from '../providers/registry';
+import { isCloudId } from '../providers/registry';
 import { INSTALL_ACCESS, UPGRADE_MODES } from './access';
 import { CHANNELS, ROLE } from './release';
 import type { PlaceSettings } from './tool';
@@ -45,10 +48,21 @@ export const serverSchema = z.object({
 });
 export type ServerInput = z.infer<typeof serverSchema>;
 
-export const REGISTRY_KINDS = ['none', 'gcp', 'login'] as const;
+export const REGISTRY_KINDS = ['none', 'gcp', 'aws', 'azure', 'login'] as const;
 export type RegistryKind = (typeof REGISTRY_KINDS)[number];
 
+/** The cloud whose connection makes the login: one that ends by itself, unlike a fixed one. */
+export const registryCloud = (kind: RegistryKind): CloudId | null => (isCloudId(kind) ? kind : null);
+
 const HOST = /^[a-z0-9][a-z0-9.-]*(?::\d{2,5})?$/;
+const ECR = /^\d{12}\.dkr[.-]ecr(?:-fips)?\.([a-z0-9-]+)\.(?:amazonaws\.com(?:\.cn)?|on\.aws|on\.amazonwebservices\.com\.cn)$/;
+const ACR = /^[a-z0-9][a-z0-9-]{3,}\.azurecr\.(?:io|us|cn)$/;
+
+/** The region an Amazon registry lives in, from its address. */
+export function ecrRegion(host: string): string | null {
+  const region = ECR.exec(host)?.[1] ?? '';
+  return AWS_REGION.test(region) ? region : null;
+}
 
 export const registrySchema = z
   .object({
@@ -58,7 +72,10 @@ export const registrySchema = z
     username: z.string().trim().max(200).default(''),
   })
   .refine((value) => value.kind === 'none' || HOST.test(value.host), { error: 'products.error.registryHost', path: ['host'] })
+  .refine((value) => value.kind !== 'aws' || ecrRegion(value.host) !== null, { error: 'products.error.registryEcr', path: ['host'] })
+  .refine((value) => value.kind !== 'azure' || ACR.test(value.host), { error: 'products.error.registryAcr', path: ['host'] })
   .refine((value) => value.kind !== 'gcp' || /^[^@\s]+@[a-z0-9.-]+\.gserviceaccount\.com$/.test(value.account), { error: 'products.error.registryAccount', path: ['account'] })
+  .refine((value) => value.kind !== 'aws' || AWS_ROLE.test(value.account), { error: 'products.error.registryRole', path: ['account'] })
   .refine((value) => value.kind !== 'login' || value.username.length > 0, { error: 'products.error.registryUser', path: ['username'] });
 export type RegistrySettings = z.infer<typeof registrySchema>;
 

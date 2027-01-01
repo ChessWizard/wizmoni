@@ -11,6 +11,7 @@ import { requirePermission, requireFeature } from '@/services/auth/guard';
 import { prisma } from '@/services/db/client';
 import { storesHoldingKeys } from '@/services/onprem/keys';
 import { createProject, deleteProject, updateProject } from '@/services/projects/repo';
+import { leavePlaces } from '@/services/security/block-places';
 
 const projectSchema = z.object({
   name: z.string().trim().min(1).max(80),
@@ -44,8 +45,9 @@ export async function deleteProjectAction(id: string): Promise<{ error: string; 
   const user = await requireFeature('settings.project.delete', id);
   const products = await storesHoldingKeys({ projectId: id });
   if (products.length) return { error: 'projectSettings.error.keys', detail: products.join(', ') };
+  const { left } = await leavePlaces({ projectId: id }, user.name || user.email);
   await deleteProject(id);
-  await audit('project.deleted', { id }, { userId: user.id });
+  await audit('project.deleted', { id, ...(left ? { blockListsLeft: left } : {}) }, { userId: user.id });
   revalidatePath('/', 'layout');
   redirect('/projects');
 }

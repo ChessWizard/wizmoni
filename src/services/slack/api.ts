@@ -45,7 +45,7 @@ export interface SlackClient {
   postMessage(input: { channel: string; threadTs?: string | null; text: string; blocks?: object[] }): Promise<{ ts: string }>;
   updateMessage(input: { channel: string; ts: string; text: string; blocks?: object[] }): Promise<void>;
   postEphemeral(input: { channel: string; user: string; threadTs?: string | null; text: string }): Promise<void>;
-  userEmail(user: string): Promise<{ email: string | null; deleted: boolean; bot: boolean }>;
+  userEmail(user: string): Promise<{ email: string | null; deleted: boolean; bot: boolean; name?: string }>;
   file(url: string, limit: number): Promise<Buffer>;
 }
 
@@ -81,8 +81,9 @@ export function slackClient(botToken: string): SlackClient {
       await slackCall(botToken, 'chat.postEphemeral', { channel, user, thread_ts: threadTs ?? undefined, text });
     },
     async userEmail(user) {
-      const result = await slackCall<{ user?: { deleted?: boolean; is_bot?: boolean; profile?: { email?: string } } }>(botToken, 'users.info', { user });
-      return { email: result.user?.profile?.email?.trim().toLowerCase() || null, deleted: Boolean(result.user?.deleted), bot: Boolean(result.user?.is_bot) };
+      const result = await slackCall<{ user?: { deleted?: boolean; is_bot?: boolean; real_name?: string; profile?: { email?: string; display_name?: string; real_name?: string } } }>(botToken, 'users.info', { user });
+      const { profile } = result.user ?? {};
+      return { email: profile?.email?.trim().toLowerCase() || null, deleted: Boolean(result.user?.deleted), bot: Boolean(result.user?.is_bot), name: profile?.real_name?.trim() || result.user?.real_name?.trim() || profile?.display_name?.trim() || '' };
     },
     file: (url, limit) => slackFile(botToken, url, limit),
   };

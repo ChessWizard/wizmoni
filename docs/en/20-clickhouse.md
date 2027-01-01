@@ -15,7 +15,7 @@ A ClickHouse resource is read over its HTTP interface from the system tables. Ev
 | Default database | Where the Explorer's SQL runs when a statement names no database |
 | TLS | Trust for a private CA and, when the server checks clients, a client certificate |
 | Cluster name | The `remote_servers` name when the server is part of a ClickHouse cluster; the Explorer's Clusters question then shows only that cluster's hosts |
-| Where it runs | Compute Engine, Kubernetes, Docker or not set: decides logs, platform questions, disk snapshots and definition backups |
+| Where it runs | A virtual machine of Google Cloud, AWS or Azure, ECS, Container Apps, Kubernetes, Docker or not set: decides logs, platform questions, disk snapshots and definition backups ([what each gives](48-clouds.md#databases-caches-and-machines)) |
 
 The Explorer's SQL console works with a user whose profile is already read-only: it then leaves out the settings such a user may not change.
 

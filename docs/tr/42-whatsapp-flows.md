@@ -35,7 +35,7 @@ Claude akışları, ne kurduğunun özetiyle ve açıklamanızın açık bırakt
 
 Tasarım ekranındaki **Claude** bölümü akışı anlatır, neyin eksik olduğunu söyler ve değişiklik hazırlar ([Claude danışmanınız olarak](38-bots.md#claude-danışmanınız-olarak)). **Claude ile değiştir** tek bir akışı tek adımda değiştirir. Siz uygulamadan önce hangi adımların yeni, değişmiş ya da kaldırılmış olduğunu gösterir; **Geri al** önceki hâline döndürür.
 
-Claude yazdıklarınızı, eklediğiniz belgeyi, botun ayarlarını, bilgi kayıtlarının başlıklarını, diğer akışlarını ve anahtarlarının adlarını görür; anahtarların değerlerini asla görmez. **Ayarlar → Asistan** altındaki analiz modelini ve eforunu kullanır. Adres, şablon kimliği ya da fiyat uydurmaz: eksik olan soru olarak gelir, kontroller de yalnızca örnek olan her adresi gösterir.
+Claude yazdıklarınızı, eklediğiniz belgeyi, botun ayarlarını, bilgi kayıtlarının başlıklarını, diğer akışlarını, WhatsApp hesabının onaylı [şablonlarını](38-bots.md#whatsapp-şablonları) ve anahtarlarının adlarını görür; anahtarların değerlerini asla görmez. Bu şablonlardan biri uyuyorsa onu tam onaylandığı gibi kullanır. **Ayarlar → Asistan** altındaki analiz modelini ve eforunu kullanır. Adres, şablon kimliği ya da fiyat uydurmaz: eksik olan soru olarak gelir, kontroller de yalnızca örnek olan her adresi gösterir.
 
 ## Elle kurmak
 
@@ -100,7 +100,14 @@ WhatsApp zengin bir mesajı reddederse wizmoni onu daha sade hâliyle gönderir:
 
 ### Şablonlar ve WhatsApp Flow'ları
 
-Şablon adımı, WhatsApp Yöneticisi'ndeki şablonla aynı metni, düğmeleri ve kartları taşır: yanıtlar, bağlantılar, kopyalanacak kod, arama düğmesi, WhatsApp Flow, iletişim bilgisi isteği, kaydırmalı kartlar, geri sayımlı süreli teklif ya da giriş kodu. **WhatsApp'ta oluşturulacaklar**, akışın kullandığı her şablonu ve formu kategorisi, dili, metinleri, örnekleri ve yapıştırılacak JSON'uyla listeler. Ad, dil ve metinler birebir aynı olmalı, şablon da gönderilmeden önce Meta tarafından onaylanmış olmalıdır.
+Şablon adımı, WhatsApp Yöneticisi'ndeki şablonla aynı metni, düğmeleri ve kartları taşır: yanıtlar, bağlantılar, kopyalanacak kod, arama düğmesi, WhatsApp Flow, iletişim bilgisi isteği, kaydırmalı kartlar, geri sayımlı süreli teklif ya da giriş kodu.
+
+Adım iki yoldan doldurulur:
+
+- **Onaylı şablonlardan seç**, botun WhatsApp hesabındaki şablonları listeler ve adımı, seçtiğiniz şablon nasıl onaylandıysa öyle yazar: başlık, metin, alt metin, düğmeler ve kartlar. Size yalnızca değerleri girmek kalır ([WhatsApp şablonları](38-bots.md#whatsapp-şablonları)).
+- **WhatsApp'ta oluşturulacaklar**, önce burada yazdığınız şablonlar içindir. Akışın kullandığı her şablonu ve formu kategorisi, dili, metinleri, örnekleri ve yapıştırılacak JSON'uyla listeler. Şablon gönderilmeden önce Meta tarafından onaylanmış olmalıdır.
+
+**Şablonun değerleri**, başlığın, metnin, bağlantıların ve kartların her yer tutucusu için bir alan gösterir. Yer tutucular `{{1}}` gibi numara ya da `{{order_no}}` gibi ad olabilir; onaylı şablonda nasılsa öyle yazın ve her alana bir metin ya da kayıtlı bir değer koyun. Kontroller boş kalan her alanı adıyla söyler ve adımı onaylı şablonla karşılaştırır. İkisi farklıysa **Onaylandığı gibi yaz** onaylı metni alır, değerlerinizi ve yolları korur.
 
 Bir form, her yerde çalışan biçimiyle sohbette sorulabilir ya da **WhatsApp Flow** olarak açılabilir: WhatsApp Yöneticisi'nde uç noktasız bir akış oluşturun, JSON'u yapıştırıp yayınlayın ve kimliğini adıma girin. Form gönderilemezse aynı sorular sohbette sorulur.
 
@@ -135,6 +142,7 @@ Kod bir mesajla ya da kopyalama düğmesi olan onaylı bir doğrulama şablonuyl
 | `{{ref}}` | Bu geçişe özel rastgele referans numarası |
 | `{{date}}`, `{{time}}`, `{{hour}}`, `{{weekday}}` | Botun saat dilimiyle şu an; hafta pazartesi 1 ile başlar |
 | `{{answer}}` | Son cevap |
+| `{{order_note}}` | Kişinin kataloğunuzdan verdiği siparişle birlikte yazdığı not |
 | `{{last_status}}`, `{{last_status_time}}`, `{{last_sent_time}}` | Son mesajın gönderildiği, iletildiği ya da okunduğu ve zamanı |
 | `{{completed}}`, `{{completed_count}}` | Kişinin ulaştığı işaretler |
 | `{{event_link}}` | Başka bir sistemin devam ettirmek için çağıracağı adres |
@@ -199,7 +207,7 @@ Akışın listedeki ve düzenleyicideki menüsünde **Dosya olarak dışa aktar*
 
 - **Herkese açık bir https adresi.** Açıldığı fark edilen bağlantılar, doğrulama sayfaları ve `{{event_link}}` numaranın webhook adresini, yoksa `WIZMONI_URL` değerini kullanır. Ayrı bir alan adı wizmoni'ye yalnızca bazı yolları iletiyorsa `/api/bots/` altındaki her şeyi iletmesini sağlayın.
 - **Herkese açık adreste medya.** Görseller, videolar ve belgeler, WhatsApp'ın yükleyebileceği https adresleriyle verilir.
-- **Meta ya da Gateway.** Gateway'in herkese açık belgelerinde metin, görsel, ses, belge, düğmeler, listeler ve şablonlar geçer. Kontroller, Gateway numarasında video, bağlantı düğmesi ya da kart gibi başka bir şey kullanan adımı işaretler; önce kendi numaranızla deneyin. Reddedilirse sade hâli gönderilir.
+- **Meta ya da Gateway.** Gateway'in herkese açık belgelerinde metin, görsel, ses, belge, düğmeler, listeler ve şablonlar geçer. Kontroller, Gateway numarasında video, bağlantı düğmesi ya da kart gibi başka bir şey kullanan adımı işaretler; önce kendi numaranızla deneyin. wizmoni'nin her birinde onaylı şablonlarınızı nasıl okuduğu [WhatsApp şablonları](38-bots.md#whatsapp-şablonları) altında. Reddedilirse sade hâli gönderilir.
 - **Arka plan işleri**, kendiliğinden olan her şey için: 20 saniyeden uzun beklemeler, hatırlatmalar ve cevap gelmeyince akışın bitmesi. `WIZMONI_JOBS=off` ile başlatılan bir sunucu mesajlara ve dokunuşlara cevap vermeye devam eder ama bunları, işleri çalıştıran sunucuya bırakır.
 - Akışın gönderdiği her mesaj için WhatsApp'ın kendi fiyatları ve sınırları geçerlidir.
 

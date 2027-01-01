@@ -1,11 +1,13 @@
 import type { LogEntry, LogPage, LogQuery } from '@/core/logs/query';
 import { cloudLoggingConsoleUrl, cloudLoggingFilter, demuxDockerLogs, levelOfClickHouse, levelOfSeverity, matchesQuery, newestFirst, timestampedLines } from '@/core/logs/query';
-import { hostAbilities, hostProject, shownHost } from '@/core/hosts/target';
+import { hostAbilities, hostProject, isAwsHost, isAzureHost, shownHost } from '@/core/hosts/target';
 import type { ClickHouseConfig, ClickHouseSecret, PostgresConfig, PostgresSecret } from '@/core/resources/kinds';
 import { isGroup } from '@/core/resources/kinds';
 import { parsePostgresLog } from '@/core/postgres/sql';
 import { pgQuery, postgresAccess } from '@/services/postgres/client';
 import { describeError } from '@/core/format/errors';
+import { awsLogs } from '@/services/aws/logs';
+import { azureLogs } from '@/services/azure/logs';
 import { chQuery, clickhouseAccess } from '@/services/clickhouse/client';
 import { containersOf, dockerRaw } from '@/services/docker/engine';
 import { gcpFetch } from '@/services/gcp/auth';
@@ -16,8 +18,8 @@ import { inProject } from '@/services/remote/context';
 import type { ResourceRecord } from '@/services/resources/repo';
 
 /**
- * Logs of a resource from wherever it runs: Cloud Logging for Compute Engine, Cloud Run and
- * Memorystore, the pods' logs on Kubernetes (with the previous container's after a restart),
+ * Logs of a resource from wherever it runs: Cloud Logging for Compute Engine, Cloud Run, Cloud
+ * SQL and Memorystore, CloudWatch and Azure Monitor for what runs on AWS and Azure, the pods' logs on Kubernetes (with the previous container's after a restart),
  * the containers' logs on Docker, and ClickHouse's own text_log when it has no host. A
  * cluster's members are read together. Lines are shown, never stored.
  */
@@ -186,6 +188,7 @@ async function logsOf(resource: ResourceRecord, query: LogQuery): Promise<LogPag
   const entries: LogEntry[] = [];
   const origins = new Set<string>();
   let consoleUrl: string | null = null;
+  let cut = false;
   await Promise.all(
     targets.map(async (target) => {
       const logs = hostAbilities(target.host).logs;
@@ -214,6 +217,13 @@ async function logsOf(resource: ResourceRecord, query: LogQuery): Promise<LogPag
           entries.push(...page.entries.map((entry) => (isGroup(resource.kind) ? { ...entry, source: target.name } : entry)));
           consoleUrl = targets.length === 1 ? page.consoleUrl : null;
           origins.add('cloud_logging');
+        } else if (isAwsHost(target.host) || isAzureHost(target.host)) {
+          if (!logs) throw new Error('logs.note.noCloudLogs');
+          const page = isAwsHost(target.host) ? await awsLogs(target.credentialId, target.host, scoped) : await azureLogs(target.credentialId, target.host, scoped);
+          entries.push(...page.entries.map((entry) => (isGroup(resource.kind) ? { ...entry, source: target.name } : entry)));
+          consoleUrl = targets.length === 1 ? page.consoleUrl : null;
+          cut ||= page.truncated;
+          origins.add(page.origin);
         } else if (logs === 'kubernetes') {
           entries.push(...(await kubernetesLogs(target, scoped, notes)));
           origins.add('kubernetes');
@@ -235,7 +245,7 @@ async function logsOf(resource: ResourceRecord, query: LogQuery): Promise<LogPag
   const memberFilter = isGroup(resource.kind) && targets.some((item) => item.name === query.source);
   const kept = entries.filter((entry) => matchesQuery(entry, memberFilter ? { ...query, source: '' } : query));
   const page = newestFirst(kept, query.limit);
-  return { entries: page.entries, truncated: page.truncated, origin: [...origins].join(', '), consoleUrl, notes, sources };
+  return { entries: page.entries, truncated: page.truncated || cut, origin: [...origins].join(', '), consoleUrl, notes, sources };
 }
 
 /** Whether a resource has any logs wizmoni can read. */

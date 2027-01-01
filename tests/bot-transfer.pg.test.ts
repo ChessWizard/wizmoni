@@ -68,7 +68,7 @@ describe.skipIf(!url)('taking a bot elsewhere on PostgreSQL', () => {
 
     fake.user = await person('owner', 'OWNER');
     owner = fake.user.id;
-    const ada = await person('ada', 'VIEWER');
+    const wizard = await person('wizard', 'VIEWER');
     const shop = await project('shop', `Shop ${suffix}`, [
       ['orders', 'api'],
       ['cache', 'redis'],
@@ -90,7 +90,7 @@ describe.skipIf(!url)('taking a bot elsewhere on PostgreSQL', () => {
         grants: { create: { projectId: shop.id, role: 'custom', scopes: ['status', 'logs'], resources: shop.resources.map((resource) => resource.id) } },
         knowledge: { create: [{ title: 'Returns', content: 'Within 14 days.', position: 0 }, { title: 'Old', content: 'Not used.', enabled: false, position: 1 }] },
         flowSecrets: { create: { name: 'SHOP_KEY', value: sealed.encryptSecret(SECRETS[0]) } },
-        testNumbers: { create: { name: 'Ada', phone: '905550000009' } },
+        testNumbers: { create: { name: 'Wizard', phone: '905550000009' } },
         sources: {
           create: [
             { kind: 'pages', name: 'Site', url: 'https://shop.example.com/help', config: { urls: ['https://shop.example.com/help'], refreshHours: 12 }, status: 'ready', documents: 4 },
@@ -99,7 +99,7 @@ describe.skipIf(!url)('taking a bot elsewhere on PostgreSQL', () => {
         },
         channels: {
           create: [
-            { provider: 'slack', enabled: true, externalId: `T1:${suffix}`, secret: sealed.encryptJson({ botToken: SECRETS[1], appToken: SECRETS[2] }), config: { channels: ['C123'], userIds: [ada.id], defaultProjectId: shop.id, channelProjects: { C123: shop.id }, teamId: 'T1', teamName: 'Acme', botUserId: 'U1' } },
+            { provider: 'slack', enabled: true, externalId: `T1:${suffix}`, secret: sealed.encryptJson({ botToken: SECRETS[1], appToken: SECRETS[2] }), config: { channels: ['C123'], userIds: [wizard.id], defaultProjectId: shop.id, channelProjects: { C123: shop.id }, teamId: 'T1', teamName: 'Acme', botUserId: 'U1' } },
             { provider: 'whatsapp', enabled: true, externalId: `10654${suffix}`, secret: sealed.encryptJson({ accessToken: SECRETS[4], appSecret: 'app-secret-value-123', verifyToken: 'verify-token-value-1' }), config: { phoneNumberId: '106540352242922', contacts: 'list', allowList: ['905550000001'], defaultProjectId: shop.id, displayPhone: '+90 555 000 00 00' } },
             { provider: 'meet', enabled: false, secret: sealed.encryptJson({ apiKey: SECRETS[5], webhookSecret: 'whsec_0123456789abcdef', statusSecret: '' }), config: { replies: 'voice', ttsCredentialId: voice.id, wakeWords: ['helper'] } },
           ],
@@ -140,7 +140,7 @@ describe.skipIf(!url)('taking a bot elsewhere on PostgreSQL', () => {
     expect(file.sources[1]).not.toHaveProperty('tools');
     expect(file.access).toEqual([{ project: { slug: `shop-${suffix}`, name: `Shop ${suffix}` }, scopes: ['status', 'logs'], limited: true, resources: expect.arrayContaining([{ name: 'orders', kind: 'api' }, { name: 'cache', kind: 'redis' }]) }]);
     expect(file.channels).toMatchObject([
-      { provider: 'slack', label: 'Acme', limited: true, people: [`ada-${suffix}@example.test`], defaultProject: `shop-${suffix}`, channelProjects: { C123: `shop-${suffix}` } },
+      { provider: 'slack', label: 'Acme', limited: true, people: [`wizard-${suffix}@example.test`], defaultProject: `shop-${suffix}`, channelProjects: { C123: `shop-${suffix}` } },
       { provider: 'whatsapp', settings: { contacts: 'list', allowList: ['905550000001'] } },
       { provider: 'meet', enabled: false, voiceCredential: `voice-${suffix}` },
     ]);
@@ -166,7 +166,7 @@ describe.skipIf(!url)('taking a bot elsewhere on PostgreSQL', () => {
     expect(row.sources).toMatchObject([{ kind: 'pages', enabled: true, status: 'pending', documents: 0 }, { kind: 'mcp', enabled: false, secret: null, config: { slot: 1, auth: 'bearer', allowed: ['find'], tools: [] } }]);
     expect(fake.later).toBe(1);
     expect(sealed.decryptSecret(row.flowSecrets[0].value)).toBe('new-value');
-    expect(row.testNumbers).toMatchObject([{ name: 'Ada', phone: '905550000009' }]);
+    expect(row.testNumbers).toMatchObject([{ name: 'Wizard', phone: '905550000009' }]);
     const [welcome, track] = row.flows;
     expect(welcome).toMatchObject({ name: 'Welcome', enabled: true, version: 1, live: { steps: [{ text: 'Hello' }, { flow: track.id }] }, definition: { steps: [{ text: 'Hello again' }, { flow: track.id }] } });
     expect(track).toMatchObject({ name: 'Track', enabled: true, version: 1, timing: { until: '2030-01-01T00:00:00.000Z', pause: null } });

@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import useSWR from 'swr';
 import type { PersonInput, TestEntry, TestMove, TestTalk, TestTargetView, TestView } from '@/core/botflow/live';
 import { targetOver } from '@/core/botflow/live';
-import { sendHint } from '@/core/whatsapp/hints';
 import type { FormResult } from '@/features/settings/actions';
 import type { Locale } from '@/shared/i18n/config';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -12,7 +11,7 @@ import type { Translator } from '@/shared/i18n/translate';
 import { withBasePath } from '@/shared/lib/base-path';
 import { useTimeZone } from '@/shared/lib/clock';
 import type { IconName } from '@/shared/ui/icons';
-import { failureText } from '../flows/bits';
+import { failureHint, failureText } from '../flows/bits';
 import type { BubbleActions } from '../flows/bubble';
 import { answerTestAction, endTestAction, moveTestAction } from '../test-actions';
 import type { PhoneEntry, PhoneMark, PhoneSession, QuickAct } from './phone';
@@ -30,11 +29,6 @@ async function read(url: string): Promise<Look> {
   const response = await fetch(url, { cache: 'no-store' });
   if (!response.ok) throw new Error(response.status === 404 ? 'botflow.live.error.over' : 'botflow.live.error.read');
   return (await response.json()) as Look;
-}
-
-export function hintText(t: Translator, error: string | null): string {
-  const hint = sendHint(error);
-  return hint ? t(`botflow.live.hint.${hint}`) : '';
 }
 
 export function stateText(t: Translator, target: Pick<TestTargetView, 'state'>): string {
@@ -67,7 +61,7 @@ function markOf(t: Translator, entry: TestEntry, clock: (at: number) => string):
   const { delivery } = entry;
   if (!delivery) return null;
   const state = delivery.state === 'failed' || delivery.state === 'read' || delivery.state === 'delivered' ? delivery.state : 'sent';
-  if (state === 'failed') return { state, text: t('botflow.live.mark.failed', { reason: delivery.error ?? '—' }), hint: hintText(t, delivery.error) };
+  if (state === 'failed') return { state, text: t('botflow.live.mark.failed', { reason: failureText(t, delivery.error) || '—' }), hint: failureHint(t, delivery.error) };
   return { state, text: t(`botflow.live.mark.${state}`, { time: delivery.at ? clock(delivery.at) : '' }).trim(), hint: '' };
 }
 
@@ -129,7 +123,7 @@ export function useLive({ botId, testId, locale }: { botId: string; testId: stri
     const all = talk?.entries ?? [];
     const list = all.filter((entry, index) => !(entry.event === 'flowError' && all[index - 1]?.event === 'undelivered' && all[index - 1]?.text === entry.text));
     return list.map((entry): PhoneEntry => {
-      if (entry.from === 'note') return { id: entry.id, kind: 'note', at: entry.at, icon: EVENT_ICON[entry.event ?? ''] ?? 'info', text: eventText(t, entry), bad: entry.event === 'undelivered' || entry.event === 'flowError', hint: entry.event === 'undelivered' ? hintText(t, entry.text) : '' };
+      if (entry.from === 'note') return { id: entry.id, kind: 'note', at: entry.at, icon: EVENT_ICON[entry.event ?? ''] ?? 'info', text: eventText(t, entry), bad: entry.event === 'undelivered' || entry.event === 'flowError', hint: entry.event === 'undelivered' ? failureHint(t, entry.text) : '' };
       if (entry.from === 'person') return { id: entry.id, kind: 'in', at: entry.at, text: entry.text, ...(entry.panel ? { tag: t('botflow.live.fromPanel') } : {}) };
       const actions: BubbleActions = {
         option: (id, label) => void answer({ type: 'choice', id, label }),

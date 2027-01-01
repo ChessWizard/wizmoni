@@ -2,75 +2,57 @@
 
 import type { ReactNode } from 'react';
 import { describesRemote } from '@/core/remote/model';
-import type { ServerHost, ServerHostConfig } from '@/core/resources/kinds';
-import { KUBERNETES_WORKLOADS, SERVER_HOSTS } from '@/core/resources/kinds';
-import type { MessageKey } from '@/shared/i18n/translate';
+import type { ResourceKind, ServerHost, ServerHostConfig } from '@/core/resources/kinds';
+import { CLOUD_SQL_DEFAULT, KUBERNETES_WORKLOADS } from '@/core/resources/kinds';
+import { hostsFor, placeOfType } from '@/core/resources/places';
 import { useTranslator } from '@/shared/i18n/provider';
 import { SelectBox } from '@/shared/ui/select-box';
 import { RemotePlaceField } from './access-fields';
-
-function list(text: string): string[] {
-  return text
-    .split(',')
-    .map((item) => item.trim())
-    .filter(Boolean);
-}
+import { AwsFields, AzureFields, PlacePicker } from './cloud-fields';
+import { GceFields } from './machine-fields';
 
 /**
- * Where a server runs: a Compute Engine VM, a Docker container or a Kubernetes workload. It is
- * what the explorer, the logs, the certificates and the backups reach the server through,
- * beyond its own protocol; the project connection or Google Cloud key chosen here is the way in.
+ * Where a server runs: a virtual machine, a container service or a managed database of a cloud,
+ * a Docker container or a Kubernetes workload. It is what the explorer, the logs, the
+ * certificates and the backups reach the server through, beyond its own protocol; the
+ * connection chosen here is the way in.
  */
 export function ServerHostFields({
+  kind,
   prefix,
   value,
   onChange,
   credential,
 }: {
+  kind: ResourceKind;
   prefix: string;
   value: ServerHostConfig;
   onChange: (patch: Partial<ServerHostConfig>) => void;
   credential: (host: ServerHost) => ReactNode;
 }) {
   const t = useTranslator();
-  const { gce, docker, kubernetes } = value;
+  const { gce, docker, kubernetes, cloudSql = CLOUD_SQL_DEFAULT } = value;
   if (value.host === 'docker' && describesRemote(docker.host)) return <RemotePlaceField label={t('server.field.host')} name={docker.composeService} unit={docker.unit} />;
   return (
     <>
-      <div className="field full">
-        <label htmlFor={`${prefix}-host`}>{t('server.field.host')}</label>
-        <SelectBox id={`${prefix}-host`} className="select" value={value.host} onChange={(event) => onChange({ host: event.target.value as ServerHost })}>
-          {SERVER_HOSTS.map((host) => (
-            <option key={host} value={host}>
-              {t(`server.host.${host}` as MessageKey)}
-            </option>
-          ))}
-        </SelectBox>
-        <span className="hint">{t(`server.hostHint.${value.host}` as MessageKey)}</span>
-      </div>
-      {value.host === 'gce' ? (
+      <PlacePicker id={prefix} label={t('server.field.host')} value={value.host} types={hostsFor(kind)} typeLabel={(host) => t(`server.host.${host}`)} hint={t(`server.hostHint.${value.host}`)} onChange={(host) => onChange({ host })} />
+      {placeOfType(value.host) === 'none' || value.host === 'docker' || value.host === 'kubernetes' ? null : credential(value.host)}
+      {value.host === 'gce' ? <GceFields id={prefix} value={gce} onChange={(next) => onChange({ gce: next })} /> : null}
+      {value.host === 'cloud_sql' ? (
         <>
           <div className="field">
-            <label htmlFor={`${prefix}-gce-project`}>{t('gcp.field.project')}</label>
-            <input id={`${prefix}-gce-project`} className="input mono" value={gce.project} onChange={(event) => onChange({ gce: { ...gce, project: event.target.value } })} />
+            <label htmlFor={`${prefix}-sql-project`}>{t('gcp.field.project')}</label>
+            <input id={`${prefix}-sql-project`} className="input mono" value={cloudSql.project} onChange={(event) => onChange({ cloudSql: { ...cloudSql, project: event.target.value } })} />
           </div>
           <div className="field">
-            <label htmlFor={`${prefix}-gce-zone`}>{t('gcp.field.zone')}</label>
-            <input id={`${prefix}-gce-zone`} className="input mono" value={gce.zone} onChange={(event) => onChange({ gce: { ...gce, zone: event.target.value } })} />
+            <label htmlFor={`${prefix}-sql-instance`}>{t('server.field.instance')}</label>
+            <input id={`${prefix}-sql-instance`} className="input mono" value={cloudSql.instance} onChange={(event) => onChange({ cloudSql: { ...cloudSql, instance: event.target.value } })} />
+            <span className="hint">{t('server.field.cloudSqlHint')}</span>
           </div>
-          <div className="field">
-            <label htmlFor={`${prefix}-gce-instance`}>{t('server.field.instance')}</label>
-            <input id={`${prefix}-gce-instance`} className="input mono" value={gce.instance} onChange={(event) => onChange({ gce: { ...gce, instance: event.target.value } })} />
-            <span className="hint">{t('server.field.instanceHint')}</span>
-          </div>
-          <div className="field">
-            <label htmlFor={`${prefix}-gce-disks`}>{t('gcp.field.disks')}</label>
-            <input id={`${prefix}-gce-disks`} className="input mono" value={gce.disks.join(', ')} onChange={(event) => onChange({ gce: { ...gce, disks: list(event.target.value) } })} />
-            <span className="hint">{t('server.field.disksHint')}</span>
-          </div>
-          {credential('gce')}
         </>
       ) : null}
+      {value.host === 'aws_ec2' || value.host === 'aws_ecs' || value.host === 'aws_rds' ? <AwsFields id={prefix} type={value.host} value={value.aws} onChange={(aws) => onChange({ aws })} /> : null}
+      {value.host === 'azure_vm' || value.host === 'azure_container_app' || value.host === 'azure_postgres' ? <AzureFields id={prefix} type={value.host} value={value.azure} onChange={(azure) => onChange({ azure })} /> : null}
       {value.host === 'docker' ? (
         <>
           {credential('docker')}

@@ -3,9 +3,10 @@ import type { Feature } from '@/core/auth/features';
 import { openTabs, tabOf } from '@/core/auth/tabs';
 import { notFound } from 'next/navigation';
 import { requireUser } from '@/services/auth/guard';
+import { cloudAccounts } from '@/services/cloud/accounts';
 import { budgetRows, budgetServices, mainCurrency } from '@/services/costs/budgets';
 import { sourceStatuses } from '@/services/costs/read';
-import { savingRows, scanTargets } from '@/services/costs/savings';
+import { savingRows } from '@/services/costs/savings';
 import { costSettings } from '@/services/costs/settings';
 import { unitCostReport } from '@/services/costs/unit';
 import { serverTranslator } from '@/services/panel/translator';
@@ -44,11 +45,11 @@ export default async function CostsPage({ params, searchParams }: { params: Prom
     const [report, settings] = await Promise.all([unitCostReport(project.id, unitRange(typeof search.range === 'string' ? search.range : undefined)), costSettings(project.id)]);
     body = <UnitView projectId={project.id} slug={project.slug} report={report} settings={settings} />;
   } else if (tab === 'savings') {
-    const [rows, settings, targets] = await Promise.all([savingRows(project.id), costSettings(project.id), scanTargets(project.id)]);
-    body = <SavingsView projectId={project.id} slug={project.slug} rows={rows} scan={settings.lastScan} accounts={targets.map((target) => target.account)} settings={settings} />;
+    const [rows, settings, targets] = await Promise.all([savingRows(project.id), costSettings(project.id), cloudAccounts(project.id)]);
+    body = <SavingsView projectId={project.id} slug={project.slug} rows={rows} scan={settings.lastScan} accounts={targets.map((target) => target.label)} settings={settings} />;
   } else {
     const [manage, status, resources] = await Promise.all([costsManage(project.id), sourceStatuses(project.id), costResources(project.id)]);
-    body = <SourcesTab projectId={project.id} manage={manage} status={status} resources={resources} />;
+    body = <SourcesTab project={{ id: project.id, slug: project.slug }} manage={manage} status={status} resources={resources} />;
   }
 
   return (

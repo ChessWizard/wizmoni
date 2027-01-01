@@ -39,6 +39,12 @@ async function addVersion(tx: Prisma.TransactionClient, entry: EnvEntry, value: 
   return tx.envEntry.update({ where: { id: entry.id }, data: { version, print, size, changedAt: now, changedBy: actor, facts: { ...valueFacts(entry.key, entry.type as EntryType, value) }, ...(expiresAt ? { expiresAt } : {}) } });
 }
 
+/** Reads again what a value says about itself for its type, such as the host of a connection or the end of a certificate. */
+export async function refreshFacts(entry: EnvEntry, value: string): Promise<void> {
+  const expiresAt = knownExpiry(entry.type, value);
+  await prisma.envEntry.update({ where: { id: entry.id }, data: { facts: { ...valueFacts(entry.key, entry.type as EntryType, value) }, ...(expiresAt ? { expiresAt } : {}) } });
+}
+
 export async function dropHistory(entry: Pick<EnvEntry, 'id' | 'version'>): Promise<void> {
   await prisma.envVersion.updateMany({ where: { entryId: entry.id, version: { lt: entry.version }, retiredAt: null }, data: { value: null, reference: null, retiredAt: new Date() } });
 }

@@ -3,24 +3,23 @@
 import { explorerHref } from '@/core/explorer/catalog';
 import { headerScore } from '@/core/web/headers';
 import type { WebappDerived } from '@/core/webapps/derive';
-import { useAllowed } from '@/features/access/components/access-provider';
 import { ExploreButton, ExploreText } from '@/features/explorer/components/explore-link';
 import type { ChartPreset } from '@/features/nats/components/history-chart';
 import { HistoryChart } from '@/features/nats/components/history-chart';
 import type { ScreenProject } from '@/features/resources/components/screen-parts';
 import { AnalysisPanel, Count, ScreenHead, ScreenWaiting, Tile, useLiveResource } from '@/features/resources/components/screen-parts';
-import { ScaleControl, ScaledElsewhere } from '@/features/workers/components/scale-control';
+import { ScalePart } from '@/features/workers/components/scale-control';
 import type { ResourceLive } from '@/services/live/views';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { useFormat } from '@/shared/lib/format';
 import { Meter } from '@/shared/ui/charts';
 import { Chip, Empty, Kv, Notice, Panel } from '@/shared/ui/primitives';
+import { InstancesPanel, PlatformNotice, PlatformRows } from '@/features/resources/components/platform-view';
 
 const HEADER_TONE = { ok: 'ok', weak: 'warn', missing: 'crit' } as const;
 
 export function WebappScreen({ project, initial, callers, elsewhere }: { project: ScreenProject; initial: ResourceLive; callers: string[]; elsewhere: { href: string | null } | null }) {
-  const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const live = useLiveResource(initial);
@@ -73,7 +72,7 @@ export function WebappScreen({ project, initial, callers, elsewhere }: { project
           </span>
         }
       />
-      {derived.platform !== 'none' && !info.reachable ? <Notice tone="warn">{t('worker.platformError', { error: info.error ?? '' })}</Notice> : null}
+      <PlatformNotice info={info} />
       {derived.trafficError ? <Notice tone="warn">{t('api.trafficError', { error: derived.trafficError })}</Notice> : null}
       {home && !home.up ? <Notice tone="crit">{t('webapp.homeDown', { error: home.error ?? '—' })}</Notice> : null}
       {health && !health.up ? <Notice tone="crit">{t('api.health.failed', { error: health.error ?? '—' })}</Notice> : null}
@@ -217,16 +216,19 @@ export function WebappScreen({ project, initial, callers, elsewhere }: { project
         </div>
       </div>
 
+      <InstancesPanel info={info} />
+
       <div className="split">
         <Panel title={t('nats.history')} icon="clock">
           <HistoryChart resourceId={live.id} presets={presets} />
         </Panel>
         <div className="stack-lg">
           <Panel title={t('worker.platform')} icon="cloud">
-            <Kv
-              items={[
-                [t('worker.platform.label'), t(`worker.platform.${derived.platform}` as MessageKey)],
-                [t('worker.kpi.instances'), format.number(derived.instances)],
+            <PlatformRows
+              info={info}
+              place={t(`worker.platform.${derived.platform}` as MessageKey)}
+              more={[
+                [t('instance.title'), format.number(derived.instances)],
                 ...(traffic
                   ? ([
                       [t('api.kpi.requests'), format.rate(traffic.requestRate)],
@@ -234,19 +236,10 @@ export function WebappScreen({ project, initial, callers, elsewhere }: { project
                       [t('api.kpi.latency'), ms(traffic.latency.p95)],
                     ] as [string, string][])
                   : []),
-                ['CPU', format.percent(info.cpuUtilization, 0)],
-                [t('nats.kpi.memory'), format.percent(info.memoryUtilization, 0)],
-                [t('worker.revision'), <span key="revision" className="mono xs break">{info.revision ?? '—'}</span>],
-                [t('worker.restarts'), format.number(info.restarts)],
                 [t('endpoint.calledBy'), callers.length ? callers.join(', ') : t('endpoint.noCallers')],
               ]}
             />
-            {allowed('resources.scale') && derived.platform !== 'none' ? (
-              <div className="stack" style={{ marginTop: 14 }}>
-                <span className="label">{t('worker.scale.label')}</span>
-                {elsewhere ? <ScaledElsewhere href={elsewhere.href} /> : <ScaleControl workerId={live.id} current={derived.instances} />}
-              </div>
-            ) : null}
+            <ScalePart id={live.id} platform={derived.platform} info={info} current={derived.instances} elsewhere={elsewhere} />
           </Panel>
           <AnalysisPanel project={project} live={live} />
         </div>

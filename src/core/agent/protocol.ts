@@ -18,15 +18,24 @@ import type { AgentSandboxReport } from './sandbox';
 export const AGENT_PROTOCOL_VERSION = 1;
 
 /** The agent `public/wizmoni-agent.mjs` is now; a machine reporting another version is told how to update. */
-export const CURRENT_AGENT_VERSION = '1.3.0';
+export const CURRENT_AGENT_VERSION = '1.4.0';
 
 export const AGENT_FILES_VERSION = '1.3.0';
+export const AGENT_LONG_VERSION = '1.4.0';
 
-export function agentTakesFiles(version: string | null | undefined): boolean {
-  const wanted = AGENT_FILES_VERSION.split('.').map(Number);
+function atLeast(version: string | null | undefined, least: string): boolean {
+  const wanted = least.split('.').map(Number);
   const held = (version ?? '').split('.').map((part) => Number.parseInt(part, 10) || 0);
   for (let index = 0; index < wanted.length; index += 1) if ((held[index] ?? 0) !== wanted[index]) return (held[index] ?? 0) > wanted[index];
   return true;
+}
+
+export function agentTakesFiles(version: string | null | undefined): boolean {
+  return atLeast(version, AGENT_FILES_VERSION);
+}
+
+export function agentTakesLong(version: string | null | undefined): boolean {
+  return atLeast(version, AGENT_LONG_VERSION);
 }
 
 export const PAIRING_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -163,7 +172,21 @@ export interface AgentJobRequest extends ClaudeJob {
   label: string;
 }
 
-export const CLAUDE_JOB_LIMITS = { prompt: 64_000, system: 32_000, input: 8_000_000, schema: 32_000, files: 10, stdin: 9_500_000, timeoutMs: 30 * 60_000 };
+export const CLAUDE_JOB_LIMITS = { prompt: 3_000_000, system: 32_000, input: 8_000_000, schema: 32_000, files: 600, stdin: 32_000_000, timeoutMs: 30 * 60_000 };
+export const EARLIER_JOB_LIMITS = { prompt: 64_000, files: 10, stdin: 9_500_000 };
+export const ARGUMENT_MAX = 8_000;
+export const PLAIN_INPUT_MAX = 3_000_000;
+
+export function claudeStreams(job: Pick<ClaudeJob, 'prompt' | 'input' | 'files'>): boolean {
+  return Boolean(job.files?.length) || job.prompt.length > ARGUMENT_MAX || job.input.length > PLAIN_INPUT_MAX;
+}
+
+const jobSize = (job: Pick<ClaudeJob, 'input' | 'files'>) => (job.files ?? []).reduce((sum, file) => sum + file.data.length, job.input.length);
+
+export function needsLongAgent(job: Pick<ClaudeJob, 'prompt' | 'input' | 'files'>): boolean {
+  if (job.prompt.length > EARLIER_JOB_LIMITS.prompt) return true;
+  return Boolean(job.files?.length) && (job.files!.length > EARLIER_JOB_LIMITS.files || jobSize(job) > EARLIER_JOB_LIMITS.stdin);
+}
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
@@ -208,9 +231,9 @@ export function refuseClaudeJob(job: Partial<AgentJobRequest>): string | null {
 export function claudeArgs(job: ClaudeJob, flags: readonly string[]): string[] {
   const has = (flag: string) => flags.includes(flag);
   const prompt = job.prompt.startsWith('-') ? ` ${job.prompt}` : job.prompt;
-  const files = Boolean(job.files?.length);
-  const args = files ? ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json'] : ['-p', prompt, '--output-format', job.format === 'stream' ? 'stream-json' : 'json'];
-  if (files || job.format === 'stream') args.push('--verbose');
+  const streams = claudeStreams(job);
+  const args = streams ? ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json'] : ['-p', prompt, '--output-format', job.format === 'stream' ? 'stream-json' : 'json'];
+  if (streams || job.format === 'stream') args.push('--verbose');
   if (job.format === 'stream' && has('--include-partial-messages')) args.push('--include-partial-messages');
   args.push('--append-system-prompt', job.system, '--permission-mode', 'plan');
   if (has('--tools')) args.push('--tools', '');
@@ -227,10 +250,10 @@ export function claudeArgs(job: ClaudeJob, flags: readonly string[]): string[] {
 }
 
 export function claudeStdin(job: ClaudeJob): string {
-  if (!job.files?.length) return job.input;
+  if (!claudeStreams(job)) return job.input;
   let images = 0;
   const content: unknown[] = [];
-  for (const file of job.files) {
+  for (const file of job.files ?? []) {
     const source = { type: 'base64', media_type: file.mediaType, data: file.data };
     if (file.mediaType === 'application/pdf') content.push({ type: 'document', title: file.name, source });
     else content.push({ type: 'text', text: `Image ${(images += 1)}: ${file.name}` }, { type: 'image', source });

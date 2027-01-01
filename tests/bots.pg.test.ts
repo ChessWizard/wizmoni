@@ -40,11 +40,11 @@ describe.skipIf(!url)('bots on PostgreSQL', () => {
     const project = await prisma.project.create({ data: { slug: `bt-${suffix}`, name: `Bots ${suffix}` } });
     projects.push(project.id);
 
-    const bot = await repo.createBot(botFormSchema.parse({ name: `Ada ${suffix}`, purpose: 'team', config: { persona: 'Be brief.' } }), grantsSchema.parse([{ projectId: project.id, scopes: [...ROLE_SCOPES.engineer].reverse() }]), actor.id);
+    const bot = await repo.createBot(botFormSchema.parse({ name: `Wizard ${suffix}`, purpose: 'team', config: { persona: 'Be brief.' } }), grantsSchema.parse([{ projectId: project.id, scopes: [...ROLE_SCOPES.engineer].reverse() }]), actor.id);
     bots.push(bot.id);
-    expect(bot).toMatchObject({ name: `Ada ${suffix}`, purpose: 'team', audience: 'internal', enabled: true, config: { persona: 'Be brief.', actions: 'none' } });
-    expect(await repo.botNameTaken(`ADA ${suffix.toUpperCase()}`, null)).toBe(true);
-    expect(await repo.botNameTaken(`Ada ${suffix}`, bot.id)).toBe(false);
+    expect(bot).toMatchObject({ name: `Wizard ${suffix}`, purpose: 'team', audience: 'internal', enabled: true, config: { persona: 'Be brief.', actions: 'none' } });
+    expect(await repo.botNameTaken(`WIZARD ${suffix.toUpperCase()}`, null)).toBe(true);
+    expect(await repo.botNameTaken(`Wizard ${suffix}`, bot.id)).toBe(false);
     const [grant] = await repo.botGrants(bot.id);
     expect(grant).toMatchObject({ projectId: project.id, slug: project.slug, name: project.name, role: 'engineer', scopes: [...ROLE_SCOPES.engineer], resources: [] });
 
@@ -56,7 +56,7 @@ describe.skipIf(!url)('bots on PostgreSQL', () => {
     expect((await repo.botKnowledge(bot.id, true)).map((entry) => entry.id)).toEqual([hours.id]);
     await expect(repo.saveKnowledge(bot.id, 'missing', { title: 'x', content: 'y' })).rejects.toThrow('bots.error.knowledgeMissing');
 
-    const copy = await repo.duplicateBot(bot.id, `Ada copy ${suffix}`, actor.id);
+    const copy = await repo.duplicateBot(bot.id, `Wizard copy ${suffix}`, actor.id);
     bots.push(copy.id);
     expect(copy).toMatchObject({ enabled: false, purpose: 'team', config: { persona: 'Be brief.' } });
     expect((await repo.botGrants(copy.id)).map((item) => item.role)).toEqual(['engineer']);
@@ -74,7 +74,7 @@ describe.skipIf(!url)('bots on PostgreSQL', () => {
     await expect(saveChannel({ id: channel.id, botId: copy.id, provider: 'slack', enabled: true, config: {}, secret, externalId: null })).rejects.toThrow('bots.error.channelMissing');
 
     const summary = (await repo.listBotSummaries()).find((item) => item.id === bot.id);
-    expect(summary).toMatchObject({ projects: 1, knowledge: 2, conversations: 0, handoffs: 0, channels: [{ id: channel.id, provider: 'slack', enabled: true, status: 'idle' }] });
+    expect(summary).toMatchObject({ projects: 1, knowledge: 2, conversations: { count: 0, about: false }, handoffs: { count: 0, about: false }, channels: [{ id: channel.id, provider: 'slack', enabled: true, status: 'idle' }] });
 
     await repo.deleteBot(bot.id);
     expect(await prisma.botChannel.count({ where: { botId: bot.id } })).toBe(0);
@@ -123,6 +123,8 @@ describe.skipIf(!url)('bots on PostgreSQL', () => {
     const { botFormSchema } = await import('@/core/bots/model');
     const { createBot } = await import('@/services/bots/repo');
     const conversations = await import('@/services/bots/conversations');
+    const reads = await import('@/services/bots/conversation-reads');
+    const { deleteConversations } = await import('@/services/bots/storage');
     const actor = await owner();
     const bot = await createBot(botFormSchema.parse({ name: `Log ${suffix}`, config: {} }), [], actor.id);
     bots.push(bot.id);
@@ -139,26 +141,28 @@ describe.skipIf(!url)('bots on PostgreSQL', () => {
     await conversations.setConversationStatus(second.id, 'handoff');
     expect((await open('905550000001', 'changed title', '')).title).toBe('Where is my order?');
 
-    expect(await conversations.recentTurns(first.id)).toEqual([
+    expect(await reads.recentTurns(first)).toEqual([
       { role: 'user', content: 'Lin: Where is my order?' },
       { role: 'assistant', content: 'It ships tomorrow.' },
     ]);
-    const page = await conversations.listConversations(bot.id, { take: 2 });
+    const page = await reads.listConversations(bot.id, { take: 2 });
     expect(page.items.map((item) => item.id)).toEqual([third.id, second.id]);
-    const rest = await conversations.listConversations(bot.id, { take: 2, cursor: page.next });
-    expect(rest).toEqual({ items: [expect.objectContaining({ id: first.id, messageCount: 2, contactName: 'Lin' })], next: null });
-    expect((await conversations.listConversations(bot.id, { query: 'ORDER 42' })).items.map((item) => item.id)).toEqual([second.id]);
-    expect((await conversations.listConversations(bot.id, { query: 'ships' })).items.map((item) => item.id)).toEqual([first.id]);
-    expect((await conversations.listConversations(bot.id, { status: 'handoff' })).items.map((item) => item.id)).toEqual([second.id]);
-    expect((await conversations.listConversations(bot.id, { provider: 'slack' })).items).toEqual([]);
-    const detail = await conversations.conversationDetail(bot.id, first.id);
+    const rest = await reads.listConversations(bot.id, { take: 2, cursor: page.next });
+    expect(rest).toMatchObject({ items: [{ id: first.id, contactName: 'Lin', title: 'Where is my order?', status: 'open' }], next: null });
+    expect(rest.items).toHaveLength(1);
+    expect(rest.items[0].messageCount).toBe(await prisma.botMessage.count({ where: { conversationId: first.id } }));
+    expect((await reads.listConversations(bot.id, { query: 'ORDER 42' })).items.map((item) => item.id)).toEqual([second.id]);
+    expect((await reads.listConversations(bot.id, { query: 'ships' })).items.map((item) => item.id)).toEqual([first.id]);
+    expect((await reads.listConversations(bot.id, { status: 'handoff' })).items.map((item) => item.id)).toEqual([second.id]);
+    expect((await reads.listConversations(bot.id, { provider: 'slack' })).items).toEqual([]);
+    const detail = await reads.conversationDetail(bot.id, first.id);
     expect(detail?.messages.map((item) => [item.role, item.text])).toEqual([
       ['user', 'Where is my order?'],
       ['bot', 'It ships tomorrow.'],
     ]);
-    expect(await conversations.conversationDetail('other-bot', first.id)).toBeNull();
-    expect(await conversations.deleteConversation('other-bot', third.id)).toBe(false);
-    expect(await conversations.deleteConversation(bot.id, third.id)).toBe(true);
+    expect(await reads.conversationDetail('other-bot', first.id)).toBeNull();
+    expect(await deleteConversations('other-bot', [third.id])).toBe(0);
+    expect(await deleteConversations(bot.id, [third.id])).toBe(1);
 
     const now = Date.UTC(2026, 11, 19, 12);
     expect(await conversations.countUsage(bot.id, 'whatsapp:1', now)).toEqual({ bot: 1, contact: 1 });

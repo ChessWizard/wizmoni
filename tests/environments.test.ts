@@ -5,7 +5,7 @@ import { blake2b } from '@/core/environments/blake2b';
 import { connectionParts, guessType, valueFacts, valueWarnings, warningsOf } from '@/core/environments/classify';
 import { canWrite, envText, mergeEnvFile, parseEnv, readEnvFile } from '@/core/environments/dotenv';
 import { bytesNeeded, formatRandom } from '@/core/environments/generate';
-import { ENTRY_TYPES, canDecide, entryAge, entryInputSchema, envFileTargetSchema, envTokenInputSchema, githubTargetSchema, slugOf } from '@/core/environments/model';
+import { ENTRY_TYPES, canDecide, entryAge, entryInputSchema, envFileTargetSchema, envTokenInputSchema, githubTargetSchema, slugOf, stageOf } from '@/core/environments/model';
 import { dockerRecreate, githubRules, githubRulesBody, shadowedBy, withEnvFrom, withRunEnv } from '@/core/environments/places';
 import type { DockerInspect } from '@/core/environments/places';
 import type { DeliveredFact, RemoteFact, WantedValue } from '@/core/environments/plan';
@@ -42,11 +42,11 @@ describe('sealed boxes', () => {
 });
 
 describe('env files', () => {
-  const text = ['# ayarlar', 'export PORT=3000', 'NAME = "Ada \\"Lovelace\\"" # not', "RAW='a # b $HOME'", 'URL=https://x.test/#hash', 'EMPTY=', 'MULTI="line1', 'line2"', 'bad line', 'PORT=4000'].join('\n');
+  const text = ['# ayarlar', 'export PORT=3000', 'NAME = "Wizard \\"Lovelace\\"" # not', "RAW='a # b $HOME'", 'URL=https://x.test/#hash', 'EMPTY=', 'MULTI="line1', 'line2"', 'bad line', 'PORT=4000'].join('\n');
 
   it('reads quotes, comments, exports and multi-line values', () => {
     const parsed = parseEnv(text);
-    expect(Object.fromEntries(parsed.pairs.map((pair) => [pair.key, pair.value]))).toEqual({ NAME: 'Ada "Lovelace"', RAW: 'a # b $HOME', URL: 'https://x.test/#hash', EMPTY: '', MULTI: 'line1\nline2', PORT: '4000' });
+    expect(Object.fromEntries(parsed.pairs.map((pair) => [pair.key, pair.value]))).toEqual({ NAME: 'Wizard "Lovelace"', RAW: 'a # b $HOME', URL: 'https://x.test/#hash', EMPTY: '', MULTI: 'line1\nline2', PORT: '4000' });
     expect(parsed.invalid).toEqual([9]);
   });
 
@@ -207,8 +207,8 @@ describe('places', () => {
   });
 
   it('keeps reviewers and branch policies when rules are written back', () => {
-    const rules = githubRules({ protection_rules: [{ type: 'wait_timer', wait_timer: 5 }, { type: 'required_reviewers', prevent_self_review: true, reviewers: [{ type: 'User', reviewer: { id: 7, login: 'ada' } }] }], deployment_branch_policy: { protected_branches: false, custom_branch_policies: true } });
-    expect(rules).toEqual({ waitMinutes: 5, preventSelfReview: true, reviewers: [{ type: 'User', id: 7, name: 'ada' }], branches: 'custom' });
+    const rules = githubRules({ protection_rules: [{ type: 'wait_timer', wait_timer: 5 }, { type: 'required_reviewers', prevent_self_review: true, reviewers: [{ type: 'User', reviewer: { id: 7, login: 'wizard' } }] }], deployment_branch_policy: { protected_branches: false, custom_branch_policies: true } });
+    expect(rules).toEqual({ waitMinutes: 5, preventSelfReview: true, reviewers: [{ type: 'User', id: 7, name: 'wizard' }], branches: 'custom' });
     expect(githubRulesBody(rules)).toEqual({ wait_timer: 5, prevent_self_review: true, reviewers: [{ type: 'User', id: 7 }], deployment_branch_policy: { protected_branches: false, custom_branch_policies: true } });
     expect(githubRulesBody(githubRules({}))).toMatchObject({ wait_timer: 0, reviewers: [], deployment_branch_policy: null });
   });
@@ -225,6 +225,12 @@ describe('inputs and lifecycle', () => {
     expect(envTokenInputSchema.safeParse({ name: 'x', networks: ['everywhere'] }).error?.issues[0].message).toBe('env.token.error.network');
     expect(slugOf('Üretim Işıkları (EU)')).toBe('uretim-isiklari-eu');
     expect(ENTRY_TYPES).toHaveLength(7);
+  });
+
+  it('tells the kind of an environment from its name', () => {
+    const told = { Production: 'production', 'EU prod': 'production', Canlı: 'production', 'Üretim (TR)': 'production', 'pre-production': 'staging', Staging: 'staging', 'QA 2': 'test', Geliştirme: 'development', Önizleme: 'preview' };
+    expect(Object.fromEntries(Object.keys(told).map((name) => [name, stageOf(name)]))).toEqual(told);
+    expect(['', 'Product catalogue', 'Warehouse'].map(stageOf)).toEqual([null, null, null]);
   });
 
   it('ages values by expiry first, then by rotation', () => {

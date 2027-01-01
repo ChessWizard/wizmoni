@@ -4,6 +4,7 @@ import type { CodeHost, PipelineState } from '@/core/delivery/model';
 import { PIPELINE_TONE } from '@/core/delivery/model';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
+import { saidText } from '@/shared/i18n/translate';
 import { Icon } from '@/shared/ui/icons';
 import type { IconName } from '@/shared/ui/icons';
 import { Chip } from '@/shared/ui/primitives';
@@ -31,7 +32,7 @@ export function StateChip({ state }: { state: PipelineState }) {
 
 export function useErrorText() {
   const t = useTranslator();
-  return (error: string, detail?: string | null) => (/^[a-z]+(\.[a-zA-Z0-9]+)+$/.test(error) ? t(error as MessageKey, { input: detail ?? '', detail: detail ?? '' }) : error);
+  return (error: string, detail?: string | null) => (/^[a-z]+(\.[a-zA-Z0-9]+)+$/.test(error) ? t(error as MessageKey, { input: detail ?? '', detail: detail ?? '' }) : saidText(t, error));
 }
 
 export function shortSha(sha: string | null | undefined): string {

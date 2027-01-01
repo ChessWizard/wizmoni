@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useState, useTransition } from 'react';
 import type { ReactNode } from 'react';
-import { SHARED_LIMITS } from '@/core/bots/files';
+import { sharedLimits } from '@/core/bots/limits';
 import type { BotProvider } from '@/core/bots/model';
 import { BOT_PROVIDERS } from '@/core/bots/model';
 import type { BotDetail } from '@/services/bots/views';
@@ -12,14 +12,16 @@ import { SOURCE_USE_KINDS } from '@/core/bots/sources';
 import type { Feature } from '@/core/auth/features';
 import type { FileView } from '@/core/files/model';
 import { useAllowed } from '@/features/access/components/access-provider';
-import { AttachButton, AttachmentList, DropArea } from '@/features/claude-files/components/attach';
+import { Composer } from '@/features/assistant/components/chat-bits';
+import { DropArea } from '@/features/claude-files/components/attach';
 import { FileCards } from '@/features/claude-files/components/file-cards';
-import { filesPasted, useAttachments } from '@/features/claude-files/use-attachments';
+import { useAttachments } from '@/features/claude-files/use-attachments';
 import { useLocale, useTranslator } from '@/shared/i18n/provider';
 import { translateDynamic } from '@/shared/i18n/translate';
 import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
 import { Segmented } from '@/shared/ui/interactive';
+import { LongText } from '@/shared/ui/long-text';
 import { Markdown } from '@/shared/ui/markdown';
 import { Chip, Empty, Panel } from '@/shared/ui/primitives';
 import { tryBotAction } from '../actions';
@@ -111,22 +113,19 @@ function TryPanel({ data }: { data: BotDetail }) {
   const external = data.bot.audience === 'external';
   const [provider, setProvider] = useState<BotProvider>('slack');
   const [asker, setAsker] = useState<'member' | 'outside'>(external ? 'outside' : 'member');
-  const [question, setQuestion] = useState('');
   const attachments = useAttachments('try', null);
   const reads = data.bot.config.files;
   const [turns, setTurns] = useState<TryTurn[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
-  const send = () => {
-    const text = question.trim();
+  const send = (text: string) => {
     const files = reads ? attachments.files : [];
     if ((!text && !files.length) || attachments.busy) return;
-    const heard = turns.filter((turn) => !turn.error).slice(-20);
-    const again = new Set(heard.filter((turn) => turn.files?.length).slice(-SHARED_LIMITS.again));
+    const heard = data.bot.config.limits.turns ? turns.filter((turn) => !turn.error).slice(-data.bot.config.limits.turns) : [];
+    const again = new Set(heard.filter((turn) => turn.files?.length).slice(-sharedLimits(data.bot.config.limits).again));
     const history = heard.map((turn) => ({ role: turn.role, content: turn.content, files: again.has(turn) ? (turn.files ?? []).map((file) => file.id) : [] }));
     setTurns((current) => [...current, { role: 'user', content: text, files }]);
-    setQuestion('');
     attachments.clear();
     setError(null);
     start(async () => {
@@ -182,7 +181,7 @@ function TryPanel({ data }: { data: BotDetail }) {
                 ) : (
                   <>
                     {turn.files?.length ? <FileCards files={turn.files} /> : null}
-                    {turn.content ? <div className="body">{turn.content}</div> : null}
+                    {turn.content ? <LongText className="body" text={turn.content} /> : null}
                   </>
                 )}
               </div>
@@ -199,31 +198,7 @@ function TryPanel({ data }: { data: BotDetail }) {
           </div>
         ) : null}
         <DropArea attachments={reads ? attachments : null}>
-          <form
-            className="stack-xs"
-            onSubmit={(event) => {
-              event.preventDefault();
-              send();
-            }}
-          >
-            {reads ? <AttachmentList attachments={attachments} /> : null}
-            <div className="composer-row">
-              {reads ? <AttachButton attachments={attachments} disabled={pending} icon /> : null}
-              <input
-                className="input"
-                style={{ flex: 1, minWidth: 0, minHeight: 40 }}
-                value={question}
-                maxLength={4000}
-                onChange={(event) => setQuestion(event.target.value)}
-                onPaste={reads ? (event) => filesPasted(event, attachments) : undefined}
-                placeholder={t('bots.try.placeholder', { name: data.bot.name })}
-                aria-label={t('bots.try.title')}
-              />
-              <button type="submit" className="btn btn-primary" disabled={pending || attachments.busy || (!question.trim() && !attachments.files.length) || !data.keyReady}>
-                {t('bots.try.send')}
-              </button>
-            </div>
-          </form>
+          <Composer attachments={reads ? attachments : null} busy={pending} blocked={!data.keyReady} label={t('bots.try.title')} placeholder={t('bots.try.placeholder', { name: data.bot.name })} onSend={send} />
         </DropArea>
         {error ? <div className="error-text small">{translateDynamic(locale, error, undefined, error)}</div> : null}
       </div>
@@ -255,15 +230,15 @@ export function BotOverview({ data }: { data: BotDetail }) {
         </div>
         <div className="bot-stat">
           <span className="xs muted">{t('bots.stat.conversations')}</span>
-          <strong>{format.number(stats.conversations7d)}</strong>
+          <strong>{format.amount(stats.conversations7d)}</strong>
         </div>
         <div className="bot-stat">
           <span className="xs muted">{t('bots.stat.questions')}</span>
-          <strong>{format.number(stats.messages7d)}</strong>
+          <strong>{format.amount(stats.messages7d)}</strong>
         </div>
         <div className="bot-stat">
           <span className="xs muted">{t('bots.stat.handoffs')}</span>
-          <strong>{format.number(stats.handoffs)}</strong>
+          <strong>{format.amount(stats.handoffs)}</strong>
         </div>
         {meets && allowed('bots.meetings') ? (
           <>

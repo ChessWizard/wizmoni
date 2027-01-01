@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { isExampleUrl } from '@/core/botflow/check';
-import type { OutCard, OutHeader, OutMessage } from '@/core/botflow/message';
+import type { OutCard, OutHeader, OutMessage, OutTemplate, OutTemplateButton } from '@/core/botflow/message';
 import type { RichPart } from '@/core/whatsapp/rich';
 import { richParts } from '@/core/whatsapp/rich';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -64,6 +64,25 @@ export function Media({ kind, url, filename }: { kind: 'image' | 'video' | 'docu
   );
 }
 
+function TemplateHead({ out }: { out: OutTemplate }) {
+  const t = useTranslator();
+  if (!out.place && !out.product) return <Head header={out.header} />;
+  const [title, ...rest] = out.place ? [out.place.name, out.place.address, [out.place.lat, out.place.lng].filter(Boolean).join(', ')].filter(Boolean) : [out.product?.item ?? ''];
+  return (
+    <span className="wa-doc">
+      <Icon name={out.place ? 'location' : 'bag'} size={18} />
+      <span className="wa-place">
+        <b className="trunc">{title || t(out.place ? 'botflow.header.location' : 'botflow.header.product')}</b>
+        {rest.map((line) => (
+          <small key={line} className="trunc">
+            {line}
+          </small>
+        ))}
+      </span>
+    </span>
+  );
+}
+
 function Head({ header }: { header: OutHeader | null }) {
   if (!header) return null;
   if (header.kind === 'text') return header.text ? <strong className="wa-title">{header.text}</strong> : null;
@@ -86,6 +105,60 @@ function Press({ icon, children, onClick, className }: { icon?: IconName; childr
   );
 }
 
+function TemplatePress({ button, actions }: { button: OutTemplateButton; actions?: BubbleActions }) {
+  const t = useTranslator();
+  const label = button.label || '…';
+  switch (button.type) {
+    case 'reply':
+      return (
+        <Press icon="reply" onClick={actions ? () => actions.option(button.id, button.label) : undefined}>
+          {label}
+        </Press>
+      );
+    case 'link':
+      return (
+        <Press icon="external" onClick={actions ? () => actions.link(button.url, button.label) : undefined}>
+          {label}
+        </Press>
+      );
+    case 'copy':
+      return <Press icon="copy">{t('botflow.preview.copyOffer')}</Press>;
+    case 'phone':
+      return <Press icon="phone">{label}</Press>;
+    case 'call':
+      return <Press icon="audio">{label}</Press>;
+    case 'form':
+      return (
+        <Press icon="form" onClick={actions ? () => actions.form(button.token) : undefined}>
+          {label}
+        </Press>
+      );
+    case 'catalog':
+      return <Press icon="bag">{button.label || t('botflow.preview.viewCatalog')}</Press>;
+    case 'products': {
+      const items = button.sections.flatMap((section) => section.items);
+      return (
+        <Press icon="bag" onClick={actions && items.length ? () => actions.order(items) : undefined}>
+          {button.label || t('botflow.preview.viewProducts')}
+        </Press>
+      );
+    }
+    case 'contact':
+      return (
+        <Press icon="users" onClick={actions?.contact}>
+          {t('botflow.preview.shareContact')}
+        </Press>
+      );
+    default:
+      return <Press>{label}</Press>;
+  }
+}
+
+function cardPresses(card: OutCard): OutTemplateButton[] {
+  if (card.buttons) return card.buttons;
+  return [...card.options.map((option): OutTemplateButton => ({ type: 'reply', id: option.id, label: option.label })), ...(card.link ? [{ type: 'link' as const, label: card.link.label, url: card.link.url, name: '', value: card.link.value }] : [])];
+}
+
 function Cards({ cards, actions }: { cards: readonly OutCard[]; actions?: BubbleActions }) {
   return (
     <div className="wa-cards">
@@ -97,16 +170,9 @@ function Cards({ cards, actions }: { cards: readonly OutCard[]; actions?: Bubble
               <RichText text={card.text} />
             </p>
           ) : null}
-          {card.options.map((option) => (
-            <Press key={option.id} icon="reply" onClick={actions ? () => actions.option(option.id, option.label) : undefined}>
-              {option.label || '…'}
-            </Press>
+          {cardPresses(card).map((button, at) => (
+            <TemplatePress key={at} button={button} actions={actions} />
           ))}
-          {card.link ? (
-            <Press icon="external" onClick={actions ? () => actions.link(card.link?.url ?? '', card.link?.label ?? '') : undefined}>
-              {card.link.label || '…'}
-            </Press>
-          ) : null}
         </div>
       ))}
     </div>
@@ -145,7 +211,7 @@ function ListRows({ sections, onPick }: { sections: Extract<OutMessage, { type: 
   );
 }
 
-export function OutBubble({ out, actions, time, clock, expand = false }: { out: OutMessage; actions?: BubbleActions; time?: string; clock?: (at: number) => string; expand?: boolean }) {
+export function OutBubble({ out, actions, time, clock, expand = false, login }: { out: OutMessage; actions?: BubbleActions; time?: string; clock?: (at: number) => string; expand?: boolean; login?: { text: string; button: string } }) {
   const t = useTranslator();
   const [open, setOpen] = useState(false);
   const rows = useRef<HTMLDivElement>(null);
@@ -155,7 +221,7 @@ export function OutBubble({ out, actions, time, clock, expand = false }: { out: 
   const stamp = time ? <time>{time}</time> : null;
   const text = 'text' in out ? out.text : '';
   const footer = 'footer' in out ? out.footer : '';
-  const header = out.type === 'media' ? <Media kind={out.media} url={out.url} filename={out.filename} /> : 'header' in out && typeof out.header === 'object' ? <Head header={out.header} /> : 'header' in out && typeof out.header === 'string' && out.header ? <strong className="wa-title">{out.header}</strong> : null;
+  const header = out.type === 'template' ? <TemplateHead out={out} /> : out.type === 'media' ? <Media kind={out.media} url={out.url} filename={out.filename} /> : 'header' in out && typeof out.header === 'object' ? <Head header={out.header} /> : 'header' in out && typeof out.header === 'string' && out.header ? <strong className="wa-title">{out.header}</strong> : null;
   const press = () => {
     switch (out.type) {
       case 'buttons':
@@ -206,44 +272,15 @@ export function OutBubble({ out, actions, time, clock, expand = false }: { out: 
       case 'template':
         return (
           <>
-            {out.code !== null ? <Press icon="copy">{t('botflow.preview.copyCode')}</Press> : null}
-            {out.buttons.map((button, index) => {
-              if (button.type === 'reply')
-                return (
-                  <Press key={index} icon="reply" onClick={actions ? () => actions.option(button.id, button.label) : undefined}>
-                    {button.label || '…'}
-                  </Press>
-                );
-              if (button.type === 'link')
-                return (
-                  <Press key={index} icon="external" onClick={actions ? () => actions.link(button.url, button.label) : undefined}>
-                    {button.label || '…'}
-                  </Press>
-                );
-              if (button.type === 'copy')
-                return (
-                  <Press key={index} icon="copy">
-                    {t('botflow.preview.copyOffer')}
-                  </Press>
-                );
-              if (button.type === 'phone')
-                return (
-                  <Press key={index} icon="phone">
-                    {button.label || '…'}
-                  </Press>
-                );
-              if (button.type === 'form')
-                return (
-                  <Press key={index} icon="form" onClick={actions ? () => actions.form(button.token) : undefined}>
-                    {button.label || '…'}
-                  </Press>
-                );
-              return (
-                <Press key={index} icon="users" onClick={actions?.contact}>
-                  {t('botflow.preview.shareContact')}
-                </Press>
-              );
-            })}
+            {out.code !== null ? <Press icon="copy">{login?.button || t('botflow.preview.copyCode')}</Press> : null}
+            {out.product && !out.buttons.length ? (
+              <Press icon="bag" onClick={actions ? () => actions.order([out.product?.item ?? '']) : undefined}>
+                {t('botflow.preview.viewProduct')}
+              </Press>
+            ) : null}
+            {out.buttons.map((button, index) => (
+              <TemplatePress key={index} button={button} actions={actions} />
+            ))}
           </>
         );
       default:
@@ -251,8 +288,7 @@ export function OutBubble({ out, actions, time, clock, expand = false }: { out: 
     }
   };
   const cards = out.type === 'cards' || out.type === 'template' ? out.cards : [];
-  const login = out.type === 'template' && out.code !== null;
-  const body = login ? t('botflow.preview.loginText', { code: out.code ?? '' }) : text;
+  const body = out.type === 'template' && out.code !== null ? login?.text || t('botflow.preview.loginText', { code: out.code }) : text;
   return (
     <div className={cn('wa-out', cards.length && 'has-cards')}>
       {out.type === 'template' ? (

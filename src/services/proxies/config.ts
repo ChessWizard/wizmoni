@@ -3,6 +3,10 @@ import { CONFIG_DIRS, maskConfig, maskJson, secretFile, skippedFile, TEXT_LIMIT 
 import type { TarEntry } from '@/core/hosts/tar';
 import { readTar } from '@/core/hosts/tar';
 import type { ProxyConfig, ProxySecret } from '@/core/resources/kinds';
+import { dockerGap } from '@/core/docker/errors';
+import { MASKED } from '@/core/hosts/mask';
+import { describesRemote } from '@/core/remote/model';
+import { describeError } from '@/core/format/errors';
 import { containersOf, dockerRaw } from '@/services/docker/engine';
 import type { Reachable } from '@/services/hosts/access';
 import { kubeJson, workloadOf } from '@/services/kubernetes/api';
@@ -71,6 +75,7 @@ async function dockerTree(target: Reachable, wanted: (path: string) => boolean):
       last = error;
     }
   }
+  if (dockerGap(describeError(last)) === 'oldAgent') throw new Error('platform.gap.oldAgent');
   throw last instanceof Error ? last : new Error('proxy.error.noConfig');
 }
 
@@ -135,14 +140,16 @@ export async function copyProxyConfig(target: Reachable, masked: boolean): Promi
     const root = directory.slice(directory.lastIndexOf('/') + 1);
     const files: ProxyCopy['files'] = [];
     const leftOut: string[] = [];
+    const maskedThere = describesRemote(target.docker.host);
     let changed = false;
     for (const entry of entries) {
       const path = entry.path.startsWith(`${root}/`) ? entry.path.slice(root.length + 1) : entry.path;
       const text = textOf(entry.data);
-      if (entry.data.length > COPY_FILE_LIMIT || (masked && secretFile(path, text ?? ''))) {
+      if (entry.data.length > COPY_FILE_LIMIT || ((masked || maskedThere) && secretFile(path, text ?? ''))) {
         leftOut.push(path);
         continue;
       }
+      if (maskedThere && text?.includes(MASKED)) changed = true;
       const body = masked && text !== null ? maskConfig(text) : null;
       if (body !== null && body !== text) changed = true;
       files.push({ path, body: body === null ? Buffer.from(entry.data) : Buffer.from(body) });

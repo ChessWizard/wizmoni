@@ -13,6 +13,7 @@ import { useNow } from '@/shared/lib/clock';
 import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
 import { Chip, Notice, Panel } from '@/shared/ui/primitives';
+import { ExportMenu } from '@/features/claude-files/components/export-menu';
 import type { AssessmentPayload } from '../claude-actions';
 import { assessmentAction, runAssessmentAction } from '../claude-actions';
 import { AssessmentBody, FailureBox, SourceLegend, useCalendarDay } from './claude-parts';
@@ -138,6 +139,7 @@ export function ClaudeAssessment({ projectId, slug, analysis, refLabel, computed
                 {t('assessment.produced', { time: format.dateTime(latest.finishedAt ?? latest.createdAt) })} · {latest.model ?? '—'} · {t(`analyses.trigger.${latest.trigger}` as MessageKey)}
               </span>
               <Link href={`/p/${slug}/insights?tab=analyses&a=${latest.id}`}>{t('assessment.openAnalysis')}</Link>
+              <ExportMenu of="analysis" id={latest.id} />
             </div>
           </>
         ) : data && !running ? (

@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { LogEntry, LogLevel, LogLevelFilter, LogPage } from '@/core/logs/query';
-import { LOG_LEVEL_FILTERS, LOG_WINDOWS, logQueryParams } from '@/core/logs/query';
+import { LOG_LEVEL_FILTERS, LOG_WINDOWS, logQueryParams, originNames } from '@/core/logs/query';
 import { gapOf } from '@/features/resources/components/collect-error';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
+import { showAddress } from '@/shared/lib/address-bar';
 import { withBasePath } from '@/shared/lib/base-path';
 import { cn } from '@/shared/lib/cn';
 import { useFormat } from '@/shared/lib/format';
@@ -32,6 +33,7 @@ export interface LogsInitial {
 
 const LEVEL_TONE: Record<LogLevel, 'crit' | 'warn' | 'info' | 'muted'> = { error: 'crit', warn: 'warn', info: 'info', debug: 'muted' };
 const LIMITS = [100, 200, 500, 1000];
+const CONSOLES: Record<string, MessageKey> = { cloudwatch: 'console.cloudwatch', log_analytics: 'console.azure' };
 
 function noteText(t: ReturnType<typeof useTranslator>, error: string): string {
   const gap = gapOf(error);
@@ -130,7 +132,7 @@ export function LogsScreen({ resource, slug, initial }: { resource: { id: string
     const span = windowMinutes ? { from: now - windowMinutes * 60_000, to: now } : { from: new Date(from).getTime(), to: new Date(to).getTime() };
     const params = logQueryParams({ ...span, level, text, source, limit });
     const shareable = logQueryParams(windowMinutes ? { window: windowMinutes, level, text, source, limit } : { ...span, level, text, source, limit });
-    window.history.replaceState(null, '', withBasePath(`/p/${slug}/resources/${resource.id}/logs?${shareable.toString()}`));
+    showAddress(`/p/${slug}/resources/${resource.id}/logs?${shareable.toString()}`);
     setLoading(true);
     setError(null);
     try {
@@ -248,7 +250,7 @@ export function LogsScreen({ resource, slug, initial }: { resource: { id: string
             {page?.consoleUrl ? (
               <a className="btn btn-ghost" href={page.consoleUrl} target="_blank" rel="noreferrer">
                 <Icon name="external" size={14} />
-                {t('console.logs')}
+                {t(CONSOLES[page.origin] ?? 'console.logs')}
               </a>
             ) : null}
           </div>
@@ -262,7 +264,7 @@ export function LogsScreen({ resource, slug, initial }: { resource: { id: string
           actions={
             <span className="row wrap">
               {(['error', 'warn', 'info', 'debug'] as LogLevel[]).map((value) => (counts[value] ? <Chip key={value} tone={LEVEL_TONE[value]}>{`${t(`logs.level.${value}` as MessageKey)} ${counts[value]}`}</Chip> : null))}
-              {page.origin ? <span className="faint xs">{t('logs.origin', { origin: page.origin })}</span> : null}
+              {page.origin ? <span className="faint xs">{t('logs.origin', { origin: originNames(page.origin) })}</span> : null}
             </span>
           }
         >

@@ -49,7 +49,7 @@ export function HistoryChart({ resourceId, presets }: { resourceId: string; pres
       }))
     : [];
   const formatter = (value: number) =>
-    preset?.unit === 'rate' ? format.rate(value) : preset?.unit === 'bytes' ? format.bytes(value) : preset?.unit === 'percent' ? `${format.number(value, 1)}%` : format.compact(value);
+    preset?.unit === 'rate' ? format.rate(value) : preset?.unit === 'bytes' ? format.bytes(value) : preset?.unit === 'percent' ? format.percent(value / 100) : format.compact(value);
 
   return (
     <div className="stack">

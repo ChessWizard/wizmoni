@@ -1,6 +1,7 @@
 import type { AdviceMode } from '@/core/bots/advice';
-import { ADVICE_MESSAGE_MAX, ADVICE_MODES } from '@/core/bots/advice';
+import { ADVICE_MODES } from '@/core/bots/advice';
 import { flowFormSchema } from '@/core/botflow/model';
+import { textProblem } from '@/core/claude/text';
 import { describeError } from '@/core/format/errors';
 import { apiFeature } from '@/services/auth/guard';
 import { adviceStream, ownAdvice } from '@/services/bots/advisor';
@@ -18,9 +19,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!user) return new Response('unauthorized', { status: 401 });
   if (!(await ownAdvice(id, user.id))) return new Response('bots.advisor.error.missing', { status: 404 });
   const body = (await request.json().catch(() => ({}))) as { message?: unknown; files?: unknown; mode?: unknown; flow?: unknown };
-  const question = typeof body.message === 'string' ? body.message.trim().slice(0, ADVICE_MESSAGE_MAX) : '';
+  const question = typeof body.message === 'string' ? body.message.trim() : '';
   const files = fileIds(body.files);
   if (!question && !files.length) return new Response('bots.advisor.error.empty', { status: 400 });
+  const long = textProblem(question);
+  if (long) return new Response(long, { status: 413 });
   if (isReplying(id)) return new Response('assistant.error.busy', { status: 409 });
   const mode: AdviceMode = (ADVICE_MODES as readonly unknown[]).includes(body.mode) ? (body.mode as AdviceMode) : 'act';
   const flow = flowFormSchema.safeParse(body.flow);

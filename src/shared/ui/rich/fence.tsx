@@ -2,9 +2,11 @@
 
 import { useMemo } from 'react';
 import { readChart } from '@/core/charts/spec';
+import { parseTable, tableSeparator } from '@/core/files/model';
 import type { NoteTone } from '@/core/markdown/parse';
 import type { ReactNode } from 'react';
 import { useTranslator } from '@/shared/i18n/provider';
+import { tableFile } from '@/shared/lib/figure-files';
 import type { IconName } from '../icons';
 import { Icon } from '../icons';
 import { ChartBlock } from './chart-block';
@@ -43,7 +45,7 @@ export function Fence({ lang, code, closed, streaming }: { lang: string; code: s
   if (closed && lang === 'svg' && /<svg[\s>]/i.test(code)) return <SvgBlock source={code} />;
   if (closed && (lang === 'csv' || lang === 'tsv') && code.trim())
     return (
-      <RichFigure title={t('rich.table')} source={code} lang={lang}>
+      <RichFigure title={t('rich.table')} source={code} lang={lang} downloads={[tableFile(t('rich.table'), () => parseTable(code, tableSeparator(code, `table.${lang}`)), t)]}>
         <CsvTable text={code} name={`table.${lang}`} />
       </RichFigure>
     );

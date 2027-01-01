@@ -69,6 +69,11 @@ describe.skipIf(!url)('security alerts and protection flows on PostgreSQL', () =
   const channel = (projectId: string, name: string, over: Record<string, unknown> = {}) =>
     prisma.notificationChannel.create({ data: { projectId, kind: 'webhook', name, secret: encrypt(JSON.stringify({ kind: 'webhook', url: `https://hooks.example.test/${name}`, headers: [] })), minSeverity: 'INFO', ...over } });
 
+  async function place(projectId: string, name: string, byDefault = true) {
+    const { addPlace } = await import('@/services/security/block-places');
+    return addPlace(projectId, { setup: { kind: 'list', reader: 'other' }, name, byDefault }, 'wizard');
+  }
+
   const flow = (projectId: string, trigger: object, action: object, over: Record<string, unknown> = {}) => {
     counter += 1;
     return prisma.flow.create({ data: { projectId, name: `flow ${counter}`, trigger, action, token: `token-${counter}-${suffix}`, enabled: true, dryRun: false, cooldownSec: 300, ...over } });
@@ -177,6 +182,7 @@ describe.skipIf(!url)('security alerts and protection flows on PostgreSQL', () =
 
   it('blocks the attackers once, then only the addresses that join', async () => {
     const { projectId, resource } = await setup({ watch: { allow: ['203.0.113.77'] } });
+    await place(projectId, 'Front door');
     await flow(projectId, { type: 'attack', minSeverity: 'WARN' }, { type: 'block', minRequests: 20 });
     await seen(resource, reading());
     expect((await runs(projectId)).map((run) => run.outcome)).toEqual(['ACTED']);
@@ -191,11 +197,27 @@ describe.skipIf(!url)('security alerts and protection flows on PostgreSQL', () =
 
   it('only shows what it would block in a dry run', async () => {
     const { projectId, resource } = await setup();
+    await place(projectId, 'Front door');
     await flow(projectId, { type: 'attack' }, { type: 'block' }, { dryRun: true });
     await seen(resource, reading());
     const [run] = await runs(projectId);
     expect(run).toMatchObject({ outcome: 'DRY_RUN', reasonKey: 'flow.reason.block' });
+    expect(JSON.stringify(run)).toContain('Front door');
     expect(await prisma.securityBlock.count({ where: { projectId } })).toBe(0);
+  });
+
+  it('blocks only in the places chosen for the flow, and says when there is none', async () => {
+    const { projectId, resource } = await setup();
+    const without = await flow(projectId, { type: 'attack' }, { type: 'block' });
+    await seen(resource, reading());
+    expect((await runs(projectId)).map((run) => [run.outcome, run.reasonKey])).toEqual([['SKIPPED', 'flow.reason.blockNotReady']]);
+    await prisma.flow.update({ where: { id: without.id }, data: { enabled: false } });
+    await place(projectId, 'Front door');
+    const second = await place(projectId, 'Admin site', false);
+    await flow(projectId, { type: 'attack' }, { type: 'block', placeIds: [second.id] });
+    await seen(resource, reading({ type: 'admin', routes: [{ method: 'GET', path: '/admin', requests: 60, answered: 0 }] }), T + 5_000);
+    await runs(projectId);
+    expect((await prisma.securityBlock.findMany({ where: { projectId } })).map((row) => [row.placeId, row.origin])).toEqual([[second.id, 'flow']]);
   });
 
   it('fires only for the chosen kinds, stage and resources', async () => {

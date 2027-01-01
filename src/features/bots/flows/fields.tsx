@@ -3,7 +3,7 @@
 import type { ReactNode, RefObject } from 'react';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { SYSTEM_VARS, WORD_MAX, isJump } from '@/core/botflow/model';
+import { SYSTEM_VARS, VAR_NAME, WORD_MAX, isJump } from '@/core/botflow/model';
 import { wordKey } from '@/core/botflow/text';
 import { useAllowed } from '@/features/access/components/access-provider';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -231,6 +231,18 @@ export function AreaField({ label, value, onChange, max, help, hint, placeholder
     >
       <textarea ref={ref} id={id} className={cn('textarea bf-area', !mono && 'is-text')} rows={rows} value={value} placeholder={placeholder} spellCheck={!mono} onChange={(event) => onChange(event.target.value)} />
       {hint ? <span className="hint">{hint}</span> : null}
+    </Labelled>
+  );
+}
+
+export function NameInput({ value, onChange, label, help, required = false }: { value: string; onChange: (value: string) => void; label: string; help?: string; required?: boolean }) {
+  const id = useId();
+  const t = useTranslator();
+  const wrong = value !== '' && !VAR_NAME.test(value);
+  return (
+    <Labelled label={label} help={help} htmlFor={id}>
+      <input id={id} className="input mono" value={value} spellCheck={false} autoCapitalize="off" autoCorrect="off" aria-invalid={wrong} placeholder={required ? '' : t('botflow.form.notSaved')} onChange={(event) => onChange(event.target.value.toLowerCase().replace(/[\s-]+/g, '_').replace(/[^a-z0-9_]/g, '').slice(0, 40))} />
+      {wrong ? <span className="error-text xs">{t('botflow.error.variable')}</span> : null}
     </Labelled>
   );
 }

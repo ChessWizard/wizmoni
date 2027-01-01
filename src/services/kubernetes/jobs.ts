@@ -115,10 +115,9 @@ export async function cronJobInfo(target: KubeTarget, secret: WorkerSecret): Pro
     scalingMode: cron.spec?.suspend ? 'SUSPENDED' : 'CRON',
     ready: finished ? kubeJobState(finished) === 'succeeded' : null,
     restarts: jobs.reduce((sum, job) => sum + (job.status?.failed ?? 0), 0),
-    revision: jobs[0]?.metadata.name ?? null,
     image: (container?.image as string | undefined) ?? null,
     cpuLimit: resources.limits?.cpu ?? null,
     memoryLimit: resources.limits?.memory ?? null,
-    job: { lastFinished: finished?.metadata.name ?? null, lastState: finished ? kubeJobState(finished) : null },
+    job: { lastFinished: finished?.metadata.name ?? null, lastState: finished ? kubeJobState(finished) : null, latest: jobs[0]?.metadata.name ?? null },
   };
 }

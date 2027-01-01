@@ -11,9 +11,10 @@ wizmoni'ye bir adres vermek, ağ üzerinden ulaşabildiği her şey için yeterl
 | Kaynak | wizmoni'nin neye ihtiyacı var | Bulutla on-prem arasında ne değişir |
 |---|---|---|
 | NATS sunucusu | İzleme URL'i; istemci URL'i yalnızca subject'ler, göz atma ve yedekler için | Ağ yolu (VPC, VPN, vekil) ve kimlik doğrulama (token, NKey, `.creds`, TLS) |
-| Worker | NATS üzerinden görülmek için başka bir şey (bağlantı adları yeter); instance'ları ve kullanımı görmek, ölçeklemek ve boyutlandırmak için platformunun API'si | Platform: Google Cloud kimlik bilgisiyle Cloud Run, servis hesabıyla Kubernetes, soket ya da TLS uç noktasıyla Docker |
+| Worker | NATS üzerinden görülmek için başka bir şey (bağlantı adları yeter); instance'ları ve kullanımı görmek, ölçeklemek ve boyutlandırmak için platformunun API'si | Platform: bulutlarının bağlantısı üzerinden Cloud Run, ECS, Lambda, Container Apps ve App Service, servis hesabıyla Kubernetes, soket ya da TLS uç noktasıyla Docker |
 | Endpoint | URL | Özel sertifikalar, karşılıklı TLS, endpoint'in istediği başlıklar ya da token'lar |
-| Redis | Adres ya da Memorystore için proje, bölge ve örnek | Herhangi bir yerde kendi yönettiğin ya da Memorystore Redis Viewer rolüne sahip bir Google Cloud bağlantısıyla Memorystore |
+| Redis | Adres; Memorystore, ElastiCache ve Azure Redis için buluttaki adı | Herhangi bir yerde kendi yönettiğin ya da bulutunun bağlantısı üzerinden okunan yönetilen bir Redis |
+| Makine | Bulutunun bağlantısı ya da makinedeki betik | Sanal makine bulutu üzerinden okunur; diğer makineler [betikle](43-onprem.md#sunucuları-bağlamak) bildirir |
 | API | Worker'daki gibi platformu; sağlık kontrolü URL'i | Worker'larla aynı platformlar |
 | Yedek hedefi | Bir klasör, bir bucket ya da bir SFTP sunucusu | İkinci bir kopyanın nerede durabileceği |
 | Flow'lar | Hiçbir şey: zamanlayıcı wizmoni'nin içinde | Dışarıdaki bir zamanlayıcının onları çağırıp çağırmayacağı |
@@ -21,15 +22,17 @@ wizmoni'ye bir adres vermek, ağ üzerinden ulaşabildiği her şey için yeterl
 
 ## Sağlayıcılar ve bağlantılar
 
-Bir proje bulutta mı, on-prem mi yoksa ikisinde birden mi çalıştığını söyler ve wizmoni buna uyan sağlayıcıları önerir: bulut projeleri için **Google Cloud**, on-prem projeleri için **Docker**, ikisi için de **Kubernetes**. Müşteride duran ve wizmoni'nin erişemediği bir sunucu, projenin kurulumunun parçası olarak kendisi bağlanır ([On-prem müşteriler](43-onprem.md#sunucuları-bağlamak)). Müşteri orada [uzaktan erişimi](44-remote-access.md) açarsa sunucu ve servisleri, sağlayıcı ya da bağlantı tanımlamadan projenin kaynakları olur. Her sağlayıcı kendi bağlantılarını alır; bunlar proje başına **Proje ayarları → Sağlayıcılar ve bağlantılar** altında tutulur: Google Cloud anahtar dosyaları, uygulama varsayılan kimlik bilgileri ya da metadata sunucusu; soket ya da TLS portuyla Docker engine'leri; token'la Kubernetes API sunucuları. Kaynaklar platformlarına uyan bağlantıyı seçer. Henüz desteklenmeyen sağlayıcılar (AWS, Azure) planlanan olarak listelenir; böylece ayarlar onların nereye geleceğini şimdiden gösterir.
+Bir proje bulutta mı, on-prem mi yoksa ikisinde birden mi çalıştığını söyler ve wizmoni buna uyan sağlayıcıları önerir: bulut projeleri için **Google Cloud**, **AWS** ve **Azure**, on-prem projeleri için **Docker**, ikisi için de **Kubernetes**. Müşteride duran ve wizmoni'nin erişemediği bir sunucu, projenin kurulumunun parçası olarak kendisi bağlanır ([On-prem müşteriler](43-onprem.md#sunucuları-bağlamak)). Müşteri orada [uzaktan erişimi](44-remote-access.md) açarsa sunucu ve servisleri, sağlayıcı ya da bağlantı tanımlamadan projenin kaynakları olur. Her sağlayıcı kendi bağlantılarını alır; bunlar proje başına **Proje ayarları → Sağlayıcılar ve bağlantılar** altında tutulur: bir anahtarla ya da wizmoni'nin çalıştığı makinenin kimliğiyle Google Cloud, AWS ve Azure hesapları; soket ya da TLS portuyla Docker engine'leri; token'la Kubernetes API sunucuları ya da token'sız bir bulut hesabının kümesi. Kaynaklar platformlarına uyan bağlantıyı seçer.
+
+[Google Cloud, AWS ve Azure](48-clouds.md) üç bulutu da anlatır: her birinin nasıl bağlandığını, hangi yetkilerin gerektiğini, her servisin neler yapabildiğini ve okumanın neye mal olduğunu. Bağlantının üzerindeki **Kaynakları bul** arkasında çalışanları listeler; böylece kaynakları tek tek eklemen gerekmez.
 
 ## wizmoni nerede çalışır
 
 | wizmoni nerede | Özel adreslere neyle ulaşır | Notlar |
 |---|---|---|
-| Aynı VPC'deki bir VM (Compute Engine) | VPC'nin kendisi | Google Cloud'daki en basit yol; metadata sunucusu ona bir Google kimlik bilgisi verir |
+| Aynı ağdaki bir VM (Compute Engine, EC2, Azure) | Ağın kendisi | Buluttaki en basit yol; wizmoni makinenin kendi kimliğiyle oturum açar, hiçbir anahtar saklanmaz |
 | Cloud Run | Direct VPC egress ya da bir Serverless VPC Access bağlayıcısı | İşleri çalıştıran instance'ı en az bir instance ve her zaman ayrılmış CPU ile tut (bkz. [Sunucuda çalıştırmak](15-docker.md)) |
-| On-prem bir sunucu ya da Kubernetes | Yerel ağ | Google Cloud API'lerine internet üzerinden, anahtar dosyası kimlik bilgisiyle ulaşır |
+| On-prem bir sunucu ya da Kubernetes | Yerel ağ | Bir bulutun API'lerine internet üzerinden, bir anahtarla ulaşır |
 | Bir dizüstü | Bir VPN | Denemek için uygundur; makine uyuyunca arka plan işleri durur |
 
 wizmoni nerede çalışırsa çalışsın, her adrese oradan ulaşabilmelidir. En hızlı test wizmoni sunucusundan `curl http://<host>:8222/varz`'dır; kaynak formundaki **Bağlantıyı test et** aynı kontrolü kendi ayarlarıyla yapar.
@@ -49,9 +52,13 @@ Platform *Cloud Run servisi* ya da *Cloud Run worker pool*; proje, bölge ve adl
 
 Platform *Cloud Run job*; job'u, çalıştırmalarını ve görevlerini Cloud Run Viewer ile (`run.jobs.get`, `run.executions.list`, `run.tasks.list`), görevlerin loglarını Logs Viewer ile, Cloud Scheduler tetikleyicilerini Cloud Scheduler Viewer ile okur. Override'larla çalıştırmak, çalıştırmaları durdurmak ve silmek Cloud Run Developer ister (`run.jobs.runWithOverrides`, `run.executions.cancel`, `run.executions.delete`); Cloud Run `iam.serviceAccounts.actAs` isterse job'un servis hesabında Service Account User da gerekir. Bir tetikleyiciyi duraklatmak Cloud Scheduler Admin ister.
 
+### ECS, Lambda, Container Apps ve App Service
+
+Platformu seç ve servisin adını gir. Bölgeyi ya da aboneliği boş bırakırsan bağlantıdan gelir; ECS için ayrıca kümenin adını, Azure için kaynak grubunu gir. Okumak **Kaynakları göster**, ölçeklemek, yayınlamak ve işleri çalıştırmak **Ölçekle, yayınla ve çalıştır** yetkilerini gerektirir. Bulutun kartındaki **Gereken yetkiler** [ikisini de hazırlar](48-clouds.md#bağlantının-ihtiyaç-duyduğu-yetkiler). Aralarındaki farklar için bkz. [Her servis neler yapabilir](48-clouds.md#her-servis-neler-yapabilir).
+
 ### Kubernetes (GKE ya da on-prem)
 
-wizmoni'ye tek bir namespace'in iş yüklerini okuyup ölçekleyebilen ve başka hiçbir şey yapamayan bir servis hesabı ver:
+Bir GKE, EKS ya da AKS kümesini, token saklamadan, [bulutunun bağlantısından](48-clouds.md#buluttaki-kubernetes) seçebilirsin. Kümenin içindeki yetkiler iki durumda da aynıdır. wizmoni'ye tek bir namespace'in iş yüklerini okuyup ölçekleyebilen ve başka hiçbir şey yapamayan bir servis hesabı ver:
 
 ```yaml
 apiVersion: v1
@@ -90,6 +97,17 @@ Bir CronJob worker'ı için role şu kuralları, job'ların loglarını okumak i
     verbs: [get, list, create, patch, delete]
 ```
 
+Bu namespace'teki bir proxy'de [adres engellemek](31-security.md#adres-engelleme) için şu kuralları da ekle. İkincisi yalnızca yollarını kümeden okuyan bir Traefik içindir:
+
+```yaml
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get, create, patch]
+  - apiGroups: [traefik.io]
+    resources: [middlewares, ingressroutes]
+    verbs: [get, create, patch, delete]
+```
+
 - **wizmoni küme içinde** — pod'unu `serviceAccountName: wizmoni` ile çalıştır ve worker'ın API URL'ini boş bırak: pod'un token'ı ve CA'sı kullanılır.
 - **wizmoni küme dışında** — API URL'i (`kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}'`), bir token (`kubectl -n workers create token wizmoni --duration=8760h` ya da uzun ömürlü bir servis hesabı token secret'ı) ve kümenin CA'sı (`kubectl config view --raw --minify -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' | base64 -d`).
 
@@ -115,7 +133,8 @@ URL ve endpoint'in istedikleri: başlıklar, basic ya da bearer kimlik doğrulam
 
 - **Aynı özel ağ** — sunucunun adresi ve 5432 portu, bir izleme rolüyle: `CREATE ROLE wizmoni LOGIN PASSWORD '…'; GRANT pg_monitor TO wizmoni;` ve `pg_hba.conf` içinde yalnızca wizmoni'nin adresinden girişe izin veren bir satır. `prefer` SSL modu, sunucu sunuyorsa TLS kullanır.
 - **TLS** — `require` sertifikayı kontrol etmeden şifreler; `verify-full` onu TLS bölümündeki CA'ya ve ana makine adına göre doğrular, ağlar arasında doğru seçim budur.
-- **Cloud SQL ya da başka bir yönetilen servis** — özel IP'si ya da Cloud SQL Auth Proxy'nin adresi, verdiği ve `pg_monitor` yetkisi olan bir kullanıcı (Cloud SQL'de `cloudsqlsuperuser` bunu verir), **Çalıştığı yer** *Diğer*. Orada sunucunun log dosyaları okunamaz; loglar proje ayarlıysa Cloud Logging'den gelir, değilse hiç gelmez.
+- **Cloud SQL, RDS, Aurora ya da Azure Database for PostgreSQL** — özel adresi ya da Cloud SQL Auth Proxy'nin adresi ve `pg_monitor` yetkisi olan bir kullanıcı; bu yetkiyi servisin yöneticisi verebilir. Servisi **Çalıştığı yer** alanında seç: durumu, boyutu, depolaması, yedekleri ve logları o zaman buluttan gelir.
+- **Başka bir yönetilen servis** — adresi ve verdiği bir kullanıcı, **Çalıştığı yer** *Diğer*. Logları okunamaz.
 - **Yedekler** `pg_dump`'ı wizmoni sunucusundan çalıştırır; istemcisi en az sunucunun ana sürümünde olmalıdır. Bkz. [PostgreSQL'i izlemek](25-postgres.md).
 
 ## Loglar, Explorer ve sertifikalar
@@ -124,7 +143,9 @@ wizmoni'nin bir sunucunun kendi protokolünün yanında neleri okuyabileceği **
 
 | Nerede çalışıyor | Loglar için gereken | Platform soruları ve revizyonlar için gereken |
 |---|---|---|
-| Compute Engine, Cloud Run, Memorystore | Google Cloud bağlantısında `roles/logging.viewer` | Compute Viewer, Cloud Run Viewer (dağılımları değiştirmek için Cloud Run Developer), Memorystore Redis Viewer |
+| Compute Engine, Cloud Run, Cloud SQL, Memorystore | Google Cloud bağlantısında `roles/logging.viewer` | Compute Viewer, Cloud Run Viewer (dağılımları değiştirmek için Cloud Run Developer), Cloud SQL Viewer, Memorystore Redis Viewer |
+| ECS, Lambda, EC2, RDS, ElastiCache | [AWS ilkesinin](48-clouds.md#bağlantının-ihtiyaç-duyduğu-yetkiler) **Logları oku** yetkileri | **Kaynakları göster**; sürüm değiştirmek için **Ölçekle, yayınla ve çalıştır** |
+| Container Apps, App Service, Azure makineleri, PostgreSQL'i ve Redis'i | [Azure rolünün](48-clouds.md#bağlantının-ihtiyaç-duyduğu-yetkiler) **Logları oku** yetkileri ve bir Log Analytics çalışma alanına giden loglar ([Logs Explorer](23-logs.md)) | **Kaynakları göster**; sürüm değiştirmek için **Ölçekle, yayınla ve çalıştır** |
 | Kubernetes, GKE ya da şirket içi | Namespace'te `pods/log` üzerinde `get` | Pod'lar, olaylar, workload ve onun ReplicaSet'leri ya da ControllerRevision'ları üzerinde `get`/`list`; rollout'lar için deployment'larda `patch`; yenilemek için cert-manager `certificates/status` üzerinde `get`/`patch` |
 | Docker | Engine bağlantısı (socket ya da TLS portu) | Aynı bağlantı |
 
@@ -133,16 +154,19 @@ Sertifikalar wizmoni sunucusundan bir TLS el sıkışmasıyla okunur; bu yüzden
 ## Maliyetler
 
 - **Google Cloud** — BigQuery'ye Cloud Billing dışa aktarımı (detaylı kullanım maliyeti); sorguları çalıştıran projede `roles/bigquery.jobUser` ve dışa aktarım dataset'inde `roles/bigquery.dataViewer` ile okunur; tasarruf taraması okuduğu her projede `roles/compute.viewer` ister. Google harcamayı başka hiçbir yerde vermez: ne Budget, ne Cloud Billing ne de Catalog API'leri döndürür.
+- **AWS** — Cost Explorer; AWS her isteği ücretlendirdiği için `ce:GetCostAndUsage` ile günde bir kez okunur.
+- **Azure** — Cost Management; abonelikte *Cost Management Reader* ya da *Reader* rolüyle altı saatte bir okunur.
 - **Şirket içi, Docker ve Kubernetes** — okunacak fatura yoktur: sunucu, bağlantı ya da kaynak başına aylık fiyat gir; wizmoni bunu üzerindeki kaynaklara dağıtır. Bkz. [Maliyetler](30-costs.md).
 
 ## Güvenlik
 
-- **Google Cloud** — açık port taraması güvenlik duvarı kurallarını ve VM'leri her projede `roles/compute.viewer` ile okur. Servis hesabı anahtarlarının gerçek oluşturulma tarihleri, hesabın bağlı olduğu projede `roles/iam.serviceAccountViewer` ile IAM'den gelir. Denetim dışa aktarımı Cloud Storage'a bucket üzerinde `roles/storage.objectCreator` ile, BigQuery'ye dataset üzerinde `roles/bigquery.dataEditor` ile yazar. Google Workspace ile tek oturum açma, Web application türünde bir OAuth istemcisi kullanır.
-- **Şirket içi, Docker ve Kubernetes** — okunacak bir güvenlik duvarı API'si yoktur, bu yüzden portlar taranmaz; sertifikalar, token'lar ve saklanan gizli bilgiler aynı şekilde denetlenir. Denetim olayları TLS üzerinden (gerekirse kendi CA'nla) bir webhook'a, Splunk'a ya da bir syslog sunucusuna gidebilir; tek oturum açma da hem wizmoni'nin hem de tarayıcıların HTTPS üzerinden ulaşabildiği Keycloak ya da Authentik gibi herhangi bir OpenID Connect sağlayıcısıyla çalışır. Bkz. [Güvenlik](31-security.md).
+- **Google Cloud, AWS ve Azure** — [Bulut sekmesi](31-security.md#bulut-güvenliği) bir hesabın tamamını denetler: rolleri, anahtarları, güvenlik duvarı kurallarını, depolamayı, veritabanlarını, kümeleri ve kayıtları. Bulduklarını onarabilir de. Yetkiler, [Gereken yetkiler](48-clouds.md#bağlantının-ihtiyaç-duyduğu-yetkiler) penceresindeki **Güvenliği denetle** ve **Güvenlik sorunlarını düzelt** yetkileridir.
+- **Google Cloud** — açık port taraması güvenlik duvarı kurallarını ve VM'leri her projede `roles/compute.viewer` ile okur. Rollerin, bucket'ların, Cloud SQL'in ve Cloud Run'ın da kontrol edilmesi için `roles/iam.securityReviewer` ver. VPC güvenlik duvarında ya da Cloud Armor'da adres engellemek [kendi yetkilerini](31-security.md#gereken-yetkiler) ister. Servis hesabı anahtarlarının gerçek oluşturulma tarihleri, hesabın bağlı olduğu projede `roles/iam.serviceAccountViewer` ile IAM'den gelir. Denetim dışa aktarımı Cloud Storage'a bucket üzerinde `roles/storage.objectCreator` ile, BigQuery'ye dataset üzerinde `roles/bigquery.dataEditor` ile yazar. Google Workspace ile tek oturum açma, Web application türünde bir OAuth istemcisi kullanır.
+- **Şirket içi, Docker ve Kubernetes** — okunacak bir güvenlik duvarı API'si yoktur; onun yerine derin bir [tarama](31-security.md#ne-kadar-derin) kendi kaynaklarının genel adreslerinde 46 bilinen portu dener. Ayarlar, sürümler, sertifikalar, token'lar ve saklanan gizli bilgiler aynı şekilde denetlenir. Adresler proxy'nde ya da bir sunucunun wizmoni'den okuduğu listeyle engellenir. Denetim olayları TLS üzerinden (gerekirse kendi CA'nla) bir webhook'a, Splunk'a ya da bir syslog sunucusuna gidebilir; tek oturum açma da hem wizmoni'nin hem de tarayıcıların HTTPS üzerinden ulaşabildiği Keycloak ya da Authentik gibi herhangi bir OpenID Connect sağlayıcısıyla çalışır. Bkz. [Güvenlik](31-security.md).
 
 ## Yedekler, flow'lar ve asistan
 
-- **Yedekler** — Google Cloud'da sürümlemesi açık bir bucket; on-prem'de bir SFTP sunucusu ya da bağlanmış bir NAS klasörü; ikisinde de 3-2-1 için diğer konumdaki bir hedefe **ayrıca şuraya kopyala**. Bkz. [Yedekler](09-backups.md).
+- **Yedekler** — bulutta sürümlemesi açık bir bucket ya da Blob kapsayıcısı; on-prem'de bir SFTP sunucusu ya da bağlanmış bir NAS klasörü; ikisinde de 3-2-1 için diğer konumdaki bir hedefe **ayrıca şuraya kopyala**. Bkz. [Yedekler](09-backups.md).
 - **Flow'lar** — zamanlamalar ve aralıklar her yerde wizmoni'nin içinde çalışır. wizmoni'nin adresi ona açıksa Google Cloud'da Cloud Scheduler bir seçenektir; on-prem'de bir crontab ya da bir Kubernetes CronJob'u aynı işi yapar. Bkz. [Flow'lar ve otomatik ölçekleme](08-flows.md).
 - **Asistan** — API motoru `api.anthropic.com`'a giden HTTPS ister (trafik bir vekilden geçiyorsa `HTTPS_PROXY` ayarla). Eşleştirilmiş makineler wizmoni'ye kendileri bağlanır; bu yüzden wizmoni'nin onlara bir yola ihtiyacı yoktur. Bkz. [Claude asistanı](11-assistant.md).
 - **Sandbox test çalıştırmaları** — kopyaladıkları ortamdan hiçbir şey istemez: bir kişinin eşleştirilmiş makinesinde Docker'da çalışırlar; o makine tanımın adını verdiği imajları kendi registry'lerinden çeker (özel bir registry için orada `docker login` gerekir) ve test isteklerini yalnızca `127.0.0.1` üzerindeki kendi konteynerlerine gönderir. Bkz. [Testler](37-tests.md#makinendeki-bir-sandboxta).
@@ -159,7 +183,7 @@ Salt okunur başla ve adım adım genişlet:
 
 1. NATS sunucusunu **yalnızca izleme URL'iyle** ekle. Toplamalar dört HTTP uç noktasını okur; NATS'a hiçbir şey yazılmaz.
 2. Subject'leri, göz atmayı ya da yedekleri isteyene kadar **istemci URL'ini** boş bırak; sonra da yalnızca okuyabilen bir kullanıcı kullan.
-3. Worker'larda *Yok* platformuyla ya da okuyabilen ama güncelleyemeyen bir kimlik bilgisiyle başla: Cloud Run Viewer ve Monitoring Viewer ya da yalnızca `get` ve `list` içeren bir Kubernetes rolü. Daha fazlasını verene kadar ölçekleme platformun kendi reddiyle başarısız olur.
+3. Worker'larda *Yok* platformuyla ya da okuyabilen ama güncelleyemeyen bir kimlik bilgisiyle başla: Cloud Run Viewer ve Monitoring Viewer, AWS'de ya da Azure'da **Kaynakları göster** yetkileri ya da yalnızca `get` ve `list` içeren bir Kubernetes rolü. Daha fazlasını verene kadar ölçekleme platformun kendi reddiyle başarısız olur.
 4. Yeni flow'lar kapalı ve dry run'da başlar; kaydettikleri gerekçeler doğru görünene kadar öyle tut.
 
 <!-- foot -->

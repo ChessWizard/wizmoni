@@ -3,11 +3,11 @@
 import { z } from 'zod';
 import type { FlowForm } from '@/core/botflow/model';
 import { flowFormSchema } from '@/core/botflow/model';
-import { MAX_DESIGN_FLOWS, MAX_DESIGN_TURNS, MAX_FLOW_PROMPT } from '@/core/botflow/plan';
+import { MAX_DESIGN_FLOWS, MAX_DESIGN_TURNS } from '@/core/botflow/plan';
 import type { AdvicePayload, AdviceStepView, AdviceTarget } from '@/core/bots/advice';
 import { withSettings } from '@/core/bots/advice';
-import { MAX_DESIGN_REFERENCE } from '@/core/bots/design';
-import { describeError } from '@/core/format/errors';
+import { toldFailure } from '@/core/claude/attempts';
+import { TEXT_TOO_LONG, claudeQuestion, claudeText } from '@/core/claude/text';
 import { audit } from '@/services/audit/log';
 import { requireFeature } from '@/services/auth/guard';
 import type { AdviceListItem, AdviceSubject, AdviceView, AdvisorData } from '@/services/bots/advisor';
@@ -146,9 +146,9 @@ export async function openAdviceFlowAction(id: string, open: unknown): Promise<A
 }
 
 const designSchema = z.object({
-  prompt: z.string().trim().max(MAX_FLOW_PROMPT, 'botflow.claude.promptLong').default(''),
-  reference: z.string().max(MAX_DESIGN_REFERENCE, 'bots.design.error.reference').default(''),
-  earlier: z.array(z.string().max(MAX_FLOW_PROMPT * 2)).max(MAX_DESIGN_TURNS).default([]),
+  prompt: claudeQuestion().default(''),
+  reference: claudeText().default(''),
+  earlier: z.array(claudeText()).max(MAX_DESIGN_TURNS).default([]),
   current: z.array(z.object({ id: z.string().min(1).max(64), form: flowFormSchema })).max(MAX_DESIGN_FLOWS).default([]),
   files: fileIdsSchema,
   open: z.unknown().optional(),
@@ -161,7 +161,7 @@ export async function designAdviceFlowAction(id: string, input: z.input<typeof d
   const parsed = designSchema.safeParse(input);
   if (!parsed.success) {
     const message = parsed.error.issues[0]?.message ?? '';
-    return { error: /^(botflow|bots)\./.test(message) ? message : 'botflow.error.invalid' };
+    return { error: message === TEXT_TOO_LONG || /^(botflow|bots)\./.test(message) ? message : 'botflow.error.invalid' };
   }
   const { files, open, ...request } = parsed.data;
   return settleOrDefer(user.id, async () => {
@@ -172,7 +172,7 @@ export async function designAdviceFlowAction(id: string, input: z.input<typeof d
       await audit('bots.flow.designed', { bot: payload.bot?.name ?? '', flows: design.flows.filter((flow) => flow.returned).length, steps: design.flows.reduce((sum, flow) => sum + (flow.returned ? flow.form.definition.steps.length : 0), 0), model: design.model }, { userId: user.id });
       return design;
     } catch (error) {
-      return { error: describeError(error) };
+      return { error: toldFailure(error) };
     }
   });
 }

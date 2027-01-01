@@ -14,9 +14,13 @@ Bir servisin neyi yayına aldığı, trafiğinin nereye gittiği ve sertifikalar
 | Cloud Run worker pool | Revizyonlar ve instance payları; her revizyonun ayarları ve karşılaştırması | Instance dağılımı; yeni revizyon; kullanılmayan revizyonu silme |
 | Kubernetes deployment | Rollout geçmişi: her revizyon imajı ve pod'larıyla | Yeniden başlatma, duraklatma, sürdürme, bir revizyona geri dönme |
 | Kubernetes stateful set | Revizyon geçmişi | — |
-| Docker, Compute Engine | — | — |
+| Amazon ECS servisi | İmajı, boyutu ve çalıştırdığı görevlerle görev tanımları | Yeni revizyon; yeniden başlatma; eski bir revizyona dönme |
+| AWS Lambda | Takma adları (alias) ve takma adın verdiği payla fonksiyonun sürümleri | Takma adla yazılmış bir fonksiyonda: iki sürüm arasındaki dağılım ve geri dönme. Container imajı çalıştırıyorsa yeni sürüm |
+| Azure Container Apps | İmajı, kopyaları, etiketleri ve trafik payıyla revizyonlar; her revizyonun ayarları ve karşılaştırması | Yeni revizyon; yeniden başlatma; geri dönme. Çoklu revizyon modunda trafik dağılımı |
+| Azure App Service | İmajı, durumu ve istek payıyla deployment slotları | Slotların payı; bir slotu production ile değiştirme; yeniden başlatma; container çalıştırıyorsa yeni imaj |
+| Docker, sanal makineler | — | — |
 
-Her değişiklik dışarıya dönük bir işlemdir; bu yüzden neyin değiştiğini söyleyen bir onaydan geçer ve önce **Denetle (dry run)** yapılır: Cloud Run yeni dağılımı uygulamadan doğrular, Kubernetes değişikliği sunucu tarafında dry run olarak çalıştırır. Bir dağılım tam sayı yüzdeler kullanmalı, toplamı 100 olmalı ve her revizyon bir kez geçmelidir. Yapılan bir değişiklik, yerini aldığı dağılımla birlikte denetim kaydına yazılır ve **wizmoni'den yapılan değişiklikler**i izleyen kanallara bildirilir.
+Her değişiklik dışarıya dönük bir işlemdir; bu yüzden neyin değiştiğini söyleyen bir onaydan geçer ve önce **Denetle (dry run)** yapılır: Cloud Run yeni dağılımı uygulamadan doğrular, Kubernetes değişikliği sunucu tarafında dry run olarak çalıştırır. AWS ve Azure çoğu değişiklik için böyle bir deneme sunmaz; orada wizmoni o anki durumu okur ve neyin farklı olacağını gösterir. Bir dağılım tam sayı yüzdeler kullanmalı, toplamı 100 olmalı ve her revizyon bir kez geçmelidir. Yapılan bir değişiklik, yerini aldığı dağılımla birlikte denetim kaydına yazılır ve **wizmoni'den yapılan değişiklikler**i izleyen kanallara bildirilir.
 
 ### Cloud Run revizyonları ayrıntılı
 
@@ -25,6 +29,17 @@ Her değişiklik dışarıya dönük bir işlemdir; bu yüzden neyin değiştiğ
 - **Etiketler** bir revizyona trafik payı olmadan kendi URL'sini verir; başka bir revizyondaki etiket buraya taşınır. **Sil**, trafik almayan, etiketi olmayan ve en yeni olmayan bir revizyonu kaldırır; geri alınamaz.
 - Deploy için servis üzerinde `roles/run.developer` ve servisin çalıştığı servis hesabı üzerinde `iam.serviceAccounts.actAs` gerekir; okumak için `roles/run.viewer` yeterlidir. CI ile deploy edilen bir servis CI ile deploy edilmeye devam eder: bir sonraki CI çalışması burada değiştirileni ezer.
 - Her deploy, etiket ve silme denetim kaydına (değişen alanlarla, değişken değerleri olmadan) yazılır ve **Revizyon değişikliği** olarak bildirilir.
+
+### ECS, Lambda, Container Apps ve App Service
+
+| Servis | Yeni sürüm nasıl oluşur | Geri dönüş nasıl çalışır | Bilmekte fayda var |
+|---|---|---|---|
+| ECS | Görev tanımının yeni bir revizyonu kaydedilir ve servis ona geçer | Servis eski görev tanımını yeniden çalıştırır. Kaydı silinmiş bir tanım çalıştırılamaz | ECS servisinde revizyon başına pay yoktur: bir deployment görevlerin tümünü değiştirir |
+| Lambda | Değişkenler ya da imaj değiştirilir, sonra bir sürüm yayınlanır ve takma ad ona yönlendirilir | Takma ad eski sürüme yönlendirilir | Fonksiyonu takma adıyla yaz, örneğin `orders:live`. Takma ad yoksa her çağrı en yeni koda gider. Bir takma ad çağrıları en çok iki sürüm arasında paylaştırır, `$LATEST` ile hiç paylaştırmaz |
+| Container Apps | Şablon değiştirilir, bu da bir revizyon oluşturur | Çoklu revizyon modunda trafiğin tümü eski revizyona gider; tekli modda onun şablonu `back-…` adıyla en yeni revizyon olur | Trafik yalnızca Azure'da açtığın çoklu revizyon modunda paylaştırılabilir |
+| App Service | Yeni imaj yazılır ve uygulama yeniden başlar | Slot production ile yer değiştirir | Slotlar Standard ya da daha üst bir plan ister |
+
+Bu değişiklikler, bağlantıda **Gereken yetkiler → Ölçekle, yayınla ve çalıştır** altındaki yetkileri ister ([Google Cloud, AWS ve Azure](48-clouds.md#bağlantının-ihtiyaç-duyduğu-yetkiler)).
 
 ## Sertifikalar
 

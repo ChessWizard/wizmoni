@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { BOT_TEXT_MAX } from '../bots/limits';
 import type { FlowClosed } from './schedule';
 
 export const STEP_KINDS = ['message', 'ask', 'form', 'template', 'branch', 'set', 'request', 'claude', 'wait', 'verify', 'notify', 'handoff', 'flow', 'end'] as const;
@@ -19,8 +20,11 @@ export type FieldType = (typeof FIELD_TYPES)[number];
 export const TEMPLATE_CATEGORIES = ['utility', 'marketing', 'authentication'] as const;
 export type TemplateCategory = (typeof TEMPLATE_CATEGORIES)[number];
 
-export const TEMPLATE_BUTTONS = ['reply', 'link', 'copy', 'phone', 'form', 'contact'] as const;
+export const TEMPLATE_BUTTONS = ['reply', 'link', 'copy', 'phone', 'form', 'contact', 'call', 'catalog', 'products', 'other'] as const;
 export type TemplateButtonType = (typeof TEMPLATE_BUTTONS)[number];
+
+export const TEMPLATE_HEADERS = ['none', 'text', 'image', 'video', 'document', 'location', 'product'] as const;
+export type TemplateHeaderKind = (typeof TEMPLATE_HEADERS)[number];
 
 export const RULE_OPS = ['is', 'isnt', 'contains', 'oneof', 'gt', 'lt', 'filled', 'empty'] as const;
 export type RuleOp = (typeof RULE_OPS)[number];
@@ -114,6 +118,17 @@ export type FlowOption = z.infer<typeof optionSchema>;
 
 export const headerSchema = z.object({ kind: z.enum(HEADER_KINDS).default('none'), text: text(300), url: text(2000), filename: text(240) });
 export type FlowHeader = z.infer<typeof headerSchema>;
+
+export const templateHeaderSchema = headerSchema.extend({
+  kind: z.enum(TEMPLATE_HEADERS).catch('none').default('none'),
+  lat: text(200),
+  lng: text(200),
+  place: text(300),
+  address: text(400),
+  catalog: text(64),
+  product: text(200),
+});
+export type TemplateHeader = z.infer<typeof templateHeaderSchema>;
 
 export const cardSchema = z.object({
   id,
@@ -232,10 +247,12 @@ export const templateStepSchema = z.object({
   language: z.string().trim().max(10).default('tr'),
   category: z.enum(TEMPLATE_CATEGORIES).default('utility'),
   named: z.boolean().default(false),
-  header: headerSchema.default(noHeader),
+  header: templateHeaderSchema.default(() => templateHeaderSchema.parse({})),
   text: text(4000),
+  values: z.record(z.string().max(120), z.string().max(1024, 'botflow.error.long')).default({}),
   footer: text(300),
   buttons: z.array(templateButtonSchema).max(12).default([]),
+  products: z.array(productSchema).max(40).default([]),
   cards: z.array(cardSchema).max(12).default([]),
   offer: text(100),
   offerMinutes: z.number().int().min(0).max(TIMEOUT_MAX_MINUTES).default(0),
@@ -276,7 +293,7 @@ export const claudeStepSchema = z.object({
   ...base,
   kind: z.literal('claude'),
   use: z.enum(CLAUDE_USES).default('answer'),
-  instruction: text(4000),
+  instruction: text(BOT_TEXT_MAX),
   saveAs: variable,
   options: z.array(optionSchema).max(20).default([]),
   sample: text(2000),
@@ -436,12 +453,21 @@ export function waitsForChoice(step: FlowStep): boolean {
   return (step.kind === 'message' || step.kind === 'template') && optionsOf(step).length > 0;
 }
 
+export function takesOrders(step: FlowStep): boolean {
+  if (step.kind === 'message') return step.action.type === 'products';
+  return step.kind === 'template' && step.category !== 'authentication' && (step.header.kind === 'product' || step.buttons.some((button) => button.type === 'catalog' || button.type === 'products'));
+}
+
+export function waitsForAnswer(step: FlowStep): boolean {
+  return step.kind === 'template' && (takesOrders(step) || step.buttons.some((button) => button.type === 'form' || button.type === 'contact'));
+}
+
 function hasNext(step: FlowStep): boolean {
   if (step.kind === 'handoff' || step.kind === 'end' || step.kind === 'branch') return false;
   if (step.kind === 'flow') return step.returns;
   if (step.kind === 'claude') return step.use !== 'pick';
   if (step.kind === 'message') return !waitsForChoice(step);
-  if (step.kind === 'template') return !waitsForChoice(step) || step.buttons.some((button) => button.type === 'form' || button.type === 'contact');
+  if (step.kind === 'template') return !waitsForChoice(step) || waitsForAnswer(step);
   return true;
 }
 
@@ -572,6 +598,10 @@ export function linkedFlows(definition: FlowDefinition): string[] {
   return [...new Set(definition.steps.flatMap((step) => (step.kind === 'flow' && step.flow ? [step.flow] : [])))];
 }
 
+export function sendsTemplates(definition: Pick<FlowDefinition, 'steps'>): boolean {
+  return definition.steps.some((step) => (step.kind === 'template' || step.kind === 'verify') && step.template.trim() !== '');
+}
+
 export function savedVariables(definition: FlowDefinition): string[] {
   const out = new Set<string>();
   for (const step of definition.steps) {
@@ -588,9 +618,10 @@ export function savedVariables(definition: FlowDefinition): string[] {
       out.add('contact_name');
       out.add('contact_phone');
     }
-    if (step.kind === 'message' && step.action.type === 'products') {
+    if (takesOrders(step)) {
       out.add('order_items');
       out.add('order_total');
+      out.add('order_note');
     }
   }
   return [...out].sort();

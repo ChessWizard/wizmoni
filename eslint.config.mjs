@@ -7,9 +7,11 @@ const config = [
     ignores: [
       '.next/**',
       '.next-*/**',
+      'dist/**',
       'node_modules/**',
       'src/generated/**',
       'docs/**',
+      'public/wizmoni-sdk/**',
       '.wizmoni/**',
     ],
   },

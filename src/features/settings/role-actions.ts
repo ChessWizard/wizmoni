@@ -2,7 +2,6 @@
 
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
-import { ADVICE_PROMPT_MAX } from '@/core/auth/advisor';
 import type { CleanAdvice } from '@/core/auth/advisor';
 import { PROJECT_ROLES } from '@/core/auth/access';
 import type { Claims } from '@/core/auth/claims';
@@ -10,6 +9,8 @@ import { DEFAULT_CLAIMS, EDITABLE_ROLES, claimsFrom, givesTooMuch, overridesAgai
 import { ROLES, canAssign, canManagePerson } from '@/core/auth/roles';
 import type { AssistantGrants } from '@/core/claude/access';
 import { ASSISTANT_GRANTS, DEFAULT_ASSISTANT, grantsAbove } from '@/core/claude/access';
+import { toldFailure } from '@/core/claude/attempts';
+import { textProblem } from '@/core/claude/text';
 import { audit } from '@/services/audit/log';
 import { adviseAccess } from '@/services/auth/advisor';
 import { assistantGrantsOf, resetAssistantTemplate, saveAssistantTemplate } from '@/services/auth/assistant-access';
@@ -129,10 +130,12 @@ export async function personHistoryAction(userId: string): Promise<PersonEvent[]
 
 export async function adviseAccessAction(userId: string | null, prompt: string, files: unknown = []): Promise<{ advice: CleanAdvice; model: string } | { error: string }> {
   const actor = await requirePermission('admin');
-  const text = prompt.trim().slice(0, ADVICE_PROMPT_MAX);
+  const text = prompt.trim();
   if (text.length < 8) return { error: 'claims.advice.error.short' };
+  const long = textProblem(text);
+  if (long) return { error: long };
   const language = await getLocale();
-  const result = await withRequestFiles(fileIdsSchema.parse(files), { ownerId: actor.id, place: 'access', projectId: null }, (attached) => adviseAccess({ actorId: actor.id, actorRole: actor.role, userId, prompt: text, language, files: attached }));
+  const result = await withRequestFiles(fileIdsSchema.parse(files), { ownerId: actor.id, place: 'access', projectId: null }, (attached) => adviseAccess({ actorId: actor.id, actorRole: actor.role, userId, prompt: text, language, files: attached })).catch((error: unknown) => ({ error: toldFailure(error) }));
   if ('error' in result) return result;
   await audit('access.advised', { userId, role: result.advice.role, changes: result.advice.changes.length, projects: result.advice.projects.length, model: result.model }, { userId: actor.id });
   return result;

@@ -1,4 +1,6 @@
-import type { WidgetQuery } from '@/core/dashboards/model';
+import type { Access } from '@/core/auth/claims';
+import { allows } from '@/core/auth/claims';
+import type { DashboardRange, WidgetQuery } from '@/core/dashboards/model';
 import type { BudgetLevel } from '@/core/costs/budgets';
 import type { Severity } from '@prisma/client';
 import { checkSeries } from '@/core/observe/rules';
@@ -7,7 +9,10 @@ import { budgetRows } from '@/services/costs/budgets';
 import { prisma } from '@/services/db/client';
 import { incidentsBetween, incidentsPage } from '@/services/incidents/read';
 import { projectLive } from '@/services/live/views';
-import type { PeriodRead } from '@/services/dashboards/data';
+import type { PeriodRead, RankingData, StatesData } from '@/services/dashboards/measures';
+import { rankingData, statesData } from '@/services/dashboards/measures';
+import type { CertificatesData, CostsData, DeploysData, OnCallData, PipelinesData, SecurityData } from '@/services/dashboards/records';
+import { certificatesData, costsData, deploysData, onCallData, pipelinesData, securityData } from '@/services/dashboards/records';
 import { readWindow } from '@/services/metrics/store';
 import { sloAt, sloRows } from '@/services/slo/manage';
 
@@ -78,7 +83,15 @@ export interface BudgetData {
   month: string;
 }
 
-export type WidgetData = FindingsData | IncidentsData | SloData | CheckData | ResourcesData | BudgetData;
+export type WidgetData = FindingsData | IncidentsData | SloData | CheckData | ResourcesData | BudgetData | RankingData | StatesData | OnCallData | DeploysData | PipelinesData | SecurityData | CertificatesData | CostsData;
+
+export interface WidgetScope {
+  range: DashboardRange;
+  period: PeriodRead | null;
+  now: number;
+  /** Whose rights decide what a widget may read beyond the board itself. */
+  access: Access | null;
+}
 
 const SEVERITY_ORDER: Record<Severity, number> = { CRIT: 0, WARN: 1, INFO: 2 };
 
@@ -212,7 +225,8 @@ async function budget(projectId: string, id: string, now: number): Promise<Budge
   };
 }
 
-export async function widgetData(projectId: string, query: WidgetQuery, now = Date.now(), period: PeriodRead | null = null): Promise<WidgetData> {
+export async function widgetData(projectId: string, query: WidgetQuery, scope: Partial<WidgetScope> = {}): Promise<WidgetData> {
+  const { range = '6h', period = null, now = Date.now(), access = null } = scope;
   switch (query.kind) {
     case 'findings':
       return findings(projectId, query, period);
@@ -226,5 +240,21 @@ export async function widgetData(projectId: string, query: WidgetQuery, now = Da
       return resources(projectId, query.ids);
     case 'budget':
       return budget(projectId, query.id, period ? period.to - 1 : now);
+    case 'ranking':
+      return rankingData(projectId, query, range, period, now);
+    case 'states':
+      return statesData(projectId, query, range, period, now);
+    case 'oncall':
+      return onCallData(projectId, query, now);
+    case 'deploys':
+      return deploysData(projectId, query, period);
+    case 'pipelines':
+      return pipelinesData(projectId, query, period, now);
+    case 'security':
+      return securityData(projectId, query, period, now);
+    case 'certificates':
+      return certificatesData(projectId, query, access !== null && allows(access, 'security.keys'), now);
+    case 'costs':
+      return costsData(projectId, query, period, now);
   }
 }

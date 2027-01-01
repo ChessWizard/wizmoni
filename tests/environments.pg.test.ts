@@ -95,6 +95,7 @@ describe.skipIf(!url)('environments on PostgreSQL', () => {
 
   const clean = async () => {
     const { prisma } = await load();
+    await prisma.appEnvironment.deleteMany({ where: { project: { slug } } });
     await prisma.project.deleteMany({ where: { slug } });
     await prisma.user.deleteMany({ where: { email: { endsWith: domain } } });
   };
@@ -295,9 +296,52 @@ describe.skipIf(!url)('environments on PostgreSQL', () => {
     const found = await actions.foundValuesAction(project.id, id);
     expect('values' in found && found.values.map((item) => [item.name, item.type, item.known])).toEqual([['OLD_URL', 'config', false], ['OLD_PASSWORD', 'password', false]]);
     expect(JSON.stringify(found)).not.toContain('correct-horse');
-    expect(await actions.adoptValuesAction(project.id, id, [{ name: 'OLD_URL', type: 'config' }, { name: 'OLD_PASSWORD', type: 'password' }, { name: 'MISSING', type: 'config' }])).toMatchObject({ names: ['OLD_URL', 'OLD_PASSWORD'] });
+    const adopt = { op: 'adopt' as const, targetId: id, picks: [{ name: 'OLD_URL', type: 'config' as const }, { name: 'OLD_PASSWORD', type: 'password' as const }, { name: 'MISSING', type: 'config' as const }] };
+    signIn(await person('plain', 'DEVELOPER', { secrets: 'none' }));
+    expect(await actions.changeEnvironmentAction(project.id, environment.id, adopt)).toMatchObject({ error: 'env.error.forbidden' });
+    signIn(owner);
+    expect(await actions.changeEnvironmentAction(project.id, environment.id, adopt)).toMatchObject({ ok: 'env.adopted', names: ['OLD_URL', 'OLD_PASSWORD'] });
     expect((await screen(owner, project.id)).environments[0].targets[0]).toMatchObject({ state: 'synced', picked: ['OLD_URL', 'OLD_PASSWORD'] });
     expect(await prisma.envEntry.count({ where: { environmentId: environment.id } })).toBe(2);
+    expect(await actions.changeEnvironmentAction(project.id, environment.id, adopt)).toMatchObject({ ok: 'env.unchanged', names: [] });
+  });
+
+  it('takes over the values of a target in a protected environment only after an approval', async () => {
+    const { prisma, actions, project, owner, environment } = await setup({ protected: true });
+    remote.values.set('OLD_PASSWORD', { value: 'correct-horse-battery', kind: 'variable' });
+    const id = await target(project.id, environment.id);
+    signIn(await person('admin', 'ADMIN'));
+    const asked = await actions.changeEnvironmentAction(project.id, environment.id, { op: 'adopt', targetId: id, picks: [{ name: 'OLD_PASSWORD', type: 'password' }] });
+    expect(asked).toHaveProperty('requested');
+    expect(await prisma.envEntry.count({ where: { environmentId: environment.id } })).toBe(0);
+    signIn(owner);
+    const [request] = (await screen(owner, project.id)).requests;
+    expect(request).toMatchObject({ decidable: true, summary: { op: 'adopt', names: ['OLD_PASSWORD'], target: 'GitHub', secrets: true } });
+    expect(await actions.decideRequestAction(project.id, request.id, true, '')).toEqual({ ok: 'env.request.applied' });
+    expect(await prisma.envEntry.findFirstOrThrow({ where: { environmentId: environment.id } })).toMatchObject({ key: 'OLD_PASSWORD', kind: 'secret', version: 1, changedBy: 'admin' });
+  });
+
+  it('shows the one who approves what an import or a copy would bring, without its secrets', async () => {
+    const { prisma, actions, project, owner, environment } = await setup({ protected: true });
+    await actions.saveEnvironmentAction(project.id, null, { name: 'Test', stage: 'staging' });
+    const other = await prisma.appEnvironment.findFirstOrThrow({ where: { projectId: project.id, key: 'test' } });
+    await save(project.id, other.id, 'LOG_LEVEL', 'config', 'debug');
+    await save(project.id, other.id, 'API_TOKEN', 'token', 'token-of-the-test');
+    await actions.changeEnvironmentAction(project.id, environment.id, { op: 'save', id: null, input: { key: 'LOG_LEVEL', type: 'config', value: 'info' } }, { direct: true, note: 'ilk kurulum' });
+    signIn(await person('admin', 'ADMIN'));
+    const entries = [{ key: 'LOG_LEVEL', type: 'config' as const, value: 'warn' }, { key: 'APP_NAME', type: 'config' as const, value: 'x'.repeat(400) }, { key: 'SMTP_PASSWORD', type: 'password' as const, value: 'imported-password' }];
+    expect(await actions.changeEnvironmentAction(project.id, environment.id, { op: 'import', input: { entries, overwrite: true } })).toHaveProperty('requested');
+    expect(await actions.changeEnvironmentAction(project.id, environment.id, { op: 'copy', input: { from: other.id, keys: ['API_TOKEN', 'LOG_LEVEL'] } })).toHaveProperty('requested');
+    expect(await actions.changeEnvironmentAction(project.id, environment.id, { op: 'copy', input: { from: other.id, keys: ['API_TOKEN', 'LOG_LEVEL'], secrets: true, overwrite: true } })).toHaveProperty('requested');
+    signIn(owner);
+    const shown = async () => (await screen(owner, project.id)).requests.map((request) => request.summary);
+    const summaries = await shown();
+    expect(summaries.find((summary) => summary.op === 'import')).toMatchObject({ settings: [{ name: 'LOG_LEVEL', value: 'warn' }, { name: 'APP_NAME', value: `${'x'.repeat(300)}…` }], facts: ['overwrites'] });
+    expect(summaries.filter((summary) => summary.op === 'copy')).toEqual(expect.arrayContaining([expect.objectContaining({ from: 'Test', settings: [{ name: 'LOG_LEVEL', value: 'debug' }], facts: ['secretNames'] }), expect.objectContaining({ facts: ['overwrites', 'secretValues'] })]));
+    expect(JSON.stringify(await prisma.envRequest.findMany({ select: { summary: true, payload: true } }))).not.toMatch(/imported-password|token-of-the-test/);
+    const imported = (await screen(owner, project.id)).requests.find((request) => request.summary.op === 'import');
+    expect(await actions.decideRequestAction(project.id, imported?.id ?? '', true, '')).toEqual({ ok: 'env.request.applied' });
+    expect((await shown()).find((summary) => summary.op === 'import')).toMatchObject({ names: ['LOG_LEVEL', 'APP_NAME', 'SMTP_PASSWORD'], settings: [] });
   });
 
   it('sends changes of a protected environment to a second person', async () => {
@@ -369,6 +413,8 @@ describe.skipIf(!url)('environments on PostgreSQL', () => {
     expect((await pull({}, '?format=yaml')).status).toBe(400);
     expect((await pull({ 'x-real-ip': '192.168.1.1' })).status).toBe(403);
     expect((await pull({ authorization: 'Bearer wze_wrong' })).status).toBe(401);
+    const { askPull } = await import('@/features/environments/pull-check');
+    expect(await askPull('http://wizmoni.test/api/env/pull', async (address) => route.GET(new Request(String(address))))).toEqual({ state: 'ok' });
     const row = await prisma.envToken.findFirstOrThrow();
     await prisma.envToken.update({ where: { id: row.id }, data: { expiresAt: new Date(0) } });
     expect((await pull()).status).toBe(401);
@@ -452,5 +498,144 @@ describe.skipIf(!url)('environments on PostgreSQL', () => {
     expect(await actions.deleteEnvironmentAction(project.id, environment.id, 'yanlış ad')).toMatchObject({ error: 'env.error.confirmName' });
     await prisma.project.delete({ where: { id: project.id } });
     expect(await prisma.envEntry.count({ where: { projectId: project.id } })).toBe(0);
+  });
+
+  const valueOf = async (environmentId: string, key: string) => {
+    const { prisma } = await load();
+    const { currentValues } = await import('@/services/environments/values');
+    const environment = await prisma.appEnvironment.findUniqueOrThrow({ where: { id: environmentId }, include: { store: true } });
+    const entry = await prisma.envEntry.findFirstOrThrow({ where: { environmentId, key } });
+    return { entry, value: (await currentValues(environment, [entry]))[0]?.value ?? null };
+  };
+
+  it('gives an imported value the kind that was chosen for it and forgets its plain past', async () => {
+    const { prisma, actions, project, environment } = await setup();
+    await save(project.id, environment.id, 'API_KEY', 'config', 'plain-and-visible');
+    await save(project.id, environment.id, 'REGION', 'config', 'europe-west1');
+    const entries = [{ key: 'API_KEY', type: 'token' as const, value: 'replaced-secret-value' }, { key: 'REGION', type: 'config' as const, value: 'europe-west1' }];
+    expect(await actions.changeEnvironmentAction(project.id, environment.id, { op: 'import', input: { entries } })).toMatchObject({ ok: 'env.unchanged', names: [] });
+    expect(await actions.changeEnvironmentAction(project.id, environment.id, { op: 'import', input: { entries, overwrite: true } })).toMatchObject({ ok: 'env.imported', names: ['API_KEY'] });
+    const { entry, value } = await valueOf(environment.id, 'API_KEY');
+    expect(entry).toMatchObject({ kind: 'secret', type: 'token', version: 2 });
+    expect(value).toBe('replaced-secret-value');
+    expect(await prisma.envVersion.findMany({ where: { entryId: entry.id, version: 1 } })).toMatchObject([{ value: null }]);
+  });
+
+  it('reads the hints again when only the type of a value changes', async () => {
+    const { project, environment } = await setup();
+    await save(project.id, environment.id, 'MAIN_DB', 'token', 'postgres://app:pw-of-the-app@db.internal/orders');
+    const { entry } = await valueOf(environment.id, 'MAIN_DB');
+    expect(entry.facts).not.toMatchObject({ hint: 'postgres · db.internal/orders' });
+    expect(await save(project.id, environment.id, 'MAIN_DB', 'connection', null, entry.id)).toMatchObject({ ok: 'form.saved' });
+    expect((await valueOf(environment.id, 'MAIN_DB')).entry).toMatchObject({ version: 1, type: 'connection', facts: { hint: 'postgres · db.internal/orders' } });
+  });
+
+  it('lets nobody touch secrets through an import, a copy or a mixed deletion without the right to them', async () => {
+    const { prisma, actions, project, owner, environment } = await setup();
+    await save(project.id, environment.id, 'API_TOKEN', 'token', 'value-of-the-owner');
+    await save(project.id, environment.id, 'LOG_LEVEL', 'config', 'info');
+    const made = await actions.saveEnvironmentAction(project.id, null, { name: 'Test', stage: 'staging' });
+    expect(made).toMatchObject({ key: 'test' });
+    const test = await prisma.appEnvironment.findFirstOrThrow({ where: { key: 'test', projectId: project.id } });
+    const ids = (await prisma.envEntry.findMany({ where: { environmentId: environment.id } })).map((entry) => entry.id);
+    const forbidden = async (change: Parameters<typeof actions.changeEnvironmentAction>[2], environmentId = environment.id) => expect(await actions.changeEnvironmentAction(project.id, environmentId, change)).toEqual({ error: 'env.error.forbidden' });
+
+    signIn(await person('plain', 'DEVELOPER', { secrets: 'none' }));
+    await forbidden({ op: 'import', input: { overwrite: true, entries: [{ key: 'API_TOKEN', type: 'config', value: 'taken-over' }] } });
+    await forbidden({ op: 'copy', input: { from: environment.id, keys: ['API_TOKEN', 'LOG_LEVEL'] } }, test.id);
+    await forbidden({ op: 'delete', ids });
+    expect(await actions.changeEnvironmentAction(project.id, test.id, { op: 'copy', input: { from: environment.id, keys: ['LOG_LEVEL'] } })).toMatchObject({ ok: 'env.copied', names: ['LOG_LEVEL'] });
+
+    signIn(await person('keeper', 'ADMIN', { environments: 'view' }));
+    await forbidden({ op: 'delete', ids });
+    await forbidden({ op: 'import', input: { overwrite: true, entries: [{ key: 'LOG_LEVEL', type: 'token', value: 'now-a-secret' }] } });
+
+    signIn(owner);
+    expect((await valueOf(environment.id, 'API_TOKEN')).value).toBe('value-of-the-owner');
+    expect(await actions.changeEnvironmentAction(project.id, environment.id, { op: 'delete', ids })).toMatchObject({ ok: 'env.valuesDeleted', names: ['API_TOKEN', 'LOG_LEVEL'] });
+  });
+
+  it('starts an environment from another one: settings with their values, secrets as names that wait', async () => {
+    const { prisma, actions, project, owner, environment } = await setup();
+    const { route } = await load();
+    await save(project.id, environment.id, 'LOG_LEVEL', 'config', 'info');
+    await actions.changeEnvironmentAction(project.id, environment.id, { op: 'save', id: null, input: { key: 'API_TOKEN', type: 'token', value: 'production-token', note: 'Ödeme sağlayıcısı', rotateDays: 90 } });
+    expect(await actions.saveEnvironmentAction(project.id, null, { name: 'Test', stage: 'staging' }, { from: environment.id })).toEqual({ ok: 'env.created', key: 'test', copied: 1, waiting: 1 });
+    const test = await prisma.appEnvironment.findFirstOrThrow({ where: { key: 'test', projectId: project.id } });
+    const shown = async () => (await screen(owner, project.id)).environments.find((item) => item.key === 'test');
+    expect((await shown())?.entries).toMatchObject([
+      { key: 'API_TOKEN', kind: 'secret', version: 0, note: 'Ödeme sağlayıcısı', rotateDays: 90, warnings: [], age: 'fresh', twins: [] },
+      { key: 'LOG_LEVEL', value: 'info', version: 1, twins: ['Üretim'] },
+    ]);
+
+    const id = await target(project.id, test.id);
+    const preview = await actions.previewTargetAction(project.id, id);
+    expect(preview).toMatchObject({ preview: { empty: ['API_TOKEN'], changes: [{ name: 'LOG_LEVEL', action: 'add' }] } });
+    await actions.changeEnvironmentAction(project.id, test.id, { op: 'deliver', targetId: id });
+    expect(remote.applied).toEqual([['set LOG_LEVEL']]);
+    const key = await actions.createEnvTokenAction(project.id, test.id, { name: 'web-1' });
+    const pulled = await route.GET(new Request('http://wizmoni.test/api/env/pull', { headers: { authorization: `Bearer ${'token' in key ? key.token : ''}` } }));
+    expect(await pulled.text()).toBe('LOG_LEVEL=info\n');
+
+    const waiting = (await shown())?.entries.find((entry) => entry.version === 0);
+    expect(await save(project.id, test.id, 'API_TOKEN', 'token', 'token-of-the-test', waiting?.id ?? null)).toMatchObject({ ok: 'form.saved', detail: { version: 1 } });
+    const copy = (over: { overwrite?: boolean; secrets?: boolean }) => actions.changeEnvironmentAction(project.id, test.id, { op: 'copy', input: { from: environment.id, keys: ['API_TOKEN', 'LOG_LEVEL'], ...over } });
+    expect(await copy({})).toMatchObject({ ok: 'env.unchanged' });
+    expect(await copy({ overwrite: true })).toMatchObject({ ok: 'env.unchanged' });
+    expect((await valueOf(test.id, 'API_TOKEN')).value).toBe('token-of-the-test');
+    expect(await copy({ overwrite: true, secrets: true })).toMatchObject({ ok: 'env.copied', names: ['API_TOKEN'] });
+    expect((await valueOf(test.id, 'API_TOKEN')).value).toBe('production-token');
+    const events = await prisma.auditEvent.findMany({ where: { projectId: project.id, kind: 'env.values.copy' } });
+    expect(events[0]).toMatchObject({ detail: { environment: 'Test', from: 'Üretim' } });
+    expect(JSON.stringify(events)).not.toMatch(/production-token|token-of-the-test/);
+  });
+
+  it('keeps the secrets of a protected environment where they are for those who cannot lift the protection', async () => {
+    const { prisma, actions, project, environment } = await setup();
+    await save(project.id, environment.id, 'API_TOKEN', 'token', 'production-token');
+    await prisma.appEnvironment.update({ where: { id: environment.id }, data: { protected: true } });
+    expect(await actions.saveEnvironmentAction(project.id, null, { name: 'Test', stage: 'staging' })).toMatchObject({ key: 'test' });
+    const test = await prisma.appEnvironment.findFirstOrThrow({ where: { key: 'test', projectId: project.id } });
+    const copy = (secrets: boolean) => actions.changeEnvironmentAction(project.id, test.id, { op: 'copy', input: { from: environment.id, keys: ['API_TOKEN'], secrets } });
+    signIn(await person('dev', 'DEVELOPER'));
+    expect(await copy(true)).toEqual({ error: 'env.error.forbidden' });
+    expect(await copy(false)).toMatchObject({ ok: 'env.copied' });
+    expect((await valueOf(test.id, 'API_TOKEN')).value).toBeNull();
+    signIn(await person('lead', 'ADMIN', { secrets: 'operate' }));
+    expect(await actions.saveEnvironmentAction(project.id, null, { name: 'QA', stage: 'staging' }, { from: environment.id, secrets: true })).toEqual({ error: 'env.error.forbidden' });
+    expect(await prisma.appEnvironment.count({ where: { projectId: project.id } })).toBe(2);
+    signIn(await person('admin', 'ADMIN'));
+    expect(await copy(true)).toMatchObject({ ok: 'env.copied' });
+    expect((await valueOf(test.id, 'API_TOKEN')).value).toBe('production-token');
+    expect(await actions.changeEnvironmentAction(project.id, test.id, { op: 'copy', input: { from: test.id, keys: ['API_TOKEN'] } })).toEqual({ error: 'env.error.missing' });
+    expect(await actions.changeEnvironmentAction(project.id, test.id, { op: 'copy', input: { from: environment.id, keys: ['NOT_THERE'] } })).toEqual({ error: 'env.error.importEmpty' });
+  });
+
+  it('creates the environment even when the values of the other one cannot be read, and leaves no half of them behind', async () => {
+    const { prisma, actions, project, environment } = await setup();
+    await save(project.id, environment.id, 'API_TOKEN', 'token', 'kept-in-vault');
+    await save(project.id, environment.id, 'LOG_LEVEL', 'config', 'info');
+    await actions.saveStoreAction(project.id, null, { kind: 'vault', name: 'Vault', config: { address: vaultUrl, mount: 'secret', path: 'apps/shop', auth: 'approle', roleId: 'role-1' }, secret: 'approle-secret' });
+    const store = await prisma.secretStore.findFirstOrThrow({ where: { projectId: project.id } });
+    await actions.saveEnvironmentAction(project.id, environment.id, { name: 'Üretim', stage: 'production', storeId: store.id });
+    vault.documents.clear();
+    const made = await actions.saveEnvironmentAction(project.id, null, { name: 'Test', stage: 'staging' }, { from: environment.id, secrets: true });
+    expect(made).toMatchObject({ ok: 'env.created', key: 'test', copyFailure: { error: expect.stringMatching(/^env\./) } });
+    const test = await prisma.appEnvironment.findFirstOrThrow({ where: { key: 'test', projectId: project.id } });
+    expect(await prisma.envEntry.count({ where: { environmentId: test.id } })).toBe(0);
+  });
+
+  it('deletes a project whose secrets are kept in a store of its own', async () => {
+    const { prisma, actions, project, environment } = await setup();
+    await save(project.id, environment.id, 'API_TOKEN', 'token', 'kept-in-vault');
+    await actions.saveStoreAction(project.id, null, { kind: 'vault', name: 'Vault', config: { address: vaultUrl, mount: 'secret', path: 'apps/shop', auth: 'approle', roleId: 'role-1' }, secret: 'approle-secret' });
+    const store = await prisma.secretStore.findFirstOrThrow({ where: { projectId: project.id } });
+    await actions.saveEnvironmentAction(project.id, environment.id, { name: 'Üretim', stage: 'production', storeId: store.id });
+    expect(await prisma.envVersion.count({ where: { storeId: store.id } })).toBeGreaterThan(0);
+    const { deleteProject } = await import('@/services/projects/repo');
+    await deleteProject(project.id);
+    expect(await prisma.project.count({ where: { id: project.id } })).toBe(0);
+    expect(await prisma.secretStore.count({ where: { id: store.id } })).toBe(0);
+    expect(await prisma.envVersion.count({ where: { storeId: store.id } })).toBe(0);
   });
 });

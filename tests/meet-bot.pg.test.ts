@@ -172,7 +172,7 @@ describe.skipIf(!url)('meeting bots on PostgreSQL', () => {
     const { channelSecret } = await import('@/services/bots/channels');
     const { meetSecretSchema } = await import('@/core/meet/model');
     const { meetingDetail, listMeetings } = await import('@/services/bots/meetings');
-    const botName = `Ada ${suffix}`;
+    const botName = `Wizard ${suffix}`;
     const { botId, project } = await setup(botName);
     const apiKey = `recall-${'k'.repeat(30)}`;
     const settings = { backend: 'recall' as const, region: 'eu-central-1' as const, language: 'tr' as const, replies: 'chat' as const, wakeWords: ['asistan'] };
@@ -238,7 +238,7 @@ describe.skipIf(!url)('meeting bots on PostgreSQL', () => {
     await recall(channelId, speech('Ayşe', 'Deploy yarın saat onda.'));
     expect(fake.chats).toHaveLength(0);
     expect((await prisma.botMeeting.findUniqueOrThrow({ where: { id: meetingId } })).status).toBe('in_call');
-    const question = speech('Ayşe', 'Ada, sipariş servisi çalışıyor mu?');
+    const question = speech('Ayşe', 'Wizard, sipariş servisi çalışıyor mu?');
     await recall(channelId, question);
     expect(fake.chats).toHaveLength(0);
     await recall(channelId, speech('Ayşe', `${botName.split(' ')[1]} değil, ${botName} sipariş servisi çalışıyor mu?`));

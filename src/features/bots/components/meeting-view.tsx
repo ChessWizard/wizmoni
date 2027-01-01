@@ -13,12 +13,13 @@ import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
 import { ConfirmButton } from '@/shared/ui/interactive';
 import { Markdown } from '@/shared/ui/markdown';
-import { Chip, Empty, Kv, PageHead, Panel, Trail } from '@/shared/ui/primitives';
+import { Chip, Empty, Kv, Notice, PageHead, Panel, Trail } from '@/shared/ui/primitives';
 import type { FormResult } from '@/features/settings/actions';
 import { FormResultLine } from '@/features/settings/components/form-result';
 import { deleteMeetingAction, leaveMeetingAction, refreshMeetingAction, reportMeetingAction, setActionItemAction } from '../meeting-actions';
 import { MEETING_TONE, REPORT_TONE } from './bot-bits';
 import { meetingModeOf, meetingStatusOf } from './bot-meetings';
+import { ExportMenu } from '@/features/claude-files/components/export-menu';
 import { AnswerMetaLine, SourcesUsed } from './bot-overview';
 
 export interface MeetingData {
@@ -185,6 +186,7 @@ function Answers({ data }: { data: MeetingData }) {
 function Transcript({ data }: { data: MeetingData }) {
   const t = useTranslator();
   const { meeting } = data;
+  if (meeting.unread) return <Notice tone="warn">{t('meet.transcript.unread', { store: meeting.unread.store, reason: meeting.unread.reason })}</Notice>;
   if (!meeting.utterances.length) return <Empty title={meetingOpen(meeting.status) ? t('meet.transcript.waiting') : t('meet.transcript.none')} />;
   return (
     <div className="meet-transcript">
@@ -321,7 +323,7 @@ export function MeetingView({ data }: { data: MeetingData }) {
           </div>
         </Panel>
         <div className="stack" style={{ minWidth: 0 }}>
-          <Panel title={t('meet.report.title')} icon="book">
+          <Panel title={t('meet.report.title')} icon="book" actions={meeting.report ? <ExportMenu of="meeting" id={meeting.id} /> : null}>
             <ReportBlock data={data} />
           </Panel>
           <Panel title={t('meet.items.title')} icon="check">
@@ -330,7 +332,7 @@ export function MeetingView({ data }: { data: MeetingData }) {
           <Panel title={t('meet.answers.title')} icon="bot">
             <Answers data={data} />
           </Panel>
-          <Panel title={t('meet.transcript.title')} icon="message">
+          <Panel title={t('meet.transcript.title')} icon="message" actions={hasTalk ? <ExportMenu of="transcript" id={meeting.id} /> : null}>
             <Transcript data={data} />
           </Panel>
         </div>

@@ -1,14 +1,15 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { BrowsedMessage, DecodedBody, ExplorerColumn, ExplorerResult, QueryGroup } from '@/core/explorer/catalog';
+import type { BrowsedMessage, DecodedBody, ExplorerColumn, ExplorerResult, QueryGroup, QueryParam } from '@/core/explorer/catalog';
 import { explorerFeature, explorerHref, linkParams, QUERY_GROUPS } from '@/core/explorer/catalog';
 import { logsHref } from '@/core/logs/query';
 import { EVENT_GROUPS } from '@/core/zitadel/events';
 import { gapOf } from '@/features/resources/components/collect-error';
-import type { ExplorerRun, QueryOffer } from '@/services/explorer/run';
+import type { ExplorerOffer, ExplorerRun, QueryOffer } from '@/services/explorer/run';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
+import { showAddress } from '@/shared/lib/address-bar';
 import { withBasePath } from '@/shared/lib/base-path';
 import { cn } from '@/shared/lib/cn';
 import { useFormat } from '@/shared/lib/format';
@@ -316,12 +317,14 @@ export function ExplorerScreen({
   slug,
   queries,
   members,
+  instances,
   initial,
 }: {
   resource: { id: string; name: string; kind: string };
   slug: string;
   queries: QueryOffer[];
-  members: { id: string; name: string; host: string }[];
+  members: ExplorerOffer['members'];
+  instances: ExplorerOffer['instances'];
   initial: Initial;
 }) {
   const allowed = useAllowed();
@@ -343,7 +346,7 @@ export function ExplorerScreen({
       setRunning(true);
       setRanQuery(id);
       try {
-        window.history.replaceState(null, '', withBasePath(explorerHref(slug, resource.id, id, params, on || undefined)));
+        showAddress(explorerHref(slug, resource.id, id, params, on || undefined));
         const response = await fetch(withBasePath(`/api/resources/${resource.id}/explorer`), {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
@@ -391,6 +394,13 @@ export function ExplorerScreen({
 
   const grouped = QUERY_GROUPS.map((group) => ({ group, items: queries.filter((item) => item.group === group) })).filter((entry) => entry.items.length);
   const memberScoped = query?.scope === 'member' && members.length > 0;
+  const choicesOf = (param: QueryParam): readonly string[] => {
+    if (param.type === 'select') return param.options ?? [];
+    const known = param.from === 'instances' ? (instances[memberScoped ? member : resource.id] ?? []) : [];
+    const given = values[param.name];
+    return known.length && given && !known.includes(given) ? [given, ...known] : known;
+  };
+  const filled = () => ({ ...Object.fromEntries((query?.params ?? []).flatMap((param) => (param.from && choicesOf(param).length ? [[param.name, choicesOf(param)[0]]] : []))), ...values });
 
   return (
     <div className="page">
@@ -430,7 +440,7 @@ export function ExplorerScreen({
                 className="stack"
                 onSubmit={(event) => {
                   event.preventDefault();
-                  if (!locked) void run(query.id, values, memberScoped ? member : '');
+                  if (!locked) void run(query.id, filled(), memberScoped ? member : '');
                 }}
               >
                 <p className="muted small">{t(`explorer.q.${query.id}.about` as MessageKey)}</p>
@@ -457,11 +467,11 @@ export function ExplorerScreen({
                           {t(`explorer.param.${param.name}` as MessageKey)}
                           {param.required ? ' *' : ''}
                         </label>
-                        {param.type === 'select' ? (
-                          <SelectBox id={`explorer-${param.name}`} className="select" value={values[param.name] ?? param.default ?? ''} onChange={(event) => setValues({ ...values, [param.name]: event.target.value })}>
-                            {(param.options ?? []).map((option) => (
+                        {choicesOf(param).length ? (
+                          <SelectBox id={`explorer-${param.name}`} className="select" value={values[param.name] ?? param.default ?? choicesOf(param)[0]} onChange={(event) => setValues({ ...values, [param.name]: event.target.value })}>
+                            {choicesOf(param).map((option) => (
                               <option key={option} value={option}>
-                                {WORD_OPTIONS.has(option) ? t(`explorer.option.${option}` as MessageKey) : option}
+                                {!param.from && WORD_OPTIONS.has(option) ? t(`explorer.option.${option}` as MessageKey) : option}
                               </option>
                             ))}
                           </SelectBox>

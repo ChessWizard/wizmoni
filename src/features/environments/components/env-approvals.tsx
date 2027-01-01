@@ -1,7 +1,7 @@
 'use client';
 
-import { useState, useTransition } from 'react';
-import type { DeliveryView, EnvironmentsData, RequestView } from '@/services/environments/view';
+import { useState } from 'react';
+import type { DeliveryView, EntryView, EnvironmentsData, RequestView } from '@/services/environments/view';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { useFormat } from '@/shared/lib/format';
@@ -11,18 +11,47 @@ import { Chip, Empty, Panel } from '@/shared/ui/primitives';
 import { cancelRequestAction, decideRequestAction } from '../actions';
 import { DeliveryDialog } from './delivery-dialog';
 import type { Flash } from './env-bits';
-import { ErrorLine, NameList, TargetMark, useAgo } from './env-bits';
+import { ErrorLine, NameList, TargetMark, useAgo, useCall } from './env-bits';
 
+const SHOWN = 300;
 const STATUS_TONE: Record<RequestView['status'], Tone> = { OPEN: 'info', APPLIED: 'ok', REJECTED: 'muted', CANCELLED: 'muted', FAILED: 'crit' };
 
-function RequestText({ request }: { request: RequestView }) {
+function RequestText({ request, held = [] }: { request: RequestView; held?: readonly EntryView[] }) {
   const t = useTranslator();
   const { summary } = request;
+  const settings = summary.value !== null && summary.names.length === 1 ? [{ name: summary.names[0], value: summary.value }] : summary.settings;
+  const told = new Set(settings.map((item) => item.name));
+  const names = summary.names.filter((name) => !told.has(name));
   return (
     <>
-      <p className="small">{t(`env.request.${summary.op}`, { name: request.requestedBy, target: summary.target ?? '', version: summary.version ?? 0 })}</p>
-      {summary.names.length ? <NameList names={summary.names} max={8} /> : null}
-      {summary.value !== null ? <p className="xs muted break">{t('env.request.value', { value: summary.value || t('env.value.empty') })}</p> : null}
+      <p className="small">{t(`env.request.${summary.op}`, { name: request.requestedBy, target: summary.target ?? '', from: summary.from ?? '', version: summary.version ?? 0 })}</p>
+      {settings.length ? (
+        <dl className="env-request-values">
+          {settings.map((item) => {
+            const before = held.find((entry) => entry.key === item.name)?.value ?? null;
+            return (
+              <div key={item.name}>
+                <dt className="break">{item.name}</dt>
+                <dd className="break">
+                  {before !== null && before !== item.value ? (
+                    <>
+                      <del>{before.slice(0, SHOWN) || t('env.value.empty')}</del>
+                      {' → '}
+                    </>
+                  ) : null}
+                  {item.value || t('env.value.empty')}
+                </dd>
+              </div>
+            );
+          })}
+        </dl>
+      ) : null}
+      {names.length ? <NameList names={names} max={8} /> : null}
+      {summary.facts.map((fact) => (
+        <span key={fact} className="xs muted">
+          {t(`env.request.fact.${fact}`)}
+        </span>
+      ))}
       {summary.op === 'deliver' && summary.restarts ? <span className="xs muted">{t('env.request.restarts')}</span> : null}
       {request.note ? <p className="small env-quote">{request.note}</p> : null}
     </>
@@ -33,19 +62,12 @@ function OpenRequest({ data, request, onFlash }: { data: EnvironmentsData; reque
   const t = useTranslator();
   const ago = useAgo();
   const [note, setNote] = useState('');
-  const [failure, setFailure] = useState<string | null>(null);
   const [looking, setLooking] = useState(false);
-  const [pending, start] = useTransition();
+  const { pending, failure, call } = useCall();
   const environment = data.environments.find((item) => item.targets.some((target) => target.id === request.summary.targetId));
   const target = environment?.targets.find((item) => item.id === request.summary.targetId);
-  const mayLook = target && data.rights.sync && (!target.secrets || data.rights.secretsView);
-  const act = (run: () => Promise<{ ok?: string; error?: string; detail?: string } | null | undefined>) =>
-    start(async () => {
-      setFailure(null);
-      const outcome = await run();
-      if (outcome?.error) setFailure(outcome.detail ? `${outcome.error}|${outcome.detail}` : outcome.error);
-      else if (outcome?.ok) onFlash({ tone: 'ok', text: t(outcome.ok as MessageKey) });
-    });
+  const mayLook = target && request.summary.op === 'deliver' && data.rights.sync && (!target.secrets || data.rights.secretsView);
+  const act = (ask: () => ReturnType<typeof decideRequestAction>) => call(ask, (answer) => (answer ? onFlash({ tone: 'ok', text: t(answer.ok as MessageKey) }) : undefined));
   return (
     <li className="env-request">
       <div className="env-request-main">
@@ -53,7 +75,7 @@ function OpenRequest({ data, request, onFlash }: { data: EnvironmentsData; reque
           <Chip tone="accent">{request.environment}</Chip>
           <span className="xs muted">{ago(request.requestedAt)}</span>
         </div>
-        <RequestText request={request} />
+        <RequestText request={request} held={data.environments.find((item) => item.id === request.environmentId)?.entries} />
         {mayLook ? (
           <button type="button" className="btn btn-sm" onClick={() => setLooking(true)}>
             <Icon name="search" size={14} />
@@ -61,7 +83,7 @@ function OpenRequest({ data, request, onFlash }: { data: EnvironmentsData; reque
           </button>
         ) : null}
         {looking && environment && target ? <DeliveryDialog data={data} environment={environment} target={target} readOnly onClose={() => setLooking(false)} onDone={() => setLooking(false)} /> : null}
-        <ErrorLine error={failure} />
+        <ErrorLine {...(failure ?? { error: null })} />
       </div>
       {request.decidable ? (
         <div className="env-request-act">

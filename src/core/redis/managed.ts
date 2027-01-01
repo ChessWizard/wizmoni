@@ -1,9 +1,10 @@
 import type { MonitoringSeriesList } from '../metrics/monitoring-series';
 import { maxNewest, newestByLabel, newestLabel, sumNewest } from '../metrics/monitoring-series';
+import type { RedisPlatform } from '../resources/kinds';
 
 /** What a managed service says about the instance: its plan, its state and what it is about to do to it. */
 export interface ManagedRedis {
-  provider: 'gcp_memorystore';
+  provider: Exclude<RedisPlatform, 'self_managed'>;
   name: string;
   state: string | null;
   statusMessage: string | null;
@@ -19,6 +20,14 @@ export interface ManagedRedis {
   persistenceMode: string | null;
   policy: string | null;
   maintenance: { start: number; end: number | null; canReschedule: boolean | null } | null;
+  /** The weekly time in which the provider may work on it, as the provider writes it. */
+  window?: string | null;
+  /** Whether another node takes over by itself when the main one fails. */
+  failover?: boolean | null;
+}
+
+export function hasNoReplica(managed: Pick<ManagedRedis, 'tier' | 'failover' | 'replicaCount'>): boolean {
+  return managed.tier === 'BASIC' || (managed.failover === false && !managed.replicaCount);
 }
 
 /** The provider's own measurements of the instance, for when wizmoni cannot read INFO itself. */
@@ -149,3 +158,26 @@ export function providerMetricsFrom(at: number, lists: Partial<Record<Memorystor
     commands,
   };
 }
+
+export const NO_REDIS_METRICS: Omit<ProviderRedisMetrics, 'at'> = {
+  memoryUsed: null,
+  maxmemory: null,
+  systemMemoryRatio: null,
+  clients: null,
+  blocked: null,
+  opsRate: null,
+  hitsRate: null,
+  missesRate: null,
+  evictedRate: null,
+  expiredRate: null,
+  rejectedRate: null,
+  cpuPct: null,
+  keys: null,
+  keysWithTtl: null,
+  uptimeSec: null,
+  replicaLagSec: null,
+  rdbOk: null,
+  rdbMessage: null,
+  rdbLastSuccessAgeSec: null,
+  commands: [],
+};

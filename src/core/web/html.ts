@@ -27,7 +27,7 @@ function decode(text: string): string {
   return text.replace(/&(#?[a-z0-9]+);/gi, (all, name: string) => ENTITIES[name.toLowerCase()] ?? all);
 }
 
-function attributes(tag: string): Record<string, string> {
+export function attributes(tag: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const match of tag.matchAll(/([a-zA-Z_:][\w:.-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g)) {
     const name = match[1].toLowerCase();
@@ -36,7 +36,7 @@ function attributes(tag: string): Record<string, string> {
   return out;
 }
 
-function absolute(value: string, base: string): string | null {
+export function absolute(value: string, base: string): string | null {
   if (!value || /^(data|blob|javascript|mailto|tel|about):/i.test(value)) return null;
   try {
     const url = new URL(value, base);

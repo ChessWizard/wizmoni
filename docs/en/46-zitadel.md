@@ -23,7 +23,7 @@ A **ZITADEL** resource watches the identity server your users sign in with: whet
 | Token of a service account | What wizmoni reads events, users and policies with. Without it, only availability is watched |
 | Internal address | When wizmoni reaches ZITADEL directly instead of through the proxy. The external domain is still sent along |
 | Read process metrics | Reads `/debug/metrics`. Turn it off when the proxy blocks this address |
-| Runs on | Docker, Kubernetes, Compute Engine or other; it decides where the logs and the state of the container come from |
+| Runs on | Docker, Kubernetes, ECS, Container Apps, a virtual machine (Compute Engine, EC2 or Azure) or other; it decides where the logs and the state of the container come from |
 
 ### The token
 
@@ -99,5 +99,5 @@ You then see the product as one card with one state, and its PostgreSQL gets fou
 A restored database can be read only with the instance's master key (`ZITADEL_MASTERKEY`). wizmoni never sees it, so keep it where you keep your other keys ([Backups](09-backups.md)).
 
 <!-- foot -->
-← Previous: [Watching web servers and web apps](45-web.md) · [Documentation](README.md)
+← Previous: [Watching web servers and web apps](45-web.md) · [Documentation](README.md) · Next: [API and SDK](47-api-sdk.md) →
 <!-- /foot -->

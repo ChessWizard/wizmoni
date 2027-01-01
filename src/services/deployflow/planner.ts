@@ -1,3 +1,4 @@
+import { saidInstead, toldFailure } from '@/core/claude/attempts';
 import type { EngineFile } from '@/core/files/claude';
 import type { OutputLanguage } from '@/core/claude/prompts';
 import { languageOf } from '@/core/claude/scopes';
@@ -31,7 +32,7 @@ export async function draftFlow(request: { projectId: string; userId: string; pr
     },
   });
   try {
-    const context = [catalogBlock(catalog), request.current ? currentFlowBlock(request.current) : '', `<flow_request>\n${request.prompt.slice(0, 4000)}\n</flow_request>`].filter(Boolean).join('\n\n');
+    const context = [catalogBlock(catalog), request.current ? currentFlowBlock(request.current) : '', `<flow_request>\n${request.prompt}\n</flow_request>`].filter(Boolean).join('\n\n');
     const outcome = await structuredCall({
       target: target.target,
       files: request.files,
@@ -43,7 +44,7 @@ export async function draftFlow(request: { projectId: string; userId: string; pr
       model: run.model,
       effort: run.effort,
     });
-    if (!outcome.result) throw new Error(outcome.text.trim().slice(0, 400) || 'Claude returned no flow.');
+    if (!outcome.result) throw new Error(saidInstead(outcome.text) || 'Claude returned no flow.');
     const flow = plannedFlow(outcome.result, catalog);
     const model = outcome.model ?? run.model;
     const report = [flow.summary, ...flow.gaps.map((gap) => `- ${gap}`), ...flow.dropped.map((item) => `- dropped ${item.step}: ${item.reason}`)].filter(Boolean).join('\n');
@@ -56,6 +57,6 @@ export async function draftFlow(request: { projectId: string; userId: string; pr
   } catch (error) {
     const message = describeError(error);
     await prisma.analysis.update({ where: { id: analysis.id }, data: { status: 'FAILED', finishedAt: new Date(), error: message } });
-    return { error: message, analysisId: analysis.id };
+    return { error: toldFailure(error), analysisId: analysis.id };
   }
 }

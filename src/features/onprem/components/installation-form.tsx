@@ -8,11 +8,12 @@ import type { Channel } from '@/core/onprem/release';
 import { CHANNELS } from '@/core/onprem/release';
 import type { OnpremView } from '@/services/onprem/view';
 import { useTranslator } from '@/shared/i18n/provider';
+import { Choices } from '@/shared/ui/choices';
 import { Icon } from '@/shared/ui/icons';
 import { SelectBox } from '@/shared/ui/select-box';
 import { setUpInstallationAction, updateInstallationAction } from '../actions';
 import type { Flash } from './onprem-bits';
-import { ACCESS_ICON, Choices, Problem, useRun } from './onprem-bits';
+import { ACCESS_ICON, Problem, useRun } from './onprem-bits';
 
 interface Draft {
   productId: string;

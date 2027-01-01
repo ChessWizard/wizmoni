@@ -2,15 +2,13 @@
 
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
-import { MAX_DESIGN_PROMPT, DESIGNED_ENTRY_MAX } from '@/core/bots/design';
 import type { BotDraft, DraftField } from '@/core/bots/draft';
 import { DRAFT_ACCESS, DRAFT_ACTIONS, MAX_DRAFT_TURNS, draftChanges, formOfDraft } from '@/core/bots/draft';
 import type { Audience, BotPurpose, Grant, PresetRole } from '@/core/bots/model';
-import { AUDIENCES, BOT_DESCRIPTION_MAX, BOT_MESSAGE_MAX, BOT_NAME_MAX, BOT_PERSONA_MAX, BOT_PURPOSES, KNOWLEDGE_TITLE_MAX, MAX_BOT_PROJECTS, ROLE_SCOPES } from '@/core/bots/model';
+import { AUDIENCES, BOT_DESCRIPTION_MAX, BOT_MESSAGE_MAX, BOT_NAME_MAX, BOT_PURPOSES, KNOWLEDGE_TITLE_MAX, MAX_BOT_PROJECTS, ROLE_SCOPES } from '@/core/bots/model';
 import { describeError } from '@/core/format/errors';
 import { useTranslator } from '@/shared/i18n/provider';
-import type { MessageKey } from '@/shared/i18n/translate';
-import { hasKey } from '@/shared/i18n/translate';
+import { saidText } from '@/shared/i18n/translate';
 import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
 import { InlineMarkdown } from '@/shared/ui/markdown';
@@ -24,6 +22,7 @@ import { decideAdviceStepAction } from '../advisor-actions';
 import { FIELD_LABEL } from './bot-bits';
 import { BotBehaviourFields } from './bot-fields';
 import { useAttachments } from '@/features/claude-files/use-attachments';
+import { ClaudeTextCount, ClaudeTextarea, overLimit } from '@/shared/ui/claude-text';
 import { ReferenceField } from './reference-field';
 
 export interface DraftProjectOption {
@@ -111,7 +110,7 @@ function DraftKnowledge({ entries, onChange }: { entries: BotDraft['knowledge'];
           </div>
           <details className="bot-design-entry">
             <summary className="xs">{t('bots.design.showEntry', { count: format.number(entry.content.length) })}</summary>
-            <textarea className="input" rows={6} value={entry.content} maxLength={DESIGNED_ENTRY_MAX} aria-label={entry.title} onChange={(event) => change(index, { content: event.target.value })} required />
+            <ClaudeTextarea className="input" rows={6} value={entry.content} aria-label={entry.title} onChange={(event) => change(index, { content: event.target.value })} required />
           </details>
         </li>
       ))}
@@ -122,7 +121,7 @@ function DraftKnowledge({ entries, onChange }: { entries: BotDraft['knowledge'];
 export function BotDrafter({ projects, canGrant, start = null }: { projects: DraftProjectOption[]; canGrant: boolean; start?: DraftStart | null }) {
   const t = useTranslator();
   const router = useRouter();
-  const [prompt, setPrompt] = useState(start?.prompt.slice(0, MAX_DESIGN_PROMPT) ?? '');
+  const [prompt, setPrompt] = useState(start?.prompt ?? '');
   const [reference, setReference] = useState('');
   const attachments = useAttachments('bots', null);
   const [draft, setDraft] = useState<BotDraft | null>(null);
@@ -193,7 +192,7 @@ export function BotDrafter({ projects, canGrant, start = null }: { projects: Dra
     setResult(null);
   };
 
-  const problem = error ? <Notice tone="crit">{hasKey(error) ? t(error as MessageKey) : error}</Notice> : null;
+  const problem = error ? <Notice tone="crit">{saidText(t, error)}</Notice> : null;
 
   if (!draft) {
     return (
@@ -206,7 +205,7 @@ export function BotDrafter({ projects, canGrant, start = null }: { projects: Dra
           }}
         >
           <div className="field">
-            <textarea id="bot-drafter-prompt" className="input bot-drafter-prompt" rows={7} maxLength={MAX_DESIGN_PROMPT} value={prompt} disabled={busy} aria-label={t('bots.draft.ask')} placeholder={t('bots.design.promptPlaceholder')} onChange={(event) => setPrompt(event.target.value)} />
+            <ClaudeTextarea id="bot-drafter-prompt" className="input bot-drafter-prompt" rows={7} value={prompt} disabled={busy} aria-label={t('bots.draft.ask')} placeholder={t('bots.design.promptPlaceholder')} onChange={(event) => setPrompt(event.target.value)} />
             <span className="hint">{t('bots.draft.askHint')}</span>
           </div>
           <div className="stack-xs">
@@ -283,7 +282,7 @@ export function BotDrafter({ projects, canGrant, start = null }: { projects: Dra
               </div>
               <div className="field">
                 <label htmlFor="draft-persona">{t('bots.field.persona')}</label>
-                <textarea id="draft-persona" className="input" rows={8} maxLength={BOT_PERSONA_MAX} value={draft.persona} onChange={(event) => change({ persona: event.target.value })} />
+                <ClaudeTextarea id="draft-persona" className="input" rows={8} value={draft.persona} onChange={(event) => change({ persona: event.target.value })} />
               </div>
               <div className="field">
                 <label htmlFor="draft-greeting">{t('bots.field.greeting')}</label>
@@ -360,11 +359,12 @@ export function BotDrafter({ projects, canGrant, start = null }: { projects: Dra
               <textarea id="bot-drafter-more" className="input" rows={3} value={more} disabled={busy} placeholder={t('bots.draft.morePlaceholder')} onChange={(event) => setMore(event.target.value)} />
             </div>
             <ReferenceField value={reference} disabled={busy} onChange={setReference} attachments={attachments} />
-            <button type="submit" className="btn" disabled={busy || attachments.busy || (!followUp && !attachments.ids.length) || followUp.length > MAX_DESIGN_PROMPT}>
+            <button type="submit" className="btn" disabled={busy || attachments.busy || (!followUp && !attachments.ids.length) || overLimit(followUp, reference)}>
               <Icon name={running ? 'refresh' : 'assistant'} size={15} className={running ? 'spin' : undefined} />
               {running ? t('bots.design.running') : t('bots.draft.update')}
             </button>
-            <span className="hint">{t(followUp.length > MAX_DESIGN_PROMPT ? 'bots.design.error.prompt' : 'bots.draft.updateHint')}</span>
+            <ClaudeTextCount value={followUp} />
+            <span className="hint">{t('bots.draft.updateHint')}</span>
             {problem}
           </form>
         </Panel>

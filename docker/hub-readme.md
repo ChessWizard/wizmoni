@@ -6,14 +6,15 @@ wizmoni is an open source, self-hosted control room for the systems behind your 
 
 Claude is on every screen to explain what is going on and prepare the fix, and nothing changes until you approve it. Turn your own data into dashboards, build bots that answer your team and your customers from the data you choose, and look after the customers who run your product on their own servers.
 
-**Works with** NATS, Redis, ClickHouse, PostgreSQL, ZITADEL, nginx, Traefik, Next.js, your own APIs and workers, on Google Cloud, Kubernetes, Docker or plain servers. One container, your server, no telemetry.
+**Works with** NATS, Redis, ClickHouse, PostgreSQL, ZITADEL, nginx, Traefik, Next.js, your own APIs and workers, on Google Cloud, AWS, Azure, Kubernetes, Docker or plain servers. One container, your server, no telemetry.
 
 - **Watch every system**: live metrics, a map of how systems feed each other, logs, traces and a year of history
 - **Find the cause**: findings with a fix, incidents with a probable cause, on-call, what-if capacity
-- **Scan and block**: 60 security checks, attacks read from your own logs, blocking from the same page
+- **Scan and block**: 118 security checks, attacks read from your own logs, blocking from the same page
 - **Automate**: flows that scale, notify, block and back up; encrypted backups; deploy flows with approval and rollback
-- **Ask Claude**: answers from live data, dashboards from one sentence, bots for WhatsApp, Slack and Google Meet
+- **Ask Claude**: answers from live data, dashboards from one sentence, bots for your own site, WhatsApp, Slack and Google Meet
 - **Run on-prem customers**: signed licences, releases, approved upgrades and remote help without a VPN
+- **Build it into your product**: the SDK [`@wizmoni/sdk`](https://www.npmjs.com/package/@wizmoni/sdk) for your site, app and server ([try it live](https://chesswizard.github.io/wizmoni-sdk/), [source](https://github.com/ChessWizard/wizmoni-sdk))
 
 See it move: [recordings of every feature on GitHub](https://github.com/ChessWizard/wizmoni#what-you-can-do-with-it).
 
@@ -37,15 +38,15 @@ Open http://localhost:3200 and create the owner account. On first start the cont
 
 ## Install, step by step
 
-The examples pin `0.1.0-beta.19`; the **Tags** tab lists every version. Each installer asks for the first owner's password (at least 10 characters), writes `compose.yaml` and `.env` into one folder, starts the console, waits until it answers and prints the address.
+The examples pin `0.1.0-beta.20`; the **Tags** tab lists every version. Each installer asks for the first owner's password (at least 10 characters), writes `compose.yaml` and `.env` into one folder, starts the console, waits until it answers and prints the address.
 
 ### Debian or Ubuntu server
 
 Install Docker Engine with the Compose plugin from Docker's apt repository (https://docs.docker.com/engine/install/debian/ or `/ubuntu/`); Debian's `docker.io` package lacks Compose v2. Then:
 
 ```bash
-sudo docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.19 /opt/wizmoni/deploy/install.sh > install.sh
-sudo sh install.sh --version 0.1.0-beta.19 --owner-email you@example.com
+sudo docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.20 /opt/wizmoni/deploy/install.sh > install.sh
+sudo sh install.sh --version 0.1.0-beta.20 --owner-email you@example.com
 curl -s http://localhost:3200/api/health
 ```
 
@@ -56,8 +57,8 @@ The setup goes to `/opt/wizmoni` and opens at `http://<the server's IP>:3200`. D
 Install Docker Desktop (`winget install -e --id Docker.DockerDesktop`), start it once and leave it in Linux containers mode; `docker version` must show `linux` under `Server`. Then, in PowerShell:
 
 ```powershell
-docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.19 /opt/wizmoni/deploy/install.ps1 > install.ps1
-powershell -ExecutionPolicy Bypass -File .\install.ps1 -Version 0.1.0-beta.19 -OwnerEmail you@example.com
+docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.20 /opt/wizmoni/deploy/install.ps1 > install.ps1
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Version 0.1.0-beta.20 -OwnerEmail you@example.com
 ```
 
 The setup goes to `%USERPROFILE%\wizmoni` and opens at http://localhost:3200. On Windows Server, run the Debian steps inside a WSL 2 distribution.
@@ -67,8 +68,8 @@ The setup goes to `%USERPROFILE%\wizmoni` and opens at http://localhost:3200. On
 With Docker Desktop or OrbStack running:
 
 ```bash
-docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.19 /opt/wizmoni/deploy/install.sh > install.sh
-sh install.sh --version 0.1.0-beta.19 --owner-email you@example.com
+docker run --rm --entrypoint cat chesswizard07/wizmoni:0.1.0-beta.20 /opt/wizmoni/deploy/install.sh > install.sh
+sh install.sh --version 0.1.0-beta.20 --owner-email you@example.com
 ```
 
 The setup goes to `~/wizmoni` and opens at http://localhost:3200.
@@ -108,8 +109,12 @@ Pin a release on servers and upgrade when you choose.
 | `WIZMONI_JOBS` | `on` | Background jobs; `off` on extra instances that only serve screens |
 | `WIZMONI_METRICS_ENGINE` | `auto` | Metric history on TimescaleDB when the database has it |
 | `ANTHROPIC_API_KEY` | empty | Optional; a key stored in Settings takes precedence |
+| `WIZMONI_CONVERSATIONS_URL` | empty | ClickHouse for the older conversations of bots, `http://user:password@host:8123/database`; the installer sets it with `--conversations clickhouse` |
+| `WIZMONI_API` | `off` | `on` also runs the API for the SDK `@wizmoni/sdk`, on port 3201 |
+| `WIZMONI_API_URL` | empty | The API's public address when it is not on `WIZMONI_URL`'s domain |
+| `WIZMONI_API_TRUST_PROXY` | `off` | `on` behind a proxy that sets `X-Forwarded-For` |
 
-Port `3200`. Volume `/data`: the generated secret, the built-in database, local backups and the assistant's working folder; back it up. Health: `GET /api/health`, used by the image's health check. Mount `/var/run/docker.sock` to watch and scale Docker containers on the host; the image includes the Docker CLI with Compose.
+Port `3200`, and `3201` for the API with `WIZMONI_API=on`. Volume `/data`: the generated secret, the built-in database, local backups and the assistant's working folder; back it up. Health: `GET /api/health`, used by the image's health check. Mount `/var/run/docker.sock` to watch and scale Docker containers on the host; the image includes the Docker CLI with Compose.
 
 ## License
 

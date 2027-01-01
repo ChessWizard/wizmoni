@@ -1,3 +1,12 @@
+import type { EcsTaskDefinition } from '../aws/ecs';
+import { registrable } from '../aws/ecs';
+import type { LambdaConfiguration } from '../aws/lambda';
+import { lambdaSettings } from '../aws/lambda';
+import { AZURE_API, AZURE_HOSTS } from '../azure/places';
+import type { AwsHost, AzureHost, HostTarget } from '../hosts/target';
+import { azureHostId } from '../hosts/target';
+import { omit } from '../objects/omit';
+
 /**
  * The parts of a backup that can be worked out without a server: how a ClickHouse statement
  * names things safely, the order a schema is recreated in, what a Redis full synchronisation
@@ -96,7 +105,23 @@ export function rdbProblem(head: Uint8Array, tail: Uint8Array, size: number): st
   return null;
 }
 
-export type DefinitionHost = 'cloud_run_service' | 'cloud_run_worker_pool' | 'kubernetes' | 'docker';
+type CloudWorkload = Extract<AwsHost, { type: 'aws_ecs' | 'aws_ecs_task' | 'aws_lambda' }> | Extract<AzureHost, { type: 'azure_container_app' | 'azure_container_job' | 'azure_app_service' }>;
+
+export type DefinitionHost = 'cloud_run_service' | 'cloud_run_worker_pool' | 'kubernetes' | 'docker' | CloudWorkload['type'];
+
+/** The file each workload of AWS and Azure is saved in. */
+export const WORKLOAD_FILES: Record<CloudWorkload['type'], string> = {
+  aws_ecs: 'service.json',
+  aws_ecs_task: 'task-definition.json',
+  aws_lambda: 'function.json',
+  azure_container_app: 'container-app.json',
+  azure_container_job: 'job.json',
+  azure_app_service: 'app-service.json',
+};
+
+export function isCloudWorkload(host: HostTarget): host is CloudWorkload {
+  return host.type in WORKLOAD_FILES;
+}
 
 const RUN_OUTPUT_ONLY = [
   'uid',
@@ -120,6 +145,7 @@ const RUN_OUTPUT_ONLY = [
   'etag',
   'satisfiesPzs',
 ];
+const AZURE_OUTPUT_ONLY = ['provisioningState', 'runningStatus', 'latestRevisionName', 'latestReadyRevisionName', 'latestRevisionFqdn', 'customDomainVerificationId', 'outboundIpAddresses', 'eventStreamEndpoint'];
 const KUBE_METADATA = ['managedFields', 'resourceVersion', 'uid', 'creationTimestamp', 'generation', 'selfLink'];
 const KUBE_ANNOTATIONS = ['kubectl.kubernetes.io/last-applied-configuration', 'deployment.kubernetes.io/revision'];
 
@@ -131,6 +157,13 @@ const KUBE_ANNOTATIONS = ['kubectl.kubernetes.io/last-applied-configuration', 'd
  */
 export function cleanDefinition(host: DefinitionHost, value: Record<string, unknown>): Record<string, unknown> {
   if (host === 'docker') return value;
+  if (host === 'aws_ecs_task') return registrable(value as EcsTaskDefinition) as Record<string, unknown>;
+  if (host === 'aws_ecs') return { ...value, taskDefinition: value.taskDefinition ? registrable(value.taskDefinition as EcsTaskDefinition) : null };
+  if (host === 'aws_lambda') return lambdaSettings((value.Configuration ?? {}) as LambdaConfiguration);
+  if (host === 'azure_app_service') return value;
+  if (host === 'azure_container_app' || host === 'azure_container_job') {
+    return { ...omit(value, 'systemData'), properties: Object.fromEntries(Object.entries((value.properties ?? {}) as Record<string, unknown>).filter(([key]) => !AZURE_OUTPUT_ONLY.includes(key))) };
+  }
   const out: Record<string, unknown> = { ...value };
   if (host === 'kubernetes') {
     delete out.status;
@@ -209,9 +242,33 @@ export function proxyRestoreCommand(place: { source: 'admin' | 'docker' | 'kuber
 }
 
 export type DefinitionPlace =
-  | { type: 'cloud_run_service' | 'cloud_run_worker_pool'; project: string; region: string; name: string }
+  | { type: 'cloud_run_service'; project: string; region: string; name: string }
+  | { type: 'cloud_run_worker_pool'; project: string; region: string; name: string }
   | { type: 'kubernetes' }
-  | { type: 'docker'; composeProject: string; composeService: string };
+  | { type: 'docker'; composeProject: string; composeService: string }
+  | CloudWorkload;
+
+const azurePut = (host: AzureHost, method: 'put' | 'patch', version: string, child: string, body: string): string => `az rest --method ${method} --url ${shellQuote(`${AZURE_HOSTS.public.management}${azureHostId(host)}${child}?api-version=${version}`)} --body @${shellQuote(body)}`;
+
+function workloadRestore(host: CloudWorkload, file: string): string[] {
+  const at = 'region' in host ? `--region ${shellQuote(host.region)}` : '';
+  switch (host.type) {
+    case 'aws_ecs':
+      return [
+        `jq .taskDefinition ${shellQuote(file)} > task-definition.json`,
+        `aws ecs update-service ${at} --cluster ${shellQuote(host.cluster || 'default')} --service ${shellQuote(host.name)} --task-definition "$(aws ecs register-task-definition ${at} --cli-input-json file://task-definition.json --query taskDefinition.taskDefinitionArn --output text)"`,
+      ];
+    case 'aws_ecs_task':
+      return [`aws ecs register-task-definition ${at} --cli-input-json ${shellQuote(`file://${file}`)}`];
+    case 'aws_lambda':
+      return ["# These are the function's settings; its code is not in the backup.", `aws lambda update-function-configuration ${at} --cli-input-json ${shellQuote(`file://${file}`)}`];
+    case 'azure_container_app':
+    case 'azure_container_job':
+      return ['# Azure gives the names of secrets but never their values: add those to the file first.', azurePut(host, 'put', AZURE_API.app, '', file)];
+    case 'azure_app_service':
+      return ["# App settings are not in the file: Azure returns them only to whoever may change the app.", `jq '{properties: .config}' ${shellQuote(file)} > web-config.json`, azurePut(host, 'patch', AZURE_API.web, '/config/web', 'web-config.json')];
+  }
+}
 
 /** The command that applies a saved definition again, with a reminder first when its environment values were masked. */
 export function definitionRestoreCommand(place: DefinitionPlace, file: string, masked: boolean): string {
@@ -226,6 +283,8 @@ export function definitionRestoreCommand(place: DefinitionPlace, file: string, m
     }
   } else if (place.type === 'kubernetes') {
     lines.push(`kubectl apply -f ${shellQuote(file)}`);
+  } else if (place.type !== 'cloud_run_service' && place.type !== 'cloud_run_worker_pool') {
+    lines.push(...workloadRestore(place, file));
   } else {
     const collection = place.type === 'cloud_run_service' ? 'services' : 'workerPools';
     lines.push(

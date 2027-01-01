@@ -1,6 +1,8 @@
 import { z } from 'zod';
+import { BOT_TEXT_MAX } from '../bots/limits';
+import { templateSpots } from './compose-template';
 import { nearSpot } from './layout';
-import type { FlowCard, FlowDefinition, FlowForm, FlowHeader, FlowOption, FlowSettings, FlowStep, FlowTimeout, FormScreen, HeaderKind, StepKind, StepOf, TemplateButton } from './model';
+import type { FlowCard, FlowDefinition, FlowForm, FlowHeader, FlowOption, FlowSettings, FlowStep, FlowTimeout, FormScreen, HeaderKind, StepKind, StepOf, TemplateButton, TemplateHeader } from './model';
 import {
   ASK_TYPES,
   CLAUDE_USES,
@@ -38,13 +40,13 @@ import {
   newStep,
   optionsOf,
   stepById,
+  templateHeaderSchema,
   varFrom,
 } from './model';
 import { wordKey } from './text';
 
 export const MAX_DESIGN_FLOWS = 8;
-export const MAX_FLOW_PROMPT = 8000;
-export const MAX_DESIGN_TURNS = 10;
+export const MAX_DESIGN_TURNS = 50;
 export const MAX_DESIGN_QUESTIONS = 6;
 export const DESIGN_QUESTION_MAX = 300;
 export const DESIGN_OUTSIDE = ['keep', 'claude', 'flows'] as const;
@@ -103,8 +105,10 @@ export const planSchema = z.object({
       template: z.string(),
       language: z.string(),
       category: z.enum(TEMPLATE_CATEGORIES),
+      named: z.boolean(),
       ...media,
       text: z.string(),
+      values: z.array(z.object({ place: z.string(), value: z.string() })),
       footer: z.string(),
       buttons: z.array(z.object({ type: z.enum(TEMPLATE_BUTTONS), label: z.string(), value: z.string(), to: z.string(), url: z.string(), track: z.boolean(), phone: z.string(), formId: z.string(), screen: z.string() })),
       cards: z.array(card),
@@ -229,6 +233,37 @@ function lateOf(timeout: FlowTimeout | null): { lateMinutes: number; lateTo: str
   return { lateMinutes: timeout?.minutes ?? 0, lateTo: timeout?.to ?? '' };
 }
 
+type TemplateParts = Pick<StepOf<'template'>, 'buttons' | 'cards'>;
+
+function turned(key: string, find: (part: 'buttons' | 'cards', id: string) => string | undefined): string | null {
+  const [part, id, ...rest] = key.split('.');
+  if (part !== 'button' && part !== 'card') return key;
+  const found = find(part === 'button' ? 'buttons' : 'cards', id);
+  return found === undefined ? null : [part, found, ...rest].join('.');
+}
+
+function placesShown(step: StepOf<'template'>): { place: string; value: string }[] {
+  const used = new Set(templateSpots(step).map((spot) => spot.key));
+  return Object.entries(step.values).flatMap(([key, value]) => {
+    const place = turned(key, (part, id) => {
+      const at = step[part].findIndex((item) => item.id === id);
+      return at < 0 ? undefined : String(at + 1);
+    });
+    return place && used.has(key) && value.trim() ? [{ place, value }] : [];
+  });
+}
+
+function placesFrom(items: readonly { place: string; value: string }[], parts: TemplateParts, clean: Cleaner): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const item of items.slice(0, 100)) {
+    const place = item.place.trim().toLowerCase().replace(/[{}\s]/g, '');
+    const key = turned(/^(?:header|body|button|card)\./.test(place) ? place : `body.${place}`, (part, id) => parts[part][Number(id) - 1]?.id);
+    const value = clean.text(item.value, 1024);
+    if (key && value) out[key] = value;
+  }
+  return out;
+}
+
 const optionOf = ({ label, value, to }: Pick<FlowOption, 'label' | 'value' | 'to'>) => ({ label, value, to });
 
 const cardOf = (item: FlowCard): z.infer<typeof card> => ({ title: item.title, video: item.video, mediaUrl: item.url, text: item.text, options: item.options.map(optionOf), linkLabel: item.linkLabel, linkUrl: item.linkUrl });
@@ -281,8 +316,10 @@ export function planOf(id: string, form: FlowForm): FlowPlan {
           template: step.template,
           language: step.language,
           category: step.category,
-          ...mediaOf(step.header),
+          named: step.named,
+          ...mediaOf({ ...step.header, kind: step.header.kind === 'location' || step.header.kind === 'product' ? 'none' : step.header.kind }),
           text: step.text,
+          values: placesShown(step),
           footer: step.footer,
           buttons: step.buttons.map(({ type, label, value, to, url, track, phone, formId, screen }) => ({ type, label, value, to, url, track, phone, formId, screen })),
           cards: step.cards.map(cardOf),
@@ -379,6 +416,12 @@ function keptIds(before: readonly { id: string; label: string }[], labels: reado
 function headerFrom(item: { media: HeaderKind; title: string; mediaUrl: string; filename: string }, clean: Cleaner): FlowHeader {
   const kind = item.media === 'none' && item.title.trim() ? 'text' : item.media;
   return { kind, text: kind === 'text' ? clean.text(item.title, 300) : '', url: kind === 'none' || kind === 'text' ? '' : clean.text(item.mediaUrl, 2000), filename: kind === 'document' ? clean.text(item.filename, 240) : '' };
+}
+
+function templateHeaderFrom(item: Parameters<typeof headerFrom>[0], before: TemplateHeader | undefined, clean: Cleaner): TemplateHeader {
+  const made = headerFrom(item, clean);
+  if (made.kind === 'none' && (before?.kind === 'location' || before?.kind === 'product')) return before;
+  return templateHeaderSchema.parse({ ...made, kind: made.kind === 'audio' ? 'none' : made.kind });
 }
 
 function timeoutFrom(item: { lateMinutes: number; lateTo: string }, clean: Cleaner): FlowTimeout | null {
@@ -533,15 +576,17 @@ function fieldsOf(group: PlanGroup, raw: unknown, old: FlowStep | null, clean: C
     case 'templates': {
       const item = raw as PlanItem<'templates'>;
       const before = same('template');
+      const parts = { buttons: buttonsFrom(item.buttons, before?.buttons ?? [], clean), cards: cardsFrom(item.cards, before?.cards ?? [], clean, 12) };
       return {
         template: templateName(item.template),
         language: cut(item.language, 10) || before?.language || 'tr',
         category: item.category,
-        header: headerFrom(item, clean),
+        named: item.named,
+        header: templateHeaderFrom(item, before?.header, clean),
         text: clean.text(item.text, 4000),
+        values: placesFrom(item.values, parts, clean),
         footer: clean.text(item.footer, 300),
-        buttons: buttonsFrom(item.buttons, before?.buttons ?? [], clean),
-        cards: cardsFrom(item.cards, before?.cards ?? [], clean, 12),
+        ...parts,
         offer: cut(item.offer, 100),
         offerMinutes: item.offerMinutes > 0 ? int(item.offerMinutes, 1, TIMEOUT_MAX_MINUTES) : 0,
         code: clean.text(item.code, 200),
@@ -581,7 +626,7 @@ function fieldsOf(group: PlanGroup, raw: unknown, old: FlowStep | null, clean: C
     }
     case 'claude': {
       const item = raw as PlanItem<'claude'>;
-      return { use: item.use, instruction: clean.text(item.instruction, 4000), saveAs: clean.name(item.saveAs), options: item.use === 'pick' ? optionsFrom(item.options, same('claude')?.options ?? [], clean, 20) : [], sample: clean.text(item.sample, 2000), next: item.use === 'pick' ? '' : clean.to(item.next), onFail: clean.to(item.onFail) };
+      return { use: item.use, instruction: clean.text(item.instruction, BOT_TEXT_MAX), saveAs: clean.name(item.saveAs), options: item.use === 'pick' ? optionsFrom(item.options, same('claude')?.options ?? [], clean, 20) : [], sample: clean.text(item.sample, 2000), next: item.use === 'pick' ? '' : clean.to(item.next), onFail: clean.to(item.onFail) };
     }
     case 'waits': {
       const item = raw as PlanItem<'waits'>;
@@ -731,6 +776,7 @@ export interface DesignSubject {
   existing: readonly { id: string; name: string; description: string; words: readonly string[] }[];
   secrets: readonly string[];
   gateway: boolean;
+  templates?: string;
 }
 
 export interface DesignRequest {
@@ -751,7 +797,7 @@ export function designContext(subject: DesignSubject, request: DesignRequest): s
       `Language: ${bot.language === 'auto' ? 'the language of the person; write the flow in the language of the request' : bot.language}`,
       `Messages outside a flow: ${bot.outside === 'flows' ? 'the bot shows the buttons of its flows and says nothing else' : 'Claude answers as a general assistant with the knowledge of the bot'}`,
       `WhatsApp connection: ${subject.gateway ? 'through a gateway that forwards messages to WhatsApp' : 'directly with the WhatsApp Business Platform'}`,
-      bot.persona ? `Personality: ${bot.persona.slice(0, 2000)}` : '',
+      bot.persona ? `Personality: ${bot.persona}` : '',
       subject.knowledge.length ? `Knowledge entries: ${subject.knowledge.join('; ')}` : '',
       subject.secrets.length ? `Stored keys for requests: ${subject.secrets.map((name) => `{{secret.${name}}}`).join(', ')}` : '',
     ]
@@ -759,6 +805,7 @@ export function designContext(subject: DesignSubject, request: DesignRequest): s
       .join('\n')}\n</bot>`,
     `<existing_flows>\n${subject.existing.length ? subject.existing.map((flow) => `- id: ${flow.id} | ${flow.name}${flow.description ? ` | ${flow.description}` : ''}${flow.words.length ? ` | start words: ${flow.words.join(', ')}` : ''}`).join('\n') : '(none)'}\n</existing_flows>`,
   ];
+  if (subject.templates) blocks.push(`<approved_templates>\n${subject.templates}\n</approved_templates>`);
   if (request.earlier.length) blocks.push(`<earlier_requests>\n${request.earlier.map((text, index) => `${index + 1}. ${text}`).join('\n')}\n</earlier_requests>`);
   if (request.current.length) blocks.push(`<current_flows>\n${request.current.map((flow) => planJson(flow.id, flow.form)).join('\n')}\n</current_flows>`);
   blocks.push(`<request>\n${request.prompt || 'Build the flows that the reference material and the attached files describe.'}\n</request>`);
@@ -794,7 +841,9 @@ export function designInstruction(request: Pick<DesignRequest, 'current' | 'only
     '- products: products of a WhatsApp catalog. Only when the request gives a catalog id and product ids. A "list" needs a title.',
     '- questions: asks for one free answer and checks it by type; saveAs names the value. min and max limit the length of a text or the size of a number, "" for no limit. onFail is where the flow goes after tries wrong answers.',
     '- forms: several questions at once. native: false asks them one after another in the chat and always works. native: true opens a WhatsApp Flow, a form with screens that has to be created in WhatsApp first and needs its formId. Each field saves its value under its id; choice fields save the label.',
-    `- templates: messages approved by WhatsApp in advance. They are needed to write to a person outside the 24 hours after their last message, and for limited-time offers with a countdown (offer at most ${WA.offerText} characters, offerMinutes, category marketing), coupon codes, login codes (category authentication with code), requests for contact details and carousels in campaigns. Inside a conversation use ordinary messages unless the request asks for a template. template is its name in lowercase letters, digits and underscores.`,
+    `- templates: messages approved by WhatsApp in advance. They are needed to write to a person outside the 24 hours after their last message, and for limited-time offers with a countdown (offer at most ${WA.offerText} characters, offerMinutes, category marketing), coupon codes, login codes (category authentication with code), requests for contact details and carousels in campaigns. Inside a conversation use ordinary messages unless the request asks for a template. template is its name in lowercase letters, digits and underscores, language its code in WhatsApp such as tr, en or en_US.`,
+    '- <approved_templates>, when it is there, lists the templates this WhatsApp account may send now. Use one of them when it fits and write it exactly as it stands there: name, language, text, footer, buttons and cards. When none fits, design a new one and say in questions that WhatsApp has to approve it first.',
+    '- template values: a template that exists already must be written word for word as it was approved. Its places are numbers, {{1}} and {{2}}, or with named: true names such as {{order_id}}. values says what goes into each place: place is "header.1", "body.1" or "body.order_id", "button.1" for the link of the first button, "card.2.1" for the first place in the text of the second card and "card.2.link" for its link; value is a text such as {{first_name}}. Every number needs a value. For a new template write the values, such as {{first_name}}, straight into the text; they become numbers in order.',
     `- template buttons: "reply" (label at most ${WA.templateButton}, goes to to), "link" (url, track), "copy" (value is the coupon code), "phone", "form" (formId, screen; when a step in forms has the same formId, its questions belong to this button too) and "contact" (asks for the phone number of the person). In url, only the end may hold a value. When cards are used, header, footer and buttons stay empty.`,
     '- branches: rules checked in order; the first rule that fits decides, otherwise is the rest. Compare with the values saved earlier, exactly as they are written there.',
     '- values: sets values: "text" writes a text, "code" makes a random code from a pattern where # is a digit, ? a letter and * either, "add" adds to a number, "time" saves the moment that many minutes from now, "clear" deletes it. secret: true hides the value in the panel.',

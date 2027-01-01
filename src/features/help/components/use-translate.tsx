@@ -7,8 +7,7 @@ import { runLimited } from '@/core/help/status';
 import { LANGUAGE_INFO } from '@/core/languages/model';
 import { withBasePath } from '@/shared/lib/base-path';
 import { useTranslator } from '@/shared/i18n/provider';
-import type { MessageKey } from '@/shared/i18n/translate';
-import { hasKey } from '@/shared/i18n/translate';
+import { saidText } from '@/shared/i18n/translate';
 import { Icon } from '@/shared/ui/icons';
 import { Notice } from '@/shared/ui/primitives';
 
@@ -128,7 +127,7 @@ export function TranslateProgressView({ progress, onStop, onClose }: { progress:
           <ul className="hc-progress-failures">
             {progress.failures.slice(0, 10).map((failure, index) => (
               <li key={index}>
-                <b>{failure.label}</b> · {LANGUAGE_INFO[failure.language].native}: {hasKey(failure.error) ? t(failure.error as MessageKey) : failure.error}
+                <b>{failure.label}</b> · {LANGUAGE_INFO[failure.language].native}: {saidText(t, failure.error)}
               </li>
             ))}
           </ul>

@@ -53,6 +53,16 @@ export function parseRange(text: string): AddressRange | null {
   return unmapped({ version, base: (value >> shift) << shift, bits });
 }
 
+/** The prefix length that a netmask such as 255.255.255.0 or ffff:ffff:: stands for. */
+export function maskLength(mask: string): number | null {
+  const four = v4(mask);
+  const value = four ?? v6(mask);
+  if (value === null) return null;
+  const width = WIDTH[four === null ? 6 : 4];
+  const bits = value.toString(2).padStart(width, '0');
+  return /^1*0*$/.test(bits) ? bits.replace(/0+$/, '').length : null;
+}
+
 export function rangeText(range: AddressRange): string {
   const width = WIDTH[range.version];
   const suffix = range.bits === width ? '' : `/${range.bits}`;

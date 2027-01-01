@@ -1,4 +1,6 @@
 import type { TargetKind } from '@/core/environments/model';
+import { ecsEnvTarget, lambdaEnvTarget } from './aws';
+import { appServiceEnvTarget, containerAppEnvTarget } from './azure';
 import { cloudRunEnvTarget } from './cloud-run';
 import { customerServerTarget } from './customer-server';
 import { dockerEnvTarget } from './docker';
@@ -12,6 +14,10 @@ const ADAPTERS: Record<TargetKind, TargetAdapter> = {
   github: githubTarget,
   gitlab: gitlabTarget,
   cloud_run: cloudRunEnvTarget,
+  aws_ecs: ecsEnvTarget,
+  aws_lambda: lambdaEnvTarget,
+  azure_container_app: containerAppEnvTarget,
+  azure_app_service: appServiceEnvTarget,
   kubernetes: kubernetesEnvTarget,
   docker: dockerEnvTarget,
   env_file: envFileTarget,

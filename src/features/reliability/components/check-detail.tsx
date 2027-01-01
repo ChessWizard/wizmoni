@@ -38,7 +38,7 @@ export function CheckDetailView({ project, detail, resources, markers }: { proje
         <Panel title={t('check.availabilityChart')} icon="activity">
           <AreaChart
             series={[{ label: t('check.uptime'), color: 'var(--chart-3)', points: detail.series.map((point) => ({ at: point.at, value: point.up * 100 })) }]}
-            format={(value) => `${format.number(value, 0)}%`}
+            format={(value) => format.percent(value / 100, 0)}
             empty={t('chart.empty')}
             window={detail.range}
             gapMs={gapMs}

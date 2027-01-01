@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { flowDefinitionSchema } from '@/core/botflow/model';
 import { botConfigSchema } from '@/core/bots/model';
 import type { BotFile } from '@/core/bots/transfer';
-import { BOT_FILE_VERSION, BOT_PARTS, botFileSchema, fileSecrets, freeName, matchProject, matchResources, onlyParts, partCounts, readBotFile, writeBotFile, writtenKeys } from '@/core/bots/transfer';
+import { BOT_FILE_VERSION, BOT_PARTS, FILE_SECTIONS, botFileSchema, fileSecrets, freeName, matchProject, matchResources, onlyParts, partCounts, readBotFile, writeBotFile, writtenKeys } from '@/core/bots/transfer';
 import en from '@/shared/i18n/messages/en.json';
 import tr from '@/shared/i18n/messages/tr.json';
 import { translateDynamic } from '@/shared/i18n/translate';
@@ -20,10 +20,10 @@ function file(change: Record<string, unknown> = {}): BotFile {
     flows: [flow('Order', [request([{ name: 'Authorization', value: 'Bearer {{secret.SHOP_KEY}}' }])], true)],
     channels: [
       { provider: 'whatsapp', label: '+90 555 000 00 00', settings: { phoneNumberId: '106540352242922', contacts: 'list', allowList: ['905550000001', '905550000002'] } },
-      { provider: 'slack', label: 'Acme', limited: true, people: ['ada@example.com'], settings: {} },
+      { provider: 'slack', label: 'Acme', limited: true, people: ['wizard@example.com'], settings: {} },
     ],
     access: [{ project: { slug: 'shop', name: 'Shop' }, scopes: ['status'], resources: [] }],
-    testNumbers: [{ name: 'Ada', phone: '+90 555 000 00 09' }],
+    testNumbers: [{ name: 'Wizard', phone: '+90 555 000 00 09' }],
     ...change,
   });
 }
@@ -59,7 +59,7 @@ describe('the file of a bot', () => {
   it('has a sentence for every part and problem in both languages', () => {
     for (const catalogue of [en, tr] as Record<string, string>[]) {
       for (const part of BOT_PARTS) for (const key of [`bots.transfer.part.${part}`, `bots.transfer.partHint.${part}`]) expect(catalogue[key], key).toBeTruthy();
-      for (const section of ['bot', 'knowledge', 'sources', 'flows', 'channels', 'access', 'testNumbers']) expect(catalogue[`bots.transfer.section.${section}`], section).toBeTruthy();
+      for (const section of FILE_SECTIONS) expect(catalogue[`bots.transfer.section.${section}`], section).toBeTruthy();
     }
   });
 
@@ -71,8 +71,18 @@ describe('the file of a bot', () => {
   it('leaves out the parts that were not chosen', () => {
     const kept = onlyParts(file(), ['channels', 'flows']);
     expect(partCounts(kept)).toEqual({ knowledge: 0, sources: 0, flows: 1, channels: 2, access: 0, people: 0 });
-    expect(JSON.stringify(kept)).not.toMatch(/905550000001|ada@example\.com|5550000009/);
+    expect(JSON.stringify(kept)).not.toMatch(/905550000001|wizard@example\.com|5550000009/);
     expect(kept.channels[0]).toMatchObject({ provider: 'whatsapp', limited: false, settings: { contacts: 'list', allowList: [] } });
+  });
+
+  it('takes the pictures of the web chat along with the channels', () => {
+    const picture = { ref: 'picture:abcdefghijklmnopqrstuvwx.png', name: 'Logo.png', data: 'iVBORw0KGgo=' };
+    const before = file({ channels: [{ provider: 'web', label: 'Site', settings: { appearance: { avatarUrl: picture.ref } } }], pictures: [picture] });
+    expect(readBotFile(writeBotFile(before))).toEqual({ file: before });
+    expect(onlyParts(before, ['channels']).pictures).toEqual([picture]);
+    expect(onlyParts(before, ['flows']).pictures).toEqual([]);
+    expect(readBotFile(JSON.stringify({ ...before, pictures: [{ ...picture, ref: 'https://acme.test/logo.png' }] }))).toHaveProperty('error');
+    expect(readBotFile(JSON.stringify({ ...before, pictures: [{ ...picture, data: 'not base64!' }] }))).toHaveProperty('error');
   });
 
   it('names the keys the flows need, drafts and published versions both', () => {

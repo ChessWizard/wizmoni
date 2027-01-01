@@ -4,7 +4,7 @@
 
 # Dashboards, saved views and search
 
-Three ways to reach what you need faster. **Observe → Dashboards** builds boards of your own from metrics, findings, incidents, SLOs, checks, budgets and your own queries, which you can share and send as reports. A **saved view** remembers a page with its filters and tabs. **Search** (⌘K, or Ctrl K) finds anything in the projects you can open and runs common commands.
+Three ways to reach what you need faster. **Observe → Dashboards** builds boards of your own from metrics, health, incidents, deploys, security, costs and your own queries, by hand or by telling Claude what you want to see. You can share them and send them as reports. A **saved view** remembers a page with its filters and tabs. **Search** (⌘K, or Ctrl K) finds anything in the projects you can open and runs common commands.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="../assets/dashboards-en-dark.gif"><img alt="Claude building a dashboard from one sentence, then a finished board with orders and system health" src="../assets/dashboards-en.gif"></picture>
 
@@ -18,32 +18,56 @@ A project's dashboards are listed under **Observe → Dashboards**. Each card sh
 
 - **A ready-made board** holds resource health, open findings, active incidents, and a metric chart for each of up to four resources: the project's first resources by name, not counting cluster members. Each of them also gets a single value with thresholds where its kind has one: JetStream storage for NATS, memory for Redis and ClickHouse, connections for PostgreSQL, backlog for a worker and the error share for an API.
 - **A blank board** opens in edit mode, so you add the widgets yourself.
-- **Describe it to Claude** asks what you want to see, in your own words. Claude designs the board from your resources and their live metrics, and the board opens in edit mode so you check it before saving. The name is optional: left empty, Claude names the board and its summary becomes the description. See [Designing a board with Claude](#designing-a-board-with-claude).
+- **Describe it to Claude** asks what you want to see, in your own words. Claude designs the board from your resources and their live metrics, and the board opens in edit mode so you check it before saving. The name is optional: left empty, Claude names the board, with a number behind it when that name is taken, and its summary becomes the description. See [Claude and your boards](#claude-and-your-boards).
 
 Names are unique within a project. **Duplicate** copies a board, layout included, as your own board named *Name (copy)*, then *Name (copy 2)*, and so on.
 
 ### Widgets
 
-| Widget | What it shows | Settings |
+**Add widget** shows every kind with a sketch of how it looks, in five groups:
+
+| Group | Widget | What it shows |
 |---|---|---|
-| Metric chart | Up to four series of one resource over the board's time range | Resource, metrics |
-| Single value | One series reduced to its last, average, minimum or maximum value, coloured by thresholds | Resource, metric, **Show**, **Warning at**, **Critical at**, and whether the value is bad above or below them |
-| Findings | Open findings, most recent first, and how many more there are | The whole project or one resource, severity, rows |
-| Incidents | Active incidents, or the latest ones, with the open and acknowledged counts | **Show**, rows |
-| SLO | The attainment against the objective and how much of the error budget is left, with a warning while a burn-rate alert fires | SLO |
-| Synthetic check | The check's state, last run, uptime over 24 hours, latency and last error | Check |
-| Resource health | How many resources are up, degraded and down, and each one's state | Resources; leave all unticked for every resource except clusters |
-| Budget | This month's spend against the budget, and the month-end forecast | Budget |
-| Query | The answer of a [Server Query Explorer](22-explorer.md) question on one resource, such as read-only SQL on PostgreSQL or ClickHouse, as a table, a number or a chart | Resource, question and its parameters, view, columns, refresh |
-| Note | Your own text in Markdown, such as where to look first or a runbook link | Text |
+| Measurements | Metric chart | Up to four series of one resource, as areas, lines, stacks or bars |
+| | Single value | One series reduced to its last, average, lowest or highest value, coloured by your thresholds |
+| | Gauge | The same value on a dial whose start and end you set, or that sizes itself |
+| | Ranking | The resources of one kind compared by a metric, such as the busiest databases |
+| | Heat map | When a metric is high: by weekday and hour, or day by day, over the last 7, 14, 28 or 90 days |
+| Health and status | Resource health | How many resources are up, degraded and down, and each one's state |
+| | Status history | A strip for each resource and check that shows when it was up, slow, partly down or down |
+| | Synthetic check | The check's state, last run, uptime over 24 hours, latency and last error |
+| | SLO | The attainment against the objective and how much of the error budget is left, with a warning while a burn-rate alert fires |
+| | Findings | Open findings of the project or of one resource, most recent first |
+| Incidents and changes | Incidents | Active incidents, or the latest ones, with the open and acknowledged counts |
+| | On call | Who is on call in each schedule, until when, and who is next |
+| | Deploys | The latest deploys of the project or of one resource, and what the check after each of them found |
+| | Pipelines | Running and finished pipelines, with their success rate and median duration over 7 days |
+| Security and costs | Security | Passed and failed checks, active attacks, blocked addresses, and the failed checks of each day |
+| | Certificates and keys | What stops working within 30, 60 or 90 days, soonest first |
+| | Costs | Spend over time by resource, service, region or another grouping, against the period before |
+| | Budget | This month's spend against the budget, and the month-end forecast |
+| Your own content | Query | The answer of a [Server Query Explorer](22-explorer.md) question, such as read-only SQL on PostgreSQL or ClickHouse, in one of eleven [views](#views) |
+| | Note | Your own text in Markdown, such as where to look first or a runbook link |
 
-Every widget can have a title; left empty, it is named after its source. Thresholds use the metric's own unit, as its chart shows it. A board holds up to 40 widgets.
+The editor has the settings on the left and a **live preview** on the right: the widget as it will appear on the board, at its real width and height, with live data for the board's time range. A new widget starts with a source and a metric that suit it, so there is something to see at once. Every setting has an info icon (ⓘ) that says what it does, in which unit, and when to pick which value. A title is optional; left empty, the widget is named after its source. A board holds up to 40 widgets.
 
-**Add widget** first shows each kind with a sketch of how it looks. The editor then has the settings on the left and a **live preview** on the right: the widget as it will appear on the board, at its real width and height, with live data for the board's time range, so you see the result before adding it. Every setting has an info icon (ⓘ) that says what it does, in which unit, and when to pick which value.
+The metric list is grouped by what each metric belongs to: the server, a stream, a consumer, a relation, a disk. Each metric shows its plain name and a line on what it measures, and the filter searches names, explanations and keys.
 
-The metric list is grouped by what each metric belongs to: the server, a stream, a consumer, a relation, a disk. Each metric shows its plain name and a line on what it measures, and the filter searches names, explanations and keys. Choosing metrics with different units for one chart shows a warning, because they share one axis.
+#### Charts and numbers
 
-Charts fill the whole widget. The value axis is rounded to readable steps, the area under each line is shaded, and pointing at a chart shows every series' value at that moment.
+- **Drawn as** decides how a metric chart looks: **Area** fills the space under each line, **Lines** keeps crossing series apart, **Stacked** adds them up and **Bars** suits counts per step of time. Choosing metrics with different units for one chart shows a warning, because they share one axis.
+- **Compare with the time before** draws the same length of time before as dashed lines. On a single value it shows by how much the value changed.
+- **Warning line at** and **Critical line at** draw a line across the chart. On single values and gauges the thresholds colour the number, and you say whether it is bad above or below them. Write them in the metric's own unit, as its chart shows it.
+- **Table of values under the chart** lists the last, average, lowest and highest value of every series.
+- Pointing at a chart shows every series' value at that moment.
+
+#### Status history
+
+A strip has one mark for each part of the board's time range: up, slow, answering with errors, partly down or down. wizmoni works it out from three things it already keeps: the readings, the recorded *does not answer* problems and the incidents they opened. Grey means that nothing was read in that time; it never counts as up. The share of time up stands beside the strip.
+
+#### Lists
+
+Findings, incidents, deploys, pipelines, and certificates and keys show 3 to 20 rows and say how many more there are. Two settings turn such a widget into a list people can work with: **Search box above the list**, and **Turn pages instead of a fixed number of rows**. With either of them the widget reads up to 100 entries. Resource health has a search box too, which helps when a project has many resources.
 
 ### Query widgets
 
@@ -51,70 +75,134 @@ A **Query** widget puts the answer of any [Server Query Explorer](22-explorer.md
 
 - **Source.** Pick a resource and a question, then fill its parameters. For **Read-only SQL** on PostgreSQL and ClickHouse the editor suggests databases, tables and columns as you type, and **Run query** shows the answer before you add the widget. The explorer's limits apply here too: statements that read only, a time limit and a row limit. A question needs the same role as in the explorer; SQL needs **operate**.
 - **Time range.** `{{from}}` and `{{to}}` in a parameter become the start and the end of the board's time range, in Unix seconds. For example `WHERE created_at >= to_timestamp({{from}}) AND created_at < to_timestamp({{to}})` on PostgreSQL, or `WHERE timestamp >= toDateTime({{from}}) AND timestamp < toDateTime({{to}})` on ClickHouse. A report for a chosen period fills them with that period.
-- **View.** **Table**; **Number**, one column reduced to its first, last, sum, average, minimum, maximum or count, with a unit and thresholds; **Line**, **Bar** or **Pie**, from a label column, value columns and, if you like, a column that splits the values into series. A pie shows up to 8 slices and adds up the rest as *Other*.
-- **Columns.** Drag a column or use the arrows to change the order, give it a clearer name, or untick it to hide it. **Show long values in full** wraps long values instead of cutting them. Clicking a row opens all of its values in full, as in the explorer.
+- **Columns.** Drag a column or use the arrows to change the order, give it a clearer name, or untick it to hide it. **Show long values in full** wraps long values instead of cutting them. Clicking a row opens all of its values in full, as in the explorer. The names you give are used in legends, labels and reports as well.
 - **Refresh.** **Only by hand**, every minute, every 5 or 15 minutes, or every hour. The answer is kept until the next refresh, so many people opening the board do not run the query again; **Run again now** skips the kept answer. Reading data that the explorer writes to the audit log is written here too, without a new entry on every refresh.
 
-Designing a board with Claude can add query widgets as well.
+#### Views
+
+**Show as** decides how the answer looks. wizmoni picks fitting columns once the query has run; you can change them.
+
+| View | Shows | Needs |
+|---|---|---|
+| **Table** | The rows themselves, which people can [search, filter, sort and page through](#searching-filtering-and-paging-a-table) | Nothing special |
+| **Number**, **Gauge** | One column reduced to its first, last, sum, average, smallest or largest value, or the number of rows, with a unit and thresholds | A numeric column |
+| **Cards** | Up to 12 values side by side: one for each column, or one for each name in a column | Numeric columns |
+| **Line**, **Area** | Values over time, split into up to 8 series if you like. Area shades them and puts the parts of a split on top of each other | A time column |
+| **Bar** | Values by category | A column with the categories |
+| **Ranking** | The 3 to 50 largest or smallest values, each with its bar | A column with the names |
+| **Pie** | Shares of a whole, up to 8 slices; the rest becomes *Other* | A column with the names |
+| **Funnel** | Steps such as visit, cart and order, up to 12, and how many went on from the step before | A row for each step, in order |
+| **Heat map** | One value by two columns, such as weekday and hour, up to 60 × 30 cells | Two columns for the sides |
+
+A date without a time, such as a day from `GROUP BY`, stays the same day for every reader, whatever their time zone.
+
+#### Searching, filtering and paging a table
+
+A table shows the rows as the query returns them, the first 200 of them. Under **Table tools** you decide what the people who open the board can do with it. Everything is off until you turn it on:
+
+- **Search box** finds rows by any value the table shows.
+- **Columns to filter by**, up to 8, puts a filter for each of them above the table. What it offers follows the column's values: a list to pick from when there are few different ones, a part of the text, a lowest and highest number, a start and an end for times and days, or yes and no.
+- **Sort by clicking a header** goes up, then down, then back to the query's own order.
+- **Split into pages** of 10, 25, 50 or 100 rows. All rows can then be reached, not only the first 200.
+- **First order** and **The table opens with** set the order and the filters a table starts with, for example only the failed orders, newest first. People can still change them or show every row.
+
+What someone searches, filters or sorts changes nothing for others and is gone when they close the page. The tools work on shared boards too. They only see the rows the query returned: when it stopped at its row limit, the table says so, and you can raise the limit or narrow the SQL.
 
 #### Combining several sources
 
-One query widget can read up to five sources at once — different databases, different kinds, even different resources: orders in PostgreSQL, events in ClickHouse, a counter in Redis, a stream on NATS. **Add a source** under the first one picks another resource and question; the first source is `a`, the next ones `b`, `c` and so on. Every source runs with your own rights and is written to the audit log as if you had run it alone, and each one keeps its answer until its refresh.
+One query widget can read up to five sources at once: different databases, different kinds, even different resources, such as orders in PostgreSQL, events in ClickHouse, a counter in Redis and a stream on NATS. **Add a source** under the first one picks another resource and question; the first source is `a`, the next ones `b`, `c` and so on. Every source runs with your own rights and is written to the audit log as if you had run it alone, and each one keeps its answer until its refresh.
 
-- **Match rows** relates the sources the way a join does in SQL. For each source pick the column above and the column of this source whose values tie a row to a row — `id` and `customer_id`, a region, a time. Its columns come in with its letter, such as `b.total`. **Only rows that match** keeps the rows found on both sides, **Keep every row above** keeps the rows above and leaves the source's columns empty where nothing matched, **Keep every row of both** also adds the source's rows that matched nothing. Values compare as values: the number 5 matches the text `"5"`, text ignores case unless you tick **Case-sensitive text**, and times can be rounded to the minute, 5 or 15 minutes, the hour or the day, so readings taken a few seconds apart meet. A third source can match the columns the second one brought (`b.sku`).
+- **Match rows** relates the sources the way a join does in SQL. For each source pick the column above and the column of this source whose values tie a row to a row, such as `id` and `customer_id`, a region or a time. Its columns come in with its letter, such as `b.total`. **Only rows that match** keeps the rows found on both sides, **Keep every row above** keeps the rows above and leaves the source's columns empty where nothing matched, **Keep every row of both** also adds the source's rows that matched nothing. Values compare as values: the number 5 matches the text `"5"`, text ignores case unless you tick **Case-sensitive text**, and times can be rounded to the minute, 5 or 15 minutes, the hour or the day, so readings taken a few seconds apart meet. A third source can match the columns the second one brought (`b.sku`).
 - **Looks related** appears after a run when a source has no matching columns yet: the column pairs whose names look alike and whose values overlap most, with the share of shared values. Clicking one sets it.
-- **Several databases on one chart.** Match on their time columns with **Keep every row of both** and a rounding, then pick the series from every source on a **Line** or **Bar** view.
-- **Stack rows** puts the sources' rows one under another, for example the same table from two regions. Columns with the same name line up — rename a source's columns under **Column names of this source** to line them up — and `_source` tells which source a row came from.
+- **Several databases on one chart.** Match on their time columns with **Keep every row of both** and a rounding, then pick the series from every source on a **Line**, **Area** or **Bar** view.
+- **Stack rows** puts the sources' rows one under another, for example the same table from two regions. Columns with the same name line up. Rename a source's columns under **Column names of this source** to line them up; `_source` tells which source a row came from.
 - **Calculated columns** are worked out on every row after the sources are combined: write column names in braces with `+ - * /` and parentheses, such as `{b.errors} / {requests} * 100`. An empty value or a division by zero leaves the cell empty; a formula can use a calculated column defined before it.
 - **Limits.** A combined answer holds at most 5,000 rows; beyond that it is cut and marked as cut. A source that fails names itself in the error (*Source b: …*); the others are not shown until it is fixed.
 
-When Claude designs a board, it can plan such a widget too, but only across PostgreSQL and ClickHouse resources whose tables it read, and keeps it only if every source answers.
+Claude can plan such a widget too, but only across PostgreSQL and ClickHouse resources whose tables it read, and keeps it only if every source answers.
 
 ### Arranging a board
 
-The board is a grid of 12 columns. A widget is **1/4**, **1/3**, **1/2**, **2/3** or **Full** wide and **Short**, **Medium** or **Tall** (one, two or three rows of 140 pixels). On screens up to 860 pixels wide, widgets stack in one column.
+The board is a grid of 12 columns. A widget is 2 to 12 columns wide and 1 to 8 rows of 140 pixels high. The editor offers the usual sizes at a click (**1/4**, **1/3**, **1/2**, **2/3** and **Full**; **Short**, **Medium**, **Tall** and **Extra tall**) and a slider for the ones between.
 
 **Edit** turns on the layout tools:
 
-- Drag a widget by its handle, left of its title, to move it. The others make room as you go, and the page scrolls when you reach the top or bottom edge.
-- Drag its corner (bottom right) to resize it. The size snaps to the nearest width and height.
-- **Esc** during a drag puts the widget back where it was.
-- With the keyboard, focus the handle: the arrow keys move the widget and **Shift** + arrow keys resize it. A screen reader hears the new position.
-- The buttons right of the title move the widget earlier or later, edit it, duplicate it and remove it. **Add widget** opens the list of kinds.
+- **Move** a widget by dragging its header. It goes where you hold it, also into a gap, and the widgets there make room. When you drag on, they go back to where they were, and only the ones in the way move. The page scrolls when you reach the top or bottom edge.
+- **Resize** it by dragging its bottom right corner. The size snaps to the grid.
+- **Esc** during a drag puts everything back.
+- **With the keyboard**, focus the grip left of the title: the arrow keys move the widget and **Shift** + arrow keys resize it. A screen reader hears the new position.
+- **Undo** and **Redo** (⌘Z and ⇧⌘Z, or Ctrl Z and Ctrl Y) take back up to 100 steps, whatever you did: moving, resizing, adding, removing, changed settings or a whole set of changes from Claude.
+- The buttons right of the title edit, duplicate and remove the widget.
 
-**Save** stores the layout for everyone who opens the board. **Cancel** drops your changes. Leaving the page with unsaved changes asks first.
+Gaps above a widget close, so a board never has empty rows. On screens up to 860 pixels wide, widgets stack in one column in the order they are read, and arrows in the header change that order.
 
-### Designing a board with Claude
+**Save** stores the board for everyone who opens it. **Cancel** drops your changes. Leaving the page with unsaved changes asks first.
 
-**Design with Claude** (in edit mode, and on an empty board) and **Describe it to Claude** (when creating a board) let you say what the board is for, for example *which NATS consumers fall behind, the API's error rate and latency, and whether the databases run out of connections*. The examples under the box fill it in for you.
+### Claude and your boards
 
-Claude receives:
+You say what you want, and Claude works out what that means for the board: what to add, what to change, what to move and what to take away. There is nothing to choose beforehand.
+
+- **Edit with Claude** stands on every board you may change, also outside edit mode. For example: *make the backlog chart as wide as the board, remove the note, show the API's error rate at the top right and put a search box on the orders table*.
+- **Design with Claude**, on an empty board, and **Describe it to Claude**, when you create one, ask what the board is for. For example: *which NATS consumers fall behind, the API's error rate and latency, and whether the databases run out of connections*.
+
+You can attach files, such as a picture of a board you like or a list of the numbers you need. The examples under the box fill it in for you.
+
+#### What Claude proposes
+
+Before anything changes, you see every single change:
+
+- a small map of the board as it will be, with new and changed widgets marked;
+- **To add**, with each widget drawn in live data;
+- **To change**, with every setting before and after, such as *Width: 6 → 12* or *Critical at: — → 500*, and the new SQL or text where there is some;
+- **To remove**;
+- **The board itself**, when you asked for a new name, description or opening period.
+
+Each change says why Claude makes it, and you can leave out any of them. **Apply changes** puts the rest on the board in one step, so one **Undo** takes all of it back. The board stays in edit mode, and nothing is stored until you **Save** it. **Ask again** goes back to the request.
+
+Claude touches only what your request is about; everything else stays where it is. When nothing needs to change, it says so instead of inventing work. What the request needs but wizmoni does not measure is listed instead of being made up.
+
+A proposal that points at a resource, metric, SLO, check, budget or schedule this project does not have, or at something your role does not cover, is left out, and you can open the reasons. A single setting that does not fit is skipped without losing the widget. SQL is tried before you see it, and a widget whose query fails is left out with its error.
+
+#### What Claude reads
 
 - the project's resources, with the metric keys each one records now and what each metric measures;
-- the project's SLOs, synthetic checks and cost budgets;
+- the tables and columns of up to six PostgreSQL and ClickHouse resources, when you may run SQL;
+- the project's SLOs, synthetic checks, cost budgets and on-call schedules;
 - the live context the assistant uses: open findings, relations, capacity estimates, recent flows and backups;
-- when you add to a board, the widgets already on it.
+- the widgets on the board, with their settings and places, and the files you attached.
 
-It answers with a board: the widgets, their settings, sizes and order, the most telling numbers first. The proposal is drawn with live data in its real layout before anything changes, and the ⓘ on each widget says why Claude chose it. What the request needs but wizmoni does not measure is listed above the board instead of being made up. A suggestion that points at a resource, metric, SLO, check or budget this project does not have is left out and counted. Keys written in brace form or in another case, and resources, SLOs, checks and budgets named instead of given by id, are matched to what the project has before anything is left out. When nothing is left, the window lists every suggestion with the reason and the detail, such as the unknown metric keys or the error of a failing query, and the same list is saved with the call under **Insights → Analyses**.
-
-- **Add to the board** keeps every widget and adds only what the request is missing.
-- **Replace the board** swaps all widgets for the design.
-
-Either way the board stays in edit mode: move, resize or remove what you like, then **Save**. Nothing is stored until you save. **Ask again** goes back to the request.
-
-Claude runs with the engine, model and effort that **Settings → Assistant** sets for the analyses you start: the Anthropic API, Claude Code on the wizmoni server, or Claude on your own machine (see [The assistant](11-assistant.md)). The name, titles, reasons and summary come back in the panel's language. One design proposes up to 16 widgets, and a request is up to 1,000 characters. Every design is recorded under **Insights → Analyses** as *Dashboard design*, with the request, the model and the result.
+Claude runs with the engine, model and effort that **Settings → Assistant** sets for the analyses you start: the Anthropic API, Claude Code on the wizmoni server, or Claude on your own machine (see [The assistant](11-assistant.md)). Titles, reasons and the summary come back in the panel's language. One request adds up to 16 widgets, and the text can be as long as Claude itself allows. Every request is kept under **Insights → Analyses** as *Dashboard design*, with its text, the model, the result and what was left out.
 
 ### Time range and refresh
 
-A board opens at its own default range: 15 minutes, 1, 6 or 24 hours, 7 or 30 days. Outside edit mode, the range picker changes the range for you only and keeps it in the address (`?range=24h`), so a link opens the same range. In edit mode, the range you pick becomes the board's default when you save.
+A board opens at its own default range: 15 minutes, 1, 6 or 24 hours, 7 or 30 days. Outside edit mode, the range picker changes the range for you only and keeps it in the address (`?range=24h`), so a link opens the same range. In edit mode, the range you pick becomes the board's default when you save. Every widget refreshes every 30 seconds; a query follows its own refresh.
 
-**Custom** sets any start and end, up to 366 days: pick today, yesterday, this or last week, this or last month, or type the dates. Start and end are read in your browser's time zone, and a range that runs into the future stops at now. Metric, stat and query widgets show that window (a query reads it through `{{from}}` and `{{to}}`); findings, incidents, SLOs, checks, resources and budgets always show the present. The range stays in the address (`?startDate=2026-10-01T00:00&endDate=2026-11-30T23:59`), so a link opens the same period. A custom range is never saved as the board's default. A shared board offers it too when its viewers may change the time range. **Details** changes the board's name and description. Every widget refreshes every 30 seconds.
+**Custom** sets any start and end, up to 366 days: pick today, yesterday, this or last week, this or last month, or type the dates. Start and end are read in your browser's time zone, and a range that runs into the future stops at now. The range stays in the address (`?startDate=2026-10-01T00:00&endDate=2026-11-30T23:59`), so a link opens the same period. A custom range is never saved as the board's default. A shared board offers it too when its viewers may change the time range.
+
+What a chosen period does to each widget:
+
+| Widgets | With a chosen period |
+|---|---|
+| Metric chart, single value, gauge, ranking, status history | The values of that period |
+| Heat map | Its 7 to 90 days up to the end of the period |
+| Findings, incidents | Those open at any time during the period |
+| Deploys, pipelines | Those of the period, without the 7-day figures |
+| Synthetic check, SLO | Uptime and attainment of the period |
+| Costs | The period instead of the one set in the widget |
+| Budget | The month the period ends in |
+| Security | The counts of today; the chart covers the period |
+| Query | `{{from}}` and `{{to}}` filled with the period |
+| Resource health, on call, certificates and keys | Always the present |
+
+**Details** changes the board's name and description.
 
 ### Who can change a board
 
-Anyone who can open the project sees its boards. Developers create boards and change or delete the boards they made. Admins change and delete any board.
+Anyone who can open the project sees its boards. Developers create boards and change or delete the boards they made. Admins change and delete any board. Writing and changing queries is a permission of its own, **Query widgets**: without it, someone can still arrange and save a board, but its queries stay as they are.
 
-A widget can only point at this project's resources, SLOs, checks and budgets. wizmoni checks this when a board is saved, and the widget data API reads only the project the board belongs to. When a widget's source is deleted, the widget says so instead of showing stale numbers.
+Some widgets show what their own part of the console shows, and need the same permission: **On call**, **Deploys**, **Pipelines**, **Security**, **Certificates and keys** and **Costs**. Whoever does not have it sees a line that says so, and the data never reaches their browser.
+
+A widget can only point at this project's resources, SLOs, checks, budgets and schedules. wizmoni checks this when a board is saved, and the widget data API reads only the project the board belongs to. When a widget's source is deleted, the widget says so instead of showing stale numbers.
 
 ### Sharing a board
 
@@ -129,11 +217,12 @@ A widget can only point at this project's resources, SLOs, checks and budgets. w
 
 - **Link expires** never, or in 1, 7, 30, 90 or 365 days.
 - **Viewers can change the time range** is on and **Viewers can download reports (PDF, Excel, CSV)** is off until you change them.
-- Query widgets on a shared board run with the rights of the person who created the share; if that account is disabled or leaves the project, they stop. Viewers see a plain message instead of a query's raw error.
+- Query, on-call, deploy, pipeline, security, certificate and cost widgets on a shared board read with the rights of the person who created the share. If that account is disabled, leaves the project or loses the permission, they stop. Viewers see a plain message instead of a query's raw error.
+- Think of what these widgets name: an on-call widget shows the names of people, a deploy its author. Links into your repositories and pipelines are left out of shared boards.
 - **Require a password** asks everyone who opens the link for a password of at least 8 characters, people signed in to the console too, after the access check above. Once entered, the board stays open in that browser for 12 hours. Changing the password, or turning it off and on again, closes every open session; **New link** keeps the password. After 10 wrong passwords from one address in 15 minutes, that address waits until the 15 minutes pass. The password is stored only as a hash.
 - **New link** stops the old link at once.
 - Viewers pick their own **language** and **color mode** (light, dark or the system's) at the top of the shared board, and on the password page. The choice is kept in their browser, as in the console.
-- When viewers may change the time range, a shared link can carry a custom range the same way the console does: `/d/<token>?startDate=2026-10-01T00:00&endDate=2026-11-30T23:59`, read in the viewer's time zone, up to 366 days. Metric, stat and query widgets and the report downloads follow it. Without that permission the dates are ignored and the board shows its own range.
+- When viewers may change the time range, a shared link can carry a custom range the same way the console does: `/d/<token>?startDate=2026-10-01T00:00&endDate=2026-11-30T23:59`, read in the viewer's time zone, up to 366 days. The widgets and the report downloads follow it. Without that permission the dates are ignored and the board shows its own range.
 - **Custom domain**, for **Company network** and **Public**, serves the board at the root of a domain of its own. Set it up like a status page's domain (DNS, reverse proxy keeping the `Host` header, then **Check**); see [Your own domain](33-status-page-oncall.md#your-own-domain). On that domain only the board answers.
 
 ### Reports
@@ -145,6 +234,8 @@ A widget can only point at this project's resources, SLOs, checks and budgets. w
 - **Scheduled** sends the board on its own: every day, on weekdays, every week or every month, at a time and in a time zone you choose, to a Slack channel. A board holds up to 10 schedules. A schedule always covers a range up to the moment it runs, such as the last 24 hours or 7 days, and runs with the rights of the person who saved it last.
 - **History** lists the reports newest first, 30 at a time (**Show more** brings older ones), with their period and whether they were sent. Their files can be downloaded for 14 days; the records are deleted after 90 days.
 
+A report draws a widget the way the board does: the same chart style, thresholds and comparison, funnels and heat maps included. A table with filters or an order it opens with is reported in that state and says so.
+
 #### Report period
 
 A report covers one of the board's ranges up to now, or the dates you choose with **Pick dates…**:
@@ -154,17 +245,7 @@ A report covers one of the board's ranges up to now, or the dates you choose wit
 - The dates are read in the time zone shown under them, and daylight saving changes are taken into account.
 - A period that ends in the future stops at now. A period can be up to 366 days long.
 
-Each widget reads the period in its own way:
-
-| Widget | In a report for a period |
-|---|---|
-| Metric chart, Single value | The values inside the period |
-| Findings, Incidents | Those open at any time during the period, with when they were resolved; incidents also say how many started and how many were resolved in it |
-| SLO | The attainment inside the period and the error budget left at its end |
-| Synthetic check | Uptime, average and highest latency over the period |
-| Budget | The month the period ends in |
-| Resource health | The state now, marked as such |
-| Query | `{{from}}` and `{{to}}` filled with the period; a query without them shows its answer at report time, marked as such |
+Each widget reads the period as in [the table above](#time-range-and-refresh). The report adds what a page on paper needs: findings and incidents carry when they were resolved, a synthetic check its average and highest latency, status history the number of interruptions and the last one, and everything that shows the present is marked as such. A query without `{{from}}` or `{{to}}` shows its answer at report time and says so.
 
 Charts are drawn from at most about 240 points per series, read from the finest metric data still kept for the start of the period (raw values, one-minute or one-hour rollups), so a report for a whole year reads rollups instead of every raw value. A period older than the kept data shows no values.
 
@@ -243,7 +324,7 @@ The palette reads `GET /api/search?q=<text>&project=<project id>`, which answers
 | Permission | Here |
 |---|---|
 | view | Open boards, change a board's time range for yourself, export reports, save private views and pin them to your sidebar, search |
-| operate | Create and duplicate boards, design boards with Claude, change and delete your own boards, send reports to Slack and schedule them, share views with the project |
+| operate | Create and duplicate boards, write query widgets, build and change boards with Claude, change and delete your own boards, send reports to Slack and schedule them, share views with the project |
 | configure | Change and delete anyone's board, share boards, pin a shared view to everyone's sidebar, change or delete anyone's shared view |
 
 These actions are written to the audit log: `dashboard.created`, `dashboard.updated`, `dashboard.deleted`, `dashboard.exported`, `dashboard.reportSent`, `dashboard.reportScheduled`, `dashboard.reportScheduleUpdated`, `dashboard.reportUnscheduled`, `dashboard.shared`, `dashboard.shareRotated`, `dashboard.unshared`, `view.created`, `view.updated` and `view.deleted`.
@@ -252,7 +333,7 @@ These actions are written to the audit log: `dashboard.created`, `dashboard.upda
 
 The payments team wants one screen for the morning check and fewer clicks during an incident:
 
-1. **A board.** A developer creates *Orders at a glance* from the ready-made board. They widen the resource health widget to **Full**, add a **Single value** for the worker backlog with **Warning at** 1,000 and **Critical at** 10,000, add a note with the runbook link, and save. The team bookmarks the board's link with `?range=24h`. Later, **Design with Claude** with *the ORDERS and EVENTS consumers and what slows them down* and **Add to the board** puts a row of backlog values and two rate charts under it.
+1. **A board.** A developer creates *Orders at a glance* from the ready-made board. They widen the resource health widget to **Full**, add a **Single value** for the worker backlog with **Warning at** 1,000 and **Critical at** 10,000, add a note with the runbook link, and save. The team bookmarks the board's link with `?range=24h`. A week later, **Edit with Claude** gets *add the ORDERS and EVENTS consumers and what slows them down, and put the backlog value first*. Claude proposes a row of backlog values, two rate charts and the new place of the backlog value. They leave out one chart, apply the rest and save.
 2. **A view.** On **Insights**, they filter to critical findings of the order resources, save the page as *Orders critical*, share it with the project, and an admin pins it to everyone's sidebar.
 3. **Search.** During the next incident, someone presses ⌘K, types `#118` and lands on the incident. Then `redis` finds the Redis resource, and on the incident list **Save this view** keeps the filters they need for the postmortem.
 

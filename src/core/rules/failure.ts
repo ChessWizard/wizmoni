@@ -49,7 +49,7 @@ export function unreadableRule(kind: ResourceKind, fixes: number): RuleDefinitio
       const failure = failureOf(error);
       if (accessGap(failure) || verdictOf(failure, reach) !== 'unreadable') return [];
       const params = failureParams(error, failure, reach);
-      const why = reach?.outage ? 'outage' : reach?.peerSeen === true ? 'peers' : 'direct';
+      const why = reach?.outage ? 'outage' : reach?.peerSeen === true ? 'peers' : reach?.throughCloud ? 'platform' : 'direct';
       return [{ subject: 'server', severity: unreadableSeverity(reach), params: { ...params, why: `msg:reach.why.${why}` }, evidence: { error, failure, outage: reach?.outage ?? null, peerSeen: reach?.peerSeen ?? null } }];
     },
   };

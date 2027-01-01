@@ -15,6 +15,7 @@ import {
   logsReadable,
   matchesQuery,
   newestFirst,
+  originNames,
   parseLogQuery,
   timestampedLines,
 } from '@/core/logs/query';
@@ -22,6 +23,14 @@ import { isProjectPath } from '@/shared/lib/paths';
 
 const T0 = Date.UTC(2026, 11, 10, 14, 0, 0);
 const ids = (context: Parameters<typeof queriesFor>[0]) => queriesFor(context).map((query) => query.id);
+
+describe('where lines came from', () => {
+  it('is told by the names the makers use', () => {
+    expect(originNames('cloudwatch')).toBe('CloudWatch');
+    expect(originNames('docker, clickhouse')).toBe('Docker, ClickHouse');
+    expect(originNames('something_new')).toBe('something_new');
+  });
+});
 
 describe('where a resource runs', () => {
   it('reads the host from the settings of each kind', () => {
@@ -51,7 +60,10 @@ describe('Server Query Explorer catalogue', () => {
     const onDocker = settingsContext({ kind: 'clickhouse', config: { url: 'http://ch:8123', host: 'docker', docker: { container: 'ch', composeProject: '', composeService: '' } } });
     expect(ids(onDocker)).toEqual(expect.arrayContaining(['ch.sql', 'ch.processes', 'docker.containers']));
     const pool = settingsContext({ kind: 'worker', config: { platform: 'cloud_run_worker_pool', cloudRun: { project: 'p', region: 'r', name: 'w' } } });
-    expect(ids(pool)).toEqual(['cloudrun.service', 'cloudrun.revisions']);
+    expect(ids(pool)).toEqual(['cloudrun.service', 'cloudrun.revisions', 'cloud.activity']);
+    const service = settingsContext({ kind: 'api', config: { platform: 'aws_ecs', aws: { region: 'eu-central-1', cluster: 'shop', name: 'api' } } });
+    expect(ids(service)).toEqual(expect.arrayContaining(['cloud.resource', 'aws.events', 'cloud.activity']));
+    expect(ids(service)).not.toContain('cloudrun.service');
   });
 
   it('describes a cluster by its members', () => {

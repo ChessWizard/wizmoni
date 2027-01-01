@@ -1,5 +1,5 @@
 import type { ConsumesConfig } from '@/core/resources/kinds';
-import { runsOnPlatform } from '@/core/resources/kinds';
+import { canResize, canScale, runsOnPlatform } from '@/core/resources/kinds';
 import { isCodeHost, workflowFile } from '@/core/delivery/model';
 import { allRuleKeys } from '@/core/rules/catalog';
 import { readIndicator } from '@/core/slo/model';
@@ -7,8 +7,10 @@ import { prisma } from '@/services/db/client';
 import { latestKeys } from '@/services/metrics/store';
 import { listRelations } from '@/services/relations/repo';
 import { listResources } from '@/services/resources/repo';
-import { blockingReady } from '@/core/security/blocks';
+import type { PlaceName } from '@/core/security/block-places';
+import { placeTitle } from '@/core/security/block-places';
 import { watchedList } from '@/services/security/attacks';
+import { blockPlaces } from '@/services/security/block-places';
 import { securitySettings } from '@/services/security/scan';
 import { scanProfiles } from '@/services/security/scans';
 import { isProtective } from '@/core/flows/templates';
@@ -18,8 +20,13 @@ import type { Locale } from '@/shared/i18n/config';
 import { translateDynamic } from '@/shared/i18n/translate';
 import type { FlowEditorOptions } from './components/flow-editor';
 
+function titleIn(locale: Locale, place: PlaceName): string {
+  return placeTitle(place, (key) => translateDynamic(locale, key, undefined, key));
+}
+
 export async function flowNames(projectId: string, locale: Locale): Promise<Record<string, string>> {
-  const [resources, policies, repositories, links, slos, scans] = await Promise.all([
+  const [places, resources, policies, repositories, links, slos, scans] = await Promise.all([
+    blockPlaces(projectId),
     prisma.resource.findMany({ where: { projectId }, select: { id: true, name: true } }),
     prisma.backupPolicy.findMany({ where: { projectId }, select: { id: true, name: true } }),
     prisma.codeRepository.findMany({ where: { projectId }, select: { id: true, owner: true, name: true } }),
@@ -28,6 +35,7 @@ export async function flowNames(projectId: string, locale: Locale): Promise<Reco
     prisma.securityScanProfile.findMany({ where: { projectId }, select: { id: true, name: true } }),
   ]);
   return Object.fromEntries([
+    ...places.map((item) => [item.id, titleIn(locale, item)]),
     ...resources.map((item) => [item.id, item.name]),
     ...policies.map((item) => [item.id, item.name]),
     ...repositories.map((item) => [item.id, `${item.owner}/${item.name}`]),
@@ -48,6 +56,7 @@ export async function protectionFlows(projectId: string): Promise<ProtectionFlow
 
 /** What the flow editor offers in its pickers: resources and their metric keys, the services it can scale and the relations it can scale on. */
 export async function flowEditorOptions(projectId: string, locale: Locale): Promise<FlowEditorOptions> {
+  const places = await blockPlaces(projectId);
   const [resources, relations, policies, repositories, links, slos, scans, watched, security] = await Promise.all([
     listResources(projectId),
     listRelations(projectId),
@@ -70,6 +79,8 @@ export async function flowEditorOptions(projectId: string, locale: Locale): Prom
         id: resource.id,
         name: resource.name,
         kind: resource.kind as 'worker' | 'api' | 'webapp',
+        scale: canScale((resource.config as { platform?: string }).platform),
+        resize: canResize((resource.config as { platform?: string }).platform),
         relations: relations
           .filter((relation) => relation.fromId === resource.id && relation.kind === 'consumes')
           .map((relation) => {
@@ -81,7 +92,7 @@ export async function flowEditorOptions(projectId: string, locale: Locale): Prom
     scans: scans.map((scan) => ({ id: scan.id, name: translateDynamic(locale, scan.name, undefined, scan.name) })),
     watched: watched.map((resource) => ({ id: resource.id, name: resource.name })),
     watching: security.watch.enabled,
-    blocking: { method: security.blocking.method, ready: blockingReady(security.blocking), hours: security.blocking.hours },
+    blocking: { hours: security.blocking.hours, places: places.map((place) => ({ id: place.id, title: titleIn(locale, place), byDefault: place.byDefault })) },
     ruleKeys: allRuleKeys(),
     repositories: repositories.map((repository) => ({ id: repository.id, fullName: `${repository.owner}/${repository.name}`, provider: isCodeHost(repository.provider) ? repository.provider : 'github' })),
     slos: slos.map((slo) => {

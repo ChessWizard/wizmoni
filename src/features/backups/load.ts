@@ -1,6 +1,7 @@
 import { backupScope, coverageOf, policiesIn } from '@/core/backups/coverage';
 import type { BackupStrategy, RetentionRule, TargetKind } from '@/core/backups/types';
-import { backupOverdue, backupSubject, gcsTargetSchema, localTargetSchema, partStrategies, sftpTargetSchema, strategiesFor } from '@/core/backups/types';
+import { backupOverdue, backupSubject, partStrategies, strategiesFor, targetPlace } from '@/core/backups/types';
+import { cloudOfConnection } from '@/core/providers/registry';
 import type { ClickHouseConfig, NatsConfig, PostgresConfig, StackConfig } from '@/core/resources/kinds';
 import { backupRunsPage } from '@/services/backups/history';
 import { listCredentials } from '@/services/credentials/repo';
@@ -12,19 +13,7 @@ import type { BackupPart, BackupResourceOption, BackupTargetRow } from './compon
 
 function targetRow(target: { id: string; kind: string; name: string; config: unknown }): BackupTargetRow {
   const kind = target.kind as TargetKind;
-  const row = { id: target.id, kind, name: target.name };
-  if (kind === 'gcs') {
-    const config = gcsTargetSchema.safeParse(target.config);
-    return config.success ? { ...row, summary: `gs://${config.data.bucket}/${config.data.prefix}`, encrypted: config.data.encrypt } : { ...row, summary: '?', encrypted: false };
-  }
-  if (kind === 'sftp') {
-    const config = sftpTargetSchema.safeParse(target.config);
-    return config.success
-      ? { ...row, summary: `sftp://${config.data.username}@${config.data.host}:${config.data.port}/${config.data.path.replace(/^\//, '')}`, encrypted: config.data.encrypt }
-      : { ...row, summary: '?', encrypted: false };
-  }
-  const config = localTargetSchema.safeParse(target.config);
-  return config.success ? { ...row, summary: config.data.path, encrypted: config.data.encrypt } : { ...row, summary: '?', encrypted: false };
+  return { id: target.id, kind, name: target.name, summary: targetPlace(kind, target.config) ?? '?', encrypted: (target.config as { encrypt?: boolean } | null)?.encrypt === true };
 }
 
 function optionOf(resource: ResourceRecord, resources: ResourceRecord[]): BackupResourceOption {
@@ -111,6 +100,9 @@ export async function backupsData(projectId: string, wanted: { resourceId?: stri
     resources: resources.map((resource) => optionOf(resource, resources)),
     coverage: scope ? coverage.filter((row) => scope.has(row.id)) : coverage,
     resourceFilter: only ? { id: only.id, name: only.name } : null,
-    credentials: credentials.map((item) => ({ id: item.id, name: item.name })),
+    credentials: credentials.flatMap((item) => {
+      const cloud = cloudOfConnection(item.kind);
+      return cloud ? [{ id: item.id, name: item.name, cloud }] : [];
+    }),
   };
 }

@@ -20,6 +20,7 @@ export interface Attachment {
   size: number;
   picture: string | null;
   progress: number;
+  waiting: boolean;
   file: FileView | null;
   problem: Problem | null;
 }
@@ -33,10 +34,14 @@ export interface Attachments {
   add: (files: Iterable<File>) => void;
   addText: (text: string) => void;
   remove: (key: number) => void;
+  removeAll: () => void;
   clear: () => void;
 }
 
-export const PASTE_AS_FILE = 5_000;
+const discard = (id: string) => void fetch(withBasePath(`/api/claude/files/${id}`), { method: 'DELETE' }).catch(() => undefined);
+
+export const PASTE_AS_FILE = 50_000;
+const AT_ONCE = 3;
 
 function upload(url: string, name: string, body: Blob, onProgress: (share: number) => void): { done: Promise<FileView>; abort: () => void } {
   const request = new XMLHttpRequest();
@@ -48,6 +53,7 @@ function upload(url: string, name: string, body: Blob, onProgress: (share: numbe
       if (event.lengthComputable) onProgress(event.loaded / event.total);
     };
     request.onerror = () => reject(new PrepareFailed('files.error.network', { name }));
+    request.onabort = () => reject(new PrepareFailed('files.error.network', { name }));
     request.onload = () => {
       let answer: { file?: FileView; error?: string; params?: Problem['params'] } | null = null;
       try {
@@ -71,12 +77,15 @@ export function useAttachments(place: FilePlace, projectId: string | null): Atta
   const pasted = useRef(0);
   const count = useRef(0);
   const running = useRef(new Map<number, () => void>());
+  const waiting = useRef<{ key: number; file: File; name: string }[]>([]);
   const pictures = useRef(new Map<number, string>());
+  const pumped = useRef<() => void>(() => undefined);
 
   useEffect(() => {
     const stops = running.current;
     const urls = pictures.current;
     return () => {
+      waiting.current = [];
       for (const stop of stops.values()) stop();
       for (const url of urls.values()) URL.revokeObjectURL(url);
     };
@@ -85,19 +94,20 @@ export function useAttachments(place: FilePlace, projectId: string | null): Atta
   const patch = useCallback((key: number, change: Partial<Attachment>) => setItems((list) => list.map((item) => (item.key === key ? { ...item, ...change } : item))), []);
 
   const forget = useCallback((key: number) => {
+    waiting.current = waiting.current.filter((item) => item.key !== key);
     running.current.get(key)?.();
-    running.current.delete(key);
     const url = pictures.current.get(key);
     if (url) URL.revokeObjectURL(url);
     pictures.current.delete(key);
   }, []);
 
-  const start = useCallback(
+  const send = useCallback(
     async (key: number, file: File, name: string) => {
       let live = true;
       running.current.set(key, () => {
         live = false;
       });
+      patch(key, { waiting: false });
       try {
         const ready = await prepareFile(file, name);
         if (!live) return;
@@ -115,6 +125,18 @@ export function useAttachments(place: FilePlace, projectId: string | null): Atta
     [patch, place, projectId],
   );
 
+  const pump = useCallback(() => {
+    while (running.current.size < AT_ONCE) {
+      const next = waiting.current.shift();
+      if (!next) return;
+      void send(next.key, next.file, next.name).finally(() => pumped.current());
+    }
+  }, [send]);
+
+  useEffect(() => {
+    pumped.current = pump;
+  }, [pump]);
+
   const add = useCallback(
     (files: Iterable<File>) => {
       setProblem(null);
@@ -131,12 +153,13 @@ export function useAttachments(place: FilePlace, projectId: string | null): Atta
         const name = unnamed ? `${t('files.pastedImage', { number: (pasted.current += 1) })}.${extension}` : file.name;
         const picture = isPicture(file) ? URL.createObjectURL(file) : null;
         if (picture) pictures.current.set(key, picture);
-        taken.push({ key, name, size: file.size, picture, progress: 0, file: null, problem: null });
-        void start(key, file, name);
+        taken.push({ key, name, size: file.size, picture, progress: 0, waiting: true, file: null, problem: null });
+        waiting.current.push({ key, file, name });
       }
       if (taken.length) setItems((list) => [...list, ...taken]);
+      pump();
     },
-    [start, t],
+    [pump, t],
   );
 
   const addText = useCallback((text: string) => add([new File([text], `${t('files.pastedText', { number: (pasted.current += 1) })}.txt`, { type: 'text/plain' })]), [add, t]);
@@ -147,23 +170,29 @@ export function useAttachments(place: FilePlace, projectId: string | null): Atta
       count.current = Math.max(0, count.current - 1);
       setProblem(null);
       const file = items.find((item) => item.key === key)?.file;
-      if (file) void fetch(withBasePath(`/api/claude/files/${file.id}`), { method: 'DELETE' }).catch(() => undefined);
+      if (file) discard(file.id);
       setItems((list) => list.filter((item) => item.key !== key));
     },
     [forget, items],
   );
 
   const clear = useCallback(() => {
+    waiting.current = [];
     for (const key of [...pictures.current.keys(), ...running.current.keys()]) forget(key);
     count.current = 0;
     setProblem(null);
     setItems([]);
   }, [forget]);
 
+  const removeAll = useCallback(() => {
+    for (const item of items) if (item.file) discard(item.file.id);
+    clear();
+  }, [items, clear]);
+
   return useMemo(() => {
     const files = items.flatMap((item) => (item.file ? [item.file] : []));
-    return { items, files, ids: files.map((file) => file.id), busy: items.some((item) => !item.file && !item.problem), problem, add, addText, remove, clear };
-  }, [items, problem, add, addText, remove, clear]);
+    return { items, files, ids: files.map((file) => file.id), busy: items.some((item) => !item.file && !item.problem), problem, add, addText, remove, removeAll, clear };
+  }, [items, problem, add, addText, remove, removeAll, clear]);
 }
 
 export function filesPasted(event: ClipboardEvent, attachments: Attachments, textLimit = PASTE_AS_FILE): void {

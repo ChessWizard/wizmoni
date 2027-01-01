@@ -17,5 +17,5 @@ export default async function ExplorerPage({ params, searchParams }: { params: P
     params: Object.fromEntries(Object.entries(query).flatMap(([key, value]) => (key.startsWith('p.') && typeof value === 'string' ? [[key.slice(2), value]] : []))),
     member: text(query.member),
   };
-  return <ExplorerScreen resource={{ id: resource.id, name: resource.name, kind: resource.kind }} slug={project.slug} queries={offer.queries} members={offer.members} initial={initial} />;
+  return <ExplorerScreen resource={{ id: resource.id, name: resource.name, kind: resource.kind }} slug={project.slug} queries={offer.queries} members={offer.members} instances={offer.instances} initial={initial} />;
 }

@@ -36,7 +36,7 @@ export interface LogEntry {
 
 export interface LogPage {
   entries: LogEntry[];
-  /** Where the lines came from, shown under the results: 'cloud_logging', 'kubernetes', 'docker', 'clickhouse'. */
+  /** Where the lines came from, shown above the results: 'cloud_logging', 'cloudwatch', 'log_analytics', 'kubernetes', 'docker', 'clickhouse'. */
   origin: string;
   /** Lines were cut at the limit; narrowing the window or the words shows the rest. */
   truncated: boolean;
@@ -46,6 +46,27 @@ export interface LogPage {
   notes: { source: string; error: string }[];
   /** The pods, containers or members lines came from, to narrow the query to one of them. */
   sources: string[];
+}
+
+const ORIGIN_NAMES: Record<string, string> = {
+  cloud_logging: 'Cloud Logging',
+  cloudwatch: 'CloudWatch',
+  rds: 'Amazon RDS',
+  ec2: 'Amazon EC2',
+  log_analytics: 'Log Analytics',
+  app_service: 'App Service',
+  kubernetes: 'Kubernetes',
+  docker: 'Docker',
+  clickhouse: 'ClickHouse',
+  postgres: 'PostgreSQL',
+};
+
+/** The places a page of lines came from, by the names their makers give them. */
+export function originNames(origin: string): string {
+  return origin
+    .split(', ')
+    .map((name) => ORIGIN_NAMES[name] ?? name)
+    .join(', ');
 }
 
 const RANK: Record<LogLevel, number> = { debug: 0, info: 1, warn: 2, error: 3 };
@@ -204,6 +225,9 @@ export function cloudLoggingFilter(host: HostTarget, query: LogQuery): string | 
       break;
     case 'memorystore':
       parts.push('resource.type="redis_instance"', `resource.labels.instance_id:${quoted(`instances/${host.instance}`)}`, `resource.labels.region=${quoted(host.region)}`);
+      break;
+    case 'cloud_sql':
+      parts.push('resource.type="cloudsql_database"', `resource.labels.database_id=${quoted(`${host.project}:${host.instance}`)}`);
       break;
     default:
       return null;

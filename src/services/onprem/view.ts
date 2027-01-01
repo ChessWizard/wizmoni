@@ -17,12 +17,13 @@ import { RELEASE_SCRIPT, chosenPlace } from '@/core/onprem/tool';
 import type { StepRecord, UpgradeKind, UpgradeOrigin, UpgradeState } from '@/core/onprem/upgrade';
 import { isOpenUpgrade, shownSteps } from '@/core/onprem/upgrade';
 import { compareVersions, isNewer } from '@/core/onprem/version';
+import type { CloudId } from '@/core/providers/registry';
+import { cloudOfConnection } from '@/core/providers/registry';
 import type { Access } from '@/core/auth/claims';
 import { allows, permits } from '@/core/auth/claims';
 import type { SignedInUser } from '@/services/auth/session';
 import { projectAccesses } from '@/services/auth/claims';
 import { prisma } from '@/services/db/client';
-import { GCP_CREDENTIAL_KINDS } from '@/services/gcp/auth';
 import { mailConfigured } from '@/services/mail/settings';
 import { serverAddress } from './address';
 import { fingerprintOf } from './crypto';
@@ -447,9 +448,16 @@ export async function storeChoices(user: SignedInUser): Promise<PlaceChoice[]> {
   return rows.map((row) => ({ id: row.id, name: row.name, project: row.project.name }));
 }
 
-export async function credentialChoices(user: SignedInUser): Promise<PlaceChoice[]> {
-  const rows = await prisma.credential.findMany({ where: { kind: { in: [...GCP_CREDENTIAL_KINDS] }, projectId: { in: await projectsWhere(user, (access) => allows(access, 'settings.credentials')) } }, orderBy: { name: 'asc' }, select: { id: true, name: true, project: { select: { name: true } } } });
-  return rows.map((row) => ({ id: row.id, name: row.name, project: row.project.name }));
+export interface CloudChoice extends PlaceChoice {
+  cloud: CloudId;
+}
+
+export async function credentialChoices(user: SignedInUser): Promise<CloudChoice[]> {
+  const rows = await prisma.credential.findMany({ where: { projectId: { in: await projectsWhere(user, (access) => allows(access, 'settings.credentials')) } }, orderBy: { name: 'asc' }, select: { id: true, name: true, kind: true, project: { select: { name: true } } } });
+  return rows.flatMap((row) => {
+    const cloud = cloudOfConnection(row.kind);
+    return cloud ? [{ id: row.id, name: row.name, project: row.project.name, cloud }] : [];
+  });
 }
 
 export async function fleet(user: SignedInUser, productId: string | null = null, now = Date.now()): Promise<{ rows: FleetRow[]; hidden: number }> {

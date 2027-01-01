@@ -4,8 +4,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import type { Severity } from '@/core/rules/types';
-import type { PlanStep, PlanTerm, Posture, ScanScope } from '@/core/security/scans';
-import { PLAN_TERMS } from '@/core/security/scans';
+import type { PlanStep, PlanTarget, PlanTerm, Posture, ScanScope } from '@/core/security/scans';
+import { PLAN_TERMS, stepKey } from '@/core/security/scans';
+import { resultTitle } from '@/core/security/results';
 import { useAllowed } from '@/features/access/components/access-provider';
 import { useTranslator } from '@/shared/i18n/provider';
 import { useFormat } from '@/shared/lib/format';
@@ -16,7 +17,9 @@ import { Chip, Empty } from '@/shared/ui/primitives';
 import { SeverityChip } from '@/shared/ui/status';
 import type { ScanRunRow } from '@/services/security/scans';
 import { cancelScanAction } from '../scan-actions';
-import { AREA_ICON, FixList, OwaspTag, ResourceLink, RiskDialog, SCAN_STATUS_TONE, useDynamic } from './scan-bits';
+import { ProblemDetail } from './problem-parts';
+import { ReportLinks } from './report-parts';
+import { AREA_ICON, OwaspMark, OwaspTag, RiskDialog, SCAN_STATUS_TONE, useDynamic } from './scan-bits';
 
 const RING_TONE: Record<Severity | 'OK', string> = { CRIT: 'var(--crit)', WARN: 'var(--warn)', INFO: 'var(--info)', OK: 'var(--ok)' };
 
@@ -87,71 +90,84 @@ export function OwaspGrid({ posture }: { posture: Posture }) {
   );
 }
 
+const STEPS_AT_ONCE = 10;
 const TERM_ICON = { now: 'alert', week: 'calendar', later: 'clock' } as const;
 
-function PlanItem({ projectId, slug, step, fixes, showResource }: { projectId: string; slug: string; step: PlanStep; fixes: Record<string, number>; showResource: boolean }) {
+function PlanItem({ projectId, slug, step, showResource }: { projectId: string; slug: string; step: PlanStep; showResource: boolean }) {
   const t = useTranslator();
   const say = useDynamic();
   const allowed = useAllowed();
   const [open, setOpen] = useState(false);
-  const [accepting, setAccepting] = useState<PlanStep['targets'][number] | null>(null);
-  const first = step.targets[0];
-  const rule = typeof first.params.rule === 'string' ? first.params.rule : step.check;
+  const [accepting, setAccepting] = useState<PlanTarget | null>(null);
+  const title = resultTitle({ check: step.check, rule: step.rule, state: 'fail', params: step.targets[0].params }, say);
+  const names = [...new Set(step.targets.map((target) => (target.resourceId === null ? t('security.result.project') : target.resourceName)))];
   return (
     <li className="sec-step">
       <button type="button" className="sec-step-head" aria-expanded={open} onClick={() => setOpen(!open)}>
         <SeverityChip severity={step.severity} />
         <span className="sec-step-title">
-          <b>{say(`rule.${rule}.title`)}</b>
-          <span className="xs muted">{showResource ? step.targets.slice(0, 4).map((target) => target.resourceName).join(', ') + (step.targets.length > 4 ? ` +${step.targets.length - 4}` : '') : t(`scan.area.${step.area}`)}</span>
+          <b>{title}</b>
+          <span className="xs muted">{showResource ? names.slice(0, 4).join(', ') + (names.length > 4 ? ` +${names.length - 4}` : '') : t(`scan.area.${step.area}`)}</span>
         </span>
+        <OwaspMark risk={step.owasp} />
         <Icon name="chevron" size={14} className={open ? 'sec-turn' : undefined} />
       </button>
       {open ? (
-        <div className="sec-step-body stack">
-          <p className="small">{say(`rule.${rule}.about`, first.params)}</p>
-          <FixList rule={rule} count={fixes[rule] ?? step.fixes} params={{ ...first.params, resource: first.resourceName }} />
-          <ul className="sec-targets">
-            {step.targets.map((target) => (
-              <li key={`${target.resourceId}|${target.subject}`}>
-                <span className="grow small break">
-                  {showResource ? (
-                    <>
-                      <ResourceLink slug={slug} id={target.resourceId} name={target.resourceName} />
-                      {' — '}
-                    </>
-                  ) : null}
-                  {say(`rule.${typeof target.params.rule === 'string' ? target.params.rule : step.check}.message`, { ...target.params, resource: target.resourceName })}
-                </span>
-                <span className="row" style={{ gap: 4 }}>
-                  {target.findingId ? (
-                    <Link className="btn btn-sm btn-ghost" href={`/p/${slug}/insights?f=${target.findingId}`}>
-                      <Icon name="insights" size={13} />
-                      {t('security.plan.finding')}
-                    </Link>
-                  ) : null}
-                  {allowed('security.findings') ? (
-                    <button type="button" className="btn btn-sm btn-ghost" onClick={() => setAccepting(target)}>
-                      <Icon name="check" size={13} />
-                      {t('security.accept.open')}
-                    </button>
-                  ) : null}
-                </span>
-              </li>
-            ))}
-          </ul>
-          <div className="row wrap" style={{ gap: 6 }}>
-            <Chip tone="muted">{t(`scan.area.${step.area}`)}</Chip>
-            {step.owasp ? <span className="xs muted">{t('security.plan.owasp', { risk: `${step.owasp} ${say(`scan.owasp.${step.owasp}`)}` })}</span> : null}
-          </div>
+        <div className="sec-step-body">
+          <ProblemDetail
+            slug={slug}
+            step={step}
+            showResource={showResource}
+            actions={(target) => (
+              <>
+                {target.findingId ? (
+                  <Link className="btn btn-sm btn-ghost" href={`/p/${slug}/insights?f=${target.findingId}`}>
+                    <Icon name="insights" size={13} />
+                    {t('security.plan.finding')}
+                  </Link>
+                ) : null}
+                {allowed('security.findings') ? (
+                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => setAccepting(target)}>
+                    <Icon name="check" size={13} />
+                    {t('security.accept.open')}
+                  </button>
+                ) : null}
+              </>
+            )}
+          />
         </div>
       ) : null}
-      {accepting ? <RiskDialog projectId={projectId} target={{ resourceId: accepting.resourceId, resourceName: accepting.resourceName, check: step.check, rule }} onClose={() => setAccepting(null)} /> : null}
+      {accepting ? <RiskDialog projectId={projectId} target={{ resourceId: accepting.resourceId, resourceName: accepting.resourceName, check: step.check, title }} onClose={() => setAccepting(null)} /> : null}
     </li>
   );
 }
 
-export function PlanList({ projectId, slug, plan, fixes, showResource = true, scanned }: { projectId: string; slug: string; plan: PlanStep[]; fixes: Record<string, number>; showResource?: boolean; scanned: boolean }) {
+function TermSteps({ projectId, slug, term, steps, showResource }: { projectId: string; slug: string; term: PlanTerm; steps: PlanStep[]; showResource: boolean }) {
+  const t = useTranslator();
+  const [all, setAll] = useState(false);
+  const shown = all || steps.length <= STEPS_AT_ONCE + 2 ? steps : steps.slice(0, STEPS_AT_ONCE);
+  return (
+    <section className="stack" style={{ gap: 8 }}>
+      <h4 className="sec-term">
+        <Icon name={TERM_ICON[term]} size={14} />
+        {t(`scan.term.${term}`)}
+        <span className="xs muted">{steps.length}</span>
+      </h4>
+      <ul className="sec-steps">
+        {shown.map((step) => (
+          <PlanItem key={stepKey(step)} projectId={projectId} slug={slug} step={step} showResource={showResource} />
+        ))}
+      </ul>
+      {shown.length < steps.length ? (
+        <button type="button" className="btn btn-sm btn-ghost sec-add" onClick={() => setAll(true)}>
+          {t('security.plan.showRest', { count: steps.length - shown.length })}
+        </button>
+      ) : null}
+    </section>
+  );
+}
+
+export function PlanList({ projectId, slug, plan, showResource = true, scanned }: { projectId: string; slug: string; plan: PlanStep[]; showResource?: boolean; scanned: boolean }) {
   const t = useTranslator();
   if (!scanned) return <Empty title={t('security.plan.notScanned')} body={t('security.plan.notScannedBody')} />;
   if (!plan.length) return <Empty title={t('security.plan.clean')} body={t('security.plan.cleanBody')} />;
@@ -159,21 +175,7 @@ export function PlanList({ projectId, slug, plan, fixes, showResource = true, sc
     <div className="stack-lg">
       {PLAN_TERMS.map((term: PlanTerm) => {
         const steps = plan.filter((step) => step.term === term);
-        if (!steps.length) return null;
-        return (
-          <section key={term} className="stack" style={{ gap: 8 }}>
-            <h4 className="sec-term">
-              <Icon name={TERM_ICON[term]} size={14} />
-              {t(`scan.term.${term}`)}
-              <span className="xs muted">{steps.length}</span>
-            </h4>
-            <ul className="sec-steps">
-              {steps.map((step) => (
-                <PlanItem key={step.check} projectId={projectId} slug={slug} step={step} fixes={fixes} showResource={showResource} />
-              ))}
-            </ul>
-          </section>
-        );
+        return steps.length ? <TermSteps key={term} projectId={projectId} slug={slug} term={term} steps={steps} showResource={showResource} /> : null;
       })}
     </div>
   );
@@ -254,6 +256,7 @@ export function RunTable({ slug, rows }: { slug: string; rows: ScanRunRow[] }) {
                   {format.dateTime(run.startedAt)} · {t(`scan.trigger.${run.trigger}`)}
                   {run.by ? ` · ${run.by}` : ''}
                 </div>
+                <ReportLinks run={run} />
               </td>
               <td>
                 <Chip tone={SCAN_STATUS_TONE[run.status]}>{run.status === 'PARTIAL' ? t('security.run.partial') : t(`scan.status.${run.status}`)}</Chip>
@@ -263,7 +266,7 @@ export function RunTable({ slug, rows }: { slug: string; rows: ScanRunRow[] }) {
               </td>
               <td className="num small hide-md">{format.number(run.resources)}</td>
               <td className="num small hide-md">{run.opened || run.resolved ? t('security.run.changes', { opened: run.opened, resolved: run.resolved }) : '—'}</td>
-              <td className="num small hide-sm">{run.finishedAt ? format.duration(Math.max(1, Math.round((run.finishedAt - run.startedAt) / 1000))) : '—'}</td>
+              <td className="num small hide-sm">{run.finishedAt && !run.source ? format.duration(Math.max(1, Math.round((run.finishedAt - run.startedAt) / 1000))) : '—'}</td>
             </tr>
           ))}
         </tbody>

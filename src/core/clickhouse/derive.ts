@@ -1,3 +1,5 @@
+import type { PlatformInfo } from '../workers/derive';
+
 /**
  * A ClickHouse server as its system tables describe it. The collector reads `system.metrics`,
  * `system.events`, `system.asynchronous_metrics`, `system.disks` and a few others over HTTP;
@@ -43,6 +45,8 @@ export interface ClickHouseCounters {
 export interface ClickHouseDerived {
   kind: 'clickhouse';
   at: number;
+  /** Where it runs, when wizmoni can ask that place: its container, pod or machine. */
+  platformInfo?: PlatformInfo | null;
   intervalSec: number | null;
   server: {
     version: string;

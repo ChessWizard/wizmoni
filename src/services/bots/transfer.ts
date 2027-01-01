@@ -8,18 +8,22 @@ import { grantProblem, orderedScopes, roleOfScopes } from '@/core/bots/model';
 import { nextSlot, sourceConfig, sourceSettings } from '@/core/bots/sources';
 import type { SourceConfig } from '@/core/bots/sources';
 import type { BotFile, BotPart, FileAccess, FileChannel, FileSource, ImportChoices } from '@/core/bots/transfer';
-import { BOT_FILE, BOT_FILE_VERSION, fileSecrets, freeName, matchProject, matchResources, needsToken, onlyParts, publishedOf } from '@/core/bots/transfer';
+import { BOT_FILE, BOT_FILE_VERSION, MAX_FILE_PICTURES, MAX_FILE_PICTURE_CHARS, fileSecrets, freeName, matchProject, matchResources, needsToken, onlyParts, publishedOf } from '@/core/bots/transfer';
 import { meetSettingsSchema } from '@/core/meet/model';
+import { pictureRefsIn, withPictures } from '@/core/pictures/model';
 import { slackStoredSchema } from '@/core/slack/model';
+import { webSettingsSchema } from '@/core/webchat/model';
 import { numberLabel, whatsappStoredSchema } from '@/core/whatsapp/model';
-import { encryptSecret } from '@/services/auth/crypto';
+import { randomToken } from '@/services/api/keys';
+import { encryptJson, encryptSecret } from '@/services/auth/crypto';
 import { prisma } from '@/services/db/client';
 import { GCP_CREDENTIAL_KINDS } from '@/services/gcp/auth';
+import { packPictures, unpackPictures } from '@/services/pictures/store';
 import { channelSettings } from './channels';
 import { checkContextOf, flowSetup } from './flow-views';
 import { definitionOf, insertFlows, releaseFlow } from './flows';
 import { sealMcpAuth } from './mcp';
-import { botNameTaken, botRecord } from './repo';
+import { botNameTaken, botRecord, botTextProblem } from './repo';
 
 const IMPORT_TIMEOUT_MS = 60_000;
 
@@ -58,8 +62,9 @@ export async function exportBot(botId: string, parts: readonly BotPart[], now = 
     const chat = slack[index];
     const room = meet[index];
     const number = channel.provider === 'whatsapp' ? channelSettings(channel, whatsappStoredSchema) : null;
+    const site = channel.provider === 'web' ? channelSettings(channel, webSettingsSchema) : null;
     if (chat) {
-      const { userIds, defaultProjectId, channelProjects, teamName, channels: rooms, allowDms, askers } = chat;
+      const { userIds, defaultProjectId, channelProjects, teamName, channels: rooms, allowDms, askers, ticketRoom } = chat;
       channels.push({
         provider: 'slack',
         label: teamName,
@@ -68,24 +73,28 @@ export async function exportBot(botId: string, parts: readonly BotPart[], now = 
         people: users.filter((user) => userIds.includes(user.id)).map((user) => user.email),
         defaultProject: project(defaultProjectId),
         channelProjects: Object.fromEntries(Object.entries(channelProjects).flatMap(([id, projectId]) => (slugOf.has(projectId) ? [[id, slugOf.get(projectId) as string]] : []))),
-        settings: { channels: rooms, allowDms, askers },
+        settings: { channels: rooms, allowDms, askers, ticketRoom },
       });
     } else if (number) {
-      const { via, phoneNumberId, phone, graphVersion, contacts, allowList, webhookBase } = number;
-      channels.push({ provider: 'whatsapp', label: numberLabel(number), enabled: channel.enabled, limited: contacts === 'list', defaultProject: project(number.defaultProjectId), settings: { via, phoneNumberId, phone, graphVersion, contacts, allowList, webhookBase } });
+      const { via, phoneNumberId, phone, graphVersion, wabaId, contacts, allowList, webhookBase } = number;
+      channels.push({ provider: 'whatsapp', label: numberLabel(number), enabled: channel.enabled, limited: contacts === 'list', defaultProject: project(number.defaultProjectId), settings: { via, phoneNumberId, phone, graphVersion, wabaId, contacts, allowList, webhookBase } });
     } else if (room) {
       const { ttsCredentialId, defaultProjectId, ...settings } = room;
       channels.push({ provider: 'meet', label: '', enabled: channel.enabled, limited: false, defaultProject: project(defaultProjectId), voiceCredential: credentials.find((credential) => credential.id === ttsCredentialId)?.name ?? '', settings });
+    } else if (site) {
+      const { defaultProjectId, ...settings } = site;
+      channels.push({ provider: 'web', label: '', enabled: channel.enabled, limited: false, defaultProject: project(defaultProjectId), settings });
     }
   });
 
   const places = new Map(row.flows.map((flow, index) => [flow.id, `#${index + 1}`]));
-  const { name, description, purpose, audience, enabled, config } = botRecord(row);
+  const { name, description, purpose, audience, enabled, config, storage } = botRecord(row);
   const file: BotFile = {
     kind: BOT_FILE,
     version: BOT_FILE_VERSION,
     exportedAt: now.toISOString(),
     bot: { name, description, purpose, audience, enabled, config },
+    storage,
     knowledge: row.knowledge.map((entry) => ({ title: entry.title, content: entry.content, enabled: entry.enabled })),
     sources: row.sources.map((source) => {
       const { urls, include, exclude, maxPages, maxDepth, liveRead, refreshHours, auth, headerName, allowed } = sourceConfig(source.config);
@@ -108,6 +117,7 @@ export async function exportBot(botId: string, parts: readonly BotPart[], now = 
       }))
       .sort((a, b) => a.project.name.localeCompare(b.project.name)),
     testNumbers: row.testNumbers.map((item) => ({ name: item.name, phone: item.phone })),
+    pictures: parts.includes('channels') ? await packPictures(pictureRefsIn(channels), { count: MAX_FILE_PICTURES, chars: MAX_FILE_PICTURE_CHARS }) : [],
   };
   return onlyParts(file, parts);
 }
@@ -199,8 +209,13 @@ export async function importBot(raw: BotFile, choices: ImportChoices, actorId: s
     emails.length ? prisma.user.findMany({ where: { email: { in: emails, mode: 'insensitive' } }, select: { id: true, email: true } }) : [],
     voices.length ? prisma.credential.findMany({ where: { name: { in: voices }, kind: { in: [...GCP_CREDENTIAL_KINDS] } }, select: { id: true, name: true } }) : [],
   ]);
-  const channels = file.channels.map((channel) => {
+  const sites = file.channels.filter((channel) => channel.provider === 'web');
+  const pictures = await unpackPictures(file.pictures, actorId);
+  const lost = pictureRefsIn(sites[0]?.settings).filter((ref) => !pictures.has(ref));
+  if (lost.length) note('channels', 'pictures', { count: lost.length });
+  const channels = file.channels.filter((channel) => channel.provider !== 'web' || channel === sites[0]).map((channel) => {
     const defaultProjectId = projectOf(channel.defaultProject);
+    if (channel.provider === 'web') return { provider: channel.provider, config: { ...withPictures(channel.settings, (ref) => pictures.get(ref) ?? ''), visitors: file.bot.audience === 'internal' ? ('signed' as const) : channel.settings.visitors, tickets: channel.settings.tickets && file.channels.some((other) => other.provider === 'slack' && other.settings.ticketRoom), defaultProjectId } };
     if (channel.provider === 'slack') {
       const wanted = new Set(channel.people.map((email) => email.toLowerCase()));
       const userIds = users.filter((user) => wanted.has(user.email.toLowerCase())).map((user) => user.id);
@@ -217,11 +232,16 @@ export async function importBot(raw: BotFile, choices: ImportChoices, actorId: s
     if (channel.voiceCredential && voice.length !== 1) note('channels', 'voice', { name: channel.voiceCredential });
     return { provider: channel.provider, config: { ...channel.settings, defaultProjectId, ttsCredentialId: voice.length === 1 ? voice[0].id : null } };
   });
-  if (channels.length) note('channels', 'channels', { count: channels.length });
+  const keyless = channels.filter((channel) => channel.provider !== 'web').length;
+  if (keyless) note('channels', 'channels', { count: keyless });
+  if (keyless < channels.length) note('channels', 'web', {});
 
   const slots: (number | null)[] = [];
   const sources = file.sources.map((source) => sourceRow(source, slots));
   for (const source of file.sources) if (needsToken(source)) note('sources', 'sourceToken', { name: source.name });
+
+  const oversize = await botTextProblem(file.bot.config, file.knowledge);
+  if (oversize) throw new TransferProblem(oversize);
 
   const names = fileSecrets(file.flows);
   const secrets = may.secrets ? names.flatMap((name) => (choices.secrets[name]?.trim() ? [{ name, value: encryptSecret(choices.secrets[name].trim()) }] : [])) : [];
@@ -232,12 +252,15 @@ export async function importBot(raw: BotFile, choices: ImportChoices, actorId: s
     .$transaction(
       async (tx) => {
         const { description, purpose, audience, config } = file.bot;
-        const bot = await tx.bot.create({ data: { name: choices.name, description, purpose, audience, enabled: false, config: config as object, createdById: actorId } });
+        const bot = await tx.bot.create({ data: { name: choices.name, description, purpose, audience, enabled: false, config: config as object, ...(file.storage ? { storage: file.storage } : {}), createdById: actorId } });
         if (grants.length) await tx.botGrant.createMany({ data: grants.map((grant) => ({ ...grant, botId: bot.id })) });
         if (file.knowledge.length) await tx.botKnowledge.createMany({ data: file.knowledge.map((entry, position) => ({ ...entry, botId: bot.id, position })) });
         if (secrets.length) await tx.botFlowSecret.createMany({ data: secrets.map((secret) => ({ ...secret, botId: bot.id })) });
         if (file.testNumbers.length) await tx.botTestNumber.createMany({ data: file.testNumbers.map((item) => ({ ...item, botId: bot.id })), skipDuplicates: true });
-        for (const channel of channels) await tx.botChannel.create({ data: { botId: bot.id, provider: channel.provider, enabled: false, secret: '', config: channel.config } });
+        for (const channel of channels) {
+          const own = channel.provider === 'web' ? { secret: encryptJson({ seed: randomToken('') }), externalId: `web:${bot.id}` } : { secret: '' };
+          await tx.botChannel.create({ data: { botId: bot.id, provider: channel.provider, enabled: false, config: channel.config, ...own } });
+        }
         const sync: string[] = [];
         for (const source of sources) {
           const saved = await tx.botSource.create({ data: { ...source, botId: bot.id } });

@@ -35,7 +35,7 @@ Claude returns the flows with a summary of what it built and, where your descrip
 
 In the editor, the **Claude** pane explains the flow, says what is missing and prepares changes ([Claude as your advisor](38-bots.md#claude-as-your-advisor)). **Change with Claude** changes one flow in a single step. It marks the steps that are new, changed or removed before you apply them, and **Undo** brings the earlier state back.
 
-Claude sees your text, the material, the settings of the bot, the titles of its knowledge entries, its other flows and the names of its keys, never their values. It uses the model and effort for analyses from **Settings → Assistant**. It does not make up addresses, template IDs or prices: what is missing becomes a question, and the checks point at every address that is only an example.
+Claude sees your text, the material, the settings of the bot, the titles of its knowledge entries, its other flows, the approved [templates](38-bots.md#whatsapp-templates) of its WhatsApp account and the names of its keys, never their values. When one of those templates fits, it takes that one exactly as it was approved. It uses the model and effort for analyses from **Settings → Assistant**. It does not make up addresses, template IDs or prices: what is missing becomes a question, and the checks point at every address that is only an example.
 
 ## Build it by hand
 
@@ -100,7 +100,14 @@ When WhatsApp refuses a rich message, wizmoni sends it in a simpler form: a mess
 
 ### Templates and WhatsApp Flows
 
-A template step holds the same text, buttons and cards as the template in WhatsApp Manager: replies, links, a code to copy, a call button, a WhatsApp Flow, a request for contact details, swipeable cards, a limited-time offer with a countdown, or a login code. **To create in WhatsApp** lists every template and form the flow uses with its category, language, texts, examples and the JSON to paste. Name, language and texts have to match exactly, and Meta has to approve the template before it can be sent.
+A template step holds the same text, buttons and cards as the template in WhatsApp Manager: replies, links, a code to copy, a call button, a WhatsApp Flow, a request for contact details, swipeable cards, a limited-time offer with a countdown, or a login code.
+
+There are two ways to fill it in:
+
+- **Choose an approved template** lists the templates of the bot's WhatsApp account and writes the step the way the one you pick was approved: title, text, footer, buttons and cards. You then enter only the values ([WhatsApp templates](38-bots.md#whatsapp-templates)).
+- **To create in WhatsApp** is for templates you write here first. It lists every template and form the flow uses with its category, language, texts, examples and the JSON to paste. Meta has to approve the template before it can be sent.
+
+**Values of the template** has a field for every placeholder of the title, the text, the links and the cards. Placeholders may be numbers, `{{1}}`, or names, `{{order_no}}`; write them as the approved template does and put a text or a saved value into each field. The checks name every field that is still empty, and compare the step with the approved template. When the two differ, **Write it as approved** takes over the approved text and keeps your values and ways.
 
 A form can be asked in the chat, which works everywhere, or as a **WhatsApp Flow**: create it once in WhatsApp Manager without an endpoint, paste the JSON, publish it and enter its ID in the step. When the form cannot be sent, the same questions are asked in the chat.
 
@@ -135,6 +142,7 @@ The **Value** button inserts a value into any text. Besides what your steps save
 | `{{ref}}` | A random reference number of this run |
 | `{{date}}`, `{{time}}`, `{{hour}}`, `{{weekday}}` | Now, in the bot's time zone; the week starts with 1 on Monday |
 | `{{answer}}` | The last answer |
+| `{{order_note}}` | What the person wrote with an order from your catalog |
 | `{{last_status}}`, `{{last_status_time}}`, `{{last_sent_time}}` | Whether the last message was sent, delivered or read, and when |
 | `{{completed}}`, `{{completed_count}}` | The marks the person reached |
 | `{{event_link}}` | The address another system calls to go on |
@@ -199,7 +207,7 @@ In a flow's menu, on the list and in the editor, **Export as a file** saves the 
 
 - **A public https address.** Links that are noticed, verification pages and `{{event_link}}` use the number's webhook address, or `WIZMONI_URL` when it has none of its own. If a separate domain passes only some paths on to wizmoni, let it pass on everything under `/api/bots/`.
 - **Media at a public address.** Pictures, videos and documents are given as https addresses from which WhatsApp can load them.
-- **Meta or Gateway.** Gateway's public documents list text, pictures, audio, documents, buttons, lists and templates. The checks mark a step that uses anything else on a Gateway number, such as a video, a link button or cards; try it with your own number first. If it is refused, the simpler form is sent.
+- **Meta or Gateway.** Gateway's public documents list text, pictures, audio, documents, buttons, lists and templates. The checks mark a step that uses anything else on a Gateway number, such as a video, a link button or cards; try it with your own number first. How wizmoni reads your approved templates on each of them is under [WhatsApp templates](38-bots.md#whatsapp-templates). If it is refused, the simpler form is sent.
 - **Background jobs** for everything that happens by itself: waits longer than 20 seconds, reminders and the end of a flow without an answer. A server started with `WIZMONI_JOBS=off` still answers messages and taps, but leaves these to the one that runs the jobs.
 - WhatsApp's own prices and limits apply to every message a flow sends.
 

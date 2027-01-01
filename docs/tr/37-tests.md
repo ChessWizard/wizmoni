@@ -272,7 +272,7 @@ Bir kaos deneyi bir hipotez söyler — *bir worker giderse birikim 10.000'in al
 |---|---|
 | Hedef | hatanın vurduğu kaynak |
 | Hipotez | beklediğin şey, kendi sözlerinle |
-| Hata | **Ölçeği küçült**: Cloud Run (elle ölçekleme), Kubernetes ya da Docker Compose üzerindeki bir API ya da worker şimdikinden az, N instance ile çalışır; ya da **Elle hata**: kendin uyguladığın adımlar ve nasıl geri alınacağı |
+| Hata | **Ölçeği küçült**: instance sayısı sabit olan bir API ya da worker şimdikinden az, N instance ile çalışır — elle ölçeklenen Cloud Run, otomatik ölçeklemesi olmayan ECS, App Service, Kubernetes ya da Docker Compose üzerinde; ya da **Elle hata**: kendin uyguladığın adımlar ve nasıl geri alınacağı |
 | Hata süresi | 1 ile 60 dakika |
 | Toparlanma penceresi | hatadan sonra metriklerin dönmesi gereken 1 ile 120 dakika (varsayılan 15) |
 | Hata sırasında beklentiler | hata sırasında geçerli kalması gereken koşullar, örneğin `api.error_pct ≤ 1`; bozulan bir beklenti çalıştırmayı durdurmadan başarısız yapar |

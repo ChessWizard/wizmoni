@@ -4,6 +4,12 @@ export interface TarEntry {
   data: Uint8Array;
 }
 
+export interface TarTree {
+  files: TarEntry[];
+  folders: string[];
+  links: { path: string; to: string }[];
+}
+
 const BLOCK = 512;
 const decoder = new TextDecoder();
 
@@ -23,7 +29,7 @@ function octal(block: Uint8Array, start: number, length: number): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-function paxPath(data: Uint8Array): string | null {
+function paxValue(data: Uint8Array, name: string): string | null {
   const body = decoder.decode(data);
   let at = 0;
   while (at < body.length) {
@@ -31,16 +37,18 @@ function paxPath(data: Uint8Array): string | null {
     const length = Number(body.slice(at, space));
     if (space === -1 || !Number.isInteger(length) || length <= 0) return null;
     const record = body.slice(space + 1, at + length - 1);
-    if (record.startsWith('path=')) return record.slice(5);
+    if (record.startsWith(`${name}=`)) return record.slice(name.length + 1);
     at += length;
   }
   return null;
 }
 
-export function readTar(archive: Uint8Array): TarEntry[] {
-  const entries: TarEntry[] = [];
+/** Everything in an archive: its files with their bytes, its folders, and where its links lead. */
+export function readTree(archive: Uint8Array): TarTree {
+  const tree: TarTree = { files: [], folders: [], links: [] };
   let at = 0;
   let longName: string | null = null;
+  let longLink: string | null = null;
   while (at + BLOCK <= archive.length) {
     const header = archive.subarray(at, at + BLOCK);
     if (header.every((byte) => byte === 0)) break;
@@ -54,15 +62,27 @@ export function readTar(archive: Uint8Array): TarEntry[] {
       longName = text(data, 0, data.length);
       continue;
     }
+    if (type === 'K') {
+      longLink = text(data, 0, data.length);
+      continue;
+    }
     if (type === 'x') {
-      longName = paxPath(data) ?? longName;
+      longName = paxValue(data, 'path') ?? longName;
+      longLink = paxValue(data, 'linkpath') ?? longLink;
       continue;
     }
     if (type === 'g') continue;
     const prefix = text(header, 345, 155);
     const name = longName ?? `${prefix && text(header, 257, 5) === 'ustar' ? `${prefix}/` : ''}${text(header, 0, 100)}`;
+    if (type === '0' || type === '7') tree.files.push({ path: name, size, data });
+    else if (type === '5') tree.folders.push(name.replace(/\/+$/, ''));
+    else if (type === '1' || type === '2') tree.links.push({ path: name, to: longLink ?? text(header, 157, 100) });
     longName = null;
-    if (type === '0' || type === '7') entries.push({ path: name, size, data });
+    longLink = null;
   }
-  return entries;
+  return tree;
+}
+
+export function readTar(archive: Uint8Array): TarEntry[] {
+  return readTree(archive).files;
 }

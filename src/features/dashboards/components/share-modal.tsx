@@ -52,7 +52,7 @@ function linkOf(share: ShareView): string {
   return typeof window === 'undefined' ? share.path : `${window.location.origin}${withBasePath(share.path)}`;
 }
 
-export function ShareModal({ projectId, dashboardId, hasQueries, onClose }: { projectId: string; dashboardId: string; hasQueries: boolean; onClose: () => void }) {
+export function ShareModal({ projectId, dashboardId, ownersRights, onClose }: { projectId: string; dashboardId: string; ownersRights: boolean; onClose: () => void }) {
   const t = useTranslator();
   const format = useFormat();
   const [loaded, setLoaded] = useState(false);
@@ -339,7 +339,7 @@ export function ShareModal({ projectId, dashboardId, hasQueries, onClose }: { pr
             </div>
           ) : null}
 
-          {hasQueries && draft.access !== 'off' ? <Notice tone="warn">{t('dashboards.share.queryWarning')}</Notice> : null}
+          {ownersRights && draft.access !== 'off' ? <Notice tone="warn">{t('dashboards.share.queryWarning')}</Notice> : null}
           {draft.access === 'public' ? <Notice tone="warn">{t('dashboards.share.publicWarning')}</Notice> : null}
           {draft.access === 'network' ? <Notice tone="info">{t('dashboards.share.networkNote')}</Notice> : null}
           {error ? <Notice tone="crit">{message(error)}</Notice> : null}

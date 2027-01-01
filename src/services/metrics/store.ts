@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import type { Frame } from '@/core/metrics/flatten';
 import type { RangeKey, Tier, Watermarks } from '@/core/metrics/tiers';
-import { RANGES, TIER_SPECS, planWindow } from '@/core/metrics/tiers';
+import { BUCKET_ORIGIN, RANGES, TIER_SPECS, planWindow } from '@/core/metrics/tiers';
 import type { HistoryFrame } from '@/core/rules/types';
 import { prisma } from '@/services/db/client';
 import { decodeFrame, encodeFrame, keyIds, keyNames } from './keys';
@@ -10,7 +10,7 @@ import { ensurePartitions, isMissingPartition, iso, metricStore, readMeta, table
 export { RANGE_KEYS, RANGES, isRange } from '@/core/metrics/tiers';
 export type { RangeKey } from '@/core/metrics/tiers';
 
-const ORIGIN = '2000-01-01T00:00:00Z';
+const ORIGIN = BUCKET_ORIGIN;
 const RECENT_WINDOW_MS = 7 * 86_400_000;
 
 /** One collection into the raw tier. A missing partition is made and the write retried once. */
@@ -145,6 +145,58 @@ export async function readWindow(resourceId: string, keys: string[], window: { f
     if (name) out[name].push({ at: new Date(row.t).getTime(), avg: Number(row.avg), min: Number(row.min), max: Number(row.max) });
   }
   return { from, to: now, bucketSec, tiers: segments.map((segment) => segment.tier), series: out };
+}
+
+export interface ResourceSeries {
+  series: Record<string, SeriesPoint[]>;
+  /** The buckets anything was read in, whatever it held; empty unless asked for. */
+  read: Set<number>;
+}
+
+function manySql(tier: Tier, ids: string[], bucket: string, from: number, to: number, presence: boolean): Prisma.Sql {
+  const source = table(TIER_SPECS[tier].table);
+  const column = Prisma.raw(`s.${TIER_SPECS[tier].timeColumn}`);
+  const weight = tier === 'raw' ? Prisma.sql`1::float8` : Prisma.sql`s.samples::float8`;
+  const value = (index: number) => (tier === 'raw' ? Prisma.sql`(s.values->>k.key)::float8` : Prisma.sql`(s.values->k.key->>${Prisma.raw(String(index))})::float8`);
+  const within = Prisma.sql`s.resource_id = ANY(${ids}::text[]) AND ${column} >= ${iso(from)}::timestamptz AND ${column} < ${iso(to)}::timestamptz`;
+  const measured = Prisma.sql`
+    SELECT s.resource_id AS id, date_bin(${bucket}::interval, ${column}, ${ORIGIN}::timestamptz) AS t, k.key, ${value(0)} AS avg, ${value(1)} AS mn, ${value(2)} AS mx, ${weight} AS w
+    FROM ${source} s CROSS JOIN keys k
+    WHERE ${within} AND s.values ? k.key
+  `;
+  if (!presence) return measured;
+  return Prisma.sql`${measured}
+    UNION ALL
+    SELECT s.resource_id AS id, date_bin(${bucket}::interval, ${column}, ${ORIGIN}::timestamptz) AS t, ''::text AS key, 0::float8 AS avg, 0::float8 AS mn, 0::float8 AS mx, ${weight} AS w
+    FROM ${source} s
+    WHERE ${within}
+  `;
+}
+
+/** The same metrics of several resources over one window, read in a single statement. */
+export async function readMany(seriesIds: string[], keys: string[], window: { from: number; to: number; tier: Tier; bucketSec: number }, presence = false): Promise<Map<string, ResourceSeries>> {
+  const out = new Map<string, ResourceSeries>(seriesIds.map((id) => [id, { series: Object.fromEntries(keys.map((key) => [key, []])), read: new Set<number>() }]));
+  const segments = seriesIds.length ? planWindow(window.from, window.to, window.tier, await watermarks()) : [];
+  const ids = await keyIds(keys, false);
+  if (!segments.length || (!ids.size && !presence)) return out;
+  const names = new Map([...ids].map(([name, id]) => [id, name]));
+  const bucket = `${window.bucketSec} seconds`;
+  const parts = segments.map((segment) => manySql(segment.tier, seriesIds, bucket, segment.from, segment.tier === 'raw' ? segment.to + 1000 : segment.to, presence));
+  const rows = await prisma.$queryRaw<{ id: string; t: Date; key: string; avg: number; min: number; max: number }[]>(Prisma.sql`
+    WITH keys AS (SELECT unnest(${[...ids.values()]}::text[]) AS key),
+    src AS (${Prisma.join(parts, ' UNION ALL ')})
+    SELECT id, t, key, sum(avg * w) / sum(w) AS avg, min(mn) AS min, max(mx) AS max
+    FROM src
+    GROUP BY id, t, key
+    ORDER BY id, key, t
+  `);
+  for (const row of rows) {
+    const found = out.get(row.id);
+    const at = new Date(row.t).getTime();
+    if (row.key === '') found?.read.add(at);
+    else found?.series[names.get(row.key) ?? '']?.push({ at, avg: Number(row.avg), min: Number(row.min), max: Number(row.max) });
+  }
+  return out;
 }
 
 /** When a resource's stored history begins: the oldest hourly rollup, else the oldest minute or raw frame. */

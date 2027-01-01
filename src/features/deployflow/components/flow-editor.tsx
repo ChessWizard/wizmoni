@@ -21,6 +21,7 @@ import { ModelPicker, useModelChoice, useModelPick } from '@/features/assistant/
 import { settled } from '@/features/assistant/deferred';
 import { AttachField } from '@/features/claude-files/components/attach';
 import { useAttachments } from '@/features/claude-files/use-attachments';
+import { ClaudeTextarea } from '@/shared/ui/claude-text';
 import { deleteFlowAction, draftFlowAction, preflightAction, saveFlowAction, saveScheduleAction } from '../actions';
 import { FlowGraph, KIND_ICON } from './flow-graph';
 import type { FlowCatalog } from './flow-parts';
@@ -337,7 +338,7 @@ export function FlowEditor({ project, catalog, initial, focusStep = null }: { pr
             </strong>
             <ModelPicker choice={choice} value={pick} onChange={setPick} />
           </div>
-          <textarea className="input" rows={3} value={prompt} maxLength={4000} onChange={(event) => setPrompt(event.target.value)} placeholder={t('deployflow.plan.placeholder')} aria-label={t('deployflow.plan.title')} />
+          <ClaudeTextarea className="input" rows={3} value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder={t('deployflow.plan.placeholder')} aria-label={t('deployflow.plan.title')} />
           {allowed('delivery.deployFlows.claude') ? <AttachField attachments={attachments} disabled={drafting} /> : null}
           <div className="row">
             <button type="button" className="btn btn-primary" disabled={drafting || attachments.busy || prompt.trim().length < 3 || !allowed('delivery.deployFlows.claude')} onClick={draft}>

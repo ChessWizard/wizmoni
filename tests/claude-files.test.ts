@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { EngineFile } from '@/core/files/claude';
-import { FILE_INSTRUCTION, fileBlocks, inlineFile, keptFiles, prepareFiles, withFiles, writtenFile } from '@/core/files/claude';
+import { FILE_INSTRUCTION, cliRefusal, fileBlocks, inlineFile, keptFiles, mediaRefusal, prepareFiles, withFiles, writtenFile } from '@/core/files/claude';
 import type { FileView } from '@/core/files/model';
 import { cleanFileName, decodeText, downloadName, isPdf, languageOf, maskSecrets, parseTable, pdfLocked, previewOf, readImage, tableSeparator } from '@/core/files/model';
 import { FILE_PLACES, isFilePlace } from '@/core/files/places';
 import { FEATURES } from '@/core/auth/features';
+import { limitsOf } from '@/core/claude/limits';
 import { OfficeError, officeKind, officeText } from '@/services/files/office';
 import { FileRefused, readContents } from '@/services/files/store';
+import { simplePdf } from './fixtures/pdf';
 import { zipOf } from './fixtures/zip';
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAUCAYAAAC07w7bAAAAE0lEQVR42mNk+M9QzzCKRjEMTwAAVLcCAd3zxZQAAAAASUVORK5CYII=', 'base64');
@@ -62,7 +64,9 @@ describe('what a file is', () => {
     const wide = Buffer.from(PNG);
     wide.writeUInt32BE(9_000, 16);
     expect(refusal(() => readContents('wide.png', wide))).toMatchObject({ key: 'files.error.side', params: { side: 8_000 } });
-    expect(refusal(() => readContents('big.log', Buffer.alloc(2_000_001, 'a')))).toMatchObject({ key: 'files.error.size', params: { limit: 2 } });
+    expect(refusal(() => readContents('big.log', Buffer.alloc(10_000_001, 'a')))).toMatchObject({ key: 'files.error.size', params: { limit: 10 } });
+    expect(refusal(() => readContents('book.pdf', simplePdf(601)))).toMatchObject({ key: 'files.error.pages', params: { name: 'book.pdf', count: 601, limit: 600 } });
+    expect(readContents('book.pdf', simplePdf(600))).toMatchObject({ kind: 'pdf', pages: 600 });
   });
 
   it('reads text in the encodings people really send', () => {
@@ -179,14 +183,36 @@ describe('files on their way to Claude', () => {
     expect(prepared.text).toContain('(cut here: 20 of 50 characters are shown)');
   });
 
-  it('repeat earlier files newest first, until the budget is spent', () => {
+  it('repeat earlier files newest first, until the room of the model is spent', () => {
     const files = new Map([
-      ['old', [{ id: 'old-pdf', kind: 'pdf' as const, size: 20_000_000 }]],
-      ['new', [{ id: 'new-pdf', kind: 'pdf' as const, size: 15_000_000 }, { id: 'notes', kind: 'text' as const, size: 1_000 }]],
+      ['old', [{ id: 'old-pdf', kind: 'pdf' as const, size: 20_000_000, pages: 150 }]],
+      ['new', [{ id: 'new-pdf', kind: 'pdf' as const, size: 15_000_000, pages: 100 }, { id: 'notes', kind: 'text' as const, size: 1_000 }]],
     ]);
     expect([...keptFiles(files, ['new', 'old'], [])]).toEqual(['new-pdf', 'notes']);
     expect([...keptFiles(files, ['old', 'new'], [])]).toEqual(['old-pdf', 'notes']);
-    expect([...keptFiles(files, ['new'], [engineFile({ kind: 'pdf', size: 20_000_000 })])]).toEqual(['notes']);
+    expect([...keptFiles(files, ['new'], [engineFile({ kind: 'pdf', size: 20_000_000, pages: 250 })])]).toEqual(['notes']);
+    expect([...keptFiles(files, ['new', 'old'], [], { limits: limitsOf('claude-haiku-4-5') })]).toEqual(['notes']);
+    expect([...keptFiles(files, ['new', 'old'], [], { tokens: 100 })]).toEqual([]);
+  });
+
+  it('leave out earlier files that would make the request too large for Claude', () => {
+    const heavy = new Map([['one', [{ id: 'heavy', kind: 'pdf' as const, size: 80_000_000, pages: 10 }, { id: 'light', kind: 'pdf' as const, size: 1_000_000, pages: 10 }]]]);
+    expect([...keptFiles(heavy, ['one'], [engineFile({ kind: 'pdf', size: 20_000_000, pages: 10 })])]).toEqual(['light']);
+    const pictures = Array.from({ length: 25 }, (_, index) => ({ id: `p${index}`, kind: 'image' as const, size: 1_000, width: index === 3 ? 4_000 : 800, height: 600 }));
+    expect(keptFiles(new Map([['many', pictures]]), ['many'], []).size).toBe(20);
+    expect(keptFiles(new Map([['many', pictures.filter((_, index) => index !== 3)]]), ['many'], []).size).toBe(24);
+  });
+
+  it('are refused before they are sent when Claude cannot take them', () => {
+    const picture = (over: Partial<EngineFile> = {}) => engineFile({ name: 'a.png', kind: 'image', width: 800, height: 600, ...over });
+    expect(mediaRefusal(Array.from({ length: 600 }, () => picture()))).toBeNull();
+    expect(mediaRefusal(Array.from({ length: 601 }, () => picture()))).toEqual({ key: 'files.error.parts', params: { limit: 600, count: 601 } });
+    expect(mediaRefusal([engineFile({ kind: 'pdf', pages: 90 }), ...Array.from({ length: 11 }, () => picture())], limitsOf('claude-haiku-4-5'))).toEqual({ key: 'files.error.parts', params: { limit: 100, count: 101 } });
+    expect(mediaRefusal(Array.from({ length: 20 }, () => picture({ width: 5_000 })))).toBeNull();
+    expect(mediaRefusal([...Array.from({ length: 20 }, () => picture()), picture({ name: 'plan.png', width: 5_000 })])).toEqual({ key: 'files.error.manyWide', params: { name: 'plan.png', side: 3_000, count: 20 } });
+    expect(cliRefusal([engineFile({ kind: 'pdf', size: 19_000_000, pages: 100 })])).toBeNull();
+    expect(cliRefusal([engineFile({ name: 'book.pdf', kind: 'pdf', size: 1_000, pages: 101 })])).toEqual({ key: 'files.error.cliPdf', params: { name: 'book.pdf', limit: 20, pages: 100 } });
+    expect(cliRefusal([picture({ size: 12_000_000 }), picture({ size: 12_000_000 })])).toEqual({ key: 'files.error.cliTotal', params: { limit: 22 } });
   });
 });
 

@@ -2,9 +2,10 @@
 
 import { useId, useState, useTransition } from 'react';
 import type { AskType, ClaudeUse, FieldType, FlowAssign, FlowRule, FlowStep, FormField, RuleOp, StepOf, WaitFor } from '@/core/botflow/model';
-import { ASK_TYPES, CLAUDE_USES, FIELD_TYPES, MARK_MAX, REQUEST_METHODS, RULE_OPS, STEP_NAME_MAX, SYSTEM_VARS, TEMPLATE_CATEGORIES, VALUE_TYPES, VAR_NAME, WA, WAIT_FOR, WAIT_UNITS, freeId, optionsOf, varFrom, waitsForChoice } from '@/core/botflow/model';
+import { ASK_TYPES, CLAUDE_USES, FIELD_TYPES, MARK_MAX, REQUEST_METHODS, RULE_OPS, STEP_NAME_MAX, SYSTEM_VARS, VALUE_TYPES, VAR_NAME, WA, WAIT_FOR, WAIT_UNITS, freeId, optionsOf, varFrom, waitsForChoice } from '@/core/botflow/model';
 import { plainValue } from '@/core/botflow/text';
 import { sampleValues } from '@/core/botflow/templates';
+import { BOT_TEXT_MAX } from '@/core/bots/limits';
 import { useAllowed } from '@/features/access/components/access-provider';
 import { useTranslator } from '@/shared/i18n/provider';
 import { useFormat } from '@/shared/lib/format';
@@ -18,24 +19,12 @@ import { tryFlowRequestAction } from '../flow-actions';
 import { errorText } from './bits';
 import type { StepChange } from './context';
 import { useEditing } from './context';
-import { AddRow, AreaField, CheckField, Fold, Labelled, LimitField, LineField, NumberField, PickField, RowTools, TargetField, moved, replaced, without } from './fields';
-import { ActionFields, CardList, FailFields, HeaderFields, OptionList, Picker, TemplateButtons } from './message-fields';
+import { AddRow, AreaField, CheckField, Fold, Labelled, LimitField, LineField, NameInput, NumberField, PickField, RowTools, TargetField, moved, replaced, without } from './fields';
+import { TemplateLanguageField } from '../templates/bits';
+import { ActionFields, FailFields, HeaderFields, OptionList, Picker } from './message-fields';
+import { PickTemplate, TemplateForm } from './template-form';
 
 type Props<K extends FlowStep['kind']> = { step: StepOf<K>; change: StepChange<StepOf<K>> };
-
-const LANGUAGE_CODES = ['tr', 'en', 'en_US', 'en_GB', 'de', 'fr', 'es', 'it', 'nl', 'ru', 'ar', 'az', 'pt_BR'];
-
-export function NameInput({ value, onChange, label, help, required = false }: { value: string; onChange: (value: string) => void; label: string; help?: string; required?: boolean }) {
-  const id = useId();
-  const t = useTranslator();
-  const wrong = value !== '' && !VAR_NAME.test(value);
-  return (
-    <Labelled label={label} help={help} htmlFor={id}>
-      <input id={id} className="input mono" value={value} spellCheck={false} autoCapitalize="off" autoCorrect="off" aria-invalid={wrong} placeholder={required ? '' : t('botflow.form.notSaved')} onChange={(event) => onChange(event.target.value.toLowerCase().replace(/[\s-]+/g, '_').replace(/[^a-z0-9_]/g, '').slice(0, 40))} />
-      {wrong ? <span className="error-text xs">{t('botflow.error.variable')}</span> : null}
-    </Labelled>
-  );
-}
 
 function MessageForm({ step, change }: Props<'message'>) {
   const t = useTranslator();
@@ -188,65 +177,6 @@ function FormForm({ step, change, onSheet }: Props<'form'> & { onSheet: () => vo
         ) : null}
       </div>
       <TargetField label={t('botflow.form.nextForm')} step={step.id} exit="next" value={step.next} onChange={(next) => change({ next })} />
-      <FailFields step={step} change={change as unknown as StepChange<never>} />
-    </>
-  );
-}
-
-function LanguageField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  const t = useTranslator();
-  const options = LANGUAGE_CODES.includes(value) ? LANGUAGE_CODES : [value, ...LANGUAGE_CODES];
-  return <PickField label={t('botflow.form.language')} value={value} options={options.map((code) => ({ value: code, label: code }))} onChange={onChange} />;
-}
-
-function TemplateForm({ step, change, onSheet }: Props<'template'> & { onSheet: () => void }) {
-  const t = useTranslator();
-  const login = step.category === 'authentication';
-  const chooses = waitsForChoice(step);
-  const cards = step.cards.length > 0;
-  const offer = Boolean(step.offer || step.offerMinutes);
-  const showsNext = !chooses || step.buttons.some((button) => button.type === 'form' || button.type === 'contact');
-  return (
-    <>
-      <p className="bf-note">
-        {t('botflow.form.templateNote')}{' '}
-        <button type="button" className="link-button" onClick={onSheet}>
-          {t('botflow.form.templateSheet')}
-        </button>
-      </p>
-      <LineField label={t('botflow.form.templateName')} mono variables={false} value={step.template} max={512} placeholder="order_update" onChange={(template) => change({ template: template.toLowerCase().replace(/[\s-]+/g, '_').replace(/[^a-z0-9_]/g, '') }, 'template')} />
-      <div className="bf-pair">
-        <LanguageField value={step.language} onChange={(language) => change({ language })} />
-        <PickField label={t('botflow.form.category')} value={step.category} options={TEMPLATE_CATEGORIES.map((category) => ({ value: category, label: t(`botflow.category.${category}`) }))} onChange={(category) => change({ category })} />
-      </div>
-      {login ? (
-        <LineField label={t('botflow.form.loginCode')} help={t('botflow.form.loginCodeHelp')} value={step.code} max={WA.loginCode} onChange={(code) => change({ code }, 'code')} />
-      ) : (
-        <>
-          <AreaField rich label={t('botflow.form.templateText')} help={t('botflow.form.templateTextHelp')} rows={4} value={step.text} max={offer ? WA.offerBody : WA.body} onChange={(text) => change({ text }, 'text')} />
-          <Fold title={t('botflow.form.extras')} open={!cards && (step.header.kind !== 'none' || Boolean(step.footer))}>
-            <HeaderFields header={step.header} kinds={['none', 'text', 'image', 'video', 'document']} onChange={(header) => change({ header }, 'header')} />
-            <LineField label={t('botflow.form.footer')} value={step.footer} max={WA.footer} variables={false} onChange={(footer) => change({ footer }, 'footer')} />
-          </Fold>
-          {cards ? null : <TemplateButtons step={step} change={change} />}
-          <Fold title={t('botflow.form.cards')} badge={step.cards.length || undefined} open={cards}>
-            <p className="hint">{t('botflow.form.cardsHint')}</p>
-            <CardList step={step.id} cards={step.cards} links={false} template values={Boolean(step.saveAs)} onChange={(next, tag) => change({ cards: next, ...(next.length && !step.cards.length ? { category: 'marketing', buttons: [], footer: '', header: { kind: 'none', text: '', url: '', filename: '' } } : {}) }, tag)} />
-          </Fold>
-          {cards ? null : (
-            <Fold title={t('botflow.form.offer')} badge={offer ? t('botflow.form.on') : undefined} open={offer}>
-              <p className="hint">{t('botflow.form.offerHint')}</p>
-              <div className="bf-pair">
-                <LineField label={t('botflow.form.offerText')} value={step.offer} max={WA.offerText} variables={false} onChange={(text) => change({ offer: text, ...(text && !step.offerMinutes ? { offerMinutes: 60, category: 'marketing' as const } : {}) }, 'offer')} />
-                <NumberField label={t('botflow.form.offerMinutes')} value={step.offerMinutes} min={0} max={43_200} suffix={t('botflow.unit.minutesShort')} onChange={(offerMinutes) => change({ offerMinutes }, 'offerMinutes')} />
-              </div>
-            </Fold>
-          )}
-          <CheckField label={t('botflow.form.named')} hint={t('botflow.form.namedHint')} checked={step.named} onChange={(named) => change({ named })} />
-        </>
-      )}
-      {chooses ? <NameInput label={t('botflow.form.saveChoice')} help={t('botflow.form.saveHelp')} value={step.saveAs} onChange={(saveAs) => change({ saveAs }, 'saveAs')} /> : null}
-      {showsNext ? <TargetField label={t(chooses ? 'botflow.form.nextForm' : 'botflow.form.next')} step={step.id} exit="next" value={step.next} onChange={(next) => change({ next })} /> : null}
       <FailFields step={step} change={change as unknown as StepChange<never>} />
     </>
   );
@@ -500,7 +430,7 @@ function ClaudeForm({ step, change }: Props<'claude'>) {
     <>
       <Picker label={t('botflow.form.claudeUse')} value={step.use} options={CLAUDE_USES.map((use) => ({ value: use, label: t(`botflow.claude.use.${use}`), icon: USE_ICON[use] }))} onChange={(use) => change({ use })} />
       <p className="hint">{t(`botflow.claude.hint.${step.use}`)}</p>
-      <AreaField label={t('botflow.form.instruction')} rows={4} value={step.instruction} max={4000} placeholder={t(`botflow.claude.example.${step.use}`)} onChange={(instruction) => change({ instruction }, 'instruction')} />
+      <AreaField label={t('botflow.form.instruction')} rows={4} value={step.instruction} max={BOT_TEXT_MAX} placeholder={t(`botflow.claude.example.${step.use}`)} onChange={(instruction) => change({ instruction }, 'instruction')} />
       {step.use === 'pick' ? <OptionList step={step.id} options={step.options} max={20} labelMax={200} texts values={Boolean(step.saveAs)} taken={optionsOf(step).map((option) => option.id)} addLabel={t('botflow.form.addPick')} label={t('botflow.form.picks')} onChange={(options, tag) => change({ options }, tag)} /> : null}
       <NameInput label={t(step.use === 'pick' ? 'botflow.form.saveChoice' : 'botflow.form.saveText')} help={t(step.use === 'write' ? 'botflow.form.saveWriteHelp' : 'botflow.form.saveHelp')} value={step.saveAs} onChange={(saveAs) => change({ saveAs }, 'saveAs')} />
       <AreaField label={t('botflow.form.claudeSample')} help={t('botflow.form.claudeSampleHelp')} variables={false} rows={2} value={step.sample} max={2000} onChange={(sample) => change({ sample }, 'sample')} />
@@ -546,9 +476,10 @@ function VerifyForm({ step, change }: Props<'verify'>) {
       </Fold>
       <Fold title={t('botflow.form.verifyTemplate')} open={Boolean(step.template)}>
         <p className="hint">{t('botflow.form.verifyTemplateHint')}</p>
+        <PickTemplate category="authentication" onPick={(definition) => change({ template: definition.name, language: definition.language })} />
         <div className="bf-pair">
           <LineField label={t('botflow.form.templateName')} mono variables={false} value={step.template} max={512} placeholder="login_code" onChange={(template) => change({ template: template.toLowerCase().replace(/[\s-]+/g, '_').replace(/[^a-z0-9_]/g, '') }, 'template')} />
-          <LanguageField value={step.language} onChange={(language) => change({ language })} />
+          <TemplateLanguageField value={step.language} onChange={(language) => change({ language })} />
         </div>
       </Fold>
       <TargetField label={t('botflow.form.verified')} step={step.id} exit="next" value={step.next} onChange={(next) => change({ next })} />

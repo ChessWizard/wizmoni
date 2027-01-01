@@ -1,8 +1,19 @@
 import type { Bot, BotGrant, BotKnowledge, Prisma } from '@prisma/client';
+import { inPool } from '@/core/async/pool';
+import type { Amount } from '@/core/bots/amounts';
+import { botRoom } from '@/core/bots/limits';
 import type { AccessScope, Audience, BotConfig, BotFormData, BotPurpose, Grant, GrantRole, KnowledgeInput } from '@/core/bots/model';
-import { ACCESS_SCOPES, AUDIENCES, BOT_PURPOSES, GRANT_ROLES, KNOWLEDGE_MAX_ENTRIES, KNOWLEDGE_TOTAL_MAX, ROLE_SCOPES, botConfigSchema, knowledgeSchema, knowledgeSize, orderedScopes, roleOfScopes } from '@/core/bots/model';
+import type { BotStorage } from '@/core/bots/storage';
+import { DEFAULT_STORAGE, storageSchema } from '@/core/bots/storage';
+import { ACCESS_SCOPES, AUDIENCES, BOT_PURPOSES, GRANT_ROLES, KNOWLEDGE_MAX_ENTRIES, ROLE_SCOPES, botConfigSchema, botTextSize, knowledgeSchema, orderedScopes, roleOfScopes } from '@/core/bots/model';
+import { resolveChoice } from '@/core/claude/processes';
+import { coded } from '@/core/format/coded';
 import { prisma } from '@/services/db/client';
+import { assistantSettings } from '@/services/settings/settings';
+import { talkAmount } from './amounts';
 import { copyFlows } from './flows';
+
+const AT_ONCE = 4;
 
 export interface BotRecord {
   id: string;
@@ -12,6 +23,8 @@ export interface BotRecord {
   audience: Audience;
   enabled: boolean;
   config: BotConfig;
+  storage: BotStorage;
+  storeId: string | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -36,6 +49,16 @@ export interface KnowledgeView {
 
 const pick = <T extends string>(list: readonly T[], value: string, fallback: T): T => ((list as readonly string[]).includes(value) ? (value as T) : fallback);
 
+export function storageOf(value: unknown): BotStorage {
+  const parsed = storageSchema.safeParse(value ?? {});
+  return parsed.success ? parsed.data : DEFAULT_STORAGE;
+}
+
+export async function masksPersonal(where: Prisma.BotWhereInput): Promise<boolean> {
+  const bot = await prisma.bot.findFirst({ where, select: { storage: true } });
+  return storageOf(bot?.storage).mask;
+}
+
 export function botRecord(row: Bot): BotRecord {
   const parsed = botConfigSchema.safeParse(row.config);
   return {
@@ -46,6 +69,8 @@ export function botRecord(row: Bot): BotRecord {
     audience: pick(AUDIENCES, row.audience, 'internal'),
     enabled: row.enabled,
     config: parsed.success ? parsed.data : botConfigSchema.parse({}),
+    storage: storageOf(row.storage),
+    storeId: row.storeId ?? null,
     createdAt: row.createdAt.getTime(),
     updatedAt: row.updatedAt.getTime(),
   };
@@ -85,7 +110,30 @@ function botData(form: BotFormData): Omit<Prisma.BotCreateInput, 'createdById'> 
   return { name: form.name, description: form.description, purpose: form.purpose, audience: form.audience, enabled: form.enabled, config: form.config as object };
 }
 
+export class KnowledgeLimit extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'KnowledgeLimit';
+  }
+}
+
+type Entry = { title: string; content: string; enabled: boolean };
+
+export async function botTextProblem(config: BotConfig, knowledge: readonly Entry[]): Promise<string | null> {
+  const used = botTextSize(config, knowledge);
+  const { model } = resolveChoice(await assistantSettings(), null, 'chat', { model: config.model, effort: config.effort });
+  const limit = botRoom(model);
+  return used > limit ? coded('bots.error.textSize', { used, limit, model }) : null;
+}
+
+async function checkText(config: BotConfig, knowledge: readonly Entry[]): Promise<void> {
+  if (knowledge.length > KNOWLEDGE_MAX_ENTRIES) throw new KnowledgeLimit('bots.error.knowledgeCount');
+  const problem = await botTextProblem(config, knowledge);
+  if (problem) throw new KnowledgeLimit(problem);
+}
+
 export async function createBot(form: BotFormData, grants: readonly Grant[], actorId: string, knowledge: readonly { title: string; content: string }[] = []): Promise<BotRecord> {
+  await checkText(form.config, knowledge.map((entry) => ({ ...entry, enabled: true })));
   const row = await prisma.$transaction(async (tx) => {
     const bot = await tx.bot.create({ data: { ...botData(form), createdById: actorId } });
     if (grants.length) await tx.botGrant.createMany({ data: grants.map((grant) => ({ botId: bot.id, projectId: grant.projectId, role: roleOfScopes(grant.scopes), scopes: orderedScopes(grant.scopes), resources: grant.resources })) });
@@ -96,6 +144,8 @@ export async function createBot(form: BotFormData, grants: readonly Grant[], act
 }
 
 export async function updateBot(id: string, form: BotFormData): Promise<BotRecord> {
+  const [before, knowledge] = await Promise.all([botById(id), botKnowledge(id, true)]);
+  if (!before || before.config.model !== form.config.model || botTextSize(form.config, []) > botTextSize(before.config, [])) await checkText(form.config, knowledge);
   return botRecord(await prisma.bot.update({ where: { id }, data: botData(form) }));
 }
 
@@ -119,7 +169,7 @@ export async function duplicateBot(id: string, name: string, actorId: string): P
   const source = await prisma.bot.findUnique({ where: { id }, include: { grants: true, knowledge: true } });
   if (!source) throw new Error('bots.error.missing');
   const row = await prisma.$transaction(async (tx) => {
-    const bot = await tx.bot.create({ data: { name, description: source.description, purpose: source.purpose, audience: source.audience, enabled: false, config: source.config as object, createdById: actorId } });
+    const bot = await tx.bot.create({ data: { name, description: source.description, purpose: source.purpose, audience: source.audience, enabled: false, config: source.config as object, storage: source.storage as object, storeId: source.storeId, createdById: actorId } });
     if (source.grants.length) await tx.botGrant.createMany({ data: source.grants.map((grant) => ({ botId: bot.id, projectId: grant.projectId, role: grant.role, scopes: grant.scopes, resources: grant.resources })) });
     if (source.knowledge.length) await tx.botKnowledge.createMany({ data: source.knowledge.map((entry) => ({ botId: bot.id, title: entry.title, content: entry.content, enabled: entry.enabled, position: entry.position })) });
     await copyFlows(tx, id, bot.id, actorId);
@@ -128,19 +178,11 @@ export async function duplicateBot(id: string, name: string, actorId: string): P
   return botRecord(row);
 }
 
-export class KnowledgeLimit extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'KnowledgeLimit';
-  }
-}
-
-async function checkKnowledge(botId: string, change: { id: string | null; entry: { title: string; content: string; enabled: boolean } | null }): Promise<void> {
-  const rows = await prisma.botKnowledge.findMany({ where: { botId }, select: { id: true, title: true, content: true, enabled: true } });
-  const next = rows.filter((row) => row.id !== change.id).map((row) => ({ title: row.title, content: row.content, enabled: row.enabled }));
-  if (change.entry) next.push(change.entry);
-  if (next.length > KNOWLEDGE_MAX_ENTRIES) throw new KnowledgeLimit('bots.error.knowledgeCount');
-  if (knowledgeSize(next) > KNOWLEDGE_TOTAL_MAX) throw new KnowledgeLimit('bots.error.knowledgeSize');
+async function checkKnowledge(botId: string, change: { id: string | null; entry: Entry }): Promise<void> {
+  const [bot, rows] = await Promise.all([botById(botId), prisma.botKnowledge.findMany({ where: { botId }, select: { id: true, title: true, content: true, enabled: true } })]);
+  if (!bot) throw new KnowledgeLimit('bots.error.missing');
+  const after = [...rows.filter((row) => row.id !== change.id), change.entry];
+  if (!change.id || botTextSize(bot.config, after) > botTextSize(bot.config, rows)) await checkText(bot.config, after);
 }
 
 export async function saveKnowledge(botId: string, id: string | null, input: KnowledgeInput): Promise<KnowledgeView> {
@@ -180,22 +222,21 @@ export interface BotSummary {
   projects: number;
   knowledge: number;
   channels: { id: string; provider: string; enabled: boolean; status: string }[];
-  conversations: number;
-  handoffs: number;
+  conversations: Amount;
+  handoffs: Amount;
   lastMessageAt: number | null;
 }
 
 export async function listBotSummaries(now = Date.now()): Promise<BotSummary[]> {
   const since = new Date(now - 7 * 86_400_000);
-  const [rows, recent, handoffs, latest] = await Promise.all([
-    prisma.bot.findMany({ orderBy: { name: 'asc' }, include: { channels: { select: { id: true, provider: true, enabled: true, status: true }, orderBy: { createdAt: 'asc' } }, _count: { select: { grants: true, knowledge: true } } } }),
-    prisma.botConversation.groupBy({ by: ['botId'], where: { testId: null, lastMessageAt: { gte: since } }, _count: { _all: true } }),
-    prisma.botConversation.groupBy({ by: ['botId'], where: { testId: null, status: 'handoff' }, _count: { _all: true } }),
-    prisma.botConversation.groupBy({ by: ['botId'], where: { testId: null }, _max: { lastMessageAt: true } }),
-  ]);
-  const countOf = (list: { botId: string; _count: { _all: number } }[], id: string) => list.find((item) => item.botId === id)?._count._all ?? 0;
-  return rows.map((row) => {
+  const rows = await prisma.bot.findMany({ orderBy: { name: 'asc' }, include: { channels: { select: { id: true, provider: true, enabled: true, status: true }, orderBy: { createdAt: 'asc' } }, _count: { select: { grants: true, knowledge: true } } } });
+  return inPool(rows, AT_ONCE, async (row) => {
     const record = botRecord(row);
+    const [conversations, handoffs, latest] = await Promise.all([
+      talkAmount(row.id, { since }),
+      talkAmount(row.id, { status: 'handoff' }),
+      prisma.botConversation.findFirst({ where: { botId: row.id, testId: null }, orderBy: [{ lastMessageAt: 'desc' }, { id: 'desc' }], select: { lastMessageAt: true } }),
+    ]);
     return {
       id: record.id,
       name: record.name,
@@ -206,9 +247,9 @@ export async function listBotSummaries(now = Date.now()): Promise<BotSummary[]> 
       projects: row._count.grants,
       knowledge: row._count.knowledge,
       channels: row.channels,
-      conversations: countOf(recent, row.id),
-      handoffs: countOf(handoffs, row.id),
-      lastMessageAt: latest.find((item) => item.botId === row.id)?._max.lastMessageAt?.getTime() ?? null,
+      conversations,
+      handoffs,
+      lastMessageAt: latest?.lastMessageAt.getTime() ?? null,
     };
   });
 }

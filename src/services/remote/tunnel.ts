@@ -1,6 +1,6 @@
 import { Duplex } from 'node:stream';
 import type { RemoteState } from '@/core/remote/model';
-import { FRAME, WINDOW, readState, remoteTarget } from '@/core/remote/model';
+import { FRAME, WINDOW, readState, readableAddress, remoteTarget } from '@/core/remote/model';
 import type { RemoteCaller, RemotePurpose } from './context';
 import { callerOf, remoteContext } from './context';
 import type { Frame } from './wire';
@@ -91,7 +91,7 @@ export class RemoteSocket extends Duplex {
       return this;
     }
     if (purpose === 'export') this.limit = Number.POSITIVE_INFINITY;
-    this.patience = setTimeout(() => this.destroy(new RemoteError('lost', `No answer from ${host}:${port} through the agent.`)), ACCEPT_MS);
+    this.patience = setTimeout(() => this.destroy(new RemoteError('lost', `No answer from ${readableAddress(host)}:${port} through the agent.`)), ACCEPT_MS);
     void callerOf(by).then((caller) => this.begin(session, { service: target.service, port, by: caller, purpose }));
     return this;
   }

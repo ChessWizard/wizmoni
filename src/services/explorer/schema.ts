@@ -33,7 +33,7 @@ function group(rows: ColumnRow[], viewKinds: (kind: string) => boolean): SchemaT
       table = { schema: row.schema, name: row.table, kind: viewKinds(row.kind) ? 'view' : 'table', rows: estimate !== null && Number.isFinite(estimate) && estimate >= 0 ? Math.round(estimate) : null, columns: [] };
       tables.set(key, table);
     }
-    table.columns.push({ name: row.column, type: row.type });
+    if (row.column) table.columns.push({ name: row.column, type: row.type ?? '' });
   }
   return [...tables.values()];
 }

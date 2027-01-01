@@ -7,9 +7,15 @@ import { RESOURCE_KINDS, effectiveKind, isGroup } from '../resources/kinds';
 import { SEVERITIES, severityRank } from '../rules/types';
 import type { Severity } from '../rules/types';
 import type { CheckState, OwaspRisk, ScanArea, SecurityCheck } from './checks';
-import { OWASP_RISKS, SCAN_AREAS, SCAN_DEPTHS, SECURITY_CHECKS, checksForKind, isSecurityCheck, projectChecks, securityCheck } from './checks';
+import { OWASP_RISKS, SCAN_AREAS, SCAN_DEPTHS, SECURITY_CHECKS, checksForKind, isSecurityCheck, projectChecks } from './checks';
+import type { OwnCheckKind } from './own-check-kinds';
+import { isProjectCheck, ownCheckFits, ownChecksIn } from './own-check-kinds';
+import type { ScanReportSettings } from './report-settings';
+import { scanReportSchema } from './report-settings';
+import type { ResultParams } from './results';
+import { isOwnCheck, owaspOfResult } from './results';
 
-export const SCAN_TRIGGERS = ['schedule', 'manual', 'flow', 'assistant'] as const;
+export const SCAN_TRIGGERS = ['schedule', 'manual', 'flow', 'assistant', 'import'] as const;
 export type ScanTrigger = (typeof SCAN_TRIGGERS)[number];
 
 export const SCAN_STATUSES = ['RUNNING', 'SUCCEEDED', 'PARTIAL', 'FAILED', 'CANCELLED'] as const;
@@ -20,7 +26,10 @@ export const scanScopeSchema = z.object({
   areas: z.array(z.enum(SCAN_AREAS)).max(SCAN_AREAS.length).default([]),
   kinds: z.array(z.enum(RESOURCE_KINDS)).max(RESOURCE_KINDS.length).default([]),
   resourceIds: z.array(z.string().min(1).max(60)).max(500).default([]),
-  off: z.array(z.string().max(80).refine(isSecurityCheck, 'security.scan.error.check')).max(100).default([]),
+  off: z
+    .array(z.string().max(80).refine((key) => isSecurityCheck(key) || isOwnCheck(key), 'security.scan.error.check'))
+    .max(500)
+    .default([]),
   lookbackHours: z.number().int().min(1).max(168).default(24),
 });
 export type ScanScope = z.output<typeof scanScopeSchema>;
@@ -49,6 +58,7 @@ export const scanProfileSchema = z.object({
     .default('UTC'),
   scope: scanScopeSchema,
   notify: scanNotifySchema,
+  report: scanReportSchema.default(scanReportSchema.parse({})),
 });
 export type ScanProfileInput = z.output<typeof scanProfileSchema>;
 
@@ -64,6 +74,10 @@ export function readScope(value: unknown): ScanScope {
 
 export function readNotify(value: unknown): ScanNotify {
   return readLeniently(scanNotifySchema, value);
+}
+
+export function readReportSettings(value: unknown): ScanReportSettings {
+  return readLeniently(scanReportSchema, value);
 }
 
 export interface ScanResource {
@@ -91,11 +105,26 @@ export function projectChecksIn(scope: ScanScope): SecurityCheck[] {
   return wholeProject(scope) ? projectChecks(scope) : [];
 }
 
-export function plannedChecks(scope: ScanScope, resources: readonly ScanResource[]): { checks: number; pairs: number; resources: number } {
+export interface PlannedOwnCheck {
+  id: string;
+  kind: OwnCheckKind;
+  area: ScanArea;
+  enabled: boolean;
+  resourceIds: readonly string[];
+}
+
+export function plannedChecks(scope: ScanScope, resources: readonly ScanResource[], team: readonly PlannedOwnCheck[] = []): { checks: number; pairs: number; resources: number } {
   const inside = resourcesIn(scope, resources);
-  const own = inside.map((resource) => checksFor(resource.kind, scope));
+  const known = inside.map((resource) => checksFor(resource.kind, scope));
   const project = projectChecksIn(scope);
-  return { checks: new Set([...own.flat(), ...project].map((item) => item.key)).size, pairs: own.reduce((sum, checks) => sum + checks.length, 0) + project.length, resources: inside.length };
+  const places = ownChecksIn(team, scope)
+    .map((check) => (isProjectCheck(check) ? Number(wholeProject(scope)) : inside.filter((resource) => ownCheckFits(check, { id: resource.id, kind: effectiveKind(resource.kind, null) })).length))
+    .filter((count) => count > 0);
+  return {
+    checks: new Set([...known.flat(), ...project].map((item) => item.key)).size + places.length,
+    pairs: [...known.map((checks) => checks.length), project.length, ...places].reduce((sum, count) => sum + count, 0),
+    resources: inside.length,
+  };
 }
 
 export interface ResultFact {
@@ -105,6 +134,7 @@ export interface ResultFact {
   severity: Severity | null;
   resourceId: string | null;
   subject: string;
+  params?: ResultParams;
 }
 
 export interface Posture {
@@ -144,7 +174,7 @@ export function postureOf(results: readonly ResultFact[], accepted: ReadonlySet<
     warn: failing.filter((item) => item.severity === 'WARN').length,
     info: failing.filter((item) => item.severity === 'INFO').length,
     areas: SCAN_AREAS.map((area) => ({ area, ...group(counted.filter((item) => item.area === area)) })).filter((item) => item.passed + item.failed > 0),
-    owasp: OWASP_RISKS.map((risk) => ({ risk, ...group(counted.filter((item) => securityCheck(item.check)?.owasp === risk)) })).filter((item) => item.passed + item.failed > 0),
+    owasp: OWASP_RISKS.map((risk) => ({ risk, ...group(counted.filter((item) => owaspOfResult(item) === risk)) })).filter((item) => item.passed + item.failed > 0),
   };
 }
 
@@ -152,43 +182,87 @@ export function resultKey(item: Pick<ResultFact, 'check' | 'resourceId' | 'subje
   return `${item.resourceId ?? ''}|${item.check}|${item.subject}`;
 }
 
+export interface ScanResultRow {
+  id: string;
+  resourceId: string | null;
+  resourceName: string;
+  resourceKind: ResourceKind | 'project';
+  check: string;
+  area: string;
+  subject: string;
+  state: CheckState;
+  severity: Severity | null;
+  params: ResultParams;
+  evidence: Record<string, unknown>;
+  reason: string | null;
+  at: number;
+  accepted: boolean;
+  rule: string;
+  fixes: number;
+}
+
 export const PLAN_TERMS = ['now', 'week', 'later'] as const;
 export type PlanTerm = (typeof PLAN_TERMS)[number];
 
+export interface PlanTarget {
+  resourceId: string | null;
+  resourceName: string;
+  resourceKind: ResourceKind | 'project';
+  subject: string;
+  findingId: string | null;
+  params: ResultParams;
+  evidence: Record<string, unknown>;
+}
+
 export interface PlanStep {
   check: string;
+  rule: string;
   severity: Severity;
   term: PlanTerm;
   owasp: OwaspRisk | null;
   area: ScanArea;
   fixes: number;
-  targets: { resourceId: string | null; resourceName: string; subject: string; findingId: string | null; params: Record<string, string | number> }[];
+  targets: PlanTarget[];
 }
 
-export interface PlanInput {
+export interface PlanInput extends PlanTarget {
   check: string;
+  rule: string;
+  area: string;
+  fixes: number;
   severity: Severity;
-  resourceId: string | null;
-  resourceName: string;
-  subject: string;
-  findingId: string | null;
-  params: Record<string, string | number>;
 }
 
 const TERM: Record<Severity, PlanTerm> = { CRIT: 'now', WARN: 'week', INFO: 'later' };
 
+export const stepKey = (step: Pick<PlanStep, 'check' | 'rule'>) => `${step.check}|${step.rule}`;
+
+/** What has to be done, most urgent first: one step per kind of problem, with every place it was found in. */
 export function actionPlan(items: readonly PlanInput[]): PlanStep[] {
   const steps = new Map<string, PlanStep>();
   for (const item of items) {
-    const check = securityCheck(item.check);
-    if (!check) continue;
-    const step = steps.get(item.check) ?? { check: item.check, severity: item.severity, term: TERM[item.severity], owasp: check.owasp, area: check.area, fixes: check.fixes, targets: [] };
+    const area = SCAN_AREAS.find((name) => name === item.area) ?? 'configuration';
+    const step: PlanStep = steps.get(stepKey(item)) ?? { check: item.check, rule: item.rule, severity: item.severity, term: TERM[item.severity], owasp: owaspOfResult(item), area, fixes: item.fixes, targets: [] };
     if (severityRank(item.severity) > severityRank(step.severity)) Object.assign(step, { severity: item.severity, term: TERM[item.severity] });
-    step.targets.push({ resourceId: item.resourceId, resourceName: item.resourceName, subject: item.subject, findingId: item.findingId, params: item.params });
-    steps.set(item.check, step);
+    step.targets.push({ resourceId: item.resourceId, resourceName: item.resourceName, resourceKind: item.resourceKind, subject: item.subject, findingId: item.findingId, params: item.params, evidence: item.evidence });
+    steps.set(stepKey(item), step);
   }
   const order = new Map(SECURITY_CHECKS.map((item, index) => [item.key, index]));
-  return [...steps.values()].sort((a, b) => severityRank(b.severity) - severityRank(a.severity) || b.targets.length - a.targets.length || (order.get(a.check) ?? 0) - (order.get(b.check) ?? 0));
+  return [...steps.values()].sort((a, b) => severityRank(b.severity) - severityRank(a.severity) || b.targets.length - a.targets.length || (order.get(a.check) ?? SECURITY_CHECKS.length) - (order.get(b.check) ?? SECURITY_CHECKS.length) || a.check.localeCompare(b.check) || a.rule.localeCompare(b.rule));
+}
+
+const inputOf = (row: ScanResultRow, findingId: string | null): PlanInput => ({
+  ...{ check: row.check, rule: row.rule, area: row.area, fixes: row.fixes, severity: row.severity ?? 'INFO' },
+  ...{ resourceId: row.resourceId, resourceName: row.resourceName, resourceKind: row.resourceKind, subject: row.subject, findingId, params: row.params, evidence: row.evidence },
+});
+
+export const stepOf = (row: ScanResultRow, findingId: string | null = null): PlanStep => actionPlan([inputOf(row, findingId)])[0];
+
+export const failingIn = (rows: readonly ScanResultRow[]): (string | null)[] => rows.filter((row) => row.state === 'fail').map((row) => row.resourceId);
+
+/** The plan for the results that failed and that nobody accepted. */
+export function planOf(rows: readonly ScanResultRow[], findingOf: (row: ScanResultRow) => string | null = () => null): PlanStep[] {
+  return actionPlan(rows.filter((row) => row.state === 'fail' && !row.accepted).map((row) => inputOf(row, findingOf(row))));
 }
 
 export function memberKindOf(kind: ResourceKind, config: unknown): MemberKind {

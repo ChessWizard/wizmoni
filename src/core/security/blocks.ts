@@ -1,12 +1,25 @@
 import { z } from 'zod';
-import type { AddressRange } from '../net/cidr';
-import { overlaps, parseRange, publicRange, rangeText, readRanges } from '../net/cidr';
+import { parseRange, rangeText, readRanges } from '../net/cidr';
 
-export const BLOCK_METHODS = ['gcp_firewall', 'cloud_armor', 'manual'] as const;
+export const PLACE_KINDS = ['proxy', 'list', 'gcp_firewall', 'cloud_armor', 'aws_waf', 'aws_acl', 'azure_waf', 'azure_nsg'] as const;
+export type PlaceKind = (typeof PLACE_KINDS)[number];
+
+export const BLOCK_METHODS = [...PLACE_KINDS, 'manual'] as const;
 export type BlockMethod = (typeof BLOCK_METHODS)[number];
 
-export const BLOCK_STATUSES = ['ACTIVE', 'FAILED', 'REMOVED', 'EXPIRED'] as const;
+export const BLOCK_STATUSES = ['WAITING', 'ACTIVE', 'ENDING', 'FAILED', 'REMOVED', 'EXPIRED'] as const;
 export type BlockStatus = (typeof BLOCK_STATUSES)[number];
+
+export const WANTED_STATUSES = ['WAITING', 'ACTIVE'] as const satisfies readonly BlockStatus[];
+export const OPEN_STATUSES = [...WANTED_STATUSES, 'ENDING'] as const satisfies readonly BlockStatus[];
+
+export function isWanted(status: BlockStatus): boolean {
+  return (WANTED_STATUSES as readonly BlockStatus[]).includes(status);
+}
+
+export function isOpen(status: BlockStatus): boolean {
+  return (OPEN_STATUSES as readonly BlockStatus[]).includes(status);
+}
 
 export const BLOCK_ORIGINS = ['user', 'flow', 'assistant'] as const;
 export type BlockOrigin = (typeof BLOCK_ORIGINS)[number];
@@ -16,24 +29,25 @@ export const FIREWALL_ADDRESSES_MAX = 256;
 export const ARMOR_ADDRESSES_MAX = 10;
 export const ARMOR_FIRST_PRIORITY = 100;
 export const ARMOR_LAST_PRIORITY = 999;
+export const WAF_ADDRESSES_MAX = 10_000;
+export const ACL_ADDRESSES_MAX = 40;
+export const NSG_ADDRESSES_MAX = 6_000;
+export const AZURE_RULE_ADDRESSES_MAX = 500;
+export const AZURE_WAF_RULES_MAX = 10;
 export const BLOCK_HOURS_MAX = 24 * 365;
-export const WIDEST = { 4: 20, 6: 40 } as const;
+export const BLOCK_ADDRESSES_MAX = 25;
 
-const gcpName = z
+export const gcpName = z
   .string()
   .trim()
-  .regex(/^$|^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$/, 'security.block.error.gcpName');
+  .regex(/^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$/, 'security.block.error.gcpName');
+
+export const gcpAccount = z
+  .string()
+  .trim()
+  .regex(/^[a-z][-a-z0-9:.]{4,62}[a-z0-9]$/, 'security.block.error.account');
 
 export const blockingSchema = z.object({
-  method: z.enum(BLOCK_METHODS).default('manual'),
-  credentialId: z.string().max(60).nullable().default(null),
-  account: z
-    .string()
-    .trim()
-    .regex(/^$|^[a-z][-a-z0-9:.]{4,62}[a-z0-9]$/, 'security.block.error.account')
-    .default(''),
-  network: gcpName.default('default'),
-  policy: gcpName.default(''),
   hours: z.number().int().min(0).max(BLOCK_HOURS_MAX).default(24),
   perHour: z.number().int().min(1).max(200).default(20),
 });
@@ -51,25 +65,6 @@ export type BlockTarget = z.output<typeof blockTargetSchema>;
 export function readTarget(value: unknown): BlockTarget {
   const parsed = blockTargetSchema.safeParse(value ?? {});
   return parsed.success ? parsed.data : blockTargetSchema.parse({});
-}
-
-export type BlockRefusal = 'invalid' | 'private' | 'allowed' | 'wide' | 'already';
-
-export function blockRefusal(address: string, allow: readonly string[], active: readonly string[] = []): { range: AddressRange | null; refusal: BlockRefusal | null } {
-  const range = parseRange(address);
-  if (!range) return { range: null, refusal: 'invalid' };
-  if (range.bits < WIDEST[range.version]) return { range, refusal: 'wide' };
-  if (!publicRange(range)) return { range, refusal: 'private' };
-  if (readRanges(allow).some((item) => overlaps(item, range))) return { range, refusal: 'allowed' };
-  const text = rangeText(range);
-  if (active.includes(text)) return { range, refusal: 'already' };
-  return { range, refusal: null };
-}
-
-export function blockingReady(settings: BlockingSettings): boolean {
-  if (settings.method === 'gcp_firewall') return Boolean(settings.account && settings.network);
-  if (settings.method === 'cloud_armor') return Boolean(settings.account && settings.policy);
-  return true;
 }
 
 export function cidrText(address: string): string {
@@ -107,11 +102,11 @@ export function blockSnippets(addresses: readonly string[]): Snippet[] {
     {
       kind: 'traefik',
       file: 'dynamic/blocked.yml',
-      body: `http:\n  routers:\n    blocked:\n      rule: "${all.map((address) => `ClientIP(\`${address}\`)`).join(' || ')}"\n      priority: 100000\n      service: noop@internal\n      middlewares: [blocked]\n  middlewares:\n    blocked:\n      ipAllowList:\n        sourceRange: ["127.0.0.1/32"]\n`,
+      body: `http:\n  routers:\n${['blocked', 'blocked-tls'].map((name) => `    ${name}:\n      rule: "${all.map((address) => `ClientIP(\`${address}\`)`).join(' || ')}"\n      priority: 100000\n      service: noop@internal\n      middlewares: [blocked]\n${name === 'blocked' ? '' : '      tls: {}\n'}`).join('')}  middlewares:\n    blocked:\n      ipAllowList:\n        sourceRange: ["127.0.0.1/32"]\n`,
     },
     { kind: 'caddy', file: 'Caddyfile', body: `@blocked remote_ip ${all.join(' ')}\nabort @blocked\n` },
     { kind: 'haproxy', file: 'haproxy.cfg', body: `acl blocked src ${all.join(' ')}\nhttp-request deny if blocked\n` },
-    { kind: 'apache', file: 'conf-enabled/blocked.conf', body: `<Location "/">\n  <RequireAll>\n    Require all granted\n${lines(all, (address) => `    Require not ip ${address}`)}\n  </RequireAll>\n</Location>\n` },
+    { kind: 'apache', file: 'conf-enabled/blocked.conf', body: `<If "${all.map((address) => `-R '${address}'`).join(' || ')}">\n    Require all denied\n</If>\n` },
     {
       kind: 'envoy',
       file: 'envoy.yaml',
@@ -121,6 +116,6 @@ export function blockSnippets(addresses: readonly string[]): Snippet[] {
       })}\n`,
     },
     { kind: 'ufw', file: '', body: `${lines(all, (address) => `sudo ufw prepend deny from ${address}`)}\n` },
-    { kind: 'iptables', file: '', body: `${[...four.map((address) => `sudo iptables -I INPUT -s ${address} -j DROP\nsudo iptables -I DOCKER-USER -s ${address} -j DROP`), ...six.map((address) => `sudo ip6tables -I INPUT -s ${address} -j DROP`)].join('\n')}\n` },
+    { kind: 'iptables', file: '', body: `${[...four.map((address) => `sudo iptables -I INPUT -s ${address} -j DROP\nsudo iptables -I DOCKER-USER -s ${address} -j DROP`), ...six.map((address) => `sudo ip6tables -I INPUT -s ${address} -j DROP\nsudo ip6tables -I DOCKER-USER -s ${address} -j DROP`)].join('\n')}\n` },
   ];
 }

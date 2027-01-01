@@ -1,24 +1,28 @@
 import Anthropic from '@anthropic-ai/sdk';
-import type { BetaContentBlockParam, BetaMessage, BetaMessageParam, BetaTool, BetaToolResultBlockParam, BetaToolUseBlock } from '@anthropic-ai/sdk/resources/beta/messages/messages';
+import type { BetaContentBlockParam, BetaMessage, BetaMessageParam, BetaTool, BetaToolResultBlockParam, BetaToolUnion, BetaToolUseBlock } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import { mkdir } from 'node:fs/promises';
 import type { z } from 'zod';
 import type { ClaudeJob } from '@/core/agent/protocol';
-import { claudeArgs, claudeFlagsFromHelp, claudeHasAuthCommand, claudeLoginFrom, claudeResultLine, claudeStdin } from '@/core/agent/protocol';
+import { claudeArgs, claudeFlagsFromHelp, claudeHasAuthCommand, claudeLoginFrom, claudeResultLine, claudeStdin, claudeStreams } from '@/core/agent/protocol';
 import { StructuredFailure } from '@/core/claude/attempts';
+import { limitsOf, tooLong } from '@/core/claude/limits';
 import { effortFor, modelTraits } from '@/core/claude/models';
 import type { AnalysisResult, Effort } from '@/core/claude/prompts';
 import { ANALYSIS_JSON_SCHEMA, ANALYSIS_JSON_SHAPE, ASSISTANT_SYSTEM, CHAT_SYSTEM, analysisSchema, extractJsonObject } from '@/core/claude/prompts';
 import type { ActionView } from '@/core/claude/console';
+import { ClaudeRefused } from '@/core/claude/refusal';
+import { SANDBOX_INSTRUCTION } from '@/core/claude/sandbox';
 import { parseCliLine } from '@/core/claude/stream';
-import type { EngineFile } from '@/core/files/claude';
-import { mediaSize, prepareFiles, withFiles } from '@/core/files/claude';
+import type { EngineFile, PreparedFiles } from '@/core/files/claude';
+import { cliRefusal, mediaRefusal, prepareFiles, withFiles } from '@/core/files/claude';
 import type { FileView, ImageType } from '@/core/files/model';
-import { FILE_LIMITS } from '@/core/files/model';
 import { describeError } from '@/core/format/errors';
 import { cancelJob, enqueueClaude, followJob, waitForJob } from '@/services/agent/jobs';
 import { underHome } from '@/services/paths';
 import { run, stream, which } from '@/services/shell/exec';
 import { assertOutputSchema, cliOutputSchema } from './output-schema';
+import type { Sandbox } from './sandbox';
+import { CODE_TOOL, collectProduced, containerOf, forget, inputBlocks, placeInputs, producedIds, sandboxRefusal } from './sandbox';
 
 /**
  * Three ways to reach Claude. The API engine uses an Anthropic API key with the Messages
@@ -54,6 +58,7 @@ export interface ChatTools {
 
 /** Tool rounds one question may take before Claude is asked to answer with what it has. */
 const MAX_TOOL_ROUNDS = 8;
+const MAX_PAUSES = 12;
 
 export interface AnalysisOutcome {
   result: AnalysisResult | null;
@@ -80,6 +85,19 @@ function apiError(error: unknown): string {
   return describeError(error);
 }
 
+function failedChunk(text: string, error?: unknown): ChatChunk {
+  if (error instanceof ClaudeRefused) return { kind: 'error', message: error.key, params: error.params };
+  const long = tooLong(text) ?? (error instanceof Anthropic.ContentTooLargeError ? { key: 'claude.error.tooLarge', params: {} } : null);
+  return long ? { kind: 'error', message: long.key, params: long.params } : { kind: 'error', message: text };
+}
+
+function preparedFor(model: string, files: readonly EngineFile[]): PreparedFiles {
+  const limits = limitsOf(model);
+  const refusal = mediaRefusal(files, limits);
+  if (refusal) throw new ClaudeRefused(refusal.key, refusal.params);
+  return prepareFiles(files, limits.characters);
+}
+
 function userTurn(context: string, question: string): string {
   return `<context>\n${context}\n</context>\n\n${question}`;
 }
@@ -103,9 +121,10 @@ export function fileContent(text: string, media: readonly EngineFile[]): string 
   ];
 }
 
-function cliFiles(files: readonly EngineFile[] | undefined, context: string): Pick<ClaudeJob, 'input' | 'files'> {
-  const prepared = prepareFiles(files ?? []);
-  if (mediaSize(prepared.media) > FILE_LIMITS.cli) throw new Error('files.error.cliTotal');
+function cliFiles(files: readonly EngineFile[] | undefined, context: string, model: string): Pick<ClaudeJob, 'input' | 'files'> {
+  const prepared = preparedFor(model, files ?? []);
+  const refusal = cliRefusal(prepared.media);
+  if (refusal) throw new ClaudeRefused(refusal.key, refusal.params);
   const input = contextInput(context);
   return {
     input: prepared.text ? `${input}\n${prepared.text}\n` : input,
@@ -165,29 +184,51 @@ export async function* apiChat(input: {
   system?: string;
   files?: readonly EngineFile[];
   signal?: AbortSignal;
+  sandbox?: Sandbox;
 }): AsyncGenerator<ChatChunk> {
   const client = new Anthropic({ apiKey: input.apiKey });
   const options = modelOptions(input.model, input.effort, input.fallbacks);
-  const asked = prepareFiles(input.files ?? []);
-  const messages: BetaMessageParam[] = [
-    ...input.history.map((turn): BetaMessageParam => {
-      if (!turn.files?.length || turn.role !== 'user') return { role: turn.role, content: turn.content };
-      const earlier = prepareFiles(turn.files);
-      return { role: 'user', content: fileContent(withFiles(earlier, turn.content), earlier.media) };
-    }),
-    { role: 'user' as const, content: fileContent(userTurn(input.context, withFiles(asked, input.question)), asked.media) },
-  ];
+  let sandbox = input.sandbox ?? null;
+  let container = sandbox?.container ?? null;
+  let messages: BetaMessageParam[];
+  let asking: (placed: readonly string[]) => BetaMessageParam;
+  try {
+    const asked = preparedFor(input.model, input.files ?? []);
+    const content = fileContent(userTurn(input.context, withFiles(asked, input.question)), asked.media);
+    asking = (placed) => ({ role: 'user', content: placed.length ? [...inputBlocks(placed), ...(typeof content === 'string' ? [{ type: 'text' as const, text: content }] : content)] : content });
+    messages = [
+      ...input.history.map((turn): BetaMessageParam => {
+        if (!turn.files?.length || turn.role !== 'user') return { role: turn.role, content: turn.content };
+        const earlier = preparedFor(input.model, turn.files);
+        return { role: 'user', content: fileContent(withFiles(earlier, turn.content), earlier.media) };
+      }),
+      asking([]),
+    ];
+  } catch (error) {
+    yield failedChunk(describeError(error), error);
+    return;
+  }
   const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
   const historyEnd = input.history.length;
   let text = '';
   let toolCalls = 0;
   let rounds = 0;
   let retries = 0;
-  const stopped = (): ChatChunk => ({ kind: 'done', text, meta: { engine: 'api', model: input.model, ...usage, toolCalls, stopped: true } });
+  let pauses = 0;
+  let codeRuns = 0;
+  const produced: string[] = [];
+  const placed = sandbox && input.files?.length ? await placeInputs(client, input.files, input.signal) : [];
+  if (placed.length) messages[historyEnd] = asking(placed);
+  const ended = async function* (meta: Record<string, unknown>): AsyncGenerator<ChatChunk> {
+    const kept = input.sandbox && produced.length ? await collectProduced(client, produced.splice(0), input.sandbox.keep) : { files: [], errors: [] };
+    for (const file of kept.files) yield { kind: 'file', file };
+    yield { kind: 'done', text, meta: { engine: 'api', ...meta, ...usage, toolCalls, ...(codeRuns ? { codeRuns } : {}), ...(kept.errors.length ? { fileErrors: kept.errors } : {}) } };
+  };
+  const stopped = () => ended({ model: input.model, stopped: true });
   try {
     while (true) {
       if (input.signal?.aborted) {
-        yield stopped();
+        yield* stopped();
         return;
       }
       if (text && !text.endsWith('\n')) {
@@ -197,25 +238,45 @@ export async function* apiChat(input: {
       const messageStream = client.beta.messages.stream(
         {
           model: input.model,
-          max_tokens: Math.min(64_000, options.traits.maxOutput),
-          system: [{ type: 'text', text: input.system ?? CHAT_SYSTEM, cache_control: EPHEMERAL }],
+          max_tokens: options.traits.maxOutput,
+          system: [{ type: 'text', text: sandbox ? `${input.system ?? CHAT_SYSTEM}\n\n${SANDBOX_INSTRUCTION}` : (input.system ?? CHAT_SYSTEM), cache_control: EPHEMERAL }],
           messages: cacheMarked(messages, historyEnd),
-          ...(input.tools ? { tools: cachedTools(input.tools.definitions) } : {}),
+          ...(input.tools || sandbox ? { tools: cachedTools<BetaToolUnion & { name: string }>([...(sandbox ? [CODE_TOOL] : []), ...(input.tools?.definitions ?? [])]) } : {}),
+          ...(sandbox ? containerOf(container, sandbox.documents) : {}),
           ...options.thinking,
           ...(options.effort ? { output_config: { effort: options.effort } } : {}),
           ...options.fallbacks,
         },
         input.signal ? { signal: input.signal } : undefined,
       );
-      for await (const event of messageStream) {
-        if (event.type === 'content_block_delta') {
-          if (event.delta.type === 'text_delta') {
-            text += event.delta.text;
-            yield { kind: 'delta', text: event.delta.text };
-          } else if (event.delta.type === 'thinking_delta') {
-            yield { kind: 'thinking', text: event.delta.thinking };
+      try {
+        for await (const event of messageStream) {
+          if (event.type === 'content_block_start') {
+            if (event.content_block.type === 'server_tool_use') {
+              codeRuns += 1;
+              yield { kind: 'status', status: event.content_block.name === 'text_editor_code_execution' ? 'sandbox.write' : 'sandbox.run' };
+            } else if (event.content_block.type === 'text' && event.index > 0 && text && !text.endsWith('\n')) {
+              text += '\n\n';
+              yield { kind: 'delta', text: '\n\n' };
+            }
+          } else if (event.type === 'content_block_delta') {
+            if (event.delta.type === 'text_delta') {
+              text += event.delta.text;
+              yield { kind: 'delta', text: event.delta.text };
+            } else if (event.delta.type === 'thinking_delta') {
+              yield { kind: 'thinking', text: event.delta.thinking };
+            }
           }
         }
+      } catch (error) {
+        const refusal = sandbox && !text && messages.length === historyEnd + 1 ? sandboxRefusal(error, container) : null;
+        if (!refusal) throw error;
+        container = null;
+        if (refusal === 'sandbox') {
+          sandbox = null;
+          messages[historyEnd] = asking([]);
+        }
+        continue;
       }
       let final;
       try {
@@ -230,6 +291,16 @@ export async function* apiChat(input: {
       usage.outputTokens += final.usage.output_tokens;
       usage.cacheReadTokens += final.usage.cache_read_input_tokens ?? 0;
       usage.cacheWriteTokens += final.usage.cache_creation_input_tokens ?? 0;
+      produced.push(...producedIds(final.content));
+      if (final.container && final.container.id !== container) {
+        container = final.container.id;
+        yield { kind: 'session', id: container };
+      }
+      if (final.stop_reason === 'pause_turn' && pauses < MAX_PAUSES) {
+        pauses += 1;
+        messages.push({ role: 'assistant', content: final.content });
+        continue;
+      }
       if (final.stop_reason === 'refusal') {
         yield { kind: 'error', message: final.stop_details?.explanation ?? 'The model declined this request.' };
         return;
@@ -238,11 +309,7 @@ export async function* apiChat(input: {
       /* A tool call cut off at max_tokens may parse as a shorter valid one; it is never run. */
       if (final.stop_reason === 'max_tokens' && uses.length > 0) throw new Error('The answer was cut off while asking for history; ask again, or ask for a shorter window.');
       if (!input.tools || final.stop_reason !== 'tool_use' || uses.length === 0) {
-        yield {
-          kind: 'done',
-          text,
-          meta: { engine: 'api', model: final.model, ...usage, toolCalls, stopReason: final.stop_reason },
-        };
+        yield* ended({ model: final.model, stopReason: final.stop_reason });
         return;
       }
       rounds += 1;
@@ -263,18 +330,17 @@ export async function* apiChat(input: {
       messages.push({ role: 'user', content: results });
     }
   } catch (error) {
-    if (input.signal?.aborted) yield stopped();
-    else yield { kind: 'error', message: apiError(error) };
+    if (input.signal?.aborted) yield* stopped();
+    else yield failedChunk(apiError(error), error);
+  } finally {
+    if (placed.length || produced.length) void forget(client, [...placed, ...produced]);
   }
 }
 
-export const STRUCTURED_MAX_TOKENS = 64_000;
-const CONTEXT_LIMIT = /prompt is too long|too many (input )?tokens|context (window|length)|maximum context/i;
-
 export function apiFailure(error: unknown): Error {
-  if (error instanceof StructuredFailure) return error;
+  if (error instanceof StructuredFailure || error instanceof ClaudeRefused) return error;
   const message = apiError(error);
-  if (error instanceof Anthropic.ContentTooLargeError || (error instanceof Anthropic.BadRequestError && CONTEXT_LIMIT.test(error.message))) return new StructuredFailure(message, 'context');
+  if (error instanceof Anthropic.ContentTooLargeError || (error instanceof Anthropic.BadRequestError && tooLong(error.message))) return new StructuredFailure(message, 'context');
   if (error instanceof Anthropic.APIConnectionError) return new StructuredFailure(message, 'transient');
   if (error instanceof Anthropic.APIError && (error.status === 408 || error.status === 429 || (error.status ?? 0) >= 500)) return new StructuredFailure(message, 'transient');
   return new Error(message);
@@ -292,7 +358,7 @@ function envelopeText(stdout: string): string {
 export function cliFailure(result: { code: number; stdout: string; stderr: string; timedOut?: boolean }): Error {
   if (result.timedOut) return new StructuredFailure(`Claude Code did not finish within ${Math.round(CLI_TIMEOUT_MS / 60_000)} minutes.`, 'budget');
   const message = result.stderr.trim().slice(-400) || envelopeText(result.stdout).slice(-400) || result.stdout.trim().slice(-400) || `claude exited with ${result.code}`;
-  return new StructuredFailure(message, CONTEXT_LIMIT.test(message) ? 'context' : 'transient');
+  return new StructuredFailure(message, tooLong(message) ? 'context' : 'transient');
 }
 
 export function apiStructured<S extends z.ZodType>(message: Pick<BetaMessage, 'content' | 'model' | 'stop_reason' | 'stop_details'>, schema: S): StructuredOutcome<z.infer<S>> {
@@ -301,6 +367,7 @@ export function apiStructured<S extends z.ZodType>(message: Pick<BetaMessage, 'c
     .map((block) => (block.type === 'text' ? block.text : ''))
     .join('')
     .trim();
+  if (message.stop_reason === 'model_context_window_exceeded') throw new StructuredFailure("The model's context window was full before the answer was complete.", 'context');
   if (message.stop_reason === 'max_tokens')
     throw new StructuredFailure(text ? 'The answer was cut off before it was complete. Try again with a lower effort.' : 'Claude spent its whole output budget thinking and wrote no answer. Try again with a lower effort.', 'budget');
   let parsed: unknown = null;
@@ -315,8 +382,8 @@ export function apiStructured<S extends z.ZodType>(message: Pick<BetaMessage, 'c
 
 const SCHEMA_TOO_COMPLEX = /too complex for compilation|compiled grammar|grammar compilation|schema compilation/i;
 
-export function structuredContent(context: string, instruction: string, files: readonly EngineFile[]): string | BetaContentBlockParam[] {
-  const prepared = prepareFiles(files);
+export function structuredContent(context: string, instruction: string, files: readonly EngineFile[], model = ''): string | BetaContentBlockParam[] {
+  const prepared = preparedFor(model, files);
   return fileContent(userTurn(context, withFiles(prepared, instruction)), prepared.media);
 }
 
@@ -328,9 +395,9 @@ async function structuredApi<S extends z.ZodType>(input: { apiKey: string; model
     client.beta.messages
       .stream({
         model: input.model,
-        max_tokens: Math.min(STRUCTURED_MAX_TOKENS, options.traits.maxOutput),
+        max_tokens: options.traits.maxOutput,
         system: [{ type: 'text', text: ASSISTANT_SYSTEM, cache_control: { type: 'ephemeral' } }],
-        messages: [{ role: 'user', content: structuredContent(input.context, enforced ? input.instruction : `${input.instruction}\n\n${input.jsonShape}`, input.files ?? []) }],
+        messages: [{ role: 'user', content: structuredContent(input.context, enforced ? input.instruction : `${input.instruction}\n\n${input.jsonShape}`, input.files ?? [], input.model) }],
         ...options.thinking,
         ...(enforced ? { output_config: { ...(options.effort ? { effort: options.effort } : {}), format: { type: 'json_schema' as const, schema } } } : options.effort ? { output_config: { effort: options.effort } } : {}),
         ...options.fallbacks,
@@ -400,7 +467,7 @@ async function assistantDir(): Promise<string> {
 
 async function runJob(job: ClaudeJob, flags: readonly string[]) {
   const result = await run('claude', claudeArgs(job, flags), { cwd: await assistantDir(), input: claudeStdin(job), timeoutMs: CLI_TIMEOUT_MS });
-  return job.files?.length ? { ...result, stdout: claudeResultLine(result.stdout) } : result;
+  return claudeStreams(job) ? { ...result, stdout: claudeResultLine(result.stdout) } : result;
 }
 
 type CliLine = { stream: 'stdout' | 'stderr'; line: string } | { exit: number; error?: string };
@@ -414,7 +481,7 @@ async function* chatFromCli(source: AsyncIterable<CliLine>, meta: Record<string,
   for await (const item of source) {
     if ('exit' in item) {
       if (!finished && signal?.aborted) yield { kind: 'done', text, meta: { ...meta, stopped: true } };
-      else if (!finished) yield { kind: 'error', message: item.error || stderr.trim().slice(-400) || `claude exited with ${item.exit}` };
+      else if (!finished) yield failedChunk(item.error || stderr.trim().slice(-400) || `claude exited with ${item.exit}`);
       return;
     }
     if (item.stream === 'stderr') {
@@ -435,7 +502,7 @@ async function* chatFromCli(source: AsyncIterable<CliLine>, meta: Record<string,
       } else if (event.kind === 'result') {
         finished = true;
         if (event.sessionId) yield { kind: 'session', id: event.sessionId };
-        if (event.isError) yield { kind: 'error', message: event.text || 'Claude Code reported an error.' };
+        if (event.isError) yield failedChunk(event.text || 'Claude Code reported an error.');
         else yield { kind: 'done', text: text || event.text, meta: { ...meta, costUsd: event.costUsd, durationMs: event.durationMs } };
       }
     }
@@ -466,7 +533,7 @@ function chatJob(input: { question: string; context: string; resumeId: string | 
   return {
     prompt: input.question,
     system: input.system ?? CHAT_SYSTEM,
-    ...cliFiles(input.files, input.context),
+    ...cliFiles(input.files, input.context, input.model),
     format: 'stream',
     persist: true,
     model: input.model,
@@ -481,7 +548,7 @@ function analysisJob(input: { context: string; instruction: string; model: strin
   return {
     prompt: `${input.instruction}\n\n${ANALYSIS_JSON_SHAPE}`,
     system: ASSISTANT_SYSTEM,
-    ...cliFiles(input.files, input.context),
+    ...cliFiles(input.files, input.context, input.model),
     format: 'json',
     persist: false,
     model: input.model,
@@ -500,7 +567,7 @@ export async function* cliChat(input: { question: string; context: string; resum
   try {
     job = chatJob(input);
   } catch (error) {
-    yield { kind: 'error', message: describeError(error) };
+    yield failedChunk(describeError(error), error);
     return;
   }
   const cwd = await assistantDir();
@@ -555,7 +622,7 @@ export async function* agentChat(input: {
   try {
     jobId = await enqueueClaude(input.agentId, chatJob(input), { label: 'chat', timeoutMs: CLI_TIMEOUT_MS });
   } catch (error) {
-    yield { kind: 'error', message: describeError(error) };
+    yield failedChunk(describeError(error), error);
     return;
   }
   yield { kind: 'status', status: 'agent.queued' };
@@ -618,7 +685,7 @@ function structuredJob<S extends z.ZodType>(input: StructuredRequest<S>): Claude
   return {
     prompt: `${input.instruction}\n\n${input.jsonShape}`,
     system: ASSISTANT_SYSTEM,
-    ...cliFiles(input.files, input.context),
+    ...cliFiles(input.files, input.context, input.model),
     format: 'json',
     persist: false,
     model: input.model,

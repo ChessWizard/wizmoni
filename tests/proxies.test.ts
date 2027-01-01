@@ -453,6 +453,22 @@ describe('requests read from the log', () => {
     vi.mocked(readLogs).mockResolvedValue(page(lines(Date.now() - 1000)));
     const read = await readProxy({ ...resource, id: 'w2', intervalSec: 30, credentialId: null } as ResourceRecord, {});
     expect(readLogs).toHaveBeenCalledTimes(1);
-    expect(read.log).toMatchObject({ windowSec: 60, truncated: false, summary: { requests: 3 } });
+    expect(read.log).toMatchObject({ windowSec: 60, delaySec: 0, truncated: false, summary: { requests: 3 } });
+  });
+
+  it('reads as far behind as the lines need to arrive, and nowhere else at every reading', async () => {
+    const PLACES = { aws: { region: 'eu-central-1', cluster: 'shop', name: 'edge' }, azure: { subscription: 's', group: 'shop', name: 'edge' }, gce: { project: 'acme', zone: 'europe-west1-b', instance: 'edge', disks: [] } };
+    const asked = async (host: string) => {
+      vi.mocked(readLogs).mockReset();
+      vi.mocked(readLogs).mockImplementation(async (_resource, query) => page(lines(query.to - 1_000)));
+      const before = Date.now();
+      const read = await readProxy({ ...resource, id: `late-${host}`, intervalSec: 60, credentialId: null, config: config({ host, ...PLACES }) } as ResourceRecord, {});
+      const [, query] = vi.mocked(readLogs).mock.calls[0] ?? [];
+      return { log: read.log, behind: query ? Math.round((before - query.to) / 1000) : null };
+    };
+    expect(await asked('aws_ecs')).toMatchObject({ behind: 30, log: { windowSec: 60, delaySec: 30, summary: { requests: 3 } } });
+    expect(await asked('azure_container_app')).toMatchObject({ behind: 300, log: { delaySec: 300, summary: { requests: 3 } } });
+    expect(await asked('gce')).toEqual({ behind: null, log: null });
+    expect(await asked('aws_ec2')).toEqual({ behind: null, log: null });
   });
 });

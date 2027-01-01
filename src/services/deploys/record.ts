@@ -6,7 +6,6 @@ import type { ResourceDerived } from '@/core/resources/derived';
 import { prisma } from '@/services/db/client';
 import { incidentSettings } from '@/services/incidents/settings';
 import { addSuppressor } from '@/services/incidents/suppress';
-import { emitDeploy } from '@/services/delivery/events';
 
 const known = new Map<string, VersionInfo>();
 const latestCache = new Map<string, { at: number; marker: Pick<DeployMarker, 'id' | 'at'> | null }>();
@@ -49,7 +48,6 @@ export async function noteVersion(resource: { id: string; projectId: string }, d
     },
   });
   latestCache.delete(resource.id);
-  void emitDeploy({ projectId: marker.projectId, deployId: marker.id, resourceId: marker.resourceId });
   return marker;
 }
 
@@ -82,7 +80,6 @@ export async function recordDeploy(input: {
     },
   });
   if (input.resourceId) latestCache.delete(input.resourceId);
-  void emitDeploy({ projectId: marker.projectId, deployId: marker.id, resourceId: marker.resourceId });
   return marker;
 }
 
@@ -141,8 +138,8 @@ export async function deploysBetween(projectId: string, from: Date, to: Date, re
   return rows.map(view);
 }
 
-export async function deploysPage(projectId: string, cursor: string | null, resourceId: string | null, take = 50): Promise<{ items: DeployView[]; next: string | null }> {
-  const where = { projectId, ...(resourceId ? { resourceId } : {}) };
+export async function deploysPage(projectId: string, cursor: string | null, resourceId: string | null, take = 50, period: { from: number; to: number } | null = null): Promise<{ items: DeployView[]; next: string | null }> {
+  const where = { projectId, ...(resourceId ? { resourceId } : {}), ...(period ? { at: { gte: new Date(period.from), lte: new Date(period.to) } } : {}) };
   const anchor = cursor ? await prisma.deployMarker.findFirst({ where: { ...where, id: cursor }, select: { id: true } }) : null;
   const rows = await prisma.deployMarker.findMany({
     where,

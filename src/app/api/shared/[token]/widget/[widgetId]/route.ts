@@ -1,10 +1,8 @@
-import { WINDOW_POINTS, isDashboardRange, readDashboardWindow, readWidgets } from '@/core/dashboards/model';
+import { isDashboardRange, needsAccess, readWidgets } from '@/core/dashboards/model';
 import type { DashboardRange } from '@/core/dashboards/model';
-import { retainedPlan } from '@/core/metrics/tiers';
-import type { PeriodRead } from '@/services/dashboards/data';
-import { widgetPayload } from '@/services/dashboards/data';
+import { withoutLinks, widgetPayload } from '@/services/dashboards/data';
+import { askedPeriod } from '@/services/dashboards/period';
 import { resolveShare, shareActor, viewerDenial } from '@/services/dashboards/share';
-import { retentionSettings } from '@/services/settings/settings';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,15 +27,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ toke
   const fallback: DashboardRange = isDashboardRange(dashboard.range) ? dashboard.range : '6h';
   const range: DashboardRange = share.allowRange && isDashboardRange(requested) ? requested : fallback;
   const now = Date.now();
-  let period: PeriodRead | null = null;
-  if (share.allowRange && (url.searchParams.has('from') || url.searchParams.has('to'))) {
-    const window = readDashboardWindow(url.searchParams.get('from'), url.searchParams.get('to'), now);
-    if (!window) return fail('dashboards.period.error', 400);
-    period = { ...window, ...retainedPlan(window, WINDOW_POINTS, await retentionSettings(), now) };
-  }
-  const actor = widget.kind === 'query' ? await shareActor(share, dashboard.projectId) : null;
+  const period = share.allowRange ? await askedPeriod(url.searchParams, now) : null;
+  if (period === 'invalid') return fail('dashboards.period.error', 400);
+  const actor = widget.kind === 'query' || needsAccess(widget.kind) ? await shareActor(share, dashboard.projectId) : null;
   const payload = await widgetPayload(dashboard.projectId, widget, range, actor, now, period);
-  if (payload.kind === 'error') return fail(KEY.test(payload.error) ? payload.error : 'dashboards.share.error.widget', 502);
+  if (payload.kind === 'error') return fail(payload.error === 'dashboards.widget.noAccess' ? 'dashboards.share.error.owner' : KEY.test(payload.error) ? payload.error : 'dashboards.share.error.widget', 502);
   if (payload.kind === 'query') return Response.json({ kind: 'query', run: { ...payload.run, ranOn: [], failures: [] } }, { headers: HEADERS });
-  return Response.json(payload, { headers: HEADERS });
+  return Response.json(payload.kind === 'data' ? { kind: 'data', data: withoutLinks(payload.data) } : payload, { headers: HEADERS });
 }

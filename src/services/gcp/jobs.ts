@@ -250,10 +250,9 @@ export async function cloudRunJobInfo(credentialId: string | null, target: Cloud
     scalingMode: 'JOB',
     ready: finished ? cloudRunExecutionState(finished) === 'succeeded' : null,
     restarts: executions.reduce((sum, execution) => sum + (execution.retriedCount ?? 0), 0),
-    revision: job.latestCreatedExecution?.name?.split('/').pop() ?? null,
     image: container?.image ?? null,
     cpuLimit: container?.resources?.limits?.cpu ?? null,
     memoryLimit: container?.resources?.limits?.memory ?? null,
-    job: { lastFinished: finished?.name?.split('/').pop() ?? null, lastState: finished ? cloudRunExecutionState(finished) : null },
+    job: { lastFinished: finished?.name?.split('/').pop() ?? null, lastState: finished ? cloudRunExecutionState(finished) : null, latest: job.latestCreatedExecution?.name?.split('/').pop() ?? null },
   };
 }

@@ -4,6 +4,8 @@ import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import type { CheckState, ScanArea } from '@/core/security/checks';
 import { CHECK_STATES, SCAN_AREAS } from '@/core/security/checks';
+import { owaspOfResult } from '@/core/security/results';
+import { planOf, stepOf } from '@/core/security/scans';
 import { severityRank } from '@/core/rules/types';
 import { useAllowed } from '@/features/access/components/access-provider';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -11,25 +13,27 @@ import { cn } from '@/shared/lib/cn';
 import { useFormat } from '@/shared/lib/format';
 import { AutoRefresh } from '@/shared/ui/auto-refresh';
 import { Icon } from '@/shared/ui/icons';
-import { ActionButton, Segmented } from '@/shared/ui/interactive';
+import { ActionButton, ConfirmButton, Segmented } from '@/shared/ui/interactive';
 import { Chip, Empty, Notice, Panel } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
 import type { ResourceKind } from '@/core/resources/kinds';
 import { ResourceMark } from '@/shared/ui/tech-logos';
-import type { ScanResultRow, ScanRunRow } from '@/services/security/scans';
-import { cancelScanAction, startProfileAction } from '../scan-actions';
-import { saveText, scanCsv, scanMarkdown } from '../export';
-import { AreaLabel, EvidenceList, FixList, OwaspTag, ResourceLink, ResultChip, RiskControls, RiskDialog, SCAN_STATUS_TONE, owaspOf, useDynamic, useResultText, useResultTitle } from './scan-bits';
-import { ScopeChips } from './scan-parts';
+import type { ScanResultRow } from '@/core/security/scans';
+import type { ScanRunRow } from '@/services/security/scans';
+import { cancelScanAction, deleteImportAction, startProfileAction } from '../scan-actions';
+import { CoverageList, EvidenceList, ProblemDetail } from './problem-parts';
+import { ReportMenu, StoredReports } from './report-parts';
+import { AreaLabel, OwaspTag, ResourceLink, ResultChip, RiskControls, RiskDialog, SCAN_STATUS_TONE, useDynamic, useResultText, useResultTitle } from './scan-bits';
+import { PlanList, ScopeChips } from './scan-parts';
 
 export function ResultLine({ projectId, slug, row, showResource, onAccept }: { projectId: string; slug: string; row: ScanResultRow; showResource: boolean; onAccept: () => void }) {
   const t = useTranslator();
-  const say = useDynamic();
   const text = useResultText();
   const title = useResultTitle();
   const [open, setOpen] = useState(false);
   const message = text(row);
-  const more = row.state === 'fail' || Object.keys(row.evidence).length > 0;
+  const failed = row.state === 'fail';
+  const more = failed || Object.keys(row.evidence).length > 0;
   return (
     <li className="sec-result" data-state={row.accepted ? 'accepted' : row.state}>
       <div className="sec-result-head">
@@ -38,25 +42,29 @@ export function ResultLine({ projectId, slug, row, showResource, onAccept }: { p
           <span className="small">
             <b>{title(row)}</b>
           </span>
-          {message ? <span className={cn('xs break', row.state === 'fail' ? '' : 'muted')}>{message}</span> : null}
-          {showResource ? <span className="xs faint">{row.resourceName}</span> : null}
+          {message ? <span className={cn('xs break', failed ? '' : 'muted')}>{message}</span> : null}
+          {showResource ? <span className="xs faint">{row.resourceId === null ? t('security.result.project') : row.resourceName}</span> : null}
         </button>
-        <OwaspTag risk={owaspOf(row.check)} />
+        <OwaspTag risk={owaspOfResult(row)} />
         {more ? <Icon name="chevron" size={13} className={open ? 'sec-turn' : undefined} /> : null}
       </div>
       {open && more ? (
         <div className="sec-result-body stack">
-          {row.state === 'fail' ? (
-            <>
-              <p className="small">{say(`rule.${row.rule}.about`, row.params)}</p>
-              <FixList rule={row.rule} count={row.fixes} params={{ ...row.params, resource: row.resourceName }} />
-            </>
-          ) : null}
-          <EvidenceList evidence={row.evidence} />
-          <div className="row wrap" style={{ gap: 6 }}>
-            {showResource && row.resourceId ? <ResourceLink slug={slug} id={row.resourceId} name={t('security.result.openResource')} /> : null}
-            <RiskControls projectId={projectId} row={row} onAccept={onAccept} />
-          </div>
+          {failed ? (
+            <ProblemDetail
+              slug={slug}
+              step={stepOf(row)}
+              showResource={false}
+              actions={() => (
+                <>
+                  {showResource && row.resourceId ? <ResourceLink slug={slug} id={row.resourceId} name={t('security.result.openResource')} /> : null}
+                  <RiskControls projectId={projectId} row={row} onAccept={onAccept} />
+                </>
+              )}
+            />
+          ) : (
+            <EvidenceList row={row} />
+          )}
         </div>
       ) : null}
     </li>
@@ -65,6 +73,7 @@ export function ResultLine({ projectId, slug, row, showResource, onAccept }: { p
 
 export function ResultGroups({ projectId, slug, rows, by, showResource = true }: { projectId: string; slug: string; rows: ScanResultRow[]; by: 'resource' | 'area'; showResource?: boolean }) {
   const t = useTranslator();
+  const title = useResultTitle();
   const [accepting, setAccepting] = useState<ScanResultRow | null>(null);
   const groups = useMemo(() => {
     const out = new Map<string, ScanResultRow[]>();
@@ -104,7 +113,7 @@ export function ResultGroups({ projectId, slug, rows, by, showResource = true }:
           </section>
         );
       })}
-      {accepting ? <RiskDialog projectId={projectId} target={{ resourceId: accepting.resourceId, resourceName: accepting.resourceName, check: accepting.check, rule: accepting.rule }} onClose={() => setAccepting(null)} /> : null}
+      {accepting ? <RiskDialog projectId={projectId} target={{ resourceId: accepting.resourceId, resourceName: accepting.resourceName, check: accepting.check, title: title(accepting) }} onClose={() => setAccepting(null)} /> : null}
     </div>
   );
 }
@@ -114,8 +123,6 @@ type StateFilter = CheckState | 'all';
 export function ScanRunView({ projectId, slug, run, results, initialState, extra }: { projectId: string; slug: string; run: ScanRunRow; results: ScanResultRow[]; initialState: StateFilter; extra?: React.ReactNode }) {
   const t = useTranslator();
   const say = useDynamic();
-  const text = useResultText();
-  const title = useResultTitle();
   const format = useFormat();
   const router = useRouter();
   const allowed = useAllowed();
@@ -127,13 +134,11 @@ export function ScanRunView({ projectId, slug, run, results, initialState, extra
   const counts = Object.fromEntries(CHECK_STATES.map((item) => [item, results.filter((row) => row.state === item).length])) as Record<CheckState, number>;
   const resources = [...new Map(results.map((row) => [row.resourceId ?? 'project', row.resourceKind === 'project' ? t('security.result.project') : row.resourceName])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
   const shown = results.filter((row) => (state === 'all' || row.state === state) && (!area || row.area === area) && (!resource || (row.resourceId ?? 'project') === resource));
-  const name = say(run.name, undefined, run.name);
-  const words = { check: title, message: text, state: (row: ScanResultRow) => (row.accepted ? t('security.state.accepted') : t(`scan.state.${row.state}`)), severity: (row: ScanResultRow) => (row.severity ? t(`severity.${row.severity}`) : ''), area: (row: ScanResultRow) => say(`scan.area.${row.area}`) };
-  const fixes = (row: ScanResultRow) => Array.from({ length: row.fixes }, (_, index) => say(`rule.${row.rule}.fix.${index + 1}`, { ...row.params, resource: row.resourceName })).filter(Boolean);
-  const fileName = `security-scan-${new Date(run.startedAt).toISOString().slice(0, 10)}`;
+  const plan = useMemo(() => planOf(results), [results]);
+  const imported = run.source;
   return (
     <div className="stack-lg">
-      <AutoRefresh when={running} everyMs={3000} />
+      <AutoRefresh when={running || run.reporting} everyMs={3000} />
       <Panel
         bodyClassName="stack"
         title={t('security.run.about')}
@@ -166,28 +171,40 @@ export function ScanRunView({ projectId, slug, run, results, initialState, extra
                 {t('security.run.again')}
               </ActionButton>
             ) : null}
-            {results.length && !running ? (
-              <>
-                <button type="button" className="btn btn-sm btn-ghost" onClick={() => saveText(`${fileName}.md`, scanMarkdown({ title: name, at: format.dateTime(run.startedAt), rows: results, words, fixes, labels: { failed: t('security.export.failed'), unread: t('security.export.unread'), passed: t('security.export.passed'), fix: t('security.export.fix'), none: t('security.result.nothing') } }), 'text/markdown')}>
-                  <Icon name="download" size={14} />
-                  Markdown
-                </button>
-                <button type="button" className="btn btn-sm btn-ghost" onClick={() => saveText(`${fileName}.csv`, scanCsv(results, words, [t('security.export.resource'), t('security.export.kind'), t('security.export.area'), t('security.export.check'), 'OWASP', t('security.export.state'), t('security.export.severity'), t('security.export.message'), t('security.export.at')], (row) => owaspOf(row.check) ?? ''), 'text/csv')}>
-                  <Icon name="download" size={14} />
-                  CSV
-                </button>
-              </>
+            {imported && allowed('security.scans.manage') ? (
+              <ConfirmButton
+                small
+                variant="ghost"
+                icon="trash"
+                label={t('security.import.takeBack')}
+                title={t('security.import.takeBackTitle', { name: run.name })}
+                body={t('security.import.takeBackBody')}
+                confirmLabel={t('security.import.takeBack')}
+                onConfirm={async () => {
+                  const outcome = await deleteImportAction(projectId, run.id);
+                  if ('error' in outcome) throw new Error(say(outcome.error, outcome.params, outcome.error));
+                  router.push(`/p/${slug}/security?tab=scans`);
+                }}
+              />
             ) : null}
+            {results.length && !running ? <ReportMenu projectId={projectId} of="scan" id={run.id} /> : null}
           </>
         }
       >
         <div className="row wrap" style={{ gap: 6 }}>
           <Chip tone={SCAN_STATUS_TONE[run.status]}>{t(`scan.status.${run.status}`)}</Chip>
-          <ScopeChips scope={run.scope} names={Object.fromEntries(resources)} />
+          {imported ? (
+            <>
+              <Chip tone="accent">{[imported.name, imported.version].filter(Boolean).join(' ')}</Chip>
+              <Chip>{imported.file}</Chip>
+            </>
+          ) : (
+            <ScopeChips scope={run.scope} names={Object.fromEntries(resources)} />
+          )}
         </div>
         <div className="xs muted">
           {format.dateTime(run.startedAt)}
-          {run.finishedAt ? ` · ${t('attack.lasted', { duration: format.duration(Math.max(1, Math.round((run.finishedAt - run.startedAt) / 1000))) })}` : ''} · {t(`scan.trigger.${run.trigger}`)}
+          {run.finishedAt && !imported ? ` · ${t('attack.lasted', { duration: format.duration(Math.max(1, Math.round((run.finishedAt - run.startedAt) / 1000))) })}` : ''} · {t(`scan.trigger.${run.trigger}`)}
           {run.by ? ` · ${run.by}` : ''}
         </div>
         {running ? (
@@ -207,6 +224,7 @@ export function ScanRunView({ projectId, slug, run, results, initialState, extra
             </div>
           </Notice>
         ) : null}
+        <StoredReports run={run} />
       </Panel>
 
       <div className="grid cols-4 sec-pair">
@@ -232,10 +250,16 @@ export function ScanRunView({ projectId, slug, run, results, initialState, extra
         </div>
       </div>
 
-      <Panel title={t('security.run.results')} icon="list" bodyClassName="stack">
+      {plan.length || (!running && results.length) ? (
+        <Panel title={t('security.plan.title')} icon="list">
+          <PlanList projectId={projectId} slug={slug} plan={plan} scanned />
+        </Panel>
+      ) : null}
+
+      <Panel title={t('security.run.results')} icon="check" bodyClassName="stack">
         <div className="sec-filters">
           <Segmented value={state} onChange={setState} options={[{ value: 'all' as StateFilter, label: `${t('security.run.all')} ${results.length}` }, ...CHECK_STATES.map((item) => ({ value: item as StateFilter, label: `${t(`scan.state.${item}`)} ${counts[item]}` }))]} />
-          <SelectBox className="select" aria-label={t('security.export.area')} value={area} onChange={(event) => setArea(event.target.value)}>
+          <SelectBox className="select" aria-label={t('security.run.area')} value={area} onChange={(event) => setArea(event.target.value)}>
             <option value="">{t('security.scope.allAreas')}</option>
             {SCAN_AREAS.filter((item) => results.some((row) => row.area === item)).map((item) => (
               <option key={item} value={item}>
@@ -257,6 +281,12 @@ export function ScanRunView({ projectId, slug, run, results, initialState, extra
         </div>
         {shown.length ? <ResultGroups projectId={projectId} slug={slug} rows={shown} by={by} /> : <Empty title={running ? t('security.run.waiting') : t('security.run.nothing')} body={running ? t('security.run.waitingBody') : t('security.run.nothingBody')} />}
       </Panel>
+
+      {results.length && !running && !imported ? (
+        <Panel title={t('security.report.coverage')} icon="book">
+          <CoverageList results={results} />
+        </Panel>
+      ) : null}
     </div>
   );
 }

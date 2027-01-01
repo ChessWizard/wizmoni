@@ -5,9 +5,11 @@ import { z } from 'zod';
 import type { Access } from '@/core/auth/claims';
 import { allows, permits } from '@/core/auth/claims';
 import type { GithubEnvironmentRules } from '@/core/environments/places';
-import type { TargetKind } from '@/core/environments/model';
-import { ENTRY_TYPES, entryInputSchema, envTokenInputSchema, environmentInputSchema, importInputSchema, storeInputSchema, targetInputSchema } from '@/core/environments/model';
+import type { CopyInput, TargetKind } from '@/core/environments/model';
+import { adoptPicksSchema, copyInputSchema, entryInputSchema, envTokenInputSchema, environmentInputSchema, importInputSchema, storeInputSchema, targetInputSchema } from '@/core/environments/model';
 import { restartsRuntime } from '@/core/environments/plan';
+import type { PullAnswer } from '@/core/environments/pull';
+import { PULL_PATH } from '@/core/environments/pull';
 import type { Feature } from '@/core/auth/features';
 import { audit } from '@/services/audit/log';
 import { requireAccess, requireFeature } from '@/services/auth/guard';
@@ -15,7 +17,7 @@ import { scanHostKeys } from '@/services/backups/sftp';
 import { prisma } from '@/services/db/client';
 import { clientOf } from '@/services/delivery/providers/github';
 import type { FoundValue, TargetPreview } from '@/services/environments/deliver';
-import { adoptValues, foundValues, targetRow, validateDelivery } from '@/services/environments/deliver';
+import { foundValues, targetRow, validateDelivery } from '@/services/environments/deliver';
 import { EnvError, envFailure } from '@/services/environments/errors';
 import { createEnvironment, deleteEnvironment, deleteStore, environmentOf, saveStore, saveTarget, updateEnvironment } from '@/services/environments/manage';
 import { revealValue } from '@/services/environments/reveal';
@@ -24,12 +26,14 @@ import { applyChange, cancelRequest, decideRequest, describeChange, openRequest 
 import { storeClient } from '@/services/environments/stores';
 import { readGithubRules, saveGithubRules } from '@/services/environments/targets/github';
 import { createEnvToken, revokeEnvToken } from '@/services/environments/tokens';
+import type { EnvironmentWithStore } from '@/services/environments/values';
 import { retireVersion } from '@/services/environments/values';
 import type { VersionView } from '@/services/environments/view';
 import { entryVersions } from '@/services/environments/view';
+import { publicUrl } from '@/services/paths';
 import type { FormResult } from '@/features/settings/actions';
-
-type Failure = { error: string; detail?: string };
+import type { Failure } from '@/shared/lib/reach';
+import { askPull } from './pull-check';
 
 function failed(error: unknown, fallback: string): Failure {
   const failure = envFailure(error, fallback);
@@ -51,10 +55,41 @@ function mayProtect(access: Access): boolean {
   return allows(access, 'environments.protection') && permits(access, 'secrets', 'configure');
 }
 
-export async function saveEnvironmentAction(projectId: string, id: string | null, input: z.input<typeof environmentInputSchema>): Promise<Failure | { ok: string; key?: string; moved?: number | null }> {
+const templateSchema = z.object({ from: z.string().min(1).max(60), secrets: z.boolean().default(false) });
+
+/** What a new environment takes over from another one: only the kinds of value this person may write. */
+async function takenOver(access: Access, projectId: string, template: z.infer<typeof templateSchema>): Promise<CopyInput | null> {
+  const source = await environmentOf(projectId, template.from);
+  if (template.secrets && !(await mayCopySecrets(access, source.id))) throw new EnvError(FORBIDDEN.error);
+  const kinds = [...(allows(access, 'environments.values') ? ['variable'] : []), ...(allows(access, 'secrets.values') ? ['secret'] : [])];
+  const entries = await prisma.envEntry.findMany({ where: { environmentId: source.id, kind: { in: kinds } }, select: { key: true } });
+  return entries.length ? { from: source.id, keys: entries.map((entry) => entry.key), secrets: template.secrets, overwrite: false } : null;
+}
+
+export interface Filled {
+  copied?: number;
+  waiting?: number;
+  copyFailure?: Failure;
+}
+
+async function fillFrom(environment: EnvironmentWithStore, input: CopyInput, user: { id: string; name: string }): Promise<Filled> {
+  try {
+    const summary = await describeChange(environment, { op: 'copy', input });
+    const applied = await applyChange(environment, { op: 'copy', input }, user.name);
+    const waiting = await prisma.envEntry.count({ where: { environmentId: environment.id, version: 0 } });
+    await audit('env.values.copy', { environment: environment.name, op: 'copy', from: summary.from, names: applied.names.slice(0, 50), count: applied.names.length, ...applied.detail }, { projectId: environment.projectId, userId: user.id });
+    return { copied: applied.names.length - waiting, waiting };
+  } catch (error) {
+    return { copyFailure: failed(error, 'env.error.save') };
+  }
+}
+
+export async function saveEnvironmentAction(projectId: string, id: string | null, input: z.input<typeof environmentInputSchema>, template: z.input<typeof templateSchema> | null = null): Promise<Failure | ({ ok: string; key?: string; moved?: number | null } & Filled)> {
   const user = await requireFeature('environments.manage', projectId, id ? { environment: id } : null);
   const parsed = environmentInputSchema.safeParse(input);
+  const origin = templateSchema.nullable().safeParse(template);
   if (!parsed.success) return issue(parsed.error);
+  if (!origin.success) return issue(origin.error);
   try {
     const current = id ? await environmentOf(projectId, id) : null;
     const guarded = (current?.protected ?? false) !== parsed.data.protected || (current?.revealable ?? false) !== parsed.data.revealable;
@@ -62,10 +97,12 @@ export async function saveEnvironmentAction(projectId: string, id: string | null
     if ((current?.storeId ?? null) !== parsed.data.storeId && !allows(user.access, 'secrets.stores')) return FORBIDDEN;
     const detail = { environment: parsed.data.name, stage: parsed.data.stage, protected: parsed.data.protected, revealable: parsed.data.revealable, store: parsed.data.storeId };
     if (!current) {
+      const taken = origin.data ? await takenOver(user.access, projectId, origin.data) : null;
       const created = await createEnvironment(projectId, parsed.data);
       await audit('env.created', detail, { projectId, userId: user.id });
+      const filled = taken ? await fillFrom(created, taken, user) : {};
       refresh();
-      return { ok: 'env.created', key: created.key };
+      return { ok: 'env.created', key: created.key, ...filled };
     }
     const { moved } = await updateEnvironment(current, parsed.data, user.name);
     await audit('env.updated', { ...detail, moved }, { projectId, userId: user.id });
@@ -96,6 +133,8 @@ const id = z.string().min(1).max(60);
 const changeSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('save'), id: id.nullable(), input: entryInputSchema }),
   z.object({ op: z.literal('import'), input: importInputSchema }),
+  z.object({ op: z.literal('copy'), input: copyInputSchema }),
+  z.object({ op: z.literal('adopt'), targetId: id, picks: adoptPicksSchema }),
   z.object({ op: z.literal('delete'), ids: z.array(id).min(1).max(500) }),
   z.object({ op: z.literal('restore'), id, version: z.number().int().min(1) }),
   z.object({ op: z.literal('deliver'), targetId: id }),
@@ -109,9 +148,15 @@ async function mayChange(access: Access, change: EnvChange, summary: ChangeSumma
     if (!target) return false;
     return may('environments.sync') && (!target.secrets || may('secrets.values')) && (!restartsRuntime(target.kind as TargetKind) || may('resources.revisions.change'));
   }
-  if (change.op === 'delete') return may(summary.secrets ? 'secrets.values.delete' : 'environments.values');
-  if (change.op === 'import') return (!summary.secrets || may('secrets.values')) && (change.input.entries.every((entry) => entry.type !== 'config') || may('environments.values'));
-  return may(summary.secrets ? 'secrets.values' : 'environments.values');
+  if ((summary.secrets && !may(change.op === 'delete' ? 'secrets.values.delete' : 'secrets.values')) || (summary.variables && !may('environments.values'))) return false;
+  if (change.op === 'adopt') return may('environments.sync') && may('secrets.values');
+  return change.op !== 'copy' || !change.input.secrets || mayCopySecrets(access, change.input.from);
+}
+
+/** The secrets of a protected environment leave it only through someone who may lift that protection. */
+async function mayCopySecrets(access: Access, from: string): Promise<boolean> {
+  const source = await prisma.appEnvironment.findUnique({ where: { id: from }, select: { protected: true } });
+  return allows(access, 'secrets.values') && (source?.protected === false || mayProtect(access));
 }
 
 export type ChangeOutcome = Failure | { ok: string; names: string[]; detail: Record<string, unknown> } | { requested: string };
@@ -127,7 +172,7 @@ export async function changeEnvironmentAction(projectId: string, environmentId: 
     const environment = await environmentOf(projectId, environmentId);
     const summary = await describeChange(environment, change);
     if (!(await mayChange(user.access, change, summary))) return FORBIDDEN;
-    const detail = { environment: environment.name, op: change.op, names: summary.names.slice(0, 50), count: summary.names.length, target: summary.target };
+    const detail = { environment: environment.name, op: change.op, names: summary.names.slice(0, 50), count: summary.names.length, target: summary.target, ...(summary.from ? { from: summary.from } : {}) };
     if (environment.protected) {
       const direct = chosen.data.direct && user.role === 'OWNER';
       if (direct && !chosen.data.note) return { error: 'env.error.reason' };
@@ -148,7 +193,10 @@ export async function changeEnvironmentAction(projectId: string, environmentId: 
     }
     await record(applied);
     refresh();
-    return { ok: change.op === 'deliver' ? (applied.names.length ? 'env.delivered' : 'env.alreadyCurrent') : change.op === 'delete' ? 'env.valuesDeleted' : 'form.saved', names: applied.names, detail: applied.detail };
+    const said = { save: 'form.saved', restore: 'form.saved', import: 'env.imported', copy: 'env.copied', adopt: 'env.adopted', delete: 'env.valuesDeleted', deliver: 'env.delivered' } as const;
+    const same = change.op === 'deliver' ? 'env.alreadyCurrent' : 'env.unchanged';
+    const quiet = change.op !== 'save' && change.op !== 'restore' && !applied.names.length;
+    return { ok: quiet ? same : said[change.op], names: applied.names, detail: applied.detail };
   } catch (error) {
     const failure = failed(error, 'env.error.save');
     if (change.op === 'deliver') await audit('env.deliver.failed', { target: change.targetId, error: failure.error }, { projectId, userId: user.id });
@@ -243,21 +291,10 @@ export async function foundValuesAction(projectId: string, targetId: string): Pr
   }
 }
 
-const picksSchema = z.array(z.object({ name: z.string().min(1).max(255), type: z.enum(ENTRY_TYPES) })).min(1).max(500);
-
-export async function adoptValuesAction(projectId: string, targetId: string, picks: z.input<typeof picksSchema>): Promise<Failure | { ok: string; names: string[] }> {
-  const user = await requireFeature('environments.sync', projectId, { envTarget: targetId });
-  const parsed = picksSchema.safeParse(picks);
-  if (!parsed.success) return { error: 'env.error.importEmpty' };
-  if (parsed.data.some((pick) => pick.type !== 'config') && !allows(user.access, 'secrets.values')) return FORBIDDEN;
-  try {
-    const names = await adoptValues(targetId, parsed.data, user.name);
-    await audit('env.values.adopted', { target: targetId, names: names.slice(0, 50), count: names.length }, { projectId, userId: user.id });
-    refresh();
-    return { ok: 'env.adopted', names };
-  } catch (error) {
-    return failed(error, 'env.error.save');
-  }
+export async function checkPullAddressAction(projectId: string): Promise<PullAnswer> {
+  await requireAccess('secrets', 'view', projectId);
+  const address = publicUrl(PULL_PATH);
+  return address ? askPull(address) : { state: 'lost' };
 }
 
 const serverSchema = z.object({ host: z.string().trim().regex(/^[A-Za-z0-9.:_-]+$/).max(255), port: z.number().int().min(1).max(65535) });

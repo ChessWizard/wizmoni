@@ -1,10 +1,15 @@
 'use client';
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { niceScale, wholeScale } from '@/core/format/scale';
+import { foldPoints, stackSeries } from '@/core/format/stack';
+import type { TickKind, TimeTick } from '@/core/time/ticks';
+import { timeTicks } from '@/core/time/ticks';
 import { useNumberLocale } from '@/shared/i18n/provider';
+import { useTimeZone } from '@/shared/lib/clock';
 import { cn } from '@/shared/lib/cn';
+import { useBox } from '@/shared/lib/use-box';
 
 /** A tiny trend line. Values oldest first; an empty list draws nothing. Fluid lines fill their container's width. */
 export function Sparkline({
@@ -208,21 +213,60 @@ export interface ChartLine {
   tone?: 'accent' | 'warn' | 'crit';
 }
 
-/** A time-series chart with a hover readout. Every series shares the time axis. */
-/** A time axis label: seconds for spans under ten minutes, the day for spans over two days. */
-function timeLabel(at: number, span: number, locale: string): string {
-  const date = new Date(at);
-  if (span >= 2 * 86_400_000) {
-    return `${date.toLocaleDateString(locale, { day: '2-digit', month: 'short' })} ${date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}`;
+const LABELS: Record<TickKind, Intl.DateTimeFormatOptions> = {
+  second: { hour: '2-digit', minute: '2-digit', second: '2-digit' },
+  minute: { hour: '2-digit', minute: '2-digit' },
+  day: { day: 'numeric', month: 'short' },
+  month: { month: 'short', year: 'numeric' },
+};
+const axisFormats = new Map<string, Intl.DateTimeFormat>();
+
+function tickLabel({ at, kind }: TimeTick, locale: string, timeZone: string): string {
+  const key = `${locale}|${timeZone}|${kind}`;
+  let format = axisFormats.get(key);
+  if (!format) {
+    format = new Intl.DateTimeFormat(locale, { ...LABELS[kind], timeZone });
+    axisFormats.set(key, format);
   }
-  if (span < 10 * 60_000) return date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  return date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
+  return format.format(at);
+}
+
+const GLYPH = 6.1;
+const TICK_ROOM = 70;
+const BAR_ROOM = 9;
+
+/** The width the values beside the vertical axis need. */
+function axisRoom(texts: readonly string[], least: number): number {
+  return Math.min(96, Math.max(least, Math.round(Math.max(...texts.map((text) => text.length)) * GLYPH + 14)));
+}
+
+export interface PlacedLabel {
+  at: number;
+  text: string;
+  anchor: 'middle' | 'end';
+}
+
+/** The labels of a time axis at round moments; a label that would touch the one before it is left out. */
+export function axisLabels(from: number, to: number, x: (at: number) => number, right: number, room: number, locale: string, timeZone: string, days = false): PlacedLabel[] {
+  const placed: PlacedLabel[] = [];
+  let taken = -Infinity;
+  for (const tick of timeTicks(from, to, Math.max(1, Math.min(9, Math.floor(room / TICK_ROOM))), timeZone)) {
+    if (days && tick.kind !== 'day' && tick.kind !== 'month') continue;
+    const text = tickLabel(tick, locale, timeZone);
+    const half = (text.length * GLYPH) / 2;
+    const anchor = x(tick.at) + half > right + 8 ? 'end' : 'middle';
+    const start = x(tick.at) - (anchor === 'end' ? half * 2 : half);
+    if (start < taken + 8) continue;
+    taken = start + half * 2;
+    placed.push({ at: tick.at, text, anchor });
+  }
+  return placed;
 }
 
 /** Consecutive points closer than `gapMs`; a longer pause starts a new run, so missing time is not drawn as a line. */
-function runs(points: { at: number; value: number }[], gapMs: number | undefined): { at: number; value: number }[][] {
-  if (!gapMs) return [points];
-  const out: { at: number; value: number }[][] = [];
+function runs<T extends { at: number }>(points: readonly T[], gapMs: number | undefined): T[][] {
+  if (!gapMs) return [[...points]];
+  const out: T[][] = [];
   for (const point of points) {
     const current = out[out.length - 1];
     if (current && point.at - current[current.length - 1].at <= gapMs) current.push(point);
@@ -231,6 +275,21 @@ function runs(points: { at: number; value: number }[], gapMs: number | undefined
   return out;
 }
 
+function nearestTo<T extends { at: number }>(points: readonly T[], at: number): T | null {
+  return points.reduce<T | null>((best, point) => (!best || Math.abs(point.at - at) < Math.abs(best.at - at) ? point : best), null);
+}
+
+/** How values over time are drawn: lines over each other, areas on top of each other, or a bar per step of time. */
+export type ChartMode = 'lines' | 'stacked' | 'bars';
+
+/** The legend under a chart that fills its frame: one line, or two when the names need them and the frame has the height. */
+function legendRoom(names: readonly string[], box: { width: number; height: number }): { double: boolean; height: number } {
+  const asked = names.reduce((sum, name) => sum + name.length * 6 + 28, 0);
+  const double = asked > (box.width || 640) && box.height >= 170;
+  return { double, height: double ? 44 : 24 };
+}
+
+/** A time-series chart with a hover readout. Every series shares the time axis; `days` marks points that stand for whole days, the same for every reader. */
 export function AreaChart({
   series,
   height = 220,
@@ -243,91 +302,86 @@ export function AreaChart({
   bands = [],
   lines = [],
   fit = false,
+  mode = 'lines',
+  bucketMs,
+  days = false,
+  legend: legendWanted = true,
 }: {
   series: ChartSeries[];
   height?: number;
   format: (value: number) => string;
   empty: ReactNode;
-  window?: { from: number; to: number };
-  gapMs?: number;
+  window?: { from: number; to: number } | undefined;
+  gapMs?: number | undefined;
   markers?: ChartMarker[];
   maxValue?: number;
   bands?: ChartBand[];
   lines?: ChartLine[];
   fit?: boolean;
+  mode?: ChartMode;
+  bucketMs?: number;
+  days?: boolean;
+  legend?: boolean;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
+  const [ref, box] = useBox();
   const uid = useId().replace(/[^A-Za-z0-9_-]/g, '');
-  const [width, setWidth] = useState(640);
-  const [boxHeight, setBoxHeight] = useState(0);
   const [hover, setHover] = useState<number | null>(null);
-  useEffect(() => {
-    if (!ref.current) return;
-    const observer = new ResizeObserver((entries) => {
-      setWidth(entries[0].contentRect.width);
-      setBoxHeight(entries[0].contentRect.height);
-    });
-    observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, []);
-
+  const width = box.width || 640;
   const locale = useNumberLocale();
-  const legend = !fit || series.length > 1;
-  const plotHeight = fit ? Math.max(48, Math.floor(boxHeight || height) - (legend ? 24 : 0)) : height;
+  const viewerZone = useTimeZone();
+  const timeZone = days ? 'UTC' : viewerZone;
+  const legend = legendWanted && (!fit || series.length > 1);
+  const room = legendRoom(series.map((item) => item.label), box);
+  const plotHeight = fit ? Math.max(48, (box.height || height) - (legend ? room.height : 0)) : height;
   const top = fit ? 10 : 8;
   const bottom = 22;
-  const all = series.flatMap((item) => item.points);
-  const domain = all.length
-    ? (() => {
-        const times = [...all.map((point) => point.at), ...bands.flatMap((band) => band.points.map((point) => point.at))];
-        const t0 = span?.from ?? Math.min(...times);
-        const t1 = span?.to ?? Math.max(...times);
-        const high = Math.max(...all.map((point) => point.value), ...bands.flatMap((band) => band.points.map((point) => point.high)), ...lines.map((line) => line.value));
-        if (fit) {
-          const low = Math.min(0, ...all.map((point) => point.value));
-          const scale = niceScale(low, maxValue ?? high, Math.max(2, Math.min(5, Math.floor((plotHeight - top - bottom) / 30))));
-          return { t0, t1, min: scale.min, max: scale.max, ticks: scale.ticks };
-        }
-        const max = maxValue ?? (high <= 0 ? 1 : high * 1.12);
-        return { t0, t1, min: 0, max, ticks: [0, 0.25, 0.5, 0.75, 1].map((ratio) => max * ratio) };
-      })()
-    : null;
+  const times = [...series.flatMap((item) => item.points.map((point) => point.at)), ...bands.flatMap((band) => band.points.map((point) => point.at))];
+  const measured = series.some((item) => item.points.length > 0);
+  const t0 = span?.from ?? Math.min(...times);
+  const t1 = span?.to ?? Math.max(...times);
+  const unitMs = bucketMs ?? Math.max(1, (t1 - t0) / 60);
+  const stepMs = mode === 'bars' ? Math.max(1, Math.ceil((t1 - t0) / Math.max(1, (width - 60) / BAR_ROOM) / unitMs)) * unitMs : 0;
+  const drawn = useMemo(() => (mode === 'bars' && measured ? series.map((item) => ({ ...item, points: foldPoints(item.points, t0, stepMs) })) : series), [mode, measured, series, t0, stepMs]);
+  const layers = useMemo(() => (mode === 'lines' ? null : stackSeries(drawn)), [mode, drawn]);
 
-  if (!domain)
+  if (!measured)
     return (
       <div className={cn('chart', fit && 'is-fit')} ref={ref}>
         <div className="empty small">{empty}</div>
       </div>
     );
+
+  const values = layers ? layers.flatMap((layer) => layer.points.map((point) => point.base + point.value)) : drawn.flatMap((item) => item.points.map((point) => point.value));
+  const high = Math.max(...values, ...bands.flatMap((band) => band.points.map((point) => point.high)), ...lines.map((line) => line.value));
+  const domain = (() => {
+    if (fit) return niceScale(Math.min(0, ...values), maxValue ?? high, Math.max(2, Math.min(5, Math.floor((plotHeight - top - bottom) / 30))));
+    const max = maxValue ?? (high <= 0 ? 1 : high * 1.12);
+    return { min: 0, max, ticks: [0, 0.25, 0.5, 0.75, 1].map((ratio) => max * ratio) };
+  })();
   const labels = domain.ticks.map((tick) => format(tick));
-  const left = fit ? Math.min(88, Math.max(30, Math.round(Math.max(...labels.map((label) => label.length)) * 6.2 + 12))) : 52;
+  const left = axisRoom(labels, fit ? 30 : 52);
   const innerW = Math.max(10, width - left - (fit ? 10 : 8));
   const innerH = Math.max(10, plotHeight - bottom - top);
-  const x = (t: number) => left + ((t - domain.t0) / Math.max(1, domain.t1 - domain.t0)) * innerW;
+  const x = (t: number) => left + ((t - t0) / Math.max(1, t1 - t0)) * innerW;
   const y = (v: number) => top + innerH - ((v - domain.min) / Math.max(1e-9, domain.max - domain.min)) * innerH;
-  const timeCount = fit ? Math.max(2, Math.min(6, Math.floor(innerW / 110) + 1)) : 4;
-  const timeTicks = fit ? Array.from({ length: timeCount }, (_, index) => domain.t0 + ((domain.t1 - domain.t0) * index) / (timeCount - 1)) : [0, 0.33, 0.66, 1].map((ratio) => domain.t0 + (domain.t1 - domain.t0) * ratio);
-  const hoverTime = hover === null ? null : domain.t0 + ((hover - left) / innerW) * (domain.t1 - domain.t0);
-  const nearest =
-    hoverTime === null
-      ? []
-      : series.map((item) => item.points.reduce<{ at: number; value: number } | null>((best, point) => (!best || Math.abs(point.at - hoverTime) < Math.abs(best.at - hoverTime) ? point : best), null));
-  const anchor = (index: number): 'start' | 'middle' | 'end' => (!fit ? 'middle' : index === 0 ? 'start' : index === timeTicks.length - 1 ? 'end' : 'middle');
+  const hoverTime = hover === null ? null : t0 + ((hover - left) / innerW) * (t1 - t0);
+  const nearest = hoverTime === null ? [] : (layers ?? drawn).map((item) => nearestTo<{ at: number; value: number; base?: number }>(item.points, hoverTime - stepMs / 2));
+  const hoverSum = nearest.reduce((sum, point) => sum + (point?.value ?? 0), 0);
+  const barWidth = Math.max(1.5, (stepMs / Math.max(1, t1 - t0)) * innerW - 2);
 
   return (
     <div className={cn('chart', fit && 'is-fit')} ref={ref}>
       <svg
         height={plotHeight}
         onMouseMove={(event) => {
-          const box = event.currentTarget.getBoundingClientRect();
-          const px = event.clientX - box.left;
+          const px = event.clientX - event.currentTarget.getBoundingClientRect().left;
           setHover(px >= left && px <= left + innerW ? px : null);
         }}
         onMouseLeave={() => setHover(null)}
       >
-        {fit ? (
+        {fit && !layers ? (
           <defs>
-            {series.map((item, index) => (
+            {drawn.map((item, index) => (
               <linearGradient key={index} id={`${uid}-${index}`} x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0" stopColor={item.color} stopOpacity="0.34" />
                 <stop offset="1" stopColor={item.color} stopOpacity="0.02" />
@@ -344,9 +398,9 @@ export function AreaChart({
               </text>
             </g>
           ))}
-          {timeTicks.map((tick, index) => (
-            <text key={index} x={x(tick)} y={plotHeight - 4} textAnchor={anchor(index)}>
-              {timeLabel(tick, domain.t1 - domain.t0, locale)}
+          {axisLabels(t0, t1, x, left + innerW, innerW, locale, timeZone, days).map((tick) => (
+            <text key={tick.at} x={x(tick.at)} y={plotHeight - 4} textAnchor={tick.anchor}>
+              {tick.text}
             </text>
           ))}
         </g>
@@ -363,47 +417,77 @@ export function AreaChart({
             />
           ) : null,
         )}
-        {series.map((item, seriesIndex) => (
-          <g key={item.label}>
-            {runs(item.points, gapMs).map((run) => {
-              if (run.length === 1) return <circle key={run[0].at} cx={x(run[0].at)} cy={y(run[0].value)} r="2.2" fill={item.color} />;
-              const d = run.map((point, index) => `${index ? 'L' : 'M'}${x(point.at).toFixed(1)} ${y(point.value).toFixed(1)}`).join(' ');
-              const area = `${d} L${x(run[run.length - 1].at)} ${y(0)} L${x(run[0].at)} ${y(0)} Z`;
-              return (
-                <g key={run[0].at}>
-                  {item.fill === false ? null : <path className={cn('series-area', fit && 'is-gradient')} d={area} fill={fit ? `url(#${uid}-${seriesIndex})` : item.color} />}
-                  <path className={`series${item.dashed ? ' is-dashed' : ''}`} d={d} stroke={item.color} />
-                </g>
-              );
-            })}
-          </g>
-        ))}
+        {layers && mode === 'bars'
+          ? layers.map((layer, index) => (
+              <g key={layer.label} fill={drawn[index].color}>
+                {layer.points.map((point) =>
+                  point.value > 0 ? <rect key={point.at} className="bar" x={x(point.at) + 1} y={y(point.base + point.value)} width={Math.min(barWidth, Math.max(1.5, left + innerW - x(point.at) - 1))} height={Math.max(1, y(point.base) - y(point.base + point.value) - (point.base > 0 ? 1 : 0))} /> : null,
+                )}
+              </g>
+            ))
+          : null}
+        {layers && mode === 'stacked'
+          ? layers.map((layer, index) => (
+              <g key={layer.label}>
+                {runs(layer.points, gapMs).map((run) => {
+                  const edge = run.map((point, at) => `${at ? 'L' : 'M'}${x(point.at).toFixed(1)} ${y(point.base + point.value).toFixed(1)}`).join(' ');
+                  const back = [...run].reverse().map((point) => `L${x(point.at).toFixed(1)} ${y(point.base).toFixed(1)}`).join(' ');
+                  return run.length === 1 ? (
+                    <rect key={run[0].at} x={x(run[0].at) - 1} y={y(run[0].base + run[0].value)} width="2" height={Math.max(1, y(run[0].base) - y(run[0].base + run[0].value))} fill={drawn[index].color} />
+                  ) : (
+                    <g key={run[0].at}>
+                      <path className="series-layer" d={`${edge} ${back} Z`} fill={drawn[index].color} />
+                      <path className="series-edge" d={edge} stroke={drawn[index].color} />
+                    </g>
+                  );
+                })}
+              </g>
+            ))
+          : null}
+        {layers
+          ? null
+          : drawn.map((item, seriesIndex) => (
+              <g key={item.label}>
+                {runs(item.points, gapMs).map((run) => {
+                  if (!run.length) return null;
+                  if (run.length === 1) return <circle key={run[0].at} cx={x(run[0].at)} cy={y(run[0].value)} r="2.2" fill={item.color} />;
+                  const d = run.map((point, index) => `${index ? 'L' : 'M'}${x(point.at).toFixed(1)} ${y(point.value).toFixed(1)}`).join(' ');
+                  const area = `${d} L${x(run[run.length - 1].at)} ${y(0)} L${x(run[0].at)} ${y(0)} Z`;
+                  return (
+                    <g key={run[0].at}>
+                      {item.fill === false ? null : <path className={cn('series-area', fit && 'is-gradient')} d={area} fill={fit ? `url(#${uid}-${seriesIndex})` : item.color} />}
+                      <path className={cn('series', item.dashed && 'is-dashed')} d={d} stroke={item.color} pathLength={item.dashed ? undefined : 1} />
+                    </g>
+                  );
+                })}
+              </g>
+            ))}
         {lines
           .filter((line) => line.value <= domain.max && line.value >= domain.min)
           .map((line) => (
             <g key={`${line.label}-${line.value}`} className={`chart-line${line.tone ? ` is-${line.tone}` : ''}`}>
               <line x1={left} x2={left + innerW} y1={y(line.value)} y2={y(line.value)} />
-              <text x={left + innerW - 4} y={y(line.value) - 4} textAnchor="end">
+              <text x={left + innerW - 4} y={y(line.value) - 4 < top ? y(line.value) + 12 : y(line.value) - 4} textAnchor="end">
                 {line.label}
               </text>
             </g>
           ))}
         {markers
-          .filter((marker) => marker.at >= domain.t0 && marker.at <= domain.t1)
+          .filter((marker) => marker.at >= t0 && marker.at <= t1)
           .map((marker) => (
             <g key={`${marker.at}-${marker.label}`} className={`chart-marker${marker.tone ? ` is-${marker.tone}` : ''}`}>
-              <title>{`${new Date(marker.at).toLocaleString(locale)} · ${marker.label}`}</title>
+              <title>{`${new Date(marker.at).toLocaleString(locale, { timeZone })} · ${marker.label}`}</title>
               <line x1={x(marker.at)} x2={x(marker.at)} y1={top} y2={top + innerH} />
               <path d={`M${x(marker.at) - 4} ${top - 2} L${x(marker.at) + 4} ${top - 2} L${x(marker.at)} ${top + 4} Z`} />
             </g>
           ))}
         {hover !== null ? <line className="hover-line" x1={hover} x2={hover} y1={top} y2={top + innerH} /> : null}
-        {fit && hover !== null ? nearest.map((point, index) => (point ? <circle key={index} className="hover-dot" cx={x(point.at)} cy={y(point.value)} r="3.5" fill={series[index].color} /> : null)) : null}
+        {fit && hover !== null && mode !== 'bars' ? nearest.map((point, index) => (point ? <circle key={index} className="hover-dot" cx={x(point.at)} cy={y((point.base ?? 0) + point.value)} r="3.5" fill={drawn[index].color} /> : null)) : null}
       </svg>
       {hover !== null && hoverTime !== null ? (
         <div className={cn('tooltip', fit && 'is-side')} style={fit ? (hover > width / 2 ? { right: width - hover + 12, top } : { left: hover + 12, top }) : { left: hover, top: 30 }}>
-          <div className="faint">{new Date(hoverTime).toLocaleString(locale)}</div>
-          {series.map((item, index) => {
+          <div className="faint">{new Date((layers || days) && nearest[0] ? nearest[0].at : hoverTime).toLocaleString(locale, { dateStyle: 'medium', ...(days ? {} : { timeStyle: 'short' }), timeZone })}</div>
+          {drawn.map((item, index) => {
             const point = nearest[index];
             return point ? (
               <div key={item.label} className="row" style={{ gap: 6 }}>
@@ -412,13 +496,18 @@ export function AreaChart({
               </div>
             ) : null;
           })}
+          {layers && layers.length > 1 ? (
+            <div className="row" style={{ gap: 6 }}>
+              Σ <b className="num">{format(hoverSum)}</b>
+            </div>
+          ) : null}
         </div>
       ) : null}
       {legend ? (
-        <div className={cn('legend', fit && 'is-fit')} style={fit ? undefined : { marginTop: 6 }}>
-          {series.map((item) => (
+        <div className={cn('legend', fit && 'is-fit', fit && room.double && 'is-double')} style={fit ? undefined : { marginTop: 6 }}>
+          {drawn.map((item) => (
             <span key={item.label} title={item.label}>
-              <i style={{ background: item.color }} />
+              <i className={cn(item.dashed && 'is-dashed')} style={item.dashed ? { color: item.color } : { background: item.color }} />
               {fit ? <span className="legend-text">{item.label}</span> : item.label}
             </span>
           ))}
@@ -435,8 +524,8 @@ export const SERIES_COLORS = [
   'var(--chart-4)',
   'var(--chart-5)',
   'var(--chart-6)',
-  'color-mix(in oklab, var(--chart-1) 50%, var(--chart-5))',
-  'color-mix(in oklab, var(--chart-2) 50%, var(--chart-4))',
+  'color-mix(in oklab, var(--chart-2) 55%, var(--bg-1))',
+  'color-mix(in oklab, var(--chart-5) 65%, var(--bg-1))',
 ];
 
 export interface StackedBucket {
@@ -461,6 +550,7 @@ export function StackedBars({
   onSelect,
   lines = [],
   height = 220,
+  fit = false,
 }: {
   buckets: StackedBucket[];
   series: StackedSeries[];
@@ -469,46 +559,58 @@ export function StackedBars({
   onSelect?: (seriesKey: string) => void;
   lines?: ChartLine[];
   height?: number;
+  fit?: boolean;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(640);
+  const [ref, box] = useBox();
   const [hover, setHover] = useState<number | null>(null);
-  useEffect(() => {
-    if (!ref.current) return;
-    const observer = new ResizeObserver((entries) => setWidth(entries[0].contentRect.width));
-    observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, []);
+  const width = box.width || 640;
+  const legend = !fit || series.length > 1;
+  const room = legendRoom(series.map((item) => item.label), box);
+  const plotHeight = fit ? Math.max(48, (box.height || height) - (legend ? room.height : 0)) : height;
   const positive = (bucket: StackedBucket) => series.reduce((sum, item) => sum + Math.max(0, bucket.values[item.key] ?? 0), 0);
   const peak = Math.max(0, ...buckets.map(positive), ...lines.map((line) => line.value));
   if (!buckets.length || peak <= 0)
     return (
-      <div className="chart" ref={ref}>
+      <div className={cn('chart', fit && 'is-fit')} ref={ref}>
         <div className="empty small">{empty}</div>
       </div>
     );
   const whole = [...buckets.flatMap((bucket) => Object.values(bucket.values)), ...lines.map((line) => line.value)].every((value) => value == null || Number.isInteger(value));
-  const scale = whole && peak <= 20 ? wholeScale(peak) : null;
-  const max = scale?.max ?? peak * 1.12;
-  const left = 56;
   const top = 8;
   const bottom = 22;
-  const innerW = Math.max(10, width - left - 8);
-  const innerH = height - top - bottom;
-  const slot = innerW / buckets.length;
-  const barW = Math.max(2, Math.min(48, slot * 0.72));
+  const innerH = plotHeight - top - bottom;
+  const scale = whole && peak <= 20 ? wholeScale(peak) : fit ? niceScale(0, peak, Math.max(2, Math.min(5, Math.floor(innerH / 30)))) : null;
+  const max = scale?.max ?? peak * 1.12;
   const y = (value: number) => top + innerH - (value / max) * innerH;
   const ticks = scale?.ticks ?? [0, 0.25, 0.5, 0.75, 1].map((ratio) => max * ratio);
-  const every = Math.max(1, Math.ceil(buckets.length / Math.max(2, Math.floor(innerW / 72))));
+  const left = axisRoom(ticks.map(format), fit ? 30 : 56);
+  const innerW = Math.max(10, width - left - 8);
+  const slot = innerW / buckets.length;
+  const barW = Math.max(2, Math.min(48, slot * 0.72));
+  const spaced = (room: number) => Math.max(1, Math.ceil(buckets.length / Math.max(2, Math.floor(innerW / room))));
+  const longest = Math.min(24, Math.max(...buckets.map((bucket) => bucket.label.length)));
+  const every = spaced(72) > 1 ? spaced(Math.max(72, longest * 6.2 + 12)) : 1;
   const fits = Math.max(3, Math.floor((slot * every - 6) / 6.2));
+  const labels: { key: string; text: string; full: string | null; x: number }[] = [];
+  let taken = -Infinity;
+  for (let index = 0; index < buckets.length; index += every) {
+    const { key, label } = buckets[index];
+    const text = label.length > fits ? `${label.slice(0, Math.max(1, fits - 1))}…` : label;
+    const half = (text.length * GLYPH) / 2;
+    const x = Math.max(half, Math.min(left + slot * index + slot / 2, width - half));
+    if (x - half < taken + 4) continue;
+    taken = x + half;
+    labels.push({ key, text, full: text === label ? null : label, x });
+  }
   const active = hover === null ? null : buckets[hover];
+  const middle = hover === null ? 0 : left + slot * hover + slot / 2;
   return (
-    <div className="chart" ref={ref}>
+    <div className={cn('chart', fit && 'is-fit')} ref={ref}>
       <svg
-        height={height}
+        height={plotHeight}
         onMouseMove={(event) => {
-          const box = event.currentTarget.getBoundingClientRect();
-          const index = Math.floor((event.clientX - box.left - left) / slot);
+          const area = event.currentTarget.getBoundingClientRect();
+          const index = Math.floor((event.clientX - area.left - left) / slot);
           setHover(index >= 0 && index < buckets.length ? index : null);
         }}
         onMouseLeave={() => setHover(null)}
@@ -522,14 +624,12 @@ export function StackedBars({
               </text>
             </g>
           ))}
-          {buckets.map((bucket, index) =>
-            index % every === 0 ? (
-              <text key={bucket.key} x={left + slot * index + slot / 2} y={height - 4} textAnchor="middle">
-                {bucket.label.length > fits ? `${bucket.label.slice(0, Math.max(1, fits - 1))}…` : bucket.label}
-                {bucket.label.length > fits ? <title>{bucket.label}</title> : null}
-              </text>
-            ) : null,
-          )}
+          {labels.map((label) => (
+            <text key={label.key} x={label.x} y={plotHeight - 4} textAnchor="middle">
+              {label.text}
+              {label.full ? <title>{label.full}</title> : null}
+            </text>
+          ))}
         </g>
         {hover !== null ? <rect className="bar-hover" x={left + slot * hover} y={top} width={slot} height={innerH} /> : null}
         {buckets.map((bucket, index) => {
@@ -571,7 +671,7 @@ export function StackedBars({
           ))}
       </svg>
       {active && hover !== null ? (
-        <div className="tooltip" style={{ left: left + slot * hover + slot / 2, top: 30 }}>
+        <div className={cn('tooltip', fit && 'is-side')} style={fit ? (middle > width / 2 ? { right: width - middle + slot / 2 + 8, top } : { left: middle + slot / 2 + 8, top }) : { left: middle, top: 30 }}>
           <div className="faint">{active.label}</div>
           {series
             .filter((item) => (active.values[item.key] ?? 0) !== 0)
@@ -586,21 +686,23 @@ export function StackedBars({
           </div>
         </div>
       ) : null}
-      <div className="legend" style={{ marginTop: 6 }}>
-        {series.map((item) =>
-          onSelect ? (
-            <button key={item.key} type="button" className="legend-btn" onClick={() => onSelect(item.key)}>
-              <i style={{ background: item.color }} />
-              {item.label}
-            </button>
-          ) : (
-            <span key={item.key}>
-              <i style={{ background: item.color }} />
-              {item.label}
-            </span>
-          ),
-        )}
-      </div>
+      {legend ? (
+        <div className={cn('legend', fit && 'is-fit', fit && room.double && 'is-double')} style={fit ? undefined : { marginTop: 6 }}>
+          {series.map((item) =>
+            onSelect ? (
+              <button key={item.key} type="button" className="legend-btn" onClick={() => onSelect(item.key)}>
+                <i style={{ background: item.color }} />
+                {item.label}
+              </button>
+            ) : (
+              <span key={item.key} title={item.label}>
+                <i style={{ background: item.color }} />
+                {fit ? <span className="legend-text">{item.label}</span> : item.label}
+              </span>
+            ),
+          )}
+        </div>
+      ) : null}
     </div>
   );
 }

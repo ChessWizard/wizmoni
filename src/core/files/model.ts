@@ -1,9 +1,10 @@
+import { CLAUDE_PARTS_MAX, CLAUDE_TEXT_MAX } from '../claude/limits';
 import { maskConfig } from '../proxies/config';
 
-export const FILE_KINDS = ['image', 'pdf', 'text'] as const;
+export const FILE_KINDS = ['image', 'pdf', 'text', 'office', 'media', 'archive', 'other'] as const;
 export type FileKind = (typeof FILE_KINDS)[number];
 
-export const FILE_ORIGINS = ['person', 'claude', 'contact'] as const;
+export const FILE_ORIGINS = ['person', 'claude', 'contact', 'sandbox'] as const;
 export type FileOrigin = (typeof FILE_ORIGINS)[number];
 
 export interface FileView {
@@ -14,6 +15,7 @@ export interface FileView {
   size: number;
   width: number | null;
   height: number | null;
+  pages?: number | null;
   origin: FileOrigin;
   masked: number;
 }
@@ -22,19 +24,20 @@ export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'
 export type ImageType = (typeof IMAGE_TYPES)[number];
 
 export const FILE_LIMITS = {
-  perMessage: 10,
-  image: 7_000_000,
-  pdf: 20_000_000,
-  text: 2_000_000,
-  office: 15_000_000,
-  message: 30_000_000,
-  cli: 5_500_000,
+  perMessage: CLAUDE_PARTS_MAX,
+  parts: CLAUDE_PARTS_MAX,
+  image: 7_500_000,
+  pdf: 90_000_000,
+  text: 10_000_000,
+  office: 90_000_000,
+  message: 90_000_000,
+  cli: 22_000_000,
   side: 8_000,
-  waiting: 60,
-  waitingBytes: 200_000_000,
+  waiting: 2 * CLAUDE_PARTS_MAX,
+  waitingBytes: 360_000_000,
 } as const;
 
-export const TEXT_SENT_MAX = 400_000;
+export const TEXT_SENT_MAX = CLAUDE_TEXT_MAX;
 
 export const IMAGE_EDGE = 2_576;
 export const NAME_MAX = 120;
@@ -121,6 +124,15 @@ export function extensionOf(name: string): string {
 
 export function languageOf(name: string): string {
   return LANGUAGE[extensionOf(name)] ?? '';
+}
+
+const SNIPPET: Record<string, string> = { markdown: 'md', javascript: 'js', typescript: 'ts', python: 'py', ruby: 'rb', rust: 'rs', kotlin: 'kt', csharp: 'cs', bash: 'sh', shell: 'sh', console: 'sh', ini: 'conf', hcl: 'tf', dockerfile: 'Dockerfile', makefile: 'Makefile', yaml: 'yaml', text: 'txt', plaintext: 'txt', plpgsql: 'sql', mysql: 'sql', postgresql: 'sql', nginx: 'conf', mermaid: 'mmd' };
+
+/** A file name for a piece of code, from the language its block names. */
+export function snippetName(lang: string, base = 'snippet'): string {
+  const own = lang.toLowerCase();
+  const extension = SNIPPET[own] ?? (Object.hasOwn(LANGUAGE, own) || /^(?:proto|graphql|scala|lua|perl|r|dart|vue|svelte|jsonc|http)$/.test(own) ? own : 'txt');
+  return /^[A-Z]/.test(extension) ? extension : `${base}.${extension}`;
 }
 
 export function textMedia(name: string): string {
@@ -254,7 +266,7 @@ export function maskSecrets(text: string, name: string): { text: string; count: 
   return { text: out, count: Math.max(0, seen(out) - before) };
 }
 
-export type PreviewKind = 'image' | 'pdf' | 'markdown' | 'svg' | 'html' | 'table' | 'diagram' | 'code';
+export type PreviewKind = 'image' | 'pdf' | 'markdown' | 'svg' | 'html' | 'table' | 'diagram' | 'code' | 'pages' | 'extract' | 'audio' | 'video' | 'listing' | 'none';
 
 const PREVIEW: Record<string, PreviewKind> = {
   'text/markdown': 'markdown',
@@ -264,9 +276,44 @@ const PREVIEW: Record<string, PreviewKind> = {
   'text/tab-separated-values': 'table',
 };
 
-export function previewOf(file: Pick<FileView, 'kind' | 'name' | 'mediaType'>): PreviewKind {
-  if (file.kind !== 'text') return file.kind;
-  return PREVIEW[file.mediaType] ?? (languageOf(file.name) === 'mermaid' ? 'diagram' : 'code');
+/** How the panel shows a file: a made Word file or deck as pages, one from elsewhere as the text in it. */
+export function previewOf(file: Pick<FileView, 'kind' | 'name' | 'mediaType'> & { origin?: FileOrigin }): PreviewKind {
+  switch (file.kind) {
+    case 'text':
+      return PREVIEW[file.mediaType] ?? (languageOf(file.name) === 'mermaid' ? 'diagram' : 'code');
+    case 'office':
+      return file.origin === 'claude' && extensionOf(file.name) !== 'xlsx' ? 'pages' : 'extract';
+    case 'media':
+      return file.mediaType.startsWith('audio/') ? 'audio' : 'video';
+    case 'archive':
+      return 'listing';
+    case 'other':
+      return 'none';
+    default:
+      return file.kind;
+  }
+}
+
+export const EXPORT_FORMATS = ['pdf', 'docx', 'pptx', 'xlsx', 'html', 'md', 'csv', 'svg', 'png'] as const;
+export type ExportFormat = (typeof EXPORT_FORMATS)[number];
+
+export const isExportFormat = (value: unknown): value is ExportFormat => typeof value === 'string' && (EXPORT_FORMATS as readonly string[]).includes(value);
+
+/** The other formats a file can be downloaded in, besides its own. */
+export function otherFormats(file: Pick<FileView, 'kind' | 'name' | 'mediaType'> & { origin?: FileOrigin }): ExportFormat[] {
+  const own = extensionOf(file.name);
+  const all = ((): ExportFormat[] => {
+    if (file.kind === 'text') {
+      const shown = previewOf(file);
+      if (shown === 'markdown') return ['pdf', 'docx', 'html'];
+      return shown === 'table' ? ['xlsx'] : shown === 'svg' ? ['png'] : shown === 'diagram' ? ['png', 'svg'] : [];
+    }
+    if (file.origin !== 'claude') return [];
+    if (own === 'pptx') return ['pdf', 'md'];
+    if (own === 'xlsx') return ['pdf'];
+    return own === 'png' ? ['svg'] : own === 'docx' || own === 'pdf' ? ['pdf', 'docx', 'html', 'md'] : [];
+  })();
+  return all.filter((format) => format !== own);
 }
 
 export function isOffice(name: string): boolean {

@@ -15,7 +15,7 @@ wizmoni can read three sources. One is enough to start, and the screen says whic
 | Source | Gives | Needs |
 |---|---|---|
 | **Status address** | Requests, connections, the servers behind it, certificates it holds | An address that wizmoni can reach |
-| **Access log** | Requests by status code, error share, response times, visitors | The Docker engine or Kubernetes cluster the server runs on, chosen under **Runs on** |
+| **Access log** | Requests by status code, error share, response times, visitors | The Docker engine, Kubernetes cluster, ECS service or Container App the server runs on, chosen under **Runs on**. Lines reach the log of Azure about five minutes late, so its numbers are that old; the page says so |
 | **Sites it serves** | Whether each address opens, how fast, and how long its certificate lasts | Nothing; wizmoni opens the address like a visitor |
 
 What no source gives stays empty instead of zero. The status page of nginx, for example, knows neither status codes nor response times. They appear once the access log can be read.

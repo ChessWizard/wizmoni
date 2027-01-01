@@ -10,6 +10,7 @@ import { describeError } from '@/core/format/errors';
 import { plainText } from '@/core/markdown/plain';
 import { useAllowed } from '@/features/access/components/access-provider';
 import { DropArea } from '@/features/claude-files/components/attach';
+import { ExportMenu } from '@/features/claude-files/components/export-menu';
 import { FileCards } from '@/features/claude-files/components/file-cards';
 import type { Attachments } from '@/features/claude-files/use-attachments';
 import { useAttachments } from '@/features/claude-files/use-attachments';
@@ -25,6 +26,7 @@ import { usePaged } from '@/shared/lib/use-paged';
 import { AutoRefresh } from '@/shared/ui/auto-refresh';
 import { Icon } from '@/shared/ui/icons';
 import { ConfirmButton, CopyButton, LoadMore } from '@/shared/ui/interactive';
+import { LongText } from '@/shared/ui/long-text';
 import { Markdown } from '@/shared/ui/markdown';
 import { Chip, Empty, Notice, PageHead, Panel } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
@@ -94,7 +96,6 @@ interface StreamChunk {
 }
 
 const SUGGESTIONS: MessageKey[] = ['assistant.suggest.health', 'assistant.suggest.capacity', 'assistant.suggest.scale', 'assistant.suggest.risks'];
-const MESSAGE_MAX = 8000;
 
 /**
  * One conversation. A draft has no record yet: the first question creates it, then the
@@ -150,6 +151,7 @@ function Conversation({
     if (kind === 'history.list') return t('assistant.status.historyList', { resource });
     if (kind === 'history.read') return t('assistant.status.historyRead', { resource });
     if (kind === 'logs.search') return t('assistant.status.logsSearch', { resource });
+    if (kind === 'sandbox.run' || kind === 'sandbox.write') return t(kind === 'sandbox.run' ? 'assistant.status.run' : 'assistant.status.code');
     if (kind === 'file.create') return t('assistant.status.file', { name: resource });
     if (kind.startsWith('console.')) return t(kind === 'console.propose_change' ? 'assistant.status.propose' : 'assistant.status.console');
     return status || null;
@@ -232,7 +234,7 @@ function Conversation({
               {message.role === 'user' ? t('assistant.you') : t('assistant.claude')}
               {message.meta && typeof message.meta.model === 'string' ? <span className="faint">· {message.meta.model}</span> : null}
             </div>
-            {message.role === 'assistant' ? <Markdown text={message.content} /> : message.content ? <div className="body">{message.content}</div> : null}
+            {message.role === 'assistant' ? <Markdown text={message.content} /> : message.content ? <LongText className="body" text={message.content} /> : null}
             {message.files?.length ? <FileCards files={message.files} /> : null}
             {message.actions?.map((action) => <ActionCard key={action.id} action={action} />)}
             {message.role === 'assistant' ? (
@@ -241,6 +243,7 @@ function Conversation({
                 {message.content ? (
                   <div className="msg-tools">
                     <CopyButton text={message.content} label="" />
+                    <ExportMenu of="answer" id={message.id} />
                   </div>
                 ) : null}
               </>
@@ -249,7 +252,7 @@ function Conversation({
         ))}
         {live && saved < 1 ? (
           <div className="msg user">
-            {live.question ? <div className="body">{live.question}</div> : null}
+            {live.question ? <LongText className="body" text={live.question} /> : null}
             {live.files.length ? <FileCards files={live.files} /> : null}
           </div>
         ) : null}
@@ -269,7 +272,7 @@ function Conversation({
         ) : null}
       </div>
       {allowed('assistant.chat') ? (
-        <Composer attachments={files} busy={busy || elsewhere} maxLength={MESSAGE_MAX} label={t('assistant.placeholder')} placeholder={t(files ? 'assistant.placeholderFiles' : 'assistant.placeholder')} onSend={(question) => void send(question, files)} onStop={stop} />
+        <Composer attachments={files} busy={busy || elsewhere} label={t('assistant.placeholder')} placeholder={t(files ? 'assistant.placeholderFiles' : 'assistant.placeholder')} onSend={(question) => void send(question, files)} onStop={stop} />
       ) : null}
     </DropArea>
   );
@@ -571,6 +574,7 @@ export function AssistantScreen({
                 </h3>
                 <Chip tone="accent">{t(ENGINE_LABEL[active.engine] ?? 'assistant.engine.api')}</Chip>
                 {active.scope ? <Chip>{active.scope === 'finding' ? t('assistant.scope.finding') : active.scope}</Chip> : null}
+                {messages.length ? <ExportMenu of="chat" id={active.id} /> : null}
                 {allowed('assistant.chat') ? (
                   <ConfirmButton
                     label=""

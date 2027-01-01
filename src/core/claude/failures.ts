@@ -26,7 +26,7 @@ const RULES: { kind: FailureKind; test: RegExp }[] = [
   { kind: 'model', test: /model was not found|not_found_error/i },
   { kind: 'rate', test: /rate limit|rate_limit_error/i },
   { kind: 'overloaded', test: /overloaded|\b529\b/i },
-  { kind: 'context', test: /prompt is too long|too many (input )?tokens|context (window|length)|maximum context/i },
+  { kind: 'context', test: /prompt is too long|too many (input )?tokens|context (window|length|limit)|maximum context|request_too_large|request too large|claude\.error\.tooL/i },
   { kind: 'budget', test: /cut off before it was complete|output budget|did not finish within|stopped without an answer/i },
   { kind: 'interrupted', test: /interrupted: the server restarted/i },
   { kind: 'machine', test: /paired machine|your machine|your agent runs/i },

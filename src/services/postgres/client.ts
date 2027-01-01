@@ -1,4 +1,4 @@
-import type { ClientConfig, FieldDef, QueryResultRow } from 'pg';
+import type { ClientConfig, CustomTypesConfig, FieldDef, QueryResultRow } from 'pg';
 import pg from 'pg';
 import type { PostgresConfig, PostgresSecret, PostgresSslMode, TlsConfig } from '@/core/resources/kinds';
 import { isTunnelled, newTunnelSocket } from '@/services/net/dial';
@@ -41,6 +41,9 @@ function sslOptions(access: PostgresAccess, mode: PostgresSslMode): ClientConfig
   };
 }
 
+const DATE_TYPE = 1082;
+const types: CustomTypesConfig = { getTypeParser: (id, format) => (id === DATE_TYPE ? (value: string) => value : pg.types.getTypeParser(id, format)) };
+
 function clientConfig(access: PostgresAccess, mode: PostgresSslMode, timeoutMs: number): ClientConfig {
   return {
     host: access.address,
@@ -52,6 +55,7 @@ function clientConfig(access: PostgresAccess, mode: PostgresSslMode, timeoutMs: 
     connectionTimeoutMillis: access.timeoutMs,
     query_timeout: timeoutMs,
     application_name: 'wizmoni',
+    types,
     ...(isTunnelled(access.address) ? { stream: () => newTunnelSocket() } : {}),
   };
 }

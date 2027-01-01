@@ -2,17 +2,20 @@
 
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
+import type { Amount } from '@/core/bots/amounts';
 import { BOT_NAME_MAX } from '@/core/bots/model';
 import { useAllowed } from '@/features/access/components/access-provider';
 import type { AdviceView, AdvisorData } from '@/services/bots/advisor';
-import type { ConversationListItem } from '@/services/bots/conversations';
 import type { FlowsDetail } from '@/services/bots/flow-views';
 import type { MeetingListItem } from '@/services/bots/meetings';
 import type { SourceUseView } from '@/services/bots/source-log';
 import type { SourceView } from '@/services/bots/sources';
+import type { BotStorageView } from '@/services/bots/storage';
 import type { BotDetail } from '@/services/bots/views';
 import type { Locale } from '@/shared/i18n/config';
 import { useTranslator } from '@/shared/i18n/provider';
+import { useFormat } from '@/shared/lib/format';
+import { Choices } from '@/shared/ui/choices';
 import { ConfirmButton, Modal, Segmented } from '@/shared/ui/interactive';
 import { Chip, Notice, PageHead, Trail } from '@/shared/ui/primitives';
 import type { TabNavItem } from '@/shared/ui/tab-nav';
@@ -24,9 +27,11 @@ import { AdvisorBoard } from '../advisor/advisor-page';
 import { BotFlows } from '../flows/list';
 import type { BotTab } from '../tabs';
 import { BOT_TABS, BOT_TAB_FEATURE } from '../tabs';
+import type { SendingNumber } from '../templates/send-dialog';
 import { BotAccess } from './bot-access';
 import { BotChannels } from './bot-channels';
 import { BotClaude } from './bot-claude';
+import type { ConversationsShown } from './bot-conversations';
 import { BotConversations } from './bot-conversations';
 import { ExportBot } from './bot-export';
 import { BotIdentity } from './bot-identity';
@@ -34,8 +39,13 @@ import { BotKnowledge } from './bot-knowledge';
 import { BotMeetings } from './bot-meetings';
 import { BotOverview } from './bot-overview';
 import { BotSources } from './bot-sources';
+import { BotStorage } from './bot-storage';
 
-const TAB_ICON = { overview: 'overview', identity: 'bot', claude: 'assistant', flows: 'split', access: 'shield', knowledge: 'book', sources: 'globe', channels: 'link', conversations: 'message', meetings: 'video' } as const;
+const TAB_ICON = { overview: 'overview', identity: 'bot', claude: 'assistant', flows: 'split', access: 'shield', knowledge: 'book', sources: 'globe', channels: 'link', conversations: 'message', meetings: 'video', storage: 'database' } as const;
+
+function sendingNumbers(channels: BotDetail['channels']): SendingNumber[] {
+  return channels.flatMap(({ id, provider, enabled, needsKeys, whatsapp }) => (provider === 'whatsapp' && whatsapp && enabled && !needsKeys ? [{ id, label: [whatsapp.verifiedName, whatsapp.displayPhone || (whatsapp.settings.phone ? `+${whatsapp.settings.phone}` : whatsapp.settings.phoneNumberId)].filter(Boolean).join(' · ') }] : []));
+}
 
 function DuplicateButton({ botId, name }: { botId: string; name: string }) {
   const t = useTranslator();
@@ -91,6 +101,38 @@ function DuplicateButton({ botId, name }: { botId: string; name: string }) {
   );
 }
 
+function DeleteBot({ botId, name, store, disabled, onResult }: { botId: string; name: string; store: string | null; disabled: boolean; onResult: (result: FormResult) => void }) {
+  const t = useTranslator();
+  const router = useRouter();
+  const [copies, setCopies] = useState<'leave' | 'delete'>('leave');
+  return (
+    <ConfirmButton
+      small
+      variant="danger"
+      icon="trash"
+      label={t('common.delete')}
+      title={t('bots.deleteTitle', { name })}
+      body={
+        store ? (
+          <div className="stack">
+            <span>{t('bots.deleteBody')}</span>
+            <Choices<'leave' | 'delete'> name="bot-copies" label={t('bots.deleteCopies', { name: store })} value={copies} onChange={setCopies} options={(['leave', 'delete'] as const).map((value) => ({ value, title: t(`bots.deleteCopies.${value}`), about: t(`bots.deleteCopies.${value}Hint`) }))} />
+          </div>
+        ) : (
+          t('bots.deleteBody')
+        )
+      }
+      confirmLabel={t('common.delete')}
+      disabled={disabled}
+      onConfirm={async () => {
+        const done = await deleteBotAction(botId, copies);
+        onResult(done);
+        if (done && 'ok' in done) router.push('/bots');
+      }}
+    />
+  );
+}
+
 export interface SourcesData {
   sources: SourceView[];
   uses: { items: SourceUseView[]; next: string | null };
@@ -131,17 +173,18 @@ function ClaudeTab({ data, advisor }: { data: BotDetail; advisor: AdvisorTab }) 
   );
 }
 
-export function BotScreen({ data, tab, conversations, meetings, sources = null, flows = null, advisor = null }: { data: BotDetail; tab: BotTab; conversations: { items: ConversationListItem[]; next: string | null } | null; meetings: MeetingListItem[] | null; sources?: SourcesData | null; flows?: FlowsData | null; advisor?: AdvisorTab | null }) {
+export function BotScreen({ data, tab, conversations, storage = null, meetings, sources = null, flows = null, advisor = null }: { data: BotDetail; tab: BotTab; conversations: (ConversationsShown & { person: string }) | null; storage?: BotStorageView | null; meetings: MeetingListItem[] | null; sources?: SourcesData | null; flows?: FlowsData | null; advisor?: AdvisorTab | null }) {
   const allowed = useAllowed();
   const t = useTranslator();
-  const router = useRouter();
+  const format = useFormat();
   const [result, setResult] = useState<FormResult | null>(null);
   const [pending, start] = useTransition();
   const { bot } = data;
-  const counts: Partial<Record<BotTab, number>> = { flows: data.flowCount, access: data.grants.length, knowledge: data.knowledge.length, sources: data.sourceCount, channels: data.channels.length, conversations: data.stats.total, meetings: data.stats.meetings };
+  const counts: Partial<Record<BotTab, number | Amount>> = { flows: data.flowCount, access: data.grants.length, knowledge: data.knowledge.length, sources: data.sourceCount, channels: data.channels.length, conversations: data.stats.total, meetings: data.stats.meetings };
+  const shown = (count: number | Amount | undefined) => (count === undefined ? '' : ` · ${typeof count === 'number' ? format.number(count) : format.amount(count)}`);
   const items: TabNavItem[] = BOT_TABS.filter((value) => !BOT_TAB_FEATURE[value] || allowed(BOT_TAB_FEATURE[value])).map((value) => ({
     href: value === 'overview' ? `/bots/${bot.id}` : `/bots/${bot.id}?tab=${value}`,
-    label: counts[value] !== undefined ? `${t(`bots.tab.${value}`)} · ${counts[value]}` : t(`bots.tab.${value}`),
+    label: `${t(`bots.tab.${value}`)}${shown(counts[value])}`,
     icon: TAB_ICON[value],
     on: tab === value,
   }));
@@ -167,21 +210,7 @@ export function BotScreen({ data, tab, conversations, meetings, sources = null, 
               {bot.enabled ? t('bots.disable') : t('bots.enable')}
             </button>
             <DuplicateButton botId={bot.id} name={bot.name} />
-            <ConfirmButton
-              small
-              variant="danger"
-              icon="trash"
-              label={t('common.delete')}
-              title={t('bots.deleteTitle', { name: bot.name })}
-              body={t('bots.deleteBody')}
-              confirmLabel={t('common.delete')}
-              disabled={pending}
-              onConfirm={async () => {
-                const done = await deleteBotAction(bot.id);
-                setResult(done);
-                if (done && 'ok' in done) router.push('/bots');
-              }}
-            />
+            <DeleteBot botId={bot.id} name={bot.name} store={data.store} disabled={pending} onResult={setResult} />
           </>
           ) : allowed('bots.transfer') ? (
             <ExportBot data={data} />
@@ -197,11 +226,12 @@ export function BotScreen({ data, tab, conversations, meetings, sources = null, 
       {tab === 'claude' && advisor ? <ClaudeTab data={data} advisor={advisor} /> : null}
       {tab === 'flows' && flows ? <BotFlows botId={bot.id} name={bot.name} enabled={bot.enabled} language={bot.config.language} detail={flows.detail} outside={bot.config.outside} flowIntro={bot.config.flowIntro} timeZone={bot.config.timeZone} problem={flows.problem} locale={flows.locale} /> : null}
       {tab === 'access' ? <BotAccess bot={bot} grants={data.grants} projects={data.projects} /> : null}
-      {tab === 'knowledge' ? <BotKnowledge botId={bot.id} entries={data.knowledge} /> : null}
+      {tab === 'knowledge' ? <BotKnowledge bot={bot} entries={data.knowledge} /> : null}
       {tab === 'sources' && sources ? <BotSources botId={bot.id} sources={sources.sources} uses={sources.uses} /> : null}
       {tab === 'channels' ? <BotChannels data={data} /> : null}
-      {tab === 'conversations' && conversations ? <BotConversations botId={bot.id} initial={conversations} /> : null}
+      {tab === 'conversations' && conversations ? <BotConversations botId={bot.id} initial={conversations} person={conversations.person} numbers={bot.enabled ? sendingNumbers(data.channels) : []} /> : null}
       {tab === 'meetings' && meetings ? <BotMeetings data={data} meetings={meetings} /> : null}
+      {tab === 'storage' && storage ? <BotStorage key={`${storage.storeId}:${JSON.stringify(storage.storage)}`} botId={bot.id} name={bot.name} view={storage} /> : null}
     </div>
   );
 }

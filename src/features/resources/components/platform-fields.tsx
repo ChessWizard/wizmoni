@@ -5,11 +5,11 @@ import { describesRemote } from '@/core/remote/model';
 import type { TlsConfig, WorkerConfig, WorkerPlatform } from '@/core/resources/kinds';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
-import { Segmented } from '@/shared/ui/interactive';
 import { SelectBox } from '@/shared/ui/select-box';
 import { Advanced, RemotePlaceField, SecretInput, TlsFields } from './access-fields';
+import { AwsFields, AzureFields, PlacePicker } from './cloud-fields';
 
-export type PlatformValue = Pick<WorkerConfig, 'cloudRun' | 'kubernetes' | 'docker'> & { platform: WorkerPlatform };
+export type PlatformValue = Pick<WorkerConfig, 'cloudRun' | 'kubernetes' | 'docker' | 'aws' | 'azure'> & { platform: WorkerPlatform };
 
 function tlsSet(tls: TlsConfig): boolean {
   return Boolean(tls.ca || tls.cert || tls.serverName || tls.insecure);
@@ -49,11 +49,7 @@ export function PlatformFields({
   if (value.platform === 'docker' && describesRemote(docker.host)) return <RemotePlaceField label={t('worker.field.platform')} name={docker.composeService} unit={docker.unit} />;
   return (
     <>
-      <div className="field full">
-        <span className="label">{t('worker.field.platform')}</span>
-        <Segmented value={value.platform} onChange={(platform) => onChange({ platform })} options={platforms.map((item) => ({ value: item, label: t(`worker.platform.${item}` as MessageKey) }))} />
-        <span className="hint">{t(`${hintPrefix}.${value.platform}` as MessageKey)}</span>
-      </div>
+      <PlacePicker id="w" label={t('worker.field.platform')} value={value.platform} types={platforms} typeLabel={(item) => t(`worker.platform.${item}`)} hint={t(`${hintPrefix}.${value.platform}` as MessageKey)} onChange={(platform) => onChange({ platform })} />
       {value.platform === 'cloud_run_service' || value.platform === 'cloud_run_worker_pool' || value.platform === 'cloud_run_job' ? (
         <>
           <div className="field">
@@ -69,6 +65,18 @@ export function PlatformFields({
             <input id="w-name" className="input mono" value={cloudRun.name} onChange={(event) => onChange({ cloudRun: { ...cloudRun, name: event.target.value } })} />
           </div>
           {credential}
+        </>
+      ) : null}
+      {value.platform === 'aws_ecs' || value.platform === 'aws_ecs_task' || value.platform === 'aws_lambda' ? (
+        <>
+          {credential}
+          <AwsFields id="w" type={value.platform} value={value.aws} onChange={(aws) => onChange({ aws })} />
+        </>
+      ) : null}
+      {value.platform === 'azure_container_app' || value.platform === 'azure_container_job' || value.platform === 'azure_app_service' ? (
+        <>
+          {credential}
+          <AzureFields id="w" type={value.platform} value={value.azure} onChange={(azure) => onChange({ azure })} />
         </>
       ) : null}
       {value.platform === 'kubernetes' ? (

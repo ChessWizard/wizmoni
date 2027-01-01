@@ -48,6 +48,9 @@ const RULES: [RegExp, SkeletonLayout, number?][] = [
   [/^\/products\/[^/]+\/releases\/[^/]+$/, 'detail'],
   [/^\/products\/[^/]+$/, 'list', 5],
   [/^\/products$/, 'cards'],
+  [/^\/sdk$/, 'cards', 2],
+  [/^\/sdk\/versions$/, 'list', 2],
+  [/^\/sdk\/[^/]+\/[^/]+$/, 'detail', 6],
 ];
 
 export function routeSkeleton(href: string): RouteShape {

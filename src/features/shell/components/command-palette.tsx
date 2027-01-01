@@ -2,8 +2,11 @@
 
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import { SHIPPED_SDK } from '@/core/sdk/bundled';
+import { sectionHref } from '@/core/sdk/links';
 import type { SearchHit, SearchKind } from '@/core/search/rank';
 import { matchScore } from '@/core/search/rank';
+import { sectionIcon } from '@/features/sdk/components/part-icon';
 import { LOCALES } from '@/shared/i18n/config';
 import type { Locale } from '@/shared/i18n/config';
 import type { MessageKey } from '@/shared/i18n/translate';
@@ -14,6 +17,7 @@ import type { ThemeChoice } from '@/shared/lib/preferences';
 import { applyTheme, setPreferenceCookie } from '@/shared/lib/preferences';
 import type { IconName } from '@/shared/ui/icons';
 import { Icon } from '@/shared/ui/icons';
+import { holdFocus } from '@/shared/ui/interactive';
 import { setRail } from '../actions';
 import { PROJECT_SECTIONS, opensItem } from '../nav';
 
@@ -163,6 +167,11 @@ export function CommandPalette({
       if (onSaveView) out.push(action('action:save-view', 'bookmark', t('palette.action.saveView'), onSaveView));
     }
     out.push(page('page:projects', 'layers', t('nav.projects'), null, '/projects'));
+    if (consoleAreas?.includes('sdk')) {
+      out.push(page('page:sdk', 'sdk', t('nav.sdk'), null, '/sdk'));
+      for (const section of SHIPPED_SDK.sections) out.push(page(`page:sdk-${section.id}`, sectionIcon(section), (locale === 'tr' ? section.name.tr : null) ?? section.name.en, t('nav.sdk'), sectionHref(section.id)));
+      out.push(page('page:sdk-versions', 'layers', t('sdk.versions.title'), t('nav.sdk'), '/sdk/versions'));
+    }
     if (consoleAreas?.includes('products')) out.push(page('page:products', 'package', t('nav.products'), null, '/products'));
     out.push(page('page:settings', 'settings', t('nav.settings'), null, '/settings'));
     out.push(page('page:account', 'users', t('nav.myAccount'), null, '/settings?tab=account'));
@@ -241,8 +250,8 @@ export function CommandPalette({
   const rows = items.map((item, index) => ({ item, index, header: groupOf(item) && (index === 0 || groupOf(items[index - 1]) !== groupOf(item)) ? groupOf(item) : null }));
 
   return (
-    <div className="palette-backdrop" onMouseDown={onClose}>
-      <div className="palette" role="dialog" aria-modal="true" aria-label={t('palette.title')} onMouseDown={(event) => event.stopPropagation()}>
+    <div className="palette-backdrop" onMouseDown={holdFocus}>
+      <div className="palette" role="dialog" aria-modal="true" aria-label={t('palette.title')}>
         <div className="palette-search">
           <Icon name="search" size={18} />
           <input
@@ -276,6 +285,9 @@ export function CommandPalette({
             }}
           />
           {searching ? <Icon name="refresh" size={14} className="spin faint" /> : <kbd className="kbd">Esc</kbd>}
+          <button type="button" className="icon-btn" aria-label={t('common.close')} onClick={onClose}>
+            <Icon name="x" size={16} />
+          </button>
         </div>
         <div className="palette-list" id="palette-list" role="listbox" ref={list}>
           {items.length ? (

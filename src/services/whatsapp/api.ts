@@ -5,25 +5,61 @@ const BASE = 'https://graph.facebook.com/';
 const TIMEOUT_MS = 15_000;
 const FILE_TIMEOUT_MS = 30_000;
 
+export interface MetaFailure {
+  code: string;
+  text: string;
+  details: string;
+}
+
+const DETAIL_MAX = 700;
+
 export class WhatsAppError extends Error {
   constructor(
     readonly code: string,
     readonly status: number,
     message: string,
+    readonly meta: MetaFailure | null = null,
   ) {
     super(message);
     this.name = 'WhatsAppError';
   }
 
+  get reason(): string {
+    return this.meta?.code || this.code;
+  }
+
   get detail(): string {
-    if (!/^\d+$/.test(this.code)) return this.message;
-    const prefix = `(#${this.code})`;
-    return `#${this.code} ${this.message.startsWith(prefix) ? this.message.slice(prefix.length).trim() : this.message}`;
+    const failure = this.meta ?? (/^\d+$/.test(this.code) ? { code: this.code, text: this.message, details: '' } : null);
+    if (!failure?.code) return this.message;
+    const said = metaDetail(failure);
+    return failure.code === this.code ? said : `${this.message} (${said})`;
   }
 }
 
+export function metaDetail({ code, text, details }: MetaFailure): string {
+  const prefix = `(#${code})`;
+  const head = `#${code} ${text.startsWith(prefix) ? text.slice(prefix.length).trim() : text}`.trim();
+  return (details && !head.includes(details) ? `${head}: ${details}` : head).slice(0, DETAIL_MAX);
+}
+
+interface GraphError {
+  message?: string;
+  code?: number | string;
+  error_subcode?: number | string;
+  error_user_title?: string;
+  error_user_msg?: string;
+  error_data?: { details?: string } | string;
+}
+
 interface GraphFailure {
-  error?: { message?: string; code?: number | string; error_subcode?: number | string };
+  error?: GraphError;
+}
+
+export function metaFailure(error: GraphError | null | undefined): MetaFailure | null {
+  if (!error || typeof error !== 'object' || error.code === undefined) return null;
+  const data = typeof error.error_data === 'object' && error.error_data ? error.error_data.details : undefined;
+  const details = typeof data === 'string' ? data : [error.error_user_title, error.error_user_msg].filter((part) => typeof part === 'string' && part).join(': ');
+  return { code: String(error.code), text: typeof error.message === 'string' ? error.message.slice(0, 300) : '', details: details.slice(0, 400) };
 }
 
 export async function graphCall<T>(token: string, version: string, path: string, init: { method?: 'GET' | 'POST'; body?: object } = {}): Promise<T> {
@@ -41,8 +77,8 @@ export async function graphCall<T>(token: string, version: string, path: string,
   }
   const json = (await response.json().catch(() => null)) as (T & GraphFailure) | null;
   if (!response.ok || !json || json.error) {
-    const failure = json?.error;
-    throw new WhatsAppError(failure?.code !== undefined ? String(failure.code) : `http_${response.status}`, response.status, failure?.message?.slice(0, 300) || `HTTP ${response.status}`);
+    const failure = metaFailure(json?.error);
+    throw new WhatsAppError(failure?.code ?? `http_${response.status}`, response.status, failure?.text || json?.error?.message?.slice(0, 300) || `HTTP ${response.status}`, failure);
   }
   return json;
 }
@@ -80,33 +116,56 @@ export interface WhatsAppRecipient {
   userId: string | null;
 }
 
+export interface SentMessage {
+  id: string;
+  held: boolean;
+}
+
+interface SendAnswer {
+  messages?: { id?: string; message_status?: string }[];
+}
+
+export function sentMessage(answer: SendAnswer | null | undefined): SentMessage {
+  const [message] = answer?.messages ?? [];
+  return { id: message?.id ?? '', held: message?.message_status === 'held_for_quality_assessment' || message?.message_status === 'paused' };
+}
+
+export interface TemplateAccess {
+  channelId: string;
+  token: string;
+  version: string;
+  wabaId: string;
+  phoneNumberId: string;
+  phone: string;
+}
+
 export interface WhatsAppClient {
   sendText(input: { to: string | null; userId: string | null; text: string }): Promise<string>;
-  send(recipient: WhatsAppRecipient, payload: { type: string } & Record<string, unknown>): Promise<string>;
+  send(recipient: WhatsAppRecipient, payload: { type: string } & Record<string, unknown>): Promise<SentMessage>;
   markRead(messageId: string, typing: boolean): Promise<void>;
   media(file: WhatsAppMedia): Promise<Buffer>;
+  templates?: TemplateAccess | null;
 }
 
 export interface GraphClient extends WhatsAppClient {
   phoneNumber(): Promise<WhatsAppNumber>;
 }
 
+const FULL_NUMBER = /^[1-9]\d{6,14}$/;
+
+export function messageBody({ to, userId }: WhatsAppRecipient, payload: { type: string } & Record<string, unknown>): object {
+  return { messaging_product: 'whatsapp', recipient_type: 'individual', ...(to ? { to: FULL_NUMBER.test(to) ? `+${to}` : to } : { recipient: userId }), ...payload };
+}
+
 export function whatsappClient(input: { token: string; version: string; phoneNumberId: string }): GraphClient {
   const path = encodeURIComponent(input.phoneNumberId);
+  const send = async (recipient: WhatsAppRecipient, payload: { type: string } & Record<string, unknown>) =>
+    sentMessage(await graphCall<SendAnswer>(input.token, input.version, `${path}/messages`, { method: 'POST', body: messageBody(recipient, payload) }));
   return {
     async sendText({ to, userId, text }) {
-      const recipient = to ? { to } : { recipient: userId };
-      const result = await graphCall<{ messages?: { id?: string }[] }>(input.token, input.version, `${path}/messages`, {
-        method: 'POST',
-        body: { messaging_product: 'whatsapp', recipient_type: 'individual', ...recipient, type: 'text', text: { body: text, preview_url: false } },
-      });
-      return result.messages?.[0]?.id ?? '';
+      return (await send({ to, userId }, { type: 'text', text: { body: text, preview_url: false } })).id;
     },
-    async send({ to, userId }, payload) {
-      const recipient = to ? { to } : { recipient: userId };
-      const result = await graphCall<{ messages?: { id?: string }[] }>(input.token, input.version, `${path}/messages`, { method: 'POST', body: { messaging_product: 'whatsapp', recipient_type: 'individual', ...recipient, ...payload } });
-      return result.messages?.[0]?.id ?? '';
-    },
+    send,
     async markRead(messageId, typing) {
       await graphCall(input.token, input.version, `${path}/messages`, {
         method: 'POST',

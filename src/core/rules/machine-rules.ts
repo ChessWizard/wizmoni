@@ -1,5 +1,6 @@
 import { CONFIRM_INTERMITTENT, CONFIRM_STATE } from '../insights/confirm';
 import type { MachineDerived } from '../machines/derive';
+import { machineStopped } from '../machines/derive';
 import { downRule, unreadableRule } from './failure';
 import type { RuleDefinition } from './types';
 import { lastValues } from './types';
@@ -64,7 +65,7 @@ export const machineMemory: RuleDefinition<{ warnPct: number; critPct: number; w
       {
         subject: 'memory',
         severity: lowest >= params.critPct ? 'CRIT' : 'WARN',
-        params: { pct: round(current.memory.usedPct), totalGb: round((current.memory.total ?? 0) / GB, 1), largest: largest?.memory ? largest.service || largest.name : '—', largestGb: round((largest?.memory ?? 0) / GB, 1) },
+        params: { pct: round(current.memory.usedPct), totalGb: round((current.memory.total ?? 0) / GB, 1), ...(largest?.memory ? { container: 'msg:rule.machine.memory.high.container', largest: largest.service || largest.name, largestGb: round(largest.memory / GB, 1) } : { container: '' }) },
         evidence: { memory: current.memory, recent },
       },
     ];
@@ -87,7 +88,7 @@ export const machineCpu: RuleDefinition<{ pct: number; windowFrames: number }> =
       {
         subject: 'cpu',
         severity: 'WARN',
-        params: { pct: round(current.cpuPct), cores: current.cores, frames: params.windowFrames, busiest: busiest?.cores ? busiest.service || busiest.name : '—', busiestCores: round(busiest?.cores ?? 0, 1) },
+        params: { pct: round(current.cpuPct), frames: params.windowFrames, cores: current.cores, what: `msg:rule.machine.cpu.high.what.${current.cores ? 'cores' : 'processor'}`, ...(busiest?.cores ? { container: 'msg:rule.machine.cpu.high.container', busiest: busiest.service || busiest.name, busiestCores: round(busiest.cores, 1) } : { container: '' }) },
         evidence: { recent, load: current.load, stealPct: current.stealPct },
       },
     ];
@@ -138,4 +139,21 @@ export const machineRestarts: RuleDefinition<{ restarts: number; windowFrames: n
   },
 };
 
-export const MACHINE_RULES: RuleDefinition[] = [machineDown, machineUnreadable, machineDisk, machineMemory, machineCpu, machineContainer, machineRestarts] as RuleDefinition[];
+/** The cloud says that the machine is switched off, or that its own checks of it fail. */
+export const machineState: RuleDefinition<{ _: boolean }> = {
+  key: 'machine.cloud.state',
+  appliesTo: 'machine',
+  category: 'availability',
+  defaults: { _: true },
+  fixes: 3,
+  confirm: CONFIRM_STATE,
+  evaluate({ derived }) {
+    const current = machine(derived);
+    if (!current?.cloud) return [];
+    const stopped = machineStopped(current);
+    if (!stopped && current.cloud.state !== 'unhealthy') return [];
+    return [{ subject: 'machine', severity: 'CRIT', params: { state: `msg:instance.state.${current.cloud.state}`, detail: current.cloud.detail || '—' }, evidence: { cloud: current.cloud } }];
+  },
+};
+
+export const MACHINE_RULES: RuleDefinition[] = [machineDown, machineUnreadable, machineState, machineDisk, machineMemory, machineCpu, machineContainer, machineRestarts] as RuleDefinition[];

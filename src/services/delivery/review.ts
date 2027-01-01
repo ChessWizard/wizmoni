@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import type { Attempt, TriedAttempt } from '@/core/claude/attempts';
-import { StructuredFailure, failureReason, nextAttempt } from '@/core/claude/attempts';
+import { failureReason, nextAttempt, saidInstead, StructuredFailure, toldFailure } from '@/core/claude/attempts';
 import type { OutputLanguage } from '@/core/claude/prompts';
 import { resolveChoice } from '@/core/claude/processes';
 import { analysisEngine, languageOf } from '@/core/claude/scopes';
@@ -20,13 +20,13 @@ import type { GitHubClient } from './github';
 import { gitHubFailure } from './github';
 import { DeliveryError, clientOf } from './repos';
 
-const HEAD_FETCH = 15;
-const BASE_FETCH = 6;
+const HEAD_FETCH = 25;
+const BASE_FETCH = 10;
 const REFERENCE_FETCH = 8;
-const HEAD_TOTAL = 80_000;
-const HEAD_PER_FILE = 20_000;
-const BASE_TOTAL = 30_000;
-const BASE_PER_FILE = 12_000;
+const HEAD_TOTAL = 240_000;
+const HEAD_PER_FILE = 80_000;
+const BASE_TOTAL = 90_000;
+const BASE_PER_FILE = 40_000;
 
 export interface CodeReviewSeen {
   diffs: number;
@@ -266,7 +266,7 @@ export async function reviewPullCode(request: { projectId: string; userId: strin
           model: scope.model,
           effort: attempt.effort,
         });
-        if (!outcome.result) throw new StructuredFailure(outcome.text.trim().slice(0, 400) || 'Claude returned no review.', 'shape');
+        if (!outcome.result) throw new StructuredFailure(saidInstead(outcome.text) || 'Claude returned no review.', 'shape');
         const review = codeReviewOf(outcome.result, files);
         const model = outcome.model ?? scope.model;
         await prisma.analysis.update({
@@ -293,6 +293,6 @@ export async function reviewPullCode(request: { projectId: string; userId: strin
   } catch (error) {
     const message = describeError(error);
     await prisma.analysis.update({ where: { id: row.id }, data: { status: 'FAILED', finishedAt: new Date(), error: message, input: { ...input, ...extra, attempts: tried as unknown as Prisma.InputJsonValue } as Prisma.InputJsonValue } });
-    return { error: message };
+    return { error: toldFailure(error) };
   }
 }

@@ -1,7 +1,7 @@
 'use server';
 
 import { z } from 'zod';
-import { MAX_DESIGN_PROMPT } from '@/core/help-design/claude';
+import { TEXT_TOO_LONG, claudeQuestion } from '@/core/claude/text';
 import type { Design } from '@/core/help-design/model';
 import { designSchema } from '@/core/help-design/model';
 import { PRESETS } from '@/core/help-design/presets';
@@ -62,7 +62,7 @@ export async function resetHelpDesignAction(centerId: string): Promise<DesignRes
 }
 
 const claudeSchema = z.object({
-  prompt: z.string().trim().min(1, 'help.design.error.prompt').max(MAX_DESIGN_PROMPT, 'help.design.error.prompt'),
+  prompt: claudeQuestion().min(1, 'help.design.error.prompt'),
   current: designSchema.nullable().default(null),
   files: fileIdsSchema,
 });
@@ -70,7 +70,10 @@ const claudeSchema = z.object({
 export async function designHelpWithClaudeAction(centerId: string, input: unknown): Promise<{ design: Design; summary: string; analysisId: string } | { error: string }> {
   const user = await requireFeature(['help.centers.design', 'help.claude'], { helpCenter: centerId });
   const parsed = claudeSchema.safeParse(input);
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message === 'help.design.error.prompt' ? 'help.design.error.prompt' : 'help.design.error.invalid' };
+  if (!parsed.success) {
+    const message = parsed.error.issues[0]?.message ?? '';
+    return { error: message === TEXT_TOO_LONG || message === 'help.design.error.prompt' ? message : 'help.design.error.invalid' };
+  }
   const center = await helpCenterOf(centerId);
   if (!center) return { error: 'help.error.missing' };
   const result = await withRequestFiles(parsed.data.files, { ownerId: user.id, place: 'help', projectId: center.projectId }, (files) => designHelpWithClaude({ centerId, userId: user.id, prompt: parsed.data.prompt, current: parsed.data.current, files }));

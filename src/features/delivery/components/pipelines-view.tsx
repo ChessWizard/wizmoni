@@ -113,7 +113,7 @@ export function PipelinesView({
         </div>
         <div className="panel tile">
           <div className="tile-label">{t('delivery.tile.success')}</div>
-          <div className="tile-value">{stats.successPct === null ? '—' : `${format.number(stats.successPct, 1)}%`}</div>
+          <div className="tile-value">{stats.successPct === null ? '—' : format.percent(stats.successPct / 100)}</div>
           <div className="tile-sub">{stats.medianMs === null ? t('delivery.tile.noDuration') : t('delivery.tile.median', { duration: format.duration(stats.medianMs / 1000) })}</div>
         </div>
         <div className="panel tile">

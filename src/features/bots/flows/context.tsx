@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { createContext, useContext } from 'react';
 import type { FlowDefinition, FlowStep } from '@/core/botflow/model';
 import type { FlowSetup, OtherFlow } from '@/services/bots/flow-views';
+import type { TemplateLists } from '../templates/use-templates';
 
 export interface FlowEditing {
   botId: string;
@@ -14,6 +15,8 @@ export interface FlowEditing {
   variables: string[];
   borrowed: ReadonlyMap<string, string>;
   setup: FlowSetup;
+  templates: TemplateLists;
+  askTemplates(): void;
   define(change: (definition: FlowDefinition) => FlowDefinition, tag?: string | null): void;
   openStep(id: string): void;
   createFor(step: string, exit: string): void;

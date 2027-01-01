@@ -277,6 +277,13 @@ export function AssistantPanel({ initial, ready, canConfigure }: { initial: Scop
                 </label>
                 <span className="hint">{t('settings.historyHint')}</span>
               </div>
+              <div className="field full">
+                <label className="check">
+                  <input type="checkbox" checked={value.sandbox} onChange={(event) => setValue((current) => ({ ...current, sandbox: event.target.checked }))} />
+                  {t('settings.sandbox')}
+                </label>
+                <span className="hint">{t('settings.sandboxHint')}</span>
+              </div>
               <FormResultLine result={form.result} />
               <div className="row">
                 <button type="submit" className="btn btn-primary" disabled={form.pending}>

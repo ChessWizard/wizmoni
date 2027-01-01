@@ -6,9 +6,11 @@ import { EXPLORE_TOOLS, capped } from '@/core/claude/explore';
 import type { Feature } from '@/core/auth/features';
 import type { QueryDef } from '@/core/explorer/catalog';
 import { explorerFeature, explorerQuery } from '@/core/explorer/catalog';
+import { CONVERSATION_STATUSES } from '@/core/bots/model';
 import { describeError } from '@/core/format/errors';
 import { traceSearchSchema } from '@/core/traces/model';
 import { audit } from '@/services/audit/log';
+import { conversationMessages, conversationRows } from '@/services/bots/conversation-reads';
 import { prisma } from '@/services/db/client';
 import { explorerOffer, runExplorer } from '@/services/explorer/run';
 import { querySchema } from '@/services/explorer/schema';
@@ -179,7 +181,7 @@ async function botConversations(name: string, input: Input): Promise<Result> {
     const id = text(input, 'id') ?? '';
     const conversation = await prisma.botConversation.findUnique({ where: { id }, include: { bot: { select: { name: true } } } });
     if (!conversation) return fail(`No bot conversation ${id}.`);
-    const messages = await prisma.botMessage.findMany({ where: { conversationId: id }, orderBy: { createdAt: 'asc' }, take: limit(input, 500, 200) });
+    const { messages, older, unread } = await conversationMessages(conversation, { take: limit(input, 500, 200) });
     return {
       content: capped({
         id,
@@ -187,25 +189,22 @@ async function botConversations(name: string, input: Input): Promise<Result> {
         provider: conversation.provider,
         contact: conversation.contactName || conversation.contactKey,
         status: conversation.status,
+        ...(older ? { note: `These are the newest ${messages.length} messages; there are older ones.` } : {}),
+        ...(unread ? { missing: `The database "${unread.store}" that keeps older messages did not answer: ${unread.reason}` } : {}),
         messages: messages.map((message) => ({ at: iso(message.createdAt), role: message.role, author: message.author, text: message.text, meta: message.meta })),
       }),
     };
   }
   const bot = text(input, 'bot');
   const status = text(input, 'status');
-  const contains = text(input, 'text');
-  const rows = await prisma.botConversation.findMany({
-    where: {
-      testId: null,
-      ...(bot ? { bot: { name: { equals: bot, mode: 'insensitive' } } } : {}),
-      ...(status ? { status } : {}),
-      ...(contains ? { messages: { some: { text: { contains, mode: 'insensitive' } } } } : {}),
-    },
-    orderBy: { lastMessageAt: 'desc' },
-    take: limit(input, 100, 30),
-    include: { bot: { select: { name: true } } },
-  });
-  return { content: capped(rows.map((row) => ({ id: row.id, bot: row.bot.name, provider: row.provider, title: row.title, contact: row.contactName || row.contactKey, status: row.status, messages: row.messageCount, lastMessageAt: iso(row.lastMessageAt) }))) };
+  const query = text(input, 'text');
+  const take = limit(input, 100, 30);
+  const bots = await prisma.bot.findMany({ where: bot ? { name: { equals: bot, mode: 'insensitive' } } : {}, select: { id: true, name: true } });
+  const found = await Promise.all(bots.map(async ({ id, name: from }) => ({ from, ...(await conversationRows(id, { query, status: CONVERSATION_STATUSES.find((value) => value === status), take })) })));
+  const rows = found.flatMap(({ from, rows: own }) => own.map((row) => ({ from, row }))).sort((left, right) => right.row.lastMessageAt.getTime() - left.row.lastMessageAt.getTime()).slice(0, take);
+  const missing = [...new Set(found.flatMap(({ from, unread, cut }) => [...(unread ? [`The database "${unread.store}" that keeps older messages did not answer: ${unread.reason}`] : []), ...(cut ? [`The search took too long, so only the latest conversations of "${from}" were looked through. A longer word finds more.`] : [])]))];
+  const conversations = rows.map(({ from, row }) => ({ id: row.id, bot: from, provider: row.provider, title: row.title, contact: row.contactName || row.contactKey, status: row.status, messages: row.messageCount, lastMessageAt: iso(row.lastMessageAt) }));
+  return { content: capped(missing.length ? { missing, conversations } : conversations) };
 }
 
 async function flows(context: ExploreContext, input: Input): Promise<Result> {

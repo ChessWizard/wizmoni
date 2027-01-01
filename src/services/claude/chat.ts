@@ -2,6 +2,8 @@ import { resolveChoice } from '@/core/claude/processes';
 import type { ChatSubject } from '@/core/claude/subject';
 import { chatSubjectOf, subjectBlock } from '@/core/claude/subject';
 import type { Engine } from '@/core/claude/prompts';
+import { CHAT_SYSTEM } from '@/core/claude/prompts';
+import { coded } from '@/core/format/coded';
 import { agentReady, readyAgentFor } from '@/services/agent/registry';
 import { prisma } from '@/services/db/client';
 import { asAssistant } from '@/services/remote/context';
@@ -11,7 +13,8 @@ import { buildContext } from './context';
 import type { EngineFile } from '@/core/files/claude';
 import { FILES_ONLY, fileBlocks } from '@/core/files/claude';
 import type { FileView } from '@/core/files/model';
-import { FileRefused, attachFiles, claimFiles, engineFiles, saveWritten } from '@/services/files/store';
+import { wantsDocument } from '@/core/claude/sandbox';
+import { FileRefused, attachFiles, claimFiles, engineFiles, saveProduced, saveWritten } from '@/services/files/store';
 import type { ChatChunk, ChatTools } from './engines';
 import { agentChat, apiChat, cliChat } from './engines';
 import { logTools } from './log-tools';
@@ -24,6 +27,8 @@ import { describeError } from '@/core/format/errors';
 import type { AssistantGrants } from '@/core/claude/access';
 import { ASSISTANT_GRANTS, grantedList, isFullAccess, scopesOfGrants, toolAllowed } from '@/core/claude/access';
 import type { Role } from '@/core/auth/roles';
+import type { Locale } from '@/shared/i18n/config';
+import { DEFAULT_LOCALE } from '@/shared/i18n/config';
 import { projectAssistantGrants } from '@/services/auth/assistant-access';
 import { exploreTools } from './explore-tools';
 import { fileTools } from './file-tools';
@@ -140,16 +145,16 @@ export function accessBlock(role: Role, grants: AssistantGrants): string {
   return `<assistant_access role="${role}">granted: ${grantedList(grants).join(', ') || 'none'}; not granted: ${missing.join(', ')}</assistant_access>`;
 }
 
-export async function* replyStream(sessionId: string, question: string, userId: string, fileIds: readonly string[] = []): AsyncGenerator<ChatChunk> {
+export async function* replyStream(sessionId: string, question: string, userId: string, fileIds: readonly string[] = [], locale: Locale = DEFAULT_LOCALE): AsyncGenerator<ChatChunk> {
   const stop = startReply(sessionId);
   try {
-    yield* reply(sessionId, question, userId, fileIds, stop.signal);
+    yield* reply({ sessionId, question, userId, fileIds, locale, signal: stop.signal });
   } finally {
     endReply(sessionId, stop);
   }
 }
 
-async function* reply(sessionId: string, question: string, userId: string, fileIds: readonly string[], signal: AbortSignal): AsyncGenerator<ChatChunk> {
+async function* reply({ sessionId, question, userId, fileIds, locale, signal }: { sessionId: string; question: string; userId: string; fileIds: readonly string[]; locale: Locale; signal: AbortSignal }): AsyncGenerator<ChatChunk> {
   const session = await prisma.chatSession.findUnique({
     where: { id: sessionId },
     include: { messages: { orderBy: { createdAt: 'asc' } } },
@@ -205,6 +210,7 @@ async function* reply(sessionId: string, question: string, userId: string, fileI
   const live = await buildContext({ projectId: session.projectId, resourceId: session.resourceId, findingId: session.findingId, history: settings.history && grants.metrics, scopes: full ? null : scopesOfGrants(grants) });
   const context = `${subject ? `${live}\n\n${subjectBlock(subject)}` : live}\n\n${accessBlock(access.role, grants)}`;
   const written: FileView[] = [];
+  let leftOut = 0;
   let source: AsyncGenerator<ChatChunk>;
   if (session.engine === 'claude-code') {
     source = cliChat({ question: wanted, context, resumeId: session.externalId, model: choice.model, effort: choice.effort, files, signal });
@@ -226,7 +232,8 @@ async function* reply(sessionId: string, question: string, userId: string, fileI
       yield { kind: 'error', message: 'No Anthropic API key is configured. Add one in Settings, or switch this conversation to Claude Code.' };
       return;
     }
-    const earlier = await chatHistory(session.messages, files);
+    const earlier = await chatHistory(session.messages, files, { model: choice.model, asked: wanted.length + context.length + CHAT_SYSTEM.length });
+    leftOut = earlier.left;
     source = apiChat({
       apiKey: key,
       model: choice.model,
@@ -237,13 +244,26 @@ async function* reply(sessionId: string, question: string, userId: string, fileI
       question: earlier.lead ? `${earlier.lead}\n\n${wanted}` : wanted,
       files,
       signal,
+      ...(settings.sandbox
+        ? {
+            sandbox: {
+              container: session.externalId,
+              documents: wantsDocument([...session.messages.filter((message) => message.role === 'user').map((message) => message.content), wanted]),
+              keep: async (file: { name: string; data: Buffer }) => {
+                const saved = await saveProduced({ projectId: session.projectId, ownerId: userId, place: 'chat', ...file });
+                if ('file' in saved) written.push(saved.file);
+                return saved;
+              },
+            },
+          }
+        : {}),
       tools: grantedTools(
         readAsAssistant(
           combineTools(
             settings.history ? historyTools(session.projectId) : undefined,
             project ? logTools(project, userId) : undefined,
             project ? consoleTools(project, sessionId, userId) : undefined,
-            fileTools({ projectId: session.projectId, userId, onFile: (file) => written.push(file) }),
+            fileTools({ projectId: session.projectId, userId, locale, onFile: (file) => written.push(file) }),
             project ? exploreTools({ project, user: { id: userId }, grants, consoleAdmin: access.consoleAdmin, shut: access.shut }) : undefined,
           ),
           await prisma.user.findUnique({ where: { id: userId }, select: { name: true, email: true } }),
@@ -271,14 +291,14 @@ async function* reply(sessionId: string, question: string, userId: string, fileI
       const found = fileBlocks(made.text);
       const fileErrors: string[] = [];
       for (const file of found.files) {
-        const saved = await saveWritten({ projectId: session.projectId, ownerId: userId, place: 'chat', file });
+        const saved = await saveWritten({ projectId: session.projectId, ownerId: userId, place: 'chat', file, locale });
         if ('error' in saved) fileErrors.push(saved.error);
         else {
           written.push(saved.file);
           yield { kind: 'file', file: saved.file };
         }
       }
-      const meta = { ...chunk.meta, ...(made.errors.length ? { actionErrors: made.errors } : {}), ...(fileErrors.length ? { fileErrors } : {}) };
+      const meta = { ...chunk.meta, ...(leftOut ? { leftOut } : {}), ...(made.errors.length ? { actionErrors: made.errors } : {}), ...(fileErrors.length ? { fileErrors: [...(Array.isArray(chunk.meta.fileErrors) ? chunk.meta.fileErrors : []), ...fileErrors] } : {}) };
       const message = await prisma.chatMessage.create({ data: { sessionId, role: 'assistant', content: found.text, meta: meta as object } });
       await linkActions(sessionId, message.id, proposed);
       await attachFiles(written.map((file) => file.id), { messageId: message.id });
@@ -287,7 +307,7 @@ async function* reply(sessionId: string, question: string, userId: string, fileI
       continue;
     }
     if (chunk.kind === 'error' && answer) {
-      const message = await prisma.chatMessage.create({ data: { sessionId, role: 'assistant', content: answer, meta: { error: chunk.message } } });
+      const message = await prisma.chatMessage.create({ data: { sessionId, role: 'assistant', content: answer, meta: { error: coded(chunk.message, chunk.params) } } });
       await linkActions(sessionId, message.id, proposed);
       await attachFiles(written.map((file) => file.id), { messageId: message.id });
     }

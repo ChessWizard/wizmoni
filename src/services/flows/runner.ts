@@ -6,10 +6,12 @@ import { readIndicator } from '@/core/slo/model';
 import { atLeast } from '@/core/rules/types';
 import type { Campaign } from '@/core/security/campaigns';
 import { ATTACK_GROUP, ATTACK_STAGES } from '@/core/security/attacks';
-import { blockingReady } from '@/core/security/blocks';
+import { plainAddress } from '@/core/security/block-refusal';
+import { placeTitle } from '@/core/security/block-places';
 import { scanNameParam, scanScopeSchema } from '@/core/security/scans';
 import type { ApiDerived } from '@/core/apis/derive';
 import type { WorkerDerived } from '@/core/workers/derive';
+import { sameShape } from '@/core/workers/quantity';
 import { prisma } from '@/services/db/client';
 import { audit } from '@/services/audit/log';
 import { runPolicy } from '@/services/backups/runner';
@@ -23,17 +25,17 @@ import { describeError } from '@/core/format/errors';
 import { workflowFile } from '@/core/delivery/model';
 import { rollbackDeploy, rollbackPlan, startWorkflow } from '@/services/delivery/dispatch';
 import { DeliveryError } from '@/services/delivery/repos';
-import type { DeployEvent, RegressionEvent } from '@/services/delivery/events';
-import { onDeploy, onRegression } from '@/services/delivery/events';
+import type { RegressionEvent } from '@/services/delivery/events';
+import { onRegression } from '@/services/delivery/events';
 import type { ScanReport } from '@/services/security/engine';
 import { onScanFinished, runningScan, startProfile, startScan } from '@/services/security/engine';
 import { newInScan } from '@/services/security/alerts';
 import { activeAttacks, attackById } from '@/services/security/attacks';
 import type { AttackRow } from '@/services/security/attacks';
-import { BlockError, blockSource, planBlock } from '@/services/security/blocks';
+import { BlockError } from '@/services/security/block-places';
+import { blockAddresses, planBlocks } from '@/services/security/blocks';
 import type { AttackFacts } from '@/services/security/facts';
 import { attackFacts, attackValues, scanFacts } from '@/services/security/facts';
-import { securitySettings } from '@/services/security/scan';
 import { campaignOf, onAttack, onSpread } from '@/services/security/watch';
 import { assistantSettings } from '@/services/settings/settings';
 import { DEFAULT_LOCALE, isLocale } from '@/shared/i18n/config';
@@ -299,7 +301,7 @@ async function planAction(action: FlowAction, flowName: string, projectId: strin
       const derived = peekLive(action.workerId)?.derived as WorkerDerived | ApiDerived | null | undefined;
       const current = derived?.platformInfo;
       const shape = `${action.cpu} CPU · ${action.memory}`;
-      if (current?.cpuLimit === action.cpu && current?.memoryLimit === action.memory) {
+      if (current && sameShape({ cpu: current.cpuLimit, memory: current.memoryLimit }, action)) {
         return { reasonKey: 'flow.reason.shapeSteady', params: { shape }, execute: null };
       }
       return {
@@ -309,46 +311,32 @@ async function planAction(action: FlowAction, flowName: string, projectId: strin
       };
     }
     case 'block': {
-      const { blocking } = await securitySettings(projectId);
-      const method = `msg:security.block.method.${blocking.method}`;
-      if (!blockingReady(blocking)) return { reasonKey: 'flow.reason.blockNotReady', params: { method }, execute: null };
-      const chosen: Attacker[] = [];
-      let left = 0;
-      for (const attacker of await attackersOf(projectId, cause, action.minRequests)) {
-        if ((await planBlock(projectId, attacker.address)).refusal) left += 1;
-        else if (chosen.length < action.most) chosen.push(attacker);
-        else left += 1;
-      }
-      if (!chosen.length) return { reasonKey: left ? 'flow.reason.blockRefused' : 'flow.reason.blockNone', params: { min: action.minRequests, count: left }, execute: null };
-      const hours = action.hours ?? blocking.hours;
+      const attackers = new Map((await attackersOf(projectId, cause, action.minRequests)).map((attacker) => [plainAddress(attacker.address), attacker]));
+      const plan = await planBlocks(projectId, [...attackers.keys()], { placeIds: action.placeIds });
+      if (!plan.places.length) return { reasonKey: 'flow.reason.blockNotReady', params: {}, execute: null };
+      const free = plan.blocks.filter((block) => !block.refusal).map((block) => block.address);
+      const chosen = free.slice(0, action.most);
+      if (!chosen.length) return { reasonKey: attackers.size ? 'flow.reason.blockRefused' : 'flow.reason.blockNone', params: { min: action.minRequests, count: attackers.size }, execute: null };
+      const hours = action.hours ?? plan.settings.hours;
       const locale = await localeForText();
-      const shown = chosen.slice(0, 5).map((item) => item.address);
-      const params = { count: chosen.length, addresses: chosen.length > shown.length ? `${shown.join(', ')} +${chosen.length - shown.length}` : shown.join(', '), hours, method };
+      const say = (key: string, params?: Record<string, string | number>) => translateDynamic(locale, key, params, key);
+      const names = plan.places.map((place) => placeTitle(place, say));
+      const shown = chosen.slice(0, 5);
+      const params = { count: chosen.length, addresses: chosen.length > shown.length ? `${shown.join(', ')} +${chosen.length - shown.length}` : shown.join(', '), hours, method: names.join(', ') };
       return {
         reasonKey: hours ? 'flow.reason.block' : 'flow.reason.blockForever',
         params,
         execute: async () => {
-          const blocked: string[] = [];
-          const failed: { address: string; error: string }[] = [];
-          let last: unknown = null;
-          for (const attacker of chosen) {
-            try {
-              const row = await blockSource(projectId, {
-                address: attacker.address,
-                hours,
-                reason: translateDynamic(locale, `attack.type.${attacker.attack.type}`, undefined, attacker.attack.type),
-                attackId: attacker.attack.id,
-                origin: 'flow',
-                by: flowName,
-              });
-              blocked.push(row.address);
-            } catch (error) {
-              last = error;
-              failed.push({ address: attacker.address, error: error instanceof BlockError ? error.key : describeError(error) });
-            }
-          }
-          if (!blocked.length) readable(last);
-          return { blocked, failed };
+          const about = (address: string) => {
+            const attack = attackers.get(address)?.attack;
+            return attack ? { reason: say(`attack.type.${attack.type}`), attackId: attack.id } : undefined;
+          };
+          const outcome = await blockAddresses(projectId, { addresses: chosen, hours, reason: '', origin: 'flow', by: flowName, placeIds: action.placeIds, about });
+          const [refusal] = outcome.refused;
+          if (refusal && !outcome.added.length && !outcome.extended.length) readable(new BlockError(refusal.key, refusal.params));
+          const problems = outcome.places.flatMap((place) => (place.state.problem ? [{ place: placeTitle(place, say), problem: say(place.state.problem.key, place.state.problem.params) }] : []));
+          if (problems.length && problems.length === outcome.places.length) throw new Error(problems.map((item) => `${item.place}: ${item.problem}`).join('\n'));
+          return { blocked: [...outcome.added, ...outcome.extended], places: names, failed: outcome.refused.map((item) => ({ address: item.address, error: say(item.key, item.params) })), problems };
         },
       };
     }
@@ -446,6 +434,7 @@ export async function runFlow(flowId: string, cause: FlowCause): Promise<FlowRes
 
     try {
       const outcome = await plan.execute();
+      if (outcome.unchanged === true) return record('SKIPPED', 'flow.reason.unchanged', { ...detail, outcome });
       const userId = cause.type === 'manual' ? cause.userId : null;
       await audit('flow.acted', { flow: flow.name, action: action.data.type, ...plan.params, outcome }, { projectId: flow.projectId, userId });
       const result = await record('ACTED', plan.reasonKey, { ...detail, outcome });
@@ -508,18 +497,6 @@ async function onRegressionConfirmed(event: RegressionEvent): Promise<void> {
 
 onRegression((event) => onRegressionConfirmed(event));
 
-async function onDeployLanded(event: DeployEvent): Promise<void> {
-  const flows = await prisma.flow.findMany({ where: { projectId: event.projectId, enabled: true } });
-  for (const flow of flows) {
-    const trigger = parseTrigger(flow.trigger);
-    if (trigger?.type !== 'deploy') continue;
-    if (trigger.resourceIds.length && (!event.resourceId || !trigger.resourceIds.includes(event.resourceId))) continue;
-    void runFlow(flow.id, { type: 'deploy', deployId: event.deployId, resourceId: event.resourceId });
-  }
-}
-
-onDeploy((event) => onDeployLanded(event));
-
 const lanes = new Map<string, Promise<unknown>>();
 const LANE_WAIT_MS = 60_000;
 
@@ -575,3 +552,31 @@ export async function onScanDone(report: ScanReport): Promise<void> {
 }
 
 onScanFinished((report) => onScanDone(report), 'flows');
+
+const DEPLOY_FRESH_MS = 3 * 3_600_000;
+const DEPLOY_SETTLE_MS = 2_000;
+
+/** Starts the flows of new deploys. A deploy is recorded by whichever process hears of it first, so they are picked up from the database, each one once. */
+export async function deployTriggerTick(now = Date.now()): Promise<number> {
+  const fresh = new Date(now - DEPLOY_FRESH_MS);
+  const landed = await prisma.deployMarker.findMany({
+    where: { flowsAt: null, createdAt: { gte: fresh, lte: new Date(now - DEPLOY_SETTLE_MS) }, at: { gte: fresh } },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    take: 100,
+    select: { id: true, projectId: true, resourceId: true },
+  });
+  let taken = 0;
+  for (const deploy of landed) {
+    const { count } = await prisma.deployMarker.updateMany({ where: { id: deploy.id, flowsAt: null }, data: { flowsAt: new Date(now) } });
+    if (!count) continue;
+    taken += 1;
+    const flows = await prisma.flow.findMany({ where: { projectId: deploy.projectId, enabled: true } });
+    for (const flow of flows) {
+      const trigger = parseTrigger(flow.trigger);
+      if (trigger?.type !== 'deploy') continue;
+      if (trigger.resourceIds.length && (!deploy.resourceId || !trigger.resourceIds.includes(deploy.resourceId))) continue;
+      void runInTurn(flow.id, { type: 'deploy', deployId: deploy.id, resourceId: deploy.resourceId });
+    }
+  }
+  return taken;
+}

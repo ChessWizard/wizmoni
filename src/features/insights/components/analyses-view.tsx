@@ -6,8 +6,9 @@ import { readFailure } from '@/core/claude/failures';
 import { plainText } from '@/core/markdown/plain';
 import { useAllowed } from '@/features/access/components/access-provider';
 import type { AnalysisFilter, AnalysisItem, PlaybookItem } from '@/services/claude/history';
+import { analysisTitle } from '@/shared/i18n/analysis-texts';
 import type { MessageKey } from '@/shared/i18n/translate';
-import { translateDynamic } from '@/shared/i18n/translate';
+import { saidText, translateDynamic } from '@/shared/i18n/translate';
 import { useLocale, useTranslator } from '@/shared/i18n/provider';
 import { useFormat } from '@/shared/lib/format';
 import type { PageOf } from '@/shared/lib/use-paged';
@@ -25,18 +26,8 @@ const FILTERS: AnalysisFilter[] = ['all', 'finding', 'resource', 'project', 'cap
 const STATUS_TONE = { RUNNING: 'info', SUCCEEDED: 'ok', FAILED: 'crit' } as const;
 const RISK_TONE: Record<string, 'ok' | 'info' | 'warn' | 'crit'> = { low: 'ok', medium: 'info', high: 'warn', critical: 'crit' };
 
-function titleOf(item: AnalysisItem, locale: ReturnType<typeof useLocale>, t: ReturnType<typeof useTranslator>): string {
-  if (item.kind === 'postmortem' && item.label) return item.label;
-  if (item.periodic) return t(`assessment.title.${item.periodic}` as MessageKey);
-  if (item.finding) return translateDynamic(locale, `rule.${item.finding.ruleKey}.title`, item.finding.params, item.finding.ruleKey);
-  if (item.label) return item.label;
-  if (item.kind === 'project') return t('analyses.projectReview');
-  return item.resourceName ?? t(`analyses.kind.${item.kind}` as MessageKey);
-}
-
 function AnalysisList({ project, filter, first, selectedId }: { project: { id: string; slug: string }; filter: AnalysisFilter; first: PageOf<AnalysisItem>; selectedId: string | null }) {
   const t = useTranslator();
-  const locale = useLocale();
   const format = useFormat();
   const list = usePaged(first, (cursor) => loadAnalysesAction(project.id, filter, cursor));
   const selected = list.items.find((item) => item.id === selectedId) ?? null;
@@ -53,7 +44,7 @@ function AnalysisList({ project, filter, first, selectedId }: { project: { id: s
                 <span className={`sev-bar ${item.status === 'FAILED' ? 'CRIT' : item.risk === 'critical' ? 'CRIT' : item.risk === 'high' ? 'WARN' : 'INFO'}`} />
                 <div className="grow" style={{ minWidth: 0 }}>
                   <div className="row spread wrap">
-                    <span className="title small">{titleOf(item, locale, t)}</span>
+                    <span className="title small">{analysisTitle(item, t)}</span>
                     <span className="row wrap" style={{ gap: 6 }}>
                       {item.periodic ? <Chip tone="accent">{t('analyses.periodic')}</Chip> : null}
                       {item.question ? <Chip tone="info">{t('analyses.followUp')}</Chip> : null}
@@ -63,7 +54,7 @@ function AnalysisList({ project, filter, first, selectedId }: { project: { id: s
                     </span>
                   </div>
                   {item.question ? <div className="msg clamp-2 analysis-text">{item.question}</div> : null}
-                  {item.summary ? <div className="msg clamp-2">{plainText(item.summary)}</div> : item.error ? <div className="msg error-text clamp-2 analysis-text">{readFailure(item.error).message}</div> : null}
+                  {item.summary ? <div className="msg clamp-2">{plainText(item.summary)}</div> : item.error ? <div className="msg error-text clamp-2 analysis-text">{saidText(t, readFailure(item.error).message)}</div> : null}
                   <div className="faint xs row wrap" style={{ marginTop: 4 }}>
                     <span>{t(`analyses.kind.${item.kind}` as MessageKey)}</span>·<span>{t(`analyses.trigger.${item.trigger}` as MessageKey)}</span>·
                     <span>{item.reused ? t('analyses.noCall') : [item.model, item.effort].filter(Boolean).join(' · ')}</span>·<span title={format.dateTime(item.createdAt)}>{format.ago(item.createdAt)}</span>
@@ -78,7 +69,7 @@ function AnalysisList({ project, filter, first, selectedId }: { project: { id: s
       </Panel>
       <div className="stack-lg">
         {selectedId ? (
-          <SelectedAnalysis key={selectedId} project={project} id={selectedId} title={selected ? titleOf(selected, locale, t) : null} base={base} />
+          <SelectedAnalysis key={selectedId} project={project} id={selectedId} title={selected ? analysisTitle(selected, t) : null} base={base} />
         ) : (
           <Panel title={t('analyses.detail')} icon="insights">
             <div className="muted small">{t('analyses.pick')}</div>

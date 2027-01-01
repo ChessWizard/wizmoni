@@ -5,6 +5,7 @@ import { request as plainRequest } from 'node:http';
 import { request as tlsRequest } from 'node:https';
 import { pipeline } from 'node:stream/promises';
 import type { TLSSocket } from 'node:tls';
+import { readableAddress } from '@/core/remote/model';
 import { httpConnection } from './dial';
 
 /**
@@ -30,13 +31,15 @@ export type HttpAuth =
 export interface HttpOptions {
   method?: string;
   headers?: Record<string, string>;
-  body?: string;
+  body?: string | Uint8Array;
   auth?: HttpAuth;
   tls?: TlsMaterial;
   timeoutMs?: number;
   socketPath?: string;
   maxBytes?: number;
   cut?: boolean;
+  rawPath?: string;
+  onPart?: (part: Buffer) => void;
 }
 
 export interface PeerCertificateInfo {
@@ -103,7 +106,7 @@ function open(url: string, options: HttpOptions, defaultTimeoutMs: number): Prom
         protocol: target.protocol,
         hostname: target.hostname.replace(/^\[|\]$/g, ''),
         port: target.port || undefined,
-        path: `${target.pathname}${target.search}`,
+        path: options.rawPath ?? `${target.pathname}${target.search}`,
         method: options.method ?? 'GET',
         headers,
         socketPath: options.socketPath,
@@ -112,7 +115,7 @@ function open(url: string, options: HttpOptions, defaultTimeoutMs: number): Prom
       },
       (response) => resolve({ request, response }),
     );
-    request.setTimeout(timeoutMs, () => request.destroy(new Error(`No answer from ${target.host} within ${timeoutMs} ms.`)));
+    request.setTimeout(timeoutMs, () => request.destroy(new Error(`No answer from ${readableAddress(target.host)} within ${timeoutMs} ms.`)));
     request.on('error', reject);
     if (options.body !== undefined) request.write(options.body);
     request.end();
@@ -133,6 +136,7 @@ export async function httpCall(url: string, options: HttpOptions = {}): Promise<
     };
     request.on('error', reject);
     response.on('data', (chunk: Buffer) => {
+      options.onPart?.(chunk);
       size += chunk.length;
       if (size > maxBytes && options.cut) {
         chunks.push(chunk);

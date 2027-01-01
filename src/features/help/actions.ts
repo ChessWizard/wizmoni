@@ -1,6 +1,7 @@
 'use server';
 
 import { z } from 'zod';
+import { TEXT_TOO_LONG, claudeQuestion, claudeText } from '@/core/claude/text';
 import { revalidatePath } from '@/services/panel/revalidate';
 import { helpGlossaryInputSchema } from '@/core/help/glossary';
 import { HELP_ICONS, HELP_KINDS, HELP_LANGUAGES, helpCenterInputSchema, helpDomainInputSchema, helpDuplicateInputSchema, helpPageInputSchema, helpSectionInputSchema, helpTranslationInputSchema } from '@/core/help/model';
@@ -43,14 +44,14 @@ import {
 } from '@/services/help/centers';
 import { checkHelpDomain } from '@/services/help/domains';
 import type { TranslateJobResult } from '@/services/help/writer';
-import { MAX_PROMPT, MAX_REFERENCE, blueprintHelpCenter, draftHelpPage, planHelpCenter, translateHelpPage, translationJobs, writePageDraft } from '@/services/help/writer';
+import { blueprintHelpCenter, draftHelpPage, planHelpCenter, translateHelpPage, translationJobs, writePageDraft } from '@/services/help/writer';
 import { fileIdsSchema, withRequestFiles } from '@/services/files/request';
 
 type Result = { ok: true } | { error: string };
 
 function firstIssue(error: z.ZodError): string {
   const message = error.issues[0]?.message ?? '';
-  return /^[a-z][a-zA-Z0-9]*(\.[a-zA-Z0-9]+)+$/.test(message) ? message : 'form.error.invalid';
+  return message === TEXT_TOO_LONG || /^[a-z][a-zA-Z0-9]*(\.[a-zA-Z0-9]+)+$/.test(message) ? message : 'form.error.invalid';
 }
 
 function refresh(): void {
@@ -364,8 +365,8 @@ export async function publishAllHelpAction(centerId: string): Promise<{ ok: true
 }
 
 const claudeInputSchema = z.object({
-  prompt: z.string().trim().max(MAX_PROMPT, 'help.claude.error.prompt').default(''),
-  reference: z.string().max(MAX_REFERENCE, 'help.claude.error.reference').default(''),
+  prompt: claudeQuestion().default(''),
+  reference: claudeText().default(''),
   files: fileIdsSchema,
 });
 

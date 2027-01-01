@@ -27,7 +27,6 @@ import {
 } from './model';
 import { PRESETS } from './presets';
 
-export const MAX_DESIGN_PROMPT = 4000;
 export const CLAUDE_PRESET = 'custom';
 
 const PALETTE_KEYS = ['accent', 'accentText', 'background', 'surface', 'text', 'muted', 'border', 'link', 'headerBackground', 'headerText', 'heroFrom', 'heroTo', 'heroText'] as const;

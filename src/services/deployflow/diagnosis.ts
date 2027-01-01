@@ -1,3 +1,4 @@
+import { saidInstead, toldFailure } from '@/core/claude/attempts';
 import type { OutputLanguage } from '@/core/claude/prompts';
 import { languageOf } from '@/core/claude/scopes';
 import type { FlowDiagnosis } from '@/core/deployflow/diagnosis';
@@ -10,7 +11,7 @@ import { evidenceContext, runEvidence } from '@/services/delivery/diagnosis';
 import { claudeFor, claudeTarget } from '@/services/settings/project-claude';
 import { definitionOf } from './flows';
 
-const EVIDENCE_LIMIT = 60_000;
+const EVIDENCE_LIMIT = 200_000;
 const KIND = 'deployflow-diagnosis';
 
 async function stepEvidence(projectId: string, runStartedAt: Date, step: { id: string; kind: string; resourceId?: string }, state: { pipelineRunId: string | null; testRunId: string | null; detail: string | null }): Promise<string | null> {
@@ -79,7 +80,7 @@ export async function diagnoseFlowRun(request: { projectId: string; userId: stri
       model: run.model,
       effort: run.effort,
     });
-    if (!outcome.result) throw new Error(outcome.text.trim().slice(0, 400) || 'Claude returned no diagnosis.');
+    if (!outcome.result) throw new Error(saidInstead(outcome.text) || 'Claude returned no diagnosis.');
     const diagnosis = diagnosisOfFlow(outcome.result, new Set(definition.steps.map((step) => step.id)));
     const model = outcome.model ?? run.model;
     await prisma.analysis.update({ where: { id: analysis.id }, data: { status: 'SUCCEEDED', finishedAt: new Date(), model, summary: diagnosis.summary || null, text: flowDiagnosisReport(diagnosis), actions: diagnosis as object } });
@@ -87,7 +88,7 @@ export async function diagnoseFlowRun(request: { projectId: string; userId: stri
   } catch (error) {
     const message = describeError(error);
     await prisma.analysis.update({ where: { id: analysis.id }, data: { status: 'FAILED', finishedAt: new Date(), error: message } });
-    return { error: message, analysisId: analysis.id };
+    return { error: toldFailure(error), analysisId: analysis.id };
   }
 }
 

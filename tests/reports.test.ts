@@ -4,11 +4,13 @@ import type { DashboardSources } from '@/core/dashboards/model';
 import { readWidgets } from '@/core/dashboards/model';
 import type { ReportBlock, ReportSnapshot } from '@/core/reports/model';
 import { asciiSlug, cadenceCron, fillText, isoWallTime, nextReportRun, niceTicks, reportFileName, reportScheduleSchema, sendReportSchema } from '@/core/reports/model';
-import { reportBlock, reportContext } from '@/services/reports/build';
+import { reportBlock } from '@/services/reports/build';
+import { reportContext } from '@/services/reports/parts';
 import { csvReport } from '@/services/reports/csv';
 import { pdfReport, pdfText } from '@/services/reports/pdf';
 import { checkReportKey, packSnapshot, renderReport, reportKey, reportPath, unpackSnapshot } from '@/services/reports/render';
-import { columnName, xlsxReport } from '@/services/reports/xlsx';
+import { columnName } from '@/services/documents/workbook';
+import { xlsxReport } from '@/services/reports/xlsx';
 import { crc32, zip } from '@/services/reports/zip';
 
 const FROM = Date.UTC(2026, 11, 15, 6, 0);
@@ -301,7 +303,7 @@ describe('csv reports', () => {
 });
 
 describe('report builder', () => {
-  const sources: DashboardSources = { resources: [{ id: 'r1', name: 'orders-db', kind: 'postgres' }], relations: [], slos: [], checks: [], budgets: [] };
+  const sources: DashboardSources = { resources: [{ id: 'r1', name: 'orders-db', kind: 'postgres' }], relations: [], slos: [], checks: [], budgets: [], schedules: [] };
   const context = reportContext({ locale: 'tr', timeZone: 'Europe/Istanbul', sources, from: FROM, to: TO, safeErrors: false });
   const shared = reportContext({ locale: 'en', timeZone: 'UTC', sources, from: FROM, to: TO, safeErrors: true });
   const [metric, stat, query, chart, text] = readWidgets([
@@ -336,6 +338,18 @@ describe('report builder', () => {
     expect(JSON.stringify(block)).not.toContain('s3cr3t');
     expect(block?.table?.rows[0][2].t).toContain('"a"');
     expect(block?.note).toContain('Çalıştırıldı');
+  });
+
+  it('opens a table in the report with its stored filters and order, and says so', () => {
+    const [table] = readWidgets([{ ...query, columns: [{ key: 'city', label: 'Şehir' }], tools: { search: true, pageSize: 10, order: { key: 'id', direction: 'desc' }, filters: [{ key: 'city', values: ['İzmir'] }, { key: 'id', min: 5 }] } }]);
+    const rows = Array.from({ length: 30 }, (_, index) => ({ id: index + 1, city: index % 2 ? 'İzmir' : 'Ankara' }));
+    const block = reportBlock(context, table, run({ columns: [{ key: 'id', unit: 'number' }, { key: 'city' }], rows }));
+    expect(block?.table?.total).toBe(13);
+    expect(block?.table?.rows.map((row) => row[1].t).slice(0, 3)).toEqual(['30', '28', '26']);
+    expect(block?.note).toContain('Filtre: Şehir: İzmir; id: ≥ 5');
+    const none = reportBlock(context, readWidgets([{ ...table, tools: { filters: [{ key: 'city', text: 'yok' }] } }])[0], run({ columns: [{ key: 'id', unit: 'number' }, { key: 'city' }], rows }));
+    expect(none?.table).toBeUndefined();
+    expect(none?.paragraphs?.[0]).toContain('uyan satır yok');
   });
 
   it('draws query bars with the column alias', () => {

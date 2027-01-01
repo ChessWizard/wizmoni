@@ -10,6 +10,7 @@ import { useTranslator } from '@/shared/i18n/provider';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { hasKey } from '@/shared/i18n/translate';
 import { cn } from '@/shared/lib/cn';
+import { downloadText } from '@/shared/lib/download';
 import { useFormat } from '@/shared/lib/format';
 import { usePaged } from '@/shared/lib/use-paged';
 import { Icon } from '@/shared/ui/icons';
@@ -17,22 +18,11 @@ import { LoadMore } from '@/shared/ui/interactive';
 import { Chip, Empty, Panel } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
 import { flowRunsAction } from '../flow-actions';
-import { failureText } from './bits';
+import { failureHint, failureText } from './bits';
 
 export const RUN_TONE: Record<RunStatus, 'ok' | 'info' | 'warn' | 'crit' | 'muted' | 'accent'> = { active: 'accent', done: 'ok', stopped: 'muted', expired: 'warn', handoff: 'info', failed: 'crit', replaced: 'muted' };
 
 const EXPORT_MAX = 1000;
-
-export function download(name: string, content: string, type: string): void {
-  const url = URL.createObjectURL(new Blob([content], { type }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = name;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
 
 export function fileName(name: string): string {
   return (
@@ -68,7 +58,7 @@ export function FlowRuns({ botId, flowId, name, first }: { botId: string; flowId
         return [run.person, t(`botflow.run.is.${run.status}`), by(run.startedBy), new Date(run.startedAt).toISOString(), run.endedAt ? new Date(run.endedAt).toISOString() : '', run.stepName || run.step, run.marks.join(' | '), failureText(t, run.error), ...names.map((value) => values.get(value) ?? '')];
       });
       setCut(next !== null);
-      download(`${fileName(name)}.csv`, csvOf([head, ...rows]), 'text/csv;charset=utf-8');
+      downloadText(`${fileName(name)}.csv`, csvOf([head, ...rows]), 'text/csv;charset=utf-8');
     });
   return (
     <Panel
@@ -118,7 +108,7 @@ function RunList({ botId, flowId, status, first, by }: { botId: string; flowId: 
               {t(run.status === 'active' ? 'botflow.run.waitsAt' : 'botflow.run.endedAtStep', { step: run.stepName || run.step || '—', count: run.steps })}
               {run.endedAt ? ` · ${format.duration(Math.max(0, (run.endedAt - run.startedAt) / 1000))}` : ''}
             </p>
-            {run.error ? <p className="error-text small">{failureText(t, run.error)}</p> : null}
+            {run.error ? <p className="error-text small">{[failureText(t, run.error), failureHint(t, run.error)].filter(Boolean).join(' ')}</p> : null}
             {run.marks.length ? (
               <span className="row wrap">
                 {run.marks.map((mark) => (

@@ -191,6 +191,15 @@ export function windowPlan(spanMs: number, points: number): { tier: Tier; bucket
   return { tier, bucketSec: Math.max(floor, Math.ceil(wanted / floor) * floor) };
 }
 
+/** Where the buckets of every reading start: the store counts them from here, whatever the window. */
+export const BUCKET_ORIGIN = '2000-01-01T00:00:00Z';
+
+export function bucketFloor(at: number, bucketSec: number): number {
+  const origin = Date.parse(BUCKET_ORIGIN);
+  const step = bucketSec * 1000;
+  return origin + Math.floor((at - origin) / step) * step;
+}
+
 export function retainedPlan(window: { from: number; to: number }, points: number, retention: Retention, now: number): { tier: Tier; bucketSec: number } {
   const plan = windowPlan(window.to - window.from, points);
   let index = TIERS.indexOf(plan.tier);

@@ -1,5 +1,6 @@
 import type { PlatformInfo } from '@/core/workers/derive';
 import { EMPTY_PLATFORM } from '@/core/workers/derive';
+import { sameShape } from '@/core/workers/quantity';
 import { gcpFetch } from './auth';
 import { cloudRunMetrics } from './monitoring';
 
@@ -105,9 +106,10 @@ export async function setCloudRunInstances(
   target: CloudRunTarget,
   kind: 'service' | 'workerPool',
   instances: number,
-): Promise<{ field: string; previous: number | null }> {
+): Promise<{ field: string; previous: number | null; unchanged?: true }> {
   if (kind === 'workerPool') {
     const pool = await gcpFetch<RunWorkerPool>(credentialId, poolPath(target), { quotaProject: target.project });
+    if (pool.scaling?.manualInstanceCount === instances) return { field: 'scaling.manualInstanceCount', previous: instances, unchanged: true };
     await gcpFetch(credentialId, `${poolPath(target)}?updateMask=scaling.manualInstanceCount`, {
       method: 'PATCH',
       body: { scaling: { manualInstanceCount: instances } },
@@ -118,12 +120,13 @@ export async function setCloudRunInstances(
   const service = await gcpFetch<RunService>(credentialId, servicePath(target), { quotaProject: target.project });
   const manual = service.scaling?.scalingMode === 'MANUAL';
   const field = manual ? 'manualInstanceCount' : 'minInstanceCount';
+  const previous = manual ? service.scaling?.manualInstanceCount : service.scaling?.minInstanceCount;
+  if (previous === instances) return { field: `scaling.${field}`, previous, unchanged: true };
   await gcpFetch(credentialId, `${servicePath(target)}?updateMask=scaling.${field}`, {
     method: 'PATCH',
     body: { scaling: { [field]: instances } },
     quotaProject: target.project,
   });
-  const previous = manual ? service.scaling?.manualInstanceCount : service.scaling?.minInstanceCount;
   return { field: `scaling.${field}`, previous: previous ?? null };
 }
 
@@ -137,12 +140,13 @@ export async function setCloudRunResources(
   target: CloudRunTarget,
   kind: 'service' | 'workerPool',
   shape: { cpu: string; memory: string },
-): Promise<{ field: string; previous: Record<string, string> }> {
+): Promise<{ field: string; previous: Record<string, string>; unchanged?: true }> {
   const path = kind === 'service' ? servicePath(target) : poolPath(target);
   const current = await gcpFetch<RunService | RunWorkerPool>(credentialId, path, { quotaProject: target.project });
   const containers = [...(current.template?.containers ?? [])];
   if (!containers.length) throw new Error('The Cloud Run resource has no container to resize.');
   const previous = containers[0].resources?.limits ?? {};
+  if (sameShape(previous, shape)) return { field: 'template.containers[0].resources.limits', previous, unchanged: true };
   containers[0] = { ...containers[0], resources: { ...containers[0].resources, limits: { ...previous, cpu: shape.cpu, memory: shape.memory } } };
   await gcpFetch(credentialId, `${path}?updateMask=template.containers`, {
     method: 'PATCH',

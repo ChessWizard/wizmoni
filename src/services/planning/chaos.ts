@@ -19,7 +19,7 @@ import {
 import type { PlanningSettings, Sample } from '@/core/planning/forecast';
 import { retentionCutoff } from '@/core/metrics/tiers';
 import type { ResourceKind } from '@/core/resources/kinds';
-import { runsOnPlatform } from '@/core/resources/kinds';
+import { canScale, runsOnPlatform } from '@/core/resources/kinds';
 import { blastRadius } from '@/core/system/model';
 import { describeError } from '@/core/format/errors';
 import { audit } from '@/services/audit/log';
@@ -176,8 +176,7 @@ async function validateExperiment(projectId: string, input: { targetId: string; 
   if (!target) throw new ChaosError('chaos.error.target');
   if (input.fault.type === 'scale') {
     if (!runsOnPlatform(target.kind)) throw new ChaosError('chaos.error.scaleKind');
-    const platform = (target.config as { platform?: unknown }).platform;
-    if (!platform || platform === 'none') throw new ChaosError('chaos.error.noPlatform');
+    if (!canScale((target.config as { platform?: string }).platform)) throw new ChaosError('chaos.error.noPlatform');
   }
 }
 
@@ -230,7 +229,7 @@ export async function startRun(projectId: string, experimentId: string, userId: 
   let previous: number | null = null;
   if (fault.type === 'scale') {
     const platform = await platformOf(target.id);
-    if (platform.platform === 'cloud_run_service' && platform.scalingMode !== 'MANUAL') throw new ChaosError('chaos.error.autoscaled');
+    if (platform.platform === 'cloud_run_service' ? platform.scalingMode !== 'MANUAL' : platform.scalingMode === 'AUTOMATIC') throw new ChaosError('chaos.error.autoscaled');
     if (platform.count === null) throw new ChaosError('chaos.error.unknownCount');
     if (fault.instances >= platform.count) throw new ChaosError('chaos.error.notFewer');
     previous = platform.count;

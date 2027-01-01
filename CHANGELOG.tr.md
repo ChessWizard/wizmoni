@@ -4,6 +4,116 @@ Her sürümün getirdikleri, en yenisi önce. Her sürümün imajı Docker Hub'd
 
 [English](CHANGELOG.md)
 
+## 0.1.0-beta.20
+
+### Yeni
+
+- **AWS ve Azure** — bir hesap bağlayın; wizmoni orada çalışanları Google Cloud'daki gibi izler, ölçekler, yayınlar ve yedekler: ECS, Lambda, EC2, EKS, RDS, Aurora ve ElastiCache; Container Apps, App Service, sanal makineler, AKS, PostgreSQL ve Redis. Loglar, sürümler, job'lar, maliyetler, gizli değerler ve pipeline'lar da dahildir ([Google Cloud, AWS ve Azure](docs/tr/48-clouds.md)).
+- **Kaynakları bulmak** — bir bağlantı, bulut hesabında, kümesinde ya da Docker engine'inde çalışanları listeler. İstediklerinizi işaretlersiniz; tür, ad ve ayarlar dolu gelir ([Kaynakları bulmak](docs/tr/48-clouds.md#kaynakları-bulmak)).
+- **Yapıştırılacak yetkiler** — her bağlantı, wizmoni'nin ne için hangi yetkiye ihtiyaç duyduğunu gösterir ve tam olarak bunları veren ilkeyi ya da rolü yazar ([Bağlantının ihtiyaç duyduğu yetkiler](docs/tr/48-clouds.md#bağlantının-ihtiyaç-duyduğu-yetkiler)).
+- **Bulut güvenliği** — wizmoni Google Cloud, AWS ve Azure hesaplarınızda açık kapıları, herkese açık depolamayı, eski anahtarları, fazla yetkileri ve kapalı logları arar; Security Command Center, GuardDuty, Security Hub ve Defender for Cloud bulgularını da getirir. Çoğunu kendisi onarır: önce neyin değişeceğini görürsünüz, onarımların çoğu geri alınabilir ([Bulut güvenliği](docs/tr/31-security.md#bulut-güvenliği)).
+- **Sanal makineler** — Compute Engine, EC2 ve Azure makineleri artık kendi başlarına birer kaynaktır; üzerlerine program kurulmadan bulutlarından okunur ([Veritabanları, önbellekler ve makineler](docs/tr/48-clouds.md#veritabanları-önbellekler-ve-makineler)).
+- **Web sohbeti** — botlarınız artık kendi sitenizde de konuşuyor. On iki tema ve altı biçim arasından canlı önizlemeyle seçin, kendi logonuzu ekleyin, kimlerin yazabileceğine ve neler yapabileceğine karar verin, birkaç satırı sayfanıza yapıştırın ([Web sohbeti](docs/tr/38-bots.md#web-sohbeti)).
+- **SDK** — [`@wizmoni/sdk`](https://github.com/ChessWizard/wizmoni-sdk) wizmoni'nin özelliklerini bölüm bölüm kendi yazılımınıza taşır. İlki botlar: sayfalarınız için sohbet, bir React bileşeni ve sunucunuz için bir istemci; hepsinin tipleri hazır ([API ve SDK](docs/tr/47-api-sdk.md)).
+- **Konsolda SDK** — SDK'nin her bölümü için bir sayfa: orada dener, kendi siteniz, uygulamanız ya da sunucunuz için kodu alırsınız; yeni bölümler kendiliğinden görünür. **Botlar** altında sohbeti örnek bir sayfada, isterseniz kendi tasarımınızla ayarlayın, WhatsApp, Slack ve Google Meet çağrılarının hepsini deneyin, gerçek botunuzla konuşun; sonra HTML, React, Next.js, Vue.js, Angular, WordPress, mobil uygulamalar, Python, Go, PHP ve daha fazlası için eksiksiz dosyaları adımlarıyla alın ([Konsolda SDK](docs/tr/49-sdk.md)).
+- **Anlatarak SDK** — ne istediğinizi, marka kılavuzunuz ya da sitenizin bir resmiyle birlikte Claude'a anlatın. Sohbeti ayarlar, kendi tasarımını ya da sunucunuzun programını yazar ve işin tamamını projenizdeki Claude Code'a devreder ([Claude'a anlatmak](docs/tr/49-sdk.md#claudea-anlatmak)).
+- **Sayfada istediğiniz yer** — sohbet bir köşede ya da siz nereye koyarsanız orada durur. İzin verirseniz ziyaretçiler düğmeyi ve pencereyi sürükler, pencerenin boyutunu değiştirir; ikisi de bıraktıkları yerde kalır ([Sayfada istediğiniz yer](docs/tr/49-sdk.md#sayfada-istediğiniz-yer)).
+- **Kendi logonuz, hareketli olanı da** — düğme ve pencere için bir resim, GIF ya da kısa bir film yükleyin; bot cevap verirken başka biri görünebilir. Düğmenin boyutu, yazısı ve hareketi ayrıca ayarlanır ([Kendi logonuz](docs/tr/49-sdk.md#kendi-logonuz)).
+- **SDK'nin her sürümü** — yayınlanan sürümleri açın, denetleyin, karşılaştırın. Denetim, sürümün vaat ettiği her şeyi gözünüzün önünde, adım adım ve seçtiğiniz hızda yapar. Sürümleri açtığınızda tarayıcınız getirir; sunucunuzda yer kaplamazlar ([Sürümler](docs/tr/49-sdk.md#sürümler)).
+- **İncelemek için bir mağaza** — SDK ile gelen küçük mağaza Acme hepsini çalışırken gösterir: giriş yapmış müşteriler için sohbet, bir yardım sayfası ve onlara cevap veren bir ekip ekranı. Tek komut arkasına gerçek bir bot koyar ([İncelemek için gerçek bir mağaza](docs/tr/49-sdk.md#i̇ncelemek-için-gerçek-bir-mağaza)).
+- **API sunucusu** — SDK, konsolun yanında 3201 portunda çalışan ayrı bir programla konuşur. Yoğun bir site konsolu hiçbir zaman yavaşlatmaz; gerektiği kadar kopya çalıştırılır ([API sunucusu](docs/tr/15-docker.md#api-sunucusu)).
+- **API anahtarları** — sunucular için 15 izinli, ağ ve bitiş tarihi sınırı olan gizli anahtarlar; sayfalar için yalnızca sitelerinizde çalışan yayınlanabilir anahtarlar. Yeni yetkiye sahip kişiler **Ayarlar → API** altında yönetir ([Anahtarlar](docs/tr/47-api-sdk.md#anahtarlar)).
+- **Kodunuzdan WhatsApp, Slack ve Meet** — WhatsApp mesajı ve şablonu gönderip okunduğunu görün, Slack'e bildirim gönderin, botu toplantıya yollayıp notlarını okuyun ve hepsini anında izleyin ([Neler yapabilirsiniz](docs/tr/47-api-sdk.md#neler-yapabilirsiniz)).
+- **Slack'te talepler** — bot çözemediği konular için bir Slack kanalında, almak ve çözmek için butonları olan bir talep açar. Ekibin altına yazdıkları kişiye sohbette ulaşır ([Slack](docs/tr/38-bots.md#slack)).
+- **Konuşmaları saklama** — her bot, konuşmalarının saklanıp saklanmayacağına, ne kadar kalacağına ve nerede duracağına kendisi karar verir: wizmoni'de ya da arka planda doldurulan ve onunla birlikte aranan kendi PostgreSQL veya ClickHouse veritabanınızda. Kart numaraları, kimlik numaraları ve parolalar kaydedilmeden önce gizlenebilir ([Saklama](docs/tr/38-bots.md#saklama)).
+- **On milyonlarca mesaj** — ClickHouse'u panelden tek tıkla ya da `--conversations clickhouse` ile kurun. Yeni mesajlar PostgreSQL'de kalır, eskiler oraya taşınır ve yine aynı yerden açılır, aranır ve dışa aktarılır ([On milyonlarca mesaj](docs/tr/38-bots.md#on-milyonlarca-mesaj)).
+- **Konuşmaları yönetme** — güne göre süzün; CSV, JSON ya da JSON Lines olarak dışa aktarın; birkaçını birden ya da bir kişiyle ilgili her şeyi, kendi veritabanınızdakiler dahil silin. Aynısını programlarınız da yapabilir ([Konuşmalar](docs/tr/38-bots.md#konuşmalar)).
+- **Onaylı WhatsApp şablonları panelde** — wizmoni, WhatsApp hesabınızdaki şablonları okur. Akışta birini seçin, size yalnızca değerlerini girmek kalsın; onaylı şablondan farklı bir adım, yayınlamadan önce işaretlenir. Claude da akış kurarken bu şablonları kullanır ([WhatsApp şablonları](docs/tr/38-bots.md#whatsapp-şablonları)).
+- **Ekipten şablon gönderimi** — WhatsApp'ın 24 saati dolunca cevap kutusu, WhatsApp'ın reddedeceği bir metin yerine şablonlarınızı önizlemesiyle sunar. Ekip yeni bir numaraya ilk mesajı da yazabilir ([WhatsApp](docs/tr/38-bots.md#whatsapp)).
+- **Çok daha derin güvenlik taramaları** — 60 yerine 118 kontrol, kurulu her sürümün bilinen açıkları ve kaynaklarınızın arkasındaki sayfalar, container'lar, proxy'ler, veritabanları, bulut projeleri, alan adları ve depolar. Sonuçlar CWE, OWASP, CIS ve MITRE ATT&CK'teki karşılıklarını yazar; bir liste de OWASP rehberindeki 138 testten hangilerini yanıtladıklarını gösterir. Listeler her sürümle birlikte gelir; sunucularınız hakkında hiçbir soru dışarı gitmez ([Neler kontrol edilir](docs/tr/31-security.md#neler-kontrol-edilir)).
+- **Kendi kontrolleriniz** — projenizde neyin geçerli olması gerektiğini yazın: bir web isteği, bir veritabanı sorgusu, bir container ayarı, bir port, bir DNS kaydı ya da bir Nuclei şablonu. Hemen deneyin; bundan sonra her tarama ona da bakar ([Kendi kontrollerin](docs/tr/31-security.md#kendi-kontrollerin)).
+- **Başka araçların sonuçları** — ZAP, Burp, Nuclei, Nmap, Nessus, OpenVAS, Trivy, testssl.sh ve SARIF yazan her aracın dosyalarını ya da bir sızma testinin tablosunu içe aktarın. Onlar da aynı adımları, bildirimleri ve raporları alır ([Başka araçların sonuçları](docs/tr/31-security.md#başka-araçların-sonuçları)).
+- **Ne yapılacağı, eksiksiz** — her sorun ve her saldırı neden önemli olduğunu söyler, nginx, HAProxy, Apache, Traefik ya da Caddy'nize uygun satırlarla numaralı adımlar verir, değişikliğin neyi kesintiye uğratabileceği konusunda uyarır ve işe yaradığının nasıl anlaşılacağını gösterir ([Sonuçları okumak](docs/tr/31-security.md#sonuçları-okumak)).
+- **Güvenlik raporları** — bir tarama, bir saldırı, bir kaynak ya da bütün proje; PDF, Word, web sayfası, Excel, CSV, Markdown, JSON ya da SARIF olarak. İsterseniz tarama planı raporları kendisi yazar ([Raporlar](docs/tr/31-security.md#raporlar)).
+- **Saldırganı wizmoni kendisi engelliyor** — Docker ya da Kubernetes'teki nginx, HAProxy, Apache, Traefik ve Caddy'de, Google Cloud, AWS ve Azure'un güvenlik duvarlarında. Yapılandırmayı önce dener, kesintisiz yükler, beş dakikada bir yerinde duruyor mu diye bakar ve süresi dolan adresi çıkarır. Ulaşamadığı sunucular listeyi kendileri okur ([Adres engelleme](docs/tr/31-security.md#adres-engelleme)).
+- **Claude'dan her türden dosya** — PDF, Word, Excel ve PowerPoint dosyaları, grafikler ve görseller. Panelde bakın, olduğu gibi ya da başka bir biçimde indirin; yanıtlar, konuşmalar, analizler ve toplantı notları da indirilebilir ([Dosyalar ve indirme](docs/tr/11-assistant.md#dosyalar-ve-indirme)).
+- **Claude kod çalıştırıyor** — Anthropic'teki kapalı bir korumalı alanda sayılarınızla hesap yapar ve program gerektiren dosyalar üretir. Kapatabilirsiniz ([Korumalı alan](docs/tr/11-assistant.md#korumalı-alan)).
+- **Anlatınca değişen panolar** — neyin farklı olacağını Claude'a söyleyin. Neyi ekleyeceğini, değiştireceğini, taşıyacağını ya da kaldıracağını kendisi çıkarır, gerisine dokunmaz ve her değişikliği öncesi ve sonrasıyla gösterir; istemediklerinizi dışarıda bırakabilirsiniz ([Claude ve panoların](docs/tr/32-dashboards-views-search.md#claude-ve-panoların)).
+- **On yeni widget** — gösterge, sıralama, ısı haritası, durum geçmişi, nöbet, deploy'lar, pipeline'lar, güvenlik, sertifikalar ve anahtarlar, maliyetler. Sorguların da kartlar ve huni gibi altı yeni görünümü var ([Widget'lar](docs/tr/32-dashboards-views-search.md#widgetlar)).
+- **Üzerinde çalışılabilen tablolar** — arama kutusunu, seçtiğiniz sütunlar için filtreleri, sıralamayı ve sayfaları ayrı ayrı açın; istemedikleriniz kapalı kalır. Olaylar ve deploy'lar gibi listelerde de arama ve sayfalar var ([Tabloda aramak, süzmek ve sayfa çevirmek](docs/tr/32-dashboards-views-search.md#tabloda-aramak-süzmek-ve-sayfa-çevirmek)).
+
+### İyileştirilenler
+
+- **Docker ve müşteri sunucuları** — sayfa her container'ı durumu, sınırlarının yanında işlemcisi ve belleği, portları, yeniden başlamaları ve neden durduğuyla listeler; Compose, Swarm, Podman ve systemd'de de. Bir ad bulunamazsa benzerlerini söyler ([Uzaktan erişim](docs/tr/44-remote-access.md#müşterinin-sunucusuyla-çalışmak)).
+- **Yanıt vermeyen sunucular** — bir veritabanının, Redis'in ya da NATS sunucusunun sayfası artık çalıştığı yerin bildiklerini gösterir: orada çalışıyor mu, kaç kopyası çalışıyor, neden durdu.
+- **Müşterinin web sunucusu** da kontrol edilebilir: yeni `config` izniyle wizmoni yapılandırmasını okur; parolalar ve anahtarlar müşterinin sunucusunda çıkarılır ([Müşteri nelere izin verebilir](docs/tr/44-remote-access.md#müşteri-nelere-izin-verebilir)).
+- **Bir kopyası sürekli düşen servisler** sağlıklı yerine **Bozulmuş** görünür.
+- **Şimdi topla** sayfayı hemen yeniler; sorgular bildikleri container'ları ve pod'ları liste olarak sunar.
+- **Maliyetler** her tür kaynakta bir sekmedir; taramalar, tahminler ve kurallar makineleri de kapsar.
+- **Ortamlar** boş ya da başka bir ortamdan başlar: ayarlar değerleriyle, gizli değerler kendi değerini bekleyen adlar olarak gelir. İçe aktarma her ada ne olacağını önceden söyler; değerler kopyalanabilir, karşılaştırılabilir ve birkaçı birden silinebilir ([Başka bir ortamdan başlamak](docs/tr/41-environments-secrets.md#başka-bir-ortamdan-başlamak)).
+- **Onay istekleri** her düz ayarı şimdiki ve yeni değeriyle gösterir; içe aktarmalarda ve kopyalamalarda da ([Onaylar](docs/tr/41-environments-secrets.md#onaylar)).
+- **Değerlerini kendisi çeken sunucular** komutu doğru adresle alır; **Adresi dene**, orada wizmoni'nin mi yoksa önündeki bir katmanın mı yanıt verdiğini söyler ([Değerleri kendisi çeken sunucular](docs/tr/41-environments-secrets.md#değerleri-kendisi-çeken-sunucular)).
+- **Denetim kaydı** Amazon S3'e ve Azure Blob Storage'a da kopyalanabilir ([Denetim kaydı dışa aktarımı](docs/tr/31-security.md#denetim-kaydı-dışa-aktarımı)).
+- **Bir ürünün imaj deposu** Amazon ECR ya da Azure Container Registry de olabilir; girişler kendiliğinden sona erer. Kaydettiğinizde wizmoni girişi dener ([İmaj deposu](docs/tr/43-onprem.md#i̇maj-deposu)).
+- **Uzun sorulara ve çok sayıda dosyaya yer** — Claude'a yazdığınız her yerde sınırlar artık Claude'un kendi sınırları: yaklaşık 2.500.000 karakterlik metinler, tek mesajla 600 görsel ve PDF sayfası ya da 90 MB dosya. Fazla gelen bir istekte yanıt, ne kadar fazla olduğunu söylüyor ([Dosyalar, grafikler ve çizimler](docs/tr/11-assistant.md#dosyalar-grafikler-ve-çizimler)).
+- **Botlar**, modellerinin okuyabildiği kadar rol metni ve bilgi tutuyor. Bir mesajla kaç dosya geleceğini, boyutlarını ve Claude'un konuşmanın ne kadarını yeniden okuyacağını siz belirliyorsunuz ([Kimlik](docs/tr/38-bots.md#kimlik-bot-ona-verdiğiniz-addır)).
+- **İncelemeler** — pull request, sürüm ve çakışma incelemeleri değişikliğin yaklaşık üç katını okuyor ([Pull request'ler](docs/tr/34-delivery.md)).
+- **WhatsApp konuşmaları**, kişinin hangi mesajı, ürünü ya da reklamı kastettiğini, tepkilerini, düzelttiği ve sildiği mesajları, yeni numarasını ve kimin artık pazarlama mesajı istemediğini gösterir. Claude da bunları bilir; artık konumlara, kişi kartlarına, siparişlere ve form cevaplarına da cevap verir.
+- **WhatsApp'ın bildirdiği nedenler** ne yapılacağıyla birlikte açıkça yazılır: şablonlarda eksik kalan yer tutucuya kadar, Gateway'in ilettiklerinde de.
+- **Panoyu düzenlemek** — widget, boşluklar dahil, tuttuğunuz yere girer. Yalnızca önündekiler çekilir ve sürüklemeye devam ettiğinizde yerlerine döner. Sayfa kenarlarda kayar, Esc her şeyi eski hâline getirir, geri alma da yaptığınız her şeyi kapsar ([Panoyu düzenlemek](docs/tr/32-dashboards-views-search.md#panoyu-düzenlemek)).
+- **Metrik grafikleri** alan, çizgi, yığın ya da çubuk olarak çizilir; önceki dönemi kesikli çizgilerle, uyarı çizgilerini ve değerlerin tablosunu da gösterir ([Grafikler ve sayılar](docs/tr/32-dashboards-views-search.md#grafikler-ve-sayılar)).
+- **Bildirimler** engellemenin bir yerde çalışmadığını ve yeniden çalıştığını da söyler ([Bildirimler](docs/tr/31-security.md#bildirimler)).
+
+### Düzeltilenler
+
+- **Bir yol altında çalışan wizmoni** (`ornek.com/wizmoni` gibi): bir ortam oluşturduktan ya da seçtikten sonra adres bu yolu kaybettiği için nginx kendi 404 sayfasını gösterebiliyordu. Ortamın kendisi kaydediliyordu ([Bir yol altında nginx 404 dönüyor](docs/tr/17-troubleshooting.md#bir-yol-altında-nginx-404-dönüyor)).
+- **Onay isteyen ortamlar** bir hedefteki değerleri onaysız alıyor, içe aktarma da yalnızca ayarları değiştirebilen birinin gizli bir değeri değiştirmesine izin veriyordu. İkisi de artık gereken onayı ve yetkiyi istiyor.
+- **Bağlantı koptuğunda** Ortamlar sayfası kaydederken hata sayfasına dönüyor, yazdıklarınız da gidiyordu. Form artık açık kalıyor ve ne yapacağınızı söylüyor.
+- **İçe aktarma**, değiştirdiği bir değer için seçtiğiniz türü dikkate almıyordu.
+- **Bir proje**, gizli değerlerini Vault'ta ya da bir bulutun gizli değer deposunda tutan bir ortamı varsa silinemiyordu.
+- **Docker container'ları** sağlık kontrolü yoksa ya da hâlâ başlıyorsa hazır değil görünüyordu. Bellekleri dosya önbelleğini de sayıyordu, bu yüzden veritabanları neredeyse dolu, bir işlemciden azıyla çalışan container'lar ise boşta görünüyordu.
+- **Duran ve adı değişen container'lar** nedeni söylenmeden sayfadan kayboluyor, birkaç container'ı olan bir servis bazen hiç okunamıyordu.
+- **Bir job'ın her çalışması** deploy sayılıyordu. Bu, deploy listesini dolduruyor ve job'ın bulgularını bekletiyordu ([Deploy'lar](docs/tr/27-reliability.md#deploylar)).
+- **Bir servisi yeniden boyutlandıran akış**, boyut `1000m` ve `1` gibi başka biçimde yazılmışsa her çalışmada aynı boyutu yeniden veriyordu. Artık hiçbir şeyi değiştirmiyor ve bunu söylüyor.
+- **WhatsApp şablonları** doğru yapılandırıldığı hâlde Meta'da da Gateway'de de gönderilemiyordu. WhatsApp Yöneticisi'nin gösterdiği gibi numarayla yazılan yer tutucular değerleri olmadan gidiyordu. İki kez kullanılan yer tutucular, yol içeren bağlantılar, `en_US` yanında `en` ve görselli, konumlu ya da ürünlü başlıklar da yanlıştı.
+- **Reddedilen tek bir WhatsApp mesajı** bütün numarayı bozuk gösteriyor, gönderilemeyen bir karşılama da botun hiç cevap vermemesine yol açıyordu.
+- **Bir sipariş**, şablonun katalog düğmesinden geldiğinde akışı ilerletmiyordu.
+- **Günlük sınır yanıtı** sonraki her mesajda yeniden gidiyor, o mesajlar da konuşmada görünmüyordu.
+- **Bir botun konuşmalarında arama**, `%` ya da `_` yazıldığında bunları içermeyen konuşmaları da getiriyordu.
+- **Çok fazla konuşması olan botlar** yavaş açılıyordu, bir arama da dakikalarca sürebiliyordu. Listeler, sayfalar ve aramalar artık kısa sürer; çok uzun sürecek bir arama bunu söyler ve bulduklarını gösterir.
+- **Widget taşımak** panoda güvenilir çalışmıyordu: widget'lar işaretçiden kayıyor, seçtiğiniz yerin yanına düşüyor, boşluklara girmiyor ve tek bir taşıma bütün panoyu yeniden diziyordu.
+- **Panoyu Claude ile değiştirmek** tamamını yeniliyordu. Claude'un yanlış yazdığı tek bir ayar planın geri kalanını, kullanımda olan bir pano adı da bütün planı kaybettiriyordu.
+- **Panodaki SQL**, panoları düzenleyebilen ama sorgu yazamayan kişilerce de kaydedilebiliyordu. Artık sorgu izni gerekiyor.
+- **Günler** sorgularda, grafiklerde ve raporlarda saatle birlikte ya da UTC'nin batısındaki saat dilimlerinde bir gün öncesi olarak görünüyordu.
+- **Grafikler** uzun tutarları ve son etiketleri kesiyor, saat etiketlerini üst üste bindiriyor ve iki çizgiye neredeyse aynı rengi veriyordu. Belirli bir dönem için paylaşılan pano da olayları göstermiyordu.
+- **Tarama sonuçları**, projenin tamamına bakan kontrollerde hesap ya da adres gibi ayrıntıları göstermiyor, bazı adımlar yanlış rolü ya da ayarı söylüyor, bir saldırı da kaynağının sayfasında iki kez listeleniyordu.
+- **Çözülen bir olay** paneldeki bildirimlerde yeni bir alarm gibi görünüyordu.
+- **Claude'un okunamayan bir yanıtı** ham veri olarak görünüyordu. Panel artık ne olduğunu söylüyor.
+- **Yüzde işaretleri** Türkçe sayfaların çoğunda sayının yanlış tarafındaydı.
+- **Denetim kaydı hedeflerinin adları** ş ve ı gibi harfler içerdiğinde kabul edilmiyordu.
+- **Bir botun sayfası** gösterdiğinden fazlasını gönderiyordu: rolü Botlar bölümünü açan ama botun her sekmesini açmayan kişiler, sayfanın verisinde webhook gizli değerlerini, anahtarların ipuçlarını, e-posta adreslerini ve bilgi bankasını bulabiliyordu. Artık yalnızca açabildikleri sekmelerin gösterdikleri gönderiliyor.
+- **Deploy ile başlayan akışlar**, API ile gönderilen ya da arka plan işleri kapalı bir konsolda not edilen deploy'larda başlamıyordu. Artık birkaç saniye içinde, her deploy için bir kez başlıyor ([Tetikleyiciler](docs/tr/08-flows.md#tetikleyiciler)).
+- **Yerleşik HTTPS proxy'sinin arkasında** bir çağıran, başka bir adresi kendi adresi gibi gösterebiliyordu. Proxy artık her zaman gerçek adresi iletiyor.
+- **Numarası olmayan bir olay adresi** hata yerine sayfanın bulunmadığını söylüyor.
+- **Mobil nöbet görünümünün** tarayıcı sekmesinde simgesi yoktu.
+- **Pencereler** yanlarına tıklayınca kapanıyor, yazdıklarınız da gidiyordu. Artık siz ×, **Vazgeç** ya da Esc ile kapatana kadar açık kalıyor; Esc yalnızca en üsttekini kapatıyor.
+
+### Yükseltme notları
+
+- On bir veritabanı migration'ı (`20261231239000_api_and_web_chat` ile `20270101000100_large_conversations` arası), container başlarken uygulanır. On altı tablo, birkaç sütun ve index ekler, hiçbir şey silmez.
+- AWS, CloudWatch'tan ve Cost Explorer'dan okunanı faturalar: ECS'teki bir API için ayda yaklaşık 3 dolar, bir RDS veritabanı için bir dolardan az, Cost Explorer'a her istek için bir sent ([Okumak neye mal olur](docs/tr/48-clouds.md#ne-kadar-günceldir-okumak-neye-mal-olur)).
+- Docker container'ları eskisinden az bellek gösterir, çünkü dosya önbelleği artık sayılmaz. Kendi belirlediğiniz eşiklere bakın.
+- Müşteri sunucularının sınırları, portları ve nedenleri gösterebilmesi için güncel betik (ajan 1.2.0) gerekir; geri kalan her şey eskisiyle de çalışır ([Betiği güncel tutmak](docs/tr/43-onprem.md#betiği-güncel-tutmak)).
+- Engelleme için seçtiğiniz Google Cloud güvenlik duvarı ya da Cloud Armor ilkesi kullanılmaya devam eder ve **Güvenlik → Ayarlar** altında bir yer olarak görünür. Engelleyen bir akışın artık en az bir yere ihtiyacı var; siz ekleyene kadar saldırıyı kaydeder, hiçbir şeyi engellemez ([Yer eklemek](docs/tr/31-security.md#yer-eklemek)).
+- Yalnızca seçili bildirimleri alan kanallar **Engelleme çalışmıyor** ve **Engelleme yeniden çalışıyor** bildirimlerini siz işaretleyene kadar almaz.
+- Derin taramalar artık kendi herkese açık adreslerinizde 46 portu da dener ve kendi sitelerinize test girdileri gönderir. Hiçbir şeyi değiştirmezler, ama loglarınızda `wizmoni-security-check` adıyla görünürler. Yeni kontrollerin bir kısmı ek okuma hakları ister ve hangisini istediğini söyler ([Neler kontrol edilir](docs/tr/31-security.md#neler-kontrol-edilir)).
+- Anthropic API ile Claude artık Anthropic'in korumalı alanında kod çalıştırabilir. Dosyalar orada 30 güne kadar kalır; ayda 1.550 ücretsiz saatten sonra bir saat 0,05 dolardır. **Ayarlar → Asistan** altından kapatabilirsiniz ([Korumalı alan](docs/tr/11-assistant.md#korumalı-alan)).
+- wizmoni'nin önündeki web sunucusu daha büyük yüklemeleri kabul etmelidir: nginx'te `client_max_body_size 100m;`.
+- Eşleştirilmiş makinelerde uzun metinler ve ondan fazla dosya için ajan 1.4.0 gerekir: `node ~/.wizmoni-agent/wizmoni-agent.mjs update`.
+- Geliştiriciler ve izleyiciler yeni **SDK** sayfalarını, botlarınız olmadan görür. İsterseniz bir rol için **Ayarlar → Roller ve izinler** altından kapatın.
+- `WIZMONI_API=on` ayarlayana kadar API sunucusu kapalıdır. Kendi nginx'inizin arkasındaysanız `/v1/` bölümünü ekleyin ([API sunucusu](docs/tr/15-docker.md#api-sunucusu)).
+- Tam güvenmediğiniz kişiler, kanallarını görmeden Botlar bölümünü açabiliyorsa WhatsApp ve Meet bağlantılarınızın doğrulama jetonlarını ve gizli değerlerini yenileyin.
+
 ## 0.1.0-beta.19
 
 ### Yeni

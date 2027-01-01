@@ -4,7 +4,6 @@ import { useRouter } from 'next/navigation';
 import type { DragEvent, KeyboardEvent, MouseEvent, ReactNode } from 'react';
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import { BODY_BLOCKS, LIMIT_BLOCKS, LINK_BLOCKS, SECTION_BLOCKS, ownText } from '@/core/help-design/blocks';
-import { MAX_DESIGN_PROMPT } from '@/core/help-design/claude';
 import { cleanCustomCss } from '@/core/help-design/css';
 import type { Block, BlockType, Components, Design, Palette } from '@/core/help-design/model';
 import {
@@ -41,8 +40,10 @@ import type { HelpCenterView } from '@/services/help/centers';
 import type { DesignPreview, HelpStudioData } from '@/services/help/design';
 import type { PublicHelpPage } from '@/services/help/public';
 import { useTranslator } from '@/shared/i18n/provider';
+import { saidText } from '@/shared/i18n/translate';
 import type { MessageKey, Translator } from '@/shared/i18n/translate';
 import { cn } from '@/shared/lib/cn';
+import { ClaudeTextarea } from '@/shared/ui/claude-text';
 import type { IconName } from '@/shared/ui/icons';
 import { Icon } from '@/shared/ui/icons';
 import { InlineMarkdown } from '@/shared/ui/markdown';
@@ -647,7 +648,7 @@ function ClaudePanel({ centerId, projectId, draft, onProposal, onClose }: { cent
       }
     >
       <div className="hs-claude">
-        <textarea className="textarea" rows={4} maxLength={MAX_DESIGN_PROMPT} value={prompt} placeholder={t('help.studio.claude.placeholder')} aria-label={t('help.studio.claude.title')} onChange={(event) => setPrompt(event.target.value)} />
+        <ClaudeTextarea className="textarea" rows={4} value={prompt} placeholder={t('help.studio.claude.placeholder')} aria-label={t('help.studio.claude.title')} onChange={(event) => setPrompt(event.target.value)} />
         <AttachField attachments={attachments} disabled={pending} hint={t('help.studio.claude.files')} />
         <Check checked={fromCurrent} label={t('help.studio.claude.fromCurrent')} onChange={setFromCurrent} />
         <div className="row wrap">
@@ -657,7 +658,7 @@ function ClaudePanel({ centerId, projectId, draft, onProposal, onClose }: { cent
           </button>
           <span className="hint">{t('help.studio.claude.hint')}</span>
         </div>
-        {error ? <Notice tone="crit">{t(error as MessageKey)}</Notice> : null}
+        {error ? <Notice tone="crit">{saidText(t, error)}</Notice> : null}
       </div>
     </Panel>
   );

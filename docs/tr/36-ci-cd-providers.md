@@ -159,5 +159,5 @@ GitHub'ın 30 günlük geri alma süresi diğer sağlayıcılarda geçerli deği
 4. **Geri alma.** Regresyon izleme senkronizasyonu işaretliyor. **Geri al** önceki geçmiş kaydını gösteriyor; otomatik senkronizasyon kapatıldıktan sonra Argo CD uygulamayı ona döndürüyor.
 
 <!-- foot -->
-← Önceki: [Job çalıştırmaları: Cloud Run job'ları ve Kubernetes CronJob'ları](35-executions.md) · [Dokümantasyon](README.md) · Sonraki: [Testler](37-tests.md) →
+← Önceki: [Job çalıştırmaları: bulut job'ları ve Kubernetes CronJob'ları](35-executions.md) · [Dokümantasyon](README.md) · Sonraki: [Testler](37-tests.md) →
 <!-- /foot -->

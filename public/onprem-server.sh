@@ -6,12 +6,12 @@ LC_ALL=C
 COPYFILE_DISABLE=1
 export LC_ALL COPYFILE_DISABLE
 
-TOOL_VERSION=1.1.0
+TOOL_VERSION=1.2.0
 STATE_NAME=.onprem
 AGENT_FILE=onprem-access.mjs
-AGENT_SHA256=b823e93e0689e71e3c04d6ec1ec57a8e9c0abe7943d2a9d29b00f32b06674f1b
+AGENT_SHA256=f639a269033ae3ca5dbe4e62abd5bd1731269be20c1efc40235320a85985d87b
 AGENT_IMAGE=node:22-alpine3.24@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a
-GRANTS='observe logs data export operate settings commands assistant'
+GRANTS='observe logs config data export operate settings commands assistant'
 UNITS=/etc/systemd/system
 STEADY=10
 SPOKEN=en
@@ -2544,6 +2544,7 @@ grant_text() {
   case $1 in
     observe) say 'see the state: services, processor, memory, disks, database sizes, running queries with their text' 'durumu görmek: servisler, işlemci, bellek, diskler, veritabanı boyutları, metinleriyle çalışan sorgular' ;;
     logs) say "read the logs of the product's services" 'ürünün servislerinin loglarını okumak' ;;
+    config) say "read the configuration of the web server in front of the product; passwords and keys are taken out on this server" 'ürünün önündeki web sunucusunun yapılandırmasını okumak; parolalar ve anahtarlar bu sunucuda çıkarılır' ;;
     data) say 'read the data in the databases; nothing can be changed' 'veritabanlarındaki verileri okumak; hiçbir şey değiştirilemez' ;;
     export) say 'take copies: backups and dumps leave this server' 'kopya almak: yedekler ve dökümler bu sunucudan dışarı çıkar' ;;
     operate) say "restart, stop and start the product's services" 'ürünün servislerini yeniden başlatmak, durdurmak, başlatmak' ;;

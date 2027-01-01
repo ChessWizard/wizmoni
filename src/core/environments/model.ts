@@ -1,7 +1,17 @@
 import { z } from 'zod';
+import { AWS_REGION } from '../aws/places';
+import type { CloudId } from '../providers/registry';
 
 export const STAGES = ['development', 'test', 'preview', 'staging', 'production'] as const;
 export type Stage = (typeof STAGES)[number];
+
+const STAGE_WORDS: Record<Stage, readonly string[]> = {
+  development: ['development', 'develop', 'dev', 'local', 'gelistirme', 'yerel'],
+  test: ['test', 'testing', 'qa'],
+  preview: ['preview', 'review', 'onizleme'],
+  staging: ['staging', 'stage', 'stg', 'uat', 'preprod', 'preproduction'],
+  production: ['production', 'prod', 'prd', 'live', 'canli', 'uretim'],
+};
 
 export const ENTRY_KINDS = ['variable', 'secret'] as const;
 export type EntryKind = (typeof ENTRY_KINDS)[number];
@@ -9,19 +19,25 @@ export type EntryKind = (typeof ENTRY_KINDS)[number];
 export const ENTRY_TYPES = ['config', 'password', 'connection', 'token', 'signing', 'certificate', 'ci'] as const;
 export type EntryType = (typeof ENTRY_TYPES)[number];
 
-export const TARGET_KINDS = ['github', 'gitlab', 'cloud_run', 'kubernetes', 'docker', 'env_file', 'customer_server'] as const;
+export const TARGET_KINDS = ['github', 'gitlab', 'cloud_run', 'aws_ecs', 'aws_lambda', 'azure_container_app', 'azure_app_service', 'kubernetes', 'docker', 'env_file', 'customer_server'] as const;
 export type TargetKind = (typeof TARGET_KINDS)[number];
 
-export const RUNTIME_TARGETS: readonly TargetKind[] = ['cloud_run', 'kubernetes', 'docker', 'customer_server'];
+export const RUNTIME_TARGETS: readonly TargetKind[] = ['cloud_run', 'aws_ecs', 'aws_lambda', 'azure_container_app', 'azure_app_service', 'kubernetes', 'docker', 'customer_server'];
 export const CI_TARGETS: readonly TargetKind[] = ['github', 'gitlab'];
 
-export const STORE_KINDS = ['gcp', 'vault'] as const;
+export const STORE_KINDS = ['gcp', 'aws', 'azure', 'vault'] as const;
 export type StoreKind = (typeof STORE_KINDS)[number];
+
+/** The cloud whose connection a store signs in with; Vault has a secret of its own. */
+export const STORE_CLOUD: Record<StoreKind, CloudId | null> = { gcp: 'gcp', aws: 'aws', azure: 'azure', vault: null };
 
 export const MAX_VALUE_BYTES = 48 * 1024;
 export const MAX_ENTRIES = 500;
 export const KEY_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 export const ROTATE_DAYS = [30, 60, 90, 180, 365] as const;
+
+export const REQUEST_FACTS = ['overwrites', 'secretValues', 'secretNames'] as const;
+export type RequestFact = (typeof REQUEST_FACTS)[number];
 
 export interface TypeGuide {
   kind: EntryKind;
@@ -62,6 +78,17 @@ export function slugOf(name: string): string {
     .replace(/-+$/, '');
 }
 
+/** The kind an environment's name speaks of, as "EU production" does of production. */
+export function stageOf(name: string): Stage | null {
+  const words = slugOf(name).split('-');
+  const pairs = words.slice(1).map((word, at) => words[at] + word);
+  for (const word of [...pairs, ...words]) {
+    const stage = STAGES.find((item) => STAGE_WORDS[item].includes(word));
+    if (stage) return stage;
+  }
+  return null;
+}
+
 export const environmentInputSchema = z.object({
   name: z.string().trim().min(1, 'env.error.name').max(60, 'env.error.name'),
   stage: z.enum(STAGES),
@@ -91,11 +118,33 @@ export const importInputSchema = z.object({
 });
 export type ImportInput = z.infer<typeof importInputSchema>;
 
+export const adoptPicksSchema = z.array(z.object({ name: z.string().min(1).max(255), type: z.enum(ENTRY_TYPES) })).min(1, 'env.error.importEmpty').max(MAX_ENTRIES, 'env.error.tooMany');
+export type AdoptPick = z.infer<typeof adoptPicksSchema>[number];
+
+export const copyInputSchema = z.object({
+  from: z.string().min(1).max(60),
+  keys: z.array(keySchema).min(1, 'env.error.importEmpty').max(MAX_ENTRIES, 'env.error.tooMany'),
+  secrets: z.boolean().default(false),
+  overwrite: z.boolean().default(false),
+});
+export type CopyInput = z.infer<typeof copyInputSchema>;
+
 const objectName = z.string().trim().min(1, 'env.error.targetName').max(120, 'env.error.targetName');
 
 export const githubTargetSchema = z.object({ scope: z.enum(['environment', 'repository']), environment: z.string().trim().max(255).default('') }).refine((value) => value.scope === 'repository' || value.environment.length > 0, { message: 'env.error.githubEnvironment' });
 export const gitlabTargetSchema = z.object({ scope: z.string().trim().min(1).max(255).default('*'), protected: z.boolean().default(false) });
 export const cloudRunTargetSchema = z.object({ secretMode: z.enum(['reference', 'plain']).default('reference'), container: z.string().trim().max(120).default('') });
+export const ecsTargetSchema = cloudRunTargetSchema;
+export const lambdaTargetSchema = z.object({ moveAlias: z.boolean().default(true) });
+export const containerAppTargetSchema = cloudRunTargetSchema.extend({
+  identity: z
+    .string()
+    .trim()
+    .max(400)
+    .regex(/^(?:|system|\/subscriptions\/.+\/userAssignedIdentities\/[^/\s]+)$/i, 'env.error.identity')
+    .default(''),
+});
+export const siteTargetSchema = z.object({ secretMode: z.enum(['reference', 'plain']).default('plain') });
 export const kubernetesTargetSchema = z.object({
   secretName: z.string().trim().regex(/^[a-z0-9]([-a-z0-9.]{0,250}[a-z0-9])?$/, 'env.error.kubeName'),
   configName: z.string().trim().regex(/^[a-z0-9]([-a-z0-9.]{0,250}[a-z0-9])?$/, 'env.error.kubeName'),
@@ -119,6 +168,10 @@ export const TARGET_SCHEMAS = {
   github: githubTargetSchema,
   gitlab: gitlabTargetSchema,
   cloud_run: cloudRunTargetSchema,
+  aws_ecs: ecsTargetSchema,
+  aws_lambda: lambdaTargetSchema,
+  azure_container_app: containerAppTargetSchema,
+  azure_app_service: siteTargetSchema,
   kubernetes: kubernetesTargetSchema,
   docker: dockerTargetSchema,
   env_file: envFileTargetSchema,
@@ -164,6 +217,20 @@ export const vaultStoreSchema = z.object({
   roleId: z.string().trim().max(200).default(''),
   ca: z.string().max(20_000).default(''),
 });
+export const AWS_STORE_SERVICES = ['secretsmanager', 'ssm'] as const;
+export const awsStoreSchema = z.object({
+  service: z.enum(AWS_STORE_SERVICES).default('secretsmanager'),
+  region: z.string().trim().regex(AWS_REGION, 'env.store.error.region'),
+  prefix: z.string().trim().max(120).regex(/^[A-Za-z0-9_./-]*$/, 'env.store.error.awsPrefix').default(''),
+  kmsKeyId: z.string().trim().max(400).regex(/^[A-Za-z0-9:/_-]*$/, 'env.store.error.kms').default(''),
+});
+export const azureStoreSchema = z.object({
+  vault: z.string().trim().regex(/^[A-Za-z][A-Za-z0-9-]{1,22}[A-Za-z0-9]$/, 'env.store.error.vault'),
+  prefix: z.string().trim().max(60).regex(/^[A-Za-z0-9-]*$/, 'env.store.error.vaultPrefix').default(''),
+});
+export const STORE_SCHEMAS = { gcp: gcpStoreSchema, aws: awsStoreSchema, azure: azureStoreSchema, vault: vaultStoreSchema } as const;
+export type AwsStoreConfig = z.infer<typeof awsStoreSchema>;
+export type AzureStoreConfig = z.infer<typeof azureStoreSchema>;
 export type GcpStoreConfig = z.infer<typeof gcpStoreSchema>;
 export type VaultStoreConfig = z.infer<typeof vaultStoreSchema>;
 

@@ -9,19 +9,24 @@ import type { Severity } from '@/core/rules/types';
 import type { ScanArea, ScanDepth } from '@/core/security/checks';
 import { SCAN_AREAS, SCAN_DEPTHS, SECURITY_CHECKS, withinDepth } from '@/core/security/checks';
 import type { ScanNotify, ScanResource, ScanScope } from '@/core/security/scans';
-import { DAILY_CRON, plannedChecks, readNotify, readScope } from '@/core/security/scans';
-import { useTranslator } from '@/shared/i18n/provider';
+import { DAILY_CRON, plannedChecks, readNotify, readReportSettings, readScope } from '@/core/security/scans';
+import type { ScanReportSettings } from '@/core/security/report-settings';
+import { ownCheckKey } from '@/core/security/results';
+import { useLocale, useTranslator } from '@/shared/i18n/provider';
 import { useNow, useTimeZone } from '@/shared/lib/clock';
 import { useFormat } from '@/shared/lib/format';
 import { cn } from '@/shared/lib/cn';
 import { HelpTip } from '@/shared/ui/help-tip';
 import { Icon } from '@/shared/ui/icons';
 import { Modal, Segmented } from '@/shared/ui/interactive';
+import { Chip } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
 import { ResourceMark } from '@/shared/ui/tech-logos';
+import type { OwnCheckOption } from '@/services/security/own-checks';
 import type { ScanProfileRow } from '@/services/security/scans';
 import type { ScanActionResult } from '../scan-actions';
 import { saveProfileAction, startScanAction } from '../scan-actions';
+import { ReportSettingsFields } from './report-parts';
 import { AREA_ICON, OwaspTag, Outcome, useDynamic } from './scan-bits';
 
 export interface ScanResourceOption extends ScanResource {
@@ -34,6 +39,12 @@ export interface ChannelOption {
   name: string;
   kind: string;
   enabled: boolean;
+}
+
+export interface ScanOptions {
+  resources: ScanResourceOption[];
+  channels: ChannelOption[];
+  own: OwnCheckOption[];
 }
 
 const PRESETS = { daily: DAILY_CRON, weekdays: '20 3 * * 1-5', weekly: '20 3 * * 1', monthly: '20 3 1 * *', sixHours: '20 */6 * * *' } as const;
@@ -72,22 +83,22 @@ export function ScanDialog({
   projectId,
   mode,
   initial,
-  resources,
-  channels,
+  options,
   only,
   onClose,
 }: {
   projectId: string;
   mode: 'profile' | 'once';
   initial?: ScanProfileRow | null;
-  resources: ScanResourceOption[];
-  channels: ChannelOption[];
+  options: ScanOptions;
   only?: string;
   onClose: () => void;
 }) {
+  const { resources, channels, own } = options;
   const t = useTranslator();
   const say = useDynamic();
   const format = useFormat();
+  const locale = useLocale();
   const router = useRouter();
   const now = useNow();
   const zone = useTimeZone();
@@ -95,6 +106,7 @@ export function ScanDialog({
   const [name, setName] = useState(initial ? say(initial.name, undefined, initial.name) : mode === 'once' ? t('security.scan.onceName') : '');
   const [scope, setScope] = useState<ScanScope>(initial?.scope ?? readScope(only ? { resourceIds: [only] } : {}));
   const [notify, setNotify] = useState<ScanNotify>(initial?.notify ?? readNotify(mode === 'once' ? { off: true } : {}));
+  const [report, setReport] = useState<ScanReportSettings>(initial?.report ?? { ...readReportSettings({}), language: locale });
   const [cron, setCron] = useState(initial?.cron ?? DAILY_CRON);
   const [timeZone, setTimeZone] = useState(initial?.timeZone ?? zone ?? 'UTC');
   const [custom, setCustom] = useState(presetOf(initial?.cron ?? DAILY_CRON) === 'custom');
@@ -111,7 +123,7 @@ export function ScanDialog({
     return [...counts.entries()];
   }, [single]);
   const effective: ScanScope = { ...scope, kinds: reach === 'kinds' ? scope.kinds : [], resourceIds: reach === 'resources' ? scope.resourceIds : [] };
-  const planned = plannedChecks(effective, resources);
+  const planned = plannedChecks(effective, resources, own);
   const spec = parseCron(cron);
   const upcoming = spec ? nextRuns(spec, timeZone, now, 3) : [];
   const incomplete = (reach === 'kinds' && !scope.kinds.length) || (reach === 'resources' && !scope.resourceIds.length);
@@ -126,7 +138,7 @@ export function ScanDialog({
 
   const submit = () =>
     start(async () => {
-      const outcome = mode === 'once' ? await startScanAction(projectId, { name, scope: effective, notify }) : await saveProfileAction(projectId, initial?.id ?? null, { name, enabled, cron, timeZone, scope: effective, notify });
+      const outcome = mode === 'once' ? await startScanAction(projectId, { name, scope: effective, notify, report }) : await saveProfileAction(projectId, initial?.id ?? null, { name, enabled, cron, timeZone, scope: effective, notify, report });
       setResult(outcome);
       if ('ok' in outcome) {
         onClose();
@@ -235,7 +247,10 @@ export function ScanDialog({
             </summary>
             <div className="sec-checks">
               {SCAN_AREAS.filter(areaOn).map((area) => {
-                const checks = SECURITY_CHECKS.filter((check) => check.area === area && withinDepth(check, scope.depth));
+                const checks = [
+                  ...own.filter((check) => check.area === area).map((check) => ({ key: ownCheckKey(check.id), name: check.name, owasp: check.owasp, own: true })),
+                  ...SECURITY_CHECKS.filter((check) => check.area === area && withinDepth(check, scope.depth)).map((check) => ({ key: check.key, name: say(`scan.check.${check.key}`), owasp: check.owasp, own: false })),
+                ];
                 if (!checks.length) return null;
                 return (
                   <div key={area} className="stack" style={{ gap: 6 }}>
@@ -243,7 +258,8 @@ export function ScanDialog({
                     {checks.map((check) => (
                       <label key={check.key} className="check">
                         <input type="checkbox" checked={!scope.off.includes(check.key)} onChange={() => setScope({ ...scope, off: toggled(scope.off, check.key) })} />
-                        <span className="grow">{say(`scan.check.${check.key}`)}</span>
+                        <span className="grow">{check.name}</span>
+                        {check.own ? <Chip tone="accent">{t('security.own.mark')}</Chip> : null}
                         <OwaspTag risk={check.owasp} />
                       </label>
                     ))}
@@ -339,6 +355,7 @@ export function ScanDialog({
             </>
           )}
         </fieldset>
+        <ReportSettingsFields value={report} messages={!notify.off} onChange={setReport} />
         {result && 'error' in result ? <Outcome result={result} /> : null}
       </div>
     </Modal>

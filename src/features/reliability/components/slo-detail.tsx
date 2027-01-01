@@ -42,7 +42,7 @@ export function SloDetailView({ detail, markers }: { detail: SloDetail; markers:
             <BudgetBar remaining={detail.remaining} />
             <Kv
               items={[
-                [t('slo.field.objective'), `${format.number(detail.objective, 3)}% · ${t('slo.days', { n: detail.windowDays })}`],
+                [t('slo.field.objective'), `${format.percent(detail.objective / 100, 3)} · ${t('slo.days', { n: detail.windowDays })}`],
                 [t('slo.consumed'), detail.total > 0 ? sloSummary(detail, t, format) : t('slo.noData')],
                 [t('slo.exhaustion'), detail.hoursLeft === null ? t('slo.notExhausting') : t('slo.exhaustsIn', { hours: format.number(detail.hoursLeft, 1) })],
                 [t('slo.evaluatedUntil'), detail.evaluatedUntil ? format.dateTime(detail.evaluatedUntil) : '—'],
@@ -83,7 +83,7 @@ export function SloDetailView({ detail, markers }: { detail: SloDetail; markers:
       <Panel title={t('slo.burndown')} icon="activity">
         <AreaChart
           series={[{ label: t('slo.remaining'), color: 'var(--chart-1)', points: detail.daily.filter((day) => day.remaining !== null).map((day) => ({ at: day.at, value: Math.max(0, (day.remaining ?? 0) * 100) })) }]}
-          format={(value) => `${format.number(value, 0)}%`}
+          format={(value) => format.percent(value / 100, 0)}
           empty={t('slo.noData')}
           maxValue={100}
           markers={markers}
@@ -95,7 +95,7 @@ export function SloDetailView({ detail, markers }: { detail: SloDetail; markers:
             { label: t('slo.sli'), color: 'var(--chart-2)', points: detail.hourly.filter((hour) => hour.sli !== null).map((hour) => ({ at: hour.at, value: (hour.sli ?? 0) * 100 })) },
             { label: t('slo.field.objective'), color: 'var(--chart-4)', points: detail.hourly.length ? [detail.hourly[0], detail.hourly[detail.hourly.length - 1]].map((hour) => ({ at: hour.at, value: objective * 100 })) : [] },
           ]}
-          format={(value) => `${format.number(value, 2)}%`}
+          format={(value) => format.percent(value / 100, 2)}
           empty={t('slo.noData')}
           maxValue={100}
           gapMs={2 * 3_600_000}

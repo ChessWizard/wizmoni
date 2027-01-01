@@ -29,6 +29,7 @@ A small program, the agent, runs on the customer's server: in a container, or as
 |---|---|---|
 | `observe` | See the services, the processor, memory and disks of the server, database sizes, connections, locks and statistics | Always included; taking it back takes back everything. The text of running and slow queries is part of it, and can contain values |
 | `logs` | Read what the product's services print | Lines are passed on as they are |
+| `config` | Read the configuration of the web server in front of the product, which its page and its security checks use | Passwords, keys and tokens are taken out on the customer's server, before anything leaves it. An access that was opened with an older script does not have this permission until the customer allows it |
 | `data` | Ask PostgreSQL, ClickHouse, Redis and NATS questions that can only read | Nothing can be written. The tables in which a database keeps its own users and passwords stay closed |
 | `export` | Take backups and database dumps | The copy leaves the customer's server |
 | `operate` | Restart, stop and start the product's services | Nothing can be created or removed. The services of a Docker stack can only be restarted |
@@ -99,6 +100,8 @@ You see the same log under **Activity log**. It is read from the server at that 
 
 wizmoni recognises them by image, settings, name and ports, says why, and lets you change the kind before adding ([Recognising and changing a kind](03-projects-resources.md#recognising-and-changing-a-kind)). Containers that only prepare or check others are marked as helpers and are not selected. The images and ports come from the agent. An agent from before 0.1.0-beta.19 does not report them, so wizmoni goes by the names until the script on the server is updated.
 
+The page of the server lists every container or systemd service with its state, processor and memory beside its own limits, ports, restarts, and why it stopped: the exit code, too little memory, or the error Docker gave. The **Remote access** tab says how many copies of a service run, for example *2 of 3 copies run*. Limits, ports and reasons need version 1.2.0 of the agent; with an older one the tab says so, and [the script on the server](43-onprem.md#keeping-the-script-current) has to be replaced.
+
 They have the same pages, findings, queries, logs, checks and backups as your own resources. What is different:
 
 - **No password is entered.** The agent signs in to the databases on the server and wizmoni never sees how.
@@ -132,7 +135,7 @@ Without `assistant`, nothing about the resources of this server is sent to Claud
 - **The agent takes no code.** Nothing sent through the connection can change it. The script on the server starts it only when its file has the hash that the script knows. The script itself changes only with a signed release, or when somebody replaces it on the server.
 - **It can do little on the server.** Its container is read-only and has no privileges, no open port and at most 384 MB of memory. As a systemd service it has the same limits: it can only read the server's files and has no capabilities. It writes only its log and the tasks for settings and commands.
 - **Passwords stay.** In PostgreSQL the agent makes two users of its own that can only read, `onprem_access` and `onprem_access_data`. Pausing, ending or running out of time removes them. For the other databases it uses the login the service already has and lets only reading requests through. wizmoni receives none of these passwords.
-- **Every statement is checked** by the agent, not by wizmoni: only statements that read, no functions that reach files or other servers, only known commands of Redis and NATS, and of Docker and systemd only the product's own services. Environment values and command lines are masked in what they say.
+- **Every statement is checked** by the agent, not by wizmoni: only statements that read, no functions that reach files or other servers, only known commands of Redis and NATS, and of Docker and systemd only the product's own services. Environment values and command lines are masked in what they say. Of a container's files only the configuration folders of the known web servers can be read, with `config`; private keys and password files in them are never sent.
 - **Settings and commands** are carried out by the script on the server, which checks the permission again. New values wait for it in the server's memory (`/run`), not on the disk; where they are kept afterwards is up to your product.
 
 wizmoni keeps its key of the connection (encrypted), the names of the services and what is allowed. Metrics are stored as for other resources; data, log lines and the activity log are not.
@@ -219,6 +222,7 @@ You can end the access as well: **End the access** cuts it at once, and only the
 | **Does not answer** | On the server, `access` says why the agent is not connected; `access resume` starts it again |
 | **Time is over** | The customer extends it with `access until 90d` |
 | *Reading the data is not allowed, only the state of the server.* | The customer has not allowed `data`. They can, with `access allow data` |
+| *Reading the configuration is not allowed on this server.* | The customer has not allowed `config`. They can, with `access allow config` |
 | *Only the environment, the limits and the ports of the services can be changed from outside.* | The setting is also used elsewhere in the Compose file. Change it on the server, or name it in `settings.structural` of your product |
 | *These settings can be changed only on the customer's server.* | Your product fixed them in `settings.fixed`, or they would affect more than the product |
 | *The services were not healthy with the new settings, so the server went back to the former ones.* | Look at the service named beside it and at the value you sent. The log of the attempt is on the server under `.onprem/log` |

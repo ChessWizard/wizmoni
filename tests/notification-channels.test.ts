@@ -13,7 +13,7 @@ import {
   readChannelConfig,
 } from '@/core/notifications/channels';
 import type { ChannelConfig } from '@/core/notifications/channels';
-import { NOTIFICATION_GROUPS, channelWants } from '@/core/notifications/types';
+import { NOTIFICATION_GROUPS, channelWants, slackPayload } from '@/core/notifications/types';
 import type { SlackMessageInput } from '@/core/notifications/types';
 import type { DeliveryContext } from '@/services/notifications/deliver';
 import { channelTakes, deliver, emailHtml, opsgenieAlert, pagerDutyEvent, plainText, webhookSignature } from '@/services/notifications/deliver';
@@ -120,6 +120,8 @@ describe('routing notifications to channels', () => {
     expect(alertKey({ incidentId: 'i7', findingId: 'f1', notificationId: 'n1', kind: 'finding.opened' })).toBe('wizmoni-finding-f1');
     expect(alertKey({ incidentId: 'i7', notificationId: 'n1', kind: 'backup.failed' })).toBe('wizmoni-incident-i7');
     expect(alertKey({ notificationId: 'n1', kind: 'backup.failed' })).toBe('wizmoni-backup.failed-n1');
+    expect([pagingAction('blocking.failed'), pagingAction('blocking.restored')]).toEqual(['trigger', 'resolve']);
+    expect(alertKey({ notificationId: 'n1', kind: 'blocking.failed', alert: 'blocking-p4' })).toBe(alertKey({ notificationId: 'n2', kind: 'blocking.restored', alert: 'blocking-p4' }));
     expect(channelTakes({ kind: 'pagerduty', routingKey: KEY }, 'analysis.ready')).toBe(false);
     expect(channelTakes({ kind: 'slack', url: 'https://hooks.slack.com/x' }, 'analysis.ready')).toBe(true);
   });
@@ -141,6 +143,19 @@ describe('routing notifications to channels', () => {
     expect(text).toContain('1. Raise maxmemory');
     expect(text).not.toContain('Owner:');
     expect(text).toContain('Acknowledge: https://ops.example.com/ack/t');
+  });
+
+  it('hands links to files over in every kind of message, and nothing where there are none', () => {
+    const files = { title: 'Report <files>', links: [{ url: 'https://ops.example.com/r/pdf?key=1&x=2', label: 'PDF & more' }, { url: 'https://ops.example.com/r/sarif', label: 'SARIF results' }] };
+    const carrying = { ...message, files };
+    const slack = JSON.stringify(slackPayload(carrying));
+    expect(slack).toContain('*Report &lt;files&gt;*');
+    expect(slack).toContain('<https://ops.example.com/r/pdf?key=1&x=2|PDF &amp; more>');
+    expect(emailHtml(carrying)).toContain('<a href="https://ops.example.com/r/pdf?key=1&amp;x=2"');
+    expect(plainText(carrying)).toContain('Report <files>\n- PDF & more: https://ops.example.com/r/pdf?key=1&x=2\n- SARIF results: https://ops.example.com/r/sarif');
+    expect(pagerDutyEvent(KEY, 'trigger', carrying, context, 'k')).toMatchObject({ links: [{ text: 'Open the incident' }, { text: 'Acknowledge' }, { href: files.links[0].url, text: 'PDF & more' }, { text: 'SARIF results' }] });
+    expect(JSON.stringify(slackPayload(message))).not.toContain('Report');
+    expect(emailHtml({ ...message, files: { title: 'Report', links: [] } })).not.toContain('Report');
   });
 });
 
@@ -185,6 +200,9 @@ describe('webhook delivery', () => {
     expect(headers['content-type']).toBe('application/json');
     expect(headers['x-wizmoni-signature']).toBe(`sha256=${createHmac('sha256', 'sig-secret').update(`${timestamp}.${body}`).digest('hex')}`);
     expect(webhookSignature('sig-secret', timestamp, body)).toBe(headers['x-wizmoni-signature']);
+    expect(JSON.parse(body)).not.toHaveProperty('files');
+    await deliver({ kind: 'webhook', url, signingSecret: '', headers: [] }, { ...message, files: { title: 'Report', links: [{ url: 'https://ops.example.com/r/pdf', label: 'PDF document' }] } }, context);
+    expect(JSON.parse(requests[1].body).files).toEqual([{ url: 'https://ops.example.com/r/pdf', label: 'PDF document' }]);
     expect(JSON.parse(body)).toMatchObject({ version: 1, kind: 'incident.opened', incidentId: 'i7', resource: 'redis-primary', actionLink: 'https://ops.example.com/ack/t', facts: [{ label: 'Incident', value: '#7 · Open' }] });
   });
 

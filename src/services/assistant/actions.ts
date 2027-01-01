@@ -2,16 +2,18 @@ import type { AssistantAction } from '@prisma/client';
 import type { ActionChange, ActionInput, ActionKind, ActionPreview, ActionStatus, ActionView, ComponentPatch } from '@/core/claude/console';
 import { ACTION_KINDS, ACTION_STATUSES, actionExpired, actionInputSchema, blockedConfigPath, configLeaves, mergeConfig, shownValue, valueAt } from '@/core/claude/console';
 import { ruleByKey } from '@/core/rules/catalog';
-import { parseRange, rangeText } from '@/core/net/cidr';
 import { configSchemaFor } from '@/core/resources/kinds';
+import { placeTitle } from '@/core/security/block-places';
+import { plainAddress } from '@/core/security/block-refusal';
+import { isWanted } from '@/core/security/blocks';
 import type { StatusComponent } from '@/core/status/model';
 import { prisma } from '@/services/db/client';
 import { incidentByNumber } from '@/services/incidents/read';
 import { listResources } from '@/services/resources/repo';
 import { attackById } from '@/services/security/attacks';
-import { listBlocks, planBlock } from '@/services/security/blocks';
+import { blockPlaces } from '@/services/security/block-places';
+import { listBlocks, planBlocks } from '@/services/security/blocks';
 import { runningScan } from '@/services/security/engine';
-import { securitySettings } from '@/services/security/scan';
 import { scanProfiles } from '@/services/security/scans';
 import { statusBoard } from '@/services/status/incidents';
 import { statusSettings } from '@/services/status/page';
@@ -30,6 +32,7 @@ export interface ActionRefs {
   resourceIds?: string[];
   addresses?: string[];
   blockIds?: string[];
+  placeIds?: string[];
   attackId?: string;
   display?: { shown: boolean; impact: string | null; publicTitle: string; components: string[] };
   before?: unknown;
@@ -243,29 +246,28 @@ async function previewOf(project: Project, input: ActionInput): Promise<{ previe
     }
     case 'security.block': {
       const attack = input.attack ? await attackOf(project.id, input.attack) : null;
-      const { blocking } = await securitySettings(project.id);
-      const hours = input.hours ?? blocking.hours;
-      const changes: (ActionChange | null)[] = [];
-      const wanted: string[] = [];
-      for (const address of [...new Set(input.addresses)]) {
-        const plan = await planBlock(project.id, address);
-        if (plan.refusal) throw new ActionRejected(`${plan.address}: ${translateDynamic('en', plan.refusal, { address: plan.address }, plan.refusal)}`);
-        wanted.push(plan.address);
-        changes.push(change(plan.address, 'open', hours === 0 ? 'blocked until lifted' : `blocked for ${hours} h`));
-      }
-      changes.push(change('method', undefined, translateDynamic('en', `security.block.method.${blocking.method}`, undefined, blocking.method)));
-      return { preview: { target: attack ? `${attack.type} · ${attack.resourceName}` : wanted.join(', '), changes: present(changes) }, refs: { addresses: wanted, ...(attack ? { attackId: attack.id } : {}) } };
+      const named = (key: string) => translateDynamic('en', key, undefined, key);
+      const all = input.places ? await blockPlaces(project.id) : [];
+      const placeIds = input.places?.map((name) => {
+        const found = all.find((place) => [placeTitle(place, named), place.resourceName].some((title) => title?.toLowerCase() === name.toLowerCase()));
+        if (!found) throw new ActionRejected(`There is no place to block in called "${name}". The places are: ${all.map((place) => placeTitle(place, named)).join(', ') || 'none'}.`);
+        return found.id;
+      });
+      const plan = await planBlocks(project.id, input.addresses, { placeIds });
+      const refused = plan.blocks.flatMap((block) => block.refusal ?? []);
+      if (refused.length) throw new ActionRejected(refused.map((item) => `${item.address}: ${translateDynamic('en', item.key, item.params, item.key)}`).join(' '));
+      const hours = input.hours ?? plan.settings.hours;
+      const wanted = plan.blocks.map((block) => block.address);
+      const where = plan.places.map((place) => placeTitle(place, named)).join(', ') || 'only noted, because no place to block in is set up: the user pastes the lines on their server';
+      const changes = [...wanted.map((address) => change(address, 'open', hours === 0 ? 'blocked until lifted' : `blocked for ${hours} h`)), change('where', undefined, where)];
+      return { preview: { target: attack ? `${attack.type} · ${attack.resourceName}` : wanted.join(', '), changes: present(changes) }, refs: { addresses: wanted, ...(placeIds ? { placeIds } : {}), ...(attack ? { attackId: attack.id } : {}) } };
     }
     case 'security.unblock': {
-      const active = (await listBlocks(project.id, { limit: 500 })).filter((block) => block.status === 'ACTIVE');
-      const rows = [...new Set(input.addresses)].map((address) => {
-        const range = parseRange(address);
-        const text = range ? rangeText(range) : address;
-        const found = active.filter((block) => block.address === text);
-        if (!found.length) throw new ActionRejected(`${address} is not blocked.`);
-        return found;
-      }).flat();
-      return { preview: { target: rows.map((block) => block.address).join(', '), changes: rows.map((block) => ({ field: block.address, from: 'blocked', to: 'open' })) }, refs: { blockIds: rows.map((block) => block.id) } };
+      const wanted = [...new Set(input.addresses.map(plainAddress))];
+      const rows = (await listBlocks(project.id, { addresses: wanted, limit: 500 })).filter((block) => isWanted(block.status));
+      const missing = wanted.filter((address) => !rows.some((block) => block.address === address));
+      if (missing.length) throw new ActionRejected(`Not blocked: ${missing.join(', ')}.`);
+      return { preview: { target: wanted.join(', '), changes: wanted.map((address) => ({ field: address, from: 'blocked', to: 'open' })) }, refs: { blockIds: rows.map((block) => block.id) } };
     }
     case 'security.dismiss': {
       const attack = await attackOf(project.id, input.attack);

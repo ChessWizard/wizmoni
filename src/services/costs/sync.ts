@@ -1,10 +1,14 @@
 import type { BillingSourceConfig } from '@/core/costs/billing';
-import { billingLine, billingSql, FULL_EVERY_MS, partitionMissing, RECENT_DAYS, SYNC_EVERY_MS } from '@/core/costs/billing';
+import type { BillingLine } from '@/core/costs/billing';
+import { billingLine, billingSql, FULL_EVERY_MS, partitionMissing, RECENT_DAYS } from '@/core/costs/billing';
+import type { CostSourceKind, ExplorerConfig, ManagementConfig } from '@/core/costs/clouds';
+import { COST_SOURCE_KINDS, SOURCE_WAIT } from '@/core/costs/clouds';
 import { addDays, dayAt, dayKey, monthStart } from '@/core/costs/query';
 import { describeError } from '@/core/format/errors';
 import { prisma } from '@/services/db/client';
 import type { BqParam } from '@/services/gcp/bigquery';
 import { bigQuery } from '@/services/gcp/bigquery';
+import { explorerCosts, managementCosts } from './clouds';
 
 export interface SyncOutcome {
   sourceId: string;
@@ -42,7 +46,43 @@ export async function testBillingSource(credentialId: string, config: BillingSou
   return { bytes: result.bytesProcessed };
 }
 
-export function syncWindow(source: { lastSyncAt: Date | null; lastFullAt: Date | null; config: BillingSourceConfig }, now: number, force: 'auto' | 'recent' | 'full'): { from: string; to: string; full: boolean } {
+interface SyncWindow {
+  from: string;
+  to: string;
+  full: boolean;
+}
+
+interface SourceReading {
+  lines: BillingLine[];
+  bytes: number | null;
+  warning: string | null;
+}
+
+type StoredSource = { id: string; credentialId: string | null; config: unknown };
+
+const READERS: Record<CostSourceKind, (source: StoredSource, window: SyncWindow, now: number) => Promise<SourceReading>> = {
+  'gcp-billing-export': async (source, window) => {
+    const result = await runQuery(source.credentialId, source.config as BillingSourceConfig, window.from, addDays(window.to, 1), false);
+    return { lines: result.rows.flatMap((row) => billingLine(row) ?? []), bytes: result.bytesBilled || result.bytesProcessed, warning: null };
+  },
+  'aws-cost-explorer': async (source, window, now) => ({ ...(await explorerCosts(source, source.config as ExplorerConfig, window, dayKey(now))), bytes: null }),
+  'azure-cost-management': async (source, window) => ({ ...(await managementCosts(source.credentialId, source.config as ManagementConfig, window)), bytes: null }),
+};
+
+/** One day of a source, to see whether it can be read and what it says. */
+export async function testCloudCosts(kind: Exclude<CostSourceKind, 'gcp-billing-export'>, credentialId: string, config: ExplorerConfig | ManagementConfig, now = Date.now()): Promise<{ day: string; total: number; currency: string; warning: string | null }> {
+  const day = addDays(dayKey(now), -2);
+  const { lines, warning } = await READERS[kind]({ id: 'test', credentialId, config }, { from: day, to: day, full: false }, now);
+  return { day, total: lines.reduce((sum, line) => sum + line.cost + line.credits, 0), currency: lines[0]?.currency ?? '', warning };
+}
+
+/** Cost Explorer asks the same price for a week as for two months, and moves fees of a whole month to its first day. */
+function windowOf(kind: CostSourceKind, source: Parameters<typeof syncWindow>[0], now: number, force: Parameters<typeof syncWindow>[2]): SyncWindow {
+  const early = kind === 'aws-cost-explorer' && source.lastFullAt && force !== 'full';
+  return early ? syncWindow({ ...source, lastFullAt: new Date(0) }, now, 'auto') : syncWindow(source, now, force);
+}
+
+export function syncWindow(source: { lastSyncAt: Date | null; lastFullAt: Date | null; config: { backfillDays: number } }, now: number, force: 'auto' | 'recent' | 'full'): SyncWindow {
   const today = dayKey(now);
   const backfillFrom = addDays(today, -source.config.backfillDays);
   if (!source.lastFullAt || force === 'full') return { from: backfillFrom, to: today, full: true };
@@ -56,13 +96,12 @@ export function syncWindow(source: { lastSyncAt: Date | null; lastFullAt: Date |
 export async function syncCostSource(sourceId: string, force: 'auto' | 'recent' | 'full' = 'auto', now = Date.now()): Promise<SyncOutcome | null> {
   if (running.has(sourceId)) return null;
   const source = await prisma.costSource.findUnique({ where: { id: sourceId } });
-  if (!source || source.kind !== 'gcp-billing-export') return null;
+  const kind = COST_SOURCE_KINDS.find((item) => item === source?.kind);
+  if (!source || !kind) return null;
   running.add(sourceId);
-  const config = source.config as unknown as BillingSourceConfig;
-  const window = syncWindow({ lastSyncAt: source.lastSyncAt, lastFullAt: source.lastFullAt, config }, now, force);
+  const window = windowOf(kind, { lastSyncAt: source.lastSyncAt, lastFullAt: source.lastFullAt, config: source.config as unknown as { backfillDays: number } }, now, force);
   try {
-    const result = await runQuery(source.credentialId, config, window.from, addDays(window.to, 1), false);
-    const lines = result.rows.map(billingLine).filter((line): line is NonNullable<typeof line> => line !== null);
+    const { lines, bytes, warning } = await READERS[kind](source, window, now);
     await prisma.$transaction([
       prisma.costLine.deleteMany({ where: { sourceId, day: { gte: new Date(dayAt(window.from)), lte: new Date(dayAt(window.to)) } } }),
       prisma.costLine.createMany({
@@ -85,10 +124,10 @@ export async function syncCostSource(sourceId: string, force: 'auto' | 'recent' 
       }),
       prisma.costSource.update({
         where: { id: sourceId },
-        data: { lastSyncAt: new Date(now), lastError: null, lastBytes: BigInt(Math.round(result.bytesBilled || result.bytesProcessed)), ...(window.full ? { lastFullAt: new Date(now) } : {}) },
+        data: { lastSyncAt: new Date(now), lastError: warning?.slice(0, 2000) ?? null, lastBytes: bytes === null ? null : BigInt(Math.round(bytes)), ...(window.full ? { lastFullAt: new Date(now) } : {}) },
       }),
     ]);
-    return { sourceId, lines: lines.length, from: window.from, to: window.to, bytes: result.bytesBilled || result.bytesProcessed, error: null };
+    return { sourceId, lines: lines.length, from: window.from, to: window.to, bytes: bytes ?? 0, error: warning };
   } catch (error) {
     const message = describeError(error);
     await prisma.costSource.update({ where: { id: sourceId }, data: { lastSyncAt: new Date(now), lastError: message.slice(0, 2000) } });
@@ -99,10 +138,12 @@ export async function syncCostSource(sourceId: string, force: 'auto' | 'recent' 
 }
 
 export async function costTick(now = Date.now()): Promise<void> {
-  const sources = await prisma.costSource.findMany({ where: { enabled: true, kind: 'gcp-billing-export' }, select: { id: true, lastSyncAt: true, lastError: true } });
+  const sources = await prisma.costSource.findMany({ where: { enabled: true, kind: { in: [...COST_SOURCE_KINDS] } }, select: { id: true, kind: true, lastSyncAt: true, lastFullAt: true, lastError: true } });
   for (const source of sources) {
     const age = source.lastSyncAt ? now - source.lastSyncAt.getTime() : Number.POSITIVE_INFINITY;
-    const due = source.lastError ? age >= 3_600_000 : age >= SYNC_EVERY_MS;
+    const wait = SOURCE_WAIT[source.kind as CostSourceKind];
+    const unread = source.lastError !== null && source.lastFullAt?.getTime() !== source.lastSyncAt?.getTime();
+    const due = age >= (unread ? wait.failed : wait.ok);
     if (due) await syncCostSource(source.id, 'auto', now);
   }
 }

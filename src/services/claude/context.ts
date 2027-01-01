@@ -114,7 +114,7 @@ function workerSummary(derived: WorkerDerived) {
     platform: derived.platform,
     instances: derived.instances,
     instancesSource: derived.instancesSource,
-    platformInfo: derived.platformInfo,
+    platformInfo: { ...derived.platformInfo, ...instancesOf(derived.platformInfo) },
     consumes: derived.consumes.map((item) => ({
       stream: item.stream,
       consumer: item.consumer,
@@ -185,7 +185,9 @@ function apiSummary(derived: ApiDerived) {
       ready: derived.platformInfo.ready,
       restarts: derived.platformInfo.restarts,
       revision: derived.platformInfo.revision,
+      job: derived.platformInfo.job,
       limits: { cpu: derived.platformInfo.cpuLimit, memory: derived.platformInfo.memoryLimit },
+      ...instancesOf(derived.platformInfo),
     },
     consumes: derived.consumes.map((item) => ({ stream: item.stream, consumer: item.consumer, mode: item.mode, ackPerSec: r(item.ackRate), backlog: item.backlog })),
     produces: derived.produces.map((item) => ({ stream: item.stream, subjects: item.subjects, pubPerSec: r(item.pubRate) })),
@@ -366,6 +368,21 @@ function hostSummary(info: PlatformInfo | null) {
     memory: r(info.memoryUtilization),
     limits: { cpu: info.cpuLimit, memory: info.memoryLimit },
     revision: info.revision,
+    ...instancesOf(info),
+  };
+}
+
+function withHost<T extends object>(summary: T, info: PlatformInfo | null | undefined): T & { runsIn?: ReturnType<typeof hostSummary> } {
+  return info ? { ...summary, runsIn: hostSummary(info) } : summary;
+}
+
+/** The instances with their reasons and use, the ones in trouble first; only a few when there are many. */
+function instancesOf(info: PlatformInfo) {
+  const list = info.instanceList ?? [];
+  if (!list.length && !info.note) return {};
+  return {
+    note: info.note ?? null,
+    instanceList: list.slice(0, 12).map((item) => ({ name: item.name, state: item.state, why: item.detail || undefined, exitCode: item.exitCode ?? undefined, killedForMemory: item.oom || undefined, restarts: item.restarts, startedAt: item.startedAt, cpuCores: r(item.cores, 2), cpuLimitCores: item.cpuLimit, memoryBytes: item.memory, memoryLimitBytes: item.memoryLimit, node: item.node || undefined, ports: item.ports || undefined })),
   };
 }
 
@@ -474,15 +491,15 @@ function stackSummary(derived: StackDerived) {
 export function summaryOf(derived: ResourceDerived) {
   switch (derived.kind) {
     case 'postgres':
-      return postgresSummary(derived);
+      return withHost(postgresSummary(derived), derived.platformInfo);
     case 'clickhouse':
-      return clickhouseSummary(derived);
+      return withHost(clickhouseSummary(derived), derived.platformInfo);
     case 'cluster':
       return clusterSummary(derived);
     case 'redis':
-      return redisSummary(derived);
+      return withHost(redisSummary(derived), derived.platformInfo);
     case 'nats':
-      return natsSummary(derived);
+      return withHost(natsSummary(derived), derived.platformInfo);
     case 'worker':
       return workerSummary(derived);
     case 'api':

@@ -3,7 +3,7 @@ import { z } from 'zod';
 export const CHAT_SUBJECT_KINDS = ['run', 'pull', 'workflow', 'conflict'] as const;
 export type ChatSubjectKind = (typeof CHAT_SUBJECT_KINDS)[number];
 
-export const SUBJECT_CONTEXT_LIMIT = 80_000;
+export const SUBJECT_CONTEXT_LIMIT = 200_000;
 
 export const chatSubjectSchema = z.object({
   kind: z.enum(CHAT_SUBJECT_KINDS),

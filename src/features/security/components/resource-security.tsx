@@ -11,7 +11,8 @@ import { ButtonLink, Empty, PageHead, Panel, Trail } from '@/shared/ui/primitive
 import type { AttackRow } from '@/services/security/attacks';
 import type { ScanRunRow, SecurityPosture } from '@/services/security/scans';
 import { AttackTable } from './attack-parts';
-import type { ChannelOption, ScanResourceOption } from './scan-dialog';
+import { ReportMenu } from './report-parts';
+import type { ScanOptions } from './scan-dialog';
 import { ScanDialog } from './scan-dialog';
 import { AreaBars, PlanList, PostureRing, RunTable, RunningScan } from './scan-parts';
 import { ResultGroups } from './scan-run-view';
@@ -25,8 +26,7 @@ export function ResourceSecurity({
   attacks,
   runs,
   running,
-  resources,
-  channels,
+  options,
   extra,
 }: {
   projectId: string;
@@ -37,8 +37,7 @@ export function ResourceSecurity({
   attacks: AttackRow[] | null;
   runs: ScanRunRow[] | null;
   running: ScanRunRow | null;
-  resources: ScanResourceOption[];
-  channels: ChannelOption[];
+  options: ScanOptions;
   extra?: React.ReactNode;
 }) {
   const t = useTranslator();
@@ -49,6 +48,12 @@ export function ResourceSecurity({
   const counts = posture.posture;
   const scanned = posture.checkedAt !== null;
   const active = attacks?.filter((attack) => attack.status === 'ACTIVE') ?? [];
+  const earlier = attacks?.filter((attack) => attack.status !== 'ACTIVE') ?? [];
+  const allAttacks = (
+    <ButtonLink small variant="ghost" href={`/p/${slug}/security?tab=attacks${group ? '' : `&resource=${resource.id}`}`}>
+      {t('common.viewAll')}
+    </ButtonLink>
+  );
   const shown = show === 'all' ? posture.results : posture.results.filter((row) => (row.state === 'fail' && !row.accepted) || row.state === 'error');
   return (
     <div className="page">
@@ -74,6 +79,7 @@ export function ResourceSecurity({
                 {t('security.resource.section')}
               </ButtonLink>
               {extra}
+              {scanned ? <ReportMenu projectId={projectId} of="resource" id={resource.id} /> : null}
             </div>
             <span className="xs faint">
               {posture.checkedAt !== null ? t('security.posture.checked', { ago: format.ago(posture.checkedAt) }) : null}
@@ -88,13 +94,13 @@ export function ResourceSecurity({
       </div>
 
       {active.length ? (
-        <Panel title={t('security.attacks.now')} icon="target">
+        <Panel title={t('security.attacks.now')} icon="target" actions={allAttacks}>
           <AttackTable slug={slug} rows={active} showResource={group} />
         </Panel>
       ) : null}
 
       <Panel title={t('security.plan.title')} icon="list">
-        <PlanList projectId={projectId} slug={slug} plan={posture.plan} fixes={posture.fixes} showResource={group} scanned={scanned} />
+        <PlanList projectId={projectId} slug={slug} plan={posture.plan} showResource={group} scanned={scanned} />
       </Panel>
 
       {scanned ? (
@@ -117,9 +123,9 @@ export function ResourceSecurity({
         </Panel>
       ) : null}
 
-      {attacks ? (
-        <Panel title={t('security.resource.attacks')} icon="target" actions={<ButtonLink small variant="ghost" href={`/p/${slug}/security?tab=attacks${group ? '' : `&resource=${resource.id}`}`}>{t('common.viewAll')}</ButtonLink>}>
-          {attacks.length ? <AttackTable slug={slug} rows={attacks} showResource={group} /> : <Empty title={t('security.attacks.none')} body={t('security.attacks.noneBody')} />}
+      {attacks && (earlier.length || !active.length) ? (
+        <Panel title={t(active.length ? 'security.resource.attacksEarlier' : 'security.resource.attacks')} icon="target" actions={active.length ? undefined : allAttacks}>
+          {earlier.length ? <AttackTable slug={slug} rows={earlier} showResource={group} /> : <Empty title={t('security.attacks.none')} body={t('security.attacks.noneBody')} />}
         </Panel>
       ) : null}
 
@@ -128,7 +134,7 @@ export function ResourceSecurity({
           <RunTable slug={slug} rows={runs} />
         </Panel>
       ) : null}
-      {scanning ? <ScanDialog projectId={projectId} mode="once" resources={resources} channels={channels} only={resource.id} onClose={() => setScanning(false)} /> : null}
+      {scanning ? <ScanDialog projectId={projectId} mode="once" options={options} only={resource.id} onClose={() => setScanning(false)} /> : null}
     </div>
   );
 }

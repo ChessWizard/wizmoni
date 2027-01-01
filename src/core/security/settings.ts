@@ -48,7 +48,7 @@ export type WatchSettings = z.output<typeof watchSchema>;
 
 export const acceptedRiskSchema = z.object({
   resourceId: z.string().max(60).nullable(),
-  check: z.string().max(80),
+  check: z.string().max(200),
   severity: z.enum(SEVERITIES).default('CRIT'),
   by: z.string().max(200).default(''),
   at: z.number(),

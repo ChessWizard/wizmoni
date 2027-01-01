@@ -5,6 +5,7 @@ import { connect, createServer as createTcp } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { readState } from '@/core/remote/model';
 // @ts-expect-error the agent is plain JavaScript served to customers' servers
 import * as agent from '../public/onprem-access.mjs';
 
@@ -59,6 +60,7 @@ interface Row {
   name: string;
   image?: string;
   state?: string;
+  status?: string;
   labels?: Record<string, string>;
 }
 
@@ -75,7 +77,7 @@ async function engineOf(folder: string, rows: () => Row[]) {
       calls.push({ method: request.method ?? '', path: at, body: body ? JSON.parse(body) : null });
       const json = (value: unknown, status = 200) => response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value));
       const row = rows().find((item) => at.startsWith(`/containers/${item.id}/`));
-      if (at === '/containers/json?all=true') return void json(rows().map((item) => ({ Id: item.id, Names: [`/${item.name}`], Image: item.image ?? 'web:1', State: item.state ?? 'running', Status: 'Up', Command: 'serve', Labels: item.labels ?? {} })));
+      if (at === '/containers/json?all=true') return void json(rows().map((item) => ({ Id: item.id, Names: [`/${item.name}`], Image: item.image ?? 'web:1', State: item.state ?? 'running', Status: item.status ?? 'Up', Command: 'serve', Labels: item.labels ?? {} })));
       if (row && at.endsWith('/json')) return void json({ Id: row.id, Config: { Env: [] }, HostConfig: {}, NetworkSettings: { Networks: { net: { IPAddress: '10.0.1.7' } } } });
       if (at === '/networks/docker_gwbridge') return void json({ Containers: { s1: { IPv4Address: '172.18.0.9/16' } } });
       if (at === '/services/shop_api' && request.method === 'GET') return void json({ ID: 'svc1', Version: { Index: 41 }, Spec: { Name: 'shop_api', TaskTemplate: { ForceUpdate: 2, ContainerSpec: { Image: 'api:1' } } } });
@@ -113,7 +115,7 @@ async function talk(site: Site, service: string, method: string, address: string
   const parts: Buffer[] = [];
   client.on('data', (part: Buffer) => parts.push(part)).on('error', () => undefined);
   const closed = new Promise<void>((resolve) => client.once('close', resolve));
-  void site.open(channel, { service, port: 80, by: { kind: 'person', name: 'Ada' }, purpose: 'read' });
+  void site.open(channel, { service, port: 80, by: { kind: 'person', name: 'Wizard' }, purpose: 'read' });
   client.write(`${method} ${address} HTTP/1.1\r\nhost: x\r\nconnection: close\r\ncontent-length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
   await closed;
   const [head = '', ...rest] = Buffer.concat(parts).toString('latin1').split('\r\n\r\n');
@@ -177,6 +179,26 @@ describe('what belongs to the product', () => {
     const first = changePolicy({}, 'members', ['project:shop', 'container:db']);
     expect(changePolicy(first, 'members', ['project:alpha', 'project:shop', 'container:db']).members).toEqual(['project:shop', 'container:db', 'project:alpha']);
     expect(changePolicy(first, 'members', ['container:db']).members).toEqual(['container:db']);
+  });
+});
+
+describe('a service with several copies', () => {
+  it('says how many of them run, and how a stopped one ended', async () => {
+    const folder = folderOf();
+    await engineOf(folder, () => [
+      { id: 'w1', name: 'shop-worker-1', labels: compose('shop', 'worker') },
+      { id: 'w2', name: 'shop-worker-2', state: 'restarting', status: 'Restarting (137) 12 seconds ago', labels: compose('shop', 'worker') },
+      { id: 'm1', name: 'shop-migrate-1', state: 'exited', status: 'Exited (0) 2 days ago', labels: compose('shop', 'migrate') },
+      { id: 'm2', name: 'shop-mailer-1', state: 'exited', status: 'Exited (1) 3 hours ago', labels: compose('shop', 'mailer') },
+    ]);
+    const site = siteOf(folder, ['project:shop']);
+    await site.load();
+    const told = readState(JSON.parse(JSON.stringify(await site.state()))).services.map(({ name, state, up, total, code }) => ({ name, state, up, total, code }));
+    expect(told).toEqual([
+      { name: 'worker', state: 'running', up: 1, total: 2, code: undefined },
+      { name: 'migrate', state: 'exited', up: 0, total: 1, code: 0 },
+      { name: 'mailer', state: 'exited', up: 0, total: 1, code: 1 },
+    ]);
   });
 });
 

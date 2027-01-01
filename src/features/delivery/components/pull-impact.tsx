@@ -20,6 +20,7 @@ import { Chip, Notice, Panel } from '@/shared/ui/primitives';
 import { SkeletonLines } from '@/shared/ui/skeleton';
 import { SelectBox } from '@/shared/ui/select-box';
 import { ModelPicker, useModelChoice, useModelPick } from '@/features/assistant/components/ask-claude';
+import { ExportMenu } from '@/features/claude-files/components/export-menu';
 import { analyzePullAction } from '../actions';
 import { shortSha, useErrorText } from './delivery-parts';
 import { RISK_TONE } from './pulls-view';
@@ -666,6 +667,7 @@ export function PullImpactPanel({
                 {t('delivery.pull.impact.open')}
               </button>
               <Meta analysis={current} />
+              <ExportMenu of="analysis" id={current.id} />
             </div>
             <Notes analysis={current} headSha={headSha} />
             <ImpactDialog

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { CLICKHOUSE_IMAGE, CLICKHOUSE_TAG, CONFIG_FILE, CONFIG_FOLDER, SERVER_CONFIG, accountFrom } from '@/core/bots/stores/built-in';
 import { describe, expect, it } from 'vitest';
 import { buildxArguments, digestOf, imagetoolsArguments, isImageName, parseVersion, tagsFor } from '../scripts/image.mjs';
 
@@ -131,7 +132,7 @@ describe('the server kit', () => {
   });
 
   it('keeps the installers in step: the same files, the same password rule, the same database images', () => {
-    for (const file of ['compose.yaml', 'Caddyfile', '.env.example']) {
+    for (const file of ['compose.yaml', 'Caddyfile', 'clickhouse.xml', '.env.example']) {
       expect(sh).toContain(file);
       expect(ps1).toContain(`'${file}'`);
     }
@@ -147,12 +148,12 @@ describe('the server kit', () => {
 
   it('ships every kit file into the image', () => {
     const line = dockerfile.split('\n').find((text) => text.startsWith('COPY deploy/'));
-    for (const file of ['compose.yaml', 'Caddyfile', '.env.example', 'install.sh', 'install.ps1']) expect(line).toContain(`deploy/${file}`);
+    for (const file of ['compose.yaml', 'Caddyfile', 'clickhouse.xml', '.env.example', 'install.sh', 'install.ps1']) expect(line).toContain(`deploy/${file}`);
     expect(read('.dockerignore')).toContain('!deploy/.env.example');
   });
 
   it('is plain ASCII with LF endings, so Windows PowerShell 5.1 and Linux shells read it the same', () => {
-    for (const path of ['deploy/compose.yaml', 'deploy/.env.example', 'deploy/Caddyfile', 'deploy/install.sh', 'deploy/install.ps1', 'docker/entrypoint.sh']) {
+    for (const path of ['deploy/compose.yaml', 'deploy/.env.example', 'deploy/Caddyfile', 'deploy/clickhouse.xml', 'deploy/install.sh', 'deploy/install.ps1', 'docker/entrypoint.sh']) {
       const text = read(path);
       expect([...text].filter((char) => char.charCodeAt(0) > 126), path).toEqual([]);
       if (path.endsWith('.sh')) expect(text.includes('\r'), path).toBe(false);
@@ -160,6 +161,46 @@ describe('the server kit', () => {
     const attributes = read('.gitattributes');
     expect(attributes).toContain('* text=auto eol=lf');
     expect(attributes).toContain('*.ps1 text eol=crlf');
+  });
+
+  it('carries the API server, and runs it beside the console or alone', () => {
+    const entrypoint = read('docker/entrypoint.sh');
+    expect(dockerfile).toContain('npm run api:build');
+    expect(dockerfile).toContain('/app/dist/api ./api');
+    expect(dockerfile).toContain('node /app/api/server.mjs --check');
+    expect(dockerfile).toContain('EXPOSE 3200 3201');
+    expect(entrypoint).toContain('API=/app/api/server.mjs');
+    expect(entrypoint).toContain('"${2:-}" = "api/server.mjs"');
+    expect(compose).toContain("command: ['node', 'api/server.mjs']");
+    expect(read('.dockerignore').split('\n')).toContain('dist');
+  });
+
+  it('gives the API service the same settings as the one beside the console, and never the write side of the volume', () => {
+    const service = (name: string) => new RegExp(`^  ${name}:\\n((?:    .*\\n|\\n)+)`, 'm').exec(compose)?.[1] ?? '';
+    const settings = (text: string) => [...text.matchAll(/^      (WIZMONI_\w+): (.+)$/gm)].map((match) => `${match[1]}=${match[2]}`);
+    const beside = settings(service('wizmoni'));
+    const alone = settings(service('api'));
+    expect(alone.length).toBeGreaterThan(5);
+    expect(alone.filter((line) => !beside.includes(line))).toEqual([]);
+    expect(service('api')).toContain('- data:/data:ro');
+    expect(service('wizmoni')).toContain("'${WIZMONI_API_BIND:-127.0.0.1}:${WIZMONI_API_PORT:-}:3201'");
+  });
+
+  it('sends /v1 to the API and lets no visitor choose the address it is seen from', () => {
+    const caddy = read('deploy/Caddyfile');
+    expect(caddy).toContain('handle /v1/*');
+    expect(caddy).toContain('dynamic a {$WIZMONI_API_UPSTREAM:wizmoni} 3201');
+    expect(caddy.match(/header_up X-Real-IP \{remote_host\}/g)).toHaveLength(2);
+  });
+
+  it('starts the same ClickHouse for conversations from the installers, from Compose and from the panel', () => {
+    const image = `${CLICKHOUSE_IMAGE}:${CLICKHOUSE_TAG}`;
+    expect(compose).toContain(`image: \${CLICKHOUSE_IMAGE:-${image}}`);
+    expect(example).toContain(`CLICKHOUSE_IMAGE=${image}`);
+    expect(read('deploy/clickhouse.xml')).toBe(SERVER_CONFIG);
+    expect(compose).toContain(`./clickhouse.xml:${CONFIG_FOLDER}/${CONFIG_FILE}:ro`);
+    for (const script of [sh.replaceAll('$PASSWORD@', '*@'), ps1.replaceAll('$password@', '*@')]) expect(script).toContain('http://wizmoni:*@clickhouse:8123/wizmoni');
+    expect(accountFrom('http://wizmoni:abc@clickhouse:8123/wizmoni')).toEqual({ config: { kind: 'clickhouse', url: 'http://clickhouse:8123', database: 'wizmoni', username: 'wizmoni', ca: '' }, password: 'abc' });
   });
 
   it('pins the built-in database to one major version', () => {

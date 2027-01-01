@@ -163,13 +163,13 @@ describe.skipIf(!url)('attack watching on PostgreSQL', () => {
     fake.logs.set(name, [...lines(30, T - MINUTE), ...lines(30, T + 4 * MINUTE)]);
     await read(projectId, T);
     const [attack] = await stored(projectId);
-    expect(await watch.closeAttack(other.projectId, attack.id, 'ada', 'no', T)).toBeNull();
-    await watch.closeAttack(projectId, attack.id, 'ada', 'load test', T + 1_000);
+    expect(await watch.closeAttack(other.projectId, attack.id, 'wizard', 'no', T)).toBeNull();
+    await watch.closeAttack(projectId, attack.id, 'wizard', 'load test', T + 1_000);
     expect(await findings(projectId)).toEqual(['security.attack.login:RESOLVED']);
     await read(projectId, T + 5 * MINUTE);
     const rows = await stored(projectId);
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ status: 'DISMISSED', closedBy: 'ada', note: 'load test', requests: 60 });
+    expect(rows[0]).toMatchObject({ status: 'DISMISSED', closedBy: 'wizard', note: 'load test', requests: 60 });
     expect(await findings(projectId)).toEqual(['security.attack.login:RESOLVED']);
     expect(told(projectId)).toEqual(['started:attempt:WARN']);
   });
@@ -192,7 +192,7 @@ describe.skipIf(!url)('attack watching on PostgreSQL', () => {
     const { projectId, name } = await setup();
     fake.logs.set(name, [...lines(30, T - MINUTE), ...lines(30, T + 3 * MINUTE), ...lines(1, T + 3 * MINUTE + 10_000, { status: 200 })]);
     await read(projectId, T);
-    await watch.closeAttack(projectId, (await stored(projectId))[0].id, 'ada', '', T + 1_000);
+    await watch.closeAttack(projectId, (await stored(projectId))[0].id, 'wizard', '', T + 1_000);
     await read(projectId, T + 5 * MINUTE);
     expect((await stored(projectId)).map((row) => [row.status, row.stage])).toEqual([
       ['DISMISSED', 'attempt'],

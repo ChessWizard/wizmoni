@@ -1,12 +1,12 @@
 'use client';
 
-import { useEffect, useMemo, useState, useTransition } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { guessType, valueWarnings } from '@/core/environments/classify';
 import type { GenerateStyle } from '@/core/environments/generate';
 import { GENERATE_STYLES, bytesNeeded, formatRandom } from '@/core/environments/generate';
 import type { EntryType } from '@/core/environments/model';
 import { ENTRY_TYPES, KEY_PATTERN, MAX_VALUE_BYTES, ROTATE_DAYS, TYPE_GUIDE, byteLength, kindOf } from '@/core/environments/model';
-import type { EntryView, EnvironmentView, EnvironmentsData, VersionView } from '@/services/environments/view';
+import type { EntryView, EnvironmentView, EnvironmentsData } from '@/services/environments/view';
 import { useTranslator } from '@/shared/i18n/provider';
 import { cn } from '@/shared/lib/cn';
 import { useFormat } from '@/shared/lib/format';
@@ -17,7 +17,7 @@ import { Chip, Notice } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
 import { entryHistoryAction, retireVersionAction, revealValueAction } from '../actions';
 import type { Flash } from './env-bits';
-import { ApprovalFields, ErrorLine, SubmitButton, TYPE_ICON, TargetMark, useChange } from './env-bits';
+import { ApprovalFields, ErrorLine, SubmitButton, TYPE_ICON, TargetMark, useAsked, useCall, useChange } from './env-bits';
 
 const LENGTHS: Record<GenerateStyle, readonly number[]> = { password: [16, 24, 32, 48], hex: [16, 32, 64], base64: [16, 32, 64], base64url: [16, 32, 64] };
 const REVEAL_MS = 30_000;
@@ -69,24 +69,22 @@ function Reveal({ data, environment, entry }: { data: EnvironmentsData; environm
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState('');
   const [value, setValue] = useState<string | null>(null);
-  const [failure, setFailure] = useState<{ error: string; detail?: string } | null>(null);
-  const [pending, start] = useTransition();
+  const { pending, failure, call } = useCall();
   useEffect(() => {
     if (value === null) return;
     const timer = setTimeout(() => setValue(null), REVEAL_MS);
     return () => clearTimeout(timer);
   }, [value]);
-  const show = () =>
-    start(async () => {
-      setFailure(null);
-      const outcome = await revealValueAction(data.project.id, environment.id, entry.id, null, password);
-      setPassword('');
-      if ('error' in outcome) setFailure(outcome);
-      else {
-        setValue(outcome.value);
+  const show = () => {
+    setPassword('');
+    call(
+      () => revealValueAction(data.project.id, environment.id, entry.id, null, password),
+      (answer) => {
+        setValue(answer.value);
         setOpen(false);
-      }
-    });
+      },
+    );
+  };
   if (value !== null) {
     return (
       <div className="env-revealed">
@@ -137,35 +135,26 @@ function Reveal({ data, environment, entry }: { data: EnvironmentsData; environm
 function History({ data, environment, entry, canWrite, onRestore }: { data: EnvironmentsData; environment: EnvironmentView; entry: EntryView; canWrite: boolean; onRestore: (version: number) => void }) {
   const t = useTranslator();
   const format = useFormat();
-  const [versions, setVersions] = useState<VersionView[] | null>(null);
-  const [failure, setFailure] = useState<{ error: string; detail?: string } | null>(null);
+  const ask = useCallback(() => entryHistoryAction(data.project.id, environment.id, entry.id), [data.project.id, environment.id, entry.id]);
+  const { answer, failure: unread, again } = useAsked(ask, entry.version);
   const [asking, setAsking] = useState<number | null>(null);
-  const [pending, start] = useTransition();
-  useEffect(() => {
-    let live = true;
-    void entryHistoryAction(data.project.id, environment.id, entry.id).then((outcome) => {
-      if (!live) return;
-      if ('error' in outcome) setFailure(outcome);
-      else setVersions(outcome.versions);
-    });
-    return () => {
-      live = false;
-    };
-  }, [data.project.id, environment.id, entry.id, entry.version]);
-  const erase = (version: number) =>
-    start(async () => {
-      setFailure(null);
-      const outcome = await retireVersionAction(data.project.id, environment.id, entry.id, version);
-      setAsking(null);
-      if ('error' in outcome) setFailure(outcome);
-      else setVersions((current) => current?.map((item) => (item.version === version ? { ...item, retiredAt: data.at, value: null } : item)) ?? null);
-    });
+  const { pending, failure, call } = useCall();
+  const versions = answer?.versions ?? null;
+  const erase = (version: number) => {
+    setAsking(null);
+    call(() => retireVersionAction(data.project.id, environment.id, entry.id, version), again);
+  };
   const canErase = entry.kind === 'secret' ? data.rights.secretDelete && data.rights.manage : data.rights.manage;
   return (
     <div className="env-history">
       <h4>{t('env.history.title')}</h4>
-      <ErrorLine {...(failure ?? { error: null })} />
-      {versions === null && !failure ? <p className="small muted">{t('common.loading')}</p> : null}
+      <ErrorLine {...(failure ?? unread ?? { error: null })} />
+      {versions === null && !unread ? <p className="small muted">{t('common.loading')}</p> : null}
+      {unread ? (
+        <button type="button" className="btn btn-sm" onClick={again}>
+          {t('common.retry')}
+        </button>
+      ) : null}
       <ul>
         {versions?.map((version) => (
           <li key={version.version} className={cn(version.retiredAt !== null && 'is-off')}>
@@ -222,15 +211,22 @@ function Guide({ type }: { type: EntryType }) {
   );
 }
 
-export function EntryDialog({ data, environment, entry, presetKey, onClose, onDone }: { data: EnvironmentsData; environment: EnvironmentView; entry: EntryView | null; presetKey: string; onClose: () => void; onDone: (flash: Flash) => void }) {
+export interface EntryPreset {
+  key: string;
+  type: EntryType | null;
+  value: string;
+  note: string;
+}
+
+export function EntryDialog({ data, environment, entry, preset, onClose, onDone }: { data: EnvironmentsData; environment: EnvironmentView; entry: EntryView | null; preset: EntryPreset | null; onClose: () => void; onDone: (flash: Flash) => void }) {
   const t = useTranslator();
-  const [key, setKey] = useState(entry?.key ?? presetKey);
-  const [value, setValue] = useState(entry?.kind === 'variable' ? (entry.value ?? '') : '');
+  const [key, setKey] = useState(entry?.key ?? preset?.key ?? '');
+  const [value, setValue] = useState(entry ? (entry.value ?? '') : (preset?.value ?? ''));
   const [touched, setTouched] = useState(false);
-  const [chosen, setChosen] = useState<EntryType | null>(entry?.type ?? null);
+  const [chosen, setChosen] = useState<EntryType | null>(entry?.type ?? preset?.type ?? null);
   const [rotate, setRotate] = useState<number | null | undefined>(entry ? entry.rotateDays : undefined);
   const [expires, setExpires] = useState(entry?.expiresAt ? new Date(entry.expiresAt).toISOString().slice(0, 10) : '');
-  const [note, setNote] = useState(entry?.note ?? '');
+  const [note, setNote] = useState(entry?.note ?? preset?.note ?? '');
   const [shown, setShown] = useState(false);
   const [removing, setRemoving] = useState(false);
   const change = useChange(data, environment, onDone);
@@ -245,9 +241,10 @@ export function EntryDialog({ data, environment, entry, presetKey, onClose, onDo
   const badKey = key.trim() !== '' && !KEY_PATTERN.test(key.trim());
   const large = byteLength(value) > MAX_VALUE_BYTES;
   const wrote = entry ? touched : value !== '' || touched;
+  const waits = entry?.version === 0;
   const saved = !touched && entry && entry.type === type ? entry.warnings : null;
   const warnings = useMemo(() => saved ?? (wrote && value ? valueWarnings({ key: key.trim(), type, kind, value }, environment.stage) : []), [saved, wrote, value, key, type, kind, environment.stage]);
-  const needsValue = !entry || (entry.kind !== kind && kind === 'variable');
+  const needsValue = !entry || (!waits && entry.kind !== kind && kind === 'variable');
   const changed = !entry || touched || type !== entry.type || rotateDays !== entry.rotateDays || note !== entry.note || expires !== (entry.expiresAt ? new Date(entry.expiresAt).toISOString().slice(0, 10) : '');
   const ready = key.trim() !== '' && !badKey && !taken && !large && changed && canWrite && (!needsValue || wrote);
   const input = { key: key.trim(), type, value: wrote ? value : null, note, rotateDays: kind === 'secret' ? rotateDays : null, expiresAt: expires && guide.expires ? new Date(`${expires}T23:59:59Z`).toISOString() : null };
@@ -255,7 +252,12 @@ export function EntryDialog({ data, environment, entry, presetKey, onClose, onDo
     setValue(next);
     setTouched(true);
   };
+  const read = async (file: File) => {
+    change.setFailure(file.size > MAX_VALUE_BYTES ? { error: 'env.error.large' } : null);
+    if (file.size <= MAX_VALUE_BYTES) write(await file.text());
+  };
   const multiline = guide.multiline || value.includes('\n') || kind === 'variable';
+  const hint = !entry ? '' : waits ? t('env.entry.first') : kind === 'secret' ? t('env.entry.keep') : '';
 
   return (
     <Modal
@@ -304,7 +306,7 @@ export function EntryDialog({ data, environment, entry, presetKey, onClose, onDo
           <div className="stack">
             <div className="field">
               <label htmlFor="env-key">{t('env.column.key')}</label>
-              <input id="env-key" className="input mono" value={key} disabled={entry !== null} autoFocus={!entry && !presetKey} spellCheck={false} autoComplete="off" maxLength={128} placeholder="DATABASE_URL" onChange={(event) => setKey(event.target.value)} />
+              <input id="env-key" className="input mono" value={key} disabled={entry !== null} autoFocus={!entry && !preset} spellCheck={false} autoComplete="off" maxLength={128} placeholder="DATABASE_URL" onChange={(event) => setKey(event.target.value)} />
               {badKey ? <span className="error-text xs">{t('env.error.key')}</span> : taken ? <span className="error-text xs">{t('env.error.keyTaken')}</span> : null}
             </div>
             <div className="field">
@@ -342,11 +344,11 @@ export function EntryDialog({ data, environment, entry, presetKey, onClose, onDo
                   rows={guide.multiline ? 6 : 2}
                   spellCheck={false}
                   autoComplete="off"
-                  placeholder={entry && kind === 'secret' ? t('env.entry.keep') : ''}
+                  placeholder={hint}
                   onChange={(event) => write(event.target.value)}
                 />
               ) : (
-                <input id="env-value" className="input mono" type={shown ? 'text' : 'password'} value={value} disabled={!canWrite} spellCheck={false} autoComplete="new-password" placeholder={entry ? t('env.entry.keep') : ''} onChange={(event) => write(event.target.value)} />
+                <input id="env-value" className="input mono" type={shown ? 'text' : 'password'} value={value} disabled={!canWrite} spellCheck={false} autoComplete="new-password" placeholder={hint} onChange={(event) => write(event.target.value)} />
               )}
               <div className="row wrap">
                 {guide.generate && canWrite ? <Generator key={type} type={type} onValue={(next) => { write(next); setShown(true); }} /> : null}
@@ -359,16 +361,16 @@ export function EntryDialog({ data, environment, entry, presetKey, onClose, onDo
                       className="sr-only"
                       onChange={(event) => {
                         const file = event.target.files?.[0];
-                        if (file && file.size <= MAX_VALUE_BYTES) void file.text().then(write);
+                        if (file) void read(file);
                         event.target.value = '';
                       }}
                     />
                   </label>
                 ) : null}
-                {entry?.kind === 'secret' && !touched && environment.revealable && data.rights.reveal ? <Reveal data={data} environment={environment} entry={entry} /> : null}
+                {entry?.kind === 'secret' && !waits && !touched && environment.revealable && data.rights.reveal ? <Reveal data={data} environment={environment} entry={entry} /> : null}
               </div>
               {large ? <span className="error-text xs">{t('env.error.large')}</span> : null}
-              {entry && entry.kind === 'secret' && kind === 'variable' && !touched ? <span className="error-text xs">{t('env.error.kindValue')}</span> : null}
+              {entry && !waits && entry.kind === 'secret' && kind === 'variable' && !touched ? <span className="error-text xs">{t('env.error.kindValue')}</span> : null}
               {warnings.map((warning) => (
                 <div key={warning} className="env-hint">
                   <Icon name="alert" size={14} />
@@ -424,7 +426,7 @@ export function EntryDialog({ data, environment, entry, presetKey, onClose, onDo
                     </ul>
                   </div>
                 ) : null}
-                <History data={data} environment={environment} entry={entry} canWrite={canWrite} onRestore={(version) => change.run({ op: 'restore', id: entry.id, version })} />
+                {!waits && data.rights.history ? <History data={data} environment={environment} entry={entry} canWrite={canWrite} onRestore={(version) => change.run({ op: 'restore', id: entry.id, version })} /> : null}
               </>
             ) : null}
           </div>

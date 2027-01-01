@@ -4,6 +4,116 @@ What each release brings, newest first. The image for every version is on Docker
 
 [Türkçe](CHANGELOG.tr.md)
 
+## 0.1.0-beta.20
+
+### New
+
+- **AWS and Azure** — connect an account and wizmoni watches, scales, deploys and backs up what runs there, as it does on Google Cloud: ECS, Lambda, EC2, EKS, RDS, Aurora and ElastiCache; Container Apps, App Service, virtual machines, AKS, PostgreSQL and Redis. Logs, versions, jobs, costs, secrets and pipelines are part of it ([Google Cloud, AWS and Azure](docs/en/48-clouds.md)).
+- **Finding resources** — a connection lists what runs in its cloud account, cluster or Docker engine. You tick what you want, and kind, name and settings are filled in ([Finding resources](docs/en/48-clouds.md#finding-resources)).
+- **Rights to paste** — each connection shows which rights wizmoni needs for what, and writes the policy or role with exactly these ([The rights a connection needs](docs/en/48-clouds.md#the-rights-a-connection-needs)).
+- **Cloud security** — wizmoni looks through your Google Cloud, AWS and Azure accounts for open doors, public storage, old keys, too many rights and logs that are off, and brings in the findings of Security Command Center, GuardDuty, Security Hub and Defender for Cloud. It repairs many of them itself: you see first what will change, and most repairs can be undone ([Cloud security](docs/en/31-security.md#cloud-security)).
+- **Virtual machines** — Compute Engine, EC2 and Azure machines are resources of their own, read from their cloud without a program on them ([Databases, caches and machines](docs/en/48-clouds.md#databases-caches-and-machines)).
+- **Web chat** — your bots now talk on your own site too. Choose from twelve themes and six shapes with a live preview, give it your logo, decide who may write and what they can do, and paste a few lines into your page ([Web chat](docs/en/38-bots.md#web-chat)).
+- **SDK** — [`@wizmoni/sdk`](https://github.com/ChessWizard/wizmoni-sdk) takes the features of wizmoni into your own software, section by section. Bots are the first: the chat for your pages, a React component and a client for your server, all typed ([API and SDK](docs/en/47-api-sdk.md)).
+- **The SDK in the console** — a page for every section of the SDK, where you try it and take the code for your own site, app or server; new sections appear by themselves. Under **Bots**, set the chat up on a sample page, in your own design if you like, try every call to WhatsApp, Slack and Google Meet, and talk to your real bot; then take complete files for HTML, React, Next.js, Vue.js, Angular, WordPress, mobile apps, Python, Go, PHP and more, with the steps ([The SDK in the console](docs/en/49-sdk.md)).
+- **The SDK by description** — tell Claude what you want, with your brand guide or a picture of your site. It sets the chat up, writes a design of its own or the program for your server, and hands the whole task over to Claude Code in your project ([Describing it to Claude](docs/en/49-sdk.md#describing-it-to-claude)).
+- **Any place on the page** — the chat stands in a corner or wherever you put it. If you let them, visitors drag the button and the window, and change the size of the window; both stay where they leave them ([Any place on the page](docs/en/49-sdk.md#any-place-on-the-page)).
+- **Your own logo, also a moving one** — upload a picture, a GIF or a short film for the button and the window, with another one while the bot answers. The button gets its own size, words and movement ([Your own logo](docs/en/49-sdk.md#your-own-logo)).
+- **Every version of the SDK** — open, check and compare the published versions. A check does everything the version promises in front of you, step by step and at the pace you choose. Your browser fetches the versions when you open them, so nothing of them fills your server ([Versions](docs/en/49-sdk.md#versions)).
+- **A shop to look at** — Acme, a small shop that comes with the SDK, shows all of it at work: the chat for signed-in customers, a help page, and a back office that answers them. One command puts a real bot behind it ([A real shop to look at](docs/en/49-sdk.md#a-real-shop-to-look-at)).
+- **API server** — the SDK talks to a program of its own beside the console, on port 3201. A busy site never slows the console down, and it runs in as many copies as you need ([The API server](docs/en/15-docker.md#the-api-server)).
+- **API keys** — secret keys for servers, with 15 permissions, networks and an end date, and publishable keys for pages, limited to your sites. They are managed under **Settings → API** by people with the new permission ([Keys](docs/en/47-api-sdk.md#keys)).
+- **WhatsApp, Slack and Meet from your code** — send WhatsApp messages and templates and see whether they were read, post notices to Slack, send the bot to a meeting and read its notes, and follow all of it as it happens ([What you can do](docs/en/47-api-sdk.md#what-you-can-do)).
+- **Tickets in Slack** — a bot opens a ticket in a Slack channel for what it cannot solve, with buttons to take and resolve it. What the team writes under it reaches the person in the chat ([Slack](docs/en/38-bots.md#slack)).
+- **Keeping conversations** — each bot decides whether its conversations stay, for how long and where: in wizmoni, or in a PostgreSQL or ClickHouse of your own that is filled in the background and searched together with it. Card numbers, national ids and passwords can be hidden before anything is stored ([Storage](docs/en/38-bots.md#storage)).
+- **Tens of millions of messages** — install ClickHouse from the panel with one click, or with `--conversations clickhouse`. Recent messages stay in PostgreSQL, older ones move there and are still opened, searched and exported from the same place ([Tens of millions of messages](docs/en/38-bots.md#tens-of-millions-of-messages)).
+- **Managing conversations** — filter them by day, export them as CSV, JSON or JSON Lines, delete several at once, or delete everything about a person, here and in your own database. Your programs can do the same ([Conversations](docs/en/38-bots.md#conversations)).
+- **Approved WhatsApp templates in the panel** — wizmoni reads the templates of your WhatsApp account. Choose one in a flow and only its values are left to fill in; a step that differs from the approved template is marked before you publish it. Claude uses these templates too when it builds a flow ([WhatsApp templates](docs/en/38-bots.md#whatsapp-templates)).
+- **Templates from the team** — after WhatsApp's 24 hours the reply box offers your templates with a preview instead of a text WhatsApp would refuse. The team can also write first to a new number ([WhatsApp](docs/en/38-bots.md#whatsapp)).
+- **Much deeper security scans** — 118 checks instead of 60, the known vulnerabilities of every installed version, and the pages, containers, proxies, databases, cloud projects, domains and repositories behind your resources. Results name their entries in CWE, OWASP, CIS and MITRE ATT&CK, and a list shows which of the 138 tests of the OWASP guide they answer. The lists come with each release, so no question about your servers leaves them ([What is checked](docs/en/31-security.md#what-is-checked)).
+- **Your own checks** — write down what has to hold in your project: a web request, a database query, a container setting, a port, a DNS record or a Nuclei template. Try it at once; from then on every scan looks at it ([Your own checks](docs/en/31-security.md#your-own-checks)).
+- **Results of other tools** — bring in the files of ZAP, Burp, Nuclei, Nmap, Nessus, OpenVAS, Trivy, testssl.sh and everything that writes SARIF, or the table of a penetration test. They get the same steps, notifications and reports ([Results of other tools](docs/en/31-security.md#results-of-other-tools)).
+- **What to do, in full** — every problem and every attack says why it matters, gives numbered steps with the lines for your nginx, HAProxy, Apache, Traefik or Caddy, warns of what the change can interrupt, and shows how to check that it worked ([Reading the results](docs/en/31-security.md#reading-the-results)).
+- **Security reports** — a scan, an attack, a resource or the whole project as PDF, Word, web page, Excel, CSV, Markdown, JSON or SARIF. A scan plan writes them by itself if you like ([Reports](docs/en/31-security.md#reports)).
+- **wizmoni blocks attackers itself** — on nginx, HAProxy, Apache, Traefik and Caddy in Docker or Kubernetes, and in the firewalls of Google Cloud, AWS and Azure. It tests the configuration first, loads it without an interruption, looks every five minutes whether it is still there, and takes the address out when its time is over. Servers it does not reach read the list themselves ([Blocking addresses](docs/en/31-security.md#blocking-addresses)).
+- **Files of every kind from Claude** — PDF, Word, Excel and PowerPoint files, charts and pictures. Look at them in the panel, and download them as they are or in another format; answers, conversations, analyses and meeting notes can be downloaded too ([Files and downloads](docs/en/11-assistant.md#files-and-downloads)).
+- **Claude runs code** — in a closed sandbox at Anthropic it calculates with your numbers and makes files that need a program. You can turn it off ([The sandbox](docs/en/11-assistant.md#the-sandbox)).
+- **Boards that change when you say so** — tell Claude what should be different. It works out what to add, change, move or remove, leaves everything else alone, and shows each change before and after, so you can leave some out ([Claude and your boards](docs/en/32-dashboards-views-search.md#claude-and-your-boards)).
+- **Ten more widgets** — gauge, ranking, heat map, status history, on call, deploys, pipelines, security, certificates and keys, and costs. Queries have six more views, such as cards and a funnel ([Widgets](docs/en/32-dashboards-views-search.md#widgets)).
+- **Tables people can work with** — turn on a search box, filters for the columns you choose, sorting and pages, each only if you want it. Lists such as incidents and deploys have search and pages too ([Searching, filtering and paging a table](docs/en/32-dashboards-views-search.md#searching-filtering-and-paging-a-table)).
+
+### Improved
+
+- **Docker and customers' servers** — a page lists every container with its state, its processor and memory beside its limits, its ports, its restarts and why it stopped, also with Compose, Swarm, Podman and systemd. When a name is not found, it names the ones that look like it ([Remote access](docs/en/44-remote-access.md#working-with-a-customers-server)).
+- **Servers that do not answer** — the page of a database, Redis or NATS server now shows what the place it runs in knows: whether it runs there, how many copies do, and why it stopped.
+- **The web server of a customer** can be checked too: with the new permission `config` wizmoni reads its configuration, and passwords and keys are taken out on their server ([What the customer can allow](docs/en/44-remote-access.md#what-the-customer-can-allow)).
+- **Services of which one copy keeps falling over** show as **Degraded** instead of healthy.
+- **Collect now** renews the page at once, and queries offer the containers and pods they know as a list.
+- **Costs** have a tab on resources of every kind, and scans, forecasts and rules cover machines too.
+- **Environments** start empty or from another one: settings come with their values, secrets as names that wait for a value of their own. Importing says beforehand what happens to each name, and values can be copied, compared and deleted several at a time ([Starting from another environment](docs/en/41-environments-secrets.md#starting-from-another-environment)).
+- **Requests for approval** show every plain setting with its current and its new value, also for imports and copies ([Approvals](docs/en/41-environments-secrets.md#approvals)).
+- **Servers that fetch their values** get the command with the right address, and **Try the address** says whether wizmoni or something in front of it answers there ([Servers that fetch values themselves](docs/en/41-environments-secrets.md#servers-that-fetch-values-themselves)).
+- **The audit log** can also be copied to Amazon S3 and Azure Blob Storage ([Audit log export](docs/en/31-security.md#audit-log-export)).
+- **The image registry of a product** can be Amazon ECR or Azure Container Registry, with logins that end by themselves. When you save, wizmoni tries the login ([Image registry](docs/en/43-onprem.md#image-registry)).
+- **Room for long questions and many files** — wherever you write to Claude, the limits are now those of Claude itself: texts of about 2,500,000 characters, and 600 pictures and PDF pages or 90 MB of files with one message. When something is too much, the answer says by how much ([Files, charts and drawings](docs/en/11-assistant.md#files-charts-and-drawings)).
+- **Bots** hold as much role text and knowledge as their model can read, and you set how many files a message may bring, how large they may be and how much of the conversation Claude reads again ([Identity](docs/en/38-bots.md#identity-a-bot-is-who-you-name-it)).
+- **Reviews** of pull requests, releases and conflicts read about three times as much of the change ([Pull requests](docs/en/34-delivery.md)).
+- **WhatsApp conversations** show which message, product or ad a person means, their reactions, edits and deletions, a new number, and who no longer wants marketing messages. Claude knows it too, and now answers locations, contact cards, orders and form answers.
+- **Reasons from WhatsApp** are written in plain words with what to do, for templates down to the placeholder that is missing, and also for what Gateway passes on.
+- **Arranging a board** — a widget goes where you hold it, also into a gap. Only the ones in its way move, and they go back when you drag on. The page scrolls at its edges, Esc puts everything back, and undo covers whatever you did ([Arranging a board](docs/en/32-dashboards-views-search.md#arranging-a-board)).
+- **Metric charts** are drawn as areas, lines, stacks or bars, with the time before as dashed lines, warning lines and a table of the values ([Charts and numbers](docs/en/32-dashboards-views-search.md#charts-and-numbers)).
+- **Notifications** also say when blocking stops working somewhere, and when it works again ([Notifications](docs/en/31-security.md#notifications)).
+
+### Fixed
+
+- **wizmoni under a path**, such as `example.com/wizmoni`: after you created or chose an environment, nginx could answer with its own 404 page, because the address had lost the path. The environment itself was saved ([nginx answers 404 under a path](docs/en/17-troubleshooting.md#nginx-answers-404-under-a-path)).
+- **Environments that ask for approval** took over values from a target without it, and an import let people who may only change settings replace a secret. Both now ask for the approval and the right they need.
+- **A lost connection** while you saved in Environments replaced the page with an error, and what you had typed was gone. The form now stays open and says what to do.
+- **An import** that replaced a value ignored the kind you had chosen for it.
+- **A project** with an environment that keeps its secrets in Vault or in the secret store of a cloud could not be deleted.
+- **Docker containers** without a health check, or still starting, were shown as not ready. Their memory counted the file cache, so databases looked almost full, and containers with less than one processor looked idle.
+- **Stopped and renamed containers** disappeared from the page without a reason, and a service with several containers could take too long to be read at all.
+- **Every run of a job** was taken for a deploy. It filled the list of deploys and held the findings of the job back ([Deploys](docs/en/27-reliability.md#deploys)).
+- **A flow that resizes a service** set the same size again at every run when it was written in another way, such as `1000m` and `1`. It now changes nothing and says so.
+- **WhatsApp templates** failed through Meta and Gateway although they were set up correctly. Placeholders written as numbers, the way WhatsApp Manager shows them, went out without their values. Placeholders used twice, links with a path, `en` beside `en_US`, and titles with a picture, a place or a product were wrong too.
+- **One refused WhatsApp message** marked the whole number as broken, and a greeting that did not go out kept the bot from answering at all.
+- **An order** from a template's catalog button did not take the flow further.
+- **The answer for the daily limit** went out again for every further message, and those messages were missing in the conversation.
+- **Searching a bot's conversations** for `%` or `_` also found conversations without them.
+- **Bots with very many conversations** opened slowly, and a search could run for minutes. Lists, pages and searches now take a moment, and a search that would take too long says so and shows what it found.
+- **Moving widgets** on a board was not reliable: they slipped from the pointer, landed beside the place you chose, could not go into a gap, and one move rearranged the whole board.
+- **Changing a board with Claude** replaced all of it. One setting Claude got wrong lost the rest of its plan, and so did a board name that was already taken.
+- **SQL on a board** could be stored by people who may edit boards but not write queries. It now needs the permission for queries.
+- **Days** in queries, charts and reports were shown with a time, or as the day before in time zones west of UTC.
+- **Charts** cut long amounts and the last labels, let time labels overlap and gave two lines almost the same color. A board shared for a chosen period showed no incidents.
+- **Scan results** of a whole project left out details such as the account or the address, some steps named the wrong role or setting, and an attack was listed twice on its resource.
+- **A resolved incident** looked like a new alarm among the notifications in the panel.
+- **An answer of Claude that could not be read** appeared as raw data. The panel now says what happened.
+- **Percent signs** stood on the wrong side of the number on many Turkish pages.
+- **Names of audit log destinations** were refused when they held letters such as é or ş.
+- **A bot's page** sent more than it showed: people whose role opens Bots, but not every tab of a bot, could find webhook secrets, hints of keys, e-mail addresses and knowledge in the page's data. It now sends only what their tabs show.
+- **Flows that start with a deploy** did not start for deploys sent through the API, or noted on a console without background jobs. They now start within seconds, once for each deploy ([Triggers](docs/en/08-flows.md#triggers)).
+- **Behind the built-in HTTPS proxy**, a caller could name another address as its own. The proxy now always passes on the real one.
+- **An incident address without a number** shows that the page does not exist instead of an error.
+- **The mobile on-call view** had no icon in the browser tab.
+- **Dialogs** closed when you clicked beside them, and what you had typed was gone. They now stay open until you close them with ×, **Cancel** or Esc, and Esc closes only the one on top.
+
+### Upgrade notes
+
+- Eleven database migrations (`20261231239000_api_and_web_chat` to `20270101000100_large_conversations`), applied when the container starts. They add sixteen tables, several columns and indexes and delete nothing.
+- AWS bills what is read from CloudWatch and Cost Explorer: about 3 dollars a month for an API on ECS, less than one for an RDS database, and one cent for each request to Cost Explorer ([What reading costs](docs/en/48-clouds.md#how-fresh-it-is-and-what-reading-costs)).
+- Docker containers show less memory than before, because the file cache is no longer counted. Look at the thresholds you set yourself.
+- Customers' servers need the current script (agent 1.2.0) to show limits, ports and reasons; everything else goes on working with the former one ([Keeping the script current](docs/en/43-onprem.md#keeping-the-script-current)).
+- The Google Cloud firewall or Cloud Armor policy you had chosen for blocking stays in use and is listed as a place under **Security → Settings**. A flow that blocks needs at least one place from now on; until you add one, it records the attack and blocks nothing ([Adding a place](docs/en/31-security.md#adding-a-place)).
+- Channels that take only chosen notifications do not get **Blocking not working** and **Blocking works again** until you tick them.
+- Deep scans now also try 46 ports on your own public addresses and send test inputs to your own sites. They change nothing, but show up in your logs as `wizmoni-security-check`. Some new checks need further read rights and say which ([What is checked](docs/en/31-security.md#what-is-checked)).
+- With the Anthropic API, Claude may run code in Anthropic's sandbox from now on. Files stay there for up to 30 days, and after 1,550 free hours a month an hour costs $0.05. Turn it off under **Settings → Assistant** ([The sandbox](docs/en/11-assistant.md#the-sandbox)).
+- A web server in front of wizmoni must accept larger uploads: `client_max_body_size 100m;` in nginx.
+- Paired machines need agent 1.4.0 for long texts and more than ten files: `node ~/.wizmoni-agent/wizmoni-agent.mjs update`.
+- Developers and viewers see the new **SDK** pages, without your bots. Close it for a role under **Settings → Roles and permissions** if you like.
+- The API server is off until you set `WIZMONI_API=on`. Behind your own nginx, add the `/v1/` location ([The API server](docs/en/15-docker.md#the-api-server)).
+- If people you do not fully trust could open Bots without seeing its channels, renew the verify tokens and secrets of your WhatsApp and Meet connections.
+
 ## 0.1.0-beta.19
 
 ### New

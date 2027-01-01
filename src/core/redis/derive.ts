@@ -3,6 +3,7 @@ import type { RedisPlatform } from '../resources/kinds';
 import type { InfoSections } from './info';
 import { anyField, infoNumber, pairs } from './info';
 import type { ManagedRedis, ProviderRedisMetrics } from './managed';
+import type { PlatformInfo } from '../workers/derive';
 
 /** What one collection read from a Redis server. */
 export interface RedisSnapshot {
@@ -63,6 +64,8 @@ export interface RedisReplica {
 export interface RedisDerived {
   kind: 'redis';
   at: number;
+  /** Where it runs, when wizmoni can ask that place: its container, pod or machine. */
+  platformInfo?: PlatformInfo | null;
   platform: RedisPlatform;
   /** Where the figures came from: INFO over a direct connection, the provider, or both. */
   source: { direct: boolean; directError: string | null; provider: boolean; providerError: string | null };

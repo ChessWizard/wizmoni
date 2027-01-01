@@ -23,6 +23,12 @@ export const slackSettingsSchema = z.object({
   userIds: z.array(id).max(500).default([]),
   defaultProjectId: id.nullable().default(null),
   channelProjects: z.record(channelId, id).default({}),
+  ticketRoom: z
+    .string()
+    .trim()
+    .transform((value) => value.toUpperCase())
+    .refine((value) => value === '' || SLACK_ID.test(value), 'slack.error.channel')
+    .default(''),
 });
 export type SlackSettings = z.infer<typeof slackSettingsSchema>;
 export type SlackSettingsInput = z.input<typeof slackSettingsSchema>;

@@ -1,3 +1,6 @@
+import { coded } from '../format/coded';
+import { describeError } from '../format/errors';
+import { tooLong } from './limits';
 import type { Effort } from './prompts';
 import { EFFORTS } from './prompts';
 
@@ -50,4 +53,16 @@ export function nextAttempt(current: Attempt, reason: FailureReason | null, trie
 
 export function failureReason(error: unknown): FailureReason | null {
   return error instanceof StructuredFailure ? error.reason : null;
+}
+
+/** What Claude said in place of an answer that could be read; nothing when it sent data, which tells people nothing. */
+export function saidInstead(text: string): string {
+  const said = text.trim();
+  return /^(?:```|[[{])/.test(said) ? '' : said.slice(0, 400);
+}
+
+export function toldFailure(error: unknown): string {
+  const text = describeError(error);
+  const long = failureReason(error) === 'context' ? tooLong(text) : null;
+  return long ? coded(long.key, long.params) : text;
 }

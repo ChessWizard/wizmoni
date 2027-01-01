@@ -3,15 +3,18 @@ import type { Access } from '@/core/auth/claims';
 import { allows, permits } from '@/core/auth/claims';
 import type { ValueWarning } from '@/core/environments/classify';
 import { readFacts, warningsOf } from '@/core/environments/classify';
+import { targetOfHost } from '@/core/environments/clouds';
 import type { EntryAge, EntryKind, EntryType, RequestStatus, Stage, StoreKind, TargetKind } from '@/core/environments/model';
-import { RUNTIME_TARGETS, canDecide, entryAge } from '@/core/environments/model';
+import { REQUEST_FACTS, RUNTIME_TARGETS, canDecide, entryAge } from '@/core/environments/model';
 import type { TargetState } from '@/core/environments/plan';
 import { planOptions, targetState, waitingNames } from '@/core/environments/plan';
+import { PULL_PATH } from '@/core/environments/pull';
 import { hostOf } from '@/core/hosts/target';
+import type { CloudId } from '@/core/providers/registry';
+import { cloudOfConnection } from '@/core/providers/registry';
 import { describesRemote } from '@/core/remote/model';
 import { decryptSecret } from '@/services/auth/crypto';
 import { prisma } from '@/services/db/client';
-import { GCP_CREDENTIAL_KINDS } from '@/services/gcp/auth';
 import { publicUrl } from '@/services/paths';
 import type { ResourceRecord } from '@/services/resources/repo';
 import { deliveredOf, takes, wantedOf } from './deliver';
@@ -148,7 +151,7 @@ export interface DeliveryView {
 export interface EnvironmentChoices {
   repositories: { id: string; kind: 'github' | 'gitlab'; name: string }[];
   resources: { id: string; kind: TargetKind; name: string }[];
-  credentials: { id: string; name: string; project: string | null }[];
+  credentials: { id: string; name: string; cloud: CloudId; project: string | null; region: string | null }[];
 }
 
 export interface EnvironmentRights {
@@ -167,6 +170,9 @@ export interface EnvironmentRights {
   stores: boolean;
   tokens: boolean;
   runtime: boolean;
+  repositories: boolean;
+  resources: boolean;
+  remote: boolean;
   owner: boolean;
 }
 
@@ -208,6 +214,9 @@ export function rightsOf(access: Access, role: string): EnvironmentRights {
     stores: allows(access, 'secrets.stores'),
     tokens: allows(access, 'secrets.tokens'),
     runtime: allows(access, 'resources.revisions.change'),
+    repositories: allows(access, 'delivery.connections'),
+    resources: allows(access, 'resources.manage'),
+    remote: allows(access, 'onprem.remote.connect'),
     owner: role === 'OWNER',
   };
 }
@@ -273,23 +282,29 @@ async function plainValues(rows: readonly EnvironmentRow[]): Promise<Map<string,
 
 function storePlace(kind: string, value: unknown): string {
   const config = (value ?? {}) as Record<string, unknown>;
-  return kind === 'gcp' ? `${config.project ?? ''}${config.prefix ? ` · ${config.prefix}*` : ''}` : `${config.address ?? ''} · ${config.mount ?? ''}/${config.path ?? ''}`;
+  if (kind === 'vault') return `${config.address ?? ''} · ${config.mount ?? ''}/${config.path ?? ''}`;
+  const place = kind === 'gcp' ? config.project : kind === 'aws' ? config.region : config.vault;
+  return `${place ?? ''}${config.prefix ? ` · ${config.prefix}*` : ''}`;
 }
 
 async function choicesOf(projectId: string): Promise<EnvironmentChoices> {
   const [repositories, resources, credentials] = await Promise.all([
     prisma.codeRepository.findMany({ where: { projectId, provider: { in: ['github', 'gitlab'] } }, orderBy: [{ owner: 'asc' }, { name: 'asc' }], select: { id: true, provider: true, owner: true, name: true } }),
     prisma.resource.findMany({ where: { projectId }, orderBy: { name: 'asc' } }),
-    prisma.credential.findMany({ where: { projectId, kind: { in: [...GCP_CREDENTIAL_KINDS] } }, orderBy: { name: 'asc' }, select: { id: true, name: true, meta: true } }),
+    prisma.credential.findMany({ where: { projectId }, orderBy: { name: 'asc' }, select: { id: true, name: true, kind: true, meta: true } }),
   ]);
   return {
     repositories: repositories.map((item) => ({ id: item.id, kind: item.provider as 'github' | 'gitlab', name: `${item.owner}/${item.name}` })),
     resources: resources.flatMap((item) => {
       const type = hostOf((item as unknown as ResourceRecord).kind, item.config).type;
-      const kind: TargetKind | null = item.kind === 'machine' ? 'customer_server' : type.startsWith('cloud_run') ? 'cloud_run' : type === 'kubernetes' || (type === 'docker' && !describesRemote(item.config)) ? type : null;
+      const kind = item.kind === 'machine' ? (type === 'none' ? ('customer_server' as const) : null) : describesRemote(item.config) ? null : targetOfHost(type);
       return kind ? [{ id: item.id, kind, name: item.name }] : [];
     }),
-    credentials: credentials.map((item) => ({ id: item.id, name: item.name, project: ((item.meta ?? {}) as { project?: string | null }).project ?? null })),
+    credentials: credentials.flatMap((item) => {
+      const cloud = cloudOfConnection(item.kind);
+      const meta = (item.meta ?? {}) as { project?: string | null; aws?: { region?: string } };
+      return cloud ? [{ id: item.id, name: item.name, cloud, project: meta.project ?? null, region: meta.aws?.region ?? null }] : [];
+    }),
   };
 }
 
@@ -314,7 +329,7 @@ export async function loadEnvironments(project: { id: string; slug: string; name
     project,
     rights,
     choices,
-    pull: publicUrl('/api/env/pull') ?? '',
+    pull: publicUrl(PULL_PATH) ?? '',
     at: now,
     environments: rows.map((row) => ({
       id: row.id,
@@ -341,13 +356,13 @@ export async function loadEnvironments(project: { id: string; slug: string; name
           value: entry.kind === 'variable' ? (values.get(entry.id) ?? null) : null,
           hint: facts.hint,
           mode: facts.mode,
-          warnings: [...warningsOf(facts, entry.kind as EntryKind, row.stage as Stage), ...(crosses ? (['shared'] as const) : [])],
-          twins: others.map((key) => nameOf.get(key) ?? key),
+          warnings: entry.version === 0 ? [] : [...warningsOf(facts, entry.kind as EntryKind, row.stage as Stage), ...(crosses ? (['shared'] as const) : [])],
+          twins: entry.version === 0 ? [] : others.map((key) => nameOf.get(key) ?? key),
           changedAt: entry.changedAt.getTime(),
           changedBy: entry.changedBy,
           rotateDays: entry.rotateDays,
           expiresAt,
-          age: entryAge({ changedAt: entry.changedAt.getTime(), rotateDays: entry.rotateDays, expiresAt }, now),
+          age: entry.version === 0 ? 'fresh' : entryAge({ changedAt: entry.changedAt.getTime(), rotateDays: entry.rotateDays, expiresAt }, now),
           stored: row.storeId !== null && entry.kind === 'secret',
           places: entryPlaces(entry, row.targets),
         };
@@ -391,7 +406,7 @@ export async function loadEnvironments(project: { id: string; slug: string; name
       id: request.id,
       environmentId: request.environmentId,
       environment: request.environment.name,
-      summary: summaryView(request.summary, rights.secretsView),
+      summary: summaryView(request.summary, rights.secretsView, request.status === 'OPEN'),
       note: request.note,
       status: request.status as RequestStatus,
       requestedBy: request.requestedBy,
@@ -423,7 +438,7 @@ export async function loadEnvironments(project: { id: string; slug: string; name
   };
 }
 
-function summaryView(value: unknown, secrets: boolean): ChangeSummary {
+function summaryView(value: unknown, secrets: boolean, open: boolean): ChangeSummary {
   const summary = (value ?? {}) as Partial<ChangeSummary>;
   const names = Array.isArray(summary.names) ? summary.names : [];
   return {
@@ -432,9 +447,13 @@ function summaryView(value: unknown, secrets: boolean): ChangeSummary {
     value: summary.value ?? null,
     target: summary.target ?? null,
     targetId: summary.targetId ?? null,
+    from: summary.from ?? null,
     restarts: summary.restarts === true,
     version: summary.version ?? null,
     secrets: summary.secrets === true,
+    variables: summary.variables === true,
+    settings: open && Array.isArray(summary.settings) ? summary.settings : [],
+    facts: REQUEST_FACTS.filter((fact) => summary.facts?.includes(fact)),
   };
 }
 

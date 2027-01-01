@@ -7,13 +7,13 @@ import type { RunStatus } from '@/core/botflow/engine';
 import { RUN_STATUSES } from '@/core/botflow/engine';
 import type { FlowForm, FlowView } from '@/core/botflow/model';
 import { CLAUDE_USES, FLOW_NAME_MAX, MAX_FLOWS, SECRET_NAME, flowDefinitionSchema, flowFormSchema } from '@/core/botflow/model';
-import { MAX_DESIGN_FLOWS, MAX_DESIGN_TURNS, MAX_FLOW_PROMPT, relink } from '@/core/botflow/plan';
+import { MAX_DESIGN_FLOWS, MAX_DESIGN_TURNS, relink } from '@/core/botflow/plan';
 import type { FlowTiming } from '@/core/botflow/schedule';
 import { RUNNING_RULES, flowTimingSchema } from '@/core/botflow/schedule';
-import { MAX_DESIGN_REFERENCE } from '@/core/bots/design';
 import { OUTSIDE_MODES, botConfigSchema } from '@/core/bots/model';
+import { toldFailure } from '@/core/claude/attempts';
+import { TEXT_TOO_LONG, claudeQuestion, claudeText } from '@/core/claude/text';
 import { isTimeZone } from '@/core/flows/cron';
-import { describeError } from '@/core/format/errors';
 import { fileIdsSchema, withRequestFiles } from '@/services/files/request';
 import { whatsappStoredSchema } from '@/core/whatsapp/model';
 import { audit } from '@/services/audit/log';
@@ -42,7 +42,7 @@ function refresh(botId: string, flowId?: string): void {
 
 function issueOf(error: z.ZodError): string {
   const message = error.issues[0]?.message ?? '';
-  return message.startsWith('botflow.') ? message : 'botflow.error.invalid';
+  return message === TEXT_TOO_LONG || message.startsWith('botflow.') ? message : 'botflow.error.invalid';
 }
 
 async function guarded<T>(work: () => Promise<T>): Promise<T | Failure> {
@@ -293,8 +293,8 @@ export async function tryFlowRequestAction(botId: string, flowId: string, input:
 
 const tryClaudeSchema = z.object({
   use: z.enum(CLAUDE_USES),
-  instruction: z.string().max(4000),
-  question: z.string().max(4000),
+  instruction: claudeText(),
+  question: claudeText(),
   options: z.array(z.object({ id: z.string().max(64), label: z.string().max(300), text: z.string().max(400) })).max(20),
 });
 
@@ -314,14 +314,14 @@ export async function tryFlowClaudeAction(botId: string, input: z.input<typeof t
     const answer = await flowAnswer({ bot, conversationId: '', person: 'Deniz Kaya', instruction, question, write: use === 'write' });
     return answer.error ? { error: answer.error } : { text: answer.text };
   } catch (error) {
-    return { error: describeError(error) };
+    return { error: toldFailure(error) };
   }
 }
 
 const designFlowsSchema = z.object({
-  prompt: z.string().trim().max(MAX_FLOW_PROMPT, 'botflow.claude.promptLong'),
-  reference: z.string().max(MAX_DESIGN_REFERENCE, 'bots.design.error.reference').default(''),
-  earlier: z.array(z.string().max(MAX_FLOW_PROMPT * 2)).max(MAX_DESIGN_TURNS).default([]),
+  prompt: claudeQuestion(),
+  reference: claudeText().default(''),
+  earlier: z.array(claudeText()).max(MAX_DESIGN_TURNS).default([]),
   current: z.array(z.object({ id: z.string().min(1).max(64), form: flowFormSchema })).max(MAX_DESIGN_FLOWS).default([]),
   only: z.boolean().default(false),
   files: fileIdsSchema,

@@ -16,6 +16,7 @@ import { useTranslator } from '@/shared/i18n/provider';
 import { useFormat } from '@/shared/lib/format';
 import { Meter } from '@/shared/ui/charts';
 import { Chip, Empty, Kv, Notice, Panel } from '@/shared/ui/primitives';
+import { InstancesPanel, PlatformNotice } from '@/features/resources/components/platform-view';
 
 const CLASS_TONE = { '2xx': 'ok', '3xx': 'accent', '4xx': 'warn', '5xx': 'crit' } as const;
 const SHOWN = 30;
@@ -59,7 +60,7 @@ export function ProxyScreen({ project, initial, callers, behind }: { project: Sc
       {derived.configOk === false ? <Notice tone="warn">{t('proxy.configFailed')}</Notice> : null}
       {pools.length ? <Notice tone="warn">{t('proxy.poolsDown', { pools: pools.map((pool) => `${pool.pool} (${pool.down.length}/${pool.total})`).join(', ') })}</Notice> : null}
       {log?.error ? <Notice tone="warn">{t('proxy.logError', { error: log.error.startsWith('weblog.') ? t(log.error as MessageKey) : log.error })}</Notice> : null}
-      {info && !info.reachable ? <Notice tone="warn">{t('worker.platformError', { error: info.error ?? '' })}</Notice> : null}
+      <PlatformNotice info={info} />
       {!status.configured && !readsLog ? <Notice>{t('proxy.noNumbers')}</Notice> : null}
 
       <div className="grid cols-4">
@@ -151,7 +152,7 @@ export function ProxyScreen({ project, initial, callers, behind }: { project: Sc
               <span className="hint">{t(`proxy.classSource.${traffic.classSource ?? 'log'}`)}</span>
             </div>
           ) : (
-            <span className="muted small">{t('proxy.classes.none')}</span>
+            <span className="muted small">{t(derived.log && !derived.log.error && derived.log.windowSec > 0 ? 'proxy.classes.quiet' : 'proxy.classes.none')}</span>
           )}
           {readsLog ? (
             <div className="row wrap" style={{ marginTop: 14, gap: 6 }}>
@@ -232,6 +233,8 @@ export function ProxyScreen({ project, initial, callers, behind }: { project: Sc
         </Panel>
       ) : null}
 
+      <InstancesPanel info={info} />
+
       <div className="split">
         <Panel title={t('nats.history')} icon="clock">
           <HistoryChart resourceId={live.id} presets={presets} />
@@ -268,6 +271,7 @@ export function ProxyScreen({ project, initial, callers, behind }: { project: Sc
                 ],
               ]}
             />
+            {log && !log.error && (log.delaySec ?? 0) >= 60 ? <p className="hint" style={{ marginTop: 10 }}>{t('proxy.log.late', { delay: format.duration(log.delaySec ?? 0) })}</p> : null}
             {log && !log.error && log.unread ? <p className="hint" style={{ marginTop: 10 }}>{t('proxy.log.unread', { count: format.number(log.unread) })}</p> : null}
           </Panel>
           {certificates.length ? (

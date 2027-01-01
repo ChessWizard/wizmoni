@@ -7,12 +7,14 @@ import type { ReactNode } from 'react';
 import { can } from '@/core/onprem/access';
 import { SERVICE_STATES } from '@/core/onprem/report';
 import { placesItself } from '@/core/onprem/tool';
+import { compareVersions } from '@/core/onprem/version';
 import type { Grant, RemoteStanding } from '@/core/remote/model';
-import { GRANTS } from '@/core/remote/model';
+import { AGENT_VERSION, GRANTS } from '@/core/remote/model';
 import { useAllowed } from '@/features/access/components/access-provider';
 import type { InstallationView, OnpremView, ServerView } from '@/services/onprem/view';
 import type { RemoteLinkView, RemoteServerView, RemoteServiceView } from '@/services/remote/view';
 import { useTranslator } from '@/shared/i18n/provider';
+import type { Translator } from '@/shared/i18n/translate';
 import { useNow } from '@/shared/lib/clock';
 import { useFormat } from '@/shared/lib/format';
 import type { IconName } from '@/shared/ui/icons';
@@ -94,13 +96,21 @@ function HowItWorks({ installation, open, onOpen }: { installation: Installation
   );
 }
 
+function stateWords(t: Translator, { state, code }: RemoteServiceView): string {
+  if (state === 'exited' && code !== null) return t('onprem.service.exitedWith', { code });
+  if (state === 'external' || state === 'missing') return t(`remote.service.${state}`);
+  const known = SERVICE_STATES.find((item) => item === state);
+  return known ? t(`onprem.service.${known}`) : state;
+}
+
 function ServiceRow({ projectId, slug, server, link, service, operable, onFlash }: { projectId: string; slug: string; server: RemoteServerView; link: RemoteLinkView; service: RemoteServiceView; operable: boolean; onFlash: (flash: Flash) => void }) {
   const t = useTranslator();
   const confirmed = useConfirmed();
   const title = service.title || service.name;
   const running = service.state === 'running' || service.state === 'restarting';
-  const known = SERVICE_STATES.find((item) => item === service.state);
-  const state = known ? t(`onprem.service.${known}`) : service.state === 'external' || service.state === 'missing' ? t(`remote.service.${service.state}`) : service.state;
+  const { copies, code } = service;
+  const partly = copies !== null && copies.up > 0 && copies.up < copies.total;
+  const state = partly || (copies !== null && copies.up > 1) ? t(partly ? 'remote.service.partly' : 'remote.service.copies', copies) : stateWords(t, service);
   const act = async (action: 'restart' | 'stop' | 'start') => {
     await confirmed(remoteContainerAction(projectId, server.id, { service: service.name, action }));
     onFlash({ tone: 'ok', text: t(`remote.saved.${action}`, { service: title, server: server.name }) });
@@ -120,7 +130,7 @@ function ServiceRow({ projectId, slug, server, link, service, operable, onFlash 
   );
   return (
     <li>
-      <span className={`dot ${DOT[service.state] ?? 'idle'}`} />
+      <span className={`dot ${partly ? 'warn' : service.state === 'exited' && code === 0 ? 'idle' : (DOT[service.state] ?? 'idle')}`} />
       <ResourceMark kind={service.suggestion.kind} variant={service.suggestion.engine ?? service.suggestion.framework} size={15} />
       <div className="grow op-remote-name">
         <strong className="break">{title}</strong>
@@ -227,6 +237,19 @@ function OpenLink({ data, installation, server, known, link, onOpen, onFlash }: 
     <>
       {link.problem ? <Notice tone="warn">{link.problem}</Notice> : null}
       {link.standing === 'paused' || link.standing === 'ended' || link.standing === 'away' ? <Notice tone={link.standing === 'away' ? 'warn' : 'info'}>{t(`remote.standing.${link.standing}Hint`)}</Notice> : null}
+      {live && link.agent && compareVersions(link.agent, AGENT_VERSION) < 0 ? (
+        <Notice>
+          <div className="row wrap op-remote-add">
+            <span className="grow">{t('remote.older', { version: link.agent, current: AGENT_VERSION })}</span>
+            {allowed('onprem.servers') ? (
+              <button type="button" className="btn btn-sm" onClick={() => onOpen({ kind: 'script', id: server.id })}>
+                <Icon name="terminal" size={14} />
+                {t('onprem.script.get')}
+              </button>
+            ) : null}
+          </div>
+        </Notice>
+      ) : null}
       {live && consoleOpen ? <Notice tone="warn">{t('remote.console.open', { at: when(link.console as number) })}</Notice> : null}
       {missing && allowed('onprem.remote.resources') && allowed('resources.manage') && has('observe') ? (
         <Notice>

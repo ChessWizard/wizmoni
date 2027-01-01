@@ -4,6 +4,7 @@ import { CONFIRM_GAP, CONFIRM_STATE } from '../insights/confirm';
 import { platformGap } from './failure';
 import type { RuleDefinition, RuleHit } from './types';
 import { lastValues, sustainedMin as sustained } from './types';
+import { readinessReason } from '../workers/instances';
 
 function worker(derived: unknown): WorkerDerived | null {
   return derived && (derived as { kind?: string }).kind === 'worker' ? (derived as WorkerDerived) : null;
@@ -246,8 +247,8 @@ export const notReady: RuleDefinition<{ forFrames: number }> = {
       {
         subject: 'platform',
         severity: 'CRIT',
-        params: { revision: current.platformInfo.revision ?? '—' },
-        evidence: { revision: current.platformInfo.revision, instances: current.instances },
+        params: readinessReason(current.platformInfo),
+        evidence: { revision: current.platformInfo.revision, instances: current.instances, note: current.platformInfo.note ?? null },
       },
     ];
   },

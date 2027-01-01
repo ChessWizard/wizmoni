@@ -6,6 +6,7 @@ import { analysisEngine, languageOf, scopeOf } from '@/core/claude/scopes';
 import type { AnalysisKind, Effort, OutputLanguage, Risk } from '@/core/claude/prompts';
 import { ANALYSIS_INSTRUCTION, CAPACITY_INSTRUCTION, HISTORY_INSTRUCTION, REVIEW_INSTRUCTION, SECURITY_INSTRUCTION, SYSTEM_INSTRUCTION, followUpInstruction, isOutputLanguage, languageInstruction, riskRank } from '@/core/claude/prompts';
 import type { EngineFile } from '@/core/files/claude';
+import { limitsOf } from '@/core/claude/limits';
 import { keptFiles } from '@/core/files/claude';
 import { describeError } from '@/core/format/errors';
 import { severityRank } from '@/core/rules/types';
@@ -134,13 +135,16 @@ interface StoredInput {
   followUp?: FollowUp;
 }
 
+const THREAD_TURNS = 100;
+
 async function threadBlock(followUp: FollowUp): Promise<{ block: string; ids: string[] }> {
   const rows = await prisma.analysis.findMany({
     where: { OR: [{ id: followUp.rootId }, { input: { path: ['followUp', 'rootId'], equals: followUp.rootId } }], status: 'SUCCEEDED' },
-    orderBy: { createdAt: 'asc' },
-    take: 12,
+    orderBy: { createdAt: 'desc' },
+    take: THREAD_TURNS,
     select: { id: true, input: true, summary: true, actions: true, text: true },
   });
+  rows.reverse();
   const turns = rows.map((row) => {
     const stored = (row.input ?? {}) as StoredInput;
     return { question: stored.followUp?.question ?? null, answer: row.actions ?? row.text ?? row.summary };
@@ -148,11 +152,11 @@ async function threadBlock(followUp: FollowUp): Promise<{ block: string; ids: st
   return { block: `<earlier_analysis>\n${JSON.stringify(turns, null, 1)}\n</earlier_analysis>`, ids: rows.map((row) => row.id) };
 }
 
-async function analysisFiles(id: string, earlier: readonly string[]): Promise<EngineFile[]> {
+async function analysisFiles(id: string, earlier: readonly string[], model: string): Promise<EngineFile[]> {
   const byAnalysis = await filesOfAnalyses([id, ...earlier]);
   const own = await engineFiles((byAnalysis.get(id) ?? []).map((file) => file.id));
   const order = [...earlier].filter((item) => item !== id).reverse();
-  const kept = keptFiles(byAnalysis, order, own);
+  const kept = keptFiles(byAnalysis, order, own, { limits: limitsOf(model) });
   return [...own, ...(await engineFiles([...kept]))];
 }
 
@@ -179,7 +183,7 @@ async function execute(id: string, machine: { id: string; name: string } | null)
     if (stored.report !== undefined) context += `\n\n<computed_analysis>\n${JSON.stringify(stored.report, null, 1)}\n</computed_analysis>`;
     const thread = stored.followUp ? await threadBlock(stored.followUp) : null;
     if (thread) context += `\n\n${thread.block}`;
-    const files = await analysisFiles(id, thread?.ids ?? []);
+    const files = await analysisFiles(id, thread?.ids ?? [], model);
     let outcome: AnalysisOutcome;
     if (row.engine === 'claude-code') {
       outcome = await cliAnalysis({ context, instruction, model, effort, files });

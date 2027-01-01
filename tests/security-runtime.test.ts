@@ -3,7 +3,7 @@ import { adminOutcome, backupOutcome, publicRunOutcome, rateLimitOutcome, versio
 import { cloudRunFacts, dockerFacts, identityOutcome, instanceFacts, instanceOutcomes, looseTag, podFacts, runtimeOutcomes, secretNames, strongRights } from '@/core/security/runtime';
 import { ERROR_SIGNS, FOREIGN_ORIGIN, SITE_PROBES, corsProblem, siteName, siteOutcomes } from '@/core/security/sites';
 import type { ProbeAnswer, SiteFacts } from '@/core/security/sites';
-import { addressOutcome, clickhouseOutcomes, listed, natsOutcomes, postgresOutcomes, redisOutcomes, transportOutcome } from '@/core/security/stores';
+import { addressOutcome, clickhouseOutcomes, listed, natsOutcomes, postgresOutcomes, redisOutcomes, ruleText, transportOutcome } from '@/core/security/stores';
 import type { PostgresAccessRule, PostgresFacts } from '@/core/security/stores';
 import { compareVersions, versionParts, versionState } from '@/core/security/versions';
 import type { VersionProduct } from '@/core/security/versions';
@@ -60,7 +60,7 @@ describe('versions', () => {
 
 describe('data servers', () => {
   const rule = (over: Partial<PostgresAccessRule>): PostgresAccessRule => ({ type: 'host', databases: ['all'], users: ['all'], address: '192.0.2.0', mask: '255.255.255.0', method: 'scram-sha-256', ...over });
-  const facts = (over: Partial<PostgresFacts>): PostgresFacts => ({ settings: { password_encryption: 'scram-sha-256', log_connections: 'on' }, rules: [], roles: [], weakUsers: [], clients: [], plainClients: 0, openSchemas: [], ...over });
+  const facts = (over: Partial<PostgresFacts>): PostgresFacts => ({ settings: { password_encryption: 'scram-sha-256', log_connections: 'on', ssl: 'on', ssl_min_protocol_version: 'TLSv1.2' }, rules: [], roles: [], weakUsers: [], clients: [], plainClients: 0, openSchemas: [], strongRoles: [], definers: [], publicTables: [], extensions: [], ...over });
 
   it('lists a few and counts the rest, without repeats or blanks', () => {
     expect(listed(['a', 'b', 'a', '', 'c'], 2)).toBe('a, b +1');
@@ -79,6 +79,16 @@ describe('data servers', () => {
   });
 
   it.each([
+    [{}, 'host all all 192.0.2.0/24 scram-sha-256'],
+    [{ address: '2001:db8::', mask: 'ffff:ffff::' }, 'host all all 2001:db8::/32 scram-sha-256'],
+    [{ address: 'all', mask: null }, 'host all all all scram-sha-256'],
+    [{ type: 'local', address: null, mask: null, method: 'peer' }, 'local all all peer'],
+    [{ databases: ['shop', 'old shop'], users: ['app', 'a,b'] }, 'host shop,"old shop" app,"a,b" 192.0.2.0/24 scram-sha-256'],
+  ])('writes the rule %j the way the file wants it', (over, text) => {
+    expect(ruleText(rule(over))).toBe(text);
+  });
+
+  it.each([
     [{ address: 'all', mask: null }, 'fail'],
     [{ address: '0.0.0.0', mask: '0.0.0.0' }, 'fail'],
     [{ address: '::', mask: '::' }, 'fail'],
@@ -89,7 +99,7 @@ describe('data servers', () => {
   });
 
   it('skips what it may not read and passes what is fine', () => {
-    const hidden = postgresOutcomes(facts({ settings: {}, rules: null, roles: null, weakUsers: null, clients: null, openSchemas: null }), null);
+    const hidden = postgresOutcomes(facts({ settings: {}, rules: null, roles: null, weakUsers: null, clients: null, openSchemas: null, strongRoles: null, definers: null, publicTables: null, extensions: null }), null);
     expect(hidden.every((item) => item.state === 'skip')).toBe(true);
     expect(postgresOutcomes(facts({}), false).every((item) => item.state === 'pass')).toBe(true);
     expect(find(postgresOutcomes(facts({ settings: { password_encryption: 'md5', log_connections: '' } }), false), 'security.postgres.weak_hash')?.state).toBe('fail');
@@ -117,20 +127,34 @@ describe('data servers', () => {
     ['+get +set', '~*', 'pass'],
   ])('reads Redis rights %s %s: %s', (commands, keys, state) => {
     const account = { name: 'default', enabled: true, open: false, commands, keys };
-    expect(find(redisOutcomes({ answersAnyone: false, protectedMode: 'yes', bind: '', account, signedInAs: 'default' }, false), 'security.redis.full_access')?.state).toBe(state);
+    expect(find(redisOutcomes({ answersAnyone: false, protectedMode: 'yes', bind: '', account, signedInAs: 'default', users: null, commands: null }, false), 'security.redis.full_access')?.state).toBe(state);
   });
 
   it('grades ClickHouse users by where they may come from', () => {
     const users = [{ name: 'default', auth: ['no_password'], networks: ['127.0.0.1', '::1'] }];
-    expect(clickhouseOutcomes({ users, answersAnyone: false, queryLog: true, sessionLog: true }, true).map((item) => item.state)).toEqual(['pass', 'pass', 'pass']);
-    const open = clickhouseOutcomes({ users: [{ ...users[0], networks: ['::/0'] }], answersAnyone: true, queryLog: false, sessionLog: false }, true);
-    expect(open.map((item) => item.severity)).toEqual(['CRIT', 'WARN', 'INFO']);
+    const rest = { strongUsers: null, limits: null };
+    expect(clickhouseOutcomes({ users, answersAnyone: false, queryLog: true, sessionLog: true, ...rest }, true).map((item) => item.state)).toEqual(['pass', 'pass', 'pass', 'skip', 'skip', 'pass']);
+    const open = clickhouseOutcomes({ users: [{ ...users[0], networks: ['::/0'] }], answersAnyone: true, queryLog: false, sessionLog: false, ...rest }, true);
+    expect(open.filter((item) => item.state === 'fail').map((item) => item.severity)).toEqual(['CRIT', 'WARN', 'INFO']);
     expect(open[0].params).toEqual({ users: 'default', count: 1 });
   });
 
+  it('grades how ClickHouse keeps passwords, rights and limits', () => {
+    const anywhere = ['::/0'];
+    const out = clickhouseOutcomes({ users: [{ name: 'app', auth: ['plaintext_password'], networks: anywhere }, { name: 'old', auth: ['double_sha1_password'], networks: ['10.0.0.0/8'] }, { name: 'new', auth: ['sha256_password'], networks: anywhere }], answersAnyone: false, queryLog: true, sessionLog: true, strongUsers: ['app', 'old'], limits: { max_memory_usage: '0', max_execution_time: '60' } }, true);
+    expect(find(out, 'security.clickhouse.weak_hash')).toMatchObject({ severity: 'WARN', params: { count: 2, user: 'app' } });
+    expect(find(out, 'security.clickhouse.rights')).toMatchObject({ severity: 'WARN', params: { count: 1, users: 'app' } });
+    expect(find(out, 'security.clickhouse.limits')).toMatchObject({ severity: 'INFO', params: { items: 'max_memory_usage' } });
+  });
+
   it('grades NATS doors', () => {
-    const [auth, links] = natsOutcomes({ authRequired: false, tlsRequired: false, monitorOpen: null, doors: [{ name: 'cluster', port: 6222, host: '', tls: false }, { name: 'gateway', port: 0, host: '', tls: false }] }, true);
+    const [auth, links] = natsOutcomes({ authRequired: false, tlsRequired: false, monitorOpen: null, accounts: ['$G'], openUsers: [], doors: [{ name: 'cluster', port: 6222, host: '', tls: false }, { name: 'gateway', port: 0, host: '', tls: false }] }, true);
     expect([auth.severity, links.severity, links.params.count]).toEqual(['CRIT', 'INFO', 1]);
+    const accounts = (over: { accounts: string[] | null; openUsers: string[] }) => find(natsOutcomes({ authRequired: true, tlsRequired: true, monitorOpen: false, doors: [], ...over }, false), 'security.nats.accounts');
+    expect(accounts({ accounts: ['$G', '$SYS'], openUsers: [] })?.severity).toBe('INFO');
+    expect(accounts({ accounts: ['$G', 'SHOP'], openUsers: [] })?.state).toBe('pass');
+    expect(accounts({ accounts: ['SHOP'], openUsers: ['mqtt: guest'] })?.severity).toBe('WARN');
+    expect(accounts({ accounts: null, openUsers: [] })?.state).toBe('skip');
   });
 });
 
@@ -177,7 +201,7 @@ describe('containers and machines', () => {
     expect(pod).toMatchObject({ user: 'nonroot', hostNetwork: true, hostPaths: ['/'], plainSecrets: [], memoryLimit: false });
     expect(strongRights(pod).full).toBe(true);
     const run = runtimeOutcomes('api', cloudRunFacts({ template: { containers: [{ image: 'app:1.2', env: [{ name: 'API_KEY', value: 'k' }] }] } }));
-    expect(run.map((item) => item.state)).toEqual(['skip', 'skip', 'skip', 'skip', 'fail', 'pass']);
+    expect(run.filter((item) => item.state !== 'skip').map((item) => [item.key, item.state])).toEqual([['security.container.env', 'fail'], ['security.container.image', 'pass']]);
     expect(find(run, 'security.container.env')?.severity).toBe('WARN');
     expect(runtimeOutcomes('api', [])).toEqual([]);
   });
@@ -254,7 +278,7 @@ describe('websites', () => {
     expect([siteName('https://shop.example.com:8443/a'), siteName('nonsense')]).toEqual(['shop.example.com:8443', 'nonsense']);
   });
 
-  const site = (over: Partial<SiteFacts> = {}): SiteFacts => ({ url: 'https://shop.example.com', outside: true, error: null, status: 200, headers: {}, plain: 'closed', oldProtocols: [], probes: { found: [], asked: 10, failed: 0 }, ...over });
+  const site = (over: Partial<SiteFacts> = {}): SiteFacts => ({ url: 'https://shop.example.com', outside: true, error: null, status: 200, headers: {}, plain: 'closed', oldProtocols: [], probes: { found: [], asked: 10, failed: 0 }, ciphers: null, page: null, inputs: null, ...over });
   const chosen = new Set(['security.web.https', 'security.web.tls', 'security.web.cors', 'security.web.cookies', 'security.web.files']);
   const states = (facts: SiteFacts[]) => siteOutcomes('webapp', facts, chosen).map((item) => item.state);
 

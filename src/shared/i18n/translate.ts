@@ -1,3 +1,4 @@
+import { readCoded } from '@/core/format/coded';
 import en from './messages/en.json';
 import tr from './messages/tr.json';
 import type { Locale } from './config';
@@ -42,15 +43,22 @@ function show(value: string | number, locale: Locale): string {
 
 /** A parameter written as `msg:<key>` is itself a message, filled with the same parameters: a rule can name its reason in the reader's language. */
 const NESTED = 'msg:';
+const NESTED_DEPTH = 2;
+const CODED = /^[a-z][\w-]*(?:\.[\w-]+)+ \{.*\}$/s;
 
 function fill(template: string, locale: Locale, params?: Params, depth = 0): string {
   if (!params) return template;
   return template.replace(/\{(\w+)\}/g, (match, name: string) => {
     if (!(name in params)) return match;
     const value = params[name];
-    if (typeof value === 'string' && value.startsWith(NESTED) && depth === 0) {
+    if (typeof value === 'string' && value.startsWith(NESTED) && depth < NESTED_DEPTH) {
       const nested = catalogue(locale)[value.slice(NESTED.length)] ?? catalogue(DEFAULT_LOCALE)[value.slice(NESTED.length)];
       if (nested !== undefined) return fill(nested, locale, params, depth + 1);
+    }
+    if (typeof value === 'string' && CODED.test(value)) {
+      const told = readCoded(value);
+      const text = told ? (catalogue(locale)[told.key] ?? catalogue(DEFAULT_LOCALE)[told.key]) : undefined;
+      if (told && text !== undefined) return fill(text, locale, told.params, depth + 1);
     }
     return show(value, locale);
   });
@@ -79,5 +87,11 @@ export function ownText(error: string | null | undefined): string | null {
 export function translateDynamic(locale: Locale, key: string | null | undefined, params?: Params, fallbackText = ''): string {
   if (!key) return fallbackText;
   const template = catalogue(locale)[key] ?? catalogue(DEFAULT_LOCALE)[key];
-  return template === undefined ? fallbackText : fill(template, locale, params);
+  if (template !== undefined) return fill(template, locale, params);
+  const told = key.includes('{') ? readCoded(key) : null;
+  return told && hasKey(told.key) ? translateDynamic(locale, told.key, told.params, fallbackText) : fallbackText;
+}
+
+export function saidText(t: Translator, text: string): string {
+  return translateDynamic(t.locale, text, undefined, text);
 }

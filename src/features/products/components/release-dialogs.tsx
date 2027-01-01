@@ -10,11 +10,12 @@ import { useTranslator } from '@/shared/i18n/provider';
 import { withBasePath } from '@/shared/lib/base-path';
 import { useNow } from '@/shared/lib/clock';
 import { useFormat } from '@/shared/lib/format';
+import { Choices } from '@/shared/ui/choices';
 import { Icon } from '@/shared/ui/icons';
 import { DialogButtons, Modal } from '@/shared/ui/interactive';
 import { Notice } from '@/shared/ui/primitives';
 import type { Failure, Flash } from '@/features/onprem/components/onprem-bits';
-import { Choices, Problem, useRun } from '@/features/onprem/components/onprem-bits';
+import { Problem, useRun } from '@/features/onprem/components/onprem-bits';
 import { saveReleaseAction } from '../actions';
 
 function base64Of(file: File): Promise<string> {

@@ -51,6 +51,9 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      - name: API server builds and loads without Next.js
+        run: npm run api:build && node dist/api/server.mjs --check
+
       - name: Apply migrations
         run: npx prisma migrate deploy
 

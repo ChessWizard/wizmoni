@@ -61,7 +61,7 @@ async function ask(method: string, address: string, { body = '', headers = {}, p
   let answer = '';
   client.setEncoding('utf8').on('data', (part: string) => (answer += part));
   const closed = new Promise<void>((resolve) => channel.once('close', resolve));
-  void site.open(channel, { service: 'auth', port, by: { kind: 'person', name: 'Ada' }, purpose });
+  void site.open(channel, { service: 'auth', port, by: { kind: 'person', name: 'Wizard' }, purpose });
   await Promise.race([ready, closed]);
   const lines = Object.entries({ host: 'x', connection: 'close', ...(body ? { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(body)) } : {}), ...headers }).map(([name, value]) => `${name}: ${value}`);
   const answered = new Promise<void>((resolve) => client.once('end', resolve).once('close', () => resolve()));

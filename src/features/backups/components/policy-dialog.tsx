@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react';
 import { useId, useState, useTransition } from 'react';
-import type { BackupStrategy, RetentionRule } from '@/core/backups/types';
+import type { BackupStrategy, RetentionRule, TargetKind } from '@/core/backups/types';
 import { RETENTION_RULE_DEFAULT, STRATEGY_KEEPS_EVERYTHING, STRATEGY_STORAGE } from '@/core/backups/types';
 import type { ResourceKind } from '@/core/resources/kinds';
 import type { BackupPlan } from '@/services/backups/runner';
@@ -17,7 +17,7 @@ import { checkDraftAction, savePolicyAction } from '../actions';
 
 export interface BackupTargetRow {
   id: string;
-  kind: 'local' | 'gcs' | 'sftp';
+  kind: TargetKind;
   encrypted: boolean;
   name: string;
   summary: string;

@@ -8,6 +8,8 @@ import { CLICKHOUSE_RULES } from './clickhouse-rules';
 import { POSTGRES_RULES } from './postgres-rules';
 import { CLUSTER_RULES } from './cluster-rules';
 import { ENDPOINT_RULES } from './endpoint-rules';
+import { hostRules } from './hosted-rules';
+import { MANAGED_RULES } from './managed-rules';
 import { MACHINE_RULES } from './machine-rules';
 import { NATS_RULES } from './nats-rules';
 import { PROXY_RULES } from './proxy-rules';
@@ -31,6 +33,8 @@ export const RULES: RuleDefinition[] = [
   ...REDIS_RULES,
   ...CLICKHOUSE_RULES,
   ...POSTGRES_RULES,
+  ...(['nats', 'redis', 'clickhouse', 'postgres'] as const).flatMap((kind) => hostRules(kind)),
+  ...MANAGED_RULES,
   ...WORKER_RULES,
   ...API_RULES,
   ...WEBAPP_RULES,

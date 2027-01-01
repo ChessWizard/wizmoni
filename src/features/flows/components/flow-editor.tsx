@@ -8,7 +8,6 @@ import type { FlowAction, FlowCondition, FlowTrigger, Operator } from '@/core/fl
 import { OPERATORS, ROLLBACK_FROM_TRIGGER, isSloCondition } from '@/core/flows/types';
 import type { AttackStage } from '@/core/security/attacks';
 import { ATTACK_GROUPS, ATTACK_STAGES } from '@/core/security/attacks';
-import type { BlockMethod } from '@/core/security/blocks';
 import { BLOCK_HOURS_MAX } from '@/core/security/blocks';
 import { useNow } from '@/shared/lib/clock';
 import { useFormat } from '@/shared/lib/format';
@@ -24,7 +23,7 @@ import { PipelineActionFields } from './pipeline-action';
 
 export interface FlowEditorOptions {
   resources: { id: string; name: string; kind: string; keys: string[] }[];
-  workers: { id: string; name: string; kind: 'worker' | 'api' | 'webapp'; relations: { id: string; label: string }[] }[];
+  workers: { id: string; name: string; kind: 'worker' | 'api' | 'webapp'; scale: boolean; resize: boolean; relations: { id: string; label: string }[] }[];
   policies: { id: string; name: string }[];
   ruleKeys: string[];
   repositories: { id: string; fullName: string; provider: CodeHost }[];
@@ -33,7 +32,7 @@ export interface FlowEditorOptions {
   scans: { id: string; name: string }[];
   watched: { id: string; name: string }[];
   watching: boolean;
-  blocking: { method: BlockMethod; ready: boolean; hours: number };
+  blocking: { hours: number; places: { id: string; title: string; byDefault: boolean }[] };
 }
 
 export interface FlowEditorValue {
@@ -49,9 +48,15 @@ export interface FlowEditorValue {
 
 type ActionType = FlowAction['type'];
 
+/** The services an action can be about: their platform has to let their number or their size be set. */
+function servicesFor(type: ActionType, options: FlowEditorOptions): FlowEditorOptions['workers'] {
+  return options.workers.filter((item) => (type === 'resize' ? item.resize : item.scale && (type !== 'scale_auto' || item.kind === 'worker')));
+}
+
 function defaultAction(type: ActionType, options: FlowEditorOptions): FlowAction {
-  const worker = options.workers[0];
-  const consumer = options.workers.find((item) => item.kind === 'worker' && item.relations.length) ?? options.workers.find((item) => item.kind === 'worker');
+  const [worker] = servicesFor(type, options);
+  const consumers = servicesFor('scale_auto', options);
+  const consumer = consumers.find((item) => item.relations.length) ?? consumers[0];
   switch (type) {
     case 'scale_fixed':
       return { type, workerId: worker?.id ?? '', instances: 1 };
@@ -148,6 +153,38 @@ function CheckPicks({ id, items, selected, onPick }: { id: string; items: readon
   );
 }
 
+function BlockWhere({ places, value, onChange }: { places: FlowEditorOptions['blocking']['places']; value: string[] | undefined; onChange: (value: string[] | undefined) => void }) {
+  const t = useTranslator();
+  const usual = places.filter((place) => place.byDefault);
+  if (!places.length) return <Notice tone="warn">{t('flow.block.notReady')}</Notice>;
+  return (
+    <fieldset className="sec-block">
+      <legend>{t('flow.block.where')}</legend>
+      <Segmented
+        value={value ? 'chosen' : 'always'}
+        onChange={(mode) => onChange(mode === 'always' ? undefined : (usual.length ? usual : places).map((place) => place.id))}
+        options={[
+          { value: 'always', label: t('flow.block.always') },
+          { value: 'chosen', label: t('flow.block.chosen') },
+        ]}
+      />
+      {value ? (
+        <div className="check-list">
+          {places.map((place) => (
+            <label key={place.id} className="check">
+              <input type="checkbox" checked={value.includes(place.id)} onChange={() => onChange(value.includes(place.id) ? value.filter((id) => id !== place.id) : [...value, place.id])} />
+              <span className="trunc">{place.title}</span>
+            </label>
+          ))}
+        </div>
+      ) : usual.length ? (
+        <span className="small muted">{usual.map((place) => place.title).join(', ')}</span>
+      ) : null}
+      {value ? value.length ? null : <Notice tone="warn">{t('flow.block.pickOne')}</Notice> : usual.length ? null : <Notice tone="warn">{t('flow.block.noneAlways')}</Notice>}
+    </fieldset>
+  );
+}
+
 export function FlowEditor({ projectId, slug, options, initial }: { projectId: string; slug: string; options: FlowEditorOptions; initial?: FlowEditorValue }) {
   const t = useTranslator();
   const locale = useLocale();
@@ -168,6 +205,10 @@ export function FlowEditor({ projectId, slug, options, initial }: { projectId: s
   const limitKeys = action.type === 'slo_limit' ? (options.resources.find((resource) => resource.id === action.sourceId)?.keys ?? []) : [];
   const resourcePicker = (id: string, selected: string[], onPick: (ids: string[]) => void) => <CheckPicks id={id} items={options.resources} selected={selected} onPick={onPick} />;
   const worker = 'workerId' in action ? options.workers.find((item) => item.id === action.workerId) : undefined;
+  const fitting = servicesFor(action.type, options);
+  const misfit = worker && !fitting.includes(worker);
+  const offered = misfit ? [worker, ...fitting] : fitting;
+  const unable: MessageKey | null = misfit ? (action.type === 'resize' ? 'flow.action.unable.resize' : 'flow.action.unable.scale') : fitting.length ? null : 'flow.action.unable.none';
 
   return (
     <form
@@ -442,12 +483,13 @@ export function FlowEditor({ projectId, slug, options, initial }: { projectId: s
             <div className="field">
               <label htmlFor="act-rworker">{t('flow.action.service')}</label>
               <SelectBox id="act-rworker" className="select" value={action.workerId} onChange={(event) => setAction({ ...action, workerId: event.target.value })}>
-                {options.workers.map((item) => (
+                {offered.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.name} · {t(`kind.${item.kind}`)}
                   </option>
                 ))}
               </SelectBox>
+              {unable ? <span className="hint">{t(unable)}</span> : null}
             </div>
             <div className="field">
               <label htmlFor="act-cpu">{t('flow.action.cpu')}</label>
@@ -473,14 +515,13 @@ export function FlowEditor({ projectId, slug, options, initial }: { projectId: s
                   setAction(action.type === 'scale_auto' ? { ...action, workerId: event.target.value, relationId: next?.relations[0]?.id ?? '' } : { ...action, workerId: event.target.value });
                 }}
               >
-                {options.workers
-                  .filter((item) => action.type !== 'scale_auto' || item.kind === 'worker')
-                  .map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name} · {t(`kind.${item.kind}`)}
-                    </option>
-                  ))}
+                {offered.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name} · {t(`kind.${item.kind}`)}
+                  </option>
+                ))}
               </SelectBox>
+              {unable ? <span className="hint">{t(unable)}</span> : null}
             </div>
             {action.type === 'scale_fixed' ? (
               <div className="field">
@@ -574,12 +615,8 @@ export function FlowEditor({ projectId, slug, options, initial }: { projectId: s
               <input id="act-block-most" className="input" type="number" min={1} max={50} value={action.most} onChange={(event) => setAction({ ...action, most: Number(event.target.value) })} />
             </div>
             <div className="field full">
+              <BlockWhere places={options.blocking.places} value={action.placeIds} onChange={(placeIds) => setAction({ ...action, placeIds })} />
               <span className="hint">{t('flow.block.safe')}</span>
-              {!options.blocking.ready ? (
-                <Notice tone="warn">{t('flow.block.notReady')}</Notice>
-              ) : options.blocking.method === 'manual' ? (
-                <Notice tone="info">{t('flow.block.manual')}</Notice>
-              ) : null}
             </div>
           </div>
         ) : null}

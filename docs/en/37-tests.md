@@ -272,7 +272,7 @@ A chaos experiment states a hypothesis — *if one worker goes away, the backlog
 |---|---|
 | Target | the resource the fault hits |
 | Hypothesis | what you expect, in your own words |
-| Fault | **Scale down**: an API or worker on Cloud Run (manual scaling), Kubernetes or Docker Compose runs N instances, fewer than now; or **Manual fault**: steps you apply yourself, with how to undo them |
+| Fault | **Scale down**: an API or worker whose number of instances is fixed runs N instances, fewer than now — on Cloud Run with manual scaling, ECS without automatic scaling, App Service, Kubernetes or Docker Compose; or **Manual fault**: steps you apply yourself, with how to undo them |
 | Fault duration | 1 to 60 minutes |
 | Recovery window | 1 to 120 minutes after the fault (15 by default) in which the metrics should come back |
 | Expectations | conditions that must hold during the fault, such as `api.error_pct ≤ 1`; a broken one fails the run without stopping it |

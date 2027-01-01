@@ -49,6 +49,8 @@ export const NOTIFICATION_KINDS = [
   'security.attack',
   'security.finding',
   'security.scan',
+  'blocking.failed',
+  'blocking.restored',
   'channel.test',
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
@@ -57,7 +59,7 @@ export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 export const NOTIFICATION_GROUPS: readonly { key: string; kinds: readonly NotificationKind[] }[] = [
   { key: 'findings', kinds: ['finding.opened', 'finding.escalated', 'finding.resolved'] },
   { key: 'incidents', kinds: ['incident.opened', 'incident.escalated', 'incident.reopened', 'incident.acknowledged', 'incident.resolved', 'incident.update', 'postmortem.ready'] },
-  { key: 'security', kinds: ['security.breach', 'security.attack', 'security.scan', 'security.finding'] },
+  { key: 'security', kinds: ['security.breach', 'security.attack', 'security.scan', 'security.finding', 'blocking.failed', 'blocking.restored'] },
   { key: 'assistant', kinds: ['analysis.ready', 'assistant.review'] },
   { key: 'backups', kinds: ['backup.failed', 'backup.overdue', 'backup.succeeded'] },
   { key: 'flows', kinds: ['flow.failed', 'flow.acted', 'flow.dry_run'] },
@@ -69,6 +71,13 @@ export const NOTIFICATION_GROUPS: readonly { key: string; kinds: readonly Notifi
 ];
 
 export const SELECTABLE_KINDS: readonly NotificationKind[] = NOTIFICATION_GROUPS.flatMap((group) => group.kinds);
+
+const ENDINGS: ReadonlySet<string> = new Set<NotificationKind>(['finding.resolved', 'incident.resolved', 'blocking.restored']);
+
+/** Whether a message says that something is over, which is shown as good news whatever its severity was. */
+export function tellsEnd(kind: string): boolean {
+  return ENDINGS.has(kind);
+}
 
 const KIND_ALIAS: Partial<Record<NotificationKind, NotificationKind>> = {
   'incident.opened': 'finding.opened',
@@ -124,7 +133,13 @@ export interface SlackMessageInput {
   linkLabel: string;
   /** A second button, such as one that opens the finding ready for a Claude analysis. */
   extraLink?: { url: string; label: string };
+  files?: MessageFiles;
   footer: string;
+}
+
+export interface MessageFiles {
+  title: string;
+  links: { url: string; label: string }[];
 }
 
 const SLACK_TEXT_MAX = 2900;
@@ -164,6 +179,7 @@ export function slackPayload(input: SlackMessageInput): { text: string; blocks: 
     const lines = section.lines.map((line, index) => `${section.numbered ? `${index + 1}.` : '•'} ${escapeSlack(line)}`);
     blocks.push({ type: 'section', text: { type: 'mrkdwn', text: clip(`*${escapeSlack(section.heading)}*\n${lines.join('\n')}`) } });
   }
+  if (input.files?.links.length) blocks.push({ type: 'section', text: { type: 'mrkdwn', text: clip(`*${escapeSlack(input.files.title)}*\n${input.files.links.map((file) => `<${file.url}|${escapeSlack(file.label)}>`).join(' · ')}`) } });
   const buttons: object[] = [];
   if (input.link && /^https?:\/\//.test(input.link)) {
     buttons.push({ type: 'button', text: { type: 'plain_text', text: clip(input.linkLabel, 75) }, url: input.link, ...(input.emoji ? {} : input.severity === 'CRIT' ? { style: 'danger' } : { style: 'primary' }) });

@@ -4,11 +4,12 @@ import { useRef, useState } from 'react';
 import { useTranslator } from '@/shared/i18n/provider';
 import { useDismiss } from '@/shared/lib/use-dismiss';
 import { Icon } from '@/shared/ui/icons';
+import type { PhoneKind } from './look';
 import { CHAT_THEMES, PHONES, setPhoneLook, usePhoneLook } from './look';
 
-export function PhoneMenu() {
+export function PhoneMenu({ start }: { start?: PhoneKind }) {
   const t = useTranslator();
-  const look = usePhoneLook();
+  const look = usePhoneLook(start);
   const root = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   useDismiss(open, () => setOpen(false), root);

@@ -1,8 +1,11 @@
 'use client';
 
 import { useState, useTransition } from 'react';
-import { KNOWLEDGE_ENTRY_MAX, KNOWLEDGE_MAX_ENTRIES, KNOWLEDGE_TITLE_MAX, KNOWLEDGE_TOTAL_MAX, knowledgeSize } from '@/core/bots/model';
-import type { KnowledgeView } from '@/services/bots/repo';
+import { botRoom } from '@/core/bots/limits';
+import { KNOWLEDGE_MAX_ENTRIES, KNOWLEDGE_TITLE_MAX, botTextSize } from '@/core/bots/model';
+import { tokensAbout } from '@/core/claude/limits';
+import { useModelChoice } from '@/features/assistant/components/ask-claude';
+import type { BotRecord, KnowledgeView } from '@/services/bots/repo';
 import { useTranslator } from '@/shared/i18n/provider';
 import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
@@ -10,7 +13,9 @@ import { ConfirmButton, Modal } from '@/shared/ui/interactive';
 import { Chip, Empty, Panel } from '@/shared/ui/primitives';
 import type { FormResult } from '@/features/settings/actions';
 import { FormResultLine } from '@/features/settings/components/form-result';
+import { ClaudeTextarea } from '@/shared/ui/claude-text';
 import { deleteKnowledgeAction, moveKnowledgeAction, saveKnowledgeAction } from '../actions';
+import { SentWithEveryMessage } from './bot-limits';
 
 interface Editing {
   id: string | null;
@@ -19,14 +24,17 @@ interface Editing {
   enabled: boolean;
 }
 
-export function BotKnowledge({ botId, entries }: { botId: string; entries: KnowledgeView[] }) {
+export function BotKnowledge({ bot, entries }: { bot: BotRecord; entries: KnowledgeView[] }) {
+  const botId = bot.id;
   const t = useTranslator();
   const format = useFormat();
   const [editing, setEditing] = useState<Editing | null>(null);
   const [result, setResult] = useState<FormResult | null>(null);
   const [listResult, setListResult] = useState<FormResult | null>(null);
   const [pending, start] = useTransition();
-  const used = knowledgeSize(entries);
+  const { defaultModel } = useModelChoice();
+  const used = botTextSize(bot.config, entries);
+  const room = botRoom(bot.config.model ?? defaultModel);
 
   const save = () =>
     start(async () => {
@@ -56,12 +64,12 @@ export function BotKnowledge({ botId, entries }: { botId: string; entries: Knowl
         <div className="stack">
           <p className="small muted">{t('bots.knowledge.lede')}</p>
           <div className="row wrap xs muted">
-            <span>{t('bots.knowledge.size', { used: format.number(used), max: format.number(KNOWLEDGE_TOTAL_MAX) })}</span>
+            <span>{t('bots.knowledge.size', { used, max: room, tokens: tokensAbout(used) })}</span>
             <span>·</span>
             <span>{t('bots.knowledge.count', { count: entries.length, max: KNOWLEDGE_MAX_ENTRIES })}</span>
           </div>
-          <div className="meter" role="meter" aria-valuemin={0} aria-valuemax={KNOWLEDGE_TOTAL_MAX} aria-valuenow={used} aria-label={t('bots.knowledge.title')}>
-            <span className={used / KNOWLEDGE_TOTAL_MAX > 0.9 ? 'fill warn' : 'fill'} style={{ width: `${Math.min(100, (used / KNOWLEDGE_TOTAL_MAX) * 100)}%` }} />
+          <div className="meter" role="meter" aria-valuemin={0} aria-valuemax={room} aria-valuenow={used} aria-label={t('bots.knowledge.title')}>
+            <span className={used / room > 0.9 ? 'fill warn' : 'fill'} style={{ width: `${Math.min(100, (used / room) * 100)}%` }} />
           </div>
           {entries.length ? (
             <div className="stack-xs">
@@ -131,9 +139,10 @@ export function BotKnowledge({ botId, entries }: { botId: string; entries: Knowl
             </div>
             <div className="field">
               <label htmlFor="knowledge-content">{t('bots.knowledge.content')}</label>
-              <textarea id="knowledge-content" className="input" rows={14} value={editing.content} maxLength={KNOWLEDGE_ENTRY_MAX} onChange={(event) => setEditing({ ...editing, content: event.target.value })} placeholder={t('bots.knowledge.contentPlaceholder')} />
+              <ClaudeTextarea id="knowledge-content" className="input" rows={14} value={editing.content} onChange={(event) => setEditing({ ...editing, content: event.target.value })} placeholder={t('bots.knowledge.contentPlaceholder')} />
               <span className="hint">
-                {t('bots.knowledge.contentHint')} · {format.number(editing.content.length)}/{format.number(KNOWLEDGE_ENTRY_MAX)}
+                {t('bots.knowledge.contentHint')}
+                <SentWithEveryMessage characters={editing.content.length} />
               </span>
             </div>
             <label className="check">

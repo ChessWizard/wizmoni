@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { SharedFile } from '@/core/bots/files';
-import { SHARED_LIMITS, readsShared, sharedLimit, sharedName } from '@/core/bots/files';
+import { readsShared, sharedLimit, sharedName } from '@/core/bots/files';
+import type { SharedLimits } from '@/core/bots/limits';
 import type { EngineFile } from '@/core/files/claude';
 import { cleanFileName } from '@/core/files/model';
 import { describeError } from '@/core/format/errors';
@@ -34,7 +35,7 @@ export interface RecentTurn extends HistoryTurn {
 }
 
 const KEEP_MS = 10 * 60_000;
-const KEEP_BYTES = 40_000_000;
+const KEEP_BYTES = 100_000_000;
 
 interface Kept {
   file: EngineFile;
@@ -79,11 +80,11 @@ function refusalOf(error: unknown): { problem: SharedProblem; detail: string } {
   return { problem: 'failed', detail: describeError(error) };
 }
 
-export async function readShared(files: readonly SharedFile[], source: SharedSource): Promise<SharedRead> {
+export async function readShared(files: readonly SharedFile[], source: SharedSource, limits: SharedLimits): Promise<SharedRead> {
   const out: SharedRead = { files: [], refused: [] };
-  for (const file of files.slice(0, SHARED_LIMITS.files)) {
+  for (const file of files.slice(0, limits.files)) {
     const name = sharedName(file);
-    const limit = sharedLimit(file);
+    const limit = sharedLimit(file, limits);
     if (!readsShared(file)) {
       out.refused.push({ problem: 'type', name, detail: file.mediaType });
       continue;
@@ -109,9 +110,9 @@ export async function readShared(files: readonly SharedFile[], source: SharedSou
   return out;
 }
 
-export async function withSharedFiles(turns: readonly RecentTurn[], source: SharedSource | null): Promise<HistoryTurn[]> {
-  const last = source ? turns.flatMap((turn, index) => (turn.shared?.some(readsShared) ? [index] : [])).slice(-SHARED_LIMITS.again) : [];
+export async function withSharedFiles(turns: readonly RecentTurn[], source: SharedSource | null, limits: SharedLimits): Promise<HistoryTurn[]> {
+  const last = source ? turns.flatMap((turn, index) => (turn.shared?.some(readsShared) ? [index] : [])).slice(-limits.again) : [];
   const files = new Map<number, EngineFile[]>();
-  if (source) for (const index of last) files.set(index, (await readShared(turns[index].shared ?? [], source)).files);
+  if (source) for (const index of last) files.set(index, (await readShared(turns[index].shared ?? [], source, limits)).files);
   return turns.map(({ role, content }, index) => ({ role, content, ...(files.get(index)?.length ? { files: files.get(index) } : {}) }));
 }

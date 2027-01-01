@@ -20,6 +20,7 @@ import {
   UNSTACKABLE_KINDS,
   WORKER_PLATFORMS,
 } from '@/core/resources/kinds';
+import { placeOfType } from '@/core/resources/places';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { Icon } from '@/shared/ui/icons';
@@ -28,8 +29,10 @@ import { SelectBox } from '@/shared/ui/select-box';
 import type { TestResult } from '../actions';
 import { saveResourceAction, testResourceAction } from '../actions';
 import { Advanced, HttpAuthFields, SecretInput, TlsFields } from './access-fields';
+import { AwsFields, AzureFields } from './cloud-fields';
 import { HttpServiceFields } from './http-fields';
 import { KindPicker } from './kind-picker';
+import { MACHINE_DEFAULT, MachineFields } from './machine-fields';
 import type { PlatformValue } from './platform-fields';
 import { PlatformFields } from './platform-fields';
 import { ProxyFields } from './proxy-fields';
@@ -218,7 +221,7 @@ export function ResourceForm({
   const [postgres, setPostgres] = useState<PostgresConfig>(initial?.kind === 'postgres' ? { ...POSTGRES_DEFAULT, ...(initial.config as Partial<PostgresConfig>) } : POSTGRES_DEFAULT);
   const [clickhouse, setClickHouse] = useState<ClickHouseConfig>(initial?.kind === 'clickhouse' ? { ...CLICKHOUSE_DEFAULT, ...(initial.config as Partial<ClickHouseConfig>) } : CLICKHOUSE_DEFAULT);
   const [cluster, setCluster] = useState<ClusterConfig>(initial?.kind === 'cluster' ? { ...CLUSTER_DEFAULT, ...(initial.config as Partial<ClusterConfig>) } : CLUSTER_DEFAULT);
-  const machine = initial?.kind === 'machine' ? (initial.config as MachineConfig) : null;
+  const [machine, setMachine] = useState<MachineConfig>(initial?.kind === 'machine' ? (initial.config as MachineConfig) : MACHINE_DEFAULT);
   const [webapp, setWebapp] = useState<WebappConfig>(initial?.kind === 'webapp' ? { ...WEBAPP_DEFAULT, ...(initial.config as Partial<WebappConfig>) } : WEBAPP_DEFAULT);
   const [proxy, setProxy] = useState<ProxyConfig>(initial?.kind === 'proxy' ? { ...PROXY_DEFAULT, ...(initial.config as Partial<ProxyConfig>) } : PROXY_DEFAULT);
   const [zitadel, setZitadel] = useState<ZitadelConfig>(initial?.kind === 'zitadel' ? { ...ZITADEL_DEFAULT, ...(initial.config as Partial<ZitadelConfig>) } : ZITADEL_DEFAULT);
@@ -261,7 +264,7 @@ export function ResourceForm({
       case 'stack':
         return { ...stack, optional: stack.optional.filter((id) => members.includes(id)) };
       case 'machine':
-        return machine ?? { address: '' };
+        return machine;
       default:
         return { ...endpoint, headers: headerLines(headersText) };
     }
@@ -293,7 +296,7 @@ export function ResourceForm({
   const patchPostgres = (patch: Partial<PostgresConfig>) => setPostgres((current) => ({ ...current, ...patch }));
   const patchCluster = (patch: Partial<ClusterConfig>) => setCluster((current) => ({ ...current, ...patch }));
   const switchable = initial ? RESOURCE_KINDS.filter((value) => canSwitchKind(initial.kind, value)) : [];
-  const hostCredential = (prefix: string) => (host: ServerHost) => credentialSelect(`${prefix}-cred`, host === 'gce' ? null : host);
+  const hostCredential = (prefix: string) => (host: ServerHost) => credentialSelect(`${prefix}-cred`, host);
 
   /** A service that changes kind keeps where it runs and how it is reached, as far as the new kind can use it. */
   const switchService = (next: ResourceKind) => {
@@ -312,7 +315,7 @@ export function ResourceForm({
     setKind(next);
   };
 
-  /** The connections that fit a platform: Google Cloud keys for Cloud Run and Memorystore, an engine for Docker, a cluster for Kubernetes. */
+  /** The connections that fit a platform: those of its cloud, an engine for Docker, a cluster for Kubernetes. */
   const fitting = (platform: string | null) => {
     const kinds = connectionKindsFor(platform);
     return kinds.length ? credentials.filter((credential) => (kinds as readonly string[]).includes(credential.kind)) : credentials.filter((credential) => credential.kind.startsWith('gcp'));
@@ -320,18 +323,20 @@ export function ResourceForm({
   const credentialSelect = (id: string, platform: string | null = null) => {
     const options = fitting(platform);
     const engine = platform === 'docker' || platform === 'kubernetes';
+    const place = platform ? placeOfType(platform) : 'gcp';
+    const other = place === 'aws' || place === 'azure';
     return (
       <div className="field">
-        <label htmlFor={id}>{engine ? t('resources.field.connection') : t('resources.field.credential')}</label>
+        <label htmlFor={id}>{engine ? t('resources.field.connection') : other ? t('resources.field.cloudConnection', { cloud: t(`provider.${place}`) }) : t('resources.field.credential')}</label>
         <SelectBox id={id} className="select" value={options.some((credential) => credential.id === credentialId) ? credentialId ?? '' : ''} onChange={(event) => setCredentialId(event.target.value || null)}>
-          <option value="">{engine ? t('resources.field.manualConnection') : t('resources.field.noCredential')}</option>
+          <option value="">{engine ? t('resources.field.manualConnection') : other ? t('resources.field.chooseConnection') : t('resources.field.noCredential')}</option>
           {options.map((credential) => (
             <option key={credential.id} value={credential.id}>
-              {credential.name} · {credential.label}
+              {[credential.name, credential.label].filter(Boolean).join(' · ')}
             </option>
           ))}
         </SelectBox>
-        {engine && !options.length ? <span className="hint">{t('resources.field.noConnections')}</span> : null}
+        {(engine || other) && !options.length ? <span className="hint">{t(other ? 'resources.field.noCloudConnection' : 'resources.field.noConnections')}</span> : null}
       </div>
     );
   };
@@ -355,7 +360,7 @@ export function ResourceForm({
           <span className="label">{t('resources.field.kind')}</span>
           <KindPicker
             value={kind}
-            kinds={RESOURCE_KINDS.filter((value) => value !== 'machine' || kind === 'machine')}
+            kinds={RESOURCE_KINDS}
             onChange={(value) => {
               setKind(value);
               setIntervalSec(DEFAULT_INTERVAL_SEC[value]);
@@ -437,7 +442,7 @@ export function ResourceForm({
               <input id="n-dlq" className="input mono" value={nats.dlqStreams.join(', ')} onChange={(event) => patchNats({ dlqStreams: list(event.target.value) })} />
               <span className="hint">{t('nats.field.dlqHint')}</span>
             </div>
-            <ServerHostFields prefix="n" value={nats} onChange={patchNats} credential={hostCredential('n')} />
+            <ServerHostFields kind="nats" prefix="n" value={nats} onChange={patchNats} credential={hostCredential('n')} />
           </div>
           <Advanced title={t('access.monitorSection')} open={nats.monitorAuth.mode !== 'none' || tlsSet(nats.monitorTls)}>
             <div className="field full">
@@ -524,6 +529,18 @@ export function ResourceForm({
                 {credentialSelect('rd-cred', 'gcp_memorystore')}
               </>
             ) : null}
+            {redis.platform === 'aws_elasticache' ? (
+              <>
+                {credentialSelect('rd-cred', redis.platform)}
+                <AwsFields id="rd" type={redis.platform} value={redis.aws} onChange={(aws) => patchRedis({ aws })} />
+              </>
+            ) : null}
+            {redis.platform === 'azure_redis' ? (
+              <>
+                {credentialSelect('rd-cred', redis.platform)}
+                <AzureFields id="rd" type={redis.platform} value={redis.azure} onChange={(azure) => patchRedis({ azure })} />
+              </>
+            ) : null}
             <div className="field full">
               <label htmlFor="rd-address">{t('redis.field.address')}</label>
               <input
@@ -532,7 +549,6 @@ export function ResourceForm({
                 value={redis.address}
                 onChange={(event) => patchRedis({ address: event.target.value })}
                 required={redis.platform === 'self_managed'}
-               
               />
               <span className="hint">{t(redis.platform === 'self_managed' ? 'redis.field.addressHint' : 'redis.field.addressManagedHint')}</span>
             </div>
@@ -546,7 +562,7 @@ export function ResourceForm({
               <label htmlFor="rd-timeout">{t('endpoint.field.timeout')}</label>
               <input id="rd-timeout" className="input" type="number" min={100} max={30_000} value={redis.timeoutMs} onChange={(event) => patchRedis({ timeoutMs: Number(event.target.value) || 3_000 })} />
             </div>
-            {redis.platform === 'self_managed' ? <ServerHostFields prefix="rd" value={redis} onChange={patchRedis} credential={hostCredential('rd')} /> : null}
+            {redis.platform === 'self_managed' ? <ServerHostFields kind="redis" prefix="rd" value={redis} onChange={patchRedis} credential={hostCredential('rd')} /> : null}
           </div>
           <Advanced title={t('access.tlsSection')} open={tlsSet(redis.tls)}>
             <div className="field full">
@@ -584,7 +600,7 @@ export function ResourceForm({
               <label htmlFor="ch-timeout">{t('endpoint.field.timeout')}</label>
               <input id="ch-timeout" className="input" type="number" min={500} max={60_000} value={clickhouse.timeoutMs} onChange={(event) => patchClickHouse({ timeoutMs: Number(event.target.value) || 8_000 })} />
             </div>
-            <ServerHostFields prefix="ch" value={clickhouse} onChange={patchClickHouse} credential={hostCredential('ch')} />
+            <ServerHostFields kind="clickhouse" prefix="ch" value={clickhouse} onChange={patchClickHouse} credential={hostCredential('ch')} />
           </div>
           <Advanced title={t('access.tlsSection')} open={tlsSet(clickhouse.tls)}>
             <div className="field full">
@@ -632,7 +648,7 @@ export function ResourceForm({
               <label htmlFor="pg-timeout">{t('endpoint.field.timeout')}</label>
               <input id="pg-timeout" className="input" type="number" min={500} max={60_000} value={postgres.timeoutMs} onChange={(event) => patchPostgres({ timeoutMs: Number(event.target.value) || 8_000 })} />
             </div>
-            <ServerHostFields prefix="pg" value={postgres} onChange={patchPostgres} credential={hostCredential('pg')} />
+            <ServerHostFields kind="postgres" prefix="pg" value={postgres} onChange={patchPostgres} credential={hostCredential('pg')} />
           </div>
           <Advanced title={t('access.tlsSection')} open={tlsSet(postgres.tls)}>
             <div className="field full">
@@ -714,21 +730,13 @@ export function ResourceForm({
         </>
       ) : null}
 
-      {kind === 'proxy' ? <ProxyFields value={proxy} onChange={patchProxy} secret={secret} stored={stored} onSecret={setSecret} host={<ServerHostFields prefix="px" value={proxy} onChange={patchProxy} credential={hostCredential('px')} />} /> : null}
+      {kind === 'proxy' ? <ProxyFields value={proxy} onChange={patchProxy} secret={secret} stored={stored} onSecret={setSecret} host={<ServerHostFields kind="proxy" prefix="px" value={proxy} onChange={patchProxy} credential={hostCredential('px')} />} /> : null}
 
-      {kind === 'zitadel' ? <ZitadelFields value={zitadel} onChange={patchZitadel} secret={secret} stored={stored} onSecret={setSecret} host={<ServerHostFields prefix="zt" value={zitadel} onChange={patchZitadel} credential={hostCredential('zt')} />} /> : null}
+      {kind === 'zitadel' ? <ZitadelFields value={zitadel} onChange={patchZitadel} secret={secret} stored={stored} onSecret={setSecret} host={<ServerHostFields kind="zitadel" prefix="zt" value={zitadel} onChange={patchZitadel} credential={hostCredential('zt')} />} /> : null}
 
       {kind === 'stack' ? <StackFields value={stack} onChange={patchStack} own={initial?.id ?? null} candidates={candidates} members={members} onMembers={setMembers} /> : null}
 
-      {kind === 'machine' ? (
-        <div className="form-grid">
-          <div className="field full">
-            <label htmlFor="m-address">{t('machine.field.address')}</label>
-            <input id="m-address" className="input mono" value={machine?.address ?? ''} readOnly />
-            <span className="hint">{t('machine.field.addressHint')}</span>
-          </div>
-        </div>
-      ) : null}
+      {kind === 'machine' ? <MachineFields value={machine} onChange={setMachine} credential={(host) => credentialSelect('m-cred', host)} /> : null}
 
       {kind === 'endpoint' ? (
         <>

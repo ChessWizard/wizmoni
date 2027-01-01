@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import { saidInstead, toldFailure } from '@/core/claude/attempts';
 import type { OutputLanguage } from '@/core/claude/prompts';
 import { languageOf } from '@/core/claude/scopes';
 import type { ConflictBlocker, ConflictReason, ConflictSuggestion } from '@/core/delivery/conflicts';
@@ -15,7 +16,7 @@ import { GitHubError, gitHubDetail, gitHubFailure } from './github';
 import { DeliveryError, clientOf } from './repos';
 
 export const FILE_BYTES_LIMIT = 400_000;
-const CLAUDE_BUDGET = 120_000;
+const CLAUDE_BUDGET = 300_000;
 
 export interface ConflictFileView {
   path: string;
@@ -295,7 +296,7 @@ export async function suggestConflicts(request: { projectId: string; userId: str
       model: run.model,
       effort: run.effort,
     });
-    if (!outcome.result) throw new Error(outcome.text.trim().slice(0, 400) || 'Claude returned no resolution.');
+    if (!outcome.result) throw new Error(saidInstead(outcome.text) || 'Claude returned no resolution.');
     const suggestion = suggestionsOf(outcome.result, counts);
     const model = outcome.model ?? run.model;
     await prisma.analysis.update({ where: { id: analysis.id }, data: { status: 'SUCCEEDED', finishedAt: new Date(), model, summary: suggestion.summary.slice(0, 1000) || null, text: conflictReport(suggestion), actions: suggestion as unknown as Prisma.InputJsonValue } });
@@ -303,6 +304,6 @@ export async function suggestConflicts(request: { projectId: string; userId: str
   } catch (error) {
     const message = describeError(error);
     await prisma.analysis.update({ where: { id: analysis.id }, data: { status: 'FAILED', finishedAt: new Date(), error: message } });
-    return { error: message };
+    return { error: toldFailure(error) };
   }
 }

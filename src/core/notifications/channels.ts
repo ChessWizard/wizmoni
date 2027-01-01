@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Severity } from '../rules/types';
 import type { NotificationKind } from './types';
+import { tellsEnd } from './types';
 
 export const CHANNEL_KINDS = ['slack', 'webhook', 'pagerduty', 'opsgenie', 'email'] as const;
 export type ChannelKind = (typeof CHANNEL_KINDS)[number];
@@ -70,12 +71,12 @@ export function channelTarget(config: ChannelConfig): string {
 
 export type PagingAction = 'trigger' | 'acknowledge' | 'resolve';
 
-const TRIGGERS = new Set<NotificationKind>(['finding.opened', 'finding.escalated', 'incident.opened', 'incident.escalated', 'incident.reopened', 'incident.page', 'backup.failed', 'backup.overdue', 'flow.failed', 'channel.test']);
+const TRIGGERS = new Set<NotificationKind>(['finding.opened', 'finding.escalated', 'incident.opened', 'incident.escalated', 'incident.reopened', 'incident.page', 'backup.failed', 'backup.overdue', 'flow.failed', 'blocking.failed', 'channel.test']);
 
 export function pagingAction(kind: NotificationKind): PagingAction | null {
   if (TRIGGERS.has(kind)) return 'trigger';
   if (kind === 'incident.acknowledged') return 'acknowledge';
-  if (kind === 'finding.resolved' || kind === 'incident.resolved') return 'resolve';
+  if (tellsEnd(kind)) return 'resolve';
   return null;
 }
 
@@ -87,7 +88,8 @@ export function opsgeniePriority(severity: Severity): 'P1' | 'P3' | 'P5' {
   return severity === 'CRIT' ? 'P1' : severity === 'WARN' ? 'P3' : 'P5';
 }
 
-export function alertKey(input: { incidentId?: string | null; findingId?: string | null; notificationId: string; kind: NotificationKind }): string {
+export function alertKey(input: { incidentId?: string | null; findingId?: string | null; notificationId: string; kind: NotificationKind; alert?: string | null }): string {
+  if (input.alert) return `wizmoni-${input.alert}`;
   if (input.incidentId && (input.kind.startsWith('incident.') || !input.findingId)) return `wizmoni-incident-${input.incidentId}`;
   if (input.findingId) return `wizmoni-finding-${input.findingId}`;
   return `wizmoni-${input.kind}-${input.notificationId}`;

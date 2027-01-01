@@ -17,7 +17,7 @@ Bir flow; bir tetikleyici, isteğe bağlı bir koşul ve bir aksiyondur. Yeni fl
 | Bulgu | Seçilen kurallar (ya da tüm kurallar) için belirli bir önem derecesi ve üstünde bir bulgu açıldığında ya da ağırlaştığında |
 | Dış çağrı | Bir şey flow'un gizli URL'ini çağırdığında |
 | Deploy regresyonu | [Regresyon izleme](34-delivery.md#regresyon-izleme), seçilen sunuculardan birine, hiçbiri seçilmediyse herhangi bir sunucuya yapılan bir deploy'dan sonra regresyonu doğruladığında |
-| Deploy | Seçilen sunuculardan birine, hiçbiri seçilmediyse herhangi bir sunucuya yeni bir deploy geldiğinde: pipeline deploy'u, API ile gönderilen bir deploy ya da platformun bildirdiği bir sürüm değişikliği. Bildirim mesajında ve *Pipeline başlat* girdilerinde `{{deploy.version}}`, `{{deploy.revision}}`, `{{deploy.image}}` ve `{{deploy.resource}}` kullanılabilir. |
+| Deploy | Seçilen sunuculardan birine, hiçbiri seçilmediyse herhangi bir sunucuya yeni bir deploy geldiğinde: pipeline deploy'u, API ile gönderilen ya da elle not edilen bir deploy veya platformun bildirdiği bir sürüm değişikliği. Birkaç saniye içinde başlar; üç saatten geç not edilen bir deploy hiçbir şey başlatmaz. Bildirim mesajında ve *Pipeline başlat* girdilerinde `{{deploy.version}}`, `{{deploy.revision}}`, `{{deploy.image}}` ve `{{deploy.resource}}` kullanılabilir. |
 | Saldırı | Seçilen kaynaklardan birinde, hiçbiri seçilmediyse izlenen herhangi bir kaynakta bir [saldırı](31-security.md#saldırılar) başladığında ve kötüleştiğinde. Türleri, en düşük önemi ve ne kadar ilerlemiş olması gerektiğini seç. |
 | Güvenlik taraması | Bir [tarama](31-security.md#taramalar) seçilen önemde yeni ya da kötüleşmiş bir sorunla bittiğinde. Planları seç ya da her tarama için boş bırak. |
 
@@ -36,19 +36,21 @@ Dış çağrı, `x-wizmoni-token: <token>` başlığıyla `/api/flows/<id>/trigg
 
 | Aksiyon | Ne yapar |
 |---|---|
-| Bir servisin instance sayısını ayarla | Bir worker'ı ya da API'yi sabit bir sayıya ölçekler |
+| Bir servisin instance sayısını ayarla | Bir worker'ı ya da API'yi sabit bir sayıya ölçekler. Platform kendiliğinden ölçekleniyorsa (Cloud Run, Container Apps) bu, korunan en az sayıdır; App Service'te sayı plana, dolayısıyla plandaki her uygulamaya aittir |
 | Worker'ı otomatik ölçekle | Bir worker'ı tüketim ilişkilerinden birine göre boyutlandırır |
-| Bir servisin boyutunu değiştir | Bir worker ya da API container'ının CPU ve belleğini ayarlar (Cloud Run servisi ya da worker pool, Kubernetes). Cloud Run yeni bir revision yayınlar; Kubernetes pod'ları sırayla yeniler. Boyut zaten doğruysa flow hiçbir şey yapmaz. |
+| Bir servisin boyutunu değiştir | Bir worker'ın ya da API'nin instance'larının CPU ve belleğini Cloud Run, ECS, Container Apps, App Service ve Kubernetes'te, bir Lambda işlevinin de belleğini ayarlar. Platform instance'ları yenileriyle değiştirir. Boyut zaten doğruysa flow hiçbir şey yapmaz. |
 | Bildirim gönder | Bir önem derecesi ve mesajla bildirim ekler |
 | Webhook çağır | Bir URL'e JSON olarak `{source, flow, project, at}` POST eder |
 | Yedek al | Bir yedekleme politikasını çalıştırır |
 | Pipeline başlat | Bağlı bir reponun bir workflow'unu bir branch ya da tag üzerinde, girdileri Teslimat altındaki **Pipeline başlat** ile aynı formda doldurularak başlatır. *Zamanlanmış* tetikleyiciyle bu, zamanlanmış bir deploy'dur. |
 | Deploy'u geri al | Bir sunucunun bağının önceki başarılı deploy'unu, Teslimat altındaki **Geri al** gibi yeniden çalıştırır. *Deploy regresyonunda* tetikleyicisiyle, regresyon görülen sunucu hangisiyse onu geri almak için *Regresyona yol açan deploy*'u seç. |
 | SLO sınırını ayarla | Bir eşik SLO'sunun sınırını bir metriğin yakın ortalamasından belirler; aşağıda anlatıldığı gibi |
-| Saldırganları engelle | Saldırının kaynak adreslerini [güvenlik ayarlarında](31-security.md#adres-engelleme) seçilen yöntemle engeller, süre dolunca engeli kaldırır. *Saldırı* tetikleyicisini ister. |
+| Saldırganları engelle | Saldırının kaynak adreslerini proxy'lerinde ve güvenlik duvarlarında, tanımladığın [yerlerde](31-security.md#adres-engelleme) engeller; süre dolunca engeli kaldırır. *Saldırı* tetikleyicisini ister. |
 | Güvenlik taraması başlat | Tarama planlarından birini, projenin standart taramasını ya da yalnızca saldırıya uğrayan kaynağın taramasını başlatır |
 
-CPU çekirdek (`1`, `2`) ya da milicore (`500m`), bellek bir birimle (`512Mi`, `2Gi`) verilir. Cloud Run yalnızca belirli çiftleri kabul eder (2 CPU en az 1 GiB ister); platformun reddi çalışmaya kaydedilir.
+CPU çekirdek (`1`, `2`) ya da milicore (`500m`), bellek bir birimle (`512Mi`, `2Gi`) verilir. Cloud Run yalnızca belirli çiftleri kabul eder (2 CPU en az 1 GiB ister); platformun reddi çalışmaya kaydedilir. Fargate, Container Apps'in tüketim planı ve App Service'in boyutları sabittir: wizmoni yeterince büyük olan en küçüğü seçer ve hangisi olduğunu denetim kaydına yazar.
+
+Form yalnızca platformu sayının ya da boyutun ayarlanmasına izin veren servisleri sunar; hangilerinin izin verdiğini [Google Cloud, AWS ve Azure](48-clouds.md#her-servis-neler-yapabilir) sayfasındaki tablo gösterir.
 
 Pipeline ya da geri alma flow'u Teslimat altında bağlı bir GitHub ister ve çalıştırmaları diğerleri gibi Pipeline'lar sekmesinde görünür. GitHub'ın onayları ve environment kuralları yine geçerlidir; inceleyici bekleyen bir workflow'u bir flow başlattığında da inceleyici bekler.
 
@@ -57,6 +59,7 @@ Pipeline ya da geri alma flow'u Teslimat altında bağlı bir GitHub ister ve ç
 **Güvenlik → Saldırılar → Otomasyon** hazır örnekler sunar; yukarıdaki iki tetikleyiciyle kendi flow'unu da kurabilirsin. Her aksiyonla çalışırlar: webhook çağırmak, pipeline başlatmak, bir servisi ölçeklemek, mesaj göndermek.
 
 - **Saldırganları engelle**, belirlediğin sınırdan (varsayılan 20) daha az saldırı isteği gönderen adreslere dokunmaz ve her çalışmada en fazla on adres engeller. Güvenilen ve özel adresler hiçbir zaman engellenmez; otomatik engellerin tamamı güvenlik ayarlarındaki saatlik sınırda durur.
+- **Nerede engellensin**, ya **Her zaman seçili olan yerlerde** ya da işaretlediğin yerlerle **Yalnızca şu yerlerde** olur. Yer yoksa engellenecek bir nokta da yoktur; flow bunu kaydeder ve hiçbir şey yapmaz. Önce **Güvenlik → Ayarlar** altında bir yer ekle.
 - Güvenlik ayarlarındaki süreyi kullanmak için saati boş bırak; 0, engeli biri kaldırana kadar tutar.
 - Mesajlarda, webhook adreslerinde ve pipeline girdilerinde *Saldırı* tetikleyicisi `{{attack.type}}`, `{{attack.resource}}`, `{{attack.severity}}`, `{{attack.stage}}`, `{{attack.requests}}`, `{{attack.addresses}}`, `{{attack.sources}}` ve `{{attack.link}}` değerlerini doldurur.
 - Biten bir tarama yeni bir tarama başlatamaz; bu hiç bitmezdi.

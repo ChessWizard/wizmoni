@@ -1,4 +1,4 @@
-import type { SecurityAttack } from '@prisma/client';
+import type { Prisma, SecurityAttack } from '@prisma/client';
 import type { AttackGroup } from '@/core/security/attacks';
 import { ATTACK_GROUP, ATTACK_GROUPS, ATTACK_OWASP, ATTACK_TYPES, findingOf } from '@/core/security/attacks';
 import type { AttackStatus, Campaign } from '@/core/security/campaigns';
@@ -33,10 +33,10 @@ export interface AttackRow extends Omit<Campaign, 'readUntil'> {
 
 interface NamedAttack extends SecurityAttack {
   resource: { name: string; kind: string; config: unknown };
-  _count?: { blocks: number };
+  blocks?: { address: string }[];
 }
 
-const WITH_RESOURCE = { resource: { select: { name: true, kind: true, config: true } }, _count: { select: { blocks: { where: { status: 'ACTIVE' } } } } } as const;
+const WITH_RESOURCE = { resource: { select: { name: true, kind: true, config: true } }, blocks: { where: { status: { in: ['WAITING', 'ACTIVE'] } }, select: { address: true } } } satisfies Prisma.SecurityAttackInclude;
 
 export function attackRow(row: NamedAttack): AttackRow {
   const campaign: Omit<Campaign, 'readUntil'> & { readUntil?: number } = campaignOf(row);
@@ -53,7 +53,7 @@ export function attackRow(row: NamedAttack): AttackRow {
     closedBy: row.closedBy,
     closedAt: row.closedAt?.getTime() ?? null,
     note: row.note,
-    blocked: row._count?.blocks ?? 0,
+    blocked: new Set(row.blocks?.map((block) => block.address)).size,
   };
 }
 
@@ -94,6 +94,21 @@ export async function listAttacks(projectId: string, filter: AttackFilter = {}):
   return { rows: rows.slice(0, limit).map(attackRow), more: rows.length > limit };
 }
 
+/** What was going on in a period, the worst first; attacks somebody dismissed are left out. */
+export async function attacksBetween(projectId: string, period: { from: number; until: number }, scope?: ResourceScope, limit = 100): Promise<AttackRow[]> {
+  const ids = scopeIds(scope);
+  const rows = await prisma.securityAttack.findMany({
+    where: { projectId, status: { not: 'DISMISSED' }, lastSeenAt: { gte: new Date(period.from) }, startedAt: { lte: new Date(period.until) }, ...(ids ? { resourceId: { in: ids } } : {}) },
+    include: WITH_RESOURCE,
+    orderBy: { lastSeenAt: 'desc' },
+    take: 500,
+  });
+  return rows
+    .map(attackRow)
+    .sort((a, b) => severityRank(b.severity) - severityRank(a.severity) || b.lastSeenAt - a.lastSeenAt)
+    .slice(0, limit);
+}
+
 export async function activeAttacks(projectId: string, scope?: ResourceScope): Promise<AttackRow[]> {
   const ids = scopeIds(scope);
   const rows = await prisma.securityAttack.findMany({ where: { projectId, status: 'ACTIVE', ...(ids ? { resourceId: { in: ids } } : {}) }, include: WITH_RESOURCE, orderBy: { lastSeenAt: 'desc' }, take: 100 });
@@ -118,11 +133,7 @@ export async function attackDetail(projectId: string, slug: string, id: string):
   const addresses = attack.sources.map((source) => source.address);
   const rule = findingOf(attack.type, attack.stage);
   const [blocks, settings, finding, near] = await Promise.all([
-    prisma.securityBlock.findMany({ where: { projectId, status: 'ACTIVE', address: { in: addresses } }, select: { id: true } }).then(async (own) => {
-      const all = await listBlocks(projectId);
-      const ids = new Set(own.map((item) => item.id));
-      return all.filter((block) => block.attackId === id || ids.has(block.id));
-    }),
+    listBlocks(projectId, { attackId: id, addresses, limit: 500 }),
     securitySettings(projectId),
     prisma.finding.findFirst({ where: { projectId, resourceId: row.resourceId, ruleKey: rule, status: { in: ['OPEN', 'ACKNOWLEDGED'] } }, select: { id: true } }),
     prisma.securityAttack.findMany({ where: { projectId, id: { not: id }, lastSeenAt: { gte: new Date(row.startedAt.getTime() - 86_400_000) }, startedAt: { lte: new Date(row.lastSeenAt.getTime() + 86_400_000) } }, include: WITH_RESOURCE, orderBy: { lastSeenAt: 'desc' }, take: 60 }),

@@ -1,7 +1,8 @@
 import type { ColumnUnit, ExplorerColumn, ExplorerResult } from '@/core/explorer/catalog';
-import { formatBytes, formatCompact, formatDuration, formatNumber } from '@/core/format/units';
+import { formatBytes, formatCompact, formatDuration, formatNumber, formatPercent } from '@/core/format/units';
+import { DAY_MS } from '@/core/time/zone';
 
-export const QUERY_VIEWS = ['table', 'number', 'line', 'bar', 'pie'] as const;
+export const QUERY_VIEWS = ['table', 'number', 'cards', 'gauge', 'line', 'area', 'bar', 'ranking', 'pie', 'funnel', 'heatmap'] as const;
 export type QueryView = (typeof QUERY_VIEWS)[number];
 
 export const QUERY_AGGREGATES = ['first', 'last', 'sum', 'avg', 'min', 'max', 'count'] as const;
@@ -19,6 +20,11 @@ export const MAX_QUERY_COLUMNS = 200;
 export const MAX_SPLIT_SERIES = 8;
 export const MAX_CATEGORIES = 50;
 export const MAX_SLICES = 8;
+export const MAX_CARDS = 12;
+export const MAX_STEPS = 12;
+export const HEAT_COLUMNS = 60;
+export const HEAT_ROWS = 30;
+export const RANK_ROWS = { min: 3, max: 50, default: 10 } as const;
 export const OTHER = '\u0000other';
 export const EMPTY_LABEL = '—';
 
@@ -75,6 +81,37 @@ export function timeOf(value: unknown): number | null {
   const offset = !zone || zone === 'Z' ? 'Z' : zone.length === 3 ? `${zone}:00` : zone.includes(':') ? zone : `${zone.slice(0, 3)}:${zone.slice(3)}`;
   const at = Date.parse(`${day}T${clock ?? '00:00'}${offset}`);
   return Number.isFinite(at) ? at : null;
+}
+
+const WHOLE_DAY = /^(\d{4}-\d{2}-\d{2})(?:[ T]00:00(?::00(?:\.0+)?)?)?\s*(?:Z|[+-]\d{2}(?::?\d{2})?)?$/;
+const DAY_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Midnight UTC of the calendar day a value names without a time of day, or null. */
+export function wholeDay(value: unknown): number | null {
+  if (typeof value === 'string') {
+    const day = WHOLE_DAY.exec(value.trim())?.[1];
+    return day ? timeOf(day) : null;
+  }
+  const at = timeOf(value);
+  return at !== null && at % DAY_MS === 0 ? at : null;
+}
+
+export interface LabelTime {
+  at: number;
+  day: boolean;
+}
+
+/** Reads labels that stand together: midnight means a whole day only when none of them names another hour. */
+export function labelTimes(labels: readonly string[]): { times: ReadonlyMap<string, LabelTime>; years: boolean } {
+  const dated = labels.flatMap((label) => {
+    const at = timeOf(label);
+    return at === null ? [] : [{ label, at, day: wholeDay(label) }];
+  });
+  const days = dated.every((item) => item.day !== null);
+  return {
+    times: new Map(dated.map(({ label, at, day }) => [label, day !== null && (days || DAY_ONLY.test(label.trim())) ? { at: day, day: true } : { at, day: false }])),
+    years: new Set(dated.map((item) => new Date(item.at).getUTCFullYear())).size > 1,
+  };
 }
 
 export function labelOf(value: unknown): string {
@@ -165,6 +202,16 @@ export function isTimeColumn(table: QueryTable, column: ExplorerColumn): boolean
   return values.length > 0 && values.every((value) => (typeof value === 'string' || value instanceof Date) && timeOf(value) !== null);
 }
 
+/** Whether a column holds days instead of moments, which are then shown without a clock and without a time zone. */
+export function isDayColumn(table: QueryTable, key: string): boolean {
+  const values = present(table.rows.map((row) => row[key]));
+  return values.length > 0 && values.every((value) => wholeDay(value) !== null);
+}
+
+export function dayKeys(table: QueryTable): string[] {
+  return timeKeys(table).filter((key) => isDayColumn(table, key));
+}
+
 export function numericKeys(table: QueryTable): string[] {
   return table.columns.filter((column) => isNumericColumn(table, column)).map((column) => column.key);
 }
@@ -173,17 +220,31 @@ export function timeKeys(table: QueryTable): string[] {
   return table.columns.filter((column) => isTimeColumn(table, column)).map((column) => column.key);
 }
 
+const TIME_VIEWS = new Set<QueryView>(['line', 'area']);
+const SINGLE_VALUE_VIEWS = new Set<QueryView>(['pie', 'ranking', 'funnel']);
+
 export function resolveMapping(table: QueryTable, view: QueryView, chosen: QueryMapping): QueryMapping {
   const keys = new Set(table.columns.map((column) => column.key));
   const numeric = numericKeys(table);
   const pickedX = chosen.x && keys.has(chosen.x) ? chosen.x : null;
   const pickedY = chosen.y.filter((key) => keys.has(key));
   if (view === 'table') return { x: null, y: pickedY, split: null };
-  if (view === 'number') return { x: null, y: (pickedY.length ? pickedY : numeric).slice(0, 1), split: null };
-  const x = pickedX ?? (view === 'line' ? (timeKeys(table)[0] ?? null) : (table.columns.find((column) => !numeric.includes(column.key))?.key ?? table.columns[0]?.key ?? null));
-  const split = view !== 'pie' && chosen.split && keys.has(chosen.split) && chosen.split !== x ? chosen.split : null;
+  if (view === 'number' || view === 'gauge') return { x: null, y: (pickedY.length ? pickedY : numeric).slice(0, 1), split: null };
+  if (view === 'cards') return { x: pickedX, y: (pickedY.length ? pickedY : numeric).filter((key) => key !== pickedX).slice(0, pickedX ? 1 : MAX_CARDS), split: null };
+  const pickedSplit = chosen.split && keys.has(chosen.split) ? chosen.split : null;
+  if (view === 'heatmap') {
+    const split = pickedSplit === pickedX ? null : pickedSplit;
+    const free = (key: string) => key !== pickedX && key !== split;
+    const value = pickedY.find(free) ?? [...numeric].reverse().find(free) ?? null;
+    const rest = table.columns.map((column) => column.key).filter((key) => free(key) && key !== value);
+    const across = pickedX ?? rest.shift() ?? null;
+    return { x: across, y: value ? [value] : [], split: split ?? rest[0] ?? null };
+  }
+  const single = SINGLE_VALUE_VIEWS.has(view);
+  const x = pickedX ?? (TIME_VIEWS.has(view) ? (timeKeys(table)[0] ?? null) : (table.columns.find((column) => !numeric.includes(column.key))?.key ?? table.columns[0]?.key ?? null));
+  const split = single || pickedSplit === x ? null : pickedSplit;
   const y = (pickedY.length ? pickedY : numeric).filter((key) => key !== x && key !== split);
-  return { x, y: y.slice(0, view === 'pie' || split ? 1 : MAX_QUERY_SERIES), split };
+  return { x, y: y.slice(0, single || split ? 1 : MAX_QUERY_SERIES), split };
 }
 
 export interface LineSeries {
@@ -299,6 +360,107 @@ export function pieData(table: QueryTable, mapping: QueryMapping): PieSlice[] {
   return [...slices.slice(0, MAX_SLICES - 1), { label: OTHER, value: rest }];
 }
 
+function summed(table: QueryTable, mapping: QueryMapping): { label: string; value: number }[] {
+  const { x, y } = mapping;
+  if (!x || !y.length) return [];
+  const totals = new Map<string, number>();
+  for (const row of table.rows) {
+    const value = numberOf(row[y[0]]);
+    if (value === null) continue;
+    const label = labelOf(row[x]);
+    totals.set(label, (totals.get(label) ?? 0) + value);
+  }
+  return [...totals.entries()].map(([label, value]) => ({ label, value }));
+}
+
+export interface Ranking {
+  rows: { label: string; value: number }[];
+  more: number;
+}
+
+export function rankData(table: QueryTable, mapping: QueryMapping, top: number, order: 'desc' | 'asc' = 'desc'): Ranking {
+  const all = summed(table, mapping).sort((a, b) => (order === 'desc' ? b.value - a.value : a.value - b.value));
+  return { rows: all.slice(0, top), more: Math.max(0, all.length - top) };
+}
+
+export interface FunnelStep {
+  label: string;
+  value: number;
+  ofFirst: number | null;
+  ofPrevious: number | null;
+}
+
+export function funnelData(table: QueryTable, mapping: QueryMapping): FunnelStep[] {
+  const steps = summed(table, mapping).slice(0, MAX_STEPS);
+  return steps.map(({ label, value }, index) => {
+    const share = (base: number) => (index > 0 && base > 0 ? value / base : null);
+    return { label, value, ofFirst: share(steps[0].value), ofPrevious: index > 0 ? share(steps[index - 1].value) : null };
+  });
+}
+
+export interface ValueCard {
+  label: string;
+  column: boolean;
+  value: number | null;
+  key: string;
+}
+
+/** One card per value column, or one per name when a column names the cards. */
+export function cardData(table: QueryTable, mapping: QueryMapping, how: QueryAggregate): { cards: ValueCard[]; more: number } {
+  const { x, y } = mapping;
+  if (!x) return { cards: y.slice(0, MAX_CARDS).map((key) => ({ label: key, column: true, value: aggregateOf(table, key, how === 'count' ? 'last' : how), key })), more: Math.max(0, y.length - MAX_CARDS) };
+  if (!y.length) return { cards: [], more: 0 };
+  const rows = summed(table, mapping);
+  return { cards: rows.slice(0, MAX_CARDS).map(({ label, value }) => ({ label, column: false, value, key: y[0] })), more: Math.max(0, rows.length - MAX_CARDS) };
+}
+
+export interface HeatAxis {
+  label: string;
+  at: number | null;
+}
+
+export interface HeatData {
+  columns: HeatAxis[];
+  rows: HeatAxis[];
+  cells: (number | null)[][];
+  hidden: { columns: number; rows: number };
+}
+
+function axisOf(table: QueryTable, key: string, limit: number): { entries: HeatAxis[]; hidden: number; indexOf: (value: unknown) => number } {
+  const found = new Map<string, { label: string; value: unknown }>();
+  for (const row of table.rows) {
+    const label = labelOf(row[key]);
+    if (!found.has(label)) found.set(label, { label, value: row[key] });
+  }
+  const column = table.columns.find((item) => item.key === key);
+  const timed = column !== undefined && isTimeColumn(table, column);
+  const values = [...found.values()].map(({ label, value }) => ({ label, at: timed ? timeOf(value) : null, number: numberOf(value) }));
+  const known = values.filter((item) => item.label !== EMPTY_LABEL);
+  if (timed) values.sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
+  else if (known.length && known.every((item) => item.number !== null)) values.sort((a, b) => (a.number ?? Infinity) - (b.number ?? Infinity));
+  const kept = timed ? values.slice(-limit) : values.slice(0, limit);
+  const index = new Map(kept.map((item, position) => [item.label, position]));
+  return { entries: kept.map(({ label, at }) => ({ label, at })), hidden: values.length - kept.length, indexOf: (value) => index.get(labelOf(value)) ?? -1 };
+}
+
+export function heatData(table: QueryTable, mapping: QueryMapping): HeatData {
+  const { x, y, split } = mapping;
+  const empty = { columns: [], rows: [], cells: [], hidden: { columns: 0, rows: 0 } };
+  if (!x || !split || !y.length) return empty;
+  const usable = { ...table, rows: table.rows.filter((row) => numberOf(row[y[0]]) !== null) };
+  if (!usable.rows.length) return empty;
+  const across = axisOf(usable, x, HEAT_COLUMNS);
+  const down = axisOf(usable, split, HEAT_ROWS);
+  const cells: (number | null)[][] = down.entries.map(() => across.entries.map(() => null));
+  for (const row of usable.rows) {
+    const column = across.indexOf(row[x]);
+    const line = down.indexOf(row[split]);
+    if (column < 0 || line < 0) continue;
+    cells[line][column] = (cells[line][column] ?? 0) + (numberOf(row[y[0]]) ?? 0);
+  }
+  return { columns: across.entries, rows: down.entries, cells, hidden: { columns: across.hidden, rows: down.hidden } };
+}
+
 export function aggregateOf(table: QueryTable, key: string | undefined, how: QueryAggregate): number | null {
   if (how === 'count') return table.rows.length;
   if (!key) return null;
@@ -328,7 +490,7 @@ export function formatQueryValue(value: number | null, unit: ColumnUnit | undefi
     case 'seconds':
       return formatDuration(value, locale);
     case 'percent':
-      return `${formatNumber(value, locale, 1)} %`;
+      return formatPercent(value / 100, locale, 1);
     default:
       return compact ? formatCompact(value, locale) : formatNumber(value, locale, Number.isInteger(value) ? 0 : 2);
   }

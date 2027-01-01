@@ -19,7 +19,7 @@ const licence = (over: Partial<Licence> = {}) =>
 const release = (over: Partial<ProductRelease> = {}) =>
   ({ version: '1.6.0', kind: 'feature', reversible: true, downtimeMin: 10, deadline: at('2027-01-15T23:59:59Z'), releasedAt: at('2026-12-01T00:00:00Z'), notes: { en: 'Faster <search>', tr: 'Daha hızlı <arama>' }, ...over }) as unknown as ProductRelease;
 const upgrade = (over: Partial<Upgrade> = {}) =>
-  ({ id: 'u1', kind: 'upgrade', state: 'planned', fromVersion: '1.5.0', toVersion: '1.6.0', note: 'After the stock count', startsAt: at('2026-12-24T19:00:00Z'), endsAt: at('2026-12-24T21:00:00Z'), approvedBy: 'Ada', approvedAt: at('2026-12-23T12:00:00Z'), ...over }) as Upgrade;
+  ({ id: 'u1', kind: 'upgrade', state: 'planned', fromVersion: '1.5.0', toVersion: '1.6.0', note: 'After the stock count', startsAt: at('2026-12-24T19:00:00Z'), endsAt: at('2026-12-24T21:00:00Z'), approvedBy: 'Wizard', approvedAt: at('2026-12-23T12:00:00Z'), ...over }) as Upgrade;
 
 const PLACES: ServerPlace[] = [{ folder: '/opt/orders-suite', script: 'orders.sh', servers: [] }];
 

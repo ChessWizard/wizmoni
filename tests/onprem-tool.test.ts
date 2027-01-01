@@ -1204,10 +1204,10 @@ describe.skipIf(!ready || !has('jq'))('the tool in CI', () => {
 
   it('takes the release and the files that the documentation shows', { timeout: WAIT }, async () => {
     const desk = world();
-    const shown = (language: string) => [...readFileSync(path.join(process.cwd(), 'docs', language, '43-onprem.md'), 'utf8').matchAll(/```json\n([\s\S]*?)```/g)].map((match) => match[1]);
-    const [example, state] = shown('en');
-    expect(shown('tr')[0]).toBe(example);
-    expect(Object.keys(JSON.parse(state))).toEqual(Object.keys(JSON.parse(shown('tr')[1])));
+    const shown = (language: string, key: string) => [...readFileSync(path.join(process.cwd(), 'docs', language, '43-onprem.md'), 'utf8').matchAll(/```json\n([\s\S]*?)```/g)].map((match) => match[1]).find((text) => key in JSON.parse(text)) ?? '';
+    const example = shown('en', 'images');
+    expect(shown('tr', 'images')).toBe(example);
+    expect(Object.keys(JSON.parse(shown('en', 'checkedAt')))).toEqual(Object.keys(JSON.parse(shown('tr', 'checkedAt'))));
     writeFileSync(path.join(desk.app, 'release.json'), example);
     writeFileSync(path.join(desk.stub, 'raw', '1.6.0'), imageOf('1.6.0').raw);
     const prepare = () => desk.run([path.join(PUBLIC, 'onprem-release.sh'), 'prepare', 'release.json', '--version', '1.6.0', '--files', 'deploy']);

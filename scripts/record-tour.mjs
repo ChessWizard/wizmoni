@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 /**
- * Records the GIFs of the documentation: one clip per big feature (scripts/tour-clips.mjs),
- * in each language and in the light and dark themes, from the real screens of a running wizmoni. A strip above the screen
- * carries the title of each scene, and a drawn pointer moves and clicks. It drives the
- * Chrome already installed on this machine (no browser download) and encodes the GIFs in
- * plain JavaScript, storing only what changes between two frames.
+ * Records the GIFs of the documentation: one clip per big feature (scripts/tour-clips.mjs,
+ * scripts/tour-sdk.mjs), in each language and in the light and dark themes, from the real
+ * screens of a running wizmoni. A strip above the screen carries the title of each scene,
+ * and a drawn pointer moves and clicks. It drives the Chrome already installed on this
+ * machine (no browser download) and encodes the GIFs in plain JavaScript, storing only what
+ * changes between two frames.
  *
  *   npm run docs:tour -- --project acme                       # every clip, language and theme
  *   npm run docs:tour -- --project acme --clips security,bots --languages tr --themes dark
@@ -12,7 +13,10 @@
  * It films the project named by --project and signs in with WIZMONI_TOUR_EMAIL and
  * WIZMONI_TOUR_PASSWORD. The clips click for real: they acknowledge an incident, start a
  * scan and ask Claude. Film a project with sample data only, never a real one; the names
- * its systems need are in SAMPLE in scripts/tour-clips.mjs. `--icon` also writes
+ * its systems need are in SAMPLE in scripts/tour-clips.mjs. The clips of the SDK (sdk,
+ * sdk-look, …) film the project and bot of `npm run demo:acme` and the running Acme shop
+ * of the SDK at --shop, in the language the shop speaks; without it they are left out.
+ * They show the version that ships with wizmoni as the published one. `--icon` also writes
  * docs/assets/icon.png from the favicon, and `--frames <dir>` keeps the first and last
  * frame of every scene as a PNG, to review them.
  */
@@ -25,6 +29,7 @@ import { chromium } from 'playwright-core';
 import pngjs from 'pngjs';
 import { run as writeDocsNavigation } from './docs-nav.mjs';
 import { SAMPLE, clips } from './tour-clips.mjs';
+import { sdkClips, showPublished } from './tour-sdk.mjs';
 
 const { GIFEncoder, applyPalette, quantize } = gifenc;
 const { PNG } = pngjs;
@@ -35,6 +40,7 @@ const { values: args } = parseArgs({
   options: {
     url: { type: 'string', default: 'http://localhost:3200' },
     project: { type: 'string' },
+    shop: { type: 'string', default: 'http://localhost:4330' },
     languages: { type: 'string', default: 'en,tr' },
     themes: { type: 'string', default: 'light,dark' },
     out: { type: 'string', default: join(ROOT, 'docs', 'assets') },
@@ -52,6 +58,7 @@ const HEIGHT = SCREEN + STRIP;
 const SAME = 3;
 const MOVE_STEPS = 7;
 const SCROLL_STEPS = 3;
+const DRAG_STEPS = 12;
 
 const QUIET_CSS =
   'html{scrollbar-width:none} ::-webkit-scrollbar{display:none} *{caret-color:transparent!important} nextjs-portal{display:none}';
@@ -113,28 +120,43 @@ function stripHtml(index, total, [title, text], colours) {
 
 const eased = (part) => (part < 0.5 ? 2 * part * part : 1 - (-2 * part + 2) ** 2 / 2);
 
-function director(page, { lang, base, snap }) {
+function director(stage, { lang, theme, base, snap }) {
   const at = { x: 900, y: 420 };
-  const point = (pressed = false) => page.evaluate(drawPointer, { ...at, pressed }).catch(() => {});
-  const find = (target) => (typeof target === 'string' ? page.locator(target) : target).filter({ visible: true }).first();
+  const point = (pressed = false) => stage.page.evaluate(drawPointer, { ...at, pressed }).catch(() => {});
+  const find = (target) => (typeof target === 'string' ? stage.page.locator(target) : target).filter({ visible: true }).first();
+  const spotOf = async (target) => {
+    if (target.spot) return target.spot(stage.page);
+    const item = find(target);
+    await item.waitFor({ timeout: 8000 });
+    await item.scrollIntoViewIfNeeded();
+    const box = await item.boundingBox();
+    return { x: box.x + Math.min(box.width / 2, 160), y: box.y + box.height / 2 };
+  };
   const tools = {
-    page,
+    get page() {
+      return stage.page;
+    },
     lang,
+    theme,
     hold: snap,
     say: (en, tr) => (lang === 'tr' ? tr : en),
-    wait: (ms) => page.waitForTimeout(ms),
+    wait: (ms) => stage.page.waitForTimeout(ms),
     goto: async (path, settle = 2200) => {
-      await page.goto(`${base}${path}`, { waitUntil: 'domcontentloaded' });
-      await page.waitForTimeout(settle);
+      await stage.page.goto(/^https?:/.test(path) ? path : `${base}${path}`, { waitUntil: 'domcontentloaded' });
+      await stage.page.waitForTimeout(settle);
+      await point();
+    },
+    tab: async (name, path, settle) => {
+      const known = stage.tabs.get(name);
+      stage.page = known ?? (await stage.open());
+      stage.tabs.set(name, stage.page);
+      await stage.page.bringToFront();
+      if (path) await tools.goto(path, settle);
       await point();
     },
     move: async (target) => {
-      const item = find(target);
-      await item.waitFor({ timeout: 8000 });
-      await item.scrollIntoViewIfNeeded();
-      const box = await item.boundingBox();
+      const to = await spotOf(target);
       const from = { ...at };
-      const to = { x: box.x + Math.min(box.width / 2, 160), y: box.y + box.height / 2 };
       for (let step = 1; step < MOVE_STEPS; step += 1) {
         const part = eased(step / MOVE_STEPS);
         at.x = from.x + (to.x - from.x) * part;
@@ -144,8 +166,8 @@ function director(page, { lang, base, snap }) {
       }
       Object.assign(at, to);
       await point();
-      await page.mouse.move(at.x, at.y);
-      await page.waitForTimeout(120);
+      await stage.page.mouse.move(at.x, at.y);
+      await stage.page.waitForTimeout(120);
       await snap(260);
     },
     click: async (target, settle = 900, { hold = 500 } = {}) => {
@@ -153,10 +175,28 @@ function director(page, { lang, base, snap }) {
       await point(true);
       await snap(130);
       await point();
-      await page.mouse.click(at.x, at.y);
-      await page.waitForTimeout(settle);
+      await stage.page.mouse.click(at.x, at.y);
+      await stage.page.waitForTimeout(settle);
       await point();
       await snap(hold);
+    },
+    drag: async (target, by, settle = 700) => {
+      await tools.move(target);
+      await stage.page.mouse.down();
+      await point(true);
+      await snap(200);
+      const from = { ...at };
+      for (let step = 1; step <= DRAG_STEPS; step += 1) {
+        const part = eased(step / DRAG_STEPS);
+        at.x = from.x + by.x * part;
+        at.y = from.y + by.y * part;
+        await stage.page.mouse.move(at.x, at.y);
+        await point(true);
+        await snap(60);
+      }
+      await stage.page.mouse.up();
+      await point();
+      await tools.live(settle, 90);
     },
     type: async (target, text, size = 5) => {
       const item = find(target);
@@ -167,23 +207,30 @@ function director(page, { lang, base, snap }) {
       }
       await snap(500);
     },
+    keys: async (text, size = 5) => {
+      for (let from = 0; from < text.length; from += size) {
+        await stage.page.keyboard.type(text.slice(from, from + size));
+        await snap(80);
+      }
+      await snap(400);
+    },
     scroll: async (distance) => {
       for (let step = 1; step <= SCROLL_STEPS; step += 1) {
-        await page.evaluate(scrollPage, distance / SCROLL_STEPS);
-        await page.waitForTimeout(40);
+        await stage.page.evaluate(scrollPage, distance / SCROLL_STEPS);
+        await stage.page.waitForTimeout(40);
         await snap(step === SCROLL_STEPS ? 400 : 90);
       }
     },
     jump: async (distance) => {
-      await page.evaluate(scrollPage, distance);
-      await page.waitForTimeout(300);
+      await stage.page.evaluate(scrollPage, distance);
+      await stage.page.waitForTimeout(300);
     },
     live: async (ms, every = 400) => {
       const until = Date.now() + ms;
       while (Date.now() < until) {
         const started = Date.now();
         await snap(every);
-        await page.waitForTimeout(Math.max(0, every - (Date.now() - started)));
+        await stage.page.waitForTimeout(Math.max(0, every - (Date.now() - started)));
       }
     },
   };
@@ -195,8 +242,15 @@ async function film(context, { clip, lang, base, theme }) {
   await context.addCookies([
     { name: 'wizmoni_locale', value: lang, url: base },
     { name: 'wizmoni_theme', value: theme, url: base },
+    { name: 'wizmoni_rail', value: clip.rail ?? 'open', url: base },
   ]);
-  const page = await context.newPage();
+  const open = async () => {
+    const page = await context.newPage();
+    await page.emulateMedia({ colorScheme: theme });
+    return page;
+  };
+  const stage = { page: await open(), tabs: new Map(), open };
+  stage.tabs.set('', stage.page);
   const strip = await context.newPage();
   await strip.setViewportSize({ width: WIDTH, height: STRIP });
   await strip.goto(`${base}/login`, { waitUntil: 'networkidle' });
@@ -204,13 +258,17 @@ async function film(context, { clip, lang, base, theme }) {
   let bar = null;
   let scene = 0;
   const snap = async (delay) => {
-    shots.push({ png: await page.screenshot({ type: 'png' }), bar, delay, scene });
+    shots.push({ png: await stage.page.screenshot({ type: 'png' }), bar, delay, scene });
   };
-  const tools = director(page, { lang, base, snap });
-  for (const [index, item] of clip.scenes.entries()) {
+  const tools = director(stage, { lang, theme, base, snap });
+  const keep = async (label, picture) => {
+    if (args.frames) await writeFile(join(args.frames, `${name}-${label}.png`), await picture());
+  };
+  const play = async (index, item) => {
     scene = index;
     const first = shots.length;
-    if (item.path) await tools.goto(item.path, item.settle);
+    if (item.tab !== undefined) await tools.tab(item.tab, item.path, item.settle);
+    else if (item.path) await tools.goto(item.path, item.settle);
     if (item.before) await item.before(tools);
     await strip.evaluate((html) => {
       document.body.innerHTML = html;
@@ -219,13 +277,18 @@ async function film(context, { clip, lang, base, theme }) {
     await snap(item.first);
     if (item.run) await item.run(tools);
     if (item.last) await snap(item.last);
-    if (args.frames) {
-      const kept = [['first', shots[first]], ['last', shots.at(-1)]];
-      for (const [edge, shot] of kept) await writeFile(join(args.frames, `${name}-${index + 1}-${edge}.png`), pngOf(compose(shot)));
+    await keep(`${index + 1}-first`, () => pngOf(compose(shots[first])));
+    await keep(`${index + 1}-last`, () => pngOf(compose(shots.at(-1))));
+  };
+  for (const [index, item] of clip.scenes.entries()) {
+    try {
+      await play(index, item);
+    } catch (error) {
+      await keep(`${index + 1}-failed`, () => stage.page.screenshot({ type: 'png' })).catch(() => {});
+      throw error;
     }
   }
-  await page.close();
-  await strip.close();
+  for (const page of [...stage.tabs.values(), strip]) await page.close();
   const bytes = encode(shots);
   await writeFile(join(args.out, `${name}.gif`), bytes);
   const seconds = shots.reduce((sum, shot) => sum + shot.delay, 0) / 1000;
@@ -295,13 +358,15 @@ async function signIn(page, base) {
   await Promise.all([page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 30_000 }), page.click('button[type="submit"]')]);
 }
 
+const finder = (page, base) => async (path, prefix, name) => {
+  await page.goto(`${base}${path}`, { waitUntil: 'domcontentloaded' });
+  const link = page.locator(`a[href^="${prefix}"]`, { hasText: name }).first();
+  await link.waitFor({ timeout: 20_000 });
+  return new URL((await link.getAttribute('href')) ?? '', base).pathname.slice(prefix.length).split('/')[0];
+};
+
 async function idsOf(page, base, language) {
-  const linked = async (path, prefix, name) => {
-    await page.goto(`${base}${path}`, { waitUntil: 'domcontentloaded' });
-    const link = page.locator(`a[href^="${prefix}"]`, { hasText: name }).first();
-    await link.waitFor({ timeout: 20_000 });
-    return new URL((await link.getAttribute('href')) ?? '', base).pathname.slice(prefix.length).split('/')[0];
-  };
+  const linked = finder(page, base);
   const project = `/p/${args.project}`;
   const id = {};
   for (const role of ['hub', 'store', 'proxy', 'identity', 'webapp']) id[role] = await linked(`${project}/resources`, `${project}/resources/`, SAMPLE[role]);
@@ -322,21 +387,38 @@ async function idsOf(page, base, language) {
   return id;
 }
 
+const languageOf = (shop) =>
+  fetch(shop).then(
+    async (answer) => /<html[^>]*\slang="([a-z]+)"/.exec(await answer.text())?.[1] ?? null,
+    () => null,
+  );
+
 async function recordLanguage(browser, language) {
   const base = args.url.replace(/\/$/, '');
   const context = await browser.newContext({ viewport: { width: WIDTH, height: SCREEN }, deviceScaleFactor: 1, locale: language === 'tr' ? 'tr-TR' : 'en-GB' });
   await context.addCookies([{ name: 'wizmoni_locale', value: language, url: base }]);
   await context.addInitScript(quietPage, QUIET_CSS);
+  await showPublished(context);
   const page = await context.newPage();
   await signIn(page, base);
-  const id = await idsOf(page, base, language);
-  await page.close();
   const wanted = args.clips.split(',').map((name) => name.trim()).filter(Boolean);
+  const isWanted = ({ name }) => !wanted.length || wanted.includes(name);
   const themes = args.themes.split(',').map((name) => name.trim()).filter((name) => name in STRIP_COLOURS);
-  for (const clip of clips(`/p/${args.project}`, id)) {
-    if (wanted.length && !wanted.includes(clip.name)) continue;
-    for (const theme of themes) await film(context, { clip, lang: language, base, theme });
+  const project = `/p/${args.project}`;
+  const shop = args.shop.replace(/\/$/, '');
+  const hasShop = (await languageOf(shop)) === language;
+  const isSdkWanted = sdkClips({ shop }).some(isWanted);
+  if (isSdkWanted && !hasShop) {
+    const reason = `${shop} is not the Acme shop in "${language}". Start it with \`npm run acme\` in the folder of the SDK`;
+    if (wanted.length) throw new Error(reason);
+    console.log(`${language}: without the clips of the SDK, because ${reason}`);
   }
+  const chosen = [
+    ...(clips(project, {}).some(isWanted) ? clips(project, await idsOf(page, base, language)) : []),
+    ...(isSdkWanted && hasShop ? sdkClips({ shop, bot: await finder(page, base)('/bots', '/bots/', SAMPLE.shopBot) }) : []),
+  ].filter(isWanted);
+  await page.close();
+  for (const clip of chosen) for (const theme of themes) await film(context, { clip, lang: language, base, theme });
   await context.close();
 }
 

@@ -1,37 +1,40 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useState } from 'react';
 import { ENV_TOKEN_DAYS } from '@/core/environments/model';
-import type { EnvironmentsData, StoreView, TokenView } from '@/services/environments/view';
-import type { MessageKey } from '@/shared/i18n/translate';
+import type { PullAnswer } from '@/core/environments/pull';
+import { PULL_PATH, nginxLocation } from '@/core/environments/pull';
+import { isCloudId } from '@/core/providers/registry';
+import type { EnvironmentView, EnvironmentsData, StoreView, TokenView } from '@/services/environments/view';
 import { useTranslator } from '@/shared/i18n/provider';
+import { BASE_PATH } from '@/shared/lib/base-path';
 import { cn } from '@/shared/lib/cn';
 import { useFormat } from '@/shared/lib/format';
+import { useConsoleOrigin } from '@/shared/lib/origin';
 import { Icon } from '@/shared/ui/icons';
 import { CommandBlock, ConfirmButton, CopyButton, Modal, Segmented } from '@/shared/ui/interactive';
 import { Chip, Notice, Panel } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
 import { TechLogo } from '@/shared/ui/tech-logos';
-import { checkStoreAction, createEnvTokenAction, deleteStoreAction, revokeEnvTokenAction } from '../actions';
+import { checkPullAddressAction, checkStoreAction, createEnvTokenAction, deleteStoreAction, revokeEnvTokenAction } from '../actions';
+import { askPull } from '../pull-check';
 import type { Flash } from './env-bits';
-import { ErrorLine, TYPE_ICON, useAgo } from './env-bits';
+import { ErrorLine, TYPE_ICON, useAgo, useCall, useDemand } from './env-bits';
 import { StoreDialog } from './store-dialog';
 
 function StoreCard({ data, store, onEdit, onFlash }: { data: EnvironmentsData; store: StoreView; onEdit: () => void; onFlash: (flash: Flash) => void }) {
   const t = useTranslator();
   const ago = useAgo();
-  const [pending, start] = useTransition();
-  const [failure, setFailure] = useState<{ error: string; detail?: string } | null>(null);
+  const demand = useDemand();
+  const { pending, failure, call } = useCall();
   const check = () =>
-    start(async () => {
-      setFailure(null);
-      const outcome = await checkStoreAction(data.project.id, store.id);
-      if (outcome && 'error' in outcome && outcome.error) setFailure({ error: outcome.error });
-      else onFlash({ tone: 'ok', text: t('env.store.reachable') });
-    });
+    call(
+      () => checkStoreAction(data.project.id, store.id),
+      () => onFlash({ tone: 'ok', text: t('env.store.reachable') }),
+    );
   return (
     <article className="env-store">
-      <span className="env-target-mark">{store.kind === 'gcp' ? <TechLogo tech="gcp" size={20} /> : <Icon name="lock" size={20} />}</span>
+      <span className="env-target-mark">{isCloudId(store.kind) ? <TechLogo tech={store.kind} size={20} /> : <Icon name="lock" size={20} />}</span>
       <div className="grow">
         <div className="row wrap">
           <strong>{store.name}</strong>
@@ -63,8 +66,7 @@ function StoreCard({ data, store, onEdit, onFlash }: { data: EnvironmentsData; s
             body={t('env.store.delete.body')}
             confirmLabel={t('env.store.delete.confirm')}
             onConfirm={async () => {
-              const outcome = await deleteStoreAction(data.project.id, store.id);
-              if (outcome && 'error' in outcome && outcome.error) throw new Error(t(outcome.error as MessageKey));
+              await demand(() => deleteStoreAction(data.project.id, store.id));
               onFlash({ tone: 'ok', text: t('env.store.deleted') });
             }}
           />
@@ -84,43 +86,75 @@ function commandOf(pull: string, token: string, format: PullFormat): string {
   return `umask 077 && ${call} -o ${format === 'json' ? 'env.json' : '.env'}`;
 }
 
-function PullHelp({ pull, token }: { pull: string; token: string }) {
+/** Asks the address as a server would, without a key: from this browser when it is the address in use, otherwise from wizmoni itself. */
+function PullCheck({ data, address }: { data: EnvironmentsData; address: string }) {
   const t = useTranslator();
+  const [answer, setAnswer] = useState<PullAnswer | null>(null);
+  const { pending, failure, call } = useCall();
+  const check = () => {
+    setAnswer(null);
+    call(() => (address.startsWith(`${window.location.origin}/`) ? askPull(address) : checkPullAddressAction(data.project.id)), setAnswer);
+  };
+  return (
+    <>
+      <div className="row wrap">
+        <button type="button" className="btn btn-sm" disabled={pending || !address} onClick={check}>
+          <Icon name="refresh" size={14} className={pending ? 'spin' : undefined} />
+          {t('env.token.check')}
+        </button>
+        <span className="xs muted mono break">{address}</span>
+      </div>
+      {answer?.state === 'ok' ? <Notice tone="ok">{t('env.token.checkOk')}</Notice> : null}
+      {answer?.state === 'lost' ? <Notice tone="warn">{t('env.token.checkLost')}</Notice> : null}
+      {answer?.state === 'foreign' ? (
+        <>
+          <Notice tone="warn">{t('env.token.checkForeign', { status: answer.status })}</Notice>
+          <CommandBlock command={nginxLocation(BASE_PATH)} />
+        </>
+      ) : null}
+      <ErrorLine {...(failure ?? { error: null })} />
+    </>
+  );
+}
+
+function PullHelp({ data, token }: { data: EnvironmentsData; token: string }) {
+  const t = useTranslator();
+  const origin = useConsoleOrigin(null);
+  const address = data.pull || (origin ? `${origin}${PULL_PATH}` : '');
   const [format, setFormat] = useState<PullFormat>('dotenv');
   return (
     <div className="stack">
       <Segmented value={format} onChange={setFormat} options={FORMATS.map((item) => ({ value: item, label: t(`env.token.format.${item}`) }))} />
-      <CommandBlock command={commandOf(pull, token, format)} />
+      <CommandBlock command={commandOf(address, token, format)} />
       <p className="xs muted">{t(`env.token.format.${format}Hint`)}</p>
-      {!pull ? <p className="xs muted">{t('env.token.noUrl')}</p> : null}
+      {!data.pull ? <p className="xs muted">{t('env.token.noUrl')}</p> : null}
+      <PullCheck data={data} address={address} />
     </div>
   );
 }
 
-function TokenDialog({ data, onClose, onDone }: { data: EnvironmentsData; onClose: () => void; onDone: (flash: Flash) => void }) {
+function TokenDialog({ data, first, onClose, onDone }: { data: EnvironmentsData; first: string; onClose: () => void; onDone: (flash: Flash) => void }) {
   const t = useTranslator();
-  const [environmentId, setEnvironmentId] = useState(data.environments[0]?.id ?? '');
+  const [environmentId, setEnvironmentId] = useState(first);
   const [name, setName] = useState('');
   const [picking, setPicking] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
   const [networks, setNetworks] = useState('');
   const [days, setDays] = useState<string>('90');
   const [token, setToken] = useState<string | null>(null);
-  const [failure, setFailure] = useState<{ error: string; detail?: string } | null>(null);
-  const [pending, start] = useTransition();
+  const { pending, failure, call } = useCall();
   const environment = data.environments.find((item) => item.id === environmentId);
   const make = () =>
-    start(async () => {
-      setFailure(null);
-      const outcome = await createEnvTokenAction(data.project.id, environmentId, {
-        name,
-        keys: picking ? picked : [],
-        networks: networks.split(/[\s,]+/).filter(Boolean),
-        expiresInDays: days ? (Number(days) as 30 | 90 | 180 | 365) : null,
-      });
-      if ('error' in outcome) setFailure(outcome);
-      else setToken(outcome.token);
-    });
+    call(
+      () =>
+        createEnvTokenAction(data.project.id, environmentId, {
+          name,
+          keys: picking ? picked : [],
+          networks: networks.split(/[\s,]+/).filter(Boolean),
+          expiresInDays: days ? (Number(days) as 30 | 90 | 180 | 365) : null,
+        }),
+      (answer) => setToken(answer.token),
+    );
   if (token) {
     return (
       <Modal
@@ -141,7 +175,7 @@ function TokenDialog({ data, onClose, onDone }: { data: EnvironmentsData; onClos
             <CopyButton text={token} />
           </div>
           <h4 className="env-section">{t('env.token.use')}</h4>
-          <PullHelp pull={data.pull} token={token} />
+          <PullHelp data={data} token={token} />
         </div>
       </Modal>
     );
@@ -222,7 +256,7 @@ function TokenDialog({ data, onClose, onDone }: { data: EnvironmentsData; onClos
             ))}
           </ul>
         ) : null}
-        <ErrorLine error={failure?.error} detail={failure?.detail} />
+        <ErrorLine {...(failure ?? { error: null })} />
       </div>
     </Modal>
   );
@@ -232,6 +266,7 @@ function TokenRow({ data, token, onFlash }: { data: EnvironmentsData; token: Tok
   const t = useTranslator();
   const format = useFormat();
   const ago = useAgo();
+  const demand = useDemand();
   const off = token.revokedAt !== null || token.expired;
   const environment = data.environments.find((item) => item.id === token.environmentId);
   return (
@@ -261,8 +296,7 @@ function TokenRow({ data, token, onFlash }: { data: EnvironmentsData; token: Tok
           body={t('env.token.revokeBody')}
           confirmLabel={t('env.token.revoke')}
           onConfirm={async () => {
-            const outcome = await revokeEnvTokenAction(data.project.id, token.id);
-            if (outcome && 'error' in outcome && outcome.error) throw new Error(t(outcome.error as MessageKey));
+            await demand(() => revokeEnvTokenAction(data.project.id, token.id));
             onFlash({ tone: 'ok', text: t('env.token.revoked') });
           }}
         />
@@ -271,7 +305,7 @@ function TokenRow({ data, token, onFlash }: { data: EnvironmentsData; token: Tok
   );
 }
 
-export function EnvAccess({ data, onFlash }: { data: EnvironmentsData; onFlash: (flash: Flash) => void }) {
+export function EnvAccess({ data, environment, onFlash }: { data: EnvironmentsData; environment: EnvironmentView | null; onFlash: (flash: Flash) => void }) {
   const t = useTranslator();
   const [store, setStore] = useState<StoreView | 'new' | null>(null);
   const [making, setMaking] = useState(false);
@@ -335,7 +369,7 @@ export function EnvAccess({ data, onFlash }: { data: EnvironmentsData; onFlash: 
           )}
           <details className="env-details">
             <summary>{t('env.token.how')}</summary>
-            <PullHelp pull={data.pull} token="$WIZMONI_ENV_TOKEN" />
+            <PullHelp data={data} token="$WIZMONI_ENV_KEY" />
           </details>
         </div>
       </Panel>
@@ -353,6 +387,7 @@ export function EnvAccess({ data, onFlash }: { data: EnvironmentsData; onFlash: 
       {making ? (
         <TokenDialog
           data={data}
+          first={environment?.id ?? ''}
           onClose={() => setMaking(false)}
           onDone={(flash) => {
             setMaking(false);

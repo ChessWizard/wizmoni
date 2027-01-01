@@ -8,7 +8,7 @@ import { exceptionCount, initialsOf } from '@/core/auth/drafts';
 import type { PersonEvent } from '@/services/auth/people';
 import { useTranslator } from '@/shared/i18n/provider';
 import { cn } from '@/shared/lib/cn';
-import { withBasePath } from '@/shared/lib/base-path';
+import { showAddress } from '@/shared/lib/address-bar';
 import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
 import { ConfirmButton, DialogButtons, Modal } from '@/shared/ui/interactive';
@@ -209,7 +209,7 @@ export function PeopleScreen({ data, me, origin }: { data: PeopleData; me: { id:
     setSelected(id);
     setDirty(false);
     setNext(null);
-    window.history.replaceState(null, '', withBasePath(id ? `/settings?tab=people&user=${id}` : '/settings?tab=people'));
+    showAddress(id ? `/settings?tab=people&user=${id}` : '/settings?tab=people');
   }, []);
 
   const pick = (id: string | null) => {

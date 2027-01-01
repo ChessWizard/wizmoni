@@ -6,12 +6,18 @@ import type { MemberKind } from '@/core/resources/kinds';
 import type { EvaluatedHit } from '@/core/rules/catalog';
 import type { Severity } from '@/core/rules/types';
 import { severityRank } from '@/core/rules/types';
-import { findingOf } from '@/core/security/attacks';
+import { attackOutcome } from '@/core/security/campaigns';
 import type { CheckOutcome, SecurityCheck } from '@/core/security/checks';
-import { failed, passed, skipped, unreadable, worstOf } from '@/core/security/checks';
+import { failed, passed, skipped, unreadable } from '@/core/security/checks';
+import { fitEvidence } from '@/core/security/evidence';
+import { ownChecksIn } from '@/core/security/own-checks';
 import { backupOutcome } from '@/core/security/products';
+import type { RaisedFinding } from '@/core/security/raised';
+import { raisedOutcome } from '@/core/security/raised';
+import type { ScanReportSettings } from '@/core/security/report-settings';
+import { IMPORT_RULE, OWN_RULE } from '@/core/security/results';
 import type { ScanNotify, ScanScope, ScanTrigger } from '@/core/security/scans';
-import { checksFor, memberKindOf, projectChecksIn, readNotify, readScope, resourcesIn } from '@/core/security/scans';
+import { checksFor, memberKindOf, projectChecksIn, readNotify, readReportSettings, readScope, resourcesIn, wholeProject } from '@/core/security/scans';
 import { listed } from '@/core/security/stores';
 import { plainBackupTargets, projectCoverage } from '@/services/backups/coverage';
 import { certificatesCheckedAt, latestCertificates } from '@/services/certs/check';
@@ -26,12 +32,13 @@ import { listResources } from '@/services/resources/repo';
 import { inBatches } from '@/services/webapps/read';
 import { webLogReadable } from '@/services/weblogs/read';
 import { gatherersFor } from './gather';
+import { ownChecks, ownOutcomes, ownScopeKey } from './own-checks';
+import { PROJECT_GATHERERS } from './project-gather';
 import { scanSecurity, securitySettings } from './scan';
 import { campaignOf, watchResource, watchStateOf, watchable } from './watch';
 
 const RESOURCES_AT_ONCE = 3;
 const GATHER_MS = 90_000;
-const EVIDENCE_LIMIT = 6_000;
 
 export interface ScanRequest {
   projectId: string;
@@ -39,13 +46,14 @@ export interface ScanRequest {
   name: string;
   scope: ScanScope;
   notify?: ScanNotify;
+  report?: ScanReportSettings;
   trigger: ScanTrigger;
   userId?: string | null;
 }
 
 export interface ScanReport {
   run: SecurityScanRun;
-  notify: ScanNotify;
+  notify: ScanNotify | null;
   opened: Finding[];
   resolved: Finding[];
   escalated: Finding[];
@@ -66,6 +74,10 @@ memory.__wizmoniScans = held;
 export function onScanFinished(listener: ScanListener, name: string | symbol = Symbol('scan')): () => void {
   held.listeners.set(name, listener);
   return () => held.listeners.delete(name);
+}
+
+export async function scanFinished(report: ScanReport): Promise<void> {
+  for (const listener of held.listeners.values()) await listener(report).catch(() => undefined);
 }
 
 export function runningScan(projectId: string): string | null {
@@ -90,10 +102,7 @@ async function openFindings(projectId: string, resourceId: string): Promise<Find
   return prisma.finding.findMany({ where: { projectId, resourceId, status: { in: ['OPEN', 'ACKNOWLEDGED'] } }, orderBy: { severity: 'asc' } });
 }
 
-function fromFinding(check: SecurityCheck, findings: readonly Finding[]): CheckOutcome {
-  const lead = findings.find((item) => item.severity === worstOf(findings.map((finding) => finding.severity as Severity))) ?? findings[0];
-  return failed(check.key, lead.severity as Severity, { ...(lead.params as Record<string, string | number>), rule: lead.ruleKey, count: findings.length }, { findingIds: findings.slice(0, 20).map((item) => item.id), rule: lead.ruleKey });
-}
+const raisedFinding = (finding: Finding): RaisedFinding => ({ id: finding.id, rule: finding.ruleKey, severity: finding.severity as Severity, params: (finding.params ?? {}) as RaisedFinding['params'] });
 
 async function attackOutcomes(resource: ResourceRecord, checks: readonly SecurityCheck[], scope: ScanScope, now: number, seen: { error?: string | null }): Promise<CheckOutcome[]> {
   if (!checks.length) return [];
@@ -105,13 +114,7 @@ async function attackOutcomes(resource: ResourceRecord, checks: readonly Securit
   if (reading.error) return checks.map((check) => (/^security\.watch\.note\.no|^weblog\.error\.noLogs$/.test(reading.error ?? '') ? skipped(check.key, 'noLogs') : unreadable(check.key, reading.error ?? '')));
   const rows = await prisma.securityAttack.findMany({ where: { resourceId: resource.id, lastSeenAt: { gte: new Date(from) }, status: { not: 'DISMISSED' } }, orderBy: { lastSeenAt: 'desc' }, take: 200 });
   const campaigns = rows.map(campaignOf);
-  return checks.map((check) => {
-    const own = campaigns.filter((campaign) => findingOf(campaign.type, campaign.stage) === check.key);
-    const evidence = { lines: reading.lines, partial: reading.partial, hours: scope.lookbackHours };
-    if (!own.length) return passed(check.key, evidence);
-    const lead = own.find((campaign) => campaign.severity === worstOf(own.map((item) => item.severity))) ?? own[0];
-    return failed(check.key, lead.severity, { type: `msg:attack.type.${lead.type}`, requests: own.reduce((sum, item) => sum + item.requests, 0), addresses: Math.max(...own.map((item) => item.addresses)), address: lead.sources[0]?.address ?? '', route: lead.routes[0]?.path ?? '', count: own.length }, { ...evidence, attackIds: own.slice(0, 20).map((item) => item.id) });
-  });
+  return checks.map((check) => attackOutcome(check.key, campaigns, { lines: reading.lines, partial: reading.partial, hours: scope.lookbackHours }));
 }
 
 async function certificateOutcome(resourceId: string): Promise<CheckOutcome> {
@@ -145,7 +148,7 @@ export async function checkResource(resource: ResourceRecord, scope: ScanScope, 
   const findings = await openFindings(resource.projectId, resource.id);
   for (const check of checks) {
     const raised = findings.filter((finding) => check.raisedBy.includes(finding.ruleKey));
-    if (raised.length) outcomes.set(check.key, fromFinding(check, raised));
+    if (raised.length) outcomes.set(check.key, raisedOutcome(check.key, raised.map(raisedFinding), resource.name));
   }
   const target = await reachable(resource);
   await Promise.all(
@@ -203,12 +206,17 @@ export async function acceptedInSettings(projectId: string, now = Date.now()): P
   return new Map(accepted.filter((item) => item.until === null || item.until > now).map((item) => [acceptedKey(item.resourceId, item.check), item.severity]));
 }
 
+/** The check a finding stands for: its rule, or for the team's own and imported checks the one its subject names. */
+export function checkOfFinding(finding: Pick<Finding, 'ruleKey' | 'subject'>): string {
+  return finding.ruleKey === OWN_RULE || finding.ruleKey === IMPORT_RULE ? finding.subject.split('|')[0] : finding.ruleKey;
+}
+
 export async function acceptedRisks(projectId: string, now = Date.now()): Promise<Map<string, Severity>> {
   const [own, archived] = await Promise.all([
     acceptedInSettings(projectId, now),
-    prisma.finding.findMany({ where: { projectId, source: 'security', status: 'ARCHIVED', scopeKey: { startsWith: 'scan:' }, OR: [{ archivedUntil: null }, { archivedUntil: { gt: new Date(now) } }] }, select: { ruleKey: true, resourceId: true, severity: true, archivedSeverity: true } }),
+    prisma.finding.findMany({ where: { projectId, source: 'security', status: 'ARCHIVED', scopeKey: { startsWith: 'scan:' }, OR: [{ archivedUntil: null }, { archivedUntil: { gt: new Date(now) } }] }, select: { ruleKey: true, subject: true, resourceId: true, severity: true, archivedSeverity: true } }),
   ]);
-  return new Map([...archived.map((item): [string, Severity] => [acceptedKey(item.resourceId, item.ruleKey), (item.archivedSeverity ?? item.severity) as Severity]), ...own]);
+  return new Map([...archived.map((item): [string, Severity] => [acceptedKey(item.resourceId, checkOfFinding(item)), (item.archivedSeverity ?? item.severity) as Severity]), ...own]);
 }
 
 function hitsOf(outcomes: readonly CheckOutcome[], own: ReadonlySet<string>, resourceId: string | null, accepted: AcceptedMap): EvaluatedHit[] {
@@ -217,10 +225,13 @@ function hitsOf(outcomes: readonly CheckOutcome[], own: ReadonlySet<string>, res
     .map((outcome) => ({ ruleKey: outcome.key, subject: 'scan', severity: outcome.severity as Severity, params: outcome.params, evidence: outcome.evidence }) as EvaluatedHit);
 }
 
-async function projectOutcomes(projectId: string, checks: readonly SecurityCheck[], now: number): Promise<Collected> {
+const INVENTORY_CHECKS = new Set(['security.exposure', 'security.expiry', 'security.rotation', 'security.personalCredential']);
+
+export async function projectOutcomes(projectId: string, checks: readonly SecurityCheck[], input: { now: number; marker: string; resources: readonly ResourceRecord[] }): Promise<Collected> {
+  const { now } = input;
   const outcomes: CheckOutcome[] = [];
   const own = new Set<string>();
-  const inventory = checks.filter((check) => check.key !== 'security.backup.plain');
+  const inventory = checks.filter((check) => INVENTORY_CHECKS.has(check.key));
   if (inventory.length) {
     let broken: string | null = null;
     const scan = await scanSecurity(projectId, now).catch((error) => {
@@ -231,7 +242,7 @@ async function projectOutcomes(projectId: string, checks: readonly SecurityCheck
     const findings = await prisma.finding.findMany({ where: { projectId, source: 'security', scopeKey: { startsWith: 'security:' }, status: { in: ['OPEN', 'ACKNOWLEDGED'] } } });
     for (const check of inventory) {
       const raised = findings.filter((finding) => finding.ruleKey === check.key);
-      if (raised.length) outcomes.push({ ...fromFinding(check, raised), params: { count: raised.length, items: listed(raised.map((finding) => String((finding.params as { name?: string; instance?: string } | null)?.name ?? (finding.params as { instance?: string } | null)?.instance ?? finding.subject))), rule: check.key } });
+      if (raised.length) outcomes.push(raisedOutcome(check.key, raised.map(raisedFinding)));
       else if (check.key === 'security.exposure' && !settings.exposureScan) outcomes.push(skipped(check.key, 'turnedOff'));
       else if (broken !== null) outcomes.push(unreadable(check.key, broken));
       else if (check.key === 'security.exposure' && scan.errors.length) outcomes.push(unreadable(check.key, scan.errors.map((item) => `${item.account}: ${item.error}`).join('; ')));
@@ -245,15 +256,36 @@ async function projectOutcomes(projectId: string, checks: readonly SecurityCheck
     outcomes.push(targets.plain.length ? failed(key, 'WARN', { count: targets.plain.length, items: listed(targets.plain.map((target) => target.name)) }, { targets: targets.plain }) : targets.total ? passed(key, { targets: targets.total }) : skipped(key, 'noBackups'));
     own.add(key);
   }
+  const chosen = new Set(checks.map((check) => check.key));
+  const { exposureScan } = await securitySettings(projectId);
+  const gathered = await Promise.all(
+    PROJECT_GATHERERS.map(async (gatherer): Promise<CheckOutcome[]> => {
+      const keys = gatherer.keys.filter((key) => chosen.has(key));
+      if (!keys.length) return [];
+      try {
+        const found = await withinTime(gatherer.run({ projectId, marker: input.marker, chosen, resources: input.resources, readsCloud: exposureScan }), GATHER_MS);
+        return keys.map((key) => found.find((outcome) => outcome.key === key) ?? skipped(key, 'notApplicable'));
+      } catch (error) {
+        return keys.map((key) => unreadable(key, describeError(error)));
+      }
+    }),
+  );
+  for (const outcome of gathered.flat()) {
+    outcomes.push(outcome);
+    if (outcome.state === 'fail' || outcome.state === 'pass') own.add(outcome.key);
+  }
+  const placed = new Set(outcomes.map((outcome) => outcome.key));
+  for (const check of checks) if (!placed.has(check.key)) outcomes.push(skipped(check.key, 'notApplicable'));
   return { outcomes, own };
 }
 
-function shortened(value: Record<string, unknown>): Prisma.InputJsonValue {
-  const text = JSON.stringify(value);
-  return (text.length <= EVIDENCE_LIMIT ? value : { cut: true, text: text.slice(0, EVIDENCE_LIMIT) }) as Prisma.InputJsonValue;
+interface Subject {
+  id: string | null;
+  name: string;
+  kind: string;
 }
 
-async function store(run: SecurityScanRun, subject: { id: string | null; name: string; kind: string }, checks: readonly SecurityCheck[], outcomes: readonly CheckOutcome[]): Promise<void> {
+async function store(run: SecurityScanRun, subject: Subject, checks: readonly Pick<SecurityCheck, 'key' | 'area'>[], outcomes: readonly CheckOutcome[]): Promise<void> {
   const area = new Map(checks.map((check) => [check.key, check.area]));
   await prisma.securityScanResult.createMany({
     data: outcomes.map((outcome) => ({
@@ -267,7 +299,7 @@ async function store(run: SecurityScanRun, subject: { id: string | null; name: s
       state: outcome.state,
       severity: outcome.severity,
       params: outcome.params as Prisma.InputJsonValue,
-      evidence: shortened(outcome.evidence),
+      evidence: fitEvidence(outcome.evidence) as Prisma.InputJsonValue,
       reason: outcome.reason,
     })),
   });
@@ -313,12 +345,30 @@ async function work(run: SecurityScanRun, request: ScanRequest, state: Active): 
   const inside = resourcesIn(scope, all);
   const accepted = await acceptedInSettings(projectId, now);
   const coverage = await projectCoverage(projectId, all, now).catch((): CoverageRow[] => []);
+  const team = ownChecksIn(await ownChecks(projectId), scope);
   let scanned = 0;
+  let unreached = 0;
+
+  const runTeam = async (resource: ResourceRecord | null) => {
+    if (!team.length) return;
+    const place: Subject = resource ? { id: resource.id, name: resource.name, kind: resource.kind } : { id: null, name: project.name, kind: 'project' };
+    const results = await ownOutcomes(team, resource, { marker: run.marker, now });
+    if (!results.length) return;
+    const outcomes = results.map((item) => item.outcome);
+    count(tally, outcomes);
+    await store(run, place, results.map((item) => ({ key: item.outcome.key, area: item.check.area })), outcomes);
+    for (const { check, outcome } of results) {
+      if (outcome.state !== 'fail' && outcome.state !== 'pass') continue;
+      const open = outcome.state === 'fail' && outcome.severity !== null && outcome.severity !== 'INFO' && !isAcceptedRisk(accepted, place.id, outcome.key, outcome.severity);
+      const hits = open ? [{ ruleKey: OWN_RULE, subject: outcome.key, severity: outcome.severity as Severity, params: outcome.params, evidence: outcome.evidence } as EvaluatedHit] : [];
+      note(await reconcileScope({ projectId, projectSlug: project.slug, source: 'security', scopeKey: ownScopeKey(place.id, check.id), resourceId: place.id, resourceName: place.name, hits, settled: true, quiet: true }));
+    }
+  };
 
   const projectWide = projectChecksIn(scope);
   if (projectWide.length) {
     try {
-      const { outcomes, own } = await projectOutcomes(projectId, projectWide, now);
+      const { outcomes, own } = await projectOutcomes(projectId, projectWide, { now, marker: run.marker, resources: all });
       count(tally, outcomes);
       await store(run, { id: null, name: project.name, kind: 'project' }, projectWide, outcomes);
       note(await reconcileScope({ projectId, projectSlug: project.slug, source: 'security', scopeKey: 'scan:project', resourceId: null, resourceName: project.name, hits: hitsOf(outcomes, own, null, accepted), only: own, settled: true, quiet: true }));
@@ -326,6 +376,8 @@ async function work(run: SecurityScanRun, request: ScanRequest, state: Active): 
       broken.push(`${project.name}: ${describeError(error)}`);
     }
   }
+
+  if (wholeProject(scope)) await runTeam(null).catch((error) => broken.push(`${project.name}: ${describeError(error)}`));
 
   await inBatches(inside, RESOURCES_AT_ONCE, async (resource) => {
     if (state.cancelled) return;
@@ -340,19 +392,22 @@ async function work(run: SecurityScanRun, request: ScanRequest, state: Active): 
         for (const check of checks) if (check.area === 'attacks') only.delete(check.key);
         note(await reconcileScope({ projectId, projectSlug: project.slug, source: 'security', scopeKey: `scan:${resource.id}`, resourceId: resource.id, resourceName: resource.name, hits: hitsOf(outcomes, own, resource.id, accepted), only, settled: true, quiet: true }));
       }
+      await runTeam(resource);
     } catch (error) {
       broken.push(`${resource.name}: ${describeError(error)}`);
+      unreached += 1;
     }
     scanned += 1;
     await prisma.securityScanRun.update({ where: { id: run.id }, data: { scanned, resources: inside.length, ...tally } }).catch(() => undefined);
   });
 
-  const status = state.cancelled ? 'CANCELLED' : broken.length && broken.length >= inside.length + (projectWide.length ? 1 : 0) ? 'FAILED' : broken.length || tally.errors ? 'PARTIAL' : 'SUCCEEDED';
+  const nothing = broken.length > 0 && unreached >= inside.length && tally.passed + tally.failed === 0;
+  const status = state.cancelled ? 'CANCELLED' : nothing ? 'FAILED' : broken.length || tally.errors ? 'PARTIAL' : 'SUCCEEDED';
   const finished = await prisma.securityScanRun.update({
     where: { id: run.id },
     data: { status, finishedAt: new Date(), scanned, resources: inside.length, ...tally, opened: changed.opened.length, resolved: changed.resolved.length, error: broken.length ? broken.join('\n').slice(0, 4_000) : null },
   });
-  if (!state.cancelled) for (const listener of held.listeners.values()) await listener({ run: finished, notify: request.notify ?? readNotify(null), ...changed }).catch(() => undefined);
+  if (!state.cancelled) await scanFinished({ run: finished, notify: request.notify ?? readNotify(null), ...changed });
 }
 
 export async function startScan(request: ScanRequest): Promise<{ runId: string; started: boolean }> {
@@ -363,7 +418,7 @@ export async function startScan(request: ScanRequest): Promise<{ runId: string; 
   let run: SecurityScanRun;
   try {
     run = await prisma.securityScanRun.create({
-      data: { projectId: request.projectId, profileId: request.profileId ?? null, name: request.name.slice(0, 120), trigger: request.trigger, status: 'RUNNING', scope: request.scope as unknown as Prisma.InputJsonValue, marker: randomBytes(9).toString('hex'), userId: request.userId ?? null },
+      data: { projectId: request.projectId, profileId: request.profileId ?? null, name: request.name.slice(0, 120), trigger: request.trigger, status: 'RUNNING', scope: request.scope as unknown as Prisma.InputJsonValue, report: readReportSettings(request.report) as unknown as Prisma.InputJsonValue, marker: randomBytes(9).toString('hex'), userId: request.userId ?? null },
     });
   } catch (error) {
     held.active.delete(request.projectId);
@@ -394,5 +449,5 @@ export async function cancelScan(projectId: string, runId: string): Promise<bool
 export async function startProfile(projectId: string, profileId: string, trigger: ScanTrigger, userId: string | null): Promise<{ runId: string; started: boolean } | null> {
   const profile = await prisma.securityScanProfile.findFirst({ where: { id: profileId, projectId } });
   if (!profile) return null;
-  return startScan({ projectId, profileId: profile.id, name: profile.name, scope: readScope(profile.scope), notify: readNotify(profile.notify), trigger, userId });
+  return startScan({ projectId, profileId: profile.id, name: profile.name, scope: readScope(profile.scope), notify: readNotify(profile.notify), report: readReportSettings(profile.report), trigger, userId });
 }

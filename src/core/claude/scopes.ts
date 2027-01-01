@@ -82,6 +82,8 @@ export const assistantSettingsSchema = z.preprocess(
     fallbacks: z.boolean().default(true),
     /** Every question and analysis carries a digest of the collected history; conversations on the API engine may also read it in detail. */
     history: z.boolean().default(true),
+    /** Conversations on the API engine may run code in Anthropic's sandbox and hand over the files it makes. */
+    sandbox: z.boolean().default(true),
     chat: chatScopeSchema.prefault({}),
     analysis: analysisScopeSchema.prefault({}),
     auto: autoScopeSchema.prefault({}),
@@ -99,6 +101,7 @@ export type ReviewScope = z.infer<typeof reviewScopeSchema>;
 export const scopesInputSchema = z.object({
   fallbacks: z.boolean(),
   history: z.boolean(),
+  sandbox: z.boolean(),
   chat: chatScopeSchema,
   analysis: analysisScopeSchema,
   auto: autoScopeSchema,

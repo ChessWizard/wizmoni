@@ -10,9 +10,12 @@ import { deriveWorker } from '../workers/derive';
 export const STATUS_CLASSES = ['2xx', '3xx', '4xx', '5xx'] as const;
 export type StatusClass = (typeof STATUS_CLASSES)[number];
 
-/** One minute of requests as the platform counted them; latency in milliseconds. */
+export const TRAFFIC_SOURCES = ['cloud_run', 'load_balancer', 'lambda', 'container_app', 'app_service'] as const;
+export type TrafficSource = (typeof TRAFFIC_SOURCES)[number];
+
+/** One minute of requests as the platform counted them; latency in milliseconds, and only the mean where the platform keeps no percentiles. */
 export interface HttpTraffic {
-  source: 'cloud_run';
+  source: TrafficSource;
   at: number;
   requestRate: number;
   byClass: Record<StatusClass, number>;
@@ -103,6 +106,8 @@ function asWorker(config: ApiConfig): WorkerConfig {
     cloudRun: config.cloudRun,
     kubernetes: config.kubernetes,
     docker: config.docker,
+    aws: config.aws,
+    azure: config.azure,
     natsConnectionName: config.natsConnectionName,
     concurrency: config.concurrency ?? 1,
   };

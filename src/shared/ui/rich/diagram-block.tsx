@@ -6,6 +6,7 @@ import { labelWidth, layoutFlow, layoutSequence } from '@/core/diagrams/layout';
 import type { Diagram, Flowchart, Sequence } from '@/core/diagrams/mermaid';
 import { readDiagram } from '@/core/diagrams/mermaid';
 import { useTranslator } from '@/shared/i18n/provider';
+import { diagramFiles } from '@/shared/lib/figure-files';
 import { CodeBlock } from './code-block';
 import { ChartBlock } from './chart-block';
 import { RichFigure } from './figure';
@@ -201,7 +202,7 @@ export function DiagramBlock({ source }: { source: string }) {
     return <ChartBlock spec={{ type: 'pie', title: diagram.title, unit: '', stacked: false, labels: diagram.parts.map((part) => part.label), series: [{ name: diagram.title || '1', values: diagram.parts.map((part) => part.value) }] }} source={source} lang="mermaid" />;
   const title = (diagram.kind === 'sequence' && diagram.title) || t('rich.diagram');
   return (
-    <RichFigure title={title} source={source} lang="mermaid" large={<Picture diagram={diagram} label={title} />}>
+    <RichFigure title={title} source={source} lang="mermaid" downloads={diagramFiles(title, diagram, t)} large={<Picture diagram={diagram} label={title} />}>
       <Picture diagram={diagram} label={title} />
     </RichFigure>
   );

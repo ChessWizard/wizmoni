@@ -1,28 +1,31 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
-import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
-import type { DashboardRange, Widget } from '@/core/dashboards/model';
-import { DASHBOARD_RANGES, MAX_WIDGETS, duplicateWidget, moveBy, nearestHeight, nearestWidth, nextWidgetId, removeWidget, replaceWidget, resizeWidget, stepHeight, stepWidth } from '@/core/dashboards/model';
-import { mergePlan } from '@/core/dashboards/plan';
+import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
+import { arrange, settle, without } from '@/core/dashboards/layout';
+import type { DashboardRange, PlacedWidget, Widget, WidgetKind } from '@/core/dashboards/model';
+import { DASHBOARD_RANGES, MAX_WIDGETS, duplicateWidget, needsAccess, nextWidgetId, replaceWidget } from '@/core/dashboards/model';
+import type { PlannedBoard } from '@/core/dashboards/plan-changes';
+import { applyChanges } from '@/core/dashboards/plan-changes';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { hasKey } from '@/shared/i18n/translate';
 import type { ShareAccess } from '@/core/dashboards/share';
 import { useAllowed } from '@/features/access/components/access-provider';
 import { useTranslator } from '@/shared/i18n/provider';
+import { showAddress } from '@/shared/lib/address-bar';
 import { cn } from '@/shared/lib/cn';
 import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
 import { ConfirmButton, Modal, Segmented } from '@/shared/ui/interactive';
 import { Empty, PageHead, Trail } from '@/shared/ui/primitives';
 import { deleteDashboardAction, duplicateDashboardAction, saveDashboardAction } from '../actions';
+import { BoardGrid } from './board-grid';
 import { BoardPlanner } from './board-planner';
 import type { DashboardSources } from './labels';
 import { sourceNames, useWidgetTitle } from './labels';
-import type { WidgetProject } from './widget-content';
+import type { WidgetProject } from './widget-parts';
 import { WidgetContent } from './widget-content';
-import { KIND_ICON, WidgetEditor } from './widget-editor';
+import { WidgetEditor } from './widget-editor';
 import { ReportModal } from './report-modal';
 import type { CustomPeriod } from './board-period';
 import { PeriodModal, resolvePeriod, usePeriodText, useShortPeriod } from './board-period';
@@ -43,26 +46,12 @@ interface Draft {
   name: string;
   description: string | null;
   range: DashboardRange;
-  widgets: Widget[];
+  widgets: PlacedWidget[];
 }
 
-interface DragState {
-  id: string;
-  mode: 'move' | 'resize';
-  x: number;
-  y: number;
-  offsetX: number;
-  offsetY: number;
-  width: number;
-  title: string;
-  startX: number;
-  startY: number;
-  startW: number;
-  startH: number;
-}
-
-const ROW_PX = 140;
-const GAP_PX = 16;
+const UNDO_STEPS = 100;
+const FRESH_MS = 2_400;
+const NOTHING_FRESH: readonly string[] = [];
 
 function same(a: Draft, b: Draft): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
@@ -107,6 +96,7 @@ export function DashboardBoard({
   project,
   dashboard,
   sources,
+  kinds,
   canEdit,
   canCreate,
   canShare = false,
@@ -118,6 +108,7 @@ export function DashboardBoard({
   project: WidgetProject & { name: string };
   dashboard: BoardDashboard;
   sources: DashboardSources;
+  kinds: readonly WidgetKind[];
   canEdit: boolean;
   canCreate: boolean;
   canShare?: boolean;
@@ -144,23 +135,21 @@ export function DashboardBoard({
   const askedEnd = initialPeriod?.endDate ?? null;
   const [sharing, setSharing] = useState(false);
   const [reporting, setReporting] = useState(false);
-  const initial: Draft = { name: dashboard.name, description: dashboard.description, range: dashboard.range, widgets: dashboard.widgets };
-  const [saved, setSaved] = useState<Draft>(initial);
-  const [draft, setDraft] = useState<Draft>(initial);
+  const [saved, setSaved] = useState<Draft>(() => ({ name: dashboard.name, description: dashboard.description, range: dashboard.range, widgets: arrange(dashboard.widgets) }));
+  const [draft, setDraft] = useState<Draft>(() => ({ ...saved, widgets: settle(saved.widgets) }));
+  const [base, setBase] = useState<Draft>(draft);
+  const [past, setPast] = useState<Draft[]>([]);
+  const [future, setFuture] = useState<Draft[]>([]);
   const [editing, setEditing] = useState(startEditing && canEdit);
   const [editor, setEditor] = useState<{ widget: Widget | null } | null>(null);
   const [planner, setPlanner] = useState(false);
   const [planned, setPlanned] = useState<string | null>(null);
   const [details, setDetails] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [drag, setDrag] = useState<DragState | null>(null);
-  const [announce, setAnnounce] = useState('');
-  const gridRef = useRef<HTMLDivElement>(null);
-  const origin = useRef<Widget[] | null>(null);
-  const lastTarget = useRef<string | null>(null);
+  const [fresh, setFresh] = useState<readonly string[]>(NOTHING_FRESH);
 
   const shown = editing ? draft : saved;
-  const dirty = editing && !same(draft, saved);
+  const dirty = editing && !same(draft, base);
 
   useEffect(() => {
     if (!askedStart || !askedEnd) return;
@@ -185,7 +174,7 @@ export function DashboardBoard({
       url.searchParams.delete('endDate');
     }
     url.searchParams.delete('edit');
-    window.history.replaceState(window.history.state, '', url);
+    showAddress(url);
   }, [range, saved.range, custom, resolving]);
 
   useEffect(() => {
@@ -197,36 +186,88 @@ export function DashboardBoard({
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
 
-  const cancelDrag = useCallback(() => {
-    if (origin.current) {
-      const restored = origin.current;
-      setDraft((current) => ({ ...current, widgets: restored }));
-    }
-    origin.current = null;
-    lastTarget.current = null;
-    setDrag(null);
-  }, []);
+  useEffect(() => {
+    if (!fresh.length) return;
+    const timer = setTimeout(() => setFresh(NOTHING_FRESH), FRESH_MS);
+    return () => clearTimeout(timer);
+  }, [fresh]);
+
+  const change = (next: Draft) => {
+    if (same(next, draft)) return;
+    setPast([...past.slice(1 - UNDO_STEPS), draft]);
+    setFuture([]);
+    setDraft(next);
+  };
+
+  const setWidgets = (widgets: PlacedWidget[], touched: readonly string[] = NOTHING_FRESH) => {
+    change({ ...draft, widgets });
+    setFresh(touched);
+  };
+
+  const showRange = (value: DashboardRange) => {
+    setCustom(null);
+    setRange(value);
+  };
+
+  const pickRange = (value: DashboardRange) => {
+    showRange(value);
+    if (!editing) return;
+    const keep = (step: Draft) => ({ ...step, range: value });
+    setDraft(keep);
+    setPast(past.map(keep));
+    setFuture(future.map(keep));
+  };
+
+  const travel = (from: Draft[], to: Draft[], setFrom: (drafts: Draft[]) => void, setTo: (drafts: Draft[]) => void) => {
+    const next = from[from.length - 1];
+    if (!next) return;
+    setFrom(from.slice(0, -1));
+    setTo([...to, draft]);
+    setDraft(next);
+    if (next.range !== draft.range) showRange(next.range);
+  };
+  const undo = () => travel(past, future, setPast, setFuture);
+  const redo = () => travel(future, past, setFuture, setPast);
 
   useEffect(() => {
-    if (!drag) return;
+    if (!editing) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') cancelDrag();
+      const key = event.key.toLowerCase();
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || (key !== 'z' && key !== 'y')) return;
+      if ((event.target as HTMLElement | null)?.closest('input, textarea, select, [contenteditable="true"]') || document.querySelector('[role="dialog"]')) return;
+      event.preventDefault();
+      if (key === 'y' || event.shiftKey) redo();
+      else undo();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [drag, cancelDrag]);
+  });
 
-  const setWidgets = (change: (widgets: Widget[]) => Widget[]) => setDraft((current) => ({ ...current, widgets: change(current.widgets) }));
-
-  const beginEdit = () => {
-    setDraft({ ...saved, range });
+  const beginEdit = (): Draft => {
+    const start = { ...saved, range, widgets: settle(saved.widgets) };
+    setBase({ ...start, range: saved.range });
+    setDraft(start);
+    setPast([]);
+    setFuture([]);
     setEditing(true);
     setError(null);
+    return start;
+  };
+
+  const applyPlan = (plan: PlannedBoard) => {
+    const from = editing ? draft : beginEdit();
+    const { widgets, touched } = applyChanges(from.widgets, plan.changes);
+    setPast([...(editing ? past.slice(1 - UNDO_STEPS) : []), from]);
+    setFuture([]);
+    setDraft({ name: plan.name ?? from.name, description: plan.description ?? from.description, range: plan.range ?? from.range, widgets });
+    if (plan.range) showRange(plan.range);
+    setFresh(touched);
+    setPlanned(plan.summary);
+    setPlanner(false);
   };
 
   const cancelEdit = () => {
     if (dirty && !window.confirm(t('dashboards.discardConfirm'))) return;
-    setDraft(saved);
     setEditing(false);
     setError(null);
     setPlanned(null);
@@ -247,105 +288,15 @@ export function DashboardBoard({
       router.refresh();
     });
 
-  const startMove = (event: ReactPointerEvent<HTMLElement>, widget: Widget) => {
-    if (!editing || event.button !== 0) return;
-    const frame = event.currentTarget.closest<HTMLElement>('[data-widget-id]');
-    if (!frame) return;
-    const box = frame.getBoundingClientRect();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    event.preventDefault();
-    origin.current = draft.widgets;
-    lastTarget.current = null;
-    setDrag({
-      id: widget.id,
-      mode: 'move',
-      x: event.clientX,
-      y: event.clientY,
-      offsetX: Math.min(event.clientX - box.left, 320),
-      offsetY: Math.min(event.clientY - box.top, 40),
-      width: Math.min(box.width, 360),
-      title: titleOf(widget, sources),
-      startX: event.clientX,
-      startY: event.clientY,
-      startW: widget.w,
-      startH: widget.h,
-    });
-  };
-
-  const startResize = (event: ReactPointerEvent<HTMLElement>, widget: Widget) => {
-    if (!editing || event.button !== 0) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    event.preventDefault();
-    event.stopPropagation();
-    origin.current = draft.widgets;
-    setDrag({ id: widget.id, mode: 'resize', x: event.clientX, y: event.clientY, offsetX: 0, offsetY: 0, width: 0, title: '', startX: event.clientX, startY: event.clientY, startW: widget.w, startH: widget.h });
-  };
-
-  const onPointerMove = (event: ReactPointerEvent<HTMLElement>) => {
-    if (!drag) return;
-    if (drag.mode === 'resize') {
-      const grid = gridRef.current;
-      if (!grid) return;
-      const column = (grid.getBoundingClientRect().width + GAP_PX) / 12;
-      const w = nearestWidth(drag.startW + (event.clientX - drag.startX) / column);
-      const h = nearestHeight(drag.startH + (event.clientY - drag.startY) / (ROW_PX + GAP_PX));
-      setWidgets((widgets) => resizeWidget(widgets, drag.id, w, h));
-      return;
-    }
-    setDrag((current) => (current ? { ...current, x: event.clientX, y: event.clientY } : current));
-    if (event.clientY < 72) window.scrollBy(0, -14);
-    else if (event.clientY > window.innerHeight - 72) window.scrollBy(0, 14);
-    const target = document
-      .elementsFromPoint(event.clientX, event.clientY)
-      .map((element) => element.closest<HTMLElement>('[data-widget-id]'))
-      .find((element): element is HTMLElement => Boolean(element) && element?.dataset.widgetId !== drag.id);
-    if (!target?.dataset.widgetId) return;
-    const box = target.getBoundingClientRect();
-    const before = event.clientX < box.left + box.width / 2;
-    const marker = `${target.dataset.widgetId}:${before}`;
-    if (marker === lastTarget.current) return;
-    lastTarget.current = marker;
-    const targetId = target.dataset.widgetId;
-    setWidgets((widgets) => {
-      const moving = widgets.find((widget) => widget.id === drag.id);
-      if (!moving) return widgets;
-      const rest = widgets.filter((widget) => widget.id !== drag.id);
-      const index = rest.findIndex((widget) => widget.id === targetId);
-      if (index < 0) return widgets;
-      const at = before ? index : index + 1;
-      const next = [...rest.slice(0, at), moving, ...rest.slice(at)];
-      return next.every((widget, position) => widget.id === widgets[position].id) ? widgets : next;
-    });
-  };
-
-  const onPointerUp = () => {
-    if (!drag) return;
-    const moved = draft.widgets.findIndex((widget) => widget.id === drag.id);
-    if (drag.mode === 'move' && moved >= 0) setAnnounce(t('dashboards.a11y.moved', { position: moved + 1, total: draft.widgets.length }));
-    origin.current = null;
-    lastTarget.current = null;
-    setDrag(null);
-  };
-
-  const keyMove = (event: ReactKeyboardEvent<HTMLElement>, widget: Widget, resize = false) => {
-    const delta = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : 0;
-    if (!delta) return;
-    event.preventDefault();
-    if (resize || event.shiftKey) {
-      const vertical = event.key === 'ArrowUp' || event.key === 'ArrowDown';
-      setWidgets((widgets) => widgets.map((item) => (item.id === widget.id ? (vertical ? { ...item, h: stepHeight(item.h, delta) } : { ...item, w: stepWidth(item.w, delta) }) : item)));
-      return;
-    }
-    setWidgets((widgets) => {
-      const next = moveBy(widgets, widget.id, delta);
-      const position = next.findIndex((item) => item.id === widget.id);
-      setAnnounce(t('dashboards.a11y.moved', { position: position + 1, total: next.length }));
-      return next;
-    });
-    requestAnimationFrame(() => gridRef.current?.querySelector<HTMLElement>(`[data-widget-id="${widget.id}"] .widget-grip`)?.focus());
-  };
-
+  const titleFor = useCallback((widget: Widget) => titleOf(widget, sources), [titleOf, sources]);
+  const content = useCallback((widget: PlacedWidget) => (resolving ? <ChartSkeleton fit /> : <WidgetContent widget={widget} project={project} range={period} names={names} />), [resolving, project, period, names]);
   const widgets = shown.widgets;
+  const claudeButton = allowed('dashboards.edit.claude') ? (
+    <button type="button" className="btn" disabled={pending} onClick={() => setPlanner(true)}>
+      <Icon name="assistant" size={16} />
+      {t(widgets.length ? 'dashboards.plan.change' : 'dashboards.plan.open')}
+    </button>
+  ) : null;
 
   return (
     <div className="page">
@@ -374,23 +325,24 @@ export function DashboardBoard({
                   setPicking(true);
                   return;
                 }
-                setCustom(null);
-                setRange(value);
-                if (editing) setDraft((current) => ({ ...current, range: value }));
+                pickRange(value);
               }}
             />
             {editing ? (
               <>
+                <span className="dash-steps">
+                  <button type="button" className="icon-btn" disabled={!past.length || pending} title={t('dashboards.undo')} aria-label={t('dashboards.undo')} onClick={undo}>
+                    <Icon name="undo" size={16} />
+                  </button>
+                  <button type="button" className="icon-btn" disabled={!future.length || pending} title={t('dashboards.redo')} aria-label={t('dashboards.redo')} onClick={redo}>
+                    <Icon name="redo" size={16} />
+                  </button>
+                </span>
                 <button type="button" className="btn" onClick={() => setDetails(true)}>
                   <Icon name="settings" size={16} />
                   {t('dashboards.details')}
                 </button>
-                {allowed('dashboards.edit.claude') ? (
-                  <button type="button" className="btn" onClick={() => setPlanner(true)}>
-                    <Icon name="assistant" size={16} />
-                    {t('dashboards.plan.open')}
-                  </button>
-                ) : null}
+                {claudeButton}
                 <button type="button" className="btn" disabled={draft.widgets.length >= MAX_WIDGETS} onClick={() => setEditor({ widget: null })}>
                   <Icon name="plus" size={16} />
                   {t('dashboards.addWidget')}
@@ -432,6 +384,7 @@ export function DashboardBoard({
                     {t('dashboards.duplicate')}
                   </button>
                 ) : null}
+                {canEdit && widgets.length ? claudeButton : null}
                 {canEdit ? (
                   <button type="button" className="btn btn-primary" onClick={beginEdit}>
                     <Icon name="edit" size={16} />
@@ -449,7 +402,7 @@ export function DashboardBoard({
         <ShareModal
           projectId={project.id}
           dashboardId={dashboard.id}
-          hasQueries={saved.widgets.some((widget) => widget.kind === 'query')}
+          ownersRights={saved.widgets.some((widget) => needsAccess(widget.kind))}
           onClose={() => {
             setSharing(false);
             router.refresh();
@@ -459,7 +412,9 @@ export function DashboardBoard({
       {error ? <div className="notice crit">{hasKey(error) ? t(error as MessageKey) : error}</div> : null}
       {editing ? (
         <div className="notice">
-          <Icon name="grip" size={14} /> {t('dashboards.editHint')}
+          <Icon name="grip" size={14} />
+          <span className="dash-hint-wide">{t('dashboards.editHint')}</span>
+          <span className="dash-hint-narrow">{t('dashboards.editHintNarrow')}</span>
         </div>
       ) : null}
       {editing && planned ? (
@@ -468,80 +423,23 @@ export function DashboardBoard({
           <span>{t('dashboards.plan.applied', { summary: planned })}</span>
         </div>
       ) : null}
-      <div className="sr-only" aria-live="polite">
-        {announce}
-      </div>
 
       {widgets.length ? (
-        <div ref={gridRef} className={cn('dash-grid', editing && 'is-editing', drag && 'is-dragging')}>
-          {widgets.map((widget, index) => (
-            <section
-              key={widget.id}
-              data-widget-id={widget.id}
-              className={cn('panel dash-widget', `kind-${widget.kind}`, drag?.id === widget.id && 'is-held')}
-              style={{ gridColumn: `span ${widget.w}`, gridRow: `span ${widget.h}` }}
-              aria-label={titleOf(widget, sources)}
-            >
-              <header className="dash-widget-head">
-                {editing ? (
-                  <button
-                    type="button"
-                    className="widget-grip"
-                    aria-label={t('dashboards.a11y.grip', { title: titleOf(widget, sources) })}
-                    title={t('dashboards.a11y.gripHint')}
-                    onPointerDown={(event) => startMove(event, widget)}
-                    onPointerMove={onPointerMove}
-                    onPointerUp={onPointerUp}
-                    onPointerCancel={cancelDrag}
-                    onKeyDown={(event) => keyMove(event, widget)}
-                  >
-                    <Icon name="grip" size={15} />
-                  </button>
-                ) : (
-                  <span className="widget-kind">
-                    <Icon name={KIND_ICON[widget.kind]} size={14} />
-                  </span>
-                )}
-                <h3 className="trunc grow">{titleOf(widget, sources)}</h3>
-                {editing ? (
-                  <div className="widget-tools">
-                    <button type="button" className="icon-btn" title={t('dashboards.moveEarlier')} aria-label={t('dashboards.moveEarlier')} disabled={index === 0} onClick={() => setWidgets((items) => moveBy(items, widget.id, -1))}>
-                      <Icon name="chevron" size={14} style={{ transform: 'rotate(180deg)' }} />
-                    </button>
-                    <button type="button" className="icon-btn" title={t('dashboards.moveLater')} aria-label={t('dashboards.moveLater')} disabled={index === widgets.length - 1} onClick={() => setWidgets((items) => moveBy(items, widget.id, 1))}>
-                      <Icon name="chevron" size={14} />
-                    </button>
-                    <button type="button" className="icon-btn" title={t('common.edit')} aria-label={t('common.edit')} onClick={() => setEditor({ widget })}>
-                      <Icon name="edit" size={14} />
-                    </button>
-                    <button type="button" className="icon-btn" title={t('dashboards.duplicateWidget')} aria-label={t('dashboards.duplicateWidget')} disabled={widgets.length >= MAX_WIDGETS} onClick={() => setWidgets((items) => duplicateWidget(items, widget.id))}>
-                      <Icon name="copy" size={14} />
-                    </button>
-                    <button type="button" className="icon-btn" title={t('common.remove')} aria-label={t('common.remove')} onClick={() => setWidgets((items) => removeWidget(items, widget.id))}>
-                      <Icon name="trash" size={14} />
-                    </button>
-                  </div>
-                ) : null}
-              </header>
-              <div className="dash-widget-body">
-                {resolving ? <ChartSkeleton fit /> : <WidgetContent widget={widget} project={project} range={period} names={names} />}
-              </div>
-              {editing ? (
-                <button
-                  type="button"
-                  className="widget-resize"
-                  aria-label={t('dashboards.a11y.resize')}
-                  title={t('dashboards.a11y.resizeHint')}
-                  onPointerDown={(event) => startResize(event, widget)}
-                  onPointerMove={onPointerMove}
-                  onPointerUp={onPointerUp}
-                  onPointerCancel={cancelDrag}
-                  onKeyDown={(event) => keyMove(event, widget, true)}
-                />
-              ) : null}
-            </section>
-          ))}
-        </div>
+        <BoardGrid
+          widgets={widgets}
+          editing={editing}
+          fresh={fresh}
+          full={widgets.length >= MAX_WIDGETS}
+          titleOf={titleFor}
+          content={content}
+          onChange={setWidgets}
+          onEdit={(widget) => setEditor({ widget })}
+          onDuplicate={(id) => {
+            const next = duplicateWidget(draft.widgets, id);
+            setWidgets(next, [nextWidgetId(draft.widgets)]);
+          }}
+          onRemove={(id) => setWidgets(without(draft.widgets, id))}
+        />
       ) : (
         <Empty
           title={t('dashboards.emptyBoard')}
@@ -549,19 +447,7 @@ export function DashboardBoard({
           action={
             canEdit ? (
               <div className="row wrap" style={{ justifyContent: 'center' }}>
-                {allowed('dashboards.edit.claude') ? (
-                  <button
-                    type="button"
-                    className="btn"
-                    onClick={() => {
-                      if (!editing) beginEdit();
-                      setPlanner(true);
-                    }}
-                  >
-                    <Icon name="assistant" size={16} />
-                    {t('dashboards.plan.open')}
-                  </button>
-                ) : null}
+                {claudeButton}
                 <button
                   type="button"
                   className="btn btn-primary"
@@ -578,13 +464,6 @@ export function DashboardBoard({
           }
         />
       )}
-
-      {drag?.mode === 'move' ? (
-        <div className="dash-drag-preview" style={{ left: drag.x - drag.offsetX, top: drag.y - drag.offsetY, width: drag.width }} aria-hidden="true">
-          <Icon name="grip" size={14} />
-          <span className="trunc">{drag.title}</span>
-        </div>
-      ) : null}
 
       {editing && canEdit ? (
         <div className="row" style={{ justifyContent: 'space-between' }}>
@@ -627,9 +506,10 @@ export function DashboardBoard({
           initial={editor.widget}
           nextId={nextWidgetId(draft.widgets)}
           sources={sources}
+          allowed={kinds}
           onClose={() => setEditor(null)}
           onApply={(widget) => {
-            setWidgets((items) => replaceWidget(items, widget));
+            setWidgets(replaceWidget(draft.widgets, widget), [widget.id]);
             setEditor(null);
           }}
         />
@@ -639,13 +519,9 @@ export function DashboardBoard({
           project={project}
           range={period}
           sources={sources}
-          current={draft.widgets}
+          board={editing ? draft : { ...saved, range, widgets: settle(saved.widgets) }}
           onClose={() => setPlanner(false)}
-          onApply={(plan, mode) => {
-            setWidgets((items) => mergePlan(items, plan.widgets, mode));
-            setPlanned(plan.summary || plan.name);
-            setPlanner(false);
-          }}
+          onApply={applyPlan}
         />
       ) : null}
       {details ? (
@@ -653,7 +529,7 @@ export function DashboardBoard({
           draft={draft}
           onClose={() => setDetails(false)}
           onApply={(patch) => {
-            setDraft((current) => ({ ...current, ...patch }));
+            change({ ...draft, ...patch });
             setDetails(false);
           }}
         />

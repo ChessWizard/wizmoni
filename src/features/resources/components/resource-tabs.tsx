@@ -69,7 +69,7 @@ export function ResourceTabs({
     { href: `${base}/executions`, label: 'resourceTab.executions', icon: 'play', show: frame.tabs.executions && allowed('resources.executions') },
     { href: `${base}/backups`, label: 'resourceTab.backups', icon: 'backups', show: frame.tabs.backups && backups },
     { href: `${base}/security`, label: 'resourceTab.security', icon: 'shield', show: frame.tabs.security && security },
-    { href: `${base}/costs`, label: 'resourceTab.costs', icon: 'coins', show: kind !== 'endpoint' && kind !== 'machine' && kind !== 'stack' && allowed('resources.costs') },
+    { href: `${base}/costs`, label: 'resourceTab.costs', icon: 'coins', show: kind !== 'endpoint' && kind !== 'stack' && allowed('resources.costs') },
     { href: `${base}/edit`, label: 'resourceTab.settings', icon: 'settings', show: allowed('resources.manage') },
   ];
   const active = (href: string) => (href === base ? pathname.replace(/\/$/, '').endsWith(base) : pathname.startsWith(href));

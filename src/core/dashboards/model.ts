@@ -1,18 +1,62 @@
 import { z } from 'zod';
+import type { Access, Area } from '@/core/auth/claims';
+import { allows, permits } from '@/core/auth/claims';
+import type { Feature } from '@/core/auth/features';
+import { COST_GROUPS, COST_METRICS } from '@/core/costs/query';
 import { formatBytes, formatCompact, formatDuration, formatNumber, formatPercent, formatRate } from '@/core/format/units';
 import type { RangeKey } from '@/core/metrics/tiers';
 import type { ResourceKind } from '@/core/resources/kinds';
-import { MAX_QUERY_COLUMNS, QUERY_AGGREGATES, QUERY_REFRESH, QUERY_UNITS, QUERY_VIEWS } from './query';
+import { RESOURCE_KINDS } from '@/core/resources/kinds';
+import type { Placed } from './layout';
+import { GRID_COLUMNS, MAX_HEIGHT, MAX_ROW, MIN_COLUMNS, append, insertCopy, resizeTo } from './layout';
+import { MAX_QUERY_COLUMNS, QUERY_AGGREGATES, QUERY_REFRESH, QUERY_UNITS, QUERY_VIEWS, RANK_ROWS } from './query';
+import type { HeatDays } from './shapes';
+import { HEAT_AGGREGATES, HEAT_DAYS, HEAT_LAYOUTS } from './shapes';
+import { SORT_DIRECTIONS, tableToolsSchema } from './table';
 import { COMBINE_MODES, MAX_COMPUTED, MAX_EXTRA_SOURCES, PRIMARY_ALIAS, aliasSchema, computedSchema, extraSourceSchema } from './combine';
 
-export const PLANNED_KINDS = ['metric', 'stat', 'findings', 'incidents', 'slo', 'check', 'resources', 'budget', 'text'] as const;
-export const WIDGET_KINDS = [...PLANNED_KINDS, 'query'] as const;
-export type WidgetKind = (typeof WIDGET_KINDS)[number];
+export const WIDGET_GROUPS = {
+  measures: ['metric', 'stat', 'gauge', 'ranking', 'heatmap'],
+  state: ['resources', 'states', 'check', 'slo', 'findings'],
+  events: ['incidents', 'oncall', 'deploys', 'pipelines'],
+  security: ['security', 'certificates', 'costs', 'budget'],
+  own: ['query', 'text'],
+} as const;
+export type WidgetGroup = keyof typeof WIDGET_GROUPS;
+export const WIDGET_GROUP_KEYS = Object.keys(WIDGET_GROUPS) as WidgetGroup[];
+export type WidgetKind = (typeof WIDGET_GROUPS)[WidgetGroup][number];
+export const WIDGET_KINDS: readonly WidgetKind[] = WIDGET_GROUP_KEYS.flatMap((group) => [...WIDGET_GROUPS[group]]);
+
+const MEASURED = { area: 'resources' } as const;
+const WIDGET_NEEDS: Partial<Record<WidgetKind, { feature: Feature } | { area: Area }>> = {
+  metric: MEASURED,
+  stat: MEASURED,
+  gauge: MEASURED,
+  ranking: MEASURED,
+  heatmap: MEASURED,
+  oncall: { feature: 'incidents.oncall' },
+  deploys: { feature: 'reliability.deploys' },
+  pipelines: { feature: 'delivery.runs' },
+  security: { feature: 'security.scans' },
+  certificates: { feature: 'security.certificates' },
+  costs: { area: 'costs' },
+};
+
+/** Whether someone may read what a widget of this kind shows; the kinds without a need show what every board reader may see. */
+export function widgetAllowed(access: Access, kind: WidgetKind): boolean {
+  const need = WIDGET_NEEDS[kind];
+  if (!need) return true;
+  return 'feature' in need ? allows(access, need.feature) : permits(access, need.area, 'view');
+}
+
+/** Kinds a shared board shows only while whoever shared it may still see them. */
+export function needsAccess(kind: WidgetKind): boolean {
+  const need = WIDGET_NEEDS[kind];
+  return need !== undefined && need !== MEASURED;
+}
 
 export const WIDGET_WIDTHS = [3, 4, 6, 8, 12] as const;
-export type WidgetWidth = (typeof WIDGET_WIDTHS)[number];
-export const WIDGET_HEIGHTS = [1, 2, 3] as const;
-export type WidgetHeight = (typeof WIDGET_HEIGHTS)[number];
+export const WIDGET_HEIGHTS = [1, 2, 3, 4] as const;
 
 export const DASHBOARD_RANGES = ['15m', '1h', '6h', '24h', '7d', '30d'] as const satisfies readonly RangeKey[];
 export type DashboardRange = (typeof DASHBOARD_RANGES)[number];
@@ -47,23 +91,39 @@ export type StatAggregate = (typeof STAT_AGGREGATES)[number];
 
 export const MAX_WIDGETS = 40;
 export const MAX_METRIC_KEYS = 4;
-export const DEFAULT_SIZE: Record<WidgetKind, { w: WidgetWidth; h: WidgetHeight }> = {
+export const LIST_ROWS = { min: 3, max: 20, default: 6 } as const;
+export const LIST_MAX = 100;
+export const METRIC_STYLES = ['area', 'line', 'stacked', 'bars'] as const;
+export type MetricStyle = (typeof METRIC_STYLES)[number];
+export const STATE_SCOPES = ['all', 'resources', 'checks', 'chosen'] as const;
+export const PIPELINE_FILTERS = ['all', 'active', 'failed', 'deploys'] as const;
+export const EXPIRY_DAYS = [30, 60, 90] as const;
+export const COST_PERIODS = ['7d', '30d', 'mtd', '90d', '6m', '12m'] as const;
+export const MAX_CHOSEN = 50;
+export const DEFAULT_SIZE: Record<WidgetKind, { w: number; h: number }> = {
   metric: { w: 6, h: 2 },
   stat: { w: 3, h: 1 },
+  gauge: { w: 3, h: 2 },
+  ranking: { w: 4, h: 2 },
+  heatmap: { w: 6, h: 2 },
   findings: { w: 6, h: 2 },
   incidents: { w: 6, h: 2 },
+  oncall: { w: 4, h: 1 },
+  deploys: { w: 6, h: 2 },
+  pipelines: { w: 6, h: 2 },
   slo: { w: 4, h: 1 },
   check: { w: 4, h: 1 },
   resources: { w: 12, h: 2 },
+  states: { w: 8, h: 2 },
+  security: { w: 4, h: 2 },
+  certificates: { w: 6, h: 2 },
+  costs: { w: 6, h: 2 },
   budget: { w: 4, h: 1 },
   text: { w: 6, h: 1 },
   query: { w: 6, h: 2 },
 };
 
-function oneOf<T extends number>(values: readonly T[]) {
-  return z.custom<T>((value) => typeof value === 'number' && (values as readonly number[]).includes(value), { message: 'dashboards.error.size' });
-}
-
+const cells = (low: number, high: number) => z.number('dashboards.error.size').int('dashboards.error.size').min(low, 'dashboards.error.size').max(high, 'dashboards.error.size');
 const widgetId = z.string().min(1).max(40).regex(/^[A-Za-z0-9_-]+$/);
 const ref = z.string().trim().min(1, 'dashboards.error.source').max(64);
 const metricKey = z.string().trim().min(1).max(240).regex(/^[^\s\p{C}]+$/u, 'dashboards.error.key');
@@ -71,27 +131,66 @@ const metricKey = z.string().trim().min(1).max(240).regex(/^[^\s\p{C}]+$/u, 'das
 const base = {
   id: widgetId,
   title: z.string().trim().max(80).default(''),
-  w: oneOf(WIDGET_WIDTHS),
-  h: oneOf(WIDGET_HEIGHTS),
+  w: cells(MIN_COLUMNS, GRID_COLUMNS),
+  h: cells(1, MAX_HEIGHT),
+  col: cells(0, GRID_COLUMNS - 1).optional(),
+  row: cells(0, MAX_ROW).optional(),
 };
 
-const metricWidget = z.object({ ...base, kind: z.literal('metric'), resourceId: ref, keys: z.array(metricKey).min(1, 'dashboards.error.keys').max(MAX_METRIC_KEYS, 'dashboards.error.keys') });
-const statWidget = z.object({
+const limits = { warn: z.number().finite().nullable().default(null), crit: z.number().finite().nullable().default(null) };
+const thresholds = { ...limits, direction: z.enum(['above', 'below']).default('above') };
+const dial = { min: z.number().finite().default(0), max: z.number().finite().nullable().default(null) };
+const chosen = z.array(ref).max(MAX_CHOSEN).default([]);
+
+const metricWidget = z.object({
   ...base,
-  kind: z.literal('stat'),
+  kind: z.literal('metric'),
+  resourceId: ref,
+  keys: z.array(metricKey).min(1, 'dashboards.error.keys').max(MAX_METRIC_KEYS, 'dashboards.error.keys'),
+  style: z.enum(METRIC_STYLES).default('area'),
+  compare: z.boolean().default(false),
+  summary: z.boolean().default(false),
+  ...limits,
+});
+const statWidget = z.object({ ...base, kind: z.literal('stat'), resourceId: ref, key: metricKey, aggregate: z.enum(STAT_AGGREGATES).default('last'), compare: z.boolean().default(false), ...thresholds });
+const gaugeWidget = z.object({ ...base, kind: z.literal('gauge'), resourceId: ref, key: metricKey, aggregate: z.enum(STAT_AGGREGATES).default('last'), ...dial, ...thresholds });
+const rankingWidget = z.object({
+  ...base,
+  kind: z.literal('ranking'),
+  resourceKind: z.enum(RESOURCE_KINDS),
+  key: metricKey,
+  resourceIds: chosen,
+  aggregate: z.enum(STAT_AGGREGATES).default('avg'),
+  order: z.enum(SORT_DIRECTIONS).default('desc'),
+  limit: z.number().int().min(RANK_ROWS.min).max(RANK_ROWS.max).default(RANK_ROWS.default),
+});
+const heatmapWidget = z.object({
+  ...base,
+  kind: z.literal('heatmap'),
   resourceId: ref,
   key: metricKey,
-  aggregate: z.enum(STAT_AGGREGATES).default('last'),
-  warn: z.number().finite().nullable().default(null),
-  crit: z.number().finite().nullable().default(null),
-  direction: z.enum(['above', 'below']).default('above'),
+  aggregate: z.enum(HEAT_AGGREGATES).default('avg'),
+  days: z.literal(HEAT_DAYS).default(28),
+  layout: z.enum(HEAT_LAYOUTS).default('week'),
 });
-const findingsWidget = z.object({ ...base, kind: z.literal('findings'), resourceId: ref.nullable().default(null), severity: z.enum(['all', 'CRIT', 'WARN']).default('all'), limit: z.number().int().min(3).max(20).default(6) });
-const incidentsWidget = z.object({ ...base, kind: z.literal('incidents'), scope: z.enum(['active', 'recent']).default('active'), limit: z.number().int().min(3).max(20).default(6) });
+const statesWidget = z.object({ ...base, kind: z.literal('states'), scope: z.enum(STATE_SCOPES).default('all'), resourceIds: chosen, checkIds: chosen });
+const list = {
+  limit: z.number().int().min(LIST_ROWS.min).max(LIST_ROWS.max).default(LIST_ROWS.default),
+  search: z.boolean().default(false),
+  paging: z.boolean().default(false),
+};
+const findingsWidget = z.object({ ...base, kind: z.literal('findings'), resourceId: ref.nullable().default(null), severity: z.enum(['all', 'CRIT', 'WARN']).default('all'), ...list });
+const incidentsWidget = z.object({ ...base, kind: z.literal('incidents'), scope: z.enum(['active', 'recent']).default('active'), ...list });
 const sloWidget = z.object({ ...base, kind: z.literal('slo'), sloId: ref });
 const checkWidget = z.object({ ...base, kind: z.literal('check'), checkId: ref });
-const resourcesWidget = z.object({ ...base, kind: z.literal('resources'), resourceIds: z.array(ref).max(50).default([]) });
+const resourcesWidget = z.object({ ...base, kind: z.literal('resources'), resourceIds: z.array(ref).max(50).default([]), search: z.boolean().default(false) });
 const budgetWidget = z.object({ ...base, kind: z.literal('budget'), budgetId: ref });
+const oncallWidget = z.object({ ...base, kind: z.literal('oncall'), scheduleIds: chosen });
+const deploysWidget = z.object({ ...base, kind: z.literal('deploys'), resourceId: ref.nullable().default(null), ...list });
+const pipelinesWidget = z.object({ ...base, kind: z.literal('pipelines'), filter: z.enum(PIPELINE_FILTERS).default('all'), ...list });
+const securityWidget = z.object({ ...base, kind: z.literal('security'), resourceId: ref.nullable().default(null) });
+const certificatesWidget = z.object({ ...base, kind: z.literal('certificates'), days: z.literal(EXPIRY_DAYS).nullable().default(60), ...list });
+const costsWidget = z.object({ ...base, kind: z.literal('costs'), period: z.enum(COST_PERIODS).default('30d'), groupBy: z.enum(COST_GROUPS).default('resource'), metric: z.enum(COST_METRICS).default('net') });
 const textWidget = z.object({ ...base, kind: z.literal('text'), markdown: z.string().max(4000).default('') });
 const columnKey = z.string().max(200);
 const columnSetting = z.object({ key: columnKey, label: z.string().trim().max(80).default(''), hidden: z.boolean().default(false) });
@@ -118,17 +217,41 @@ const queryWidget = z.object({
   wrap: z.boolean().default(false),
   aggregate: z.enum(QUERY_AGGREGATES).default('first'),
   unit: z.enum(QUERY_UNITS).default('auto'),
-  warn: z.number().finite().nullable().default(null),
-  crit: z.number().finite().nullable().default(null),
-  direction: z.enum(['above', 'below']).default('above'),
+  ...dial,
+  ...thresholds,
+  top: z.number().int().min(RANK_ROWS.min).max(RANK_ROWS.max).default(RANK_ROWS.default),
+  order: z.enum(SORT_DIRECTIONS).default('desc'),
+  tools: tableToolsSchema.prefault({}),
 });
 export type QueryColumnSetting = z.infer<typeof columnSetting>;
 export const queryDefinitionSchema = z.object(queryDefinition);
 export type QueryDefinition = z.infer<typeof queryDefinitionSchema>;
 
-export const widgetSchema = z.discriminatedUnion('kind', [metricWidget, statWidget, findingsWidget, incidentsWidget, sloWidget, checkWidget, resourcesWidget, budgetWidget, textWidget, queryWidget]);
+export const widgetSchema = z.discriminatedUnion('kind', [
+  metricWidget,
+  statWidget,
+  gaugeWidget,
+  rankingWidget,
+  heatmapWidget,
+  resourcesWidget,
+  statesWidget,
+  checkWidget,
+  sloWidget,
+  findingsWidget,
+  incidentsWidget,
+  oncallWidget,
+  deploysWidget,
+  pipelinesWidget,
+  securityWidget,
+  certificatesWidget,
+  costsWidget,
+  budgetWidget,
+  queryWidget,
+  textWidget,
+]);
 export type Widget = z.infer<typeof widgetSchema>;
 export type WidgetOf<K extends WidgetKind> = Extract<Widget, { kind: K }>;
+export type PlacedWidget = Placed<Widget>;
 
 export const dashboardInputSchema = z
   .object({
@@ -164,6 +287,17 @@ export function readWidgets(value: unknown): Widget[] {
   return out;
 }
 
+function readsOf(widget: Widget): string[] {
+  if (widget.kind !== 'query') return [];
+  return [widget, ...widget.sources].map(({ resourceId, query, params, member }) => JSON.stringify([resourceId, query, Object.entries(params).sort(([a], [b]) => (a < b ? -1 : 1)), member]));
+}
+
+/** Whether a board reads something from a database that it did not read before: such a query runs with the rights of whoever looks at the board, so writing one takes a permission of its own. */
+export function writesQueries(next: readonly Widget[], before: readonly Widget[]): boolean {
+  const known = new Set(before.flatMap(readsOf));
+  return next.flatMap(readsOf).some((read) => !known.has(read));
+}
+
 export function nextWidgetId(widgets: { id: string }[]): string {
   let top = 0;
   for (const widget of widgets) {
@@ -173,65 +307,26 @@ export function nextWidgetId(widgets: { id: string }[]): string {
   return `w${top + 1}`;
 }
 
-export function moveWidget<T>(list: T[], from: number, to: number): T[] {
-  if (from === to || from < 0 || from >= list.length) return list;
-  const target = Math.max(0, Math.min(list.length - 1, to));
-  const out = [...list];
-  const [item] = out.splice(from, 1);
-  out.splice(target, 0, item);
-  return out;
+export function addWidget(list: PlacedWidget[], widget: Widget): PlacedWidget[] {
+  return list.length >= MAX_WIDGETS ? list : append(list, widget);
 }
 
-export function moveBy<T extends { id: string }>(list: T[], id: string, delta: number): T[] {
-  const index = list.findIndex((item) => item.id === id);
-  return index < 0 ? list : moveWidget(list, index, index + delta);
+export function duplicateWidget(list: PlacedWidget[], id: string): PlacedWidget[] {
+  const original = list.find((item) => item.id === id);
+  return !original || list.length >= MAX_WIDGETS ? list : insertCopy(list, id, { ...original, id: nextWidgetId(list) });
 }
 
-function step<T extends number>(values: readonly T[], current: T, delta: number): T {
-  const index = values.indexOf(current);
-  const next = Math.max(0, Math.min(values.length - 1, (index < 0 ? 0 : index) + delta));
-  return values[next];
-}
-
-export function stepWidth(current: WidgetWidth, delta: number): WidgetWidth {
-  return step(WIDGET_WIDTHS, current, delta);
-}
-
-export function stepHeight(current: WidgetHeight, delta: number): WidgetHeight {
-  return step(WIDGET_HEIGHTS, current, delta);
-}
-
-function nearest<T extends number>(values: readonly T[], wanted: number): T {
-  return values.reduce((best, value) => (Math.abs(value - wanted) < Math.abs(best - wanted) ? value : best), values[0]);
-}
-
-export function nearestWidth(columns: number): WidgetWidth {
-  return nearest(WIDGET_WIDTHS, columns);
-}
-
-export function nearestHeight(rows: number): WidgetHeight {
-  return nearest(WIDGET_HEIGHTS, rows);
-}
-
-export function resizeWidget<T extends { id: string; w: WidgetWidth; h: WidgetHeight }>(list: T[], id: string, w: WidgetWidth, h: WidgetHeight): T[] {
-  return list.map((item) => (item.id === id && (item.w !== w || item.h !== h) ? { ...item, w, h } : item));
-}
-
-export function removeWidget<T extends { id: string }>(list: T[], id: string): T[] {
-  return list.filter((item) => item.id !== id);
-}
-
-export function duplicateWidget(list: Widget[], id: string): Widget[] {
-  const index = list.findIndex((item) => item.id === id);
-  if (index < 0 || list.length >= MAX_WIDGETS) return list;
-  const copy = { ...list[index], id: nextWidgetId(list) } as Widget;
-  return [...list.slice(0, index + 1), copy, ...list.slice(index + 1)];
-}
-
-export function replaceWidget(list: Widget[], widget: Widget): Widget[] {
-  const index = list.findIndex((item) => item.id === widget.id);
-  if (index < 0) return list.length >= MAX_WIDGETS ? list : [...list, widget];
-  return list.map((item) => (item.id === widget.id ? widget : item));
+/** Stores new settings of a widget where it stands; a new size makes room the way dragging its corner does. */
+export function replaceWidget(list: PlacedWidget[], widget: Widget): PlacedWidget[] {
+  const current = list.find((item) => item.id === widget.id);
+  if (!current) return addWidget(list, widget);
+  const { col, row, w, h } = current;
+  return resizeTo(
+    list.map((item) => (item === current ? { ...widget, col, row, w, h } : item)),
+    widget.id,
+    widget.w,
+    widget.h,
+  );
 }
 
 export const STARTER_KEYS: Record<ResourceKind, string[]> = {
@@ -263,11 +358,14 @@ export const STARTER_STATS: Partial<Record<ResourceKind, { key: string; warn: nu
   machine: { key: 'machine.disk_pct', warn: 85, crit: 95 },
 };
 
+export const PLAIN_LIST = { limit: LIST_ROWS.default, search: false, paging: false };
+export const PLAIN_CHART = { style: 'area' as MetricStyle, compare: false, summary: false, warn: null, crit: null };
+
 export function starterWidgets(resources: { id: string; kind: ResourceKind; name: string; clusterId?: string | null }[]): Widget[] {
   const widgets: Widget[] = [
-    { id: 'w1', kind: 'resources', title: '', w: 12, h: 1, resourceIds: [] },
-    { id: 'w2', kind: 'findings', title: '', w: 6, h: 2, resourceId: null, severity: 'all', limit: 6 },
-    { id: 'w3', kind: 'incidents', title: '', w: 6, h: 2, scope: 'active', limit: 6 },
+    { id: 'w1', kind: 'resources', title: '', w: 12, h: 1, resourceIds: [], search: false },
+    { id: 'w2', kind: 'findings', title: '', w: 6, h: 2, resourceId: null, severity: 'all', ...PLAIN_LIST },
+    { id: 'w3', kind: 'incidents', title: '', w: 6, h: 2, scope: 'active', ...PLAIN_LIST },
   ];
   const picked = [...resources]
     .filter((resource) => !resource.clusterId)
@@ -275,10 +373,10 @@ export function starterWidgets(resources: { id: string; kind: ResourceKind; name
     .slice(0, 4);
   for (const resource of picked) {
     const stat = STARTER_STATS[resource.kind];
-    if (stat) widgets.push({ id: nextWidgetId(widgets), kind: 'stat', title: '', w: 3, h: 1, resourceId: resource.id, key: stat.key, aggregate: 'last', warn: stat.warn, crit: stat.crit, direction: 'above' });
+    if (stat) widgets.push({ id: nextWidgetId(widgets), kind: 'stat', title: '', w: 3, h: 1, resourceId: resource.id, key: stat.key, aggregate: 'last', compare: false, warn: stat.warn, crit: stat.crit, direction: 'above' });
   }
   for (const resource of picked) {
-    widgets.push({ id: nextWidgetId(widgets), kind: 'metric', title: '', w: 6, h: 2, resourceId: resource.id, keys: STARTER_KEYS[resource.kind] });
+    widgets.push({ id: nextWidgetId(widgets), kind: 'metric', title: '', w: 6, h: 2, resourceId: resource.id, keys: STARTER_KEYS[resource.kind], ...PLAIN_CHART });
   }
   return widgets;
 }
@@ -341,7 +439,48 @@ export function statTone(value: number | null, warn: number | null, crit: number
   return 'ok';
 }
 
+/** What a chart, a value, a dial or a week of hours reads from the metric store. */
+export interface SeriesRequest {
+  resourceId: string;
+  keys: string[];
+  compare: boolean;
+  days: HeatDays | null;
+}
+
+export function seriesRequestOf(widget: Widget): SeriesRequest | null {
+  switch (widget.kind) {
+    case 'metric':
+      return { resourceId: widget.resourceId, keys: widget.keys, compare: comparesPeriods(widget), days: null };
+    case 'stat':
+      return { resourceId: widget.resourceId, keys: [widget.key], compare: widget.compare, days: null };
+    case 'gauge':
+      return { resourceId: widget.resourceId, keys: [widget.key], compare: false, days: null };
+    case 'heatmap':
+      return { resourceId: widget.resourceId, keys: [widget.key], compare: false, days: widget.days };
+    default:
+      return null;
+  }
+}
+
+export function comparesPeriods(widget: WidgetOf<'metric'>): boolean {
+  return widget.compare && (widget.style === 'area' || widget.style === 'line');
+}
+
+const FRAME = { id: true, title: true, w: true, h: true, col: true, row: true } as const;
+const settingsQuery = z.discriminatedUnion('kind', [
+  rankingWidget.omit(FRAME),
+  statesWidget.omit(FRAME),
+  oncallWidget.omit(FRAME),
+  deploysWidget.omit(FRAME),
+  pipelinesWidget.omit(FRAME),
+  securityWidget.omit(FRAME),
+  certificatesWidget.omit(FRAME),
+  costsWidget.omit(FRAME),
+]);
+export type SettingsQuery = z.infer<typeof settingsQuery>;
+
 export type WidgetQuery =
+  | SettingsQuery
   | { kind: 'findings'; resourceId: string | null; severity: 'all' | 'CRIT' | 'WARN'; limit: number }
   | { kind: 'incidents'; scope: 'active' | 'recent'; limit: number }
   | { kind: 'slo'; id: string }
@@ -349,12 +488,17 @@ export type WidgetQuery =
   | { kind: 'resources'; ids: string[] }
   | { kind: 'budget'; id: string };
 
+/** A list that can be searched or paged asks for every row it may show; a plain one only for what it draws. */
+export function rowsAsked(widget: { limit: number; search: boolean; paging: boolean }): number {
+  return widget.search || widget.paging ? LIST_MAX : widget.limit;
+}
+
 export function widgetQueryOf(widget: Widget): WidgetQuery | null {
   switch (widget.kind) {
     case 'findings':
-      return { kind: 'findings', resourceId: widget.resourceId, severity: widget.severity, limit: widget.limit };
+      return { kind: 'findings', resourceId: widget.resourceId, severity: widget.severity, limit: rowsAsked(widget) };
     case 'incidents':
-      return { kind: 'incidents', scope: widget.scope, limit: widget.limit };
+      return { kind: 'incidents', scope: widget.scope, limit: rowsAsked(widget) };
     case 'slo':
       return { kind: 'slo', id: widget.sloId };
     case 'check':
@@ -363,8 +507,15 @@ export function widgetQueryOf(widget: Widget): WidgetQuery | null {
       return { kind: 'resources', ids: widget.resourceIds };
     case 'budget':
       return { kind: 'budget', id: widget.budgetId };
-    default:
+    case 'metric':
+    case 'stat':
+    case 'gauge':
+    case 'heatmap':
+    case 'query':
+    case 'text':
       return null;
+    default:
+      return settingsQuery.parse(widget);
   }
 }
 
@@ -379,14 +530,16 @@ export function widgetQueryParams(query: WidgetQuery): URLSearchParams {
     params.set('limit', String(query.limit));
   } else if (query.kind === 'resources') {
     for (const id of query.ids) params.append('id', id);
-  } else {
+  } else if ('id' in query) {
     params.set('id', query.id);
+  } else {
+    params.set('settings', JSON.stringify(query));
   }
   return params;
 }
 
 const queryRef = z.string().trim().min(1).max(64);
-const limitParam = z.coerce.number().int().min(3).max(20).catch(6);
+const limitParam = z.coerce.number().int().min(LIST_ROWS.min).max(LIST_MAX).catch(LIST_ROWS.default);
 
 export function readWidgetQuery(params: URLSearchParams): WidgetQuery | null {
   const kind = params.get('kind');
@@ -409,7 +562,18 @@ export function readWidgetQuery(params: URLSearchParams): WidgetQuery | null {
     const parsed = queryRef.safeParse(params.get('id') ?? '');
     return parsed.success ? { kind, id: parsed.data } : null;
   }
-  return null;
+  const parsed = settingsQuery.safeParse({ ...readObject(params.get('settings')), kind });
+  return parsed.success ? parsed.data : null;
+}
+
+function readObject(text: string | null): object {
+  if (!text) return {};
+  try {
+    const value: unknown = JSON.parse(text);
+    return value !== null && typeof value === 'object' ? value : {};
+  } catch {
+    return {};
+  }
 }
 
 export interface DashboardSources {
@@ -418,20 +582,26 @@ export interface DashboardSources {
   slos: { id: string; name: string }[];
   checks: { id: string; name: string }[];
   budgets: { id: string; name: string }[];
+  schedules: { id: string; name: string }[];
 }
 
-export function widgetRefs(widgets: Widget[]): { resources: string[]; slos: string[]; checks: string[]; budgets: string[] } {
-  const resources = new Set<string>();
-  const slos = new Set<string>();
-  const checks = new Set<string>();
-  const budgets = new Set<string>();
+export type SourceGroup = Exclude<keyof DashboardSources, 'relations'>;
+
+/** Everything a board points at, by the list it is chosen from. */
+export function widgetRefs(widgets: readonly Widget[]): Record<SourceGroup, string[]> {
+  const found: Record<SourceGroup, Set<string>> = { resources: new Set(), slos: new Set(), checks: new Set(), budgets: new Set(), schedules: new Set() };
   for (const widget of widgets) {
-    if (widget.kind === 'metric' || widget.kind === 'stat' || widget.kind === 'query') resources.add(widget.resourceId);
-    if (widget.kind === 'findings' && widget.resourceId) resources.add(widget.resourceId);
-    if (widget.kind === 'resources') for (const id of widget.resourceIds) resources.add(id);
-    if (widget.kind === 'slo') slos.add(widget.sloId);
-    if (widget.kind === 'check') checks.add(widget.checkId);
-    if (widget.kind === 'budget') budgets.add(widget.budgetId);
+    if ('resourceId' in widget && widget.resourceId) found.resources.add(widget.resourceId);
+    if ('resourceIds' in widget && (widget.kind !== 'states' || widget.scope === 'chosen')) for (const id of widget.resourceIds) found.resources.add(id);
+    if (widget.kind === 'states' && widget.scope === 'chosen') for (const id of widget.checkIds) found.checks.add(id);
+    if (widget.kind === 'oncall') for (const id of widget.scheduleIds) found.schedules.add(id);
+    if (widget.kind === 'slo') found.slos.add(widget.sloId);
+    if (widget.kind === 'check') found.checks.add(widget.checkId);
+    if (widget.kind === 'budget') found.budgets.add(widget.budgetId);
   }
-  return { resources: [...resources], slos: [...slos], checks: [...checks], budgets: [...budgets] };
+  return { resources: [...found.resources], slos: [...found.slos], checks: [...found.checks], budgets: [...found.budgets], schedules: [...found.schedules] };
+}
+
+export function widgetKeys(widget: Widget): string[] {
+  return widget.kind === 'metric' ? widget.keys : 'key' in widget ? [widget.key] : [];
 }

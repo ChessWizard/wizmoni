@@ -5,6 +5,7 @@ import { scopesOfAccess } from '@/core/auth/scopes';
 import { MODEL_PATTERN } from '@/core/claude/models';
 import { EFFORTS } from '@/core/claude/prompts';
 import { LANGUAGES, orderedLanguages } from '@/core/languages/model';
+import { BOT_TEXT_MAX, DEFAULT_BOT_LIMITS, botLimitsSchema } from './limits';
 
 export const ACCESS_SCOPES = ['status', 'help', 'resources', 'findings', 'incidents', 'metrics', 'logs', 'automation', 'delivery', 'tests', 'jobs', 'costs', 'dashboards', 'security'] as const;
 export type AccessScope = (typeof ACCESS_SCOPES)[number];
@@ -54,7 +55,7 @@ export type AddressForm = (typeof ADDRESS_FORMS)[number];
 export const EMOJI_USES = ['auto', 'never', 'sometimes'] as const;
 export type EmojiUse = (typeof EMOJI_USES)[number];
 
-export const BOT_PROVIDERS = ['slack', 'whatsapp', 'meet'] as const;
+export const BOT_PROVIDERS = ['slack', 'whatsapp', 'meet', 'web'] as const;
 export type BotProvider = (typeof BOT_PROVIDERS)[number];
 
 export const CONVERSATION_STATUSES = ['open', 'handoff', 'closed'] as const;
@@ -62,16 +63,14 @@ export type ConversationStatus = (typeof CONVERSATION_STATUSES)[number];
 
 export const BOT_NAME_MAX = 80;
 export const BOT_DESCRIPTION_MAX = 300;
-export const BOT_PERSONA_MAX = 6000;
+export const BOT_PERSONA_MAX = BOT_TEXT_MAX;
 export const BOT_MESSAGE_MAX = 500;
-export const BOT_AVOID_MAX = 2000;
+export const BOT_AVOID_MAX = BOT_TEXT_MAX;
 export const MAX_BOT_PROJECTS = 30;
 export const MAX_GRANT_RESOURCES = 200;
-export const KNOWLEDGE_MAX_ENTRIES = 200;
+export const KNOWLEDGE_MAX_ENTRIES = 2000;
 export const KNOWLEDGE_TITLE_MAX = 120;
-export const KNOWLEDGE_ENTRY_MAX = 20_000;
-export const KNOWLEDGE_TOTAL_MAX = 200_000;
-export const HISTORY_TURNS = 20;
+export const KNOWLEDGE_ENTRY_MAX = BOT_TEXT_MAX;
 
 export interface PurposeShape {
   audience: Audience;
@@ -118,6 +117,7 @@ export const botConfigSchema = z.object({
   flowIntro: z.string().trim().max(BOT_MESSAGE_MAX, 'bots.error.flowIntro').default(''),
   timeZone: z.string().trim().max(64).default(''),
   files: z.boolean().default(true),
+  limits: botLimitsSchema.default(DEFAULT_BOT_LIMITS),
 });
 export type BotConfig = z.infer<typeof botConfigSchema>;
 
@@ -189,6 +189,10 @@ export function grantProblem(audience: Audience, grants: readonly Pick<Grant, 's
 
 export function knowledgeSize(entries: readonly { title: string; content: string; enabled: boolean }[]): number {
   return entries.filter((entry) => entry.enabled).reduce((sum, entry) => sum + entry.title.length + entry.content.length, 0);
+}
+
+export function botTextSize(config: Pick<BotConfig, 'persona' | 'avoid'>, knowledge: readonly { title: string; content: string; enabled: boolean }[]): number {
+  return config.persona.length + config.avoid.length + knowledgeSize(knowledge);
 }
 
 export interface GrantInput {

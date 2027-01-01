@@ -229,6 +229,11 @@ const COLLECTION: Record<Exclude<SavingKind, 'oversized'>, string> = { 'idle-dis
 
 export function billedFor(item: Pick<SavingItem, 'kind' | 'name' | 'account' | 'resourceId' | 'detail'>, line: BilledLine): boolean {
   if (item.kind === 'oversized') return Boolean(item.resourceId) && line.resourceId === item.resourceId;
+  if (typeof item.detail.cloud === 'string') {
+    const held = item.kind === 'stopped-vm' && Array.isArray(item.detail.disks) ? item.detail.disks : [];
+    const billed = line.globalName.toLowerCase();
+    return [item.detail.id, ...held].some((id) => typeof id === 'string' && id !== '' && (billed === id.toLowerCase() || billed.endsWith(`/${id.toLowerCase()}`)));
+  }
   if (line.account && item.account && line.account !== item.account) return false;
   if (!/compute engine|networking/i.test(line.service)) return false;
   const names = new Set([item.name]);

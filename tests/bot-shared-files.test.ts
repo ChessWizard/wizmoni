@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SHARED_LIMITS, readsShared, sharedFiles, sharedKind, sharedName, spokenFiles, wordsBeside } from '@/core/bots/files';
+import { readsShared, sharedFiles, sharedKind, sharedName, spokenFiles, wordsBeside } from '@/core/bots/files';
+import { DEFAULT_BOT_LIMITS, sharedLimits } from '@/core/bots/limits';
 import { readEnvelope, slackFileUrl } from '@/core/slack/events';
 import { incomingMessages } from '@/core/whatsapp/events';
 import { forgetSharedFiles, readShared, sharedFileOf, withSharedFiles } from '@/services/bots/shared-files';
@@ -9,6 +10,7 @@ import { whatsappClient } from '@/services/whatsapp/api';
 import { gatewayClient } from '@/services/whatsapp/gateway';
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+const LIMITS = sharedLimits(DEFAULT_BOT_LIMITS);
 const file = (change: object = {}) => ({ id: 'm1', name: '', mediaType: 'image/jpeg', size: null, ...change });
 
 afterEach(() => {
@@ -124,7 +126,7 @@ describe('files people send to a bot', () => {
       return PNG;
     });
     const source = { place: 'c1', read };
-    const first = await readShared([file({ id: 'a', mediaType: 'image/png' }), file({ id: 'gone', mediaType: 'image/png' }), file({ id: 'voice', mediaType: 'audio/ogg' }), file({ id: 'big', size: SHARED_LIMITS.image + 1 })], source);
+    const first = await readShared([file({ id: 'a', mediaType: 'image/png' }), file({ id: 'gone', mediaType: 'image/png' }), file({ id: 'voice', mediaType: 'audio/ogg' }), file({ id: 'big', size: LIMITS.image + 1 })], source, LIMITS);
     expect(first.files.map((item) => item.name)).toEqual(['photo.png']);
     expect(first.refused.map((item) => item.problem)).toEqual(['failed', 'type', 'size']);
     expect(read).toHaveBeenCalledTimes(2);
@@ -135,10 +137,10 @@ describe('files people send to a bot', () => {
       { role: 'assistant' as const, content: 'ok' },
       { role: 'user' as const, content: 'three', shared: [file({ id: 'c', mediaType: 'image/png' })] },
     ];
-    const history = await withSharedFiles(turns, source);
+    const history = await withSharedFiles(turns, source, { ...LIMITS, again: 2 });
     expect(history.map((turn) => turn.files?.length ?? 0)).toEqual([0, 1, 0, 1]);
     expect(history.every((turn) => !('shared' in turn))).toBe(true);
     expect(read).toHaveBeenCalledTimes(3);
-    expect((await withSharedFiles(turns, null)).every((turn) => !turn.files)).toBe(true);
+    expect((await withSharedFiles(turns, null, LIMITS)).every((turn) => !turn.files)).toBe(true);
   });
 });

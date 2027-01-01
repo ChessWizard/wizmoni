@@ -12,16 +12,16 @@ import { fetchJson } from '@/shared/lib/fetcher';
 import { useFormat } from '@/shared/lib/format';
 import { AnimatedNumber, Meter, Sparkline } from '@/shared/ui/charts';
 import { Icon } from '@/shared/ui/icons';
-import { ActionButton } from '@/shared/ui/interactive';
-import { ButtonLink, Chip, Empty, Kv, Notice, PageHead, Panel, Trail } from '@/shared/ui/primitives';
+import { ButtonLink, Chip, Kv, Notice, PageHead, Panel, Trail } from '@/shared/ui/primitives';
 import { StatusChip } from '@/shared/ui/status';
 import { AnalyseButton, AskClaudeButton } from '@/features/assistant/components/ask-claude';
 import type { ChartPreset } from '@/features/nats/components/history-chart';
 import { HistoryChart } from '@/features/nats/components/history-chart';
-import { collectNowAction } from '@/features/resources/actions';
 import { CollectNotice } from '@/features/resources/components/collect-error';
-import { ScaleControl, ScaledElsewhere } from '@/features/workers/components/scale-control';
+import { CollectButton, ScreenWaiting } from '@/features/resources/components/screen-parts';
+import { ScalePart } from '@/features/workers/components/scale-control';
 import { ResourceMark } from '@/shared/ui/tech-logos';
+import { InstancesPanel, PlatformNotice, PlatformRows } from '@/features/resources/components/platform-view';
 
 const CLASS_TONE: Record<StatusClass, 'ok' | 'accent' | 'warn' | 'crit'> = { '2xx': 'ok', '3xx': 'accent', '4xx': 'warn', '5xx': 'crit' };
 
@@ -55,33 +55,21 @@ export function ApiScreen({
   const actions = (
     <>
       {allowed('resources.manage') ? <ButtonLink href={`/p/${project.slug}/resources/${live.id}/edit`} icon="settings">{t('common.edit')}</ButtonLink> : null}
-      {allowed('resources.collect') ? (
-        <ActionButton action={() => collectNowAction(live.id)} icon="refresh">
-          {t('resources.collectNow')}
-        </ActionButton>
-      ) : null}
+      <CollectButton id={live.id} />
       {allowed('assistant.chat') ? <AskClaudeButton projectId={project.id} slug={project.slug} resourceId={live.id} title={live.name} /> : null}
     </>
   );
 
-  if (!derived) {
-    return (
-      <div className="page">
-        <PageHead eyebrow={<Trail steps={[{ label: t('nav.resources'), href: `/p/${project.slug}/resources` }]} />} title={live.name} actions={actions} />
-        <CollectNotice error={live.error} />
-        <div className="panel">
-          <Empty title={t('resources.waiting.title')} body={t('resources.waiting.body', { interval: live.intervalSec })} />
-        </div>
-      </div>
-    );
-  }
+  if (!derived) return <ScreenWaiting project={project} live={live} />;
 
   const info = derived.platformInfo;
   const traffic = derived.traffic;
   const health = derived.health;
   const capacity = derived.capacity;
   const errorTone = derived.errorShare !== null && derived.errorShare * 100 >= derived.slo.errorPct ? 'crit' : 'ok';
-  const latencyTone = traffic?.latency.p95 !== null && traffic?.latency.p95 !== undefined && traffic.latency.p95 > derived.slo.latencyMs ? 'warn' : '';
+  const onlyMean = traffic !== null && traffic.latency.p95 === null && traffic.latency.mean !== null;
+  const latency = traffic?.latency.p95 ?? traffic?.latency.mean ?? null;
+  const latencyTone = latency !== null && latency > derived.slo.latencyMs ? 'warn' : '';
   const certificate = health?.certificate ?? null;
 
   const presets: ChartPreset[] = [
@@ -98,9 +86,9 @@ export function ApiScreen({
             id: 'latency',
             label: 'chart.latency' as const,
             unit: 'number' as const,
-            keys: [{ key: 'api.latency_p50', label: 'p50' }, { key: 'api.latency_p95', label: 'p95' }, { key: 'api.latency_p99', label: 'p99' }],
+            keys: onlyMean ? [{ key: 'api.latency_mean', label: t('api.kpi.latencyMean') }] : [{ key: 'api.latency_p50', label: 'p50' }, { key: 'api.latency_p95', label: 'p95' }, { key: 'api.latency_p99', label: 'p99' }],
           },
-          { id: 'concurrency', label: 'chart.apiConcurrency' as const, unit: 'number' as const, keys: [{ key: 'api.concurrency', label: 'p95' }, { key: 'api.concurrency_peak', label: t('api.capacity.peak') }] },
+          ...(onlyMean ? [] : [{ id: 'concurrency', label: 'chart.apiConcurrency' as const, unit: 'number' as const, keys: [{ key: 'api.concurrency', label: 'p95' }, { key: 'api.concurrency_peak', label: t('api.capacity.peak') }] }]),
         ]
       : []),
     ...(health
@@ -134,11 +122,11 @@ export function ApiScreen({
         actions={actions}
       />
       <CollectNotice error={live.error} />
-      {derived.platform !== 'none' && !info.reachable ? <Notice tone="warn">{t('worker.platformError', { error: info.error ?? '' })}</Notice> : null}
+      <PlatformNotice info={info} />
       {derived.trafficError ? <Notice tone="warn">{t('api.trafficError', { error: derived.trafficError })}</Notice> : null}
       {health && !health.up ? <Notice tone="crit">{t('api.health.failed', { error: health.error ?? '—' })}</Notice> : null}
       {info.cpuThrottled && (derived.produces.length || derived.consumes.length) ? <Notice tone="warn">{t('api.cpuThrottled')}</Notice> : null}
-      {derived.platform !== 'cloud_run_service' ? <Notice>{t('api.noTraffic')}</Notice> : null}
+      {!traffic && !derived.trafficError ? <Notice>{t('api.noTraffic')}</Notice> : null}
 
       <div className="grid cols-4">
         {traffic ? (
@@ -167,14 +155,14 @@ export function ApiScreen({
             <div className={`panel tile ${latencyTone}`}>
               <span className="tile-label">
                 <Icon name="clock" size={14} />
-                {t('api.kpi.latency')}
+                {t(onlyMean ? 'api.kpi.latencyMean' : 'api.kpi.latency')}
               </span>
               <span className="tile-value">
-                <AnimatedNumber value={traffic.latency.p95} format={(value) => format.number(value)} />
+                <AnimatedNumber value={latency} format={(value) => format.number(value)} />
                 <small>ms</small>
               </span>
-              <span className="tile-sub">{t('api.kpi.latencySub', { p50: ms(traffic.latency.p50), p99: ms(traffic.latency.p99), target: format.number(derived.slo.latencyMs) })}</span>
-              <Sparkline values={live.recent['api.latency_p95'] ?? []} fluid color="var(--chart-2)" />
+              <span className="tile-sub">{onlyMean ? t('api.kpi.latencyMeanSub', { target: format.number(derived.slo.latencyMs) }) : t('api.kpi.latencySub', { p50: ms(traffic.latency.p50), p99: ms(traffic.latency.p99), target: format.number(derived.slo.latencyMs) })}</span>
+              <Sparkline values={live.recent[onlyMean ? 'api.latency_mean' : 'api.latency_p95'] ?? []} fluid color="var(--chart-2)" />
             </div>
           </>
         ) : (
@@ -184,7 +172,7 @@ export function ApiScreen({
                 <Icon name="activity" size={14} />
                 {t('api.health.title')}
               </span>
-              <span className="tile-value">{health ? (health.up ? t('endpoint.up') : t('endpoint.down')) : '—'}</span>
+              <span className="tile-value small">{health ? (health.up ? t('endpoint.up') : t('endpoint.down')) : '—'}</span>
               <span className="tile-sub">{health ? health.target : t('api.health.none')}</span>
             </div>
             <div className="panel tile">
@@ -224,7 +212,7 @@ export function ApiScreen({
         </div>
       </div>
 
-      <div className="grid cols-3">
+      <div className={`grid ${traffic ? 'cols-3' : 'cols-2'}`}>
         {traffic ? (
           <Panel title={t('api.classes.title')} icon="layers">
             <div className="stack">
@@ -335,24 +323,18 @@ export function ApiScreen({
         </div>
       ) : null}
 
+      <InstancesPanel info={info} />
+
       <div className="split">
         <Panel title={t('nats.history')} icon="clock">
           <HistoryChart resourceId={live.id} presets={presets} />
         </Panel>
         <div className="stack-lg">
           <Panel title={t('worker.platform')} icon="cloud">
-            <Kv
-              items={[
-                [t('worker.platform.label'), t(`worker.platform.${derived.platform}` as MessageKey)],
-                [t('worker.min'), format.number(info.minInstances)],
-                [t('worker.max'), format.number(info.maxInstances)],
-                [t('worker.manual'), format.number(info.manualInstances)],
-                [t('worker.mode'), info.scalingMode ?? '—'],
-                [t('api.platform.concurrency'), format.number(info.concurrencyLimit)],
-                [t('api.platform.cpuAllocation'), info.cpuThrottled === null ? '—' : info.cpuThrottled ? t('api.platform.cpuRequests') : t('api.platform.cpuAlways')],
-                [t('api.platform.limits'), info.cpuLimit || info.memoryLimit ? `${info.cpuLimit ?? '—'} CPU · ${info.memoryLimit ?? '—'}` : '—'],
-                [t('worker.revision'), info.revision ?? '—'],
-                [t('worker.restarts'), format.number(info.restarts)],
+            <PlatformRows
+              info={info}
+              place={t(`worker.platform.${derived.platform}` as MessageKey)}
+              more={[
                 [
                   t('endpoint.calledBy'),
                   callers.length ? (
@@ -367,12 +349,7 @@ export function ApiScreen({
                 ],
               ]}
             />
-            {allowed('resources.scale') && derived.platform !== 'none' ? (
-              <div className="stack" style={{ marginTop: 14 }}>
-                <span className="label">{t('worker.scale.label')}</span>
-                {elsewhere ? <ScaledElsewhere href={elsewhere.href} /> : <ScaleControl workerId={live.id} current={derived.instances} />}
-              </div>
-            ) : null}
+            <ScalePart id={live.id} platform={derived.platform} info={info} current={derived.instances} elsewhere={elsewhere} />
           </Panel>
           <Panel title={t('analysis.title')} icon="assistant">
             {allowed('assistant.analyses') ? <AnalyseButton projectId={project.id} resourceId={live.id} /> : <span className="muted small">{t('analysis.noPermission')}</span>}

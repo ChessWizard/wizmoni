@@ -4,14 +4,14 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import type { BotDesign, DesignArea } from '@/core/bots/design';
-import { DESIGN_AREAS, MAX_DESIGN_PROMPT } from '@/core/bots/design';
+import { DESIGN_AREAS } from '@/core/bots/design';
 import { useAttachments } from '@/features/claude-files/use-attachments';
 import type { BotDetail } from '@/services/bots/views';
 import { LONG_FIELDS, settingText } from '@/shared/i18n/bot-texts';
 import { useTranslator } from '@/shared/i18n/provider';
-import type { MessageKey } from '@/shared/i18n/translate';
-import { hasKey } from '@/shared/i18n/translate';
+import { saidText } from '@/shared/i18n/translate';
 import { useFormat } from '@/shared/lib/format';
+import { ClaudeTextarea } from '@/shared/ui/claude-text';
 import { Icon } from '@/shared/ui/icons';
 import { InlineMarkdown } from '@/shared/ui/markdown';
 import { Notice, Panel } from '@/shared/ui/primitives';
@@ -131,7 +131,7 @@ export function BotClaude({ data }: { data: BotDetail }) {
           </fieldset>
           <div className="field">
             <label htmlFor="bot-design-prompt">{t('bots.design.prompt')}</label>
-            <textarea id="bot-design-prompt" className="textarea" rows={4} maxLength={MAX_DESIGN_PROMPT} value={prompt} disabled={running} placeholder={t('bots.design.promptPlaceholder')} onChange={(event) => setPrompt(event.target.value)} />
+            <ClaudeTextarea id="bot-design-prompt" className="textarea" rows={4} value={prompt} disabled={running} placeholder={t('bots.design.promptPlaceholder')} onChange={(event) => setPrompt(event.target.value)} />
           </div>
           <ReferenceField value={reference} disabled={running} onChange={setReference} attachments={attachments} />
           <div className="row wrap">
@@ -141,7 +141,7 @@ export function BotClaude({ data }: { data: BotDetail }) {
             </button>
             <span className="xs faint">{t('bots.design.modelHint')}</span>
           </div>
-          {error ? <Notice tone="crit">{hasKey(error) ? t(error as MessageKey) : error}</Notice> : null}
+          {error ? <Notice tone="crit">{saidText(t, error)}</Notice> : null}
           {applied ? (
             <Notice tone="ok">
               {t('bots.design.appliedText', { fields: applied.fields, knowledge: applied.knowledge })} <Link href={`/bots/${bot.id}?tab=identity`}>{t('bots.design.review')}</Link>

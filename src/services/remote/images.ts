@@ -31,7 +31,7 @@ async function look(projectId: string, key: string, observed: boolean): Promise<
   const address = remoteHost(MACHINE_SERVICE, key);
   const known = await fromResource(projectId, address);
   if (known.size || !observed || !sessionForKey(key)) return known;
-  const { reading } = await readMachine({ address });
+  const { reading } = await readMachine({ address }, null);
   return imagesFrom(reading.containers);
 }
 

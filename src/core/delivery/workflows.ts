@@ -1,18 +1,16 @@
 import { z } from 'zod';
 import type { OutputLanguage } from '@/core/claude/prompts';
 import type { HostTarget } from '@/core/hosts/target';
+import { CLOUD_TEMPLATE_KEYS, cloudSummary, cloudTemplate, cloudTemplatesFor } from './cloud-templates';
+import type { TemplateInput, TemplateNeed } from './template-parts';
+import { header, quote, slugOf } from './template-parts';
 
 export const WORKFLOW_DIR = '.github/workflows';
 export const WORKFLOW_PATH = /^\.github\/workflows\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.ya?ml$/;
 export const WORKFLOW_MAX_BYTES = 200_000;
 
-export const TEMPLATE_KEYS = ['cloudRunService', 'cloudRunWorkerPool', 'cloudRunJob', 'gke', 'kubernetes', 'compose', 'ssh', 'image', 'blank'] as const;
+export const TEMPLATE_KEYS = ['cloudRunService', 'cloudRunWorkerPool', 'cloudRunJob', 'gke', ...CLOUD_TEMPLATE_KEYS, 'kubernetes', 'compose', 'ssh', 'image', 'blank'] as const;
 export type TemplateKey = (typeof TEMPLATE_KEYS)[number];
-
-export interface TemplateNeed {
-  name: string;
-  kind: 'secret' | 'variable';
-}
 
 export interface WorkflowTemplate {
   key: TemplateKey;
@@ -21,23 +19,8 @@ export interface WorkflowTemplate {
   needs: TemplateNeed[];
 }
 
-export interface TemplateInput {
-  name: string;
-  branch: string;
-  host: HostTarget;
-}
-
-export function slugOf(value: string): string {
-  const slug = value
-    .toLowerCase()
-    .normalize('NFKD')
-    .replace(/[̀-ͯ]/g, '')
-    .replace(/ı/g, 'i')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 60);
-  return slug || 'deploy';
-}
+export type { TemplateInput, TemplateNeed };
+export { slugOf };
 
 export function workflowPathFor(name: string): string {
   return `${WORKFLOW_DIR}/${slugOf(name)}.yml`;
@@ -52,38 +35,18 @@ export function templatesFor(host: HostTarget): TemplateKey[] {
     case 'cloud_run_job':
       return ['cloudRunJob', 'image', 'blank'];
     case 'kubernetes':
-      return ['gke', 'kubernetes', 'image', 'blank'];
+      return ['gke', 'eks', 'aks', 'kubernetes', 'image', 'blank'];
     case 'docker':
       return ['compose', 'image', 'blank'];
     case 'gce':
+    case 'aws_ec2':
+    case 'azure_vm':
       return ['ssh', 'image', 'blank'];
-    default:
-      return ['image', 'ssh', 'blank'];
+    default: {
+      const own = cloudTemplatesFor(host);
+      return own.length ? [...own, 'image', 'blank'] : ['image', 'ssh', 'blank'];
+    }
   }
-}
-
-function quote(value: string): string {
-  return /^[A-Za-z0-9._/-]+$/.test(value) ? value : JSON.stringify(value);
-}
-
-function header(name: string, branch: string, extra: string[] = []): string[] {
-  return [
-    `name: ${quote(name)}`,
-    '',
-    'on:',
-    '  push:',
-    `    branches: [${quote(branch)}]`,
-    '  workflow_dispatch:',
-    '',
-    'permissions:',
-    '  contents: read',
-    ...extra,
-    '',
-    'concurrency:',
-    `  group: ${quote(`deploy-${slugOf(name)}`)}`,
-    '  cancel-in-progress: false',
-    '',
-  ];
 }
 
 const GCP_AUTH = [
@@ -350,6 +313,8 @@ export function workflowTemplate(key: TemplateKey, input: TemplateInput): Workfl
         content: [...header(input.name, input.branch), 'jobs:', '  build:', '    runs-on: ubuntu-latest', '    steps:', '      - uses: actions/checkout@v4', '', '      - name: Build', '        run: echo "Replace this step with your build and deploy commands."', ''].join('\n'),
         needs: [],
       };
+    default:
+      return { key, path, ...cloudTemplate(key, input) };
   }
 }
 
@@ -367,6 +332,17 @@ function topKey(lines: readonly string[], pattern: RegExp): number | null {
   const index = lines.findIndex((line) => pattern.test(line));
   return index < 0 ? null : index + 1;
 }
+
+/** A sign-in to a cloud with a token GitHub makes for the job, which the job has to be allowed to ask for. */
+function signsInWithoutKey(text: string): boolean {
+  const uses = (action: string): boolean => new RegExp(`uses:\\s*["']?${action}@`).test(text);
+  const names = (input: string): boolean => new RegExp(`^\\s*${input}\\s*:`, 'm').test(text);
+  if (uses('google-github-actions/auth') && names('workload_identity_provider')) return true;
+  if (uses('aws-actions/configure-aws-credentials') && names('role-to-assume') && !names('aws-access-key-id')) return true;
+  return uses('azure/login') && names('client-id') && !names('creds');
+}
+
+const mayAskForToken = (text: string): boolean => /id-token\s*:\s*write/.test(text) || /^\s*permissions\s*:\s*write-all\b/m.test(text);
 
 export function lintWorkflow(text: string): LintIssue[] {
   const issues: LintIssue[] = [];
@@ -390,7 +366,7 @@ export function lintWorkflow(text: string): LintIssue[] {
   if (topKey(lines, /^jobs\s*:/) === null) issues.push({ code: 'noJobs', level: 'error', line: null, detail: null });
   if (!lines.some((line) => /^\s+runs-on\s*:/.test(line) || /^\s+uses\s*:\s*\S+\/\.github\/workflows\//.test(line))) issues.push({ code: 'noRunsOn', level: 'warning', line: null, detail: null });
   if (trigger !== null && !/\bworkflow_dispatch\b/.test(text)) issues.push({ code: 'noDispatch', level: 'warning', line: trigger, detail: null });
-  if (/google-github-actions\/auth@/.test(text) && /workload_identity_provider/.test(text) && !/id-token\s*:\s*write/.test(text)) issues.push({ code: 'idToken', level: 'error', line: null, detail: null });
+  if (signsInWithoutKey(text) && !mayAskForToken(text)) issues.push({ code: 'idToken', level: 'error', line: null, detail: null });
   return issues;
 }
 
@@ -443,7 +419,7 @@ export function workflowInstruction(language: OutputLanguage, editing: boolean):
       : 'You write one new GitHub Actions workflow file that does what <request> asks, for the repository in <repository> and, when given, the server in <deploy_target>.',
     'Use only facts from <repository>, <existing_workflows>, <deploy_target> and <request>. Detect the build from the files listed in <repository> (for example package.json, go.mod, pyproject.toml, Dockerfile); when the build tool is unclear, choose the simplest step and say so in warnings.',
     'content is the complete YAML file, two-space indentation, no tabs. Pin every action to a released major version such as actions/checkout@v4, never to a branch. Prefer official actions from GitHub, Docker and the cloud provider over third-party ones.',
-    'Always include workflow_dispatch so the team can start it by hand, and set the least permissions the jobs need. For Google Cloud use Workload Identity Federation (google-github-actions/auth with workload_identity_provider and service_account) and id-token: write, never a JSON key.',
+    'Always include workflow_dispatch so the team can start it by hand, and set the least permissions the jobs need. For Google Cloud use Workload Identity Federation (google-github-actions/auth with workload_identity_provider and service_account), for AWS a role assumed through OIDC (aws-actions/configure-aws-credentials with role-to-assume) and for Azure a federated credential (azure/login with client-id, tenant-id and subscription-id), each with id-token: write; never a JSON key, an access key or a client secret.',
     'Reference credentials only as ${{ secrets.NAME }} and settings as ${{ vars.NAME }}; never write a secret value, never echo one. needs lists every secret and variable the file reads, except GITHUB_TOKEN, with what it must hold.',
     `path: the file path under ${WORKFLOW_DIR}/; ${editing ? 'keep the path of the current file' : 'a short kebab-case file name ending in .yml that is not one of <existing_workflows>'}.`,
     'summary: what the workflow does and when it runs, in two or three sentences. setup: the steps the team must do before the first run, such as creating a secret or granting a role, in order. warnings: assumptions you made and anything risky, such as deploying on every push to the default branch.',
@@ -467,8 +443,10 @@ export function hostSummary(host: HostTarget): string {
       return `Compute Engine VM ${host.instance} in project ${host.project}, zone ${host.zone}`;
     case 'memorystore':
       return `Memorystore instance ${host.instance} in project ${host.project}, region ${host.region}`;
+    case 'cloud_sql':
+      return `Cloud SQL instance ${host.instance} in project ${host.project}`;
     default:
-      return 'No known host';
+      return cloudSummary(host) ?? 'No known host';
   }
 }
 

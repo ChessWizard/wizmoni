@@ -28,6 +28,8 @@ async function aggregated<T>(credentialId: string | null, project: string, colle
   return out;
 }
 
+export const computeInstances = (credentialId: string | null, project: string): Promise<GceInstance[]> => aggregated<GceInstance>(credentialId, project, 'instances');
+
 export interface ComputeInventory {
   disks: GceDisk[];
   addresses: GceAddress[];

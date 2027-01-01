@@ -1,3 +1,4 @@
+import type { CloudId } from '../providers/registry';
 export const PORT_RISKS = ['critical', 'high'] as const;
 export type PortRisk = (typeof PORT_RISKS)[number];
 
@@ -71,6 +72,8 @@ export interface FirewallEntry {
 
 export interface GceFirewall {
   name: string;
+  /** What a command needs to name the rule, for clouds where its name is not enough. */
+  reference?: string;
   network?: string;
   direction?: string;
   priority?: number;
@@ -84,6 +87,10 @@ export interface GceFirewall {
 
 export interface ExposedInstance {
   name: string;
+  /** What its cloud calls the machine, when that is not its name. */
+  id?: string;
+  /** The key the ports of a resource on this machine are declared under, when it is not made of project, zone and name. */
+  declaredAs?: string;
   zone?: string;
   status?: string;
   tags?: { items?: string[] };
@@ -108,11 +115,14 @@ export interface ExposedPort {
 
 export interface Exposure {
   key: string;
+  cloud: CloudId;
   project: string;
   zone: string;
   instance: string;
+  machine: string;
   status: string;
   rule: string;
+  reference: string;
   network: string;
   priority: number;
   sources: string[];
@@ -186,13 +196,13 @@ export function instanceKey(project: string, zone: string, instance: string): st
   return `${project}/${zone}/${instance}`;
 }
 
-export function exposuresOf(project: string, firewalls: GceFirewall[], instances: ExposedInstance[], declared: Map<string, DeclaredPort[]> = new Map()): Exposure[] {
+export function exposuresOf(project: string, firewalls: GceFirewall[], instances: ExposedInstance[], declared: Map<string, DeclaredPort[]> = new Map(), cloud: CloudId = 'gcp'): Exposure[] {
   const allows = firewalls.filter((rule) => worldOpen(rule) && rule.allowed?.length);
   const denies = firewalls.filter((rule) => worldOpen(rule) && rule.denied?.length);
   const out: Exposure[] = [];
   for (const instance of instances) {
     const zone = lastSegment(instance.zone);
-    const own = declared.get(instanceKey(project, zone, instance.name)) ?? [];
+    const own = declared.get(instance.declaredAs ?? instanceKey(project, zone, instance.name)) ?? [];
     for (const nic of instance.networkInterfaces ?? []) {
       const externalIps = [...(nic.accessConfigs ?? []).map((item) => item.natIP ?? ''), ...(nic.ipv6AccessConfigs ?? []).map((item) => item.externalIpv6 ?? '')].filter(Boolean);
       if (!externalIps.length) continue;
@@ -222,11 +232,14 @@ export function exposuresOf(project: string, firewalls: GceFirewall[], instances
         ports.sort((a, b) => a.from - b.from);
         out.push({
           key: `open-port:${project}/${zone}/${instance.name}/${rule.name}`,
+          cloud,
           project,
           zone,
           instance: instance.name,
+          machine: instance.id ?? '',
           status: instance.status ?? '',
           rule: rule.name,
+          reference: rule.reference ?? rule.name,
           network: lastSegment(rule.network ?? nic.network),
           priority,
           sources: (rule.sourceRanges ?? []).filter(isWorldRange),

@@ -5,6 +5,7 @@ import { BACKUP_STRATEGIES, backupOverdue, diskSnapshotOptionsSchema, runsToPrun
 import { prisma } from '@/services/db/client';
 import { audit } from '@/services/audit/log';
 import { decryptJson } from '@/services/auth/crypto';
+import { dropSnapshot } from '@/services/cloud/snapshots';
 import { deleteSnapshot } from '@/services/gcp/compute';
 import { notify } from '@/services/notifications/notify';
 import { underHome } from '@/services/paths';
@@ -252,6 +253,8 @@ async function prune(policyId: string): Promise<void> {
           const name = item.location.split('/').pop();
           if (name) await deleteSnapshot(policy.resource.credentialId, snapshot.project, name).catch(() => undefined);
         }
+      } else if (policy.strategy === 'cloud-snapshot') {
+        for (const item of (run.items ?? []) as unknown as BackupItem[]) await dropSnapshot(policy.resource.credentialId, item.location).catch(() => undefined);
       } else {
         for (const destination of destinationsOf(run, policy.targetId, (policy.target?.kind as TargetKind | undefined) ?? null)) {
           const target = await targetRecord(destination.targetId);

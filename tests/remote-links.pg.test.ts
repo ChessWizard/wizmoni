@@ -173,8 +173,8 @@ describe.skipIf(!url)('remote access on PostgreSQL', () => {
     const target = `http://web.${row.key}.agent.internal/`;
     await vi.waitFor(async () => expect((await rowOf(server.id)).connectedAt).not.toBeNull());
     await expect(http.httpCall(target)).rejects.toThrow(/check code/);
-    await expect(links.confirmLink(project.id, server.id, 'AAAA-BBBB-CCCC-DDDD', 'Ada')).rejects.toThrow('remote.error.code');
-    await links.confirmLink(project.id, server.id, made.code, 'Ada');
+    await expect(links.confirmLink(project.id, server.id, 'AAAA-BBBB-CCCC-DDDD', 'Wizard')).rejects.toThrow('remote.error.code');
+    await links.confirmLink(project.id, server.id, made.code, 'Wizard');
     expect((await http.httpCall(target)).body).toBe('ok');
     link.close('done');
   });
@@ -185,7 +185,7 @@ describe.skipIf(!url)('remote access on PostgreSQL', () => {
     const made = await connect(token, { allow: ['observe'] });
     const link = await made.open();
     await vi.waitFor(async () => expect((await rowOf(server.id)).state).toMatchObject({ allow: ['observe'] }));
-    await links.confirmLink(project.id, server.id, made.code, 'Ada');
+    await links.confirmLink(project.id, server.id, made.code, 'Wizard');
     sent.notices.length = 0;
     tell(link, { allow: ['observe', 'logs'] });
     await vi.waitFor(() => expect(sent.notices).toEqual([{ kind: 'remote.changed', titleKey: 'notif.remote.changed.title' }]));
@@ -204,7 +204,7 @@ describe.skipIf(!url)('remote access on PostgreSQL', () => {
     const { localInventory } = await import('@/services/security/inventory');
     const listed = async () => (await localInventory(project.id)).filter((item) => item.detail.format === 'remote').map((item) => item.name);
     expect(await listed()).toEqual(['core-1']);
-    expect(await links.endLink(server.id, 'Ada')).not.toBeNull();
+    expect(await links.endLink(server.id, 'Wizard')).not.toBeNull();
     expect(await listed()).toEqual([]);
     await expect(link.done).resolves.toBeTruthy();
     await expect(made.open()).rejects.toMatchObject({ code: 'ended' });
@@ -262,7 +262,7 @@ describe.skipIf(!url)('remote access on PostgreSQL', () => {
     const first = await made.open();
     await vi.waitFor(async () => expect((await rowOf(server.id)).connectedAt).not.toBeNull());
     expect(entries.map((item) => item.collectedAt)).toEqual([5, 5]);
-    await links.confirmLink(project.id, server.id, made.code, 'Ada');
+    await links.confirmLink(project.id, server.id, made.code, 'Wizard');
     expect(entries.map((item) => item.collectedAt)).toEqual([null, 5]);
     first.close('done');
     entries[0].collectedAt = 6;
@@ -296,7 +296,7 @@ describe.skipIf(!url)('remote access on PostgreSQL', () => {
     const made = await connect(token, { allow: ['observe'] });
     const link = await made.open();
     await vi.waitFor(async () => expect((await rowOf(server.id)).connectedAt).not.toBeNull());
-    await links.confirmLink(project.id, server.id, made.code, 'Ada');
+    await links.confirmLink(project.id, server.id, made.code, 'Wizard');
     link.close('gone');
     await call('leave', null, {}, { 'x-session': link.session });
     const { key } = await rowOf(server.id);
@@ -334,18 +334,18 @@ describe.skipIf(!url)('remote access on PostgreSQL', () => {
     const shown = async () => (await view.remoteView(installation.id, project.id))[0].link;
     expect(await shown()).toMatchObject({ standing: 'connected', code: made.code, missing: ['agent', 'orders-db', 'worker'], machineResource: null });
     await expect(resources.addRemoteResources(project.id, server.id, [{ service: 'agent' }])).rejects.toThrow('remote.error.unconfirmed');
-    await links.confirmLink(project.id, server.id, made.code, 'Ada');
+    await links.confirmLink(project.id, server.id, made.code, 'Wizard');
     const first = await resources.addRemoteResources(project.id, server.id, [{ service: 'agent' }, { service: 'orders-db' }, { service: 'something-else' }]);
     expect(first.added.map((item) => [item.name, item.kind])).toEqual([['core-1', 'machine'], ['core-1 · orders-db', 'postgres']]);
     const second = await resources.addRemoteResources(project.id, server.id, [{ service: 'agent' }, { service: 'orders-db' }, { service: 'worker' }]);
     expect(second.added.map((item) => [item.name, item.kind])).toEqual([['core-1 · Order worker', 'worker']]);
-    expect(await shown()).toMatchObject({ code: null, confirmedBy: 'Ada', missing: [], machineResource: { name: 'core-1' }, services: [{ resource: { name: 'core-1 · orders-db' } }, { resource: { name: 'core-1 · Order worker' } }] });
+    expect(await shown()).toMatchObject({ code: null, confirmedBy: 'Wizard', missing: [], machineResource: { name: 'core-1' }, services: [{ resource: { name: 'core-1 · orders-db' } }, { resource: { name: 'core-1 · Order worker' } }] });
     expect(JSON.stringify(await prisma.resource.findMany({ where: { projectId: project.id }, select: { config: true } }))).not.toMatch(/password"?:"[^"]/i);
     const other = await setUp('two');
     await expect(resources.addRemoteResources(other.project.id, server.id, [{ service: 'agent' }])).rejects.toThrow('remote.error.none');
-    await links.endLink(server.id, 'Ada');
+    await links.endLink(server.id, 'Wizard');
     await expect(resources.addRemoteResources(project.id, server.id, [{ service: 'agent' }])).rejects.toThrow('remote.error.ended');
-    expect(await shown()).toMatchObject({ standing: 'closed', endedBy: 'Ada' });
+    expect(await shown()).toMatchObject({ standing: 'closed', endedBy: 'Wizard' });
     link.close('done');
   });
 
@@ -359,7 +359,7 @@ describe.skipIf(!url)('remote access on PostgreSQL', () => {
     ];
     const made = await connect(token, { allow: ['observe'], services: seen });
     await made.open();
-    await links.confirmLink(project.id, server.id, made.code, 'Ada');
+    await links.confirmLink(project.id, server.id, made.code, 'Wizard');
     await expect(resources.addRemoteResources(project.id, server.id, [{ service: 'auth', kind: 'zitadel' }])).rejects.toMatchObject({ key: 'remote.error.address' });
     expect(await prisma.resource.count({ where: { projectId: project.id } })).toBe(0);
     const { added } = await resources.addRemoteResources(project.id, server.id, [{ service: 'edge', kind: 'proxy' }, { service: 'auth', kind: 'zitadel', url: 'https://auth.example.com' }, { service: 'jobs' }]);
@@ -372,16 +372,17 @@ describe.skipIf(!url)('remote access on PostgreSQL', () => {
     const { project, server, token } = await setUp('one');
     const { links, agent: remote } = await load();
     const asked: string[] = [];
+    const Labels = { 'com.docker.compose.service': 'worker', 'com.docker.compose.project': 'suite' };
     const list = [
-      { Id: 'a'.repeat(64), Names: ['/suite-worker-1'], State: 'running' },
-      { Id: 'b'.repeat(64), Names: ['/suite-worker-2'], State: 'exited' },
+      { Id: 'a'.repeat(64), Names: ['/suite-worker-1'], State: 'running', Created: 2, Labels },
+      { Id: 'b'.repeat(64), Names: ['/suite-worker-2'], State: 'exited', Created: 1, Labels },
     ];
     const made = await connect(token, { allow: ['observe', 'operate'], services }, newPair(), (method, path) => {
       asked.push(`${method} ${decodeURIComponent(path)}`);
       return { body: path.startsWith('/containers/json') ? list : {} };
     });
     const link = await made.open();
-    await links.confirmLink(project.id, server.id, made.code, 'Ada');
+    await links.confirmLink(project.id, server.id, made.code, 'Wizard');
     await remote.agentContainer(project.id, server.id, 'worker', 'restart');
     expect(asked[0]).toContain('com.docker.compose.service=worker');
     expect(asked.slice(1)).toEqual([`POST /containers/${'a'.repeat(64)}/restart`]);
@@ -406,7 +407,7 @@ describe.skipIf(!url)('remote access on PostgreSQL', () => {
       return { body: { state: given.length > 1 ? 'failed' : 'done', code: given.length - 1, output: given.length > 1 ? 'Not healthy with the new settings: web, worker.\n' : '' } };
     });
     const link = await made.open();
-    await links.confirmLink(project.id, server.id, made.code, 'Ada');
+    await links.confirmLink(project.id, server.id, made.code, 'Wizard');
     const { added } = await resources.addRemoteResources(project.id, server.id, [{ service: 'agent' }]);
     const row = { projectId: project.id, config: {}, resource: await prisma.resource.findUniqueOrThrow({ where: { id: added[0].id } }) } as unknown as Parameters<typeof target.customerServerTarget.read>[0];
     const read = await target.customerServerTarget.read(row);

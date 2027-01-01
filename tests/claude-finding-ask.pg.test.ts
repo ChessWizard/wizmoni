@@ -2,6 +2,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type * as CacheModule from 'next/cache';
 import type { Assessment } from '@/core/claude/assessment';
 import { readFailure } from '@/core/claude/failures';
+import { CLAUDE_TEXT_MAX } from '@/core/claude/limits';
+import { TEXT_TOO_LONG } from '@/core/claude/text';
 import { periodicSettingsSchema, startOfUtcDay } from '@/core/claude/periodic';
 import type { PeriodicSettings } from '@/core/claude/periodic';
 import type { AnalysisResult } from '@/core/claude/prompts';
@@ -212,7 +214,7 @@ describe.skipIf(!url)('Claude on findings and scheduled assessments on PostgreSQ
     expect(await prisma.auditEvent.count({ where: { projectId: project.id, kind: 'analysis.asked' } })).toBe(2);
 
     expect(await followUpAction(first.id, '   ', {})).toEqual({ error: 'claudeAsk.error.empty' });
-    expect(await followUpAction(first.id, 'x'.repeat(2001), {})).toEqual({ error: 'claudeAsk.error.long' });
+    expect(await followUpAction(first.id, 'x'.repeat(CLAUDE_TEXT_MAX + 1), {})).toEqual({ error: TEXT_TOO_LONG });
     fake.answer = () => answer('The 14:02 deploy of fulfiller halved its batch size.');
     open = gate();
     const follow = await followUpAction(first.id, 'Which deploy started it?', {});

@@ -8,13 +8,14 @@ import type { InstallationView, LicenceView, OnpremView } from '@/services/onpre
 import { useTranslator } from '@/shared/i18n/provider';
 import { useNow } from '@/shared/lib/clock';
 import { useFormat } from '@/shared/lib/format';
+import { Choices } from '@/shared/ui/choices';
 import { Icon } from '@/shared/ui/icons';
 import { Modal } from '@/shared/ui/interactive';
 import { Notice } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
 import { issueLicenceAction } from '../actions';
 import type { Flash } from './onprem-bits';
-import { Choices, Problem, useRun } from './onprem-bits';
+import { Problem, useRun } from './onprem-bits';
 
 export interface LimitDraft {
   key: string;

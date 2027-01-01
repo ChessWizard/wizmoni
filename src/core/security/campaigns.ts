@@ -2,6 +2,8 @@ import type { Severity } from '../rules/types';
 import { severityRank } from '../rules/types';
 import type { AttackReading, AttackRoute, AttackSource, AttackStage, AttackType } from './attacks';
 import { ATTACK_STAGES, KEPT_ROUTES, KEPT_SOURCES, findingOf } from './attacks';
+import type { CheckOutcome } from './checks';
+import { failed, passed, worstOf } from './checks';
 
 export const ATTACK_STATUSES = ['ACTIVE', 'ENDED', 'DISMISSED'] as const;
 export type AttackStatus = (typeof ATTACK_STATUSES)[number];
@@ -98,6 +100,28 @@ export function continueCampaign(campaign: Campaign, reading: AttackReading, rea
 
 export function isOver(campaign: Pick<Campaign, 'lastSeenAt' | 'status'>, now: number, quietMs = CAMPAIGN_QUIET_MS): boolean {
   return campaign.status === 'ACTIVE' && now - campaign.lastSeenAt > quietMs;
+}
+
+export interface LogsRead {
+  lines: number;
+  partial: boolean;
+  hours: number;
+}
+
+/** What a scan says about one kind of attack: the campaigns the logs showed, with where they came from and what they asked for. */
+export function attackOutcome(check: string, campaigns: readonly Campaign[], read: LogsRead): CheckOutcome {
+  const own = campaigns.filter((campaign) => findingOf(campaign.type, campaign.stage) === check);
+  if (!own.length) return passed(check, { ...read });
+  const lead = own.find((campaign) => campaign.severity === worstOf(own.map((item) => item.severity))) ?? own[0];
+  const sources = own.reduce<AttackSource[]>((all, campaign) => mergeSources(all, campaign.sources), []);
+  const routes = own.reduce<AttackRoute[]>((all, campaign) => mergeRoutes(all, campaign.routes), []);
+  const requests = own.reduce((sum, item) => sum + item.requests, 0);
+  return failed(
+    check,
+    lead.severity,
+    { type: `msg:attack.type.${lead.type}`, requests, addresses: Math.max(sources.length, ...own.map((item) => item.addresses)), address: lead.sources[0]?.address ?? '', route: lead.routes[0]?.path ?? '', count: own.length },
+    { ...read, type: lead.type, types: [...new Set(own.map((item) => item.type))], stage: own.map((item) => item.stage).reduce(laterStage), requests, sources: sources.map(({ address, requests: asked, agent }) => ({ address, requests: asked, agent: agent.slice(0, 120) })), routes: routes.map(({ method, path, requests: asked, answered }) => ({ method, path, requests: asked, answered })), attackIds: own.slice(0, 20).map((item) => item.id) },
+  );
 }
 
 export interface CampaignHit {

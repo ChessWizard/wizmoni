@@ -1,7 +1,7 @@
 import { explorerHref, explorerQuery, queriesFor, settingsContext } from '../explorer/catalog';
 import type { SettingsTarget } from '../explorer/catalog';
 import type { HostType } from '../hosts/target';
-import { hostAbilities, hostOf } from '../hosts/target';
+import { AWS_HOST_TYPES, AZURE_HOST_TYPES, hostAbilities, hostOf } from '../hosts/target';
 import type { LogLevelFilter } from '../logs/query';
 import { logsHref, logsReadable } from '../logs/query';
 import { describesRemote } from '../remote/model';
@@ -59,10 +59,6 @@ const BY_RULE: readonly [string, string, Record<string, string>?][] = [
   ['redis.slowlog', 'redis.slowlog'],
   ['redis.latency', 'redis.latency'],
   ['redis.policy.no_ttl', 'redis.scan'],
-  ['redis.instance', 'memorystore.instance'],
-  ['redis.maintenance', 'memorystore.instance'],
-  ['redis.ha.none', 'memorystore.instance'],
-  ['redis.system_memory', 'memorystore.instance'],
   ['redis.', 'redis.info'],
   ['clickhouse.disk', 'ch.disks'],
   ['clickhouse.parts', 'ch.parts'],
@@ -148,7 +144,7 @@ function securityHref(slug: string, ruleKey: string, resourceId: string | null):
 }
 
 /** Platform rules of services and workers, answered by the host's own question. */
-const PLATFORM_RULES = /^(api|worker|proxy|zitadel)\.(not_ready|restarts|cpu|memory|cpu_throttled|platform|no_instances|at_max|capacity|overprovisioned|job_failed)|^security\.(container|run)\./;
+const PLATFORM_RULES = /^(api|worker|proxy|zitadel)\.(not_ready|restarts|cpu|memory|cpu_throttled|platform|no_instances|at_max|capacity|overprovisioned|job_failed)|^security\.(container|run)\.|\.host_(cpu|memory|disk)\.|^redis\.(instance|maintenance|ha\.none|system_memory)|^postgres\.managed\.|^machine\.cloud\./;
 
 const PLATFORM_QUERY: Partial<Record<HostType, string>> = {
   cloud_run_service: 'cloudrun.revisions',
@@ -158,6 +154,7 @@ const PLATFORM_QUERY: Partial<Record<HostType, string>> = {
   docker: 'docker.containers',
   gce: 'gce.instance',
   memorystore: 'memorystore.instance',
+  ...Object.fromEntries(['cloud_sql', ...AWS_HOST_TYPES, ...AZURE_HOST_TYPES].map((type) => [type, 'cloud.resource'])),
 };
 
 function ruleQuery(ruleKey: string, subject: string, host: HostType | null): { query: string; params?: Record<string, string> } | null {

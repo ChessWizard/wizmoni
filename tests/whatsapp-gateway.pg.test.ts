@@ -41,6 +41,7 @@ interface GatewayCall {
 
 const PHONE = '905551234567';
 const KEY = `sk_test_${'g'.repeat(32)}`;
+const T0 = Math.floor(Date.now() / 1000) - 3_600;
 
 describe.skipIf(!url)('whatsapp numbers connected through Gateway on PostgreSQL', () => {
   let prisma: typeof Client;
@@ -114,11 +115,11 @@ describe.skipIf(!url)('whatsapp numbers connected through Gateway on PostgreSQL'
     expect(await testWhatsAppChannelAction(botId, null, { via: 'gateway', phone: settings.phone, apiKey: KEY })).toMatchObject({ error: 'whatsapp.gateway.error.key' });
     answer.code = '';
     calls.length = 0;
-    expect(await testWhatsAppChannelAction(botId, null, { via: 'gateway', phone: settings.phone, apiKey: KEY })).toEqual({ ok: 'whatsapp.gateway.test.ok' });
+    expect(await testWhatsAppChannelAction(botId, null, { via: 'gateway', phone: settings.phone, apiKey: KEY })).toEqual({ ok: 'whatsapp.gateway.test.ok', templates: null });
     const added = await saveWhatsAppChannelAction(botId, null, { enabled: true, settings, apiKey: KEY });
     expect(added).toMatchObject({ ok: 'form.saved', detail: `+${PHONE}` });
     expect(calls).toHaveLength(2);
-    for (const call of calls) expect(call).toMatchObject({ url: `${gatewayApiBase()}/wa/message?is_fake=true`, auth: `Bearer ${KEY}`, body: { to: PHONE, type: 'text' } });
+    for (const call of calls) expect(call).toMatchObject({ url: `${gatewayApiBase()}/wa/message?is_fake=true`, auth: `Bearer ${KEY}`, body: { to: `+${PHONE}`, type: 'text' } });
     const channelId = (added as { id: string }).id;
     const row = await prisma.botChannel.findUniqueOrThrow({ where: { id: channelId } });
     expect(row).toMatchObject({ provider: 'whatsapp', externalId: `gateway:${PHONE}`, status: 'idle' });
@@ -138,14 +139,14 @@ describe.skipIf(!url)('whatsapp numbers connected through Gateway on PostgreSQL'
     answer.code = 'BILL_001';
     expect(await saveWhatsAppChannelAction(botId, channelId, { enabled: true, settings, apiKey: `${KEY}x` })).toMatchObject({ ok: 'whatsapp.gateway.savedWarning', detail: 'BILL_001 BILL_001 answer' });
     answer.code = '';
-    expect(channelSecret(await prisma.botChannel.findUniqueOrThrow({ where: { id: channelId } }), gatewaySecretSchema)).toEqual({ apiKey: `${KEY}x`, webhookSecret: secret?.webhookSecret });
+    expect(channelSecret(await prisma.botChannel.findUniqueOrThrow({ where: { id: channelId } }), gatewaySecretSchema)).toEqual({ apiKey: `${KEY}x`, webhookSecret: secret?.webhookSecret, templateToken: '' });
     const other = await saveBotAction(null, { name: `Deniz two ${suffix}`, audience: 'external', config: {} });
     bots.push((other as { id: string }).id);
     expect(await saveWhatsAppChannelAction((other as { id: string }).id, null, { enabled: true, settings: { via: 'gateway', phone: PHONE }, apiKey: KEY })).toMatchObject({ error: 'whatsapp.error.sameNumber', detail: `Deniz ${suffix}` });
 
     expect(await verifyWhatsApp(channelId, new URLSearchParams())).toBe('ok');
     const contact = [{ profile: { name: 'Mert' }, wa_id: '905551112233' }];
-    const first = event({ contacts: contact, messages: [{ from: '905551112233', id: `wamid.in.${suffix}`, timestamp: '1766000000', type: 'text', text: { body: 'Kargom nerede?' } }] });
+    const first = event({ contacts: contact, messages: [{ from: '905551112233', id: `wamid.in.${suffix}`, timestamp: String(T0), type: 'text', text: { body: 'Kargom nerede?' } }] });
     expect((await receiveWhatsApp(channelId, first, { signature: null, authorization: 'Bearer wrong' })).status).toBe(401);
     expect((await receiveWhatsApp(channelId, first, { signature: null, authorization: null })).status).toBe(401);
     calls.length = 0;
@@ -153,7 +154,7 @@ describe.skipIf(!url)('whatsapp numbers connected through Gateway on PostgreSQL'
     expect(received.status).toBe(200);
     await received.work?.();
     expect(fake.questions).toEqual(['Kargom nerede?']);
-    expect(calls).toEqual([{ url: `${gatewayApiBase()}/wa/message`, auth: `Bearer ${KEY}x`, body: { messaging_product: 'whatsapp', recipient_type: 'individual', to: '905551112233', type: 'text', text: { body: 'Kargonuz *yolda*.', preview_url: false } } }]);
+    expect(calls).toEqual([{ url: `${gatewayApiBase()}/wa/message`, auth: `Bearer ${KEY}x`, body: { messaging_product: 'whatsapp', recipient_type: 'individual', to: '+905551112233', type: 'text', text: { body: 'Kargonuz *yolda*.', preview_url: false } } }]);
     expect((await prisma.botChannel.findUniqueOrThrow({ where: { id: channelId } })).status).toBe('connected');
 
     const conversation = await prisma.botConversation.findFirstOrThrow({ where: { botId, provider: 'whatsapp' }, include: { messages: { orderBy: { createdAt: 'asc' } } } });
@@ -161,7 +162,7 @@ describe.skipIf(!url)('whatsapp numbers connected through Gateway on PostgreSQL'
     const reply = conversation.messages.find((item) => item.role === 'bot');
     expect(reply?.externalId).toMatch(/^wamid\.gw\./);
 
-    const status = (id: string, state: string, extra: object = {}) => event({ statuses: [{ id, status: state, timestamp: '1766000100', recipient_id: '905551112233', ...extra }] });
+    const status = (id: string, state: string, extra: object = {}) => event({ statuses: [{ id, status: state, timestamp: String(T0 + 100), recipient_id: '905551112233', ...extra }] });
     const deliver = async (raw: Buffer) => {
       const done = await receiveWhatsApp(channelId, raw, { signature: null, authorization: secret?.webhookSecret ?? null });
       expect(done.status).toBe(200);
@@ -170,19 +171,19 @@ describe.skipIf(!url)('whatsapp numbers connected through Gateway on PostgreSQL'
     await deliver(status(reply?.externalId ?? '', 'delivered'));
     await deliver(status(reply?.externalId ?? '', 'read'));
     await deliver(status(reply?.externalId ?? '', 'delivered'));
-    expect((await prisma.botMessage.findUniqueOrThrow({ where: { id: reply?.id ?? '' } })).meta).toMatchObject({ delivery: 'read', deliveryAt: 1766000100000 });
+    expect((await prisma.botMessage.findUniqueOrThrow({ where: { id: reply?.id ?? '' } })).meta).toMatchObject({ delivery: 'read', deliveryAt: (T0 + 100) * 1000 });
 
     calls.length = 0;
     expect(await replyConversationAction(botId, conversation.id, 'Ben ekipten Ayla, yardımcı olayım.')).toEqual({ ok: 'bots.reply.sent' });
     expect(calls).toHaveLength(1);
-    expect(calls[0]).toMatchObject({ url: `${gatewayApiBase()}/wa/message`, body: { to: '905551112233', text: { body: 'Ben ekipten Ayla, yardımcı olayım.' } } });
+    expect(calls[0]).toMatchObject({ url: `${gatewayApiBase()}/wa/message`, body: { to: '+905551112233', text: { body: 'Ben ekipten Ayla, yardımcı olayım.' } } });
     const team = await prisma.botMessage.findFirstOrThrow({ where: { conversationId: conversation.id, role: 'agent' } });
     await deliver(status(team.externalId ?? '', 'failed', { errors: [{ code: 131047, title: 'Re-engagement message', error_data: { details: 'More than 24 hours have passed' } }] }));
     expect((await prisma.botMessage.findUniqueOrThrow({ where: { id: team.id } })).meta).toMatchObject({ delivery: 'failed', deliveryError: '#131047 Re-engagement message: More than 24 hours have passed' });
 
     calls.length = 0;
     fake.questions.length = 0;
-    await deliver(event({ contacts: contact, messages: [{ from: '905551112233', id: `wamid.other.${suffix}`, timestamp: '1766000200', type: 'text', text: { body: 'Başka numara' } }] }, '905559999999'));
+    await deliver(event({ contacts: contact, messages: [{ from: '905551112233', id: `wamid.other.${suffix}`, timestamp: String(T0 + 200), type: 'text', text: { body: 'Başka numara' } }] }, '905559999999'));
     expect(fake.questions).toEqual([]);
     expect(calls).toEqual([]);
   });

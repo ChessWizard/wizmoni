@@ -1,154 +1,31 @@
 'use client';
 
 import { useState, useTransition } from 'react';
-import type { BillingSourceInput } from '@/core/costs/billing';
 import type { CostSplit } from '@/core/costs/rates';
 import { COST_SPLITS } from '@/core/costs/rates';
+import { SOURCE_CLOUD } from '@/core/costs/clouds';
 import { useAllowed } from '@/features/access/components/access-provider';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
-import { ActionButton, CommandBlock, ConfirmButton, DialogButtons, Modal, Segmented } from '@/shared/ui/interactive';
+import { ActionButton, ConfirmButton, DialogButtons, Modal, Segmented } from '@/shared/ui/interactive';
 import { Chip, Empty, Panel } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
+import { TechLogo } from '@/shared/ui/tech-logos';
 import type { CostSourceStatus } from '@/services/costs/read';
 import type { PickableResource } from '@/features/costs/components/resource-picker';
 import type { CostRateInput, CostResult } from '../actions';
-import { deleteCostRateAction, deleteCostSourceAction, saveBillingSourceAction, saveCostRateAction, syncCostSourceAction, testBillingSourceAction, unassignCostAction } from '../actions';
+import { deleteCostRateAction, deleteCostSourceAction, saveCostRateAction, syncCostSourceAction, unassignCostAction } from '../actions';
+import type { CostSourceSettings } from './source-dialog';
+import { ResultLine, SourceDialog, SourceSetup } from './source-dialog';
 
 export interface CostsManage {
-  sources: { id: string; name: string; credentialId: string | null; enabled: boolean; config: { table: string; jobProject: string; location: string; projects: string[]; timeZone: string; backfillDays: number; maxGb: number } }[];
+  sources: CostSourceSettings[];
   rates: { id: string; name: string; resourceId: string | null; credentialId: string | null; monthly: number; currency: string; split: string; startsOn: string | null; endsOn: string | null; note: string | null }[];
   assignments: { key: string; resourceId: string; resourceName: string }[];
   credentials: { id: string; name: string; kind: string }[];
   currency: string;
-}
-
-const GCP_KINDS = ['gcp-service-account', 'gcp-adc', 'gcp-metadata'];
-
-function ResultLine({ result }: { result: CostResult | null }) {
-  const t = useTranslator();
-  if (!result) return null;
-  const failed = 'error' in result;
-  return (
-    <div className={failed ? 'error-text small' : 'ok-text small'}>
-      {t((failed ? result.error : result.ok) as MessageKey)}
-      {result.detail ? <span className="mono xs"> · {result.detail}</span> : null}
-    </div>
-  );
-}
-
-type SourceDraft = { name: string; credentialId: string; table: string; jobProject: string; location: string; projects: string; timeZone: string; backfillDays: string; maxGb: string; enabled: boolean };
-
-function SourceDialog({ projectId, initial, id, credentials, onDone, onClose }: { projectId: string; initial: SourceDraft; id: string | null; credentials: CostsManage['credentials']; onDone: () => void; onClose: () => void }) {
-  const t = useTranslator();
-  const [draft, setDraft] = useState(initial);
-  const [result, setResult] = useState<CostResult | null>(null);
-  const [pending, start] = useTransition();
-  const set = (patch: Partial<SourceDraft>) => setDraft((value) => ({ ...value, ...patch }));
-  const input = (): BillingSourceInput => ({
-    name: draft.name,
-    credentialId: draft.credentialId,
-    table: draft.table,
-    jobProject: draft.jobProject || draft.table.split('.')[0] || '',
-    location: draft.location,
-    projects: draft.projects
-      .split(/[\s,]+/)
-      .map((item) => item.trim())
-      .filter(Boolean),
-    timeZone: draft.timeZone,
-    backfillDays: Number(draft.backfillDays) || 90,
-    maxGb: Number(draft.maxGb) || 50,
-    enabled: draft.enabled,
-  });
-  const gcp = credentials.filter((credential) => GCP_KINDS.includes(credential.kind));
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      title={t(id ? 'costs.source.edit' : 'costs.source.add')}
-      size="lg"
-      footer={
-        <DialogButtons form="billing-source" onCancel={onClose} pending={pending} icon="check" label={t('common.save')}>
-          <button type="button" className="btn" disabled={pending} onClick={() => start(async () => setResult(await testBillingSourceAction(projectId, input())))}>
-            <Icon name="zap" size={14} />
-            {t('costs.source.test')}
-          </button>
-        </DialogButtons>
-      }
-    >
-      <form
-        id="billing-source"
-        className="stack"
-        onSubmit={(event) => {
-          event.preventDefault();
-          start(async () => {
-            const outcome = await saveBillingSourceAction(projectId, id, input());
-            setResult(outcome);
-            if ('ok' in outcome) onDone();
-          });
-        }}
-      >
-        <div className="form-grid">
-          <div className="field">
-            <label htmlFor="cs-name">{t('costs.source.name')}</label>
-            <input id="cs-name" className="input" value={draft.name} onChange={(event) => set({ name: event.target.value })} required maxLength={80} />
-          </div>
-          <div className="field">
-            <label htmlFor="cs-credential">{t('costs.source.credential')}</label>
-            <SelectBox id="cs-credential" className="select" value={draft.credentialId} onChange={(event) => set({ credentialId: event.target.value })} required>
-              <option value="">{t('costs.source.chooseCredential')}</option>
-              {gcp.map((credential) => (
-                <option key={credential.id} value={credential.id}>
-                  {credential.name}
-                </option>
-              ))}
-            </SelectBox>
-            {!gcp.length ? <span className="hint">{t('costs.source.noCredential')}</span> : null}
-          </div>
-          <div className="field span-2">
-            <label htmlFor="cs-table">{t('costs.source.table')}</label>
-            <input id="cs-table" className="input mono" value={draft.table} onChange={(event) => set({ table: event.target.value.trim() })} placeholder="billing-project.billing_export.gcp_billing_export_resource_v1_XXXXXX_XXXXXX_XXXXXX" required />
-            <span className="hint">{t('costs.source.tableHint')}</span>
-          </div>
-          <div className="field">
-            <label htmlFor="cs-job">{t('costs.source.jobProject')}</label>
-            <input id="cs-job" className="input mono" value={draft.jobProject} onChange={(event) => set({ jobProject: event.target.value.trim() })} placeholder={draft.table.split('.')[0] || 'my-project'} />
-            <span className="hint">{t('costs.source.jobProjectHint')}</span>
-          </div>
-          <div className="field">
-            <label htmlFor="cs-location">{t('costs.source.location')}</label>
-            <input id="cs-location" className="input mono" value={draft.location} onChange={(event) => set({ location: event.target.value.trim() })} placeholder="EU / US / europe-west4" />
-          </div>
-          <div className="field span-2">
-            <label htmlFor="cs-projects">{t('costs.source.projects')}</label>
-            <input id="cs-projects" className="input mono" value={draft.projects} onChange={(event) => set({ projects: event.target.value })} placeholder="project-a, project-b" />
-            <span className="hint">{t('costs.source.projectsHint')}</span>
-          </div>
-          <div className="field">
-            <label htmlFor="cs-tz">{t('costs.source.timeZone')}</label>
-            <input id="cs-tz" className="input mono" value={draft.timeZone} onChange={(event) => set({ timeZone: event.target.value.trim() })} />
-            <span className="hint">{t('costs.source.timeZoneHint')}</span>
-          </div>
-          <div className="field">
-            <label htmlFor="cs-backfill">{t('costs.source.backfill')}</label>
-            <input id="cs-backfill" className="input" type="number" min={7} max={400} value={draft.backfillDays} onChange={(event) => set({ backfillDays: event.target.value })} />
-          </div>
-          <div className="field">
-            <label htmlFor="cs-max">{t('costs.source.maxGb')}</label>
-            <input id="cs-max" className="input" type="number" min={1} max={10000} value={draft.maxGb} onChange={(event) => set({ maxGb: event.target.value })} />
-            <span className="hint">{t('costs.source.maxGbHint')}</span>
-          </div>
-          <label className="check">
-            <input type="checkbox" checked={draft.enabled} onChange={(event) => set({ enabled: event.target.checked })} />
-            {t('costs.source.enabled')}
-          </label>
-        </div>
-        <ResultLine result={result} />
-      </form>
-    </Modal>
-  );
 }
 
 type RateDraft = { name: string; target: 'resource' | 'connection' | 'none'; resourceId: string; credentialId: string; monthly: string; currency: string; split: CostSplit; startsOn: string; endsOn: string; note: string };
@@ -268,21 +145,20 @@ function RateDialog({ projectId, initial, id, resources, credentials, onDone, on
   );
 }
 
-const SETUP_STEPS = ['costs.setup.1', 'costs.setup.2', 'costs.setup.3', 'costs.setup.4', 'costs.setup.5'] as const;
-
 export function CostSources({
-  projectId,
+  project,
   manage,
   status,
   resources,
   onChanged,
 }: {
-  projectId: string;
+  project: { id: string; slug: string };
   manage: CostsManage;
   status: CostSourceStatus[];
   resources: PickableResource[];
   onChanged: () => void;
 }) {
+  const projectId = project.id;
   const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
@@ -296,6 +172,10 @@ export function CostSources({
   const resourceName = new Map(resources.map((resource) => [resource.id, resource.name]));
   const credentialName = new Map(manage.credentials.map((credential) => [credential.id, credential.name]));
   const source = editing?.type === 'source' && editing.id ? manage.sources.find((item) => item.id === editing.id) : null;
+  const placeOf = ({ config, credentialId }: CostSourceSettings): string => {
+    const listed = config.table ?? config.accounts ?? config.subscriptions;
+    return (Array.isArray(listed) ? listed.join(', ') : String(listed ?? '')) || (credentialName.get(credentialId ?? '') ?? '—');
+  };
   const rate = editing?.type === 'rate' && editing.id ? manage.rates.find((item) => item.id === editing.id) : null;
 
   return (
@@ -319,16 +199,19 @@ export function CostSources({
               return (
                 <div key={item.id} className="cost-source">
                   <div className="row spread wrap">
-                    <b className="small">{item.name}</b>
+                    <span className="row" style={{ gap: 6 }}>
+                      <TechLogo tech={SOURCE_CLOUD[item.kind]} size={14} />
+                      <b className="small">{item.name}</b>
+                    </span>
                     <span className="row" style={{ gap: 6 }}>
                       {!item.enabled ? <Chip>{t('costs.source.disabled')}</Chip> : state?.lastError ? <Chip tone="crit">{t('costs.source.failing')}</Chip> : state?.lastSyncAt ? <Chip tone="ok">{t('costs.source.ok')}</Chip> : <Chip tone="info">{t('costs.source.pending')}</Chip>}
                     </span>
                   </div>
-                  <div className="mono xs faint truncate" title={item.config.table}>
-                    {item.config.table}
+                  <div className="mono xs faint truncate" title={placeOf(item)}>
+                    {placeOf(item)}
                   </div>
                   <div className="xs muted">
-                    {t('costs.source.status', {
+                    {t(item.kind === 'gcp-billing-export' ? 'costs.source.status' : 'costs.source.statusPlain', {
                       at: state?.lastSyncAt ? format.ago(state.lastSyncAt) : '—',
                       bytes: state?.lastBytes ? format.bytes(state.lastBytes) : '—',
                       credential: item.credentialId ? (credentialName.get(item.credentialId) ?? '—') : '—',
@@ -339,7 +222,7 @@ export function CostSources({
                     {allowed('costs.sync') ? (
                       <>
                         <ActionButton small icon="refresh" action={async () => { setSyncResult(await syncCostSourceAction(projectId, item.id, 'recent')); onChanged(); }}>
-                          {t('costs.source.syncRecent')}
+                          {t(item.kind === 'aws-cost-explorer' ? 'costs.source.syncNow' : 'costs.source.syncRecent')}
                         </ActionButton>
                         <ActionButton small variant="ghost" action={async () => { setSyncResult(await syncCostSourceAction(projectId, item.id, 'full')); onChanged(); }}>
                           {t('costs.source.syncFull')}
@@ -374,15 +257,7 @@ export function CostSources({
             <ResultLine result={syncResult} />
           </div>
         ) : (
-          <div className="stack">
-            <p className="small muted">{t('costs.setup.lede')}</p>
-            <ol className="plan-steps">
-              {SETUP_STEPS.map((step) => (
-                <li key={step}>{t(step)}</li>
-              ))}
-            </ol>
-            <CommandBlock command={'gcloud projects add-iam-policy-binding JOB_PROJECT \\\n  --member="serviceAccount:SA_EMAIL" --role="roles/bigquery.jobUser"\nbq add-iam-policy-binding \\\n  --member="serviceAccount:SA_EMAIL" --role="roles/bigquery.dataViewer" \\\n  BILLING_PROJECT:BILLING_DATASET'} />
-          </div>
+          <SourceSetup credentials={manage.credentials} />
         )}
         {manage.assignments.length ? (
           <div className="stack" style={{ marginTop: 12 }}>
@@ -474,27 +349,7 @@ export function CostSources({
         )}
       </Panel>
 
-      {editing?.type === 'source' ? (
-        <SourceDialog
-          projectId={projectId}
-          id={source?.id ?? null}
-          credentials={manage.credentials}
-          onDone={done}
-          onClose={() => setEditing(null)}
-          initial={{
-            name: source?.name ?? 'GCP billing',
-            credentialId: source?.credentialId ?? manage.credentials.find((credential) => GCP_KINDS.includes(credential.kind))?.id ?? '',
-            table: source?.config.table ?? '',
-            jobProject: source?.config.jobProject ?? '',
-            location: source?.config.location ?? '',
-            projects: source?.config.projects.join(', ') ?? '',
-            timeZone: source?.config.timeZone ?? 'America/Los_Angeles',
-            backfillDays: String(source?.config.backfillDays ?? 90),
-            maxGb: String(source?.config.maxGb ?? 50),
-            enabled: source?.enabled ?? true,
-          }}
-        />
-      ) : null}
+      {editing?.type === 'source' ? <SourceDialog project={project} source={source ?? null} credentials={manage.credentials} onDone={done} onClose={() => setEditing(null)} /> : null}
       {editing?.type === 'rate' ? (
         <RateDialog
           projectId={projectId}

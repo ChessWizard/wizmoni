@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import { saidInstead, toldFailure } from '@/core/claude/attempts';
 import type { EngineFile } from '@/core/files/claude';
 import type { OutputLanguage } from '@/core/claude/prompts';
 import { languageOf } from '@/core/claude/scopes';
@@ -109,7 +110,7 @@ export async function draftWorkflow(request: {
     }
     for (const item of existing.filter((entry) => entry.path !== request.path).slice(0, 2)) {
       const file = await client.file(repository.owner, repository.name, item.path, repository.defaultBranch).catch(() => null);
-      if (file) samples.push({ path: item.path, text: file.text.slice(0, 8000) });
+      if (file) samples.push({ path: item.path, text: file.text.slice(0, 40_000) });
     }
   } catch (error) {
     return { error: failure(error).key };
@@ -120,7 +121,7 @@ export async function draftWorkflow(request: {
     ['<existing_workflows>', existing.length ? existing.map((entry) => entry.path).join('\n') : 'none', ...samples.map((sample) => `<sample path="${sample.path}">\n${sample.text}\n</sample>`), '</existing_workflows>'].join('\n'),
     current ? `<current_workflow path="${current.path}">\n${current.text}\n</current_workflow>` : '',
     resource && host ? ['<deploy_target>', `server: ${resource.name} (${resource.kind})`, `host: ${hostSummary(host)}`, '</deploy_target>'].join('\n') : '<deploy_target>\nNone chosen.\n</deploy_target>',
-    `<request>\n${request.request.slice(0, 4000)}\n</request>`,
+    `<request>\n${request.request}\n</request>`,
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -148,7 +149,7 @@ export async function draftWorkflow(request: {
       model: run.model,
       effort: run.effort,
     });
-    if (!outcome.result) throw new Error(outcome.text.trim().slice(0, 400) || 'Claude returned no workflow.');
+    if (!outcome.result) throw new Error(saidInstead(outcome.text) || 'Claude returned no workflow.');
     const draft = draftOf(outcome.result, current ? current.path : fallbackPath);
     const model = outcome.model ?? run.model;
     await prisma.analysis.update({
@@ -159,7 +160,7 @@ export async function draftWorkflow(request: {
   } catch (error) {
     const message = describeError(error);
     await prisma.analysis.update({ where: { id: analysis.id }, data: { status: 'FAILED', finishedAt: new Date(), error: message } });
-    return { error: message };
+    return { error: toldFailure(error) };
   }
 }
 

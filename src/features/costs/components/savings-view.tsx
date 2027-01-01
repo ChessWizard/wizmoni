@@ -22,6 +22,7 @@ import { useMoney } from './costs-screen';
 const KIND_ICON: Record<SavingKind, IconName> = { 'idle-disk': 'database', 'idle-address': 'globe', 'stopped-vm': 'server', oversized: 'gauge' };
 
 function consoleUrl(row: SavingRow): string | null {
+  if (typeof row.detail.url === 'string') return row.detail.url;
   const project = `?project=${encodeURIComponent(row.account)}`;
   const zonal = /^[a-z]+-[a-z]+\d+-[a-z]$/.test(row.location);
   if (row.kind === 'idle-disk') return zonal ? `https://console.cloud.google.com/compute/disksDetail/zones/${encodeURIComponent(row.location)}/disks/${encodeURIComponent(row.name)}${project}` : `https://console.cloud.google.com/compute/disks${project}`;

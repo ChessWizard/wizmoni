@@ -1,7 +1,7 @@
 import type { ApiConfig, ResourceKind, ServerHostConfig, WebappConfig, WorkerConfig } from './kinds';
 import { API_PLATFORMS, configSchemaFor, isHttpAddress, SERVER_HOST_DEFAULT, WORKER_PLATFORMS } from './kinds';
 
-type Place = Pick<WorkerConfig, 'platform' | 'cloudRun' | 'kubernetes' | 'docker'>;
+type Place = Pick<WorkerConfig, 'platform' | 'cloudRun' | 'kubernetes' | 'docker' | 'aws' | 'azure'>;
 
 const EMPTY: Place = {
   platform: 'none',
@@ -14,30 +14,39 @@ const PLATFORM = ['worker', 'api', 'webapp'];
 const HOSTED = ['proxy', 'zitadel'];
 const LIMITED = ['api', 'webapp', 'proxy'];
 const ONE_AT_A_TIME = 1;
+const SHARED_HOSTS = ['docker', 'kubernetes', 'aws_ecs', 'azure_container_app'] as const;
+
+function sharedHost(value: unknown): (typeof SHARED_HOSTS)[number] | null {
+  return SHARED_HOSTS.find((host) => host === value) ?? null;
+}
 
 function placeOf(kind: ResourceKind, config: Record<string, unknown>): Place {
   if (PLATFORM.includes(kind)) {
-    const { platform, cloudRun, kubernetes, docker } = config as Partial<Place>;
-    return { platform: platform ?? 'none', cloudRun: cloudRun ?? EMPTY.cloudRun, kubernetes: kubernetes ?? EMPTY.kubernetes, docker: docker ?? EMPTY.docker };
+    const { platform, cloudRun, kubernetes, docker, aws, azure } = config as Partial<Place>;
+    return { platform: platform ?? 'none', cloudRun: cloudRun ?? EMPTY.cloudRun, kubernetes: kubernetes ?? EMPTY.kubernetes, docker: docker ?? EMPTY.docker, ...(aws ? { aws } : {}), ...(azure ? { azure } : {}) };
   }
   if (HOSTED.includes(kind)) {
-    const { host, kubernetes, docker } = config as Partial<ServerHostConfig>;
-    return { ...EMPTY, platform: host === 'docker' || host === 'kubernetes' ? host : 'none', kubernetes: kubernetes ?? EMPTY.kubernetes, docker: docker ?? EMPTY.docker };
+    const { host, kubernetes, docker, aws, azure } = config as Partial<ServerHostConfig>;
+    return { ...EMPTY, platform: sharedHost(host) ?? 'none', kubernetes: kubernetes ?? EMPTY.kubernetes, docker: docker ?? EMPTY.docker, ...(aws ? { aws } : {}), ...(azure ? { azure } : {}) };
   }
   return EMPTY;
+}
+
+function cloudPlace(place: Place): Pick<Place, 'aws' | 'azure'> {
+  return { ...(place.aws ? { aws: place.aws } : {}), ...(place.azure ? { azure: place.azure } : {}) };
 }
 
 function platformFields(place: Place, to: ResourceKind): Record<string, unknown> {
   const known: readonly string[] = to === 'worker' ? WORKER_PLATFORMS : API_PLATFORMS;
   const cron = to !== 'worker' && place.kubernetes.workload === 'cronjob';
   const platform = known.includes(place.platform) && !(cron && place.platform === 'kubernetes') ? place.platform : 'none';
-  return { platform, cloudRun: place.cloudRun, kubernetes: cron ? { ...place.kubernetes, workload: 'deployment' } : place.kubernetes, docker: place.docker };
+  return { platform, cloudRun: place.cloudRun, kubernetes: cron ? { ...place.kubernetes, workload: 'deployment' } : place.kubernetes, docker: place.docker, ...cloudPlace(place) };
 }
 
 function hostFields(place: Place): Record<string, unknown> {
   const cron = place.kubernetes.workload === 'cronjob';
-  const host = place.platform === 'docker' ? 'docker' : place.platform === 'kubernetes' && !cron ? 'kubernetes' : 'other';
-  return { host, docker: place.docker, kubernetes: cron ? { ...place.kubernetes, workload: 'deployment' } : place.kubernetes };
+  const host = place.platform === 'kubernetes' && cron ? 'other' : (sharedHost(place.platform) ?? 'other');
+  return { host, docker: place.docker, kubernetes: cron ? { ...place.kubernetes, workload: 'deployment' } : place.kubernetes, ...cloudPlace(place) };
 }
 
 function addressOf(kind: ResourceKind, config: Record<string, unknown>): string {

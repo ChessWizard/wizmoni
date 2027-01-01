@@ -3,12 +3,13 @@ import type { FlowNumbers } from '../botflow/digest';
 import { flowDigest, flowHead } from '../botflow/digest';
 import type { FlowForm } from '../botflow/model';
 import { FLOW_NAME_MAX } from '../botflow/model';
-import { MAX_FLOW_PROMPT, planJson } from '../botflow/plan';
+import { planJson } from '../botflow/plan';
+import { claudeQuestion } from '../claude/text';
 import type { FlowPhase } from '../botflow/schedule';
 import { ACTION_BLOCK } from '../claude/console';
 import { FILE_INSTRUCTION } from '../files/claude';
 import { LANGUAGES } from '../languages/model';
-import { MAX_DESIGN_PROMPT, clip } from './design';
+import { clip } from './design';
 import type { Audience, BotConfig, BotProvider, BotPurpose } from './model';
 import {
   ADDRESS_FORMS,
@@ -43,11 +44,10 @@ export type AdviceKind = (typeof ADVICE_KINDS)[number];
 export const ADVICE_STATUSES = ['open', 'done', 'dismissed', 'failed'] as const;
 export type AdviceStatus = (typeof ADVICE_STATUSES)[number];
 
-export const ADVICE_MESSAGE_MAX = 8000;
-export const ADVICE_REASON_MAX = 600;
+export const ADVICE_REASON_MAX = 4000;
 export const ADVICE_STEPS_MAX = 12;
 export const ADVICE_TITLE_MAX = 120;
-export const ADVICE_TASK_MAX = 2000;
+export const ADVICE_TASK_MAX = 20_000;
 
 export const adviceSettingsSchema = z
   .object({
@@ -86,11 +86,11 @@ const entry = z.string().trim().min(1).max(KNOWLEDGE_TITLE_MAX);
 export const adviceInputSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('bot.settings'), reason, bot, settings: adviceSettingsSchema }),
   z.object({ kind: z.literal('bot.switch'), reason, bot, on: z.boolean() }),
-  z.object({ kind: z.literal('bot.create'), reason, name: z.string().trim().min(1).max(BOT_NAME_MAX), brief: z.string().trim().min(20).max(MAX_DESIGN_PROMPT) }),
+  z.object({ kind: z.literal('bot.create'), reason, name: z.string().trim().min(1).max(BOT_NAME_MAX), brief: claudeQuestion().min(20) }),
   z.object({ kind: z.literal('knowledge.save'), reason, bot, title: entry, content: z.string().trim().min(1).max(KNOWLEDGE_ENTRY_MAX), replaces: entry.optional() }),
   z.object({ kind: z.literal('knowledge.remove'), reason, bot, title: entry }),
-  z.object({ kind: z.literal('flow.create'), reason, bot, name: z.string().trim().min(1).max(FLOW_NAME_MAX), brief: z.string().trim().min(20).max(MAX_FLOW_PROMPT) }),
-  z.object({ kind: z.literal('flow.change'), reason, bot, flow, brief: z.string().trim().min(5).max(MAX_FLOW_PROMPT) }),
+  z.object({ kind: z.literal('flow.create'), reason, bot, name: z.string().trim().min(1).max(FLOW_NAME_MAX), brief: claudeQuestion().min(20) }),
+  z.object({ kind: z.literal('flow.change'), reason, bot, flow, brief: claudeQuestion().min(5) }),
   z.object({ kind: z.literal('flow.publish'), reason, bot, flow }),
   z.object({ kind: z.literal('flow.switch'), reason, bot, flow, on: z.boolean() }),
   z.object({ kind: z.literal('task'), reason: z.string().trim().max(ADVICE_REASON_MAX).default(''), bot, title: z.string().trim().min(1).max(ADVICE_TITLE_MAX), text: z.string().trim().max(ADVICE_TASK_MAX).default(''), place: z.enum(ADVICE_PLACES).default('outside') }),
@@ -129,6 +129,7 @@ export interface AdviceChannel {
   via: 'meta' | 'gateway' | null;
   audience: string;
   needsKeys?: boolean;
+  unreachable?: 'key' | 'server' | null;
 }
 
 export interface AdviceFlow {
@@ -333,8 +334,9 @@ export const ADVISOR_SYSTEM = `You are the advisor in the Bots section of wizmon
 
 How bots work in wizmoni
 - A bot has a purpose, an audience (internal: people on the team, external: customers and anyone else) and settings: persona (who it is and how it works), greeting, tone, answer length, form of address, emoji, languages, what it does when it does not know (say so, or hand over to the team), topics it avoids, daily message limits, a model, and what happens outside a flow (Claude answers with the bot's knowledge, or the bot only offers its flows).
-- The page of a bot has these tabs, named in <labels>: identity (name, persona, behaviour, limits, model), claude (this conversation), flows, access (which projects of the panel the bot may read and how much; an external bot reads only the public status page and help center), knowledge (facts the bot always has at hand), sources (web pages, whole sites and MCP servers it searches), channels (Slack, WhatsApp and Google Meet), conversations (what people wrote; the team can answer and take over) and meetings (notes and action items of calls).
+- The page of a bot has these tabs, named in <labels>: identity (name, persona, behaviour, limits, model), claude (this conversation), flows, access (which projects of the panel the bot may read and how much; an external bot reads only the public status page and help center), knowledge (facts the bot always has at hand), sources (web pages, whole sites and MCP servers it searches), channels (Slack, WhatsApp, Google Meet and a chat on websites), conversations (what people wrote; the team can answer and take over) and meetings (notes and action items of calls).
 - WhatsApp is connected either directly with the WhatsApp Business Platform of Meta or through the Gateway. The channel form shows the webhook address and the values to enter on the other side. Direct numbers need a public https address of the panel.
+- The web chat puts the bot on a website or in an app through the wizmoni SDK. A publishable key names the sites that may open it; the server of the site can sign people in with a secret key, so the bot knows who writes. Keys are made in the settings of wizmoni under API. The section SDK of the panel shows the chat on a sample page, sets every part of it up, tries the calls to WhatsApp, Slack and Google Meet, and writes the finished files for the technology of the site or server. The chat can take files, hand over to a person and open a ticket in a Slack channel of the team for every hand-over. Flows do not run there; Claude answers.
 - A flow leads a person step by step with ready messages. It starts with a word people send, with a button, when Claude notices the person needs it, or from another flow. Steps: messages with text, picture, video, document, up to 3 buttons, a list of up to 10 rows, a link, cards to swipe or catalog products; questions that check the answer; forms (in the chat or as a WhatsApp Flow); templates; branches; saved values; requests to other systems with stored keys; Claude steps that answer, write or pick; waits; one-time codes; notes for the team; hand-over to a person; jumps to other flows. The words of these steps are in <labels>.
 - A flow is edited as a draft. People meet only the published version, and only while the flow is switched on and its schedule allows it. The menu of a flow holds flow.schedule (first and last moment, weekly hours, the message for people who come while it is closed) and flow.pause, which can end by itself.
 - The tab editor.try plays one flow, a part of it or several flows in a row. try.preview sends nothing. try.real_test sends the same flows to phone numbers the person picks, through the bot's own WhatsApp number, also while the flow is a draft or the bot is switched off; the statistics leave it out. The tab editor.checks lists what WhatsApp would refuse.

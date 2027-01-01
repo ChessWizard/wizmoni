@@ -52,7 +52,7 @@ export async function runJobAction(resourceId: string, input: RunOverrides, dryR
   const loaded = await load(resourceId);
   if ('error' in loaded) return loaded;
   try {
-    const result = await runJob(loaded.target, parsed.data, dryRun, nowMs());
+    const result = await runJob(loaded.target, parsed.data, dryRun, nowMs(), user.name || user.email);
     if (!dryRun) {
       const overrides = { args: parsed.data.args, env: parsed.data.env.map((entry) => entry.name), taskCount: parsed.data.taskCount, timeoutSeconds: parsed.data.timeoutSeconds };
       await record(loaded, user, 'run', { execution: result.execution, operation: result.operation, overrides: hasOverrides(parsed.data) ? overrides : null }, result.execution ?? '—');

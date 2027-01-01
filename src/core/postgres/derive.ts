@@ -1,3 +1,5 @@
+import type { PlatformInfo } from '../workers/derive';
+
 export interface PostgresStandby {
   name: string;
   address: string | null;
@@ -113,6 +115,8 @@ export interface PostgresCounters {
 export interface PostgresDerived {
   kind: 'postgres';
   at: number;
+  /** Where it runs, when wizmoni can ask that place: its container, pod or machine. */
+  platformInfo?: PlatformInfo | null;
   intervalSec: number | null;
   server: {
     version: string;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { evaluateAssertion, fillTemplate, nextFailures, checkDue, parseCheckConfig, rangeOf, readPath, secretNamesUsed, stepError, summarise, checkTarget } from '@/core/checks/model';
 import type { Assertion, HttpCheck } from '@/core/checks/model';
-import { deployLabel, graceUntil, shortImage, suspects, versionChanged } from '@/core/deploys/model';
+import { deployLabel, graceUntil, isRuntime, shortImage, suspects, versionChanged } from '@/core/deploys/model';
 import { tokenFromHeaders, tokenUsable } from '@/core/ingest/tokens';
 import { breached, logWindow, nextBreaches, perMinute, readLogAlert } from '@/core/logmetrics/model';
 import { OBSERVE_RULES, checkSeries, logMetricSeries, observeRule, traceSeries } from '@/core/observe/rules';
@@ -225,6 +225,8 @@ describe('deploys', () => {
     expect(shortImage('europe-docker.pkg.dev/p/repo/orders-api@sha256:0123456789abcdef0123')).toBe('orders-api@0123456789ab');
     expect(shortImage('nginx:1.27')).toBe('nginx:1.27');
     expect(shortImage(null)).toBe('');
+    expect(['nodejs24.x', 'python3.13', 'provided.al2023', 'NODE|24-lts'].map(isRuntime)).toEqual([true, true, true, true]);
+    expect(['nginx:1.27', 'DOCKER|registry.example.com/shop/web:3', 'registry.example.com/go/api:1', '', null].map(isRuntime)).toEqual([false, false, false, false, false]);
     expect(deployLabel({ version: '', revision: null, image: 'repo/api:2', description: null })).toBe('api:2');
     expect(deployLabel({ version: 'v1.4.0', revision: 'r9', image: null, description: null })).toBe('v1.4.0');
     expect(deployLabel({ version: null, revision: null, image: null, description: null })).toBe('deploy');

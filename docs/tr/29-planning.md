@@ -25,10 +25,11 @@ wizmoni her saat aşağıdaki her metriğin son 28 günlük saatlik geçmişini 
 | NATS sunucusu | JetStream depolaması (sunucunun JetStream sınırı), saklanan bayt, yayın hızı |
 | Cluster | JetStream depolaması (cluster'ın sınırı), gelen yük |
 | Redis | bellek (`maxmemory`), istemci bağlantıları (%100), saniyedeki komut |
-| PostgreSQL | bağlantılar (%100), işlem kimliği wraparound'u (%100), veritabanı boyutu, saniyedeki işlem |
+| PostgreSQL | bağlantılar (%100), işlem kimliği wraparound'u (%100), yönetilen veritabanının ya da makinesinin depolama alanı (%100), veritabanı boyutu, saniyedeki işlem |
 | ClickHouse | bellek (%100), saklanan bayt, saniyede eklenen satır |
 | API | istek hızı (modellenen kapasite), eşzamanlılık (%100), CPU ve bellek (%100) |
 | Worker | geliş hızı (modellenen kapasite), birikim, CPU ve bellek (%100) |
+| Makine | disk, bellek ve işlemci (%100) |
 | Endpoint | gecikme |
 
 Boyutlar her saatin ortalamasını; hızlar, yüzdeler ve sayımlar her saatin en yoğun okumasını kullanır, çünkü kapasite zirvede tükenir. Sınır sabit bir tavandır (%100), kaynağın kendi bildirdiği bir sınırdır (JetStream depolaması, `maxmemory`) ya da API'ler ve worker'lar için sistem modelinin verdiği kapasitedir. Sınırı olmayan bir metrik de tahmin edilir; böylece büyümesi görünür.

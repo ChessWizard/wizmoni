@@ -1,5 +1,5 @@
 import type { HostAbilities, HostTarget } from '@/core/hosts/target';
-import { consoleLinks, hostAbilities, hostReady } from '@/core/hosts/target';
+import { consoleLinks, hostAbilities, hostCloud, hostReady } from '@/core/hosts/target';
 import { backupSubject, strategiesFor } from '@/core/backups/types';
 import { certificateTargets } from '@/core/certs/targets';
 import type { ResourceConfig, ResourceKind } from '@/core/resources/kinds';
@@ -48,7 +48,7 @@ export async function resourceFrame(resource: ResourceRecord): Promise<ResourceF
       revisions: abilities.revisions !== null,
       executions: abilities.executions !== null,
       backups: [resource, ...targets].some((item) => strategiesFor(backupSubject(item.kind, item.config)).length > 0),
-      security: targets.some((target) => checksForKind(target.kind).length > 0),
+      security: targets.some((target) => checksForKind(target.kind).length > 0 && (target.kind !== 'machine' || hostCloud(target.host) !== null)),
     },
     cluster: parent ? { id: parent.id, name: parent.name } : null,
     stack: stack ? { id: stack.id, name: stack.name } : null,

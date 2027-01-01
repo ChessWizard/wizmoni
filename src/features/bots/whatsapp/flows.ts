@@ -13,6 +13,7 @@ import { inOrder } from '@/core/bots/queue';
 import type { DeliveryState, WhatsAppDelivery, WhatsAppIncoming } from '@/core/whatsapp/events';
 import { isDeliveryState } from '@/core/whatsapp/events';
 import { toWhatsApp, whatsappParts } from '@/core/whatsapp/format';
+import { RETRY_CODES, channelTrouble, contentRefused } from '@/core/whatsapp/hints';
 import type { WhatsAppStored } from '@/core/whatsapp/model';
 import { channelById, markChannelLive, setChannelState } from '@/services/bots/channels';
 import { appendAnswer, appendMessage, countUsage, recordDelivery, setConversationStatus } from '@/services/bots/conversations';
@@ -30,9 +31,11 @@ import type { LiveTest } from '@/services/bots/tests';
 import { seatOfConversation, setTarget, testFlows, testKey } from '@/services/bots/tests';
 import { prisma } from '@/services/db/client';
 import { publicUrl } from '@/services/paths';
-import type { WhatsAppClient } from '@/services/whatsapp/api';
+import type { SentMessage, WhatsAppClient, WhatsAppRecipient } from '@/services/whatsapp/api';
 import { WhatsAppError } from '@/services/whatsapp/api';
 import { whatsappLink } from '@/services/whatsapp/link';
+import type { SentTemplate } from '@/services/whatsapp/templates';
+import { sendTemplate } from '@/services/whatsapp/templates';
 import { translateDynamic } from '@/shared/i18n/translate';
 import { flowWords } from '../flow-words';
 import { arrival, arrivalOf, arrived, pause } from './pace';
@@ -40,7 +43,6 @@ import { arrival, arrivalOf, arrived, pause } from './pace';
 export const WINDOW_MS = 24 * 3_600_000;
 const RESUME_MS = 24 * 3_600_000;
 const RATE_PAUSE_MS = 4_000;
-const RATE_CODES = new Set(['130429', '131056', '80007', 'http_429']);
 const PACE = { text: 1_200, rich: 4_000 } as const;
 
 export interface StageTest {
@@ -112,36 +114,58 @@ function hiddenIn(text: string, hide: readonly string[]): string {
   return withoutTokens(hide.reduce((out, value) => out.split(value).join('••••'), text));
 }
 
-function refused(error: unknown): boolean {
-  return error instanceof WhatsAppError && error.status >= 400 && error.status < 500 && error.status !== 401 && error.status !== 403 && !RATE_CODES.has(error.code);
+const failedSend = (error: WhatsAppError) => ({ code: error.reason, status: error.status });
+
+export function brokenChannel(error: unknown): boolean {
+  return !(error instanceof WhatsAppError) || channelTrouble(failedSend(error));
 }
 
-async function push(stage: FlowStage, out: OutMessage): Promise<string> {
-  const recipient = { to: stage.person.to, userId: stage.person.userId };
+export function lastingTrouble(error: unknown): boolean {
+  return brokenChannel(error) && !(error instanceof WhatsAppError && RETRY_CODES.has(error.reason));
+}
+
+async function patiently<T>(work: () => Promise<T>): Promise<T> {
   try {
-    return await stage.client.send(recipient, payloadOf(out));
+    return await work();
   } catch (error) {
-    if (!(error instanceof WhatsAppError) || !RATE_CODES.has(error.code)) throw error;
+    if (!(error instanceof WhatsAppError) || !RETRY_CODES.has(error.reason)) throw error;
     await pause(RATE_PAUSE_MS);
-    return stage.client.send(recipient, payloadOf(out));
+    return work();
   }
 }
 
-async function sendOut(stage: FlowStage, out: OutMessage): Promise<{ id: string; sent: OutMessage; error: null } | { id: null; sent: null; error: string }> {
+export async function pushText(client: WhatsAppClient, recipient: WhatsAppRecipient, text: string): Promise<string | null> {
+  let first: string | null = null;
+  for (const part of whatsappParts(text)) {
+    const id = await patiently(() => client.sendText({ ...recipient, text: part }));
+    first ??= id || null;
+  }
+  return first;
+}
+
+export type Pushed = SentMessage & { out: OutMessage; changes: SentTemplate['changes'] };
+
+export async function pushOut(client: WhatsAppClient, recipient: WhatsAppRecipient, out: OutMessage): Promise<Pushed> {
+  const send = (message: OutMessage): Promise<SentMessage> => patiently(() => client.send(recipient, payloadOf(message)));
+  if (out.type === 'template') return sendTemplate({ out, access: client.templates ?? null, send });
+  return { ...(await send(out)), out, changes: [] };
+}
+
+type Sent = { id: string; sent: OutMessage; held: boolean; changes: Pushed['changes']; error: null } | { id: null; sent: null; error: string };
+
+async function sendOut(stage: FlowStage, out: OutMessage): Promise<Sent> {
+  const recipient = { to: stage.person.to, userId: stage.person.userId };
   let current: OutMessage | null = out;
   let failure = '';
   while (current) {
     try {
-      const id = await push(stage, current);
+      const { id, held, out: sent, changes } = await pushOut(stage.client, recipient, current);
       await markChannelLive(stage.channelId);
-      return { id, sent: current, error: null };
+      return { id, sent, held, changes, error: null };
     } catch (error) {
       failure ||= sendFailure(error);
-      if (!refused(error)) {
-        await setChannelState(stage.channelId, { status: 'error', lastError: sendFailure(error) });
-        break;
-      }
-      current = simplerOf(current);
+      if (brokenChannel(error)) await setChannelState(stage.channelId, { status: 'error', lastError: sendFailure(error) });
+      current = error instanceof WhatsAppError && contentRefused(failedSend(error)) ? simplerOf(current) : null;
     }
   }
   return { id: null, sent: null, error: failure };
@@ -172,6 +196,10 @@ export async function deliveryTurn(channelId: string, update: WhatsAppDelivery):
   });
 }
 
+export function sentMarks({ held, changes }: Pick<Pushed, 'held' | 'changes'>): object {
+  return { ...(changes.length ? { fitted: changes } : {}), ...(held ? { held: true } : {}) };
+}
+
 async function transmit(stage: FlowStage, live: Live, out: OutMessage, place: Place, step: string, hide: readonly string[]): Promise<EffectResult> {
   const result = await sendOut(stage, out);
   if (result.error !== null) {
@@ -184,11 +212,11 @@ async function transmit(stage: FlowStage, live: Live, out: OutMessage, place: Pl
     author: stage.bot.name,
     text: hiddenIn(transcriptOf(result.sent), hide),
     externalId: result.id || null,
-    meta: { place, out: JSON.parse(hiddenIn(JSON.stringify(summaryOf(result.sent)), hide)) as object, ...seenBy(stage, live, result.sent, hide, step) },
+    meta: { place, out: JSON.parse(hiddenIn(JSON.stringify(summaryOf(result.sent)), hide)) as object, ...sentMarks(result), ...seenBy(stage, live, result.sent, hide, step) },
   });
   const early = arrivalOf(result.id);
   if (early) void deliveryTurn(stage.channelId, early).catch((error: unknown) => console.error(`[wizmoni] whatsapp delivery ${stage.bot.name}: ${describeError(error)}`));
-  return { ok: true, id: result.id, plain: result.sent !== out };
+  return { ok: true, id: result.id, plain: out.type !== 'template' && result.sent !== out };
 }
 
 async function settled(stage: FlowStage, live: Live): Promise<void> {
@@ -432,7 +460,7 @@ export async function flowTurn(stage: FlowStage, message: WhatsAppIncoming, at =
     if (told?.state === 'handled') return told;
     if (flow && !told) {
       const word = `word:${flow.id}`;
-      if (!answered || !repeatedTap(answered, word, at, 0)) await beginFlow(stage, flow, 'word', word);
+      if (!answered || !repeatedTap(answered, word, at, 1)) await beginFlow(stage, flow, 'word', word);
       return { state: 'handled' };
     }
   }

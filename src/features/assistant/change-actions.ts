@@ -7,6 +7,7 @@ import { actionInputSchema, mergeConfig, stableJson } from '@/core/claude/consol
 import { describeError } from '@/core/format/errors';
 import { flowTemplate } from '@/core/flows/templates';
 import { ruleByKey } from '@/core/rules/catalog';
+import { placeTitle } from '@/core/security/block-places';
 import type { ActionRefs } from '@/services/assistant/actions';
 import { actionSnapshot, actionView, patchComponent } from '@/services/assistant/actions';
 import { audit } from '@/services/audit/log';
@@ -23,8 +24,9 @@ import { saveResourceAction } from '@/features/resources/actions';
 import type { Locale } from '@/shared/i18n/config';
 import { DEFAULT_LOCALE } from '@/shared/i18n/config';
 import { createTranslator, translateDynamic } from '@/shared/i18n/translate';
+import { blockAction, liftBlocksAction } from '@/features/security/block-actions';
 import type { ScanActionResult } from '@/features/security/scan-actions';
-import { blockAction, closeAttackAction, liftBlockAction, startProfileAction, startScanAction } from '@/features/security/scan-actions';
+import { closeAttackAction, startProfileAction, startScanAction } from '@/features/security/scan-actions';
 import { postStatusUpdateAction, saveStatusPageAction, setStatusDisplayAction } from '@/features/status/actions';
 
 interface Project {
@@ -127,15 +129,14 @@ async function run(project: Project, input: ActionInput, refs: ActionRefs): Prom
       );
     case 'security.block': {
       const { blocking } = await securitySettings(project.id);
-      return said(await blockAction(project.id, { addresses: refs.addresses ?? [], hours: input.hours ?? blocking.hours, reason: input.reason, attackId: refs.attackId ?? null }));
+      const outcome = await blockAction(project.id, { addresses: refs.addresses ?? [], hours: input.hours ?? blocking.hours, reason: input.reason, attackId: refs.attackId ?? null, placeIds: refs.placeIds ?? null });
+      if ('error' in outcome) return said(outcome);
+      const t = createTranslator(await readerLocale());
+      const problems = outcome.places.flatMap((place) => (place.state.problem ? [`${placeTitle(place, (key) => t(key))}: ${translateDynamic(t.locale, place.state.problem.key, place.state.problem.params, place.state.problem.key)}`] : []));
+      return problems.length && problems.length === outcome.places.length ? problems.join('\n') : null;
     }
-    case 'security.unblock': {
-      for (const id of refs.blockIds ?? []) {
-        const problem = await said(await liftBlockAction(project.id, id));
-        if (problem) return problem;
-      }
-      return null;
-    }
+    case 'security.unblock':
+      return said(await liftBlocksAction(project.id, { ids: refs.blockIds ?? [] }));
     case 'security.dismiss':
       return failed(await closeAttackAction(project.id, refs.attackId ?? '', input.note));
     case 'security.flow': {

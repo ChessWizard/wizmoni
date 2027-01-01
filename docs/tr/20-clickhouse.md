@@ -15,7 +15,7 @@ Bir ClickHouse kaynağı HTTP arayüzü üzerinden sistem tablolarından okunur.
 | Varsayılan veritabanı | Bir ifade veritabanı belirtmediğinde Explorer'ın SQL'inin çalıştığı yer |
 | TLS | Özel bir CA için güven ve sunucu istemcileri kontrol ediyorsa bir istemci sertifikası |
 | Cluster adı | Sunucu bir ClickHouse cluster'ının parçasıysa `remote_servers` içindeki adı; Explorer'ın Cluster'lar sorusu o zaman yalnızca bu cluster'ın sunucularını gösterir |
-| Nerede çalışıyor | Compute Engine, Kubernetes, Docker ya da tanımsız: logları, platform sorularını, disk snapshot'larını ve tanım yedeklerini belirler |
+| Nerede çalışıyor | Google Cloud, AWS ya da Azure'da bir sanal makine, ECS, Container Apps, Kubernetes, Docker ya da tanımsız: logları, platform sorularını, disk snapshot'larını ve tanım yedeklerini belirler ([her birinin verdikleri](48-clouds.md#veritabanları-önbellekler-ve-makineler)) |
 
 Explorer'ın SQL konsolu, profili zaten salt okunur olan bir kullanıcıyla da çalışır: böyle bir kullanıcının değiştiremeyeceği ayarları o zaman göndermez.
 

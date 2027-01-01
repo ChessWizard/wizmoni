@@ -49,6 +49,7 @@ import { IncidentStatusChip, incidentTitle } from './shared';
 import { ArchiveDialog } from '@/features/insights/components/finding-lifecycle';
 import { DeployChange } from '@/features/reliability/components/deploys-view';
 import { AttachField } from '@/features/claude-files/components/attach';
+import { ExportMenu } from '@/features/claude-files/components/export-menu';
 import { useAttachments } from '@/features/claude-files/use-attachments';
 
 
@@ -699,7 +700,12 @@ function PostmortemPanel({ detail, projectId, onEdit }: { detail: IncidentDetail
     <Panel
       title={t('incident.postmortem')}
       icon="book"
-      actions={state ? <Chip tone={state === 'final' ? 'ok' : state === 'failed' ? 'crit' : state === 'drafting' ? 'info' : 'muted'}>{t(`postmortem.status.${state}` as MessageKey)}</Chip> : null}
+      actions={
+        <span className="row" style={{ gap: 6 }}>
+          {state ? <Chip tone={state === 'final' ? 'ok' : state === 'failed' ? 'crit' : state === 'drafting' ? 'info' : 'muted'}>{t(`postmortem.status.${state}` as MessageKey)}</Chip> : null}
+          {detail.postmortem.markdown ? <ExportMenu of="postmortem" id={detail.id} /> : null}
+        </span>
+      }
     >
       <div className="stack">
         {state === 'drafting' ? (

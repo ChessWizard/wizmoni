@@ -7,6 +7,7 @@ import { isPanelPath } from '@/shared/lib/paths';
 import type { IconName } from './icons';
 import { Icon } from './icons';
 import { Fence, NoteBlock } from './rich/fence';
+import { TableTools } from './rich/table-tools';
 
 /**
  * A small Markdown reader for assistant answers. It builds React elements and never
@@ -139,31 +140,34 @@ function BlockNode({ block, streaming }: { block: Block; streaming: boolean }) {
     }
     case 'table':
       return (
-        <div className="table-wrap" tabIndex={0}>
-          <table>
-            {block.head.some((cell) => inlineText(cell).trim()) ? (
-              <thead>
-                <tr>
-                  {block.head.map((cell, index) => (
-                    <th key={index} style={{ textAlign: block.align[index] ?? undefined }}>
-                      <InlineNodes nodes={cell} />
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-            ) : null}
-            <tbody>
-              {block.rows.map((row, rowIndex) => (
-                <tr key={rowIndex}>
-                  {row.map((cell, index) => (
-                    <td key={index} style={{ textAlign: block.align[index] ?? undefined }}>
-                      <InlineNodes nodes={cell} />
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="md-table">
+          {streaming ? null : <TableTools head={block.head} rows={block.rows} />}
+          <div className="table-wrap" tabIndex={0}>
+            <table>
+              {block.head.some((cell) => inlineText(cell).trim()) ? (
+                <thead>
+                  <tr>
+                    {block.head.map((cell, index) => (
+                      <th key={index} style={{ textAlign: block.align[index] ?? undefined }}>
+                        <InlineNodes nodes={cell} />
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+              ) : null}
+              <tbody>
+                {block.rows.map((row, rowIndex) => (
+                  <tr key={rowIndex}>
+                    {row.map((cell, index) => (
+                      <td key={index} style={{ textAlign: block.align[index] ?? undefined }}>
+                        <InlineNodes nodes={cell} />
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       );
     case 'code':

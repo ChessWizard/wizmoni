@@ -97,6 +97,5 @@ export function billingLine(row: Record<string, string | null>): BillingLine | n
   };
 }
 
-export const SYNC_EVERY_MS = 6 * 3_600_000;
 export const FULL_EVERY_MS = 24 * 3_600_000;
 export const RECENT_DAYS = 7;

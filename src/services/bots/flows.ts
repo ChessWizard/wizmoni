@@ -349,7 +349,7 @@ export async function saveRun(run: FlowRun, flows: ReadonlyMap<string, FlowView>
   await prisma.$transaction([
     prisma.botFlowRun.update({
       where: { id: run.id },
-      data: { status: run.status, step: run.state.step, state, sealed, error: run.error?.slice(0, 500) ?? null, wakeAt: wakeAt === null ? null : new Date(wakeAt), endedAt: run.status === 'active' ? null : at },
+      data: { status: run.status, step: run.state.step, state, sealed, error: run.error?.slice(0, 2000) ?? null, wakeAt: wakeAt === null ? null : new Date(wakeAt), endedAt: run.status === 'active' ? null : at },
     }),
     ...visits.map((visit) =>
       prisma.botFlowVisit.upsert({

@@ -76,6 +76,17 @@ function distinct<T extends { id: string }>(list: readonly T[], taken: Set<strin
   });
 }
 
+function keptValues(step: StepOf<'template'>, buttons: readonly { id: string }[], cards: readonly { id: string }[]): Record<string, string> {
+  const values = { ...step.values };
+  const copy = (part: string, before: string, after: string) => {
+    if (before === after) return;
+    for (const [key, value] of Object.entries(step.values)) if (key === `${part}.${before}` || key.startsWith(`${part}.${before}.`)) values[`${part}.${after}${key.slice(part.length + 1 + before.length)}`] = value;
+  };
+  buttons.forEach((button, index) => copy('button', step.buttons[index].id, button.id));
+  cards.forEach((card, index) => copy('card', step.cards[index].id, card.id));
+  return values;
+}
+
 export function distinctOptions(step: FlowStep): FlowStep {
   const taken = new Set<string>();
   if (step.kind === 'message') {
@@ -85,7 +96,11 @@ export function distinctOptions(step: FlowStep): FlowStep {
     if (action.type === 'cards') return { ...step, action: { ...action, cards: distinct(action.cards, new Set()).map((card) => ({ ...card, options: distinct(card.options, taken) })) } };
     return step;
   }
-  if (step.kind === 'template') return { ...step, buttons: distinct(step.buttons, taken), cards: distinct(step.cards, new Set()).map((card) => ({ ...card, options: distinct(card.options, taken) })) };
+  if (step.kind === 'template') {
+    const buttons = distinct(step.buttons, taken);
+    const cards = distinct(step.cards, new Set());
+    return { ...step, buttons, cards: cards.map((card) => ({ ...card, options: distinct(card.options, taken) })), values: keptValues(step, buttons, cards) };
+  }
   if (step.kind === 'branch') return { ...step, rules: distinct(step.rules, taken) };
   if (step.kind === 'claude') return { ...step, options: distinct(step.options, taken) };
   return step;

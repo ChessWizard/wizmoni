@@ -61,7 +61,7 @@ describe('whatsapp webhooks', () => {
 
 describe('whatsapp settings', () => {
   it('parses settings with defaults and rejects what Meta would not accept', () => {
-    expect(whatsappSettingsSchema.parse({ phoneNumberId: NUMBER })).toEqual({ via: 'meta', phoneNumberId: NUMBER, phone: '', graphVersion: 'v24.0', contacts: 'anyone', allowList: [], defaultProjectId: null, webhookBase: '' });
+    expect(whatsappSettingsSchema.parse({ phoneNumberId: NUMBER })).toEqual({ via: 'meta', phoneNumberId: NUMBER, phone: '', graphVersion: 'v24.0', wabaId: '', contacts: 'anyone', allowList: [], defaultProjectId: null, webhookBase: '' });
     const issue = (input: object) => whatsappSettingsSchema.safeParse(input).error?.issues[0]?.message;
     expect(issue({ phoneNumberId: '+90 555' })).toBe('whatsapp.error.phoneNumberId');
     expect(issue({ phoneNumberId: NUMBER, graphVersion: '24' })).toBe('whatsapp.error.version');
@@ -158,7 +158,7 @@ describe('whatsapp transport', () => {
       url: `https://graph.facebook.com/v24.0/${NUMBER}/messages`,
       method: 'POST',
       auth: 'Bearer EAA-token',
-      body: { messaging_product: 'whatsapp', recipient_type: 'individual', to: '905551112233', type: 'text', text: { body: 'Merhaba', preview_url: false } },
+      body: { messaging_product: 'whatsapp', recipient_type: 'individual', to: '+905551112233', type: 'text', text: { body: 'Merhaba', preview_url: false } },
     });
     expect(calls[1].body).toMatchObject({ recipient: 'TR.88812345', text: { body: 'Hidden' } });
     expect(calls[1].body).not.toHaveProperty('to');
@@ -277,10 +277,10 @@ describe('whatsapp through gateway', () => {
     await client.markRead('wamid.IN', true);
     await checkGatewayKey('sk_test_key', '905551234567');
     expect(calls).toHaveLength(3);
-    expect(calls[0]).toEqual({ url: `${gatewayApiBase()}/wa/message`, auth: 'Bearer sk_test_key', body: { messaging_product: 'whatsapp', recipient_type: 'individual', to: '905551112233', type: 'text', text: { body: 'Merhaba', preview_url: false } } });
+    expect(calls[0]).toEqual({ url: `${gatewayApiBase()}/wa/message`, auth: 'Bearer sk_test_key', body: { messaging_product: 'whatsapp', recipient_type: 'individual', to: '+905551112233', type: 'text', text: { body: 'Merhaba', preview_url: false } } });
     expect(calls[1].body).toMatchObject({ recipient: 'TR.88812345' });
     expect(calls[1].body).not.toHaveProperty('to');
-    expect(calls[2]).toMatchObject({ url: `${gatewayApiBase()}/wa/message?is_fake=true`, body: { to: '905551234567', type: 'text' } });
+    expect(calls[2]).toMatchObject({ url: `${gatewayApiBase()}/wa/message?is_fake=true`, body: { to: '+905551234567', type: 'text' } });
   });
 
   it('reports Gateway errors and tells key problems apart', async () => {
@@ -335,7 +335,7 @@ describe('Gateway address from the environment', () => {
       urls.push(url);
       return new Response(JSON.stringify({ isSuccess: true, data: { messages: [{ id: 'wamid.X' }] } }), { status: 200 });
     });
-    await expect(gatewaySend('sk_test_key_long_enough', { to: '905551112233' })).resolves.toBe('wamid.X');
+    await expect(gatewaySend('sk_test_key_long_enough', { to: '905551112233' })).resolves.toEqual({ id: 'wamid.X', held: false });
     expect(urls).toEqual(['https://gateway.example.com/api/v2.1/wa/message']);
   });
 

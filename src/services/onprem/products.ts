@@ -2,8 +2,9 @@ import type { Prisma, Product } from '@prisma/client';
 import { slugify } from '@/core/projects/slug';
 import type { LicencePlan } from '@/core/onprem/licence';
 import type { ProductInput, RegistrySettings } from '@/core/onprem/model';
-import { PUBLISH_PREFIX, registryOf } from '@/core/onprem/model';
+import { PUBLISH_PREFIX, registryCloud, registryOf } from '@/core/onprem/model';
 import type { PlaceSettings } from '@/core/onprem/tool';
+import { cloudOfConnection } from '@/core/providers/registry';
 import { encryptSecret } from '@/services/auth/crypto';
 import { prisma } from '@/services/db/client';
 import { digestOf, newToken } from './crypto';
@@ -51,15 +52,16 @@ export function savePlans(id: string, plans: readonly LicencePlan[]): Promise<Pr
 
 export async function saveRegistry(id: string, input: RegistrySettings, extra: { credentialId: string | null; secret: string | null }): Promise<Product> {
   const product = await productOf(id);
-  if (input.kind === 'gcp') {
+  const cloud = registryCloud(input.kind);
+  if (cloud) {
     const credential = extra.credentialId ? await prisma.credential.findUnique({ where: { id: extra.credentialId }, select: { kind: true } }) : null;
-    if (!credential?.kind.startsWith('gcp-')) throw new OnpremError('products.error.registryCredential');
+    if (cloudOfConnection(credential?.kind) !== cloud) throw new OnpremError('products.error.registryCredential');
   }
   const before = registryOf(product.registry);
   const keeps = input.kind === 'login' && !extra.secret && before.kind === 'login' && before.host === input.host && before.username === input.username ? product.registrySecret : null;
   const secret = input.kind === 'login' ? (extra.secret ? encryptSecret(extra.secret) : keeps) : null;
   if (input.kind === 'login' && !secret) throw new OnpremError('products.error.registrySecret');
-  return prisma.product.update({ where: { id }, data: { registry: input, credentialId: input.kind === 'gcp' ? extra.credentialId : null, registrySecret: secret } });
+  return prisma.product.update({ where: { id }, data: { registry: input, credentialId: cloud ? extra.credentialId : null, registrySecret: secret } });
 }
 
 export async function createPublishToken(id: string): Promise<{ token: string; product: Product }> {

@@ -4,7 +4,7 @@
 
 # Sunucuda çalıştırmak
 
-Yayınlanan imaj konsolu, arka plan işlerini, `nats` CLI'ını, Compose'lu Docker CLI'ını, SFTP yedek hedefleri için `sftp` ve `ssh-keyscan`'i, PostgreSQL yedekleri için PostgreSQL 17 istemcisini (`pg_dump`, `pg_dumpall`) ve kendi veritabanını göstermediğin sürece PostgreSQL 17'yi taşır. Tek etiket hem `linux/amd64` hem `linux/arm64` içerir; aynı komut bir Debian sunucusunda, bir Mac'te ve bir Windows makinesinde çalışır.
+Yayınlanan imaj konsolu, arka plan işlerini, SDK için [API sunucusunu](#api-sunucusu), `nats` CLI'ını, Compose'lu Docker CLI'ını, SFTP yedek hedefleri için `sftp` ve `ssh-keyscan`'i, PostgreSQL yedekleri için PostgreSQL 17 istemcisini (`pg_dump`, `pg_dumpall`) ve kendi veritabanını göstermediğin sürece PostgreSQL 17'yi taşır. Tek etiket hem `linux/amd64` hem `linux/arm64` içerir; aynı komut bir Debian sunucusunda, bir Mac'te ve bir Windows makinesinde çalışır.
 
 ## Docker Hub'daki imaj
 
@@ -187,6 +187,7 @@ Bunları kurulum klasöründe çalıştır: Linux sunucuda `/opt/wizmoni` (`sudo
 | `--domain AD` | `-Domain` | Bu alan adı için Caddy üzerinden HTTPS, sertifika Let's Encrypt'ten |
 | `--database MOD` | `-Database` | `embedded` (varsayılan), `postgres`, `timescaledb` ya da `external` |
 | `--database-url URL` | `-DatabaseUrl` | `external` için veritabanı |
+| `--conversations YER` | `-Conversations` | `wizmoni` (varsayılan) ya da on milyonlarca mesaj için `clickhouse` ([Konuşmalar için ClickHouse](#konuşmalar-için-clickhouse)) |
 | `--owner-email`, `--owner-name` | `-OwnerEmail`, `-OwnerName` | İlk sahip; parola sorulur ya da `WIZMONI_OWNER_PASSWORD`'den okunur |
 | `--docker-socket` | `-DockerSocket` | wizmoni'nin bu makinedeki Docker container'larını okumasına ve ölçeklemesine izin verir |
 | `--install-docker` | | Önce Docker Engine ve Compose'u kurar (Debian, Ubuntu) |
@@ -217,7 +218,7 @@ Kendi değişikliklerin (ek volume'lar, kaynak sınırları, etiketler) yanında
 
 `--domain wizmoni.ornek.com` öne Caddy ekler: sertifikayı kendisi alır ve yeniler, konsolu 127.0.0.1'e bağlar, `WIZMONI_URL` ve `WIZMONI_SECURE_COOKIES` değerlerini ayarlar. Alan adının DNS kaydı sunucuyu göstermeli, 80 ve 443 portları açık olmalı. Elle: `.env` içinde `COMPOSE_PROFILES=https`, `WIZMONI_DOMAIN`, `WIZMONI_URL=https://...`, `WIZMONI_BIND=127.0.0.1` ve `WIZMONI_SECURE_COOKIES=true`.
 
-Kendi proxy'nin (nginx, Traefik, bir yük dengeleyici) arkasında 3200 portuna yönlendir, proxy aynı makinedeyse `WIZMONI_BIND=127.0.0.1` tut, `WIZMONI_URL` ve `WIZMONI_SECURE_COOKIES=true` ayarla. Proxy 32 MB'lık yüklemeleri kabul etsin, çünkü insanlar Claude'a [dosya](11-assistant.md#dosyalar-grafikler-ve-çizimler) ekler ve [bot](38-bots.md#botu-yedeklemek-ve-taşımak) içe aktarır; nginx, `client_max_body_size` başka bir şey söylemedikçe yalnızca 1 MB kabul eder.
+Kendi proxy'nin (nginx, Traefik, bir yük dengeleyici) arkasında 3200 portuna yönlendir, proxy aynı makinedeyse `WIZMONI_BIND=127.0.0.1` tut, `WIZMONI_URL` ve `WIZMONI_SECURE_COOKIES=true` ayarla. Proxy 100 MB'lık yüklemeleri kabul etsin, çünkü insanlar Claude'a [dosya](11-assistant.md#dosyalar-grafikler-ve-çizimler) ekler ve [bot](38-bots.md#botu-yedeklemek-ve-taşımak) içe aktarır; nginx, `client_max_body_size` başka bir şey söylemedikçe yalnızca 1 MB kabul eder.
 
 ## Bir yol altında, nginx arkasında
 
@@ -251,7 +252,7 @@ location = /wizmoni {
 }
 
 location /wizmoni/ {
-    client_max_body_size 32m;
+    client_max_body_size 100m;
     proxy_pass http://127.0.0.1:3200;
     proxy_http_version 1.1;
     proxy_set_header Host $host;
@@ -260,7 +261,56 @@ location /wizmoni/ {
 }
 ```
 
-`proxy_pass` bir yol belirtmediği için nginx `/wizmoni/...` isteklerini olduğu gibi iletir. Değişikliği `sudo nginx -t && sudo systemctl reload nginx` ile denetle ve yükle. `Host` başlığı insanların açtığı adres olmalı; konsol başka bir adresten gönderilen formu reddeder. `client_max_body_size` insanların ne kadar yükleyebileceğidir: logo için 4 MB, Claude'a verilen dosyalar için 25 MB, dosyadan gelen bir bot için 32 MB. Hiçbir isteğin uzun süre açık kalması gerekmez: Claude'un 20 saniyeden uzun süren işleri (pano planlamak, pipeline teşhisi, pull request incelemesi ya da etki analizi, workflow taslağı, çakışma önerisi) sunucuda sürer ve tarayıcı yanıtı en çok 20 saniyelik turlarla alır; asistanın akışı da her 15 saniyede bir canlılık satırı gönderir. Bu yüzden nginx'in varsayılan 60 saniyelik zaman aşımı ve Cloudflare gibi bir proxy'nin 100 saniyesi yeterlidir. Yolu sonradan değiştirmek, `--base-path`'i (ya da `WIZMONI_BASE_PATH`'i) ve nginx bloklarını birlikte değiştirmek demektir; container yeni yolla yeniden oluşturulur.
+`proxy_pass` bir yol belirtmediği için nginx `/wizmoni/...` isteklerini olduğu gibi iletir. Değişikliği `sudo nginx -t && sudo systemctl reload nginx` ile denetle ve yükle. `Host` başlığı insanların açtığı adres olmalı; konsol başka bir adresten gönderilen formu reddeder. `client_max_body_size` insanların ne kadar yükleyebileceğidir: logo için 4 MB, dosyadan gelen bir bot için 32 MB, Claude'a verilen bir dosya için 90 MB. Hiçbir isteğin uzun süre açık kalması gerekmez: Claude'un 20 saniyeden uzun süren işleri (pano planlamak, pipeline teşhisi, pull request incelemesi ya da etki analizi, workflow taslağı, çakışma önerisi) sunucuda sürer ve tarayıcı yanıtı en çok 20 saniyelik turlarla alır; asistanın akışı da her 15 saniyede bir canlılık satırı gönderir. Bu yüzden nginx'in varsayılan 60 saniyelik zaman aşımı ve Cloudflare gibi bir proxy'nin 100 saniyesi yeterlidir. Yolu sonradan değiştirmek, `--base-path`'i (ya da `WIZMONI_BASE_PATH`'i) ve nginx bloklarını birlikte değiştirmek demektir; container yeni yolla yeniden oluşturulur.
+
+## API sunucusu
+
+[`@wizmoni/sdk`](47-api-sdk.md) ve kendi programlarının kullandığı API, imajın içindeki ikinci bir programdır. 3201 portunda cevap verir, konsolun veritabanını ve `AUTH_SECRET` değerini paylaşır; sen açana kadar kapalıdır.
+
+**Konsolun container'ında**, en kolay yol: `.env` içinde `WIZMONI_API=on` yaz, sonra `docker compose up -d`. API durursa kendiliğinden yeniden başlar, konsol etkilenmez.
+
+**Kendi container'larında**, yoğun trafik için. Bunun için yerleşik olandan başka bir veritabanı gerekir:
+
+```bash
+# .env
+WIZMONI_API=off
+COMPOSE_PROFILES=https,postgres,api
+WIZMONI_API_UPSTREAM=api
+```
+
+```bash
+docker compose up -d --scale api=3
+```
+
+Her kopya kendi başına çalışır; sınırlar, oturumlar ve yinelenen istekler veritabanı üzerinden ortaktır. Başka makinelerde ya da Kubernetes'te imajı `node api/server.mjs` komutu, `DATABASE_URL` ve konsolun `AUTH_SECRET` değeriyle çalıştır; canlılık ve hazır olma kontrollerini `/health` ve `/ready` yollarına gönder. Kopyaları konsolla birlikte güncelle; migration'ları konsol uygular.
+
+| Ayar | Varsayılan | Etkisi |
+|---|---|---|
+| `WIZMONI_API` | `off` | `on` API'yi konsolun yanında çalıştırır |
+| `WIZMONI_API_PORT` | boş | Konsolun yanındaki API'nin makinedeki portu; boşsa boştaki herhangi biri |
+| `WIZMONI_API_PORTS` | boş | `api` profilinin container'ları için portlar, örneğin `3211-3219` |
+| `WIZMONI_API_BIND` | `127.0.0.1` | Bu portların yayınlandığı adres |
+| `WIZMONI_API_URL` | boş | API konsolun alan adında değilse dış adresi, örneğin `https://api.ornek.com` |
+| `WIZMONI_API_TRUST_PROXY` | `off` | `X-Forwarded-For` yazan bir proxy'nin arkasında `on`; böylece sınırlar ve izin verilen adresler proxy'yi değil çağıranı görür |
+| `WIZMONI_API_RATE` | `1200` | Her gizli anahtar için dakikadaki istek |
+| `WIZMONI_API_LOG` | `on` | Her istek için, içeriği olmadan bir satır |
+
+`https` profili alan adındaki `/v1` yolunu API'ye kendisi gönderir; yanında `WIZMONI_API_TRUST_PROXY=on` ayarla. Kendi nginx'inde, `WIZMONI_API_PORT=3201` ile:
+
+```nginx
+location /v1/ {
+    client_max_body_size 110m;
+    proxy_pass http://127.0.0.1:3201;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_buffering off;
+    proxy_read_timeout 1h;
+}
+```
+
+Konsol bir yol altında sunulsa da `/v1` alan adının kökünde kalır. `WIZMONI_API_TRUST_PROXY=on` ayarını yalnızca her istek proxy üzerinden geliyorsa kullan: proxy yoksa herkes bu başlığı kendisi yazıp başka bir adresmiş gibi davranabilir.
 
 ## Veritabanı
 
@@ -272,6 +322,20 @@ location /wizmoni/ {
 | `external` | Hiçbir şey; `DATABASE_URL` senin sunucunu gösterir | Yönetilen veritabanları (Cloud SQL, RDS) ve mevcut kümeler |
 
 İlk açılıştan önce seç: metrik deposu motorunu kurulurken seçer, sonradan değiştirmek boş bir veritabanıyla başlar (betik bunu yapmadan önce sorar). Kendine ait bir veritabanında konsol açılışta onu bir dakikaya kadar bekler. Yerleşik PostgreSQL'siz bir imaj için `--build-arg EMBEDDED_POSTGRES=false` ile derle. Bkz. [Veri nerede tutulur](16-data.md).
+
+## Konuşmalar için ClickHouse
+
+Botların konuşmaları wizmoni'nin veritabanında durur. On milyonlarca mesaj için eskileri ClickHouse'a taşıt:
+
+```bash
+sudo sh /opt/wizmoni/install.sh --conversations clickhouse
+```
+
+Windows'ta kurulum klasöründen `install.ps1 -Conversations clickhouse`. Yeni kurulumda da çalışan bir kurulumda da olur: konsolun yanında, parolası üretilmiş ve yalnızca diğer container'ların ulaşabildiği bir `clickhouse` container'ı başlar. Sonra onu **Saklama** altında bir bot için seç ([On milyonlarca mesaj](38-bots.md#on-milyonlarca-mesaj)). `--docker-socket` ile oradan tek tıkla da kurabilirsin.
+
+- **Bellek:** `.env` içinde `CLICKHOUSE_MEMORY`, varsayılan olarak en fazla 4 GB. Hiçbir şey olmazken yaklaşık 100 MB kullanır.
+- **Elle:** `COMPOSE_PROFILES`'a `clickhouse` ekle, `CLICKHOUSE_PASSWORD` (harf ve rakam) ile `WIZMONI_CONVERSATIONS_URL=http://wizmoni:<parola>@clickhouse:8123/wizmoni` değerlerini yaz, sonra `docker compose up -d`.
+- **Geri dönmek:** önce onu kullanan her bot için **wizmoni'de** seçeneğini seç ve mesajların geri gelmesini bekle. Ardından `--conversations wizmoni` onu durdurur; volume kalır.
 
 ## Güncellemeler
 
@@ -294,6 +358,8 @@ docker compose start wizmoni
 ```
 
 Geri yükleme bunun tersidir: boş bir volume'a (`/data` içine `tar xzf`), sonra `docker compose up -d`. Durdurmadan yerleşik veritabanının SQL dökümü de olur: `docker compose exec -T wizmoni su-exec postgres pg_dump wizmoni > wizmoni.sql`; yanında `/data/auth-secret`'ın bir kopyasını sakla. `postgres` profiliyle o servisin veritabanını aynı yolla dök ve gizli anahtar için `wizmoni_data` volume'unu yedekle.
+
+ClickHouse eski konuşmaları ayrı bir volume'da tutar: kurulum betiğiyle `wizmoni_clickhouse`, panelden `wizmoni-clickhouse`. Onu da container'ı durdurup yaklaşık aynı anda yedekle. Botlar bu sırada cevap vermeyi sürdürür, yeni gelenler oraya sonradan yazılır.
 
 ## Docker worker'ları
 

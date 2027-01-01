@@ -114,7 +114,7 @@ describe('console themes', () => {
 
   it('starts at the original look and survives a stored value it does not know', () => {
     expect(parseAppearance(null)).toEqual({ look: 'observatory', mode: 'dark', changedAt: null, changedBy: null });
-    expect(parseAppearance({ look: 'neon', mode: 'system', changedAt: 5, changedBy: 'Ada' })).toEqual({ look: 'observatory', mode: 'system', changedAt: 5, changedBy: 'Ada' });
+    expect(parseAppearance({ look: 'neon', mode: 'system', changedAt: 5, changedBy: 'Wizard' })).toEqual({ look: 'observatory', mode: 'system', changedAt: 5, changedBy: 'Wizard' });
     expect(appearanceInputSchema.safeParse({ look: 'neon', mode: 'dark' }).success).toBe(false);
   });
 

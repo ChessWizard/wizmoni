@@ -6,6 +6,7 @@ import { useAllowed } from '@/features/access/components/access-provider';
 import type { InstallationView, MailView, OnpremView } from '@/services/onprem/view';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
+import { Choices } from '@/shared/ui/choices';
 import { Icon } from '@/shared/ui/icons';
 import { Modal } from '@/shared/ui/interactive';
 import type { Tone } from '@/shared/ui/primitives';
@@ -13,7 +14,7 @@ import { Chip, Kv, Panel } from '@/shared/ui/primitives';
 import { removeInstallationAction, saveOwnPlaceAction } from '../actions';
 import { InstallationForm } from './installation-form';
 import type { Flash } from './onprem-bits';
-import { AccessMark, Choices, Problem, useRun, useSince, useWhen } from './onprem-bits';
+import { AccessMark, Problem, useRun, useSince, useWhen } from './onprem-bits';
 import { PlaceFields } from './place-fields';
 
 const MAIL_TONE: Record<MailView['kind'], Tone> = { licence: 'ok', expiry: 'warn', updates: 'warn', release: 'accent', approval: 'info', result: 'muted' };

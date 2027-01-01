@@ -1,22 +1,25 @@
 import type { EnvRequest } from '@prisma/client';
 import { allows, parseClaims } from '@/core/auth/claims';
-import type { EntryInput, ImportInput, TargetKind } from '@/core/environments/model';
-import { canDecide } from '@/core/environments/model';
+import type { AdoptPick, CopyInput, EntryInput, ImportInput, RequestFact, TargetKind } from '@/core/environments/model';
+import { canDecide, kindOf } from '@/core/environments/model';
 import { restartsRuntime } from '@/core/environments/plan';
 import { projectMembers } from '@/services/auth/access';
 import { accessWithin, roleTemplates } from '@/services/auth/claims';
 import { decryptJson, encryptJson } from '@/services/auth/crypto';
 import { prisma } from '@/services/db/client';
 import { notify } from '@/services/notifications/notify';
-import { deliverTarget } from './deliver';
+import { copyEntries, copySource } from './bulk';
+import { adoptValues, deliverTarget } from './deliver';
 import { EnvError, envFailure } from './errors';
 import { environmentOf, importEntries, saveEntry } from './manage';
 import type { EnvironmentWithStore } from './values';
-import { removeEntries, valueAt, writeValues } from './values';
+import { currentValues, removeEntries, valueAt, writeValues } from './values';
 
 export type EnvChange =
   | { op: 'save'; id: string | null; input: EntryInput }
   | { op: 'import'; input: ImportInput }
+  | { op: 'copy'; input: CopyInput }
+  | { op: 'adopt'; targetId: string; picks: AdoptPick[] }
   | { op: 'delete'; ids: string[] }
   | { op: 'restore'; id: string; version: number }
   | { op: 'deliver'; targetId: string };
@@ -27,34 +30,67 @@ export interface ChangeSummary {
   value: string | null;
   target: string | null;
   targetId: string | null;
+  from: string | null;
   restarts: boolean;
   version: number | null;
   secrets: boolean;
+  variables: boolean;
+  settings: { name: string; value: string }[];
+  facts: RequestFact[];
 }
 
 const SHOWN_VALUE = 300;
+const shownValue = (value: string) => (value.length > SHOWN_VALUE ? `${value.slice(0, SHOWN_VALUE)}…` : value);
 
 async function entriesOf(environment: EnvironmentWithStore, ids: readonly string[]) {
-  const entries = await prisma.envEntry.findMany({ where: { environmentId: environment.id, id: { in: [...ids] } } });
+  const entries = await prisma.envEntry.findMany({ where: { environmentId: environment.id, id: { in: [...ids] } }, orderBy: { key: 'asc' } });
   if (!entries.length) throw new EnvError('env.error.entryMissing');
   return entries;
 }
 
+async function targetOf(environment: EnvironmentWithStore, id: string) {
+  const target = await prisma.envTarget.findFirst({ where: { id, environmentId: environment.id } });
+  if (!target) throw new EnvError('env.error.targetMissing');
+  return target;
+}
+
+/** The kinds of value a change of several names touches: those it brings and those it replaces. */
+async function kindsTouched(environment: EnvironmentWithStore, brought: readonly { key: string; kind: string }[], overwrite: boolean): Promise<Pick<ChangeSummary, 'secrets' | 'variables' | 'facts'>> {
+  const replaced = await prisma.envEntry.findMany({ where: { environmentId: environment.id, key: { in: brought.map((item) => item.key) }, ...(overwrite ? {} : { version: 0 }) }, select: { kind: true, version: true } });
+  const kinds = [...brought, ...replaced].map((item) => item.kind);
+  return { secrets: kinds.includes('secret'), variables: kinds.includes('variable'), facts: replaced.some((entry) => entry.version > 0) ? ['overwrites'] : [] };
+}
+
 export async function describeChange(environment: EnvironmentWithStore, change: EnvChange): Promise<ChangeSummary> {
-  const base = { op: change.op, value: null, target: null, targetId: null, restarts: false, version: null, secrets: true };
+  const base = { op: change.op, value: null, target: null, targetId: null, from: null, restarts: false, version: null, secrets: true, variables: true, settings: [], facts: [] };
   if (change.op === 'save') {
     const current = change.id ? (await entriesOf(environment, [change.id]))[0] : null;
     const value = change.input.type === 'config' ? change.input.value : null;
-    return { ...base, names: [current?.key ?? change.input.key], value: value && value.length > SHOWN_VALUE ? `${value.slice(0, SHOWN_VALUE)}…` : value, secrets: change.input.type !== 'config' || current?.kind === 'secret' };
+    return { ...base, names: [current?.key ?? change.input.key], value: value === null ? null : shownValue(value), secrets: change.input.type !== 'config' || current?.kind === 'secret', variables: change.input.type === 'config' || current?.kind === 'variable' };
   }
-  if (change.op === 'import') return { ...base, names: change.input.entries.map((entry) => entry.key), secrets: change.input.entries.some((entry) => entry.type !== 'config') };
+  if (change.op === 'import') {
+    const { entries, overwrite } = change.input;
+    const settings = entries.filter((entry) => kindOf(entry.type) === 'variable').map((entry) => ({ name: entry.key, value: shownValue(entry.value) }));
+    return { ...base, names: entries.map((entry) => entry.key), settings, ...(await kindsTouched(environment, entries.map((entry) => ({ key: entry.key, kind: kindOf(entry.type) })), overwrite)) };
+  }
+  if (change.op === 'copy') {
+    const { overwrite, secrets } = change.input;
+    const source = await copySource(environment, change.input);
+    const plain = await currentValues(source.environment, source.entries.filter((entry) => entry.kind === 'variable'));
+    const touched = await kindsTouched(environment, source.entries, overwrite);
+    const brings: RequestFact[] = source.entries.some((entry) => entry.kind === 'secret') ? [secrets ? 'secretValues' : 'secretNames'] : [];
+    return { ...base, names: source.entries.map((entry) => entry.key), from: source.environment.name, settings: plain.map((item) => ({ name: item.entry.key, value: shownValue(item.value) })), ...touched, facts: [...touched.facts, ...brings] };
+  }
+  if (change.op === 'adopt') {
+    const target = await targetOf(environment, change.targetId);
+    return { ...base, names: change.picks.map((pick) => pick.name), target: target.name, targetId: target.id, ...(await kindsTouched(environment, change.picks.map((pick) => ({ key: pick.name, kind: kindOf(pick.type) })), false)) };
+  }
   if (change.op === 'deliver') {
-    const target = await prisma.envTarget.findFirst({ where: { id: change.targetId, environmentId: environment.id } });
-    if (!target) throw new EnvError('env.error.targetMissing');
+    const target = await targetOf(environment, change.targetId);
     return { ...base, names: [], target: target.name, targetId: target.id, restarts: restartsRuntime(target.kind as TargetKind), secrets: target.secrets };
   }
   const entries = await entriesOf(environment, change.op === 'delete' ? change.ids : [change.id]);
-  return { ...base, names: entries.map((entry) => entry.key), version: change.op === 'restore' ? change.version : null, secrets: entries.some((entry) => entry.kind === 'secret') };
+  return { ...base, names: entries.map((entry) => entry.key), version: change.op === 'restore' ? change.version : null, secrets: entries.some((entry) => entry.kind === 'secret'), variables: entries.some((entry) => entry.kind === 'variable') };
 }
 
 export interface AppliedChange {
@@ -84,9 +120,13 @@ export async function applyChange(environment: EnvironmentWithStore, change: Env
     const saved = await saveEntry(environment, change.id, change.input, actor);
     return { names: [saved.key], detail: { version: saved.version, created: saved.created, changed: saved.changed } };
   }
-  if (change.op === 'import') {
-    const outcome = await importEntries(environment, change.input, actor);
+  if (change.op === 'import' || change.op === 'copy') {
+    const outcome = change.op === 'import' ? await importEntries(environment, change.input, actor) : await copyEntries(environment, change.input, actor);
     return { names: [...outcome.created, ...outcome.changed], detail: { created: outcome.created.length, changed: outcome.changed.length, kept: outcome.kept.length } };
+  }
+  if (change.op === 'adopt') {
+    const names = await adoptValues((await targetOf(environment, change.targetId)).id, change.picks, actor);
+    return { names, detail: { created: names.length } };
   }
   if (change.op === 'deliver') {
     const work = deliverTarget(change.targetId, actor).then((outcome) => ({ names: outcome.changes.map((item) => item.name), detail: { deliveryId: outcome.id, changes: outcome.changes.length } }));

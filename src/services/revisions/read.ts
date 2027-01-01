@@ -1,13 +1,16 @@
 import { describeError } from '@/core/format/errors';
 import type { SplitEntry } from '@/core/revisions/split';
-import type { RevisionConfig, RunResourceState, RunTemplate, SplitTarget } from '@/core/revisions/template';
+import type { RunResourceState, RunTemplate, SplitTarget } from '@/core/revisions/template';
 import { currentSplit, deleteRefusal, keepTags, revisionConfig } from '@/core/revisions/template';
+import type { RevisionAbilities, RevisionsView } from '@/core/revisions/view';
+import { NO_REVISION_ABILITIES } from '@/core/revisions/view';
 import type { CloudRunKind, TrafficTarget } from '@/services/gcp/run';
 import { cloudRunResource, cloudRunRevisions, setCloudRunSplit } from '@/services/gcp/run';
 import { splitOf } from '@/services/explorer/platform';
 import type { Reachable } from '@/services/hosts/access';
 import type { KubeWorkload } from '@/services/kubernetes/api';
 import { kubeJson, workloadOf, workloadPath, workloadSelector } from '@/services/kubernetes/api';
+import { cloudRevisions, isCloudRevisions, rollCloud, splitCloud } from './clouds';
 
 /**
  * What a service has deployed and where its traffic goes: Cloud Run revisions with the share
@@ -15,28 +18,7 @@ import { kubeJson, workloadOf, workloadPath, workloadSelector } from '@/services
  * history. Changes go through the same place: a traffic split for Cloud Run, a restart, pause,
  * resume or undo for Kubernetes — each can be checked first without being made.
  */
-export interface RevisionRow {
-  name: string;
-  created: string | null;
-  sharePct: number | null;
-  tags: string[];
-  ready: boolean | null;
-  image: string;
-  current: boolean;
-  detail: string;
-  config: RevisionConfig | null;
-  deletable: boolean;
-}
-
-export interface RevisionsView {
-  platform: 'cloud_run' | 'kubernetes';
-  kind: CloudRunKind | 'deployment' | 'statefulset';
-  rows: RevisionRow[];
-  latestReady: string | null;
-  paused: boolean;
-  error: string | null;
-  resourceName: string;
-}
+export type { RevisionRow, RevisionsView } from '@/core/revisions/view';
 
 function last(path: string | undefined): string {
   return (path ?? '').split('/').pop() ?? '';
@@ -66,7 +48,11 @@ async function replicaSets(target: Reachable, workload: KubeWorkload): Promise<R
   return list.items.filter((item) => item.metadata.ownerReferences?.some((owner) => owner.kind === 'Deployment' && owner.name === kube.name));
 }
 
+const RUN_ABILITIES = (kind: CloudRunKind): RevisionAbilities => ({ ...NO_REVISION_ABILITIES, shares: kind === 'service' ? 'traffic' : 'instances', split: true, deploy: true });
+const KUBE_ABILITIES = (kind: 'deployment' | 'statefulset'): RevisionAbilities => ({ ...NO_REVISION_ABILITIES, restart: true, pause: kind === 'deployment', undo: kind === 'deployment' });
+
 export async function revisionsOf(target: Reachable): Promise<RevisionsView> {
+  if (isCloudRevisions(target.host)) return cloudRevisions(target.credentialId, target.host);
   const run = cloudRun(target);
   if (run) {
     try {
@@ -76,6 +62,8 @@ export async function revisionsOf(target: Reachable): Promise<RevisionsView> {
       return {
         platform: 'cloud_run',
         kind: run.kind,
+        abilities: RUN_ABILITIES(run.kind),
+        note: null,
         latestReady,
         paused: false,
         error: null,
@@ -101,12 +89,13 @@ export async function revisionsOf(target: Reachable): Promise<RevisionsView> {
         }),
       };
     } catch (error) {
-      return { platform: 'cloud_run', kind: run.kind, rows: [], latestReady: null, paused: false, error: describeError(error), resourceName: run.run.name };
+      return { platform: 'cloud_run', kind: run.kind, abilities: RUN_ABILITIES(run.kind), note: null, rows: [], latestReady: null, paused: false, error: describeError(error), resourceName: run.run.name };
     }
   }
   if (!target.kube) throw new Error('The resource has no revisions wizmoni can read.');
   const kind = target.kube.workload === 'cronjob' ? 'statefulset' : target.kube.workload;
-  if (target.kube.workload === 'cronjob') return { platform: 'kubernetes', kind, rows: [], latestReady: null, paused: false, error: 'A CronJob has executions, not revisions.', resourceName: target.kube.name };
+  const about = { platform: 'kubernetes' as const, kind, abilities: KUBE_ABILITIES(kind), note: null, resourceName: target.kube.name };
+  if (target.kube.workload === 'cronjob') return { ...about, rows: [], latestReady: null, paused: false, error: 'A CronJob has executions, not revisions.' };
   try {
     const workload = await workloadOf(target.kube, target.platformSecret);
     if (kind === 'deployment') {
@@ -129,7 +118,7 @@ export async function revisionsOf(target: Reachable): Promise<RevisionsView> {
           };
         })
         .sort((a, b) => Number(b.name) - Number(a.name));
-      return { platform: 'kubernetes', kind, rows, latestReady: current, paused: Boolean(workload.spec?.paused), error: null, resourceName: target.kube.name };
+      return { ...about, rows, latestReady: current, paused: Boolean(workload.spec?.paused), error: null };
     }
     const namespace = encodeURIComponent(target.kube.namespace || 'default');
     const list = await kubeJson<{ items: ControllerRevision[] }>(target.kube, target.platformSecret, `/apis/apps/v1/namespaces/${namespace}/controllerrevisions?labelSelector=${encodeURIComponent(workloadSelector(workload))}`);
@@ -138,15 +127,16 @@ export async function revisionsOf(target: Reachable): Promise<RevisionsView> {
       .filter((item) => item.metadata.ownerReferences?.some((owner) => owner.kind === 'StatefulSet' && owner.name === target.kube!.name))
       .map((item) => ({ name: String(item.revision), created: item.metadata.creationTimestamp ?? null, sharePct: null, tags: [item.metadata.name], ready: null, image: '', current: item.metadata.name === currentName, detail: item.metadata.name, config: null, deletable: false }))
       .sort((a, b) => Number(b.name) - Number(a.name));
-    return { platform: 'kubernetes', kind, rows, latestReady: rows.find((row) => row.current)?.name ?? null, paused: false, error: null, resourceName: target.kube.name };
+    return { ...about, rows, latestReady: rows.find((row) => row.current)?.name ?? null, paused: false, error: null };
   } catch (error) {
-    return { platform: 'kubernetes', kind, rows: [], latestReady: null, paused: false, error: describeError(error), resourceName: target.kube.name };
+    return { ...about, rows: [], latestReady: null, paused: false, error: describeError(error) };
   }
 }
 
 export async function applySplit(target: Reachable, split: SplitEntry[], dryRun: boolean): Promise<{ field: string; previous: unknown; operation: string | null }> {
+  if (isCloudRevisions(target.host)) return splitCloud(target.credentialId, target.host, split, dryRun);
   const run = cloudRun(target);
-  if (!run) throw new Error('Traffic can be split only on Cloud Run.');
+  if (!run) throw new Error('Traffic cannot be split on this platform.');
   const latest = run.kind === 'service' ? 'TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST' : 'INSTANCE_SPLIT_ALLOCATION_TYPE_LATEST';
   const revision = run.kind === 'service' ? 'TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION' : 'INSTANCE_SPLIT_ALLOCATION_TYPE_REVISION';
   const targets = split
@@ -160,8 +150,9 @@ export type RolloutAction = 'restart' | 'pause' | 'resume' | 'undo';
 
 /** A Kubernetes rollout action, the way kubectl does it; `dryRun` has the API server check it and change nothing. */
 export async function applyRollout(target: Reachable, action: RolloutAction, revision: string | null, dryRun: boolean): Promise<Record<string, unknown>> {
+  if (isCloudRevisions(target.host)) return rollCloud(target.credentialId, target.host, action, revision, dryRun);
   const kube = target.kube;
-  if (!kube) throw new Error('Rollouts are a Kubernetes action.');
+  if (!kube) throw new Error('This platform has no rollouts to change.');
   const path = workloadPath(kube);
   if (action === 'restart') {
     const at = new Date().toISOString();

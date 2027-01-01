@@ -1,484 +1,307 @@
 import { z } from 'zod';
 import type { OutputLanguage } from '@/core/claude/prompts';
-import { groupMetrics, metricPattern, metricStem } from '@/core/metrics/catalog';
-import type { QuerySchema, SqlDialect } from '@/core/sql/complete';
-import { schemaOutline } from '@/core/sql/complete';
-import type { Widget } from './model';
-import { MAX_METRIC_KEYS, MAX_WIDGETS, STAT_AGGREGATES, WIDGET_KINDS, nearestHeight, nearestWidth, nextWidgetId, widgetSchema } from './model';
-import { MAX_QUERY_COLUMNS, MAX_QUERY_SERIES, QUERY_AGGREGATES, QUERY_REFRESH, QUERY_UNITS, QUERY_VIEWS } from './query';
-import { BUCKETS, COMBINE_MODES, JOIN_TYPES, MAX_COMPUTED, MAX_EXTRA_SOURCES, MAX_JOIN_KEYS, PRIMARY_ALIAS, nextAlias } from './combine';
+import { BUCKETS, JOIN_TYPES, MAX_COMPUTED, MAX_EXTRA_SOURCES } from './combine';
+import { MAX_ROW } from './layout';
+import type { PlacedWidget, Widget, WidgetKind } from './model';
+import { DASHBOARD_RANGES, LIST_ROWS, MAX_METRIC_KEYS, MAX_WIDGETS, WIDGET_KINDS, nextWidgetId } from './model';
+import type { PlanCatalog } from './plan-catalog';
+import type { CurrentBoard, Place, PlannedBoard, PlannedChange } from './plan-changes';
+import type { Drop, DropReason, Patch, SettingName, SettingValue } from './plan-settings';
+import { SETTING_NAMES, changedSettings, drop, emptyWidget, isDrop, patchWidget, readsAnew, toldSettings, turnInto } from './plan-settings';
+import { MAX_CARDS, MAX_QUERY_SERIES, RANK_ROWS } from './query';
 
-export const PLAN_PROMPT_MAX = 1000;
 export const MAX_PLANNED = 16;
-export const PLAN_MODES = ['new', 'append', 'replace'] as const;
-export type PlanMode = (typeof PLAN_MODES)[number];
+export const PLAN_ACTIONS = ['add', 'update', 'remove'] as const;
+export type PlanAction = (typeof PLAN_ACTIONS)[number];
 
-const plannedSourceSchema = z.object({
+const settingSchema = z.object({ name: z.string().meta({ enum: [...SETTING_NAMES] }), value: z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(z.string())]) });
+
+const sourceSchema = z.object({
   resourceId: z.string(),
   sql: z.string(),
-  database: z.string().nullable(),
-  join: z.enum(JOIN_TYPES).nullable(),
+  database: z.string(),
+  join: z.enum(JOIN_TYPES),
   keys: z.array(z.object({ left: z.string(), right: z.string() })),
-  bucketSec: z.number().int().nullable(),
+  bucketSec: z.number().int(),
 });
 
-const plannedColumnSchema = z.object({ key: z.string(), label: z.string() });
-
-const plannedWidgetSchema = z.object({
+const changeSchema = z.object({
+  action: z.enum(PLAN_ACTIONS),
+  id: z.string(),
   kind: z.enum(WIDGET_KINDS),
-  title: z.string(),
   reason: z.string(),
-  w: z.number().int(),
-  h: z.number().int(),
-  resourceId: z.string().nullable(),
-  keys: z.array(z.string()),
-  aggregate: z.enum(QUERY_AGGREGATES).nullable(),
-  direction: z.enum(['above', 'below']).nullable(),
-  warn: z.number().nullable(),
-  crit: z.number().nullable(),
-  severity: z.enum(['all', 'CRIT', 'WARN']).nullable(),
-  scope: z.enum(['active', 'recent']).nullable(),
-  limit: z.number().int().nullable(),
-  targetId: z.string().nullable(),
-  resourceIds: z.array(z.string()),
-  markdown: z.string().nullable(),
-  sql: z.string().nullable(),
-  database: z.string().nullable(),
-  view: z.enum(QUERY_VIEWS).nullable(),
-  x: z.string().nullable(),
-  y: z.array(z.string()),
-  split: z.string().nullable(),
-  columns: z.array(plannedColumnSchema),
-  unit: z.enum(QUERY_UNITS).nullable(),
-  refresh: z.enum(QUERY_REFRESH).nullable(),
-  sources: z.array(plannedSourceSchema),
-  combine: z.enum(COMBINE_MODES).nullable(),
-  computed: z.array(z.object({ key: z.string(), expr: z.string() })),
+  settings: z.array(settingSchema),
+  sources: z.array(sourceSchema),
 });
 
 export const dashboardPlanSchema = z.object({
   name: z.string(),
+  description: z.string(),
+  range: z.enum(['', ...DASHBOARD_RANGES]),
   summary: z.string(),
-  widgets: z.array(plannedWidgetSchema),
   gaps: z.array(z.string()),
+  changes: z.array(changeSchema),
 });
 
 export type DashboardPlan = z.infer<typeof dashboardPlanSchema>;
-export type PlannedWidget = z.infer<typeof plannedWidgetSchema>;
+export type PlanChange = z.infer<typeof changeSchema>;
 
 export const DASHBOARD_PLAN_JSON_SCHEMA = JSON.stringify(z.toJSONSchema(dashboardPlanSchema));
 
+const either = (values: readonly (string | number)[]) => values.map((value) => JSON.stringify(value)).join('|');
+
 export const DASHBOARD_PLAN_JSON_SHAPE = `Reply with one JSON object and nothing else, in this shape:
-{"name": string, "summary": string, "gaps": string[], "widgets": [{"kind": "metric"|"stat"|"findings"|"incidents"|"slo"|"check"|"resources"|"budget"|"text"|"query", "title": string, "reason": string, "w": 3|4|6|8|12, "h": 1|2|3, "resourceId": string|null, "keys": string[], "aggregate": "first"|"last"|"sum"|"avg"|"min"|"max"|"count"|null, "direction": "above"|"below"|null, "warn": number|null, "crit": number|null, "severity": "all"|"CRIT"|"WARN"|null, "scope": "active"|"recent"|null, "limit": number|null, "targetId": string|null, "resourceIds": string[], "markdown": string|null, "sql": string|null, "database": string|null, "view": "table"|"number"|"line"|"bar"|"pie"|null, "x": string|null, "y": string[], "split": string|null, "columns": [{"key": string, "label": string}], "unit": "auto"|"number"|"bytes"|"ms"|"seconds"|"percent"|null, "refresh": "off"|"1m"|"5m"|"15m"|"1h"|null, "sources": [{"resourceId": string, "sql": string, "database": string|null, "join": "inner"|"left"|"full"|null, "keys": [{"left": string, "right": string}], "bucketSec": 0|60|300|900|3600|86400|null}], "combine": "join"|"union"|null, "computed": [{"key": string, "expr": string}]}]}`;
+{"name": string, "description": string, "range": ${either(['', ...DASHBOARD_RANGES])}, "summary": string, "gaps": string[], "changes": [{"action": ${either(PLAN_ACTIONS)}, "id": string, "kind": ${either(WIDGET_KINDS)}, "reason": string, "settings": [{"name": ${either(SETTING_NAMES)}, "value": string|number|boolean|null|string[]}], "sources": [{"resourceId": string, "sql": string, "database": string, "join": ${either(JOIN_TYPES)}, "keys": [{"left": string, "right": string}], "bucketSec": ${either(BUCKETS)}}]}]}`;
 
 const LANGUAGE: Record<OutputLanguage, string> = { en: 'English', tr: 'Turkish' };
 
-const QUERY_KIND = `- query: the result of one read-only SQL SELECT on a PostgreSQL or ClickHouse resource listed in <query_sources>, for what the metrics cannot show: business numbers, counts and rates stored in tables. resourceId, sql, database (PostgreSQL only: a database listed for that resource, or null for its default), view (table, number, line, bar or pie), x (line: the time column; bar and pie: the category column; otherwise null), y (number and pie: exactly one value column; line and bar: up to ${MAX_QUERY_SERIES} value columns, or exactly one when split is set; table: [] to show every column), split (a column whose values become separate series, or null), columns (readable names for result columns, as [{"key": column, "label": name}], or []), unit (auto, number, bytes, ms, seconds or percent), aggregate (number only: how the rows become one value; first takes the first row), warn, crit and direction for a number, refresh (1m, 5m, 15m or 1h; 5m unless the request needs fresher data). Write the SQL only against the tables and columns listed for that resource, never invent one; give every computed column an alias with AS and name x, y and split by those aliases; limit time ranges with {{from}} and {{to}}, the dashboard window in Unix seconds (PostgreSQL: to_timestamp({{from}}), ClickHouse: toDateTime({{from}})); keep results small with GROUP BY or LIMIT; never write to the database. w 6, 8 or 12 and h 2 or 3 for a table or chart; w 3 or 4 and h 1 for a number. A query widget can also read up to ${MAX_EXTRA_SOURCES} more databases from <query_sources> — another PostgreSQL or ClickHouse resource, or another database of the same one — in sources, each with its own resourceId, sql and database. Use them only when the request relates data kept apart, such as orders in PostgreSQL and events in ClickHouse; otherwise sources is []. The first extra source is b, the next c, and so on; their result columns are named b.<column>, c.<column>. With combine "join" each source's rows are matched to the rows above: keys pairs a column above (a column of the main query, or b.<column> of an earlier source) with a column of this source, join is inner (only matching rows), left (keep every row above) or full (keep both sides; use it with a time column and bucketSec 60 or more to draw several databases on one time axis), and bucketSec rounds times before matching (0 for ids and names). With combine "union" the sources' rows are stacked and a _source column names each row's source. computed adds up to ${MAX_COMPUTED} columns worked out on every row, written with column names in braces and + - * / and parentheses, such as {"key": "error_pct", "expr": "{b.errors} / {requests} * 100"}. x, y, split and columns name the combined columns. When there is a single source, sources and computed are [] and combine is null.`;
+const LIST_SETTINGS = `limit (rows shown, ${LIST_ROWS.min} to ${LIST_ROWS.max}, [${LIST_ROWS.default}]), search (true puts a search box above the list, [false]) and paging (true lets people turn pages instead of seeing only the first rows, [false])`;
 
-const NO_QUERY_KIND = '- query: not available here, because <query_sources> lists no database to read; never use it.';
+const QUERY_GUIDE = `the result of one read-only SQL SELECT on a PostgreSQL or ClickHouse resource listed in <query_sources>, for what the metrics cannot show: business numbers, counts and rates stored in tables. resourceId, sql, database (PostgreSQL only: a database listed for that resource, [its default one]), view and the columns the view reads:
+  table [usual]; number and gauge (y with one value column, aggregate first, last, sum, avg, min, max or count turns the rows into one value, [first]); cards (up to ${MAX_CARDS} cards: one per column in y, or one per row with x as its name and one value column in y); line and area (x the time column, y up to ${MAX_QUERY_SERIES} value columns, or exactly one when split is set); bar (x the category, y and split as for line); ranking, pie and funnel (x the name, y exactly one value column; a ranking also takes limit ${RANK_ROWS.min} to ${RANK_ROWS.max} and order asc or desc); heatmap (x across, split down, y the value).
+  split names a column whose values become separate series. columns gives result columns readable names, as "column=Name". unit is auto, number, bytes, ms, seconds or percent [auto]. warn, crit and direction color a number, a gauge or cards; min and max are the ends of a gauge. refresh is off, 1m, 5m, 15m or 1h [5m]. w 6 to 12 and h 2 or 3 for a table or a chart, w 3 or 4 and h 1 for a number, w 3 and h 2 for a gauge.
+  What readers can do with a table: search (a search box), sortable (sort by clicking a header), pageSize (10, 25, 50 or 100 rows a page, null for one long table), filters (the columns they can filter by: "status" offers its values, "status=failed|pending" also opens with those chosen, "amount=100.." opens with a lower bound), orderBy (the order it opens with, "column asc" or "column desc"), hide (columns not shown) and wrap (long values in full). Give tables of many rows search, sortable and pages.
+  Write the SQL only against the tables and columns listed for that resource, never invent one; give every computed column an alias with AS and name x, y and split by those aliases; limit time ranges with {{from}} and {{to}}, the dashboard window in Unix seconds (PostgreSQL: to_timestamp({{from}}), ClickHouse: toDateTime({{from}})); keep results small with GROUP BY or LIMIT; never write to the database.
+  sources: a query widget can also read up to ${MAX_EXTRA_SOURCES} more databases from <query_sources>, another PostgreSQL or ClickHouse resource or another database of the same one, each with its own resourceId, sql and database ("" for the default one). Use them only when the request relates data kept apart, such as orders in PostgreSQL and events in ClickHouse; otherwise sources is []. The first extra source is b, the next c, and so on; their result columns are named b.<column>, c.<column>. With combine "join" [usual] each source's rows are matched to the rows above: keys pairs a column above (a column of the main query, or b.<column> of an earlier source) with a column of this source, join is inner (only matching rows), left (keep every row above) or full (keep both sides; use it with a time column and bucketSec 60 or more to draw several databases on one time axis), and bucketSec rounds times before matching (0 for ids and names). With combine "union" the sources' rows are stacked and a _source column names each row's source. computed adds up to ${MAX_COMPUTED} columns worked out on every row, written as "name=formula" with column names in braces and + - * / and parentheses, such as "error_pct={b.errors} / {requests} * 100". x, y, split and columns name the combined columns.`;
 
-export function planInstruction(mode: PlanMode, room: number, language: OutputLanguage, sql = false): string {
-  const task =
-    mode === 'append'
-      ? 'The board already holds the widgets listed in <current_board>. Add only the widgets the board is missing for this request, and never repeat one that is already there.'
-      : 'Design the whole board for this request.';
-  return `The context ends with <dashboard_sources>, the resources wizmoni monitors with the metric keys each one records now, what each measure means, and the project's SLOs, synthetic checks and cost budgets, and with <dashboard_request>, what an engineer wants to see on a dashboard. ${task}
+const KIND_GUIDES: Record<WidgetKind, string> = {
+  metric: `a time-series chart of one to ${MAX_METRIC_KEYS} keys of one resource. resourceId, keys, style (area, line, stacked for the parts of one whole, or bars for amounts, [area]), compare (true draws the time before as dashed lines, [false]), statistics (true lists the last, average, lowest and highest value below the chart, [false]), warn and crit (lines across the chart, in the metric's own unit, [null]). Every key in one chart must have the same unit (percent with percent, a rate with a rate, milliseconds with milliseconds); put other units in another chart. w 6 to 12; h 2, or 3 for a chart that needs detail.`,
+  stat: `one number with a small line. resourceId, keys with exactly one key, aggregate (last for the current level, avg for the typical value, max for the peak, min for the floor, [last]), direction (above when high values are bad, below when low values are bad, [above]), warn and crit in the metric's own unit, or null when no threshold makes sense, compare (true shows how much the value changed against the time before, [false]). w 3 or 4, h 1.`,
+  gauge: `one value on a dial, for shares and levels with a known end. resourceId, keys with exactly one key, aggregate, warn, crit and direction as for stat, min (where the dial starts, [0]) and max (where it ends, null to work it out, [null]). w 3, h 2.`,
+  ranking: `the resources of one kind compared by one metric, as bars. resourceKind (a kind of resource in <dashboard_sources>), keys with exactly one key those resources record, resourceIds (the ones to compare, [] for all of them), aggregate (last, avg, min or max, [avg]), order (desc puts the highest first, [desc]), limit (${RANK_ROWS.min} to ${RANK_ROWS.max}, [${RANK_ROWS.default}]). w 4 to 6, h 2 or 3.`,
+  heatmap: `when one metric is usually high. resourceId, keys with exactly one key, aggregate (avg or max, [avg]), days (7, 14, 28 or 90, [28]), layout (week for weekdays by hour, days for each day by hour, [week]). w 6 to 12, h 2 or 3.`,
+  resources: `status pills; resourceIds lists the resources to follow, or [] for all of them, search ([false]). w 12, h 1 or 2.`,
+  states: `the state of resources and checks over time, one strip each. scope (all, resources, checks, or chosen to follow only those in resourceIds and, for checks, targetIds, [all]). w 8 to 12, h 2 to 4.`,
+  check: `one synthetic check, with its id in targetId. w 3 or 4, h 1.`,
+  slo: `one SLO, with its id in targetId. w 3 or 4, h 1.`,
+  findings: `the open findings. resourceId for one resource or null for the whole project, severity (all, CRIT or WARN, [all]), and the list settings. w 6, h 2.`,
+  incidents: `scope (active or recent, [active]), and the list settings. w 6, h 2.`,
+  oncall: `who is on call now and who is next. targetIds lists on-call schedules, or [] for all of them. w 4, h 1 or 2.`,
+  deploys: `the latest deploys and how they went. resourceId for one resource or null for the whole project, and the list settings. w 6, h 2.`,
+  pipelines: `CI/CD runs. filter (all, active, failed or deploys, [all]), and the list settings. w 6, h 2.`,
+  security: `open security problems by severity and their course. resourceId for one resource or null for the whole project. w 4, h 2.`,
+  certificates: `certificates and keys by the day they expire. days (30, 60 or 90 for those that expire within that time, null for every known date), and the list settings. w 6, h 2.`,
+  costs: `spending over time, stacked by group. period (7d, 30d, mtd, 90d, 6m or 12m, [30d]), groupBy (resource, service, sku, kind, region, account, source or none, [resource]), costMetric (net or gross, [net]). w 6 to 12, h 2.`,
+  budget: `one cost budget, with its id in targetId. w 3 or 4, h 1.`,
+  query: QUERY_GUIDE,
+  text: `markdown, only for a short heading or reading guide the request asks for, never to restate data. w 3 to 12, h 1.`,
+};
 
-Widget kinds and the fields each one uses (set every field a kind does not use to null, or to [] for lists):
-- metric: a time-series chart of one to ${MAX_METRIC_KEYS} keys of one resource. resourceId, keys. Every key in one chart must have the same unit (percent with percent, a rate with a rate, milliseconds with milliseconds); put other units in another chart. w 6, 8 or 12; h 2, or 3 for a chart that needs detail.
-- stat: one number with a sparkline. resourceId, keys with exactly one key, aggregate (last for the current level, avg for the typical value, max for the peak, min for the floor), direction (above when high values are bad, below when low values are bad), warn and crit in the metric's own unit, or null when no threshold makes sense. w 3 or 4, h 1.
-- findings: the open findings. resourceId for one resource or null for the whole project, severity (all, CRIT or WARN), limit 3 to 20. w 6, h 2.
-- incidents: scope (active or recent), limit 3 to 20. w 6, h 2.
-- slo, check, budget: one SLO, synthetic check or cost budget, with its id in targetId. w 3 or 4, h 1.
-- resources: status pills; resourceIds lists the resources to follow, or [] for all of them. w 12, h 1.
-- text: markdown, only for a short heading or reading guide the request asks for, never to restate data.
-${sql ? QUERY_KIND : NO_QUERY_KIND}
+const stat = (place: string) => `{"action": "add", "id": "", "kind": "stat", "reason": "…", "settings": [{"name": "title", "value": "API error rate"}, {"name": "resourceId", "value": "cm1"}, {"name": "keys", "value": ["api.error_pct"]}, {"name": "warn", "value": 1}, {"name": "crit", "value": 5}, {"name": "w", "value": 3}, {"name": "h", "value": 1}${place}], "sources": []}`;
+const NEW_EXAMPLE = `For example, a number is written as ${stat('')}.`;
+const CHANGE_EXAMPLE = `For example, "make the backlog chart as wide as the board, drop the note and show the API's error rate at the top right" can be: {"action": "update", "id": "w4", "kind": "metric", "reason": "…", "settings": [{"name": "w", "value": 12}], "sources": []}, {"action": "remove", "id": "w9", "kind": "text", "reason": "…", "settings": [], "sources": []}, ${stat(', {"name": "col", "value": 9}, {"name": "row", "value": 0}')}.`;
 
-Layout: the board is a grid of 12 columns filled in order, left to right and top to bottom, in rows of 140 px. Put the numbers that answer the request at a glance first, as a row of stats, then the charts that explain them, then the lists. Make the widths of each row add up to 12 so the board has no holes.
+const NEW_BOARD_TASK = 'The board is empty: design the whole board for this request. Every change is an add with the id "" and every setting the widget needs.';
+
+const CHANGE_TASK = `Nobody tells you whether something is to be added, changed or taken away: read it out of the request, and answer with the changes that carry the request out.
+- update: a widget that is on the board gets other settings, another size, place, title or kind. Give its id from <current_board> and only the settings that change; what you leave out stays as it is. To turn it into another kind, give that kind with every setting and the size it needs.
+- add: the request asks for something no widget on the board shows. id is "", and settings lists every setting the widget needs.
+- remove: the request asks to take the widget away, or the widget has no use left once the request is carried out. Give its id, with no settings.
+Touch nothing the request gives no reason to touch. A widget that is not in changes stays exactly as it is, so never send one back unchanged, never remove and add again what an update can do, and never rename, move or restyle other widgets on the way. Only when the request asks for a different board, or to start over, remove what no longer fits and design the rest.
+A request names a widget by its title, by what it shows, by its kind or by where it stands ("the chart at the top right"). shownAs is the title people see while title is empty. When the words fit several widgets, change all of them if the request speaks of more than one, else the closest one, and say in summary which one you took.
+When the board already shows what is asked, or no change to a board can carry the request out, answer with no changes and say why in summary.`;
+
+export interface InstructionOptions {
+  /** No widget on the board yet. */
+  empty: boolean;
+  /** No board yet either: the answer names it too. */
+  fresh: boolean;
+  room: number;
+  language: OutputLanguage;
+  sql: boolean;
+  kinds: readonly WidgetKind[];
+}
+
+export function planInstruction({ empty, fresh, room, language, sql, kinds }: InstructionOptions): string {
+  const offered = kinds.filter((kind) => kind !== 'query' || sql);
+  return `The context ends with <dashboard_sources>, the resources wizmoni monitors with the metric keys each one records now, what each measure means, and the project's SLOs, synthetic checks, cost budgets and on-call schedules, ${fresh ? 'and with <dashboard_request>, what an engineer wants to see on a new dashboard' : 'with <current_board>, the dashboard as it stands now, and with <dashboard_request>, what an engineer wants from it'}.
+
+${empty ? NEW_BOARD_TASK : CHANGE_TASK}
+
+settings is a list of names and values: numbers as numbers, true or false, texts, lists as lists of texts. null clears an optional setting or takes the usual value again, and a list replaces the whole old list. ${empty ? NEW_EXAMPLE : CHANGE_EXAMPLE}
+
+Every kind has title (under 50 characters, naming the thing and the measure, for example "ORDERS consumer backlog"; "" names the widget after what it shows), w and h (the columns and rows it takes), and col and row (its place, see Layout). The other settings of each kind, with the usual value in square brackets:
+${offered.map((kind) => `- ${kind}: ${KIND_GUIDES[kind]}`).join('\n')}
+The list settings are ${LIST_SETTINGS}.${sql ? '' : '\nThere is no database a query widget could read, so never add one.'}
+
+Layout: the board is a grid of 12 columns with rows of 140 px; w is 2 to 12, h is 1 to 8. col counts from 0 at the left and row from 0 at the top. Widgets always move up until they touch the one above. ${
+    empty
+      ? 'Leave col and row out: the widgets fill the grid in the order you list them, left to right and top to bottom. Put the numbers that answer the request at a glance first, as a row of stats or gauges, then the charts that explain them, then the lists. Make the widths of each row add up to 12 so the board has no holes.'
+      : 'col and row say where a widget stands once all changes are made; what stands there moves down. Give them when the request says where something belongs, or when a new widget clearly belongs beside or above another one; without them an added widget goes to the end of the board and a changed one stays where it is. To rearrange the board, give the place of every widget that moves. When widths change or widgets leave, give the places that let the rows add up to 12 again, so the board has no holes.'
+  }
 
 Rules:
 - Use only the ids and the exact metric keys in <dashboard_sources>${sql ? ', and the tables and columns in <query_sources>' : ''}. Keys are written in brace form: stream.ORDERS.{messages, pub_rate} stands for stream.ORDERS.messages and stream.ORDERS.pub_rate; always write the expanded key. Never invent an id or a key. When the request needs something that is not measured, leave it out and say in gaps what is missing and how wizmoni could collect it.
-- At most ${room} widgets. A few widgets that answer the request beat many that do not.
+- Add at most ${room} widgets. A few widgets that answer the request beat many that do not.
 - Prefer the measures that show trouble first: saturation, backlog and its growth, error rates and latency percentiles over raw counters.
 - When the request is about the current state, use the live context and put what is unhealthy now first.
-- title: under 50 characters, naming the thing and the measure, for example "ORDERS consumer backlog".
-- reason: one sentence on what the widget answers for this request.
-- name: a short name for the board. summary: two sentences on what the board shows and how to read it.
-
-Write the name, the summary, every title, reason and gap, and any markdown in ${LANGUAGE[language]}, whatever language the request is in. Keep the JSON keys, ids, metric keys, SQL identifiers and the fixed values (kind, aggregate, direction, severity, scope, view, unit, refresh) exactly as specified. Column labels are display names, so write them in ${LANGUAGE[language]} too.`;
+- reason: one sentence for the engineer on what the change does for this request.
+- summary: ${empty ? 'two sentences on what the board shows and how to read it' : 'one or two sentences on what you changed'}.
+${
+  fresh
+    ? '- name: a short name for the board. description: "". range: the period the board opens with, "6h" unless the request speaks of another one.'
+    : '- name, description and range: "" to leave them as they are; fill one only when the request asks for another name, description or period of the whole board.'
 }
 
-export interface PlanResource {
-  id: string;
-  name: string;
-  kind: string;
-  keys: readonly string[];
+Write the name, the description, the summary, every title, reason and gap, and any markdown in ${LANGUAGE[language]}, whatever language the request is in${empty ? '' : '; keep the titles of widgets you were not asked to rename'}. Keep the JSON keys, ids, metric keys, SQL identifiers and the fixed values (action, kind, the names of settings and the values listed for them) exactly as specified. Names of result columns are read by people, so write them in ${LANGUAGE[language]} too.`;
 }
 
-export interface PlanTarget {
-  id: string;
-  name: string;
+function pointsOutside(widget: Widget, catalog: PlanCatalog): boolean {
+  const read = 'resourceId' in widget && widget.resourceId ? [widget.resourceId, ...(widget.kind === 'query' ? widget.sources.map((source) => source.resourceId) : [])] : [];
+  return read.some((id) => !catalog.resources.has(id));
 }
 
-export interface PlanSources {
-  resources: readonly PlanResource[];
-  relations: ReadonlyMap<string, string>;
-  slos: readonly PlanTarget[];
-  checks: readonly PlanTarget[];
-  budgets: readonly PlanTarget[];
+function boardLine(widget: PlacedWidget, catalog: PlanCatalog, titleOf: (widget: Widget) => string): string {
+  const head = { id: widget.id, kind: widget.kind };
+  const place = { col: widget.col, row: widget.row };
+  if (pointsOutside(widget, catalog)) return JSON.stringify({ ...head, title: widget.title, w: widget.w, h: widget.h, ...place, note: 'shows a resource that is not listed here; only its title, size and place can change' });
+  const shown = widget.title ? {} : { shownAs: titleOf(widget) };
+  const own = Object.fromEntries(toldSettings(widget));
+  if (widget.kind !== 'query') return JSON.stringify({ ...head, ...shown, ...own, ...place });
+  const sources = widget.sources.map((source) => ({ alias: source.alias, resourceId: source.resourceId, ...(source.params.sql ? { sql: source.params.sql, database: source.params.database ?? '' } : { reads: source.query }), join: source.join.type, keys: source.join.keys, bucketSec: source.join.bucketSec }));
+  return JSON.stringify({ ...head, ...shown, ...(own.sql ? {} : { reads: widget.query, note: 'reads a ready-made query, not SQL; its drawing can change, and sql with a database from <query_sources> replaces the query' }), ...own, ...(sources.length ? { sources } : {}), ...place });
 }
 
-const MAX_GROUPS = 120;
-
-function groupNote(family: string, name: string | null, sources: PlanSources, names: ReadonlyMap<string, string>): string {
-  if (!name) return '';
-  if (family === 'relIn' || family === 'relOut') return ` (relation ${sources.relations.get(name) ?? name})`;
-  if (family === 'member') return ` (member ${names.get(name) ?? name})`;
-  return '';
+export function currentBoardBlock(board: CurrentBoard, catalog: PlanCatalog, titleOf: (widget: Widget) => string): string {
+  return [
+    '<current_board>',
+    `name: ${board.name}`,
+    ...(board.description ? [`description: ${board.description}`] : []),
+    `opens with the last: ${board.range}`,
+    'Widgets, from the top left to the bottom right; settings that have their usual value are left out:',
+    ...board.widgets.map((widget) => boardLine(widget, catalog, titleOf)),
+    '</current_board>',
+  ].join('\n');
 }
 
-export function planSourcesBlock(sources: PlanSources, explain: (id: string) => string): string {
-  const names = new Map(sources.resources.map((resource) => [resource.id, resource.name]));
-  const lines: string[] = ['<dashboard_sources>', 'Resources, with the metric keys each one records now:'];
-  const dictionary = new Map<string, string>();
-  for (const resource of sources.resources) {
-    lines.push(`- ${resource.name} (id: ${resource.id}, kind: ${resource.kind})`);
-    if (!resource.keys.length) {
-      lines.push('  no metrics recorded yet');
-      continue;
-    }
-    const stems = new Map<string, { leaves: string[]; note: string }>();
-    const other: string[] = [];
-    for (const group of groupMetrics(resource.keys.map((key) => ({ key })))) {
-      for (const item of group.items) {
-        const stem = metricStem(item.doc);
-        if (!stem || !item.doc.id) {
-          other.push(item.key);
-          continue;
-        }
-        const entry = stems.get(stem.stem) ?? { leaves: [], note: groupNote(group.family, group.name, sources, names) };
-        entry.leaves.push(stem.leaf);
-        stems.set(stem.stem, entry);
-        if (!dictionary.has(metricPattern(item.doc))) dictionary.set(metricPattern(item.doc), item.doc.id);
-      }
-    }
-    for (const [stem, entry] of [...stems].slice(0, MAX_GROUPS)) lines.push(`  ${stem}.{${entry.leaves.join(', ')}}${entry.note}`);
-    if (stems.size > MAX_GROUPS) lines.push(`  … ${stems.size - MAX_GROUPS} more groups not listed`);
-    if (other.length) lines.push(`  other keys: ${other.join(', ')}`);
+const cell = (value: SettingValue | undefined, most: number): number | null => {
+  const at = typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? Number(value) : Number.NaN;
+  return Number.isFinite(at) ? Math.max(0, Math.min(most, Math.round(at))) : null;
+};
+
+function placeOf(given: Patch['given'], before: PlacedWidget | null): Place | null {
+  const col = cell(given.get('col'), 11);
+  const row = cell(given.get('row'), MAX_ROW);
+  if (col === null && row === null) return null;
+  const place = { col: col ?? before?.col ?? 0, row: row ?? before?.row ?? 0 };
+  return before && place.col === before.col && place.row === before.row ? null : place;
+}
+
+const KNOWN: ReadonlySet<string> = new Set(SETTING_NAMES);
+const isSetting = (name: string): name is SettingName => KNOWN.has(name);
+
+function patchOf(changes: readonly PlanChange[]): Patch {
+  const given = new Map<SettingName, SettingValue>();
+  let sources: Patch['sources'] = [];
+  for (const change of changes) {
+    for (const { name, value } of change.settings) if (isSetting(name)) given.set(name, value);
+    if (change.sources.length) sources = change.sources;
   }
-  if (dictionary.size) {
-    lines.push('', 'What each measure means:');
-    for (const [pattern, id] of dictionary) lines.push(`- ${pattern}: ${explain(id)}`);
-  }
-  const targets = (title: string, items: readonly PlanTarget[]) => {
-    lines.push('', items.length ? `${title}:` : `${title}: none`);
-    for (const item of items) lines.push(`- ${item.name} (id: ${item.id})`);
-  };
-  targets('SLOs', sources.slos);
-  targets('Synthetic checks', sources.checks);
-  targets('Cost budgets', sources.budgets);
-  lines.push('</dashboard_sources>');
-  return lines.join('\n');
+  return { given, sources };
 }
 
-export interface PlanQuerySource {
-  id: string;
-  name: string;
-  dialect: SqlDialect;
-  schema: QuerySchema | null;
-  error: string | null;
+export interface PlanLimits {
+  allowed: (kind: WidgetKind) => boolean;
+  sql: boolean;
 }
 
-export function planQueryBlock(sources: readonly PlanQuerySource[], maxTables = 40): string {
-  if (!sources.length) return '';
-  const lines = ['<query_sources>', 'Databases a query widget can read with SQL, with the tables each one holds (largest first) and their columns:'];
-  for (const source of sources) {
-    lines.push('', `- ${source.name} (id: ${source.id}, ${source.dialect === 'postgres' ? 'PostgreSQL' : 'ClickHouse'})`);
-    if (!source.schema) {
-      lines.push(`  its tables could not be read (${source.error ?? 'unknown error'}); plan no query widget on it`);
-      continue;
-    }
-    const schema = source.schema;
-    if (schema.dialect === 'postgres') {
-      const others = schema.databases.filter((name) => name !== schema.database);
-      lines.push(`  database: ${schema.database ?? 'default'}; other databases: ${others.length ? others.join(', ') : 'none'}; names without a schema resolve in ${schema.home}`);
-    } else {
-      lines.push(`  default database: ${schema.home}; write other tables as database.table`);
-    }
-    if (!schema.tables.length) lines.push('  no readable tables');
-    else for (const line of schemaOutline(schema, maxTables).split('\n')) lines.push(`  ${line}`);
-  }
-  lines.push('</query_sources>');
-  return lines.join('\n');
-}
-
-export function currentBoardBlock(widgets: readonly Widget[]): string {
-  return ['<current_board>', ...widgets.map((widget) => JSON.stringify({ ...widget, id: undefined })), '</current_board>'].join('\n');
-}
-
-export interface PlanCatalog {
-  resources: ReadonlyMap<string, ReadonlySet<string>>;
-  names: ReadonlyMap<string, readonly string[]>;
-  sql: ReadonlyMap<string, SqlDialect>;
-  slos: ReadonlySet<string>;
-  checks: ReadonlySet<string>;
-  budgets: ReadonlySet<string>;
-}
-
-export type DropReason = 'resource' | 'keys' | 'target' | 'empty' | 'invalid' | 'full' | 'query';
-
-export interface PlannedBoard {
-  name: string;
-  summary: string;
-  gaps: string[];
-  widgets: Widget[];
-  notes: Record<string, string>;
-  dropped: { title: string; reason: DropReason; detail?: string }[];
-}
-
-function clampLimit(value: number | null): number {
-  return Math.min(20, Math.max(3, Math.round(value ?? 6)));
-}
-
-function finite(value: number | null): number | null {
-  return value !== null && Number.isFinite(value) ? value : null;
-}
-
-interface Drop {
-  reason: DropReason;
-  detail?: string;
-}
-
-function drop(reason: DropReason, detail?: string | null): Drop {
-  return detail ? { reason, detail: detail.slice(0, 300) } : { reason };
-}
-
-function bare(value: string): string {
-  return value.trim().replace(/^[`'"]+|[`'"]+$/g, '').trim();
-}
-
-export function expandKey(raw: string): string[] {
-  const key = bare(raw);
-  const match = /^(.*?)\{([^{}]*)\}(.*)$/.exec(key);
-  if (!match) return key ? [key] : [];
-  const [, head, body, tail] = match;
-  return body
-    .split(',')
-    .map((leaf) => leaf.trim())
-    .filter(Boolean)
-    .flatMap((leaf) => expandKey(`${head}${leaf}${tail}`));
-}
-
-export function matchKeys(raw: readonly string[], known: ReadonlySet<string>): { found: string[]; missing: string[] } {
-  const lower = new Map<string, string>();
-  for (const key of known) if (!lower.has(key.toLowerCase())) lower.set(key.toLowerCase(), key);
-  const found: string[] = [];
-  const missing: string[] = [];
-  for (const key of raw.flatMap(expandKey)) {
-    const hit = known.has(key) ? key : lower.get(key.toLowerCase());
-    if (hit) {
-      if (!found.includes(hit)) found.push(hit);
-    } else if (!missing.includes(key)) missing.push(key);
-  }
-  return { found, missing };
-}
-
-export function resolveId(raw: string | null, ids: { has(id: string): boolean }, names: ReadonlyMap<string, readonly string[]>): string | null {
-  const value = raw ? bare(raw) : '';
-  if (!value) return null;
-  if (ids.has(value)) return value;
-  return names.get(value.toLowerCase())?.find((id) => ids.has(id)) ?? null;
-}
-
-function nameIndex(items: readonly { id: string; name: string }[]): Map<string, string[]> {
-  const out = new Map<string, string[]>();
-  for (const item of items) {
-    const name = item.name.trim().toLowerCase();
-    if (name) out.set(name, [...(out.get(name) ?? []), item.id]);
-  }
-  return out;
-}
-
-function candidate(item: PlannedWidget, catalog: PlanCatalog): Record<string, unknown> | Drop {
-  const resourceId = resolveId(item.resourceId, catalog.resources, catalog.names);
-  const keysOf = resourceId ? catalog.resources.get(resourceId) : undefined;
-  const keys = keysOf ? matchKeys(item.keys, keysOf) : { found: [], missing: item.keys.flatMap(expandKey) };
-  const missingKeys = () => drop('keys', keys.missing.length ? keys.missing.join(', ') : null);
-  switch (item.kind) {
-    case 'metric':
-      if (!keysOf) return drop('resource', item.resourceId);
-      if (!keys.found.length) return missingKeys();
-      return { resourceId, keys: keys.found.slice(0, MAX_METRIC_KEYS) };
-    case 'stat':
-      if (!keysOf) return drop('resource', item.resourceId);
-      if (!keys.found.length) return missingKeys();
-      return { resourceId, key: keys.found[0], aggregate: item.aggregate && (STAT_AGGREGATES as readonly string[]).includes(item.aggregate) ? item.aggregate : 'last', direction: item.direction ?? 'above', warn: finite(item.warn), crit: finite(item.crit) };
-    case 'findings':
-      return { resourceId: keysOf ? resourceId : null, severity: item.severity ?? 'all', limit: clampLimit(item.limit) };
-    case 'incidents':
-      return { scope: item.scope ?? 'active', limit: clampLimit(item.limit) };
-    case 'slo': {
-      const id = resolveId(item.targetId, catalog.slos, catalog.names);
-      return id ? { sloId: id } : drop('target', item.targetId);
-    }
-    case 'check': {
-      const id = resolveId(item.targetId, catalog.checks, catalog.names);
-      return id ? { checkId: id } : drop('target', item.targetId);
-    }
-    case 'budget': {
-      const id = resolveId(item.targetId, catalog.budgets, catalog.names);
-      return id ? { budgetId: id } : drop('target', item.targetId);
-    }
-    case 'resources':
-      return { resourceIds: [...new Set(item.resourceIds.map((id) => resolveId(id, catalog.resources, catalog.names)).filter((id): id is string => id !== null))].slice(0, 50) };
-    case 'text': {
-      const markdown = (item.markdown ?? '').trim().slice(0, 4000);
-      return markdown ? { markdown } : drop('empty');
-    }
-    case 'query':
-      return queryCandidate(item, catalog);
-  }
-}
-
-function queryCandidate(item: PlannedWidget, catalog: PlanCatalog): Record<string, unknown> | Drop {
-  const resourceId = resolveId(item.resourceId, catalog.sql, catalog.names);
-  const dialect = resourceId ? catalog.sql.get(resourceId) : undefined;
-  if (!resourceId || !dialect) return drop('resource', item.resourceId);
-  const sql = (item.sql ?? '').trim().replace(/;\s*$/, '');
-  if (!sql) return drop('empty');
-  if (sql.length > 20_000) return drop('invalid', 'SQL longer than 20,000 characters');
-  const params: Record<string, string> = { sql };
-  const database = item.database?.trim();
-  if (dialect === 'postgres' && database) params.database = database;
-  const extra = plannedSources(item, catalog);
-  if ('reason' in extra) return extra;
-  const view = item.view ?? 'table';
-  const y = [...new Set(item.y.map((key) => key.trim()).filter(Boolean))].slice(0, MAX_QUERY_SERIES);
-  const seen = new Set<string>();
-  const columns = item.columns
-    .map((column) => ({ key: column.key.trim(), label: column.label.trim().slice(0, 80), hidden: false }))
-    .filter((column) => column.key && column.label && column.key.length <= 200 && !seen.has(column.key) && seen.add(column.key))
-    .slice(0, MAX_QUERY_COLUMNS);
-  return {
-    resourceId,
-    query: dialect === 'postgres' ? 'pg.sql' : 'ch.sql',
-    params,
-    member: null,
-    refresh: item.refresh ?? '5m',
-    view,
-    x: item.x?.trim() || null,
-    y: view === 'table' ? [] : y,
-    split: item.split?.trim() || null,
-    columns,
-    wrap: false,
-    aggregate: item.aggregate ?? 'first',
-    unit: item.unit ?? 'auto',
-    warn: finite(item.warn),
-    crit: finite(item.crit),
-    direction: item.direction ?? 'above',
-    alias: PRIMARY_ALIAS,
-    sources: extra.sources,
-    combine: item.combine ?? 'join',
-    computed: item.computed
-      .map((entry) => ({ key: entry.key.trim().slice(0, 80), expr: entry.expr.trim().slice(0, 400) }))
-      .filter((entry) => entry.key && entry.expr)
-      .slice(0, MAX_COMPUTED),
-  };
-}
-
-function plannedSources(item: PlannedWidget, catalog: PlanCatalog): { sources: Record<string, unknown>[] } | Drop {
-  const sources: Record<string, unknown>[] = [];
-  const taken = [PRIMARY_ALIAS];
-  for (const planned of item.sources.slice(0, MAX_EXTRA_SOURCES)) {
-    const resourceId = resolveId(planned.resourceId, catalog.sql, catalog.names);
-    const dialect = resourceId ? catalog.sql.get(resourceId) : undefined;
-    if (!resourceId || !dialect) return drop('resource', planned.resourceId);
-    const sql = planned.sql.trim().replace(/;\s*$/, '');
-    if (!sql) return drop('empty');
-    if (sql.length > 20_000) return drop('invalid', 'SQL longer than 20,000 characters');
-    const params: Record<string, string> = { sql };
-    const database = planned.database?.trim();
-    if (dialect === 'postgres' && database) params.database = database;
-    const alias = nextAlias(taken);
-    taken.push(alias);
-    const keys = planned.keys
-      .map((key) => ({ left: key.left.trim(), right: key.right.trim().replace(new RegExp(`^${alias}\\.`), '') }))
-      .filter((key) => key.left && key.right)
-      .slice(0, MAX_JOIN_KEYS);
-    const bucketSec = (BUCKETS as readonly number[]).includes(planned.bucketSec ?? 0) ? (planned.bucketSec ?? 0) : 60;
-    sources.push({ alias, resourceId, query: dialect === 'postgres' ? 'pg.sql' : 'ch.sql', params, member: null, join: { type: planned.join ?? 'left', keys, bucketSec, caseSensitive: false }, rename: {} });
-  }
-  return { sources };
-}
-
-function isDrop(value: Record<string, unknown> | Drop): value is Drop {
-  return typeof value.reason === 'string' && Object.keys(value).every((key) => key === 'reason' || key === 'detail');
-}
-
-export function planWidgets(plan: DashboardPlan, catalog: PlanCatalog, existing: readonly { id: string }[], room: number): PlannedBoard {
-  const widgets: Widget[] = [];
-  const notes: Record<string, string> = {};
+/** Turns an answer into changes the board can take: what points nowhere is dropped with its reason, and what changes nothing is left out. */
+export function planChanges(plan: DashboardPlan, catalog: PlanCatalog, board: CurrentBoard, { allowed, sql }: PlanLimits): PlannedBoard {
+  const current = new Map(board.widgets.map((widget) => [widget.id, widget]));
+  const asked = plan.changes.map((change) => ({ ...change, id: change.id.trim() }));
+  const gone = new Set(asked.filter((change) => change.action === 'remove' && current.has(change.id)).map((change) => change.id));
+  const changes: PlannedChange[] = [];
   const dropped: PlannedBoard['dropped'] = [];
-  const limit = Math.max(0, Math.min(room, MAX_PLANNED));
-  for (const item of plan.widgets) {
-    const title = item.title.trim().slice(0, 80);
-    if (widgets.length >= limit) {
-      dropped.push({ title, reason: 'full' });
+  const titleIn = (change: PlanChange) => {
+    const title = change.settings.find((setting) => setting.name === 'title')?.value;
+    return (typeof title === 'string' && title.trim() ? title.trim() : (current.get(change.id)?.title ?? '')).slice(0, 80);
+  };
+  const refuse = (change: PlanChange, why: Drop) => dropped.push({ title: titleIn(change), kind: current.get(change.id)?.kind ?? change.kind, ...why });
+  const mayRead = (kind: WidgetKind) => kind !== 'query' || sql;
+  const reasonIn = (change: PlanChange) => change.reason.trim().slice(0, 300);
+  let room = Math.min(MAX_PLANNED, MAX_WIDGETS - current.size + gone.size);
+  const ids: { id: string }[] = [...board.widgets];
+
+  for (const [index, change] of asked.entries()) {
+    const before = current.get(change.id);
+    if (change.action === 'remove') {
+      if (!before) refuse(change, drop('widget', change.id));
+      else if (asked.findIndex((other) => other.action === 'remove' && other.id === change.id) === index) changes.push({ action: 'remove', widget: before, reason: reasonIn(change) });
       continue;
     }
-    const fields = candidate(item, catalog);
-    if (isDrop(fields)) {
-      dropped.push({ title, ...fields });
+    if (change.action === 'update') {
+      if (!before) {
+        refuse(change, drop('widget', change.id));
+        continue;
+      }
+      const same = asked.filter((other) => other.action === 'update' && other.id === change.id);
+      if (gone.has(change.id) || same[0] !== change) continue;
+      const kind = same[same.length - 1].kind;
+      const patch = patchOf(same);
+      if (kind !== before.kind && !(allowed(kind) && mayRead(kind))) {
+        refuse(change, drop('access', kind));
+        continue;
+      }
+      const patched = patchWidget(kind === before.kind ? before : turnInto(kind, before, patch.given, catalog), patch, catalog, kind === before.kind);
+      if (isDrop(patched)) {
+        refuse(change, patched);
+        continue;
+      }
+      const settings = changedSettings(before, patched.widget);
+      const place = placeOf(patch.given, before);
+      if (!settings.length && !place) {
+        if (patched.unread.length) refuse(change, drop('invalid', patched.unread.join(', ')));
+        continue;
+      }
+      if (kind === 'query' && !sql && readsAnew(settings)) {
+        refuse(change, drop('access', kind));
+        continue;
+      }
+      changes.push({ action: 'update', before, widget: patched.widget, place, settings, reason: reasonIn(same[same.length - 1]) });
       continue;
     }
-    const id = nextWidgetId([...existing, ...widgets]);
-    const parsed = widgetSchema.safeParse({ id, kind: item.kind, title, w: nearestWidth(item.w), h: nearestHeight(item.h), ...fields });
-    if (!parsed.success) {
-      dropped.push({ title, ...drop('invalid', parsed.error.issues.map((issue) => `${issue.path.join('.') || 'widget'}: ${issue.message}`).join('; ')) });
+    if (!(allowed(change.kind) && mayRead(change.kind))) {
+      refuse(change, drop('access', change.kind));
       continue;
     }
-    widgets.push(parsed.data);
-    const reason = item.reason.trim().slice(0, 300);
-    if (reason) notes[id] = reason;
+    if (room <= 0) {
+      refuse(change, drop('full'));
+      continue;
+    }
+    const patch = patchOf([change]);
+    const id = nextWidgetId(ids);
+    const patched = patchWidget(emptyWidget(change.kind, id, patch.given, catalog), patch, catalog, false);
+    if (isDrop(patched)) {
+      refuse(change, patched);
+      continue;
+    }
+    ids.push({ id });
+    room -= 1;
+    changes.push({ action: 'add', widget: patched.widget, place: placeOf(patch.given, null), reason: reasonIn(change) });
   }
+
+  const name = plan.name.trim().slice(0, 80);
+  const description = plan.description.trim().slice(0, 300);
   return {
-    name: plan.name.trim().slice(0, 80),
-    summary: plan.summary.trim().slice(0, 300),
+    name: name && name !== board.name ? name : null,
+    description: description && description !== board.description ? description : null,
+    range: plan.range && plan.range !== board.range ? plan.range : null,
+    summary: plan.summary.trim().slice(0, 600),
     gaps: plan.gaps
       .map((gap) => gap.trim().slice(0, 300))
       .filter(Boolean)
       .slice(0, 8),
-    widgets,
-    notes,
+    changes,
     dropped,
   };
 }
 
-export function mergePlan(current: readonly Widget[], planned: readonly Widget[], mode: 'append' | 'replace'): Widget[] {
-  if (mode === 'replace') return planned.slice(0, MAX_WIDGETS);
-  const out = [...current];
-  for (const widget of planned) {
-    if (out.length >= MAX_WIDGETS) break;
-    out.push({ ...widget, id: nextWidgetId(out) });
-  }
-  return out;
-}
-
-export function planCatalog(sources: PlanSources, queries: readonly PlanQuerySource[] = []): PlanCatalog {
-  return {
-    resources: new Map(sources.resources.map((resource) => [resource.id, new Set(resource.keys)])),
-    names: nameIndex([...sources.resources, ...queries, ...sources.slos, ...sources.checks, ...sources.budgets]),
-    sql: new Map(queries.filter((source) => source.schema).map((source) => [source.id, source.dialect])),
-    slos: new Set(sources.slos.map((item) => item.id)),
-    checks: new Set(sources.checks.map((item) => item.id)),
-    budgets: new Set(sources.budgets.map((item) => item.id)),
-  };
-}
-
 const DROP_WORDS: Record<DropReason, string> = {
+  widget: 'meant a widget that is not on the board',
+  access: 'showed something whoever asked may not see',
   resource: 'pointed at a resource this project does not have',
   keys: 'used metric keys the resource does not record',
-  target: 'pointed at a missing SLO, check or budget',
+  target: 'pointed at a missing SLO, check, budget or schedule',
   empty: 'came without content',
   invalid: 'had settings that were not valid',
   full: 'did not fit on the board',
@@ -486,16 +309,17 @@ const DROP_WORDS: Record<DropReason, string> = {
 };
 
 export function dropSummary(dropped: PlannedBoard['dropped']): string {
-  if (!dropped.length) return 'Claude proposed no widget.';
+  if (!dropped.length) return 'Claude proposed no change.';
   const counts = new Map<DropReason, number>();
   for (const item of dropped) counts.set(item.reason, (counts.get(item.reason) ?? 0) + 1);
   const parts = [...counts].map(([reason, count]) => `${count} ${DROP_WORDS[reason]}`);
-  return `Claude proposed ${dropped.length} widget${dropped.length === 1 ? '' : 's'} and none could be used: ${parts.join('; ')}.`;
+  return `Claude proposed ${dropped.length} change${dropped.length === 1 ? '' : 's'} and none could be used: ${parts.join('; ')}.`;
 }
 
-export function dropReport(dropped: PlannedBoard['dropped'], gaps: readonly string[]): string {
-  const lines = [dropSummary(dropped)];
-  for (const item of dropped) lines.push(`- ${item.title || 'Untitled widget'}: ${DROP_WORDS[item.reason]}${item.detail ? ` (${item.detail})` : ''}`);
-  if (gaps.length) lines.push('', 'Gaps:', ...gaps.map((gap) => `- ${gap}`));
+export function dropReport(board: Pick<PlannedBoard, 'summary' | 'dropped' | 'gaps'>): string {
+  const lines = [dropSummary(board.dropped)];
+  for (const item of board.dropped) lines.push(`- ${item.title || 'Untitled widget'}: ${DROP_WORDS[item.reason]}${item.detail ? ` (${item.detail})` : ''}`);
+  if (board.summary) lines.push('', board.summary);
+  if (board.gaps.length) lines.push('', 'Gaps:', ...board.gaps.map((gap) => `- ${gap}`));
   return lines.join('\n');
 }

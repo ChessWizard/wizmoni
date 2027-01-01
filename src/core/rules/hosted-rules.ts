@@ -1,6 +1,7 @@
 import { CONFIRM_STATE } from '../insights/confirm';
 import type { ResourceKind } from '../resources/kinds';
 import type { PlatformInfo } from '../workers/derive';
+import { memoryText, readinessReason } from '../workers/instances';
 import type { HistoryFrame, RuleDefinition } from './types';
 import { lastValues, sustainedMin } from './types';
 
@@ -26,9 +27,9 @@ export function restartsRule(kind: ResourceKind): RuleDefinition<{ windowFrames:
   };
 }
 
-export function hostMemoryRule(kind: ResourceKind): RuleDefinition<{ warnPct: number; critPct: number; windowFrames: number }> {
+export function hostMemoryRule(kind: ResourceKind, key = `${kind}.memory.high`): RuleDefinition<{ warnPct: number; critPct: number; windowFrames: number }> {
   return {
-    key: `${kind}.memory.high`,
+    key,
     appliesTo: kind,
     category: 'capacity',
     defaults: { warnPct: 85, critPct: 95, windowFrames: 5 },
@@ -36,8 +37,8 @@ export function hostMemoryRule(kind: ResourceKind): RuleDefinition<{ warnPct: nu
     evaluate({ derived, history, params }) {
       const info = infoOf(derived);
       const lowest = sustainedMin(history, 'platform.memory', params.windowFrames);
-      if (!info || lowest === null || lowest < params.warnPct) return [];
-      return [{ subject: 'platform', severity: lowest >= params.critPct ? 'CRIT' : 'WARN', params: { pct: Math.round(lowest), limit: info.memoryLimit ?? '—' }, evidence: { memoryLimit: info.memoryLimit, instances: info.instances } }];
+      if (!info?.memoryLimit || lowest === null || lowest < params.warnPct) return [];
+      return [{ subject: 'platform', severity: lowest >= params.critPct ? 'CRIT' : 'WARN', params: { pct: Math.round(lowest), limit: info.memoryLimit }, evidence: { memoryLimit: info.memoryLimit, instances: info.instances } }];
     },
   };
 }
@@ -55,9 +56,31 @@ export function notReadyRule(kind: ResourceKind): RuleDefinition<{ forFrames: nu
       if (!info || info.ready !== false) return [];
       const recent = lastValues(history, 'platform.ready', params.forFrames);
       if (recent.length < params.forFrames || recent.some((value) => value > 0)) return [];
-      return [{ subject: 'platform', severity: 'CRIT', params: { revision: info.revision ?? '—' }, evidence: { revision: info.revision } }];
+      return [{ subject: 'platform', severity: 'CRIT', params: readinessReason(info), evidence: { revision: info.revision, note: info.note ?? null } }];
     },
   };
+}
+
+/** The storage of the machine or the managed database a server lives on, as its cloud measures it. */
+export function hostDiskRule(kind: ResourceKind): RuleDefinition<{ warnPct: number; critPct: number; windowFrames: number }> {
+  return {
+    key: `${kind}.host_disk.high`,
+    appliesTo: kind,
+    category: 'capacity',
+    defaults: { warnPct: 80, critPct: 92, windowFrames: 3 },
+    fixes: 3,
+    evaluate({ derived, history, params }) {
+      const disk = infoOf(derived)?.disk;
+      const lowest = sustainedMin(history, 'platform.disk_pct', params.windowFrames);
+      if (!disk || lowest === null || lowest < params.warnPct) return [];
+      return [{ subject: 'disk', severity: lowest >= params.critPct ? 'CRIT' : 'WARN', params: { pct: Math.round(lowest), used: memoryText(disk.used) ?? '—', size: memoryText(disk.size) ?? '—' }, evidence: { disk } }];
+    },
+  };
+}
+
+/** The rules of a server that runs in a container, a pod, on a machine or as a service wizmoni can ask: whether it is ready, restarts or runs out of memory or storage. */
+export function hostRules(kind: ResourceKind): RuleDefinition[] {
+  return [notReadyRule(kind), restartsRule(kind), hostMemoryRule(kind, `${kind}.host_memory.high`), hostDiskRule(kind)] as unknown as RuleDefinition[];
 }
 
 export interface RequestWindow {

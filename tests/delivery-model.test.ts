@@ -209,8 +209,8 @@ describe('GitHub details', () => {
     expect(tokenKind('abc')).toBe('unknown');
     expect(hostLabel(null)).toBe('github.com');
     expect(hostLabel('https://git.example.com/api/v3')).toBe('git.example.com');
-    expect(signature('Looks good', 'Ada <admin>')).toBe('Looks good\n\n<sub>Sent from wizmoni by Ada admin</sub>');
-    expect(signature('  ', 'Ada')).toBe('<sub>Sent from wizmoni by Ada</sub>');
+    expect(signature('Looks good', 'Wizard <admin>')).toBe('Looks good\n\n<sub>Sent from wizmoni by Wizard admin</sub>');
+    expect(signature('  ', 'Wizard')).toBe('<sub>Sent from wizmoni by Wizard</sub>');
   });
 
   it('maps GitHub errors to messages', () => {
@@ -248,7 +248,7 @@ describe('GitHub details', () => {
       created_at: '2026-12-10T10:00:00Z',
       updated_at: '2026-12-10T10:06:00Z',
       run_started_at: '2026-12-10T10:01:00Z',
-      actor: { login: 'ada' },
+      actor: { login: 'wizard' },
       triggering_actor: { login: 'grace' },
       pull_requests: [{ number: 42 }],
     });

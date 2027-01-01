@@ -6,20 +6,23 @@ import { parseRange } from '@/core/net/cidr';
 import type { Severity } from '@/core/rules/types';
 import type { AttackLimits } from '@/core/security/attacks';
 import { ATTACK_GROUP, ATTACK_GROUPS, ATTACK_TYPES, DEFAULT_LIMITS } from '@/core/security/attacks';
-import type { BlockMethod, BlockingSettings } from '@/core/security/blocks';
-import { BLOCK_METHODS, blockingReady } from '@/core/security/blocks';
+import type { BlockingSettings } from '@/core/security/blocks';
 import type { SecuritySettings, WatchSettings } from '@/core/security/settings';
 import { KEEP_DAYS } from '@/core/security/settings';
 import { useTranslator } from '@/shared/i18n/provider';
 import { HelpTip } from '@/shared/ui/help-tip';
 import { Icon } from '@/shared/ui/icons';
-import { Notice, Panel } from '@/shared/ui/primitives';
+import { Panel } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
 import { ResourceMark } from '@/shared/ui/tech-logos';
 import type { WatchedResource } from '@/services/security/attacks';
+import type { PlaceRow, ProxyOption } from '@/services/security/block-places';
 import { saveSecuritySettingsAction } from '../actions';
+import { saveBlockingAction } from '../block-actions';
 import type { ScanActionResult } from '../scan-actions';
-import { saveBlockingAction, saveKeepAction, saveWatchAction } from '../scan-actions';
+import { saveKeepAction, saveWatchAction } from '../scan-actions';
+import type { AccountOption } from './place-fields';
+import { BlockPlaces } from './block-places';
 import { Outcome } from './scan-bits';
 import type { ChannelOption } from './scan-dialog';
 import { ChannelChoice, toggled } from './scan-dialog';
@@ -159,71 +162,15 @@ function WatchForm({ projectId, watch, resources, channels }: { projectId: strin
   );
 }
 
-function BlockingForm({ projectId, blocking, accounts }: { projectId: string; blocking: BlockingSettings; accounts: { account: string; credentialId: string | null }[] }) {
+function BlockingForm({ projectId, blocking }: { projectId: string; blocking: BlockingSettings }) {
   const t = useTranslator();
   const id = useId();
-  const [value, setValue] = useState(blocking);
   const [hours, setHours] = useState(String(blocking.hours));
   const [perHour, setPerHour] = useState(String(blocking.perHour));
   const { result, pending, save } = useSaving();
-  const cloud = value.method !== 'manual';
-  const next: BlockingSettings = { ...value, hours: Math.round(Number(hours)), perHour: Math.round(Number(perHour)) };
   return (
     <Panel title={t('security.settings.blocking')} icon="shield" bodyClassName="form">
       <p className="small muted">{t('security.settings.blockingHint')}</p>
-      <div className="sec-choices">
-        {BLOCK_METHODS.map((method: BlockMethod) => (
-          <button key={method} type="button" className={`sec-choice${value.method === method ? ' is-on' : ''}`} aria-pressed={value.method === method} onClick={() => setValue({ ...value, method })}>
-            <b>{t(`security.block.method.${method}`)}</b>
-            <span className="xs muted">{t(`security.block.methodHint.${method}`)}</span>
-          </button>
-        ))}
-      </div>
-      {cloud ? (
-        <>
-          <div className="form-grid">
-            <div className="field">
-              <label htmlFor={`${id}-account`}>{t('security.settings.account')}</label>
-              {accounts.length ? (
-                <SelectBox
-                  id={`${id}-account`}
-                  className="select"
-                  value={value.account}
-                  onChange={(event) => {
-                    const chosen = accounts.find((item) => item.account === event.target.value);
-                    setValue({ ...value, account: event.target.value, credentialId: chosen?.credentialId ?? null });
-                  }}
-                >
-                  <option value="">{t('security.settings.accountChoose')}</option>
-                  {[...accounts.map((item) => item.account), ...(value.account && !accounts.some((item) => item.account === value.account) ? [value.account] : [])].map((account) => (
-                    <option key={account} value={account}>
-                      {account}
-                    </option>
-                  ))}
-                </SelectBox>
-              ) : (
-                <input id={`${id}-account`} className="input mono" value={value.account} onChange={(event) => setValue({ ...value, account: event.target.value })} />
-              )}
-            </div>
-            {value.method === 'gcp_firewall' ? (
-              <div className="field">
-                <label htmlFor={`${id}-network`}>{t('security.settings.network')}</label>
-                <input id={`${id}-network`} className="input mono" value={value.network} onChange={(event) => setValue({ ...value, network: event.target.value.trim() })} />
-                <span className="hint">{t('security.settings.networkHint')}</span>
-              </div>
-            ) : (
-              <div className="field">
-                <label htmlFor={`${id}-policy`}>{t('security.settings.policy')}</label>
-                <input id={`${id}-policy`} className="input mono" value={value.policy} onChange={(event) => setValue({ ...value, policy: event.target.value.trim() })} />
-                <span className="hint">{t('security.settings.policyHint')}</span>
-              </div>
-            )}
-          </div>
-          <Notice tone="warn">
-            <span className="small">{t(value.method === 'gcp_firewall' ? 'security.settings.firewallRights' : 'security.settings.armorRights')}</span>
-          </Notice>
-        </>
-      ) : null}
       <div className="form-grid">
         <div className="field">
           <label htmlFor={`${id}-hours`}>{t('security.settings.hours')}</label>
@@ -236,7 +183,7 @@ function BlockingForm({ projectId, blocking, accounts }: { projectId: string; bl
           <span className="hint">{t('security.settings.perHourHint')}</span>
         </div>
       </div>
-      <SaveRow pending={pending} disabled={!blockingReady(next)} result={result} onSave={() => save(() => saveBlockingAction(projectId, next))} />
+      <SaveRow pending={pending} result={result} onSave={() => save(() => saveBlockingAction(projectId, { hours: Math.round(Number(hours)), perHour: Math.round(Number(perHour)) }))} />
     </Panel>
   );
 }
@@ -295,11 +242,32 @@ function KeepForm({ projectId, days }: { projectId: string; days: number }) {
   );
 }
 
-export function SecuritySettingsView({ projectId, settings, resources, channels, accounts }: { projectId: string; settings: SecuritySettings; resources: WatchedResource[]; channels: ChannelOption[]; accounts: { account: string; credentialId: string | null }[] }) {
+export function SecuritySettingsView({
+  projectId,
+  slug,
+  settings,
+  resources,
+  channels,
+  accounts,
+  places,
+  proxies,
+  blocked,
+}: {
+  projectId: string;
+  slug: string;
+  settings: SecuritySettings;
+  resources: WatchedResource[];
+  channels: ChannelOption[];
+  accounts: AccountOption[];
+  places: PlaceRow[];
+  proxies: ProxyOption[];
+  blocked: number;
+}) {
   return (
     <div className="stack-lg">
       <WatchForm projectId={projectId} watch={settings.watch} resources={resources} channels={channels} />
-      <BlockingForm projectId={projectId} blocking={settings.blocking} accounts={accounts} />
+      <BlockPlaces projectId={projectId} slug={slug} places={places} proxies={proxies} accounts={accounts} blocked={blocked} />
+      <BlockingForm projectId={projectId} blocking={settings.blocking} />
       <ExpiryForm projectId={projectId} settings={settings} />
       <KeepForm projectId={projectId} days={settings.keepDays} />
     </div>

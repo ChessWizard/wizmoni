@@ -9,6 +9,22 @@ import { bodyOf, DOCS, LANGUAGES, renderFile, renderIndex, SECTIONS } from '../s
  * and no relative link points at a missing file.
  */
 const LINK = /(?:\]\(|(?:src|srcset)=")(?!https?:|mailto:|#)([^)\s"]+)[)"]/g;
+const HEADING_LINK = /\]\((?!https?:|mailto:)([^)\s#]*)#([^)\s]+)\)/g;
+
+const withoutCode = (text: string) => text.replace(/^(```|~~~)[\s\S]*?^\1/gm, '');
+const slugOf = (heading: string) => heading.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[`*]/g, '').trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc}\- ]/gu, '').replaceAll(' ', '-');
+
+function headingsOf(path: string): Set<string> {
+  const seen = new Map<string, number>();
+  return new Set(
+    [...withoutCode(readFileSync(path, 'utf8')).matchAll(/^#{1,6} +(.+?) *$/gm)].map((match) => {
+      const slug = slugOf(match[1]);
+      const before = seen.get(slug) ?? 0;
+      seen.set(slug, before + 1);
+      return before ? `${slug}-${before}` : slug;
+    }),
+  );
+}
 
 describe('sections', () => {
   it.each(LANGUAGES)('%s has exactly the listed sections', (language) => {
@@ -54,6 +70,25 @@ describe('pages', () => {
       for (const match of text.matchAll(LINK)) {
         const target = match[1].split('#')[0];
         if (target && !target.startsWith('/') && !existsSync(join(file, '..', target))) broken.push(`${file} → ${target}`);
+      }
+    }
+    expect(broken).toEqual([]);
+  });
+
+  it('points every heading link at a heading that exists', () => {
+    const files = [
+      ...pages.map((page) => page.path),
+      ...LANGUAGES.map((language) => join(DOCS, language, 'README.md')),
+      ...['README.md', 'README.tr.md', 'CHANGELOG.md', 'CHANGELOG.tr.md'].map((name) => join(process.cwd(), name)),
+    ];
+    const headings = new Map<string, Set<string>>();
+    const broken: string[] = [];
+    for (const file of files) {
+      for (const [, target, heading] of withoutCode(readFileSync(file, 'utf8')).replace(/`[^`\n]*`/g, '').matchAll(HEADING_LINK)) {
+        const path = target ? join(file, '..', target) : file;
+        if (!path.endsWith('.md') || !existsSync(path)) continue;
+        if (!headings.has(path)) headings.set(path, headingsOf(path));
+        if (!headings.get(path)?.has(decodeURIComponent(heading))) broken.push(`${file} → ${target}#${heading}`);
       }
     }
     expect(broken).toEqual([]);

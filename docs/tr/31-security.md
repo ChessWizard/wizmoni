@@ -4,24 +4,25 @@
 
 # Güvenlik
 
-**Yönetim → Güvenlik**, bir projenin denetlendiği ve savunulduğu yerdir. wizmoni her kaynağı zayıf noktalar için tarar, loglarda saldırı arar, arkasındaki adresleri engeller ve önce ne yapman gerektiğini söyler. Projenin açık portları, anahtarları, sertifikaları ve erişim yetkileri de aynı sayfadadır.
+**Yönetim → Güvenlik**, bir projenin denetlendiği ve savunulduğu yerdir. wizmoni her kaynağı zayıf noktalar için tarar, loglarda saldırı arar, arkasındaki adresleri kendi proxy'lerinde ve güvenlik duvarlarında engeller, Google Cloud, AWS ve Azure hesaplarını denetleyip onarır ve önce ne yapman gerektiğini söyler. Projenin açık portları, anahtarları, sertifikaları ve erişim yetkileri de aynı sayfadadır.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="../assets/security-tr-dark.gif"><img alt="Çalışan bir güvenlik taraması, önce neyin düzeltileceği, günlere göre saldırılar ve bir saldırının ayrıntısı" src="../assets/security-tr.gif"></picture>
 
-Konsolun tamamı için **Ayarlar → Güvenlik**, Google Workspace ya da herhangi bir OpenID Connect sağlayıcısıyla tek oturum açma (SSO) ekler ve denetim kaydını Cloud Storage'a, BigQuery'ye, bir SIEM'e veya bir syslog sunucusuna kopyalar.
+Konsolun tamamı için **Ayarlar → Güvenlik**, Google Workspace ya da herhangi bir OpenID Connect sağlayıcısıyla tek oturum açma (SSO) ekler ve denetim kaydını Cloud Storage'a, BigQuery'ye, Amazon S3'e, Azure Blob Storage'a, bir SIEM'e veya bir syslog sunucusuna kopyalar.
 
 ## Sekmeler
 
 | Sekme | Neyi yanıtlar |
 |---|---|
 | Genel bakış | Proje ne kadar güvende, ne değişti, önce ne yapılmalı? |
-| Taramalar | Neler, ne kadar derin ve ne sıklıkla kontrol ediliyor? Her tarama ne buldu? |
+| Taramalar | Neler, ne kadar derin ve ne sıklıkla kontrol ediliyor? Her tarama ne buldu? Senin yazdığın hangi kontroller onlarla birlikte çalışıyor? |
 | Saldırılar | Kim saldırıyor, ne deniyor, işe yaradı mı, kim engelli? |
 | Açık portlar | Hangi VM'ler SSH, Redis, NATS izleme ve benzeri portlara her yerden bağlantı kabul ediyor? |
+| Bulut | Bulut hesaplarında neler açık, fazla geniş ya da kayıt dışı ve nasıl onarılır? |
 | Anahtarlar ve sertifikalar | Hangi anahtarlar eskidi, hangi sertifika ve token'ların süresi yakında doluyor? |
 | Sertifikalar | Sunucular hangi sertifikaları sunuyor, ne zaman bitiyorlar ve doğrulanıyorlar mı? |
 | Erişim | Bu projeyi kimler açabilir ve içinde neler yapabilir? |
-| Ayarlar | Saldırıların nerede aranacağı, nasıl engelleneceği, kime güvenileceği, kayıtların ne kadar saklanacağı |
+| Ayarlar | Saldırıların nerede aranacağı, adreslerin nerede engelleneceği, kime güvenileceği, kayıtların ne kadar saklanacağı |
 
 Her kaynağın kendi **Güvenlik** sekmesi de vardır; kontrolleri, saldırıları ve taramaları orada görünür.
 
@@ -29,48 +30,127 @@ Her kaynağın kendi **Güvenlik** sekmesi de vardır; kontrolleri, saldırılar
 
 ## Taramalar
 
-Tarama, her kaynak için bir kontrol listesinden geçer ve **geçti**, **geçemedi**, **okunamadı** ya da **uygun değil** der. Okunamayan bir kontrol hiçbir zaman geçti sayılmaz. Taramalar yalnızca okur; sunucularında hiçbir şey değişmez.
+Tarama, her kaynak için bir kontrol listesinden geçer. Her kontrol **Geçti**, **Kaldı**, **Okunamadı** ya da **Denetlenmedi** olarak biter ve nedenini söyler. Okunamayan bir kontrol hiçbir zaman geçti sayılmaz. Taramalar yalnızca okur; sunucularında hiçbir şey değişmez.
 
 ### Neler kontrol edilir
 
 | Alan | Örnekler |
 |---|---|
-| Dışarıdan erişim | Açık yönetim portları, genel adresteki veri sunucuları, herkesin açabildiği yönetim ve ölçüm sayfaları, dışa açılmış konteyner portları |
-| Giriş ve yetkiler | Şifresiz Redis, NATS ve ClickHouse, şifre sormayan PostgreSQL bağlantıları, süper kullanıcı olarak çalışan uygulamalar, ZITADEL politikaları, yöneticileri ve bitiş tarihi olmayan token'ları |
-| Şifreleme | TLS kullanmayan veri sunucuları, HTTPS'siz siteler, eski TLS sürümleri, geçerli olmayan sertifikalar |
-| Web sayfaları | Güvenlik başlıkları, çerezler, CORS; derin taramada ayrıca gizli dosyalar, hata ayıklama sayfaları, klasör listeleri, hata sayfaları, açık yönlendirmeler ve HTTP yöntemleri |
-| Ayarlar | Makineyi yönetebilen ya da root olarak çalışan konteynerler, eksik bellek sınırları, düz ayarlarda duran şifreler, hız sınırı olmayan proxy'ler, girişleri kaydetmeyen veritabanları |
-| Sürümler | Güvenlik düzeltmesi almayan sürümler, eksik güncellemeler, sürümü sabit olmayan imajlar |
+| Dışarıdan erişim | Açık yönetim portları, genel adresteki veri sunucuları, herkesin açabildiği yönetim araçları ve ölçüm sayfaları, dışa açılmış konteyner portları, herkese açık depolama alanları ve yönetilen veritabanları, artık var olmayan bir yeri gösteren DNS adları |
+| Giriş ve yetkiler | Şifresiz Redis, NATS ve ClickHouse, şifre sormayan PostgreSQL bağlantıları, süper kullanıcı olarak çalışan uygulamalar, her kullanıcıya açık tablolar, ZITADEL politikaları, yöneticileri ve bitiş tarihi olmayan token'ları, fazla geniş bulut rolleri, gereğinden çok fazla yetkiyle çalışan servisler, herkesin çağırabildiği Cloud Run servisleri ve Azure uygulamaları |
+| Şifreleme | TLS kullanmayan veri sunucuları, HTTPS'siz siteler, eski TLS sürümleri ve zayıf şifreleme yöntemleri, bazı parçalarını düz HTTP ile yükleyen sayfalar, geçerli olmayan sertifikalar, alan adına kimin sertifika verebileceği |
+| Web sayfaları | Güvenlik başlıkları, çerezler, CORS, yabancı betikler, sayfadaki token'lar ve iç adresler; derin taramada ayrıca gizli dosyalar, hata ayıklama sayfaları, klasör listeleri, hata sayfaları, yönlendirmeler ve deneme girdileri |
+| Ayarlar | Makineyi yönetebilen ya da root olarak çalışan konteynerler, parola kabul eden ya da kimlik bilgilerini fazla kolay veren sanal makineler, eksik bellek sınırları, düz ayarlarda duran şifreler, nginx, HAProxy, Apache, Traefik, Caddy ve Envoy dosyalarındaki zayıf noktalar, girişleri kaydetmeyen veritabanları, herkesin senin adına gönderebildiği e-postalar, fazla yetkili CI iş akışları, korunmayan ana dallar |
+| Sürümler | Güvenlik düzeltmesi almayan sürümler, kurulu sürümün ve sayfalarındaki JavaScript kütüphanelerinin bilinen açıkları, sürümü sabit olmayan imajlar ve CI action'ları, GitHub'daki açık güvenlik uyarıları |
 | Yedekler | Güncel yedeği olmayan veriler, şifresiz yedekler |
-| Anahtar ve sırlar | Süresi dolan ya da eskiyenler ([aşağıda](#anahtarlar-sertifikalar-ve-tokenlar)) |
-| Loglardaki saldırılar | [Saldırı izlemenin](#saldırılar) buldukları |
+| Anahtar ve sırlar | Süresi dolan ya da eskiyenler ([aşağıda](#anahtarlar-sertifikalar-ve-tokenlar)) ve bir sayfada okunabilen anahtarlar |
+| Günlüklerdeki saldırılar | [Saldırı izlemenin](#saldırılar) buldukları |
 
-Toplam 60 kontrol vardır ve her biri yalnızca uygun olduğu türlerde çalışır: bir Redis'e sorulanlar bir web uygulamasına sorulanlardan farklıdır. Kontrol [OWASP Top 10](https://owasp.org/Top10/2025/) risklerinden birine giriyorsa sonuç hangisi olduğunu söyler; genel bakış da bunlara göre sayar.
+Toplam 118 kontrol vardır ve her biri yalnızca uygun olduğu türlerde çalışır: bir Redis'e sorulanlar bir web uygulamasına sorulanlardan farklıdır. Kontrol [OWASP Top 10](https://owasp.org/Top10/2025/) risklerinden birine giriyorsa sonuç hangisi olduğunu söyler; genel bakış da bunlara göre sayar. Sonuçlar ayrıca CWE'deki, OWASP test rehberindeki, OWASP API Top 10'daki, Docker ve Kubernetes için CIS kılavuzlarındaki ve MITRE ATT&CK'teki karşılıklarını yazar; böylece bir güvenlik ekibi bunları kendi listeleriyle karşılaştırabilir.
+
+Bazı kontroller izlemenin gerektirdiğinden fazlasını ister. Bu yetkiler yoksa **Okunamadı** olarak biter ve neyin eksik olduğunu söyler:
+
+| Kontrol edilecek | wizmoni'ye ver |
+|---|---|
+| Bir bulut hesabının rolleri, anahtarları, depolaması, veritabanları, kümeleri ve kayıtları | Bağlantısında **Güvenliği denetle** yetkileri ([Bulut sekmesi için yetkiler](#bulut-sekmesi-için-yetkiler)) |
+| Buluttaki bir servisin, fonksiyonun ya da sanal makinenin ayarları | Bağlantısında **Kaynakları göster** yetkileri; rolünü değerlendirmek için ayrıca **Güvenliği denetle** yetkileri |
+| Bir GitHub deposunun açık güvenlik uyarıları | **Dependabot alerts**, **Code scanning alerts** ve **Secret scanning alerts** okuyabilen bir token |
+| Bir proxy'nin dosyaları | Kaynakta bir Docker ya da Kubernetes bağlantısı, Caddy için yönetim adresi |
 
 ### Ne kadar derin
 
 | Derinlik | Ne yapar |
 |---|---|
 | **Hızlı** | wizmoni'nin zaten bildiklerini, sürümleri ve giriş ayarlarını kullanır. Neredeyse hiç istek göndermez |
-| **Standart** | Sunucuların ve konteynerlerin ayarlarını, sitelerin başlıklarını ve erişim loglarını da okur |
-| **Derin** | Kendi sitelerinde gizli dosyaları, hata ayıklama sayfalarını ve yönlendirmeleri de bir saldırgan gibi dener. Yalnızca okur ama istekler loglarında görünür |
+| **Standart** | Sunucuların ve konteynerlerin ayarlarını, sitelerin başlıklarını, DNS kayıtlarını, bağlı bulut projelerini ve depoları, erişim loglarını da okur |
+| **Derin** | Kendi sitelerine bir saldırganın soracaklarını da sorar: gizli dosyalar, hata ayıklama sayfaları, klasör listeleri, yönlendirmeler ve adreslere yazılan deneme girdileri. Dışa açık adreslerindeki 46 bilinen portu da yoklar |
+
+Derin tarama zararsızdır. Yalnızca bu projenin kaynaklarına sorar, veri değiştiren hiçbir şey göndermez, bir yanıtın en çok 64 KB'ını okur, şifre tahmin etmez ve hiçbir şeyi aşırı yüklemeye çalışmaz. İstekleri loglarında `wizmoni-security-check` adıyla görünür.
 
 ### Tarama planları
 
 Her proje, her gün 03:20'de çalışan standart bir taramayla başlar. Onu değiştirebilir, duraklatabilir ya da **Taramalar → Yeni plan** ile kendi planını ekleyebilirsin:
 
-- **Ne taransın**: projenin tamamı, bazı türler ya da seçtiğin kaynaklar. Projenin tamamını tarayan plan sonradan eklediğin kaynakları da kapsar.
-- **Ne kadar derin**, hangi **alanlar** ve dışarıda bırakılacak tek tek kontroller.
+- **Neler taransın**: projenin tamamı, bazı türler ya da seçtiğin kaynaklar. Projenin tamamını tarayan plan sonradan eklediğin kaynakları da kapsar.
+- **Ne kadar derin bakılsın**, hangi **alanlar** ve dışarıda bırakılacak tek tek kontroller.
 - **Ne sıklıkla**: hazır bir seçenek ya da kendi cron ifaden, saat dilimiyle.
+- **Rapor dosyaları**: tarama bitince yazılacak dosyalar ([Raporlar](#raporlar)).
 - **Bildirimler**: kanallar, hangi önemden itibaren ve yalnızca yeni bir şey bulunduğunda mı yazılacağı.
 
 **Şimdi tara** bir planı ya da tek seferlik bir taramayı hemen başlatır. Sonuçlar tarama sürerken görünür; **Taramayı durdur** onu bitirir.
 
 ### Sonuçları okumak
 
-Bir taramanın sayfası neye bakıldığını, neyin geçemediğini, bir önceki taramadan bu yana neyin yeni olduğunu ve neyin giderildiğini gösterir. Sonuçlar alana ya da kaynağa göre dizilebilir ve dosya olarak indirilebilir. Geçemeyen her kontrol ne bulunduğunu, neden önemli olduğunu ve nasıl giderileceğini söyler.
+Bir taramanın sayfası neye bakıldığını, neyin geçemediğini, bir önceki taramadan bu yana neyin yeni olduğunu ve neyin giderildiğini gösterir. **Sonuçlar** alana ya da kaynağa göre gruplanabilir. Bir sorunu açınca onu kapatmak için gereken her şeyi görürsün:
 
-Genel bakıştaki **Yapılacaklar**, açık sorunların tümünü sıraya koyar: şimdi, bu hafta, sonra. Bazı şeyler bilerek öyledir; onların [riskini bir notla kabul et](#riski-kabul-etmek), bulgu üretmeyi bıraksınlar.
+| Bölüm | Ne söyler |
+|---|---|
+| **Nerede bulundu**, **Kontrolün gördükleri** | Tam adres, dosya, satır ya da ayar. Gizli değerler hiçbir zaman gösterilmez, yalnızca nerede oldukları yazar |
+| **Neden önemli** | Birinin bununla ne yapabileceği |
+| **Yapılacaklar** | Kullanılacak satırlarıyla numaralı adımlar. **Satırların gösterileceği yer**, fark ettiği durumlarda nginx, HAProxy, Apache, Traefik, Caddy ve diğerleri arasında geçiş yapar |
+| **Başlamadan önce** | Değişikliğin neyi kesintiye uğratabileceği ve nasıl geri dönüleceği |
+| **Düzeldiğini denetleyin** | Sonrasında deneyeceğin bir komut ya da adres |
+
+Genel bakıştaki **Yapılacaklar**, açık sorunların tümünü sıraya koyar: **Hemen**, **Bu hafta**, **Fırsat oldukça**. Bazı şeyler bilerek öyledir; onların [riskini bir notla kabul et](#riski-kabul-etmek), bulgu üretmeyi bıraksınlar.
+
+Bir taramanın sayfasındaki **OWASP test rehberinin kapsamı**, o rehberin web uygulamaları için sıraladığı 138 testin tamamını dolaşır. wizmoni bunların 44 tanesini tamamen ya da kısmen yanıtlar; liste her test için geçtiğini, sorun bulunduğunu, kontrol edilemediğini ya da bir kişi gerektiğini söyler. Otomatik bir tarama iş kurallarını ya da bir hesabın başka bir hesabın verisine ulaşıp ulaşamadığını değerlendiremez. Önemli bir sürümden önce bunları bir kişiye denet.
+
+### Kendi kontrollerin
+
+**Taramalar → Kendi kontrolleriniz → Yeni kontrol** ile projende nelerin sağlanması gerektiğini yazarsın. Her tarama bu kontrolleri de diğerleriyle birlikte dener; geçmeyen her şey bulgu olur.
+
+| Tür | Neye bakar |
+|---|---|
+| **Web isteği** | Bir adrese GET, HEAD ya da OPTIONS ile sorar; durum kodunu, süreyi, gövdeyi, bir JSON değerini, bir başlığı ya da sertifikanın kalan gününü karşılaştırır |
+| **Nuclei şablonu** | Tek bir şablonu çalıştırır; şablon eşleşirse kontrol geçmez |
+| **Veritabanı sorgusu** | PostgreSQL ya da ClickHouse'ta okuyan tek bir sorgu; hiçbir şey, bazı satırlar ya da belirli bir değer döndürmelidir |
+| **Redis komutu** | `CONFIG GET` gibi okuyan tek bir komut ve değeri |
+| **Konteyner ayarı** | Docker, Kubernetes ya da Cloud Run'daki tek bir ayar, örneğin `HostConfig.Privileged` |
+| **Proxy yapılandırması** | Proxy'nin dosyalarında olması ya da olmaması gereken bir satır |
+| **Port** | Bir portun açık ya da kapalı olması |
+| **DNS kaydı** | Bir adın döndürdüğü yanıtlar |
+
+- Kontrole bir önem, bir alan, bir OWASP riski ve geçmediğinde atılacak adımları ver. Sonuçlar ve raporlar senin sözlerini gösterir.
+- **Dene**, kontrolü en çok on kaynakta hemen çalıştırır ve hiçbir şey saklamaz.
+- Uyduğu her kaynakta ya da seçtiklerinde çalışır. Bir projenin en çok 200 kendi kontrolü olabilir.
+- Deneme token'ı gibi bir gizli değer şifreli saklanır. Onu bir başlıkta `{{secret.AD}}` olarak kullan; tarayıcıya hiçbir zaman geri dönmez.
+- Bu kontroller yalnızca okur ve yalnızca projenin kaynaklarına sorar. Başka yöntemler, 20'den fazla istek ya da yabancı bir adres isteyen şablon, nedeniyle birlikte reddedilir. Onu Nuclei ile çalıştırıp [sonucunu içe aktar](#başka-araçların-sonuçları).
+
+Örneğin "Yönetim sayfası internete kapalı" kontrolü, `/admin` yoluna giden ve durum kodu 403 olduğunda geçen bir **Web isteği**dir.
+
+### Başka araçların sonuçları
+
+**Taramalar → Sonuç içe aktar**, başka bir tarama aracının ya da sızma testinin dosyasını wizmoni'nin kendi sonuçlarının yanına getirir. Bulguları aynı eylem planını, aynı bildirimleri ve aynı raporları kullanır.
+
+| Araç | Dosya |
+|---|---|
+| CodeQL, Semgrep, Snyk ve SARIF yazan diğer tüm araçlar | SARIF |
+| ZAP | JSON ya da XML |
+| Burp Suite, Nmap, Nessus, OpenVAS | XML |
+| Nuclei, Trivy, testssl.sh | JSON |
+| Diğer her şey | En az başlık ve önem sütunları olan bir CSV ya da Excel tablosu |
+
+1. Dosyayı seç; en çok 100 MB ve 5.000 bulgu olabilir.
+2. **Bulguların ait olduğu yerler**: wizmoni aynı adrese ya da ada sahip kaynağı arar. Yanlış olan yerde başka bir kaynak seç ya da yeri dışarıda bırak. Bu aracın sonraki dosyası senin seçiminle başlar.
+3. Aracın önceki dosyalarında olup bu dosyada artık olmayan sorunlar varsa onlara ne olacağını söyle. Araç aynı ayarlarla çalıştıysa **Giderildi olarak işaretle** doğrudur; yalnızca yeniden baktığı yerler sayılır. Daha az yere baktıysa **Açık kalsınlar** doğrudur.
+
+Sayfasındaki **İçe aktarmayı sil** bir dosyanın sonuçlarını geri alır.
+
+### Raporlar
+
+**Raporu indir** genel bakışta, taramada, saldırıda ve kaynağın Güvenlik sekmesinde bulunur. Raporu o anda, kullandığın dilde yazar:
+
+| Dosya | Ne için iyi |
+|---|---|
+| PDF belgesi, Word belgesi, web sayfası | Okumak ve iletmek için: özet, adımları ve satırlarıyla her sorun, kontrol edilemeyenler, kabul edilen riskler, engellenen adreslerle birlikte saldırılar ve OWASP test rehberinin kapsamı |
+| Excel dosyası, CSV tablosu | Listeyi adım adım bitirmek için; sonuçlar, adımlar ve saldırı kaynakları ayrı sayfalardadır |
+| Markdown metni | Bir kayda ya da wiki'ye yapıştırmak için |
+| JSON verisi | Kendi programların için |
+| SARIF sonuçları | GitHub kod taraması ve SARIF okuyan diğer araçlar için; tek bir saldırıda yoktur |
+
+Bir tarama planı dosyaları kendiliğinden de yazabilir. **Rapor dosyaları** altında işaretle, dillerini ve içlerinde her şeyin mi yoksa **Yalnızca yapılması gerekenler**in mi yer alacağını seç. wizmoni bunları tarama bitince yazar ve taramayla birlikte saklar. Bir dosya en çok 25 MB olabilir.
+
+**Bildirimlere dosyaların bağlantılarını koy** başta kapalıdır. Böyle bir bağlantıyı alan herkes dosyayı 14 gün boyunca giriş yapmadan açabilir; zayıf noktalarını herkesin görmemesi gereken kanallarda kapalı bırak.
 
 ## Saldırılar
 
@@ -103,7 +183,7 @@ Her saldırının ne kadar ilerlediği de yazar:
 | **Yanıtlandı** | Sunucu bazı istekleri başarıyla yanıtladı. Bu bir sızmayı kanıtlamaz ama ne döndüğüne bak |
 | **Olası ihlal** | Gizli bir dosya verildi ya da çok sayıda hatadan sonra bir giriş başarılı oldu |
 
-Bir saldırının sayfası adresleri ağlarıyla birlikte, istenen yolları, sunucunun ne yanıt verdiğini, ilgili saldırıları ve aynı kaynağın açık zayıf noktalarını, ne yapılacağını ve nginx, Caddy, Traefik, HAProxy, Envoy, Apache, ufw ya da iptables için yapıştırılacak satırları gösterir.
+Bir saldırının sayfası adresleri ağlarıyla ve engelli olup olmadıklarıyla birlikte, istenen yolları, sunucunun ne yanıt verdiğini, ilgili saldırıları, aynı kaynağın açık zayıf noktalarını ve ne yapılacağını gösterir. **Kaynak adresleri engelle** engeli yerine koyar; nginx, Caddy, Traefik, HAProxy, Envoy, Apache, ufw ya da iptables için yapıştırılacak satırlar da oradadır.
 
 ### Ne zaman saldırı sayılır
 
@@ -119,18 +199,102 @@ Bunları **Ayarlar** altında değiştirebilir, istemediğin türleri kapatabili
 
 ## Adres engelleme
 
-Bir saldırının kaynaklarını kendi sayfasından engelle ya da **Saldırılar → Engellenen** altında adres yaz. Bunun nasıl yapılacağını **Ayarlar** belirler:
+Bir saldırının kaynaklarını kendi sayfasından engelle ya da **Saldırılar → Engellenen → Adres engelle** ile adres yaz. wizmoni engeli **Ayarlar → Adres engelleme** altında eklediğin **yerlere** kendisi koyar:
 
-| Yöntem | Ne olur |
+| Yer | Orada ne olur |
 |---|---|
-| **Elle** (varsayılan) | wizmoni listeyi tutar ve yapıştırılacak satırları gösterir. Kendisi hiçbir şeyi değiştirmez |
-| **Google Cloud güvenlik duvarı** | wizmoni, VPC ağında tek bir engelleme kuralı tutar. VM'leri ve Kubernetes node'larını korur, Cloud Run'ı korumaz |
+| **Proxy** | wizmoni listeyi bu projedeki bir nginx, HAProxy, Apache, Traefik ya da Caddy'nin yapılandırmasına yazar, sınar ve kesinti olmadan yükler |
+| **Liste adresi** | wizmoni'nin ulaşmadığı sunucular için. Sunucu listeyi dakikada bir wizmoni'den okur ve kendisi uygular |
+| **Google Cloud güvenlik duvarı** | wizmoni, VPC ağında tek bir engelleme kuralı tutar. Sanal makineleri ve Kubernetes düğümlerini korur, Cloud Run'ı korumaz |
 | **Cloud Armor** | wizmoni, yük dengeleyicinin önündeki güvenlik ilkesine engelleme kuralları ekler |
+| **AWS WAF** | wizmoni; yük dengeleyicinin, API'nin ya da CloudFront'un önündeki web ACL'de bir kural ve iki adres kümesi tutar. Binlerce adres alır |
+| **AWS ağ listesi (network ACL)** | wizmoni, alt ağların bütün portları için engelleme girdileri ekler. AWS yalnızca 20, istek üzerine 40 girdiye izin verir |
+| **Azure WAF ilkesi** | wizmoni, Application Gateway'in ya da Front Door'un ilkesine engelleme kuralları ekler |
+| **Azure ağ güvenlik grubu** | wizmoni, IPv4 için bir ve IPv6 için bir engelleme kuralı tutar. Grubu kullanan alt ağları ve makineleri korur |
 
-- Engel 24 saat sonra ya da seçtiğin süre dolunca kendiliğinden kalkar.
-- Özel, iç ve güvenilen adresler ile fazla geniş aralıklar hiçbir zaman engellenmez.
-- Flow'lar ve asistan birlikte saatte en çok 20 adres engelleyebilir; böylece bir hata herkesi dışarıda bırakamaz.
-- wizmoni yalnızca kendi oluşturduğu kuralları değiştirir. Google Cloud kimlik bilgisi `compute.firewalls.create`, `get`, `update`, `delete` ve `compute.networks.updatePolicy` yetkilerini, Cloud Armor için `compute.securityPolicies.get` ve `update` yetkilerini ister.
+Yer yokken sunucularında hiçbir şey değişmez: wizmoni listeyi tutar ve yapıştırılacak satırları gösterir.
+
+### Yer eklemek
+
+1. **Ayarlar → Adres engelleme → Yer ekle** ile türü ve proxy'yi, ağı ya da ilkeyi seç.
+2. wizmoni hiçbir şeyi değiştirmeden yere bakar. **Ne değişecek**, dosyaları ve satırları, hangi komutla sınanacağını ve hangisiyle yükleneceğini gösterir. Yazabileceği bir klasör gibi bir şey eksikse bunu söyler ve eklenecek satırı gösterir.
+3. Bu yerin sen, bir flow ya da asistan bir adresi engellediğinde kendiliğinden mi (**Her zaman burada da engelle**), yoksa yalnızca biri seçtiğinde mi kullanılacağına karar ver. Zaten engelli adresler varsa onların burada da hemen engellenip engellenmeyeceğini seç.
+
+Bir projede en çok 20 yer olabilir ve bir engel birden fazla yerde durabilir.
+
+### Bir proxy'de
+
+| Proxy | Docker'da | Kubernetes'te |
+|---|---|---|
+| nginx | nginx'in okuduğu bir klasörde bir dosya. `nginx -T` ile sınanır, `nginx -s reload` ile yüklenir | ingress-nginx'in `block-cidrs` ayarı, NGINX Ingress Controller'ın `http-snippets` ayarı, diğerlerinde dosyalarının durduğu ConfigMap |
+| HAProxy | Bir liste dosyası ve her frontend'de bir satır. `haproxy -c` ile sınanır, bağlantılar kesilmeden yüklenir | Dosyalarının durduğu ConfigMap |
+| Apache | Apache'nin okuduğu bir klasörde bir dosya. `httpd -t` ile sınanır, bağlantılar kesilmeden yüklenir | Dosyalarının durduğu ConfigMap |
+| Traefik | Dosya sağlayıcısının (file provider) klasöründe bir dosya | Kendine ait bir Middleware ve rotalar, yoksa dosyalarının durduğu ConfigMap |
+| Caddy | İkisinde de yönetim adresi | |
+
+- wizmoni yalnızca kendine ait, işaretli dosya ve satırlar yazar. Geri kalan her şey olduğu gibi kalır.
+- Sınama ya da yükleme başarısız olursa her şey eski haline getirilir ve proxy'nin ne dediğini görürsün.
+- Yapılandırmasını yalnızca başlarken okuyan pod'lar sırayla yenilenir. Yeni listeyle on dakika içinde açılmazlarsa wizmoni listeyi geri alır.
+- Proxy'nin ziyaretçinin kendi adresini görmesi gerekir. Önünde başka bir proxy ya da yük dengeleyici varsa **Bilmekte fayda var** bölümü bunu sağlayan satırları gösterir.
+
+wizmoni beş dakikada bir listenin hâlâ yerinde olup olmadığına bakar, örneğin bir deploy'dan sonra kaybolduysa geri koyar. Başka bir şey listeyi yarım saat içinde üç kez silerse wizmoni bu yeri değiştirmeyi bırakır ve sana haber verir; satırları o aracın kendi sürümünü tuttuğu yere ekle, ardından **Yeniden uygula**'ya bas. Bir yere ulaşılamazsa wizmoni 1, 2, 5, 10, 20 ve 40 dakika sonra, ardından saatte bir yeniden dener.
+
+### wizmoni'nin ulaşmadığı bir sunucuda
+
+**Liste adresi**, engellenen adresleri döndüren gizli bir bağlantıdır. **Sunucuda kur**; nginx, HAProxy, Apache ya da güvenlik duvarı (nftables) olan herhangi bir sunucu için ve listeyi program olmadan okuyan Traefik için ne yapılacağını gösterir.
+
+- Bir komut bloğunu root olarak bir kez çalıştırırsın. Küçük bir program ve bir zamanlayıcı kurar. Program dakikada bir adresleri indirir, her satırı kontrol eder, yapılandırmayı sınar ve yükler; sınama başarısız olursa eski liste kalır.
+- Sunucu wizmoni'den yalnızca adres alır, hiçbir zaman komut almaz; wizmoni'nin de sunucuya erişmesi gerekmez. Sunucu oradan okuduğu için `WIZMONI_URL` ayarlanmış olmalıdır.
+- Adresi bilen herkes listeyi okuyabilir; onu şifre gibi sakla. **Yeni adres** yenisini oluşturur ve eskisini geçersiz kılar.
+- Listeyi başka her program da okuyabilir: satır başına bir adres ya da aralık, sonunda `format=json` olduğunda JSON.
+
+On dakikadan uzun süredir hiçbir sunucu listeyi okumadıysa yer **Artık okunmuyor** olarak görünür ve sana haber verilir, çünkü yeni adresler orada engellenmez.
+
+### Neler hiç engellenmez
+
+- Özel ve iç adresler ile **güvenilen adreslerin**
+- O anda bağlı olduğun adres
+- Cloudflare, CloudFront, Fastly ve Google yük dengeleyicilerinin ağları. Sitene onlar üzerinden gelen herkes dışarıda kalırdı; onun yerine ziyaretçinin kendi adresini engelle
+- IPv4 için `/20`, IPv6 için `/40`tan geniş aralıklar
+- Flow'lar ve asistan tarafından birlikte saatte 20 adresten fazlası; böylece bir hata herkesi dışarıda bırakamaz. Sayı **Ayarlar**'dadır
+
+Engel 24 saat sonra ya da seçtiğin süre dolunca kendiliğinden kalkar. **Bitişi değiştir** süreyi uzatır ya da kısaltır, **Engeli kaldır** onu her yerde hemen bitirir.
+
+### Bir engeli izlemek
+
+**Saldırılar → Engellenen**, her adresi engelli olduğu yerlerle birlikte listeler:
+
+| Durum | Anlamı |
+|---|---|
+| **Uygulanıyor** | Değişiklik yolda, örneğin pod'lar sırayla başlıyor |
+| **Engelli** | Her yerde uygulandı ve kontrol edildi |
+| **Henüz her yerde değil** | En az bir yer devralmadı; wizmoni denemeyi sürdürüyor |
+| **Henüz engelli değil** | Hiçbir yer devralmadı |
+| **Artık kontrol edilmiyor** | Uygulanmıştı ama wizmoni o yere artık bakmıyor |
+| **Kaldırılıyor** | Adres çıkarılıyor |
+
+**Ayarlar** altındaki her yer nasıl olduğunu, en son ne zaman kontrol edildiğini ve bir şey çalışmıyorsa nedenini söyler. Bir yer üst üste üç kez başarısız olursa bir [bildirim](#bildirimler) gönderilir, yeniden çalıştığında bir tane daha.
+
+### Gereken yetkiler
+
+| Yer | Yetkiler |
+|---|---|
+| Google Cloud güvenlik duvarı | `compute.firewalls.create`, `get`, `update`, `delete` ve `compute.networks.updatePolicy`. wizmoni yalnızca kendi oluşturduğu kuralı değiştirir |
+| Cloud Armor | `compute.securityPolicies.get` ve `update`. wizmoni 100 ile 999 arasındaki öncelikleri kullanır ve yalnızca kendi kurallarını değiştirir |
+| AWS WAF | `wafv2:ListWebACLs`, `GetWebACL`, `UpdateWebACL`, `ListIPSets`, `GetIPSet`, `CreateIPSet`, `UpdateIPSet` ve `DeleteIPSet`. wizmoni yalnızca kendi kuralını ve kümelerini değiştirir, diğerlerinin sırasını korur |
+| AWS ağ listesi (network ACL) | `ec2:DescribeNetworkAcls`, `CreateNetworkAclEntry` ve `DeleteNetworkAclEntry`. wizmoni yalnızca kendi eklediği girdileri siler |
+| Azure WAF ilkesi, ağ güvenlik grubu | İlkede ya da grupta *Network Contributor* rolü. wizmoni yalnızca kendi kurallarını değiştirir |
+| Docker'daki proxy | Kaynağın Docker bağlantısı; komut çalıştırma ve dosya kopyalama yetkisiyle |
+| Kubernetes'teki proxy | Ad alanındaki ConfigMap'lerde `get`, `create` ve `patch`, iş yükünde `get` ve `patch`; Traefik'in kendi nesneleri için ayrıca `middlewares` ve `ingressroutes` üzerinde `get`, `create`, `patch` ve `delete` |
+
+Bulutta bilmekte fayda var:
+
+- AWS, web ACL'deki kuralı, oradaki her kural gibi aylık ücretlendirir ([fiyatlar](https://aws.amazon.com/waf/pricing/)). Bir değişikliğin her yerde geçerli olması birkaç saniyeden birkaç dakikaya kadar sürer.
+- Ağ listesi bir avuç adres içindir. Bir yük dengeleyicinin arkasında AWS WAF kullan.
+- *Detection* modundaki bir Azure WAF ilkesi neyi engelleyeceğini yalnızca yazar. wizmoni böyle bir ilke bulunca bunu söyler.
+- Microsoft, Azure Front Door'un adreslerini sık değiştirir; wizmoni bu yüzden onları tanımaz ve engellenmelerini önleyemez. Siten Front Door'un arkasındaysa loglarında ziyaretçinin kendi adresinin göründüğünden emin ol.
+
+Bir proxy'yi değiştirmeden önce yerini **Kaldır**: wizmoni önce kendi satırlarını siler. Bir kaynağı ya da projeyi sildiğinde bunu kendiliğinden yapar.
 
 ## Otomatik yanıtlar
 
@@ -145,29 +309,45 @@ Bir saldırının kaynaklarını kendi sayfasından engelle ya da **Saldırılar
 
 Bir flow **saldırı görüldüğünde** (tür, önem, aşama, kaynak) ya da **bir tarama yeni bir şey bulduğunda** başlayabilir. Engelleyebilir, tarama başlatabilir ya da bir flow'un yaptığı başka her şeyi yapabilir: webhook çağırmak, pipeline çalıştırmak, servisi yeniden başlatmak gibi. Yeni flow'lar sen canlıya alana kadar kapalı ve deneme modundadır.
 
+Bir flow yalnızca wizmoni'nin engelleyebildiği yerlerde engeller: her zaman seçili yerlerde ya da flow'da seçtiklerinde. Projede hiç yer yokken flow bunu kaydeder ve hiçbir şey yapmaz.
+
 ## Bildirimler
 
 | Bildirim | Ne zaman |
 |---|---|
-| Sızma belirtisi | Bir saldırı **olası ihlal** aşamasına geldiğinde |
-| Saldırı | **Ayarlar** altında seçilen önemden itibaren bir saldırı başladığında ya da kötüleştiğinde |
-| Tarama bitti | Tarama planının bildirim ayarlarına göre |
-| Güvenlik bulgusu | Bir güvenlik kontrolünün bulgusu açıldığında |
+| Olası ihlal | Bir saldırı **olası ihlal** aşamasına geldiğinde |
+| Saldırılar | **Ayarlar** altında seçilen önemden itibaren bir saldırı başladığında ya da kötüleştiğinde |
+| Engelleme çalışmıyor | Bir proxy, güvenlik duvarı ya da liste görevini yapamadığında; engellenmesi gereken adresler içeri girebilir |
+| Engelleme yeniden çalışıyor | Engellemeyi bırakmış bir yer yeniden görevini yaptığında |
+| Tarama sonuçları | Tarama planının bildirim ayarlarına göre |
+| Güvenlik bulguları | Bir güvenlik kontrolünün bulgusu açıldığında |
 
 Bunlar her bildirim gibi Slack'e, e-postaya, webhook'a ve diğer kanallara gider; hangisini alacağını her kanal kendi seçer ([Bildirimler](10-notifications.md)).
 
 ## Claude
 
-**Claude'a sor** genel bakışta, taramada, saldırıda ve kaynağın Güvenlik sekmesinde bulunur. Claude sonuçları, saldırıları ve açık olan korumaları okur, burada neyin gerçekten tehlikeli olduğunu söyler ve bir aksiyon planı yazar. **Asistanda devam et** oradan sürdürür.
+**Claude'a sor** genel bakışta, taramada, saldırıda ve kaynağın Güvenlik sekmesinde bulunur. Claude sonuçları, saldırıları ve açık olan korumaları okur, burada neyin gerçekten tehlikeli olduğunu söyler ve bir aksiyon planı yazar. Yanıtını diğerleri gibi indirebilirsin ([Dosyalar ve indirme](11-assistant.md#dosyalar-ve-indirme)). **Asistanda devam et** oradan sürdürür.
 
-[Asistan](11-assistant.md) "hangi sunucular internete açık?" ya da "dün geceki saldırı işe yaradı mı?" gibi soruları yanıtlayabilir. Ayrıca tarama, engelleme, engel kaldırma, yok sayma ya da koruma flow'u hazırlayabilir. Her biri senin onayladığın bir karttır; onaydan önce hiçbir şey olmaz.
+[Asistan](11-assistant.md) "hangi sunucular internete açık?" ya da "dün geceki saldırı işe yaradı mı?" gibi soruları yanıtlayabilir. Ayrıca tarama, engelleme, engel kaldırma, yok sayma ya da koruma flow'u hazırlayabilir. Bir engel hangi yerlere gideceğini de yazar. Her biri senin onayladığın bir karttır; onaydan önce hiçbir şey olmaz.
+
+## Bilgiler nereden geliyor
+
+Taramalar bulduklarını değerlendirmek için internetteki bir servise ihtiyaç duymaz. Aşağıdaki listeler, okundukları tarihle birlikte her wizmoni sürümünün içinde gelir; önemli olduğu yerde sonuçlar tarihi de yazar. wizmoni'yi kendin derliyorsan `npm run security:data` onları yeniden okur ([Geliştirme](14-development.md)). Lisansları [THIRD-PARTY-NOTICES.md](../../THIRD-PARTY-NOTICES.md) dosyasındadır.
+
+| Liste | Kaynağı |
+|---|---|
+| Sunucuların bilinen açıkları | Bitnami açık veritabanı ile Go ve npm uyarıları, [OSV](https://osv.dev) üzerinden; ClickHouse'un kendi uyarıları |
+| Şu anda saldırılarda kullanılan açıklar | CISA'nın bilinen istismar edilen açıklar kataloğu |
+| JavaScript kütüphaneleri | [Retire.js](https://retirejs.github.io/retire.js/) |
+| Standartlar | OWASP test rehberi ve MITRE'nin CWE listesi |
+| Hiç engellenmeyen ağlar | Cloudflare, Fastly, Amazon CloudFront ve Google Cloud'un yayımladığı adres listeleri |
 
 ## Açık yönetim portları
 
-wizmoni günde bir kez ve **Şimdi tara** ile, projedeki kaynakların ve bağlantıların işaret ettiği her Google Cloud projesinin güvenlik duvarı kurallarını ve VM'lerini listeler. Bir VM, aşağıdakilerin tümü doğruysa bir kural üzerinden açıkta sayılır:
+wizmoni günde bir kez ve **Şimdi tara** ile, projedeki kaynakların ve bağlantıların işaret ettiği her Google Cloud projesinin, AWS bölgesinin ve Azure aboneliğinin güvenlik duvarı kurallarını ve VM'lerini listeler. AWS'te kurallar güvenlik gruplarının (security group), Azure'da ağ güvenlik gruplarının kurallarıdır; yük dengeleyici gibi kendi genel adresi olan başka şeyler de sayılır. Bir VM, aşağıdakilerin tümü doğruysa bir kural üzerinden açıkta sayılır:
 
 - Kural, kaynak aralıkları `0.0.0.0/0` ya da `::/0` içeren, etkin bir gelen trafik (ingress) kuralıdır.
-- Kural o VM'e uygulanır: ağ aynıdır ve VM, kuralın hedef etiketlerinden birini taşır ya da hedef servis hesaplarından biriyle çalışır. İkisi de belirtilmemiş bir kural ağdaki her VM'e uygulanır.
+- Kural o VM'e uygulanır. Google Cloud'da bu, ağın aynı olması ve VM'in kuralın hedef etiketlerinden birini taşıması ya da hedef servis hesaplarından biriyle çalışması demektir; ikisi de belirtilmemiş bir kural ağdaki her VM'e uygulanır. AWS'te ve Azure'da grup, VM'in ağ kartına ya da alt ağına bağlı olmalıdır.
 - VM'in harici bir IPv4 ya da IPv6 adresi vardır.
 - Aynı ya da daha yüksek öncelikteki (eşit ya da daha küçük numaralı), her yerden gelen trafiği engelleyen hiçbir kural o VM için bu portları kapatmaz.
 
@@ -189,17 +369,17 @@ Kritik bir port kritik bir bulgu, yüksek riskli bir port ise bir uyarı açar. 
 - ağı, önceliği ve kaynaklarıyla birlikte kural
 - açık portlar
 - o VM'de çalışan kaynaklar
-- Google Cloud konsolunda kurala ve VM'e giden bağlantılar
+- bulutun konsolunda kurala ve VM'e giden bağlantılar
 
 **Nasıl kapatılır** her zamanki çözümleri listeler:
 
 1. Kuralın kaynak aralıklarını `0.0.0.0/0` yerine ofis, VPN ya da bastion adreslerinle sınırla.
-2. SSH ve RDP için açık port yerine Identity-Aware Proxy (`35.235.240.0/20`) ya da OS Login kullan.
+2. SSH ve RDP için açık port yerine bulutunun tünelini kullan: Identity-Aware Proxy (`35.235.240.0/20`), Session Manager ya da Azure Bastion.
 3. Redis, NATS izleme, ClickHouse ve etcd gibi iç servisleri özel adreslere bağla; VM'in harici IP'ye ihtiyacı yoksa onu kaldır.
 
-Bu kontrol yalnızca okur. wizmoni'nin değiştirdiği tek güvenlik duvarı kuralı kendi engelleme kuralıdır; onu da yalnızca [adres engellemenin](#adres-engelleme) bu yolunu seçtiysen değiştirir. Bir Google Cloud projesi okunamazsa (çoğunlukla eksik bir rol yüzünden), Genel bakış o projenin hatasını gösterir ve daha önce bulunan açık portları listede tutar. Kaybedilen bir izin, açıkta kalan bir portu hiçbir zaman çözülmüş gibi göstermez.
+Bu kontrol yalnızca okur. Bir kuralı kapatmak [Bulut sekmesinin](#onarımlar) bir onarımıdır ve önce sorar. Bir hesap okunamazsa (çoğunlukla eksik bir rol yüzünden), Genel bakış hatasını gösterir ve daha önce bulunan açık portları listede tutar. Kaybedilen bir izin, açıkta kalan bir portu hiçbir zaman çözülmüş gibi göstermez.
 
-Bu kontrol, okuduğu her Google Cloud projesinde `roles/compute.viewer` rolüne ihtiyaç duyar. Bu rol `compute.firewalls.list` ve `compute.instances.list` izinlerini içerir. Google Cloud dışındaki sunucularda okunacak bir güvenlik duvarı yoktur. Orada [taramalar](#taramalar) konuya öbür taraftan bakar: her adrese açılmış container portları, genel adreslerdeki veri sunucuları ve herkesin açabildiği yönetim ya da ölçüm sayfaları.
+Bu kontrol, okuduğu her Google Cloud projesinde `roles/compute.viewer` rolüne ihtiyaç duyar. Bu rol `compute.firewalls.list` ve `compute.instances.list` izinlerini içerir. AWS'te ve Azure'da **Güvenliği denetle** yetkileri gerekir ([Bulut sekmesi için yetkiler](#bulut-sekmesi-için-yetkiler)). Bulut dışındaki sunucularda okunacak bir güvenlik duvarı yoktur. Orada [taramalar](#taramalar) konuya öbür taraftan bakar: her adrese açılmış konteyner portları, genel adreslerdeki veri sunucuları, herkesin açabildiği yönetim ya da ölçüm sayfaları ve derin taramada dışa açık adresinin bilinen portları.
 
 ### Riski kabul etmek
 
@@ -210,19 +390,97 @@ Bazı açık portlar bilerek bırakılmıştır; örneğin bir bastion sunucusu 
 
 Öge listede kalır ve kimin, ne zaman, hangi tarihe kadar kabul ettiğini gösterir. Bulgusu hemen kapanır ve kabul bitene kadar yenisi açılmaz. O tarihten sonra öge, bir sonraki saatlik değerlendirmede yeniden sayılır. **Yeniden aç** kabulü hemen kaldırır. Anahtarlar, sertifikalar ve token'lar da aynı şekilde kabul edilir.
 
+## Bulut güvenliği
+
+**Bulut** sekmesi yalnızca eklediğin kaynakları değil, Google Cloud, AWS ve Azure hesaplarının tamamını denetler. Neyin açık, fazla geniş ya da kayıt dışı olduğunu gösterir ve sen onaylayınca onarır.
+
+| Bölüm | Orada ne var |
+|---|---|
+| **Zayıflıklar** | Bulunanlar, en acili en üstte: neden önemli olduğu, ne yapılacağı ve bunu yapan bir düğme |
+| **Koruma ayarları** | Bir hata türünün tamamının yeniden olmasını önleyen bulut ayarları. Buradan aç ve kapat |
+| **Son değişiklikler** | Yetkileri, anahtarları, güvenlik duvarlarını, veritabanlarını ya da kayıtların kendisini son olarak kimin değiştirdiği; bulutun kendi denetim izinden |
+| **wizmoni'nin değiştirdikleri** | Her onarım, kimin yaptığı ve **Geri al** |
+
+Hesaplar bağlantılarından ve kaynaklarından gelir: bir Google Cloud projesi, bir AWS hesabının tek bölgesi ya da bir Azure aboneliği; her bulut için en çok 20 tane. Bir okuma 10 dakika, son değişiklikler 5 dakika saklanır. **Yeniden oku** buluta hemen sorar.
+
+[Taramalar](#taramalar) aynı hesapları denetler; böylece bulut sekmesinin gösterdikleri **İçgörüler** altında bir bulguya da dönüşür.
+
+### Neleri arar
+
+| Alan | Örnekler |
+|---|---|
+| Kişiler ve roller | Herkese açık roller, çok sayıda tam yetkili kişi, neredeyse her şeyi yapabilen programlar, dışarıdan hesaplar, pek kullanılmayan yetkiler, yalnızca parolayla giriş |
+| Anahtarlar | Eski, kullanılmayan ve unutulmuş anahtarlar, AWS kök kullanıcısının anahtarı, sınırsız API anahtarları, kimsenin kullanmadığı servis hesapları |
+| Güvenlik duvarları | Tüm interneti her şeye ya da bir veritabanı veya yönetim portuna alan kurallar |
+| Veriler | Herkese açık dosyalar; internete açık, şifresiz, yedeksiz ya da silinmeye karşı korumasız veritabanları; içi kalıcı olarak silinebilen anahtar kasaları |
+| Makineler ve kümeler | İnternete açık bir denetim düzlemi, eski yetki sistemi kullanan kümeler, kimlik bilgilerini fazla kolay veren EC2 makineleri, HTTPS'siz web uygulamaları |
+| Kayıtlar | Kimsenin kaydetmediği değişiklikler, kayıtların dışında bırakılan hesaplar, kapalı tehdit algılaması |
+| Bulutun bildirdikleri | Security Command Center, GuardDuty, Security Hub ve Defender for Cloud'un açık bulguları |
+
+Her bulutta bunların hepsi yoktur. Örneğin pek kullanılmayan yetkiler Google'ın kendi önerilerinden gelir.
+
+Okunamayan bir bölüm hiçbir zaman güvenli sayılmaz. Sayfa kaç bölümün, hangilerinin eksik olduğunu ve her birinin hangi yetkiyi istediğini söyler. Çok büyük hesaplar bir sınıra kadar okunur: 500 bucket, 500 IAM kullanıcısı, 300 servis hesabı ve 500 Security Command Center bulgusu. Sınıra ulaşınca sayfa bunu söyler.
+
+### Onarımlar
+
+| Onarım | Google Cloud | AWS | Azure |
+|---|---|---|---|
+| Bir güvenlik duvarı kuralını kapatmak ya da yalnızca belirli adresleri içeri almak | Evet | Evet | Evet |
+| Bir rolü kaldırmak | Evet | Evet | Evet |
+| Google'ın daha küçük bir rol önerisini uygulamak | Evet | — | — |
+| Bir anahtarı devre dışı bırakmak; bir anahtarı silmek | Evet | Evet | — |
+| Bir servis hesabını devre dışı bırakmak; bir API anahtarını silmek | Evet | — | — |
+| Depolamayı herkese kapatmak | Evet | Evet | Evet |
+| Depolamada ve web uygulamalarında yalnızca HTTPS kabul etmek | — | — | Evet |
+| Bir veritabanını internete kapatmak | Evet | Evet | Evet |
+| Bir veritabanında TLS'i zorunlu tutmak | Evet | — | — |
+| Yedekleri ve silinmeye karşı korumayı açmak | Evet | Evet | — |
+| Bir kümenin eski yetkilerini kapatmak | Evet | — | — |
+| Bir makinede belirteci zorunlu tutmak (IMDSv2) | — | Evet | — |
+| Değişiklikleri kaydetmeye başlamak | — | Evet | — |
+| Bulutun bir bulgusunu gizlemek | Evet, ya da çözüldü olarak işaretlemek | Evet | Evet |
+| Bir koruma ayarını açmak | Evet | Evet | — |
+
+- Her onarım önce sorar. Onay penceresi neyin değişeceğini ve neyin çalışmaz hâle gelebileceğini söyler, komutunu da gösterir; böylece yalnızca okuyabilen bir bağlantıyla onarımı kendin de yapabilirsin.
+- **Geri al** önceki durumu geri getirir. İki onarımın buradan dönüşü yoktur: bir anahtarı silmek ve kaydı başlatmak. Silinen bir API anahtarı, Google onu sakladığı sürece, yani 30 gün boyunca geri alınabilir.
+- wizmoni kendini dışarıda bırakacak bir onarımı reddeder; örneğin giriş yaptığı anahtarı devre dışı bırakmaz.
+- Onarımdan sonra satırda **Az önce onarıldı** yazar; çünkü bir bulutun yeni durumu bildirmesi birkaç dakika sürebilir.
+- **Riski kabul et** bir şeyi, nedenini açıklayan bir notla, seçtiğin tarihe kadar olduğu gibi bırakır.
+
+### Bulut sekmesi için yetkiler
+
+Yetkileri, **Proje ayarları → Sağlayıcılar ve bağlantılar** altında bulutun kartındaki **Gereken yetkiler** senin için yazar ([Bağlantının ihtiyaç duyduğu yetkiler](48-clouds.md#bağlantının-ihtiyaç-duyduğu-yetkiler)). Bakmak için **Güvenliği denetle** yeterlidir; **Güvenlik sorunlarını düzelt** yalnızca onarımlar içindir.
+
+- **AWS ve Azure** — ilke ya da rol her işlemi tek tek listeler. Başka bir şey gerekmez.
+- **Google Cloud** — bakmak `roles/iam.securityReviewer`, `roles/securitycenter.findingsViewer`, `roles/recommender.iamViewer`, `roles/orgpolicy.policyViewer` ve `roles/logging.viewer` ister. Onarımlar için yalnızca wizmoni'nin onarmasını istediğin şeylerin rollerini ver:
+
+| Onarılacak | Rol |
+|---|---|
+| Güvenlik duvarı kuralları | `roles/compute.securityAdmin` |
+| Kişilerin ve programların rolleri | `roles/resourcemanager.projectIamAdmin` |
+| Servis hesapları ve anahtarları | `roles/iam.serviceAccountAdmin`, `roles/iam.serviceAccountKeyAdmin` |
+| API anahtarları | `roles/serviceusage.apiKeysAdmin` |
+| Bucket'lar | `roles/storage.admin` |
+| Cloud SQL | `roles/cloudsql.editor` |
+| Kümeler | `roles/container.clusterAdmin` |
+| Security Command Center bulguları | `roles/securitycenter.findingsStateSetter`, `roles/securitycenter.findingsMuteSetter` |
+| Koruma ayarları | `roles/orgpolicy.policyAdmin`, kuruluş üzerinde verilir. Kuruluşu olmayan bir projede bu ayarlar yoktur |
+
+Security Command Center, GuardDuty, Security Hub ve Defender for Cloud bir şey bildirmeden önce bulutta açılmış olmalıdır. Biri kapalıysa sayfa bunu söyler ve gerisini okur.
+
 ## Anahtarlar, sertifikalar ve token'lar
 
 | Tür | Nedir | Yaş neyden sayılır | Bitiş |
 |---|---|---|---|
 | Servis hesabı anahtarı | Bir Google Cloud servis hesabı bağlantısının JSON anahtarı | wizmoni okuyabiliyorsa anahtarın IAM'de oluşturulduğu an, yoksa anahtarın wizmoni'ye kaydedildiği an | Varsa anahtarın IAM'deki bitiş tarihi |
 | Kişisel Google kimliği | Bir kişinin application default credentials bilgisini kullanan bağlantı | — | — (her zaman uyarıdır: yerine servis hesabı kullan) |
-| İstemci ve CA sertifikaları | Kaynaklarla ve Docker ile Kubernetes bağlantılarıyla saklanan PEM sertifikaları (`cert` ve `ca` alanları) | — | İstemci sertifikası: sertifikanın ve onu yayımlayan ara sertifikaların en erken bitiş tarihi. CA paketi: kaynağın sunucusunun sunduğunu yayımlayan CA'nın bitiş tarihi, bu bilinmiyorsa paketteki son bitiş tarihi — paketteki eski, fazladan bir CA uyarı açmaz |
+| İstemci ve CA sertifikaları | Kaynaklarla ve Docker ile Kubernetes bağlantılarıyla saklanan PEM sertifikaları (`cert` ve `ca` alanları) ve bir Azure uygulamasının oturum açtığı sertifika | — | İstemci sertifikası: sertifikanın ve onu yayımlayan ara sertifikaların en erken bitiş tarihi. CA paketi: kaynağın sunucusunun sunduğunu yayımlayan CA'nın bitiş tarihi, bu bilinmiyorsa paketteki son bitiş tarihi — paketteki eski, fazladan bir CA uyarı açmaz |
 | Token'lar | wizmoni'nin token olarak sakladığı JWT'ler: NATS `.creds` dosyaları, izleme ve bearer token'ları, Kubernetes token'ları | Token'ın verildiği an (`iat`) | Token'ın saniye ya da milisaniye cinsinden `exp` değeri; `0` ya da `exp` olmaması bitiş yok demektir |
 | CI/CD sağlayıcı token'ları | Teslimat bağlantılarının GitHub, GitLab ve Argo CD token'ları | — | Bağlantı eklenirken ya da güncellenirken sağlayıcının bildirdiği bitiş tarihi: GitHub'ın token bitiş başlığı, GitLab'ın `expires_at` değeri, Argo CD token'ının `exp` değeri; yoksa bitiş yok demektir |
 | Veri alım token'ları | Projenin izler, dağıtım raporları ve yük testleri için kullandığı token'lar | Oluşturulma anı | Token oluşturulurken seçilen bitiş tarihi |
 | Müşteri sunucularının bağlantıları | Projedeki [kurulumun](43-onprem.md) bağlı her sunucusunun token'ı | Bağlandığı an | Yok; sen sunucunun bağlantısını kesene kadar açık kalır |
 | Müşteri sunucularına uzaktan erişim | Projedeki açık her [uzaktan erişim](44-remote-access.md), en son kullanıldığı zamanla | Açıldığı gün | Burada gösterilmez; müşterinin koyduğu bitiş tarihi **Uzaktan erişim** sekmesindedir. Müşteri ya da sen kapatınca biter |
-| Saklanan gizli bilgiler | Kaynaklardaki, bağlantılardaki ve yedek hedeflerindeki parolalar, anahtarlar ve token'lar | Gizli bilginin son değiştiği an | — |
+| Saklanan gizli bilgiler | Kaynaklardaki, bağlantılardaki ve yedek hedeflerindeki parolalar, anahtarlar ve token'lar; AWS erişim anahtarları ve Azure uygulamalarının gizli değerleri de | Gizli bilginin son değiştiği an | — |
 
 Her öge şu durumlardan birindedir:
 
@@ -250,7 +508,7 @@ wizmoni, servis hesabının bağlı olduğu projede `roles/iam.serviceAccountVie
   2. Dosyanın tamamını yapıştırıp **Değiştir**'e tıkla. wizmoni anahtar olmayan, başka bir servis hesabına ait olan ya da zaten kayıtlı olan anahtarı reddeder. Yeni anahtarı şifreli saklar, eski anahtar için önbelleğe aldığı erişim token'ını atar ve bundan sonra yeni anahtarı kullanır.
   3. Eski anahtarı Google Cloud'da sil.
 - **Kaynak gizli bilgileri.** Yeni parolayı ya da token'ı kaynağın ayarlarına gir. Yaş o andan yeniden başlar.
-- **Bağlantılar ve yedek hedefleri.** Bunların gizli bilgileri düzenlenemez. Yeni gizli bilgiyle yeni bir bağlantı ya da hedef ekle, eskisini kullanan her şeyi yenisine taşı, sonra eskisini sil.
+- **Bağlantılar ve yedek hedefleri.** Bunların gizli bilgileri düzenlenemez. Yeni gizli bilgiyle yeni bir bağlantı ya da hedef ekle, eskisini kullanan her şeyi yenisine taşı, sonra eskisini sil. Bir AWS kullanıcısının eski erişim anahtarı ya da bir Azure uygulamasının eski gizli değeri bundan sonra da geçerlidir: onu bulutta da sil.
 
 ### Ayarlar
 
@@ -389,23 +647,25 @@ Her başarısız deneme, nedeniyle birlikte denetim kaydına `auth.sso_failed` o
 |---|---|---|
 | Cloud Storage | Her paket için `prefix/YYYY/MM/DD/HHMMSS-<ilk id>.ndjson` yolunda bir NDJSON dosyası; dosyaların üzerine asla yazılmaz | Bucket üzerinde `roles/storage.objectCreator` rolü olan bir Google Cloud kimliği |
 | BigQuery | `at` sütununa göre günlük bölümlenmiş bir tabloya akıtılan satırlar. Tablo yoksa `id`, `at`, `kind`, `project_id`, `project`, `user_id`, `user` ve `detail` (JSON metni) sütunlarıyla oluşturulur | Dataset üzerinde `roles/bigquery.dataEditor`; dataset'i önce sen oluştur |
+| Amazon S3 | Cloud Storage'dakiyle aynı dosyalar | Bucket'a yazabilen bir AWS bağlantısı (`s3:PutObject`); bucket'ın bölgesini wizmoni kendisi bulur |
+| Azure Blob Storage | Aynı dosyalar, bir depolama hesabının container'ında | Container üzerinde **Storage Blob Data Contributor** rolü olan bir Azure bağlantısı |
 | Webhook (HTTPS) | Herhangi bir SIEM ya da log hattına paket başına bir POST, NDJSON ya da JSON dizisi olarak | Bir HTTPS adresi (düz HTTP yalnızca `localhost` için) |
 | Splunk HEC | HTTP Event Collector'a senin index'in, `wizmoni:audit` sourcetype'ı ve `wizmoni` kaynağıyla gönderilen olaylar | Bir HEC token'ı |
 | Syslog (RFC 5424) | TCP ya da TLS üzerinden, octet-counting çerçevelemeyle (RFC 6587, RFC 5425) olay başına bir mesaj | Bir syslog sunucusu; 6514 portunda TLS önerilir |
 
-Cloud Storage ve BigQuery için bir projede kayıtlı herhangi bir Google Cloud kimliğini seç: bir servis hesabı anahtarı ya da wizmoni'nin çalıştığı VM'in kimliği.
+Buluttaki bir hedef, projelerinden birinde kayıtlı bir bağlantıyla açılır: bir anahtarla ya da wizmoni'nin çalıştığı makinenin kimliğiyle. Pencere yalnızca o bulutun bağlantılarını listeler.
 
-Her olay tek bir JSON kaydı olarak gönderilir. Cloud Storage, webhook ve syslog bu kaydı olduğu gibi gönderir; Splunk ve BigQuery aynı alanları kendi biçimlerine sarar:
+Her olay tek bir JSON kaydı olarak gönderilir. Dosyalar, webhook ve syslog bu kaydı olduğu gibi taşır; Splunk ve BigQuery aynı alanları kendi biçimlerine sarar:
 
 ```json
-{"id":"cm4x…","at":"2026-12-13T09:41:07.512Z","kind":"credential.rotated","projectId":"cl9p…","project":"payments","userId":"cu2k…","user":"ada@example.com","detail":{"id":"cm1a…","email":"mon@acme-prod.iam.gserviceaccount.com"}}
+{"id":"cm4x…","at":"2026-12-13T09:41:07.512Z","kind":"credential.rotated","projectId":"cl9p…","project":"payments","userId":"cu2k…","user":"wizard@example.com","detail":{"id":"cm1a…","email":"mon@acme-prod.iam.gserviceaccount.com"}}
 ```
 
 ### Gönderim nasıl işler
 
 - **Zamanlama ve sıra.** Olaylar zaman sırasıyla, gerçekleştikten yaklaşık 15 saniye sonra gönderilir; böylece yavaş bir işlem atlanamaz. wizmoni her dakika, 500'e kadar olaylık paketler halinde ve her hedef için dakikada en fazla 20 paket gönderir.
 - **Başlangıç noktası.** **Yalnızca yeni olaylar** ya da denetim kaydının başladığı yere kadar giden **Saklanan tüm olaylar** seçeneğini seç.
-- **En az bir kez.** Bir hatadan sonra paket yeniden gönderilir; bu yüzden alıcı bir olayı iki kez görebilir. Tekrarları `id` ile ayıkla. BigQuery `id`'yi insert ID olarak kullanır; Cloud Storage dosyaları da birbirinin üzerine yazılmaz.
+- **En az bir kez.** Bir hatadan sonra paket yeniden gönderilir; bu yüzden alıcı bir olayı iki kez görebilir. Tekrarları `id` ile ayıkla. BigQuery `id`'yi insert ID olarak kullanır; Cloud Storage, S3 ve Blob Storage'daki dosyalar da birbirinin üzerine yazılmaz.
 - **Hatalar.** Bir hatadan sonra hedef, denemeler arasında 1, 2, 4 ve daha fazla dakika, en çok bir saate kadar bekler. Konumu, iletilmemiş bir olayın ötesine asla geçmez. Art arda beş hatadan sonra wizmoni bir `auditExport.failing` olayı yazar ve hedef **Başarısız ×5** gösterir.
 - **Test gönder**, konumu değiştirmeden tek bir `auditExport.test` olayı gönderir. **Şimdi gönder**, bekleyen her şeyi hemen gönderir.
 - **Duraklatma ve silme.** Bir hedefi duraklatmak konumunu korur. Silmek, daha önce gönderilen olayları hedefte bırakır.
@@ -459,17 +719,20 @@ Hedeflerdeki değişiklikler denetim kaydına `auditExport.created`, `auditExpor
 
 | İzin | Burada |
 |---|---|
-| view | **Ayarlar** dışındaki her sekme: taramalar, saldırılar, açık portlar, anahtarlar, sertifikalar, üyeler |
+| view | **Ayarlar** dışındaki her sekme: taramalar, saldırılar, açık portlar, bulut hesapları, anahtarlar, sertifikalar, üyeler. Rapor indirmek |
 | operate | **Şimdi tara**, saldırılar üzerinde çalışmak, riski kabul etmek ve yeniden açmak, Claude'a sormak |
-| configure | Tarama planları, adres engellemek, anahtar yenilemek, üyeleri ve yetkilerini yönetmek, güvenlik ayarları |
+| configure | Tarama planları, kendi kontrollerin, sonuç içe aktarmak, adres engellemek, bulutta onarmak ve geri almak, anahtar yenilemek, üyeleri ve yetkilerini yönetmek, engelleme yerleriyle birlikte güvenlik ayarları |
 | admin (konsol) | Tek oturum açma ve denetim kaydı dışa aktarımı |
 
-Bir alanın her satırı kendi başına açılıp kapatılabilir; böylece biri adres engelleyemeden saldırılar üzerinde çalışabilir ([Roller ve izinler](12-settings-security.md#roller-ve-izinler)).
+Bir alanın her satırı kendi başına açılıp kapatılabilir; böylece biri adres engelleyemeden saldırılar üzerinde çalışabilir ya da hiçbir şeyi onaramadan bulut hesaplarına bakabilir ([Roller ve izinler](12-settings-security.md#roller-ve-izinler)).
 
 Şu işlemler denetim kaydına yazılır:
 
 - **Taramalar:** `security.scan.start`, `security.scan.cancel`, `security.scan`, `security.profile.create`, `security.profile.update`, `security.profile.delete`
-- **Saldırılar:** `security.attack.dismiss`, `security.block.add`, `security.block.remove`
+- **Kendi kontrollerin ve içe aktarmalar:** `security.check.create`, `security.check.update`, `security.check.delete`, `security.check.try`, `security.scan.import`, `security.scan.import.delete`
+- **Saldırılar ve engeller:** `security.attack.dismiss`, `security.block.add`, `security.block.extend`, `security.block.remove` ve wizmoni satırları geri koymak zorunda kaldığında `security.block.restored`
+- **Engelleme yerleri:** `security.place.add`, `security.place.edit`, `security.place.apply`, `security.place.key`, `security.place.remove`
+- **Bulut hesapları:** `security.cloud.repair`, `security.cloud.undo`, `security.cloud.accept`, `security.cloud.reopen`
 - **Riskler ve ayarlar:** `security.accept`, `security.reopen`, `security.risk.accept`, `security.risk.withdraw`, `security.watch.settings`, `security.blocking.settings`, `security.settings`
 - **Yenileme:** `ingestToken.rotated`, `credential.rotated`
 - **Proje erişimi:** `project.member`, `project.member.claims`, `project.limits`, `project.restricted`
@@ -483,8 +746,9 @@ payments projesi NATS'ı üç Compute Engine VM'inde çalıştırıyor ve ekip i
 1. **Açık bir port.** İlk günlük tarama, `nats-1`'i `allow-admin` kuralı üzerinden `0.0.0.0/0`'a açık 22 ve 8222 portlarıyla listeler. Durum kritiktir, çünkü izleme portu parola sormadan yanıt verir. Ekip kuralı VPN aralığıyla sınırlar ve 22 portunu Identity-Aware Proxy'ye bırakır. Bir sonraki **Şimdi tara** satırı kaldırır ve bulgu üç değerlendirme sonra kapanır.
 2. **Eski bir anahtar.** İzleme bağlantısının servis hesabı anahtarı 90 günlük politikaya karşı 120 günlüktür ve IAM bu tarihi doğrular. Bir yönetici yeni bir JSON anahtarı oluşturur, **Anahtarı değiştir**'e yapıştırır, veri toplamanın sürdüğünü kontrol eder ve eski anahtarı Google Cloud'da siler.
 3. **Bir token.** CI veri alım token'ı yenilenir ve dağıtım hattı yeni token'ı 24 saatlik geçiş süresi içinde alır.
-4. **Bir saldırı.** Gece tek bir adres ödeme API'sinden `/.env`, `/wp-login.php` ve var olmayan kırk sayfa daha ister. Saldırı bir **denemedir**: sunucu hepsini reddetmiştir. Bir flow adresi 24 saatliğine engeller ve Slack'e yazar. Claude'un planı, taramanın aynı sunucuda bulduğu şeye işaret eder: proxy'de istek sınırı yoktur. Ekip bir sınır ekler ve sonraki tarama kontrolü geçer.
-5. **Erişim ve denetim.** Google Workspace ile tek oturum açma `example.com` ile sınırlanır ve payments projesi payments ekibine kısıtlanır. Her denetim olayı BigQuery'ye akıtılır; böylece denetçilerin sorgulayacağı tek bir tablo olur:
+4. **Bir saldırı.** Gece tek bir adres ödeme API'sinden `/.env`, `/wp-login.php` ve var olmayan kırk sayfa daha ister. Saldırı bir **denemedir**: sunucu hepsini reddetmiştir. Bir flow adresi, API'nin önündeki nginx'te 24 saatliğine engeller ve Slack'e yazar. Claude'un planı, taramanın aynı sunucuda bulduğu şeye işaret eder: proxy'de istek sınırı yoktur. Ekip sorunu açar, nginx için verilen satırları kopyalar ve sonraki tarama kontrolü geçer.
+5. **Bir rapor.** Haftalık derin tarama denetçiler için bir PDF, ekip için bir Excel dosyası yazar. Denetçilerin kendi tarama aracı SARIF üretir; dosyası içe aktarılır ve iki liste tek yerde bitirilir.
+6. **Erişim ve denetim.** Google Workspace ile tek oturum açma `example.com` ile sınırlanır ve payments projesi payments ekibine kısıtlanır. Her denetim olayı BigQuery'ye akıtılır; böylece denetçilerin sorgulayacağı tek bir tablo olur:
 
 ```sql
 SELECT `at`, user, kind, detail

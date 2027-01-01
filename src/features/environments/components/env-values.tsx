@@ -4,14 +4,20 @@ import { useMemo, useState } from 'react';
 import type { EntryView, EnvironmentView, EnvironmentsData } from '@/services/environments/view';
 import { useTranslator } from '@/shared/i18n/provider';
 import { cn } from '@/shared/lib/cn';
+import { downloadText } from '@/shared/lib/download';
 import { useFormat } from '@/shared/lib/format';
+import { DownloadMenu } from '@/shared/ui/download-menu';
 import { Icon } from '@/shared/ui/icons';
 import { CopyButton, Segmented } from '@/shared/ui/interactive';
 import { Chip } from '@/shared/ui/primitives';
+import { exampleText } from '../bring';
+import type { EntryPreset } from './entry-dialog';
 import { EntryDialog } from './entry-dialog';
 import type { Flash } from './env-bits';
 import { StageChip, StageDot, TYPE_ICON, needsAttention, useAgo } from './env-bits';
+import type { BringFrom } from './import-dialog';
 import { ImportDialog } from './import-dialog';
+import { RemoveDialog } from './remove-dialog';
 
 type Filter = 'all' | 'variable' | 'secret' | 'attention' | 'waiting';
 
@@ -22,6 +28,7 @@ export function EntryChips({ entry }: { entry: EntryView }) {
   const format = useFormat();
   return (
     <>
+      {entry.version === 0 ? <Chip tone="warn">{t('env.value.waits')}</Chip> : null}
       {entry.age === 'expired' ? <Chip tone="crit">{t('env.age.expired')}</Chip> : null}
       {entry.age === 'expiring' ? <Chip tone="warn">{t('env.age.expiring', { date: format.date(entry.expiresAt, 'UTC') })}</Chip> : null}
       {entry.age === 'rotate' ? <Chip tone="warn">{t('env.age.rotate')}</Chip> : null}
@@ -36,7 +43,7 @@ export function EntryChips({ entry }: { entry: EntryView }) {
 
 function ValueText({ entry }: { entry: EntryView }) {
   const t = useTranslator();
-  if (entry.version === 0) return <span className="faint">{t('env.value.none')}</span>;
+  if (entry.version === 0) return <span className="small faint">{t('env.value.none')}</span>;
   if (entry.kind === 'variable') {
     return entry.value ? (
       <code className="env-plain" title={entry.value}>
@@ -54,21 +61,24 @@ function ValueText({ entry }: { entry: EntryView }) {
   );
 }
 
-function EntryRow({ entry, onOpen }: { entry: EntryView; onOpen: () => void }) {
+function EntryRow({ entry, pick, onOpen }: { entry: EntryView; pick: { on: boolean; allowed: boolean; onPick: (on: boolean) => void } | null; onOpen: () => void }) {
   const t = useTranslator();
   const ago = useAgo();
   const waiting = pendingPlaces(entry);
   return (
-    <li className="env-row">
-      <button type="button" className="env-row-key" onClick={onOpen}>
-        <span className="env-type" data-kind={entry.kind} title={t(`env.type.${entry.type}`)}>
-          <Icon name={TYPE_ICON[entry.type]} size={14} />
-        </span>
-        <span className="env-row-name">
-          <span className="mono break">{entry.key}</span>
-          {entry.note ? <span className="xs muted trunc">{entry.note}</span> : null}
-        </span>
-      </button>
+    <li className={cn('env-row', pick?.on && 'is-on')}>
+      <div className="env-row-lead">
+        {pick ? <input type="checkbox" checked={pick.on} disabled={!pick.allowed} aria-label={entry.key} onChange={(event) => pick.onPick(event.target.checked)} /> : null}
+        <button type="button" className="env-row-key" onClick={onOpen}>
+          <span className="env-type" data-kind={entry.kind} title={t(`env.type.${entry.type}`)}>
+            <Icon name={TYPE_ICON[entry.type]} size={14} />
+          </span>
+          <span className="env-row-name">
+            <span className="mono break">{entry.key}</span>
+            {entry.note ? <span className="xs muted trunc">{entry.note}</span> : null}
+          </span>
+        </button>
+      </div>
       <div className="env-row-value">
         <ValueText entry={entry} />
         {entry.kind === 'variable' && entry.value ? <CopyButton text={entry.value} label="" /> : null}
@@ -85,7 +95,13 @@ function EntryRow({ entry, onOpen }: { entry: EntryView; onOpen: () => void }) {
   );
 }
 
-function Compare({ data, onOpen }: { data: EnvironmentsData; onOpen: (environment: EnvironmentView, entry: EntryView | string) => void }) {
+/** A missing value starts as another environment has it: its kind, its note and, when it is a plain setting, its value. */
+function presetOf(key: string, cells: readonly (EntryView | null)[]): EntryPreset {
+  const model = cells.find((cell) => cell !== null && cell.version > 0) ?? cells.find((cell) => cell !== null);
+  return { key, type: model?.type ?? null, value: model?.kind === 'variable' ? (model.value ?? '') : '', note: model?.note ?? '' };
+}
+
+function Compare({ data, onOpen }: { data: EnvironmentsData; onOpen: (environment: EnvironmentView, entry: EntryView | null, preset: EntryPreset | null) => void }) {
   const t = useTranslator();
   const [onlyDifferent, setOnlyDifferent] = useState(false);
   const rows = useMemo(() => {
@@ -99,7 +115,7 @@ function Compare({ data, onOpen }: { data: EnvironmentsData; onOpen: (environmen
     });
   }, [data.environments]);
   const shown = onlyDifferent ? rows.filter((row) => !row.same) : rows;
-  const canAdd = data.rights.values || data.rights.secretValues;
+  const mayAdd = (cells: readonly (EntryView | null)[]) => (cells.some((cell) => cell?.kind === 'secret') ? data.rights.secretValues : data.rights.values);
   return (
     <section className="panel env-compare">
       <header className="panel-head">
@@ -139,12 +155,12 @@ function Compare({ data, onOpen }: { data: EnvironmentsData; onOpen: (environmen
                   return (
                     <td key={environment.id} className={cn(!cell && 'is-missing')}>
                       {cell ? (
-                        <button type="button" className="env-cell" onClick={() => onOpen(environment, cell)}>
+                        <button type="button" className="env-cell" onClick={() => onOpen(environment, cell, null)}>
                           <ValueText entry={cell} />
                           {cell.kind === 'secret' && cell.twins.length ? <span className="xs muted">{t('env.compare.twin', { names: cell.twins.join(', ') })}</span> : null}
                         </button>
-                      ) : canAdd ? (
-                        <button type="button" className="btn btn-sm btn-ghost" onClick={() => onOpen(environment, row.key)}>
+                      ) : mayAdd(row.cells) ? (
+                        <button type="button" className="btn btn-sm btn-ghost" onClick={() => onOpen(environment, null, presetOf(row.key, row.cells))}>
                           <Icon name="plus" size={13} />
                           {t('env.compare.missing')}
                         </button>
@@ -169,9 +185,14 @@ export function EnvValues({ data, environment, onFlash, onEdit }: { data: Enviro
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState<'list' | 'compare'>('list');
-  const [dialog, setDialog] = useState<{ environment: EnvironmentView; entry: EntryView | null; key: string } | null>(null);
-  const [importing, setImporting] = useState(false);
+  const [dialog, setDialog] = useState<{ environment: EnvironmentView; entry: EntryView | null; preset: EntryPreset | null } | null>(null);
+  const [bringing, setBringing] = useState<BringFrom | null>(null);
+  const [picked, setPicked] = useState<readonly string[] | null>(null);
+  const [removing, setRemoving] = useState(false);
   const canAdd = data.rights.values || data.rights.secretValues;
+  const canDelete = data.rights.values || data.rights.secretDelete;
+  const mayDelete = (entry: EntryView) => (entry.kind === 'secret' ? data.rights.secretDelete : data.rights.values);
+  const chosen = environment.entries.filter((entry) => picked?.includes(entry.id));
   const counts: Record<Filter, number> = {
     all: environment.entries.length,
     variable: environment.entries.filter((entry) => entry.kind === 'variable').length,
@@ -186,13 +207,16 @@ export function EnvValues({ data, environment, onFlash, onEdit }: { data: Enviro
     if (filter === 'waiting') return pendingPlaces(entry) > 0;
     return filter === 'all' || entry.kind === filter;
   });
+  const removable = shown.filter(mayDelete);
+  const others = data.environments.some((item) => item.id !== environment.id && item.entries.length);
+  const add = () => setDialog({ environment, entry: null, preset: null });
   const openDialog = dialog ? (
     <EntryDialog
-      key={`${dialog.environment.id}:${dialog.entry?.id ?? dialog.key}`}
+      key={`${dialog.environment.id}:${dialog.entry?.id ?? dialog.preset?.key ?? ''}`}
       data={data}
       environment={data.environments.find((item) => item.id === dialog.environment.id) ?? dialog.environment}
       entry={dialog.entry}
-      presetKey={dialog.key}
+      preset={dialog.preset}
       onClose={() => setDialog(null)}
       onDone={(flash) => {
         setDialog(null);
@@ -230,14 +254,14 @@ export function EnvValues({ data, environment, onFlash, onEdit }: { data: Enviro
               {t('env.edit.open')}
             </button>
           ) : null}
-          {canAdd ? (
-            <button type="button" className="btn" onClick={() => setImporting(true)}>
+          {canAdd && environment.entries.length ? (
+            <button type="button" className="btn" onClick={() => setBringing('file')}>
               <Icon name="upload" size={15} />
               {t('env.import.open')}
             </button>
           ) : null}
-          {canAdd ? (
-            <button type="button" className="btn btn-primary" onClick={() => setDialog({ environment, entry: null, key: '' })}>
+          {canAdd && environment.entries.length ? (
+            <button type="button" className="btn btn-primary" onClick={add}>
               <Icon name="plus" size={15} />
               {t('env.entry.new')}
             </button>
@@ -245,7 +269,33 @@ export function EnvValues({ data, environment, onFlash, onEdit }: { data: Enviro
         </div>
       </div>
       {mode === 'compare' ? (
-        <Compare data={data} onOpen={(target, entry) => setDialog(typeof entry === 'string' ? { environment: target, entry: null, key: entry } : { environment: target, entry, key: entry.key })} />
+        <Compare data={data} onOpen={(target, entry, preset) => setDialog({ environment: target, entry, preset })} />
+      ) : !environment.entries.length ? (
+        <section className="panel env-first">
+          <h3>{canAdd ? t('env.none.title', { name: environment.name }) : t('env.none.values')}</h3>
+          {canAdd ? (
+            <>
+              <p className="small muted">{t('env.none.hint')}</p>
+              <div className="row wrap">
+                <button type="button" className="btn btn-primary" onClick={add}>
+                  <Icon name="plus" size={15} />
+                  {t('env.entry.new')}
+                </button>
+                <button type="button" className="btn" onClick={() => setBringing('file')}>
+                  <Icon name="upload" size={15} />
+                  {t('env.none.import')}
+                </button>
+                {others ? (
+                  <button type="button" className="btn" onClick={() => setBringing('copy')}>
+                    <Icon name="copy" size={15} />
+                    {t('env.none.copy')}
+                  </button>
+                ) : null}
+              </div>
+            </>
+          ) : null}
+          {environment.hiddenSecrets ? <p className="xs muted">{t('env.hiddenSecrets', { count: environment.hiddenSecrets })}</p> : null}
+        </section>
       ) : (
         <section className="panel env-values">
           <div className="env-filter">
@@ -261,30 +311,73 @@ export function EnvValues({ data, environment, onFlash, onEdit }: { data: Enviro
                 </button>
               ))}
             </div>
+            <div className="row env-filter-tools">
+              {canDelete && !picked ? (
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => setPicked([])}>
+                  <Icon name="check" size={14} />
+                  {t('env.select.open')}
+                </button>
+              ) : null}
+              <DownloadMenu look="icon" title={t('env.example.download')} choices={[{ key: 'env', label: t('env.example.download'), get: () => downloadText(`${environment.key}.env.example`, exampleText(environment.entries)) }]} />
+            </div>
           </div>
+          {picked ? (
+            <div className="env-picked">
+              <label className="check">
+                <input type="checkbox" checked={removable.length > 0 && removable.every((entry) => picked.includes(entry.id))} disabled={!removable.length} onChange={(event) => setPicked(event.target.checked ? [...new Set([...picked, ...removable.map((entry) => entry.id)])] : picked.filter((id) => !removable.some((entry) => entry.id === id)))} />
+                {t('env.select.all')}
+              </label>
+              <span className="small muted">{t('env.select.count', { count: chosen.length })}</span>
+              <span className="row env-foot-right">
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => setPicked(null)}>
+                  {t('common.cancel')}
+                </button>
+                <button type="button" className="btn btn-sm btn-danger" disabled={!chosen.length} onClick={() => setRemoving(true)}>
+                  <Icon name="trash" size={14} />
+                  {t('env.entry.delete')}
+                </button>
+              </span>
+            </div>
+          ) : null}
           {shown.length ? (
             <ul className="env-list">
               {shown.map((entry) => (
-                <EntryRow key={entry.id} entry={entry} onOpen={() => setDialog({ environment, entry, key: entry.key })} />
+                <EntryRow
+                  key={entry.id}
+                  entry={entry}
+                  pick={picked ? { on: picked.includes(entry.id), allowed: mayDelete(entry), onPick: (on) => setPicked(on ? [...picked, entry.id] : picked.filter((id) => id !== entry.id)) } : null}
+                  onOpen={() => setDialog({ environment, entry, preset: null })}
+                />
               ))}
             </ul>
           ) : (
-            <div className="env-none">
-              <p className="muted">{environment.entries.length ? t('env.none.filtered') : t('env.none.values')}</p>
-              {!environment.entries.length && canAdd ? <p className="small muted">{t('env.none.hint')}</p> : null}
-            </div>
+            <p className="muted env-none">{t('env.none.filtered')}</p>
           )}
           {environment.hiddenSecrets ? <p className="xs muted env-foot">{t('env.hiddenSecrets', { count: environment.hiddenSecrets })}</p> : null}
         </section>
       )}
       {openDialog}
-      {importing ? (
+      {bringing ? (
         <ImportDialog
           data={data}
           environment={environment}
-          onClose={() => setImporting(false)}
+          from={bringing}
+          onClose={() => setBringing(null)}
           onDone={(flash) => {
-            setImporting(false);
+            setBringing(null);
+            onFlash(flash);
+          }}
+        />
+      ) : null}
+      {removing ? (
+        <RemoveDialog
+          data={data}
+          environment={environment}
+          entries={chosen}
+          onClose={() => setRemoving(false)}
+          onDone={(flash) => {
+            setRemoving(false);
+            setPicked(null);
             onFlash(flash);
           }}
         />

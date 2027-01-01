@@ -1,13 +1,14 @@
 import { cp, mkdir, rename, rm, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { TargetKind, TargetSecret } from '@/core/backups/types';
-import { gcsTargetSchema, localTargetSchema, sftpTargetSchema } from '@/core/backups/types';
-import { deleteObject, listObjects, uploadFile } from '@/services/gcp/storage';
+import { localTargetSchema, sftpTargetSchema } from '@/core/backups/types';
 import { resolveTargetPath } from '@/services/paths';
 import { sha256File } from './crypto';
 import type { BackupManifest } from './package';
 import { MANIFEST, setFiles } from './package';
 import { listLong, mkdirAll, parseListing, putTree, removeTree, renamePath, sftpBatch } from './sftp';
+import type { ObjectStore } from './stores';
+import { storeOf } from './stores';
 
 /**
  * Where a backup set lands, and how to check and remove it later. A set is written under a
@@ -64,8 +65,8 @@ async function verifySftp(target: TargetRecord, location: string, manifest: Back
   return null;
 }
 
-async function verifyGcs(target: TargetRecord, bucket: string, prefix: string, manifest: BackupManifest): Promise<string | null> {
-  const objects = new Map((await listObjects(target.credentialId, bucket, `${prefix}/`)).map((object) => [object.name.slice(prefix.length + 1), object.size]));
+async function verifyStore(store: ObjectStore, prefix: string, manifest: BackupManifest): Promise<string | null> {
+  const objects = new Map((await store.list(`${prefix}/`)).map((object) => [object.name.slice(prefix.length + 1), object.size]));
   for (const file of manifest.files) {
     const size = objects.get(file.path);
     if (size === undefined) return `${file.path} is missing in the bucket`;
@@ -73,6 +74,8 @@ async function verifyGcs(target: TargetRecord, bucket: string, prefix: string, m
   }
   return objects.has(MANIFEST) ? null : 'manifest.json is missing in the bucket';
 }
+
+const prefixIn = (store: ObjectStore, location: string): string => location.replace(`${store.root}/`, '');
 
 /** Copies a packaged set from `staging` to a target under `relative` (project/resource/timestamp), then checks what arrived. */
 export async function deliver(target: TargetRecord, staging: string, relative: string, manifest: BackupManifest): Promise<Destination> {
@@ -89,13 +92,13 @@ export async function deliver(target: TargetRecord, staging: string, relative: s
     const problem = await verifyLocal(final, manifest, true);
     return { ...base, location: final, verified: problem === null, verifyNote: problem };
   }
-  if (target.kind === 'gcs') {
-    const config = gcsTargetSchema.parse(target.config);
-    const prefix = joinRemote(config.prefix, relative);
-    for (const file of files.filter((name) => name !== MANIFEST)) await uploadFile(target.credentialId, config.bucket, `${prefix}/${file}`, join(staging, file));
-    await uploadFile(target.credentialId, config.bucket, `${prefix}/${MANIFEST}`, join(staging, MANIFEST));
-    const problem = await verifyGcs(target, config.bucket, prefix, manifest);
-    return { ...base, location: `gs://${config.bucket}/${prefix}`, verified: problem === null, verifyNote: problem };
+  const store = await storeOf(target);
+  if (store) {
+    const prefix = joinRemote(store.prefix, relative);
+    for (const file of files.filter((name) => name !== MANIFEST)) await store.upload(`${prefix}/${file}`, join(staging, file));
+    await store.upload(`${prefix}/${MANIFEST}`, join(staging, MANIFEST));
+    const problem = await verifyStore(store, prefix, manifest);
+    return { ...base, location: `${store.root}/${prefix}`, verified: problem === null, verifyNote: problem };
   }
   const config = sftpTargetSchema.parse(target.config);
   const final = joinRemote(config.path, relative);
@@ -112,10 +115,8 @@ function sftpPath(location: string): string {
 /** Checks a delivered set again: every file present at its recorded size, and for a local folder its checksum too. */
 export async function verifyDestination(target: TargetRecord, destination: Destination, manifest: BackupManifest): Promise<string | null> {
   if (target.kind === 'local') return verifyLocal(destination.location, manifest, true);
-  if (target.kind === 'gcs') {
-    const config = gcsTargetSchema.parse(target.config);
-    return verifyGcs(target, config.bucket, destination.location.replace(`gs://${config.bucket}/`, ''), manifest);
-  }
+  const store = await storeOf(target);
+  if (store) return verifyStore(store, prefixIn(store, destination.location), manifest);
   const path = sftpPath(destination.location);
   return verifySftp(target, sftpTargetSchema.parse(target.config).path.startsWith('/') ? `/${path}` : path, manifest);
 }
@@ -125,10 +126,9 @@ export async function removeDestination(target: TargetRecord, destination: Desti
     await rm(destination.location, { recursive: true, force: true });
     return;
   }
-  if (target.kind === 'gcs') {
-    const config = gcsTargetSchema.parse(target.config);
-    const prefix = destination.location.replace(`gs://${config.bucket}/`, '');
-    for (const object of await listObjects(target.credentialId, config.bucket, `${prefix}/`)) await deleteObject(target.credentialId, config.bucket, object.name);
+  const store = await storeOf(target);
+  if (store) {
+    for (const object of await store.list(`${prefixIn(store, destination.location)}/`)) await store.remove(object.name);
     return;
   }
   const config = sftpTargetSchema.parse(target.config);
@@ -138,13 +138,13 @@ export async function removeDestination(target: TargetRecord, destination: Desti
 
 /**
  * Checks a set the provider wrote itself (a Memorystore export), which has no manifest: every
- * file is still in the bucket and not empty. Only Cloud Storage sets are written this way.
+ * file is still in the bucket and not empty. Only buckets hold sets that were written this way.
  */
 export async function verifyProviderFiles(target: TargetRecord, destination: Destination): Promise<string | null> {
-  if (target.kind !== 'gcs') return 'a set without a manifest can only be checked in Cloud Storage';
-  const config = gcsTargetSchema.parse(target.config);
-  const prefix = destination.location.replace(`gs://${config.bucket}/`, '');
-  const objects = new Map((await listObjects(target.credentialId, config.bucket, `${prefix}/`)).map((object) => [object.name.slice(prefix.length + 1), object.size]));
+  const store = await storeOf(target);
+  if (!store) return 'a set without a manifest can only be checked in a bucket';
+  const prefix = prefixIn(store, destination.location);
+  const objects = new Map((await store.list(`${prefix}/`)).map((object) => [object.name.slice(prefix.length + 1), object.size]));
   for (const file of destination.files) {
     if (!objects.get(file)) return `${file} is missing or empty in the bucket`;
   }

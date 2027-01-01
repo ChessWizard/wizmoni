@@ -14,7 +14,7 @@ A PostgreSQL resource is read with its statistics views (`pg_stat_database`, `pg
 | User, password | A role with `pg_monitor` sees every session and statistic without being a superuser: `CREATE ROLE wizmoni LOGIN PASSWORD '…'; GRANT pg_monitor TO wizmoni;` |
 | Database | The database wizmoni connects to. Server-wide figures (transactions, connections, replication, wraparound) cover every database; table figures cover this one. |
 | SSL mode | `disable`, `prefer` (TLS when the server offers it), `require` (TLS, certificate not checked) or `verify-full` (TLS and a certificate verified against the CA in the TLS section). |
-| Runs on | Compute Engine, Docker, Kubernetes or other, as for every server kind; it decides where logs, platform questions and disk snapshots come from. |
+| Runs on | A machine or container (Compute Engine, EC2, an Azure virtual machine, ECS, Container Apps, Docker, Kubernetes), a managed database (Cloud SQL, Amazon RDS or Aurora, Azure Database for PostgreSQL) or other. It decides where logs, platform questions and snapshots come from. |
 
 **Test connection** reports the version, the role (primary or standby), whether the connection uses TLS, and whether the user has `pg_monitor`.
 
@@ -33,6 +33,19 @@ PostgreSQL 10 and newer are read. `pg_stat_statements`, when it is installed, ad
 | Largest tables, databases, statements | Read every five minutes: sizes, dead-row share, last autovacuum, XID age per database, and the statements with the most total time. |
 
 The history charts keep transactions, rows, cache hit, connections, durations, WAL and temp bytes, and replication lag.
+
+## PostgreSQL run by a cloud
+
+Cloud SQL, Amazon RDS and Aurora, and Azure Database for PostgreSQL run the server for you. Choose the service under **Runs on** with the connection of that cloud, and the page gets a **Managed service** panel:
+
+- state, size and version, storage and whether it grows by itself, a standby in another zone, read replicas;
+- automatic backups, how long they are kept and how far back the database can be restored;
+- the maintenance window and what the cloud has planned;
+- public address, whether any address may connect, TLS, encryption and protection from deletion.
+
+Processor, memory and storage are the cloud's own measurements. The panel needs only the cloud connection: when wizmoni cannot reach the database itself, because it has a private address or the password is wrong, the page still shows what the cloud says, with the reason why the rest is missing.
+
+Snapshots of the managed service are a [backup strategy](09-backups.md) of their own, and logs come from the service ([Logs Explorer](23-logs.md)).
 
 ## Findings
 
@@ -53,6 +66,11 @@ The history charts keep transactions, rows, cache hit, connections, durations, W
 | `postgres.rollbacks.high` | Share of transactions rolled back | 10% at 1 tx/s or more |
 | `postgres.temp.high` | Temp files written per second | 20 MB/s |
 | `postgres.tables.bloat` | Dead rows in a large table | 20% and 100,000 rows |
+| `postgres.managed.backups_off` | A managed database without automatic backups | — |
+| `postgres.managed.open_to_all` | A managed database that lets every address in | critical |
+| `postgres.managed.maintenance` | Work the cloud has planned on the database | notice 7 days, warn 1 day |
+| `postgres.host_disk.high` | The storage of the managed database or of its machine | warn 80%, critical 92%, 3 collections |
+| `postgres.not_ready`, `postgres.restarts`, `postgres.host_memory.high` | Trouble, restarts and memory of the container, pod or machine it runs in | [Rules](06-findings-rules.md#rules) |
 
 Each finding links to the Explorer question that shows its subject, and notifications follow the project's channels like every other rule ([Findings and rules](06-findings-rules.md), [Notifications](10-notifications.md)).
 
@@ -64,7 +82,7 @@ The SQL console runs one statement that reads (`SELECT`, `WITH`, `VALUES`, `TABL
 
 ## Logs
 
-When `logging_collector` is on, the [Logs Explorer](23-logs.md) reads the server's own log files (`jsonlog` when it is enabled, otherwise `stderr`) through `pg_current_logfile()`, `pg_ls_logdir()` and `pg_read_file()`, newest first, up to 8 MB per search; it joins `DETAIL`, `HINT` and `STATEMENT` lines to their message. Reading files needs a superuser or `GRANT pg_read_server_files TO wizmoni` plus `GRANT EXECUTE ON FUNCTION pg_read_file(text, bigint, bigint) TO wizmoni`. When the collector is off, logs come from where the server runs (Docker, Kubernetes, Cloud Logging).
+When `logging_collector` is on, the [Logs Explorer](23-logs.md) reads the server's own log files (`jsonlog` when it is enabled, otherwise `stderr`) through `pg_current_logfile()`, `pg_ls_logdir()` and `pg_read_file()`, newest first, up to 8 MB per search; it joins `DETAIL`, `HINT` and `STATEMENT` lines to their message. Reading files needs a superuser or `GRANT pg_read_server_files TO wizmoni` plus `GRANT EXECUTE ON FUNCTION pg_read_file(text, bigint, bigint) TO wizmoni`. When the collector is off, logs come from where the server runs (Docker, Kubernetes, Cloud Logging, the log files of RDS or a Log Analytics workspace).
 
 ## Backups
 

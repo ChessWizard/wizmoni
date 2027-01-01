@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import { saidInstead, toldFailure } from '@/core/claude/attempts';
 import type { OutputLanguage } from '@/core/claude/prompts';
 import { languageOf } from '@/core/claude/scopes';
 import { fitSubjectContext } from '@/core/claude/subject';
@@ -125,7 +126,7 @@ export async function diagnoseRun(request: { projectId: string; userId: string; 
       model: run.model,
       effort: run.effort,
     });
-    if (!outcome.result) throw new Error(outcome.text.trim().slice(0, 400) || 'Claude returned no diagnosis.');
+    if (!outcome.result) throw new Error(saidInstead(outcome.text) || 'Claude returned no diagnosis.');
     const diagnosis = diagnosisOf(outcome.result, patchablePath(row));
     const model = outcome.model ?? run.model;
     await prisma.analysis.update({
@@ -136,7 +137,7 @@ export async function diagnoseRun(request: { projectId: string; userId: string; 
   } catch (error) {
     const message = describeError(error);
     await prisma.analysis.update({ where: { id: analysis.id }, data: { status: 'FAILED', finishedAt: new Date(), error: message } });
-    return { error: message };
+    return { error: toldFailure(error) };
   }
 }
 

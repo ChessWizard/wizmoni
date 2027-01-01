@@ -3,7 +3,9 @@ import { checkFlow } from '@/core/botflow/check';
 import type { FlowForm } from '@/core/botflow/model';
 import type { DesignOutside, DesignRequest } from '@/core/botflow/plan';
 import { DESIGN_QUESTION_MAX, FLOW_DESIGN_JSON_SCHEMA, FLOW_DESIGN_JSON_SHAPE, MAX_DESIGN_FLOWS, MAX_DESIGN_QUESTIONS, applyPlan, designContext, designInstruction, flowDesignSchema, relink } from '@/core/botflow/plan';
+import { saidInstead } from '@/core/claude/attempts';
 import type { EngineFile } from '@/core/files/claude';
+import { asApproved, templateBrief } from '@/core/whatsapp/brief';
 import { structuredCall } from '@/services/claude/engines';
 import { assistantSettings } from '@/services/settings/settings';
 import { targetFor } from './designer';
@@ -11,6 +13,7 @@ import { checkContextOf, flowSetup, otherFlow } from './flow-views';
 import { botFlows, flowSecretNames } from './flows';
 import type { BotRecord } from './repo';
 import { botKnowledge } from './repo';
+import { knownLists, refreshLists } from './templates';
 
 export interface DesignedFlow {
   id: string;
@@ -32,6 +35,9 @@ export async function designFlows(input: { bot: BotRecord; userId: string; reque
   const target = await targetFor(input.userId);
   if ('error' in target) return target;
   const [records, secrets, setup, knowledge, settings] = await Promise.all([botFlows(bot.id), flowSecretNames(bot.id), flowSetup(bot.id), botKnowledge(bot.id), assistantSettings()]);
+  if (setup.numbers.length) await refreshLists(bot.id);
+  const lists = knownLists(setup.numbers);
+  const used = request.current.flatMap((flow) => flow.form.definition.steps.flatMap((step) => (step.kind === 'template' ? [step.template] : [])));
   const names = secrets.map((secret) => secret.name);
   const own = new Set(request.current.map((flow) => flow.id));
   const others = records.map(otherFlow).filter((flow) => !own.has(flow.id));
@@ -43,11 +49,12 @@ export async function designFlows(input: { bot: BotRecord; userId: string; reque
       existing: others,
       secrets: names,
       gateway: setup.gateway,
+      templates: templateBrief(lists, `${request.prompt}\n${request.reference}\n${request.earlier.join('\n')}`, used),
     },
     request,
   );
   const outcome = await structuredCall({ target: target.target, schema: flowDesignSchema, jsonSchema: FLOW_DESIGN_JSON_SCHEMA, jsonShape: FLOW_DESIGN_JSON_SHAPE, context, instruction: designInstruction(request), model: scope.model, effort: scope.effort, files: input.files });
-  if (!outcome.result) return { error: outcome.text.trim().slice(0, 400) || 'botflow.claude.nothing' };
+  if (!outcome.result) return { error: saidInstead(outcome.text) || 'botflow.claude.nothing' };
   const plans = (request.only ? outcome.result.flows.slice(0, 1) : outcome.result.flows).slice(0, MAX_DESIGN_FLOWS);
   if (!plans.length && !request.current.length) return { error: 'botflow.claude.nothing' };
   const current = new Map(request.current.map((flow) => [flow.id, flow.form]));
@@ -61,7 +68,9 @@ export async function designFlows(input: { bot: BotRecord; userId: string; reque
     const id = current.has(known) ? known : `#${(number += 1)}`;
     if (wanted && wanted !== id) renamed.set(wanted, id);
     returned.add(id);
-    made.set(id, applyPlan(plan, current.get(id) ?? null, input.fallbackName));
+    const before = current.get(id) ?? null;
+    const form = applyPlan(plan, before, input.fallbackName);
+    made.set(id, { ...form, definition: asApproved(form.definition, lists, before?.definition ?? null) });
   }
   const list = [...made].map(([id, form]) => ({ id, form: renamed.size && returned.has(id) ? { ...form, definition: relink(form.definition, renamed) } : form }));
   const drafts = list.map((flow) => otherFlow({ id: flow.id, ...flow.form, enabled: true }));

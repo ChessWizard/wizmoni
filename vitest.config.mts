@@ -9,6 +9,7 @@ export default defineConfig({
     environment: 'node',
     include: ['tests/**/*.test.ts'],
     testTimeout: 20_000,
+    hookTimeout: 60_000,
     fileParallelism: !process.env.WIZMONI_TEST_DATABASE_URL,
   },
 });

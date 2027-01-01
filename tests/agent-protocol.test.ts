@@ -163,6 +163,8 @@ describe('the agent script stays in step with wizmoni', () => {
     expect(agent.CLAUDE_DENIED_TOOLS).toEqual(core.CLAUDE_DENIED_TOOLS);
     expect(agent.CLAUDE_KEPT_VARS).toEqual(core.CLAUDE_KEPT_VARS);
     expect(agent.CLAUDE_JOB_LIMITS).toEqual(core.CLAUDE_JOB_LIMITS);
+    expect(agent.ARGUMENT_MAX).toBe(core.ARGUMENT_MAX);
+    expect(agent.PLAIN_INPUT_MAX).toBe(core.PLAIN_INPUT_MAX);
     expect(agent.EFFORTS).toEqual([...EFFORTS]);
     expect(agent.MODEL_PATTERN.source).toBe(MODEL_PATTERN.source);
   });
@@ -198,9 +200,9 @@ describe('the agent script stays in step with wizmoni', () => {
       [{ ...picture, mediaType: 'text/html' }],
       [{ ...picture, data: 'not base64!' }],
       [{ ...picture, name: '' }],
-      Array.from({ length: 11 }, () => picture),
+      Array.from({ length: 601 }, () => picture),
       'nothing' as never,
-      [{ ...picture, data: 'A'.repeat(9_600_000) }],
+      [{ ...picture, data: 'A'.repeat(32_000_001) }],
     ];
     for (const files of bad) {
       expect(core.refuseClaudeJob(job({ files: files as never }))).toBe('files');
@@ -208,6 +210,44 @@ describe('the agent script stays in step with wizmoni', () => {
     }
     expect(core.refuseClaudeJob(withFiles)).toBeNull();
     expect(agent.refuseClaudeJob(withFiles)).toBeNull();
+  });
+
+  it('sends a long question through standard input, never on the command line', () => {
+    const prompt = 'Bütün ayrıntılar: '.repeat(120_000);
+    const long = job({ prompt, format: 'json' });
+    expect(core.refuseClaudeJob(long)).toBeNull();
+    expect(agent.refuseClaudeJob(long)).toBeNull();
+    for (const half of [core, agent] as (typeof core)[]) {
+      expect(half.claudeStreams(job())).toBe(false);
+      expect(half.claudeStreams(job({ prompt: 'x'.repeat(core.ARGUMENT_MAX) }))).toBe(false);
+      expect(half.claudeStreams(long)).toBe(true);
+      expect(half.claudeStreams(job({ input: 'x'.repeat(core.PLAIN_INPUT_MAX + 1) }))).toBe(true);
+      const args = half.claudeArgs(long, ['--tools']);
+      expect(Math.max(...args.map((arg) => arg.length))).toBeLessThan(1_000);
+      const sent = JSON.parse(half.claudeStdin(long)) as { message: { content: { type: string; text: string }[] } };
+      expect(sent.message.content).toEqual([{ type: 'text', text: `${long.input}\n${prompt}` }]);
+    }
+    expect(core.refuseClaudeJob(job({ prompt: 'x'.repeat(core.CLAUDE_JOB_LIMITS.prompt + 1) }))).toBe('prompt');
+    expect(agent.refuseClaudeJob(job({ prompt: 'x'.repeat(core.CLAUDE_JOB_LIMITS.prompt + 1) }))).toBe('prompt');
+  });
+
+  it('knows which agent versions take files and large questions', () => {
+    for (const [version, files, long] of [
+      ['1.2.9', false, false],
+      ['1.3.0', true, false],
+      ['1.4.0', true, true],
+      ['2.0.0', true, true],
+      [null, false, false],
+    ] as const) {
+      expect(core.agentTakesFiles(version)).toBe(files);
+      expect(core.agentTakesLong(version)).toBe(long);
+    }
+    const picture = { name: 'graph.png', mediaType: 'image/png', data: 'iVBORw0KGgo=' };
+    expect(core.needsLongAgent(job())).toBe(false);
+    expect(core.needsLongAgent(job({ prompt: 'x'.repeat(64_001) }))).toBe(true);
+    expect(core.needsLongAgent(job({ files: [picture] }))).toBe(false);
+    expect(core.needsLongAgent(job({ files: Array.from({ length: 11 }, () => picture) }))).toBe(true);
+    expect(core.needsLongAgent(job({ files: [{ ...picture, data: 'A'.repeat(9_600_000) }] }))).toBe(true);
   });
 
   it('finds the result among the lines of a streamed answer', () => {

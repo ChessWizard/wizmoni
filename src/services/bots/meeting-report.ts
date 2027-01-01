@@ -1,7 +1,7 @@
 import type { BotConfig } from '@/core/bots/model';
 import { primaryOf } from '@/core/bots/model';
+import { saidInstead, toldFailure } from '@/core/claude/attempts';
 import { resolveChoice } from '@/core/claude/processes';
-import { describeError } from '@/core/format/errors';
 import type { MeetLanguage } from '@/core/meet/model';
 import { fullTranscript, meetSettingsSchema, participantsOf } from '@/core/meet/model';
 import { MEETING_REPORT_JSON_SCHEMA, MEETING_REPORT_JSON_SHAPE, cleanReport, meetingReportSchema, reportContext, reportInstruction } from '@/core/meet/report';
@@ -57,12 +57,12 @@ export async function buildMeetingReport(meetingId: string, options: { claimed?:
       model: choice.model,
       effort: choice.effort,
     });
-    if (!outcome.result) throw new Error(outcome.text.trim().slice(0, 300) || 'The model returned no report.');
+    if (!outcome.result) throw new Error(saidInstead(outcome.text) || 'The model returned no report.');
     const report = cleanReport(outcome.result);
     await saveReport(meetingId, { ...report, model: outcome.model ?? choice.model }, report.actionItems, new Date(now));
     return { ok: true };
   } catch (error) {
-    const detail = describeError(error);
+    const detail = toldFailure(error);
     await setReportState(meetingId, 'failed', detail);
     return { error: 'meet.report.failed', detail };
   }

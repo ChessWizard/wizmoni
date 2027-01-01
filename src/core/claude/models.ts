@@ -11,6 +11,7 @@ export interface ModelTraits {
   efforts: readonly Effort[];
   fallbacks: boolean;
   maxOutput: number;
+  contextTokens: number;
 }
 
 export interface ModelOption {
@@ -21,10 +22,12 @@ export interface ModelOption {
 export const MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@[\]-]{0,99}$/;
 
 export const KNOWN_MODELS: readonly ModelOption[] = [
-  { id: 'claude-opus-5-5', name: 'Claude Opus 5.5' },
-  { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' },
+  { id: 'claude-opus-5-6', name: 'Claude Opus 5.6' },
+  { id: 'claude-sonnet-5-6', name: 'Claude Sonnet 5.6' },
   { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5' },
   { id: 'claude-fable-5-2', name: 'Claude Fable 5.2' },
+  { id: 'claude-opus-5-5', name: 'Claude Opus 5.5' },
+  { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' },
   { id: 'claude-opus-5', name: 'Claude Opus 5' },
   { id: 'claude-sonnet-5', name: 'Claude Sonnet 5' },
   { id: 'claude-opus-4-8', name: 'Claude Opus 4.8' },
@@ -38,7 +41,10 @@ const NO_XHIGH: readonly Effort[] = ['low', 'medium', 'high', 'max'];
 const BASIC_EFFORTS: readonly Effort[] = ['low', 'medium', 'high'];
 const EFFORT_ORDER: readonly Effort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
 
-const FALLBACK_MODELS = new Set(['claude-fable-5-2', 'claude-fable-5-1', 'claude-mythos-5-2', 'claude-mythos-5-1', 'claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5']);
+const FALLBACK_MODELS = new Set(['claude-fable-5-2', 'claude-fable-5-1', 'claude-fable-5', 'claude-mythos-5-2', 'claude-mythos-5-1', 'claude-opus-5-6', 'claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-6', 'claude-sonnet-5-5']);
+
+const LARGE = { contextTokens: 1_000_000, maxOutput: 128_000 } as const;
+const SMALL = { contextTokens: 200_000, maxOutput: 64_000 } as const;
 
 /** `claude-opus-4-8` is opus at 408, `claude-sonnet-5` sonnet at 500; a date suffix is ignored. */
 export function parseModelId(model: string): { family: string; version: number } | null {
@@ -50,9 +56,9 @@ export function parseModelId(model: string): { family: string; version: number }
 export function modelTraits(model: string): ModelTraits {
   const id = model.trim();
   const fallbacks = FALLBACK_MODELS.has(id);
-  if (/^claude-(2|3|instant)/.test(id)) return { adaptiveThinking: false, efforts: [], fallbacks: false, maxOutput: 8_192 };
+  if (/^claude-(2|3|instant)/.test(id)) return { adaptiveThinking: false, efforts: [], fallbacks: false, ...SMALL, maxOutput: 8_192 };
   const parsed = parseModelId(id);
-  if (!parsed) return { adaptiveThinking: true, efforts: ALL_EFFORTS, fallbacks, maxOutput: 64_000 };
+  if (!parsed) return { adaptiveThinking: true, efforts: ALL_EFFORTS, fallbacks, ...LARGE };
   const version = parsed.version;
   switch (parsed.family) {
     case 'opus':
@@ -60,14 +66,15 @@ export function modelTraits(model: string): ModelTraits {
         adaptiveThinking: version >= 406,
         efforts: version >= 407 ? ALL_EFFORTS : version >= 406 ? NO_XHIGH : version >= 405 ? BASIC_EFFORTS : [],
         fallbacks,
-        maxOutput: version >= 405 ? 64_000 : 32_000,
+        ...(version >= 406 ? LARGE : SMALL),
+        ...(version < 405 ? { maxOutput: 32_000 } : {}),
       };
     case 'sonnet':
-      return { adaptiveThinking: version >= 406, efforts: version >= 500 ? ALL_EFFORTS : version >= 406 ? NO_XHIGH : [], fallbacks, maxOutput: 64_000 };
+      return { adaptiveThinking: version >= 406, efforts: version >= 500 ? ALL_EFFORTS : version >= 406 ? NO_XHIGH : [], fallbacks, ...(version >= 406 ? LARGE : SMALL) };
     case 'haiku':
-      return { adaptiveThinking: version >= 500, efforts: version >= 500 ? ALL_EFFORTS : [], fallbacks, maxOutput: version >= 405 ? 64_000 : 8_192 };
+      return { adaptiveThinking: version >= 500, efforts: version >= 500 ? ALL_EFFORTS : [], fallbacks, ...(version >= 500 ? LARGE : SMALL), ...(version < 405 ? { maxOutput: 8_192 } : {}) };
     default:
-      return { adaptiveThinking: true, efforts: ALL_EFFORTS, fallbacks, maxOutput: 64_000 };
+      return { adaptiveThinking: true, efforts: ALL_EFFORTS, fallbacks, ...LARGE };
   }
 }
 

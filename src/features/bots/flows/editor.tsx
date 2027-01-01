@@ -8,9 +8,10 @@ import { checkFlow, isPublicBase, sharedVariables } from '@/core/botflow/check';
 import { addStep, connect, copyStep, moveStep, openExit, patchStep } from '@/core/botflow/edit';
 import { GRID, boxesOf, placeAll } from '@/core/botflow/layout';
 import type { FlowForm, FlowSettings, StepKind } from '@/core/botflow/model';
-import { exitsOf, removeStep, savedVariables, stepById } from '@/core/botflow/model';
+import { exitsOf, removeStep, savedVariables, sendsTemplates, stepById } from '@/core/botflow/model';
 import type { FlowTiming } from '@/core/botflow/schedule';
 import { wholeFlow } from '@/core/botflow/part';
+import { knownFrom } from '@/core/whatsapp/accounts';
 import { useAllowed } from '@/features/access/components/access-provider';
 import type { AdvicePayload, AdviceStepView } from '@/core/bots/advice';
 import type { FlowRecord } from '@/services/bots/flows';
@@ -18,6 +19,7 @@ import type { FlowEditorData } from '@/services/bots/flow-views';
 import type { Locale } from '@/shared/i18n/config';
 import { useTranslator } from '@/shared/i18n/provider';
 import { cn } from '@/shared/lib/cn';
+import { downloadText } from '@/shared/lib/download';
 import { useFormat } from '@/shared/lib/format';
 import { useDismiss } from '@/shared/lib/use-dismiss';
 import type { IconName } from '@/shared/ui/icons';
@@ -25,6 +27,7 @@ import { Icon } from '@/shared/ui/icons';
 import { Modal } from '@/shared/ui/interactive';
 import { Notice, Trail } from '@/shared/ui/primitives';
 import { AdvisorPane } from '../advisor/advisor-pane';
+import { useTemplateLists } from '../templates/use-templates';
 import { currentFlowAction, deleteFlowAction, publishFlowAction, restoreFlowAction, resumeFlowAction, saveFlowAction, setFlowEnabledAction } from '../flow-actions';
 import { KIND_ICON, KIND_TONE, errorText, exitName, stepName, worstLevel } from './bits';
 import { FlowCanvas } from './canvas';
@@ -37,7 +40,7 @@ import { flowFile } from './new-flow';
 import { FlowOutline } from './outline';
 import { StepPicker } from './picker';
 import { StepPreview } from './preview';
-import { download, fileName } from './runs';
+import { fileName } from './runs';
 import { FlowSecrets } from './secrets';
 import { SettingsForm } from './settings-form';
 import { ShareFlow } from './share';
@@ -109,7 +112,11 @@ export function FlowEditor({ data, problem, locale }: { data: FlowEditorData; pr
   const found = useFoundDraft(record.id, !touched && !draftSeen);
   const offered = found && !sameForm(found.form, saved.form) ? found : null;
 
-  const context = useMemo<CheckContext>(() => ({ self: record.id, flows: new Map(data.others.map((flow) => [flow.id, flow])), secrets: data.secrets, gateway: setup.gateway, claude: setup.claude, publicUrl: isPublicBase(setup.base) }), [record.id, data.others, data.secrets, setup]);
+  const [asked, setAsked] = useState(false);
+  const templates = useTemplateLists(bot.id, asked || sendsTemplates(definition));
+  const askTemplates = useCallback(() => setAsked(true), []);
+  const known = useMemo(() => knownFrom(templates.accounts ?? []), [templates.accounts]);
+  const context = useMemo<CheckContext>(() => ({ self: record.id, flows: new Map(data.others.map((flow) => [flow.id, flow])), secrets: data.secrets, gateway: setup.gateway, claude: setup.claude, publicUrl: isPublicBase(setup.base), templates: known }), [record.id, data.others, data.secrets, setup, known]);
   const issues = useMemo(() => checkFlow(definition, context), [definition, context]);
   const levels = useMemo(() => worstLevel(issues), [issues]);
   const errors = issues.filter((issue) => issue.level === 'error').length;
@@ -376,7 +383,7 @@ export function FlowEditor({ data, problem, locale }: { data: FlowEditorData; pr
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const editing = useMemo<FlowEditing>(() => ({ botId: bot.id, flowId: record.id, definition, flows: data.others, secrets: data.secrets, variables, borrowed, setup, define, openStep, createFor, openSecrets }), [bot.id, record.id, definition, data.others, data.secrets, variables, borrowed, setup, define, openStep, createFor, openSecrets]);
+  const editing = useMemo<FlowEditing>(() => ({ botId: bot.id, flowId: record.id, definition, flows: data.others, secrets: data.secrets, variables, borrowed, setup, templates, askTemplates, define, openStep, createFor, openSecrets }), [bot.id, record.id, definition, data.others, data.secrets, variables, borrowed, setup, templates, askTemplates, define, openStep, createFor, openSecrets]);
 
   const pickingStep = picking?.from ? stepById(definition, picking.from) : null;
   const pickingExit = pickingStep && picking?.exit ? exitsOf(pickingStep).find((exit) => exit.key === picking.exit) : undefined;
@@ -465,7 +472,7 @@ export function FlowEditor({ data, problem, locale }: { data: FlowEditorData; pr
                       {t('botflow.secrets.manage')}
                     </button>
                   ) : null}
-                  <button type="button" role="menuitem" className="menu-item" onClick={() => download(`${fileName(form.name)}.json`, flowFile([flowView, ...data.linked]), 'application/json')}>
+                  <button type="button" role="menuitem" className="menu-item" onClick={() => downloadText(`${fileName(form.name)}.json`, flowFile([flowView, ...data.linked]), 'application/json')}>
                     <Icon name="download" size={15} />
                     {t(data.linked.length ? 'botflow.editor.exportLinked' : 'botflow.editor.export')}
                   </button>

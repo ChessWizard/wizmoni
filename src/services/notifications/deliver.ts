@@ -15,6 +15,7 @@ export interface DeliveryContext {
   incidentId?: string | null;
   findingId?: string | null;
   resource?: string | null;
+  alert?: string | null;
 }
 
 const TIMEOUT_MS = 10_000;
@@ -56,6 +57,7 @@ export function plainText(message: SlackMessageInput): string {
   for (const section of message.sections.filter((item) => item.lines.length)) {
     lines.push('', section.heading, ...section.lines.map((line, index) => `${section.numbered ? `${index + 1}.` : '-'} ${line}`));
   }
+  if (message.files?.links.length) lines.push('', message.files.title, ...message.files.links.map((file) => `- ${file.label}: ${file.url}`));
   if (message.link) lines.push('', `${message.linkLabel}: ${message.link}`);
   if (message.extraLink?.url) lines.push(`${message.extraLink.label}: ${message.extraLink.url}`);
   lines.push('', message.footer);
@@ -81,6 +83,9 @@ export function emailHtml(message: SlackMessageInput): string {
       return `<h3 style="font-size:14px;margin:20px 0 6px;color:#101828">${escapeHtml(section.heading)}</h3><${tag} style="margin:0;padding-left:20px;color:#344054">${section.lines.map((line) => `<li style="margin:3px 0">${escapeHtml(line)}</li>`).join('')}</${tag}>`;
     })
     .join('');
+  const files = message.files?.links.length
+    ? `<h3 style="font-size:14px;margin:20px 0 6px;color:#101828">${escapeHtml(message.files.title)}</h3><p style="margin:0;line-height:1.8">${message.files.links.map((file) => `<a href="${escapeHtml(file.url)}" style="color:#0b6e99">${escapeHtml(file.label)}</a>`).join(' · ')}</p>`
+    : '';
   const button = (url: string, label: string, primary: boolean) =>
     `<a href="${escapeHtml(url)}" style="display:inline-block;margin:0 8px 8px 0;padding:9px 16px;border-radius:6px;text-decoration:none;font-weight:600;${primary ? `background:${tone};color:#fff` : 'background:#f2f4f7;color:#101828'}">${escapeHtml(label)}</a>`;
   const buttons = [message.link ? button(message.link, message.linkLabel, true) : '', message.extraLink?.url ? button(message.extraLink.url, message.extraLink.label, false) : ''].join('');
@@ -91,6 +96,7 @@ export function emailHtml(message: SlackMessageInput): string {
 ${message.body ? `<p style="color:#344054;line-height:1.5;margin:0 0 12px">${escapeHtml(message.body)}</p>` : ''}
 ${facts ? `<table style="border-collapse:collapse;font-size:14px;margin:8px 0">${facts}</table>` : ''}
 ${sections}
+${files}
 ${buttons ? `<div style="margin-top:20px">${buttons}</div>` : ''}
 <div style="margin-top:20px;font-size:12px;color:#98a2b3">${escapeHtml(message.footer)}</div>
 </div></body></html>`;
@@ -113,6 +119,7 @@ export function webhookBody(message: SlackMessageInput, context: DeliveryContext
     sections: message.sections.filter((section) => section.lines.length),
     link: message.link ?? null,
     actionLink: message.extraLink?.url ?? null,
+    ...(message.files?.links.length ? { files: message.files.links } : {}),
   });
 }
 
@@ -143,7 +150,7 @@ export function pagerDutyEvent(routingKey: string, action: 'trigger' | 'acknowle
               ...(message.body ? { message: message.body } : {}),
             },
           },
-          links: [message.link ? { href: message.link, text: message.linkLabel } : null, message.extraLink?.url ? { href: message.extraLink.url, text: message.extraLink.label } : null].filter(Boolean),
+          links: [message.link ? { href: message.link, text: message.linkLabel } : null, message.extraLink?.url ? { href: message.extraLink.url, text: message.extraLink.label } : null, ...(message.files?.links ?? []).map((file) => ({ href: file.url, text: file.label }))].filter(Boolean),
         }
       : {}),
   };
@@ -152,7 +159,7 @@ export function pagerDutyEvent(routingKey: string, action: 'trigger' | 'acknowle
 async function toPagerDuty(config: Extract<ChannelConfig, { kind: 'pagerduty' }>, message: SlackMessageInput, context: DeliveryContext): Promise<void> {
   const action = pagingAction(context.kind);
   if (!action) return;
-  const key = alertKey({ incidentId: context.incidentId, findingId: context.findingId, notificationId: context.notificationId, kind: context.kind });
+  const key = alertKey(context);
   const send = (event: object) => post('https://events.pagerduty.com/v2/enqueue', JSON.stringify(event), {}, (status) => status === 202 || status === 200);
   await send(pagerDutyEvent(config.routingKey, action, message, context, key));
   if (context.kind === 'channel.test') await send(pagerDutyEvent(config.routingKey, 'resolve', message, context, key));
@@ -176,7 +183,7 @@ async function toOpsgenie(config: Extract<ChannelConfig, { kind: 'opsgenie' }>, 
   if (!action) return;
   const base = config.region === 'eu' ? 'https://api.eu.opsgenie.com' : 'https://api.opsgenie.com';
   const headers = { authorization: `GenieKey ${config.apiKey}` };
-  const key = alertKey({ incidentId: context.incidentId, findingId: context.findingId, notificationId: context.notificationId, kind: context.kind });
+  const key = alertKey(context);
   const accepted = (status: number) => status === 202 || status === 200;
   if (action === 'trigger') await post(`${base}/v2/alerts`, JSON.stringify(opsgenieAlert(message, context, key)), headers, accepted);
   const note = JSON.stringify({ source: 'wizmoni', note: clip(message.title, 25_000) });

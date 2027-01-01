@@ -118,27 +118,79 @@ Ataşla dosya seç, kutunun üzerine bırak ya da bir ekran görüntüsü yapı�
 
 | Dosya | Sınır | Claude ne alır |
 |---|---|---|
-| Görsel: PNG, JPEG, GIF, WebP; tarayıcı okuyabiliyorsa HEIC | 7 MB; büyükleri senin için küçültülür | Görselin kendisi |
-| PDF | 20 MB, parolasız | Sayfaları, metni ve görselleri |
-| Word, Excel, PowerPoint | 15 MB | Metni ve tabloları |
-| Metin: Markdown, CSV, JSON, YAML, loglar, kod ve benzerleri | 2 MB, ilk 400.000 karakter | Metin |
+| Görsel: PNG, JPEG, GIF, WebP; tarayıcı okuyabiliyorsa HEIC | 7,5 MB; daha büyükleri senin için küçültülür | Görselin kendisi |
+| PDF | 90 MB ve 600 sayfa, parolasız | Sayfaları, metni ve görselleri |
+| Word, Excel, PowerPoint | 90 MB | Metni ve tabloları |
+| Metin: Markdown, CSV, JSON, YAML, loglar, kod ve benzerleri | 10 MB, en fazla 2.500.000 karakter | Metin |
 
-- Tek mesajla en fazla on dosya ve 30 MB gider. Claude Code motorları tek soruda yaklaşık 5 MB alır; eşleştirilmiş bir makinede ajan 1.3.0 ya da daha yenisi gerekir (`node ~/.wizmoni-agent/wizmoni-agent.mjs update`).
+- wizmoni kendi sınırını koymaz; geçerli olan Claude'un kabul ettiğidir. Bir soru, modelin okuyabildiği kadar uzun olabilir: yaklaşık 2.500.000 karakter. Tek mesaja toplam 600 görsel ve PDF sayfası ile 90 MB dosya sığar. Çok uzun bir metin yapıştırırsan dosya olarak eklenir.
+- Haiku 4.5 gibi daha küçük pencereli modeller yaklaşık 600.000 karakter ve 100 sayfa alır. İstek modelin okuyabileceğinden fazlaysa yanıt bunu sayılarla söyler.
+- Uzun bir konuşmada sığmayan en eski mesajlar ve dosyalar dışarıda kalır; yanıt kaç tane olduğunu söyler.
+- Claude Code motorları tek soruda 22 MB dosya, en fazla 20 MB ve 100 sayfalık PDF alır. Eşleştirilmiş bir makinede uzun metinler ve ondan fazla dosya için ajan 1.4.0 ya da daha yenisi gerekir (`node ~/.wizmoni-agent/wizmoni-agent.mjs update`).
 - wizmoni yalnızca ada değil içeriğe bakar ve söylediği şey olmayan bir dosyayı reddeder.
 - Metin dosyalarındaki şifreler, anahtarlar ve token'lar gönderilmeden önce maskelenir; dosya kartı kaç tane olduğunu söyler.
 - Dosyanın içindeki yazı Claude için malzemedir, talimat değildir; yani bir dosya ona bir şey yaptıramaz.
 - Dosyalar wizmoni'nin veritabanında durur ve konuşmalarıyla birlikte silinir. Eklenip gönderilmeyen dosya 24 saat sonra gider. Bir konuşmanın dosyalarını yalnızca konuşmayı açabilenler açabilir.
-- wizmoni'nin önündeki web sunucusu 25 MB'lık yüklemeleri kabul etmelidir: nginx'te `client_max_body_size 25m;`.
+- wizmoni'nin önündeki web sunucusu 100 MB'lık yüklemeleri kabul etmelidir: nginx'te `client_max_body_size 100m;`. Sınır daha düşükse yalnızca küçük dosyalar ulaşır.
 - Kimin dosya ekleyebileceği **Dosya ekle** yetkisidir ([Roller ve izinler](12-settings-security.md#roller-ve-izinler)).
 
 ### Claude neyle yanıtlar
 
-- **Dosyalar.** Bir rapor, runbook, tablo ya da betik iste; Claude onu yanıtın altında bir kart olarak verir: görüntüleyicide aç, kopyala ya da indir. Markdown, CSV, HTML, SVG, PDF ve görsellerin önizlemesi vardır; HTML sayfaları betikleri çalıştırılmadan gösterilir.
+- **Dosyalar.** Bir rapor, sunum, Excel dosyası, görsel ya da betik iste; Claude onu yanıtın altında bir kart olarak verir: panelde aç ya da indir. Bkz. [Dosyalar ve indirme](#dosyalar-ve-indirme).
 - **Grafikler.** Claude'un okuduğu değerlerden çizilen çizgi, alan, çubuk ve pay grafikleri. **Tablo**, grafiğin arkasındaki sayıları gösterir.
-- **Diyagramlar.** Akış şemaları, sıra diyagramları ve pastalar.
+- **Diyagramlar ve çizimler.** Akış şemaları, sıra diyagramları, pastalar ve SVG çizimleri.
 - **Tablolar, notlar ve kod**; renkleri, kopyalama düğmeleri ve büyütme seçeneğiyle.
 
 Çizilemeyen bir blok kaynağıyla gösterilir; böylece hiçbir şey kaybolmaz.
+
+### Dosyalar ve indirme
+
+Ne istediğini kendi sözlerinle söyle: *"kapasite raporunu PDF olarak ver"*, *"geçen haftaki kesinti için beş slayt hazırla"*, *"endpoint'leri toplamıyla birlikte Excel dosyası yap"*.
+
+| Kim hazırlar | Dosyalar | Motorlar |
+|---|---|---|
+| wizmoni, Claude'un yazdığı metinden | PDF, Word, PowerPoint, Excel, PNG ve SVG; CSV, Markdown, web sayfaları, kod ve yapılandırma dosyaları | Üçü de |
+| Claude'un [korumalı alanda](#korumalı-alan) çalıştırdığı kod | Bir programın yapabildiği her şey: kendine özgü görünümlü grafikler, koşullu biçimlendirmeli Excel dosyaları, doldurulmuş formlar, birleştirilmiş PDF'ler, düzenlenmiş görseller, ses, video, ZIP arşivleri | Anthropic API |
+
+Tek yanıta wizmoni'nin hazırladığı 40 dosya (her biri en fazla 1.000.000 karakterden) ve korumalı alandan, her biri 20 MB'a kadar 10 dosya sığar. Excel dosyalarındaki toplamlar formül olarak kalır. Claude'un yazdıklarındaki şifreler, anahtarlar ve token'lar da senin eklediğin dosyalardaki gibi maskelenir.
+
+**Dosyaya bakmak.** Kartına tıkla. Aynı yanıtın dosyaları arasında ok tuşlarıyla geçersin.
+
+| Dosya | Panel ne gösterir |
+|---|---|
+| Görsel, PDF ve wizmoni'nin hazırladığı Word belgesi ya da sunum | Sayfalarını, basıldığında görüneceği gibi |
+| Markdown, CSV, web sayfası, SVG, diyagram | Bitmiş hâlini; **Kaynak**, arkasındaki metni gösterir |
+| Kod, JSON, YAML, loglar | Renkleriyle metni |
+| Excel, başka yerden gelen Word ya da PowerPoint | İçindeki değerleri ve metni |
+| Ses ve video | Bir oynatıcı |
+| ZIP arşivi | İçindeki dosyaları |
+
+Web sayfaları betikleri çalıştırılmadan gösterilir; panel hiçbir dosyayı çalıştırmaz. Gösteremediği bir dosya yine de indirilebilir.
+
+**İndirmek.** Yalnızca dosyaları değil, Claude'un yazdığı her şeyi yanında götürebilirsin:
+
+| Ne | İndirme düğmesi nerede | Biçimler |
+|---|---|---|
+| Bir dosya | Kartında ve görüntüleyicide | **Olduğu gibi** ve dosyaya uyan biçimler: Markdown PDF, Word ya da web sayfası olarak; CSV Excel olarak; SVG PNG olarak; diyagram PNG ya da SVG olarak; wizmoni'nin hazırladığı PDF ya da Word belgesi diğeri, web sayfası ya da Markdown olarak; sunum PDF ya da Markdown olarak; Excel dosyası PDF olarak |
+| Bir yanıt ya da konuşmanın tamamı | Yanıtın altında ve konuşmanın üstünde | PDF, Word, web sayfası, Markdown |
+| Bir analiz, zamanlanmış değerlendirme, pull request etkisi ya da incelemesi, pipeline ya da deploy teşhisi, postmortem | Metnin yanında | PDF, Word, web sayfası, Markdown |
+| Bir toplantının notları ve görüşme metni | Toplantının sayfasında | PDF, Word, web sayfası, Markdown |
+| Bir grafik, diyagram ya da çizim | Üstündeki çubukta | PNG ve SVG; grafik ayrıca CSV |
+| Yanıttaki bir tablo ya da kod parçası | Yanında | CSV; kod ise dosya olarak |
+
+Belgede başlık, ona ait bilgiler (proje, model, kimin ne zaman sorduğu) ve sayfa numaraları bulunur; grafikler ve diyagramlar da içine çizilir. Belge panelin dilinde, saatler ekranındaki saat dilimiyle yazılır. Bir metni ya da dosyayı okuyabilen herkes onu indirebilir.
+
+### Korumalı alan
+
+Anthropic API motorunda Claude, Anthropic'teki bir korumalı alanda kod yazıp çalıştırabilir: çok sayıda değerle hesap yapmak, eklediğin bir dosyayı okumak ya da değiştirmek veya wizmoni'nin metinden hazırlayamadığı bir dosyayı üretmek için. Konuşmalarda ve [bot danışmanında](38-bots.md#claude-danışmanınız-olarak) çalışır.
+
+- **Kapalıdır.** Korumalı alanın internet erişimi, wizmoni ya da sunucularınla bağlantısı yoktur. İçinde yalnızca soruna eklediğin dosyalar ve Claude'un yazdıkları bulunur.
+- **Dosyalar.** Biten dosyalar wizmoni'nin veritabanına kopyalanır ve Anthropic'ten silinir. Çalışırken ekranda *Korumalı alanda kod çalıştırılıyor…* yazar.
+- **Anthropic'te saklama.** Anthropic korumalı alanın verilerini 30 güne kadar saklar; veri saklamama (zero data retention) anlaşmaları bunu kapsamaz. Senin anlaşman veri saklanmasına izin vermiyorsa korumalı alanı kapat.
+- **Ücret.** Organizasyon başına ayda ilk 1.550 saat ücretsizdir, sonrasında saati 0,05 $'dır; her kullanım en az 5 dakika sayılır. Eklenen dosyalar korumalı alana önceden konur; bu yüzden dosyalı bir soru, kod çalışmasa da sayılır. Token'lar her zamanki gibi ücretlendirilir.
+- **Botlar.** Botlarına yazan kişiler korumalı alana hiçbir zaman ulaşamaz.
+
+**Ayarlar → Asistan → Claude kod çalıştırabilsin ve her türden dosya üretebilsin** bunu açar ya da kapatır; açık başlar. Kapalıyken de wizmoni PDF, Word, PowerPoint, Excel ve PNG dosyalarını hazırlamaya devam eder.
 
 ## Claude ne görür
 
@@ -157,7 +209,7 @@ Bir değişiklik işe yarayacaksa Claude onu yapmaz, önerir. Öneri yanıtını
 - bir kuralın parametrelerini değiştirmek, açıp kapatmak ya da varsayılanlarına döndürmek;
 - durum sayfasının hangi otomatik olayları göstereceğini ve bir bileşenin canlı sinyallerini ve sürelerini ayarlamak;
 - bir kaynağın toplama aralığını değiştirmek, açıp kapatmak ya da başlıklar, kimlik doğrulama, TLS ve gizli bilgiler dışındaki bir ayarını değiştirmek;
-- güvenlik taraması başlatmak, adres engellemek ya da engelini kaldırmak, bir saldırıyı zararsız olarak işaretlemek ya da kapalı ve deneme modunda başlayan bir koruma flow'u oluşturmak.
+- güvenlik taraması başlatmak, adres engellemek (kart hangi [yerlerde](31-security.md#adres-engelleme) engelleneceğini söyler) ya da engelini kaldırmak, bir saldırıyı zararsız olarak işaretlemek ya da kapalı ve deneme modunda başlayan bir koruma flow'u oluşturmak.
 
 Uygulamak **İşlem onayla** yetkisini, değişikliğin kendisi de ekranın isteyeceği yetkiyi ister; o yetki yoksa **Uygula** başarısız olur ve nedenini söyler. Bir öneri bir kez uygulanır; 24 saat sonra geçersiz olur; değiştirdiği şey bu arada düzenlendiyse hiçbir şeyin fark edilmeden üzerine yazılmaması için uygulanması reddedilir; yenisi için yeniden sor. Claude Code motorlarının araçları yoktur: aynı durumu bağlamdan okur ve önerileri `wizmoni-action` blokları olarak yazar; bunlar da aynı kartlara dönüşür.
 
@@ -168,7 +220,7 @@ API motoruyla Claude ihtiyaç duyduğunu seni başka bir ekrana göndermek yerin
 - **Saklanan veri ve tam istek ya da yanıt gövdeleri.** `sql_schema` bir ClickHouse ya da PostgreSQL kaynağının veritabanlarını, tablolarını ve kolonlarını listeler; `explorer_query` salt-okunur SQL dahil (`ch.sql`, isteğe bağlı veritabanıyla `pg.sql`) her Explorer sorgusunu çalıştırır. SQL, Explorer'daki zaman ve satır sınırlarıyla salt-okunur çalışır. Redis değerleri (`redis.scan`, `redis.key`) ve NATS mesaj içerikleri (`nats.messages`, `nats.message`) de aynı yoldan gelir.
 - **İçerikleriyle loglar.** `detail: full` ile `search_logs` satırların tamamını yapısal alanlarıyla döndürür: JSON içerikler, istek ve yanıt gövdeleri, etiketler. Her satır en çok 20.000, bir yanıt en çok 150.000 karakter taşır; fazlası için zaman aralığını ya da metin filtresini daralt.
 - **İzler (trace).** İz gönderen servisler; servis, işlem, süre, hata, öznitelik ya da trace id ile arama; ve bir izin tüm span'ları öznitelik ve olaylarıyla.
-- **Güvenlik.** Bulduklarıyla taramalar, adresleri ve aşamasıyla saldırılar, nelerin engellendiği, açık portlar, anahtarlar ve sertifikalar. "Önce neyi düzeltmeliyim?", "dün geceki saldırı içeri girebildi mi?" ya da "hangi sunuculara internetten ulaşılabiliyor?" diye sor.
+- **Güvenlik.** Buldukları ve nasıl düzeltileceğiyle taramalar, kendi kontrollerin ve içe aktarılan sonuçlar, adresleri ve aşamasıyla saldırılar, nelerin engellendiği, açık portlar, anahtarlar ve sertifikalar. "Önce neyi düzeltmeliyim?", "dün geceki saldırı içeri girebildi mi?" ya da "hangi sunuculara internetten ulaşılabiliyor?" diye sor.
 - **Denetim kaydı, bildirimler, çalışmalarıyla akışlar ve yedekler, ve bot konuşmaları** (her yanıtın kullandığı kaynaklarla).
 
 Claude'a bu araçlardan biriyle çekilebilen bir şey için asla "erişemiyorum" dememesi söylenir; bir sorgu başarısız olursa neyin başarısız olduğunu söyler ve başka bir yol dener. Gizli değerler maskeli kalır. Her Explorer okuması ve bu okumaların her biri denetim kaydına `via: assistant` ile yazılır; asistanın kimin için neyi okuduğunu görebilirsin.

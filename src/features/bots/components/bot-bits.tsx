@@ -4,7 +4,7 @@ import type { MessageKey, Translator } from '@/shared/i18n/translate';
 import type { IconName } from '@/shared/ui/icons';
 import type { Tone } from '@/shared/ui/primitives';
 
-export const PROVIDER_ICON: Record<BotProvider, IconName> = { slack: 'message', whatsapp: 'phone', meet: 'video' };
+export const PROVIDER_ICON: Record<BotProvider, IconName> = { slack: 'message', whatsapp: 'phone', meet: 'video', web: 'globe' };
 
 export const CHANNEL_STATUSES = ['connected', 'connecting', 'reconnecting', 'error', 'idle'] as const;
 export type ChannelStatus = (typeof CHANNEL_STATUSES)[number];

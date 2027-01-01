@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { connectionSchema, dispatchSchema, linkSchema, reviewSchema, tokenSchema } from '@/core/delivery/model';
 import { pullCommentSchema, pullMergeSchema, pullReviewSchema } from '@/core/delivery/pulls';
 import { claudePickSchema } from '@/core/claude/processes';
+import { TEXT_TOO_LONG, claudeQuestion } from '@/core/claude/text';
 import { audit } from '@/services/audit/log';
 import { requireAnyFeature, requireFeature } from '@/services/auth/guard';
 import type { RunDetail, RunFilter, RunView } from '@/services/delivery/pipelines';
@@ -40,7 +41,7 @@ function refresh(): void {
 
 function firstIssue(error: z.ZodError): string {
   const message = error.issues[0]?.message ?? '';
-  return /^[a-z]+(\.[a-zA-Z0-9]+)+$/.test(message) ? message : 'form.error.invalid';
+  return message === TEXT_TOO_LONG || /^[a-z]+(\.[a-zA-Z0-9]+)+$/.test(message) ? message : 'form.error.invalid';
 }
 
 async function guarded<T extends object>(work: () => Promise<T>): Promise<T | { error: string; detail?: string }> {
@@ -210,7 +211,7 @@ export async function runChatAction(projectId: string, runId: string): Promise<{
 
 const draftInput = z.object({
   repositoryId: z.string().trim().min(1),
-  request: z.string().trim().min(3, 'delivery.workflow.error.request').max(4000),
+  request: claudeQuestion().min(3, 'delivery.workflow.error.request'),
   path: z.string().trim().regex(WORKFLOW_PATH, 'delivery.workflow.error.path').nullable().default(null),
   current: z.string().max(WORKFLOW_MAX_BYTES, 'delivery.workflow.error.tooLarge').nullable().default(null),
   resourceId: z.string().trim().min(1).nullable().default(null),

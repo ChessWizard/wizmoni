@@ -57,7 +57,7 @@ function allow(change: object = {}) {
 const inbound = createServer({ pauseOnConnect: true, allowHalfOpen: true });
 const ports = { events: 0, cache: 0 };
 
-async function talk(service: string, port: number, said: string | string[], { by = { kind: 'person', name: 'Ada' }, purpose = 'read' }: { by?: object; purpose?: string } = {}): Promise<string> {
+async function talk(service: string, port: number, said: string | string[], { by = { kind: 'person', name: 'Wizard' }, purpose = 'read' }: { by?: object; purpose?: string } = {}): Promise<string> {
   const arrived = new Promise<Socket>((resolve) => inbound.once('connection', resolve));
   const client = connect(portOf(inbound), '127.0.0.1');
   const channel = await arrived;
@@ -75,6 +75,7 @@ async function talk(service: string, port: number, said: string | string[], { by
   client.setEncoding('utf8').on('data', (part: string) => (answer += part));
   client.on('error', () => undefined);
   const closed = new Promise<void>((resolve) => channel.once('close', resolve));
+  const ended = new Promise<void>((resolve) => client.once('close', resolve));
   void site.open(channel, { service, port, by, purpose });
   await Promise.race([ready, closed]);
   for (const part of [said].flat()) {
@@ -82,7 +83,7 @@ async function talk(service: string, port: number, said: string | string[], { by
     await new Promise((resolve) => setTimeout(resolve, 30));
   }
   client.end();
-  await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, 1_500))]);
+  await Promise.race([Promise.all([closed, ended]), new Promise((resolve) => setTimeout(resolve, 1_500))]);
   client.destroy();
   channel.destroy();
   await closed;
@@ -321,7 +322,7 @@ describe('the log', () => {
     const told = await lines();
     expect(told.flatMap((entry) => entry.asked)).toEqual(words.map((word) => `GET ${word}`));
     expect(told.map((entry) => Boolean(entry.continued))).toEqual([false, true, true]);
-    expect(told.every((entry) => entry.by === 'Ada')).toBe(true);
+    expect(told.every((entry) => entry.by === 'Wizard')).toBe(true);
   });
 
   it('says once a day what automatic readings ask for, and how many there were', async () => {

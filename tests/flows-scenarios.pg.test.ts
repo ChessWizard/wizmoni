@@ -108,7 +108,7 @@ describe.skipIf(!url)('Adaptive SLO limits, SLO gates and deploy-triggered flows
   });
 
   it('gates a flow on the SLO error budget and runs deploy flows with the deploy values', async () => {
-    const { runFlow } = await import('@/services/flows/runner');
+    const { deployTriggerTick, runFlow } = await import('@/services/flows/runner');
     const { recordDeploy } = await import('@/services/deploys/record');
     const project = await setup('slo-gate');
     const api = await prisma.resource.create({ data: { projectId: project.id, kind: 'service', name: `api-${suffix}`, config: {} } });
@@ -127,11 +127,14 @@ describe.skipIf(!url)('Adaptive SLO limits, SLO gates and deploy-triggered flows
     const onApi = await flow(project.id, 'on-api', { trigger: { type: 'deploy', resourceIds: [api.id] }, action: { type: 'notify', severity: 'INFO', message: 'landed {{deploy.version}} on {{deploy.resource}}' } });
     const onAny = await flow(project.id, 'on-any', { trigger: { type: 'deploy', resourceIds: [] }, action: { type: 'notify', severity: 'INFO', message: '{{deploy.revision}}' } });
     await recordDeploy({ projectId: project.id, resourceId: api.id, source: 'api', version: 'v1.4.0', revision: 'abc1234' });
+    await deployTriggerTick(Date.now() + 5_000);
     await vi.waitFor(async () => expect(await prisma.flowRun.count({ where: { flowId: { in: [onApi.id, onAny.id] } } })).toBe(2), { timeout: 5_000, interval: 50 });
     expect((await prisma.flowRun.findFirstOrThrow({ where: { flowId: onApi.id } })).detail).toMatchObject({ cause: 'deploy', params: { message: `landed v1.4.0 on api-${suffix}` } });
     expect((await prisma.flowRun.findFirstOrThrow({ where: { flowId: onAny.id } })).detail).toMatchObject({ params: { message: 'abc1234' } });
 
     await recordDeploy({ projectId: project.id, resourceId: other.id, source: 'manual', version: 'v2' });
+    await deployTriggerTick(Date.now() + 5_000);
+    await deployTriggerTick(Date.now() + 5_000);
     await vi.waitFor(async () => expect(await prisma.flowRun.count({ where: { flowId: onAny.id } })).toBe(2), { timeout: 5_000, interval: 50 });
     expect(await prisma.flowRun.count({ where: { flowId: onApi.id } })).toBe(1);
   });

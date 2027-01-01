@@ -19,6 +19,7 @@ BIND=""
 DOMAIN=""
 DATABASE=""
 DATABASE_URL_ARG=""
+CONVERSATIONS=""
 OWNER_EMAIL_ARG=""
 OWNER_NAME_ARG=""
 DOCKER_SOCKET=0
@@ -45,6 +46,9 @@ Usage: sh install.sh [options]
   --domain NAME         serve https://NAME through Caddy with an automatic certificate
   --database MODE       embedded (default), postgres, timescaledb or external
   --database-url URL    the database for --database external
+  --conversations WHERE where old messages of bots are kept: wizmoni (default, its own
+                        database) or clickhouse (a container of its own, for tens of
+                        millions of messages)
   --owner-email EMAIL   create the first owner; the password is asked for, or read from
                         WIZMONI_OWNER_PASSWORD
   --owner-name NAME     the owner's display name
@@ -68,7 +72,7 @@ while [ $# -gt 0 ]; do
       set -- "$option" "$value" "$@"
       continue
       ;;
-    --dir | --image | --version | --port | --url | --base-path | --bind | --domain | --database | --database-url | --owner-email | --owner-name)
+    --dir | --image | --version | --port | --url | --base-path | --bind | --domain | --database | --database-url | --conversations | --owner-email | --owner-name)
       [ $# -ge 2 ] && [ -n "$2" ] || die "$1 needs a value"
       case "$1" in
         --dir) DIR="$2" ;;
@@ -81,6 +85,7 @@ while [ $# -gt 0 ]; do
         --domain) DOMAIN="$2" ;;
         --database) DATABASE="$2" ;;
         --database-url) DATABASE_URL_ARG="$2" ;;
+        --conversations) CONVERSATIONS="$2" ;;
         --owner-email) OWNER_EMAIL_ARG="$2" ;;
         --owner-name) OWNER_NAME_ARG="$2" ;;
       esac
@@ -101,6 +106,7 @@ case "$DATABASE" in
   *) die "--database is embedded, postgres, timescaledb or external" ;;
 esac
 [ -z "$DATABASE_URL_ARG" ] || [ "$DATABASE" = external ] || die "--database-url goes with --database external"
+case "$CONVERSATIONS" in '' | wizmoni | clickhouse) ;; *) die "--conversations is wizmoni or clickhouse" ;; esac
 case "$PORT" in '' | *[!0-9]*) [ -z "$PORT" ] || die "--port must be a number" ;; esac
 if [ "$BASE_PATH_SET" = 1 ]; then
   BASE_PATH_ARG="$(printf '%s' "$BASE_PATH_ARG" | sed -e 's#^/*##' -e 's#/*$##')"
@@ -278,7 +284,7 @@ say "pulling $REF"
 docker pull "$REF" || die "cannot pull $REF: check the name and version, and run docker login first if the repository is private"
 
 kit() { docker run --rm --entrypoint cat "$REF" "/opt/wizmoni/deploy/$1"; }
-for file in compose.yaml Caddyfile .env.example install.sh; do
+for file in compose.yaml Caddyfile clickhouse.xml .env.example install.sh; do
   kit "$file" >"$file.new" || die "cannot read $file from $REF"
   mv "$file.new" "$file"
 done
@@ -349,6 +355,22 @@ if [ -n "$DATABASE" ]; then
       ;;
   esac
 fi
+case "$CONVERSATIONS" in
+  clickhouse)
+    PASSWORD="$(env_get CLICKHOUSE_PASSWORD)"
+    [ -n "$PASSWORD" ] || PASSWORD="$(random_hex)"
+    env_set CLICKHOUSE_PASSWORD "$PASSWORD"
+    env_set WIZMONI_CONVERSATIONS_URL "http://wizmoni:$PASSWORD@clickhouse:8123/wizmoni"
+    PROFILES="$(profiles_with "$PROFILES" clickhouse)"
+    ;;
+  wizmoni)
+    case ",$PROFILES," in
+      *,clickhouse,*) confirm "ClickHouse stops. Messages that moved there cannot be opened until it runs again: choose another place for every bot under Storage first, and wait until they are back." ;;
+    esac
+    env_set WIZMONI_CONVERSATIONS_URL ""
+    PROFILES="$(profiles_without "$PROFILES" clickhouse)"
+    ;;
+esac
 env_set COMPOSE_PROFILES "$PROFILES"
 
 if [ "$DOCKER_SOCKET" = 1 ]; then
@@ -390,6 +412,7 @@ for profile in $(printf '%s\n' "$PROFILES_BEFORE" | tr ',' ' '); do
       case "$profile" in
         https) docker compose --profile https rm -sf caddy >/dev/null 2>&1 || true ;;
         postgres) docker compose --profile postgres rm -sf postgres >/dev/null 2>&1 || true ;;
+        clickhouse) docker compose --profile clickhouse rm -sf clickhouse >/dev/null 2>&1 || true ;;
       esac
       ;;
   esac

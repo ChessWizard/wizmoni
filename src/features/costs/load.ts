@@ -1,4 +1,4 @@
-import type { BillingSourceConfig } from '@/core/costs/billing';
+import type { CostSourceKind } from '@/core/costs/clouds';
 import { dayKey, parseCostQuery } from '@/core/costs/query';
 import type { ResourceKind } from '@/core/resources/kinds';
 import { prisma } from '@/services/db/client';
@@ -34,7 +34,7 @@ export async function costsManage(projectId: string): Promise<CostsManage> {
     prisma.costLine.findFirst({ where: { projectId }, select: { currency: true }, orderBy: { day: 'desc' } }),
   ]);
   return {
-    sources: sources.map((source) => ({ id: source.id, name: source.name, credentialId: source.credentialId, enabled: source.enabled, config: source.config as unknown as BillingSourceConfig })),
+    sources: sources.map((source) => ({ id: source.id, name: source.name, kind: source.kind as CostSourceKind, credentialId: source.credentialId, enabled: source.enabled, config: source.config as Record<string, unknown> })),
     rates: rates.map((rate) => ({
       id: rate.id,
       name: rate.name,

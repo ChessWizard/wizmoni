@@ -1,12 +1,14 @@
 'use client';
 
 import type { AddressForm, AnswerLength, BotActions, BotConfig, BotLanguage, EmojiUse, Tone, UnknownPolicy } from '@/core/bots/model';
-import { ADDRESS_FORMS, ANSWER_LENGTHS, BOT_ACTIONS, BOT_AVOID_MAX, BOT_LANGUAGES, BOT_MESSAGE_MAX, EMOJI_USES, TONES, UNKNOWN_POLICIES } from '@/core/bots/model';
+import { ADDRESS_FORMS, ANSWER_LENGTHS, BOT_ACTIONS, BOT_LANGUAGES, BOT_MESSAGE_MAX, EMOJI_USES, TONES, UNKNOWN_POLICIES } from '@/core/bots/model';
 import type { Language } from '@/core/languages/model';
 import { LANGUAGES, LANGUAGE_INFO, orderedLanguages } from '@/core/languages/model';
 import { useTranslator } from '@/shared/i18n/provider';
+import { ClaudeTextarea } from '@/shared/ui/claude-text';
 import { Segmented } from '@/shared/ui/interactive';
 import { SelectBox } from '@/shared/ui/select-box';
+import { SentWithEveryMessage } from './bot-limits';
 
 export type BehaviourConfig = Pick<BotConfig, 'language' | 'languages' | 'primaryLanguage' | 'tone' | 'addressForm' | 'emoji' | 'answerLength' | 'unknownPolicy' | 'handoffMessage' | 'avoid' | 'actions'>;
 
@@ -89,9 +91,10 @@ export function BotBehaviourFields({ config, external, actions = BOT_ACTIONS, on
       ) : null}
       <div className="field full">
         <label htmlFor="bot-avoid">{t('bots.field.avoid')}</label>
-        <textarea id="bot-avoid" className="input" rows={3} maxLength={BOT_AVOID_MAX} value={config.avoid} onChange={(event) => onChange({ avoid: event.target.value })} placeholder={t('bots.field.avoidPlaceholder')} />
+        <ClaudeTextarea id="bot-avoid" className="input" rows={3} value={config.avoid} onChange={(event) => onChange({ avoid: event.target.value })} placeholder={t('bots.field.avoidPlaceholder')} />
         <span className="hint">
-          {t('bots.field.avoidHint')} · {config.avoid.length}/{BOT_AVOID_MAX}
+          {t('bots.field.avoidHint')}
+          <SentWithEveryMessage characters={config.avoid.length} />
         </span>
       </div>
       <div className="field full">

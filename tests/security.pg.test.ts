@@ -228,10 +228,10 @@ describe.skipIf(!url)('security on PostgreSQL', () => {
     const findings = await prisma.finding.findMany({ where: { projectId, source: 'security', status: 'OPEN' } });
     expect(findings.map((finding) => finding.ruleKey).sort()).toEqual(['security.exposure', 'security.rotation']);
 
-    await acceptSecurityItem(projectId, port!.id, 'ada', 'Bastion behind IAP', NOW + 30 * DAY, NOW);
+    await acceptSecurityItem(projectId, port!.id, 'wizard', 'Bastion behind IAP', NOW + 30 * DAY, NOW);
     const open = await prisma.finding.findMany({ where: { projectId, source: 'security', status: 'OPEN' } });
     expect(open.map((finding) => finding.ruleKey)).toEqual(['security.rotation']);
-    expect((await securityRows(projectId, NOW)).find((row) => row.id === port!.id)).toMatchObject({ accepted: true, acceptedBy: 'ada' });
+    expect((await securityRows(projectId, NOW)).find((row) => row.id === port!.id)).toMatchObject({ accepted: true, acceptedBy: 'wizard' });
 
     fake.firewalls.set('acme-prod', 'compute.firewalls.list denied');
     const failed = await scanSecurity(projectId, NOW + DAY);
@@ -480,7 +480,7 @@ describe.skipIf(!url)('security on PostgreSQL', () => {
       expect(started.url.startsWith(`${issuer}/authorize?`)).toBe(true);
       expect(query.get('code_challenge_method')).toBe('S256');
       expect(query.get('redirect_uri')).toMatch(/\/api\/auth\/sso\/callback$/);
-      claims = { iss: issuer, aud: 'wizmoni', sub: `sub-${suffix}`, exp: NOW / 1000 + 300, iat: NOW / 1000, nonce: query.get('nonce'), email: `sso-${suffix}@example.test`, email_verified: true, name: 'Ada', groups: ['wiz-admins'], ...extra };
+      claims = { iss: issuer, aud: 'wizmoni', sub: `sub-${suffix}`, exp: NOW / 1000 + 300, iat: NOW / 1000, nonce: query.get('nonce'), email: `sso-${suffix}@example.test`, email_verified: true, name: 'Wizard', groups: ['wiz-admins'], ...extra };
       const result = await finishSso({ code: 'code-1', state: query.get('state'), error: null, cookie: started.flow, origin: 'http://localhost:3200' }, NOW);
       const request = tokenRequests[tokenRequests.length - 1];
       expect(createHash('sha256').update(request.get('code_verifier') ?? '').digest('base64url')).toBe(query.get('code_challenge'));

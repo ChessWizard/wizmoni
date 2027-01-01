@@ -29,7 +29,7 @@ import { delimiter, join, resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export const AGENT_VERSION = '1.3.0';
+export const AGENT_VERSION = '1.4.0';
 export const PROTOCOL = 1;
 
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -79,7 +79,9 @@ export const CLAUDE_KEPT_VARS = [
   'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC',
   'CLAUDE_CODE_API_KEY_HELPER_TTL_MS',
 ];
-export const CLAUDE_JOB_LIMITS = { prompt: 64_000, system: 32_000, input: 8_000_000, schema: 32_000, files: 10, stdin: 9_500_000, timeoutMs: 30 * 60_000 };
+export const CLAUDE_JOB_LIMITS = { prompt: 3_000_000, system: 32_000, input: 8_000_000, schema: 32_000, files: 600, stdin: 32_000_000, timeoutMs: 30 * 60_000 };
+export const ARGUMENT_MAX = 8_000;
+export const PLAIN_INPUT_MAX = 3_000_000;
 const CLAUDE_FILE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf'];
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 
@@ -93,6 +95,7 @@ const WORK_DIR = join(CONFIG_DIR, 'work');
 
 const HELLO_EVERY_MS = 30_000;
 const POLL_WAIT_MS = 25_000;
+const BODY_IDLE_MS = 60_000;
 const STREAM_FLUSH_MS = 120;
 const MAX_LINE = 1_000_000;
 const RETRY_MIN_MS = 2_000;
@@ -170,9 +173,9 @@ function refuseFiles(files, input) {
 export function claudeArgs(job, flags) {
   const has = (flag) => flags.includes(flag);
   const prompt = job.prompt.startsWith('-') ? ` ${job.prompt}` : job.prompt;
-  const files = Boolean(job.files?.length);
-  const args = files ? ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json'] : ['-p', prompt, '--output-format', job.format === 'stream' ? 'stream-json' : 'json'];
-  if (files || job.format === 'stream') args.push('--verbose');
+  const streams = claudeStreams(job);
+  const args = streams ? ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json'] : ['-p', prompt, '--output-format', job.format === 'stream' ? 'stream-json' : 'json'];
+  if (streams || job.format === 'stream') args.push('--verbose');
   if (job.format === 'stream' && has('--include-partial-messages')) args.push('--include-partial-messages');
   args.push('--append-system-prompt', job.system, '--permission-mode', 'plan');
   if (has('--tools')) args.push('--tools', '');
@@ -188,11 +191,15 @@ export function claudeArgs(job, flags) {
   return args;
 }
 
+export function claudeStreams(job) {
+  return Boolean(job.files?.length) || job.prompt.length > ARGUMENT_MAX || job.input.length > PLAIN_INPUT_MAX;
+}
+
 export function claudeStdin(job) {
-  if (!job.files?.length) return job.input;
+  if (!claudeStreams(job)) return job.input;
   let images = 0;
   const content = [];
-  for (const file of job.files) {
+  for (const file of job.files ?? []) {
     const source = { type: 'base64', media_type: file.mediaType, data: file.data };
     if (file.mediaType === 'application/pdf') content.push({ type: 'document', title: file.name, source });
     else content.push({ type: 'text', text: `Image ${(images += 1)}: ${file.name}` }, { type: 'image', source });
@@ -338,7 +345,7 @@ class Panel {
 
   async call(path, { method = 'GET', body, timeoutMs = 35_000 } = {}) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const response = await fetch(`${this.base}${path}`, {
         method,
@@ -346,7 +353,14 @@ class Panel {
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: controller.signal,
       });
-      const text = await response.text();
+      const decoder = new TextDecoder();
+      let text = '';
+      for await (const chunk of response.body ?? []) {
+        clearTimeout(timer);
+        timer = setTimeout(() => controller.abort(), BODY_IDLE_MS);
+        text += decoder.decode(chunk, { stream: true });
+      }
+      text += decoder.decode();
       let parsed = null;
       try {
         parsed = text ? JSON.parse(text) : null;
@@ -372,8 +386,7 @@ function runClaude(path, job, flags, onLine) {
       timedOut = true;
       child.kill('SIGTERM');
     }, job.timeoutMs);
-    const reader = (stream) => (chunk) => {
-      const text = chunk.toString('utf8');
+    const reader = (stream) => (text) => {
       if (stream === 'stdout' && !onLine) stdout += text;
       if (stream === 'stderr') stderr += text;
       if (!onLine) return;
@@ -382,6 +395,8 @@ function runClaude(path, job, flags, onLine) {
       buffers[stream] = lines.pop() ?? '';
       for (const line of lines) onLine(stream, line);
     };
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
     child.stdout.on('data', reader('stdout'));
     child.stderr.on('data', reader('stderr'));
     child.on('error', (error) => {
@@ -438,7 +453,7 @@ async function handle(api, job, config, dryRun) {
   const started = Date.now();
   if (job.format === 'json') {
     const result = await runClaude(status.path, job, status.flags);
-    const stdout = job.files?.length ? claudeResultLine(result.stdout) : result.stdout;
+    const stdout = claudeStreams(job) ? claudeResultLine(result.stdout) : result.stdout;
     await report({ result: { code: result.code, stdout, stderr: result.stderr, timedOut: result.timedOut } });
     log(result.code === 0 ? green('done') : red(`exit ${result.code}`), dim(`${Math.round((Date.now() - started) / 1000)}s`));
     return;

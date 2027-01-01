@@ -52,6 +52,7 @@ interface GraphCall {
 const NUMBER = '106540352242922';
 const SECRET = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
 const TOKEN = `EAAG${'t'.repeat(60)}`;
+const T0 = Math.floor(Date.now() / 1000) - 3_600;
 
 describe.skipIf(!url)('whatsapp bots on PostgreSQL', () => {
   let prisma: typeof Client;
@@ -127,8 +128,8 @@ describe.skipIf(!url)('whatsapp bots on PostgreSQL', () => {
 
     const project = await prisma.project.create({ data: { slug: `wa-${suffix}`, name: `Store ${suffix}` } });
     projects.push(project.id);
-    const config = { greeting: 'Merhaba! Ben Ada.', language: 'tr' as const, unknownPolicy: 'handoff' as const, handoffMessage: 'Bir ekip arkadaşım buradan yazacak.', contactDailyMessages: 20 };
-    const created = await saveBotAction(null, { name: `Ada ${suffix}`, purpose: 'support', audience: 'external', config }, [{ projectId: project.id, role: 'public', scopes: ['status'], resources: [] }]);
+    const config = { greeting: 'Merhaba! Ben Wizard.', language: 'tr' as const, unknownPolicy: 'handoff' as const, handoffMessage: 'Bir ekip arkadaşım buradan yazacak.', contactDailyMessages: 20 };
+    const created = await saveBotAction(null, { name: `Wizard ${suffix}`, purpose: 'support', audience: 'external', config }, [{ projectId: project.id, role: 'public', scopes: ['status'], resources: [] }]);
     expect(created).toMatchObject({ ok: 'bots.created' });
     const botId = (created as { id: string }).id;
     bots.push(botId);
@@ -151,9 +152,9 @@ describe.skipIf(!url)('whatsapp bots on PostgreSQL', () => {
     expect(again).toMatchObject({ ok: 'form.saved' });
     expect(graph).toHaveLength(1);
     expect(channelSecret(await prisma.botChannel.findUniqueOrThrow({ where: { id: channelId } }), whatsappSecretSchema)?.verifyToken).toBe(secret?.verifyToken);
-    const other = await saveBotAction(null, { name: `Ada two ${suffix}`, audience: 'external', config: {} });
+    const other = await saveBotAction(null, { name: `Wizard two ${suffix}`, audience: 'external', config: {} });
     bots.push((other as { id: string }).id);
-    expect(await saveWhatsAppChannelAction((other as { id: string }).id, null, { enabled: true, accessToken: TOKEN, appSecret: SECRET, settings: { phoneNumberId: NUMBER } })).toMatchObject({ error: 'whatsapp.error.sameNumber', detail: `Ada ${suffix}` });
+    expect(await saveWhatsAppChannelAction((other as { id: string }).id, null, { enabled: true, accessToken: TOKEN, appSecret: SECRET, settings: { phoneNumberId: NUMBER } })).toMatchObject({ error: 'whatsapp.error.sameNumber', detail: `Wizard ${suffix}` });
 
     const verify = (token: string) => verifyWhatsApp(channelId, new URLSearchParams({ 'hub.mode': 'subscribe', 'hub.challenge': '1158201444', 'hub.verify_token': token }));
     expect(await verify('wrong')).toBeNull();
@@ -162,7 +163,7 @@ describe.skipIf(!url)('whatsapp bots on PostgreSQL', () => {
     expect((await prisma.botChannel.findUniqueOrThrow({ where: { id: channelId } })).status).toBe('connected');
 
     const ayse = [{ profile: { name: 'Ayşe' }, wa_id: '905551112233', user_id: 'TR.88812345' }];
-    const message = (id: string, body: string, at = 1_766_000_000) => ({ from: '905551112233', from_user_id: 'TR.88812345', id: `${id}.${suffix}`, timestamp: String(at), type: 'text', text: { body } });
+    const message = (id: string, body: string, at = T0) => ({ from: '905551112233', from_user_id: 'TR.88812345', id: `${id}.${suffix}`, timestamp: String(at), type: 'text', text: { body } });
     const first = webhook(NUMBER, [message('wamid.in.1', 'Siparişim nerede?')], ayse);
     expect((await receiveWhatsApp(channelId, first, sign(first, 'not-the-secret'))).status).toBe(401);
     expect((await receiveWhatsApp('missing', first, sign(first))).status).toBe(404);
@@ -171,14 +172,14 @@ describe.skipIf(!url)('whatsapp bots on PostgreSQL', () => {
     graph.length = 0;
     await deliver(channelId, first);
 
-    expect(graph.map((call) => (call.body?.status === 'read' ? 'read' : (call.body?.text as { body: string }).body))).toEqual(['read', 'Merhaba! Ben Ada.', 'Sipariş sistemi *çalışıyor*.']);
+    expect(graph.map((call) => (call.body?.status === 'read' ? 'read' : (call.body?.text as { body: string }).body))).toEqual(['read', 'Merhaba! Ben Wizard.', 'Sipariş sistemi *çalışıyor*.']);
     expect(graph[0].body).toMatchObject({ message_id: `wamid.in.1.${suffix}`, typing_indicator: { type: 'text' } });
-    expect(graph[1].body).toMatchObject({ to: '905551112233', recipient_type: 'individual' });
+    expect(graph[1].body).toMatchObject({ to: '+905551112233', recipient_type: 'individual' });
     expect(fake.calls).toHaveLength(1);
     expect(fake.calls[0].question).toBe('Siparişim nerede?');
     expect(fake.calls[0].tools).toEqual(['get_public_status', 'hand_off']);
     expect(fake.calls[0].context).toContain('You are answering in a WhatsApp chat');
-    expect(fake.calls[0].context).toContain('You have just greeted the person with this message: "Merhaba! Ben Ada."');
+    expect(fake.calls[0].context).toContain('You have just greeted the person with this message: "Merhaba! Ben Wizard."');
     expect(fake.calls[0].context).toContain('Do not include links to internal pages');
     expect(fake.calls[0].context).toContain(`This conversation is about the project with the slug ${project.slug}`);
     expect(fake.calls[0].context).toContain('Asked by: Ayşe');
@@ -187,7 +188,7 @@ describe.skipIf(!url)('whatsapp bots on PostgreSQL', () => {
     expect(conversation).toMatchObject({ externalKey: `${NUMBER}:TR.88812345`, contactKey: 'TR.88812345', contactName: 'Ayşe', title: 'Siparişim nerede?', projectId: project.id, status: 'open', messageCount: 3 });
     expect(conversation.messages.map((item) => [item.role, item.text])).toEqual([
       ['user', 'Siparişim nerede?'],
-      ['bot', 'Merhaba! Ben Ada.'],
+      ['bot', 'Merhaba! Ben Wizard.'],
       ['bot', 'Sipariş sistemi **çalışıyor**.'],
     ]);
     expect(conversation.messages[1].meta).toMatchObject({ event: 'greeting' });
@@ -198,28 +199,28 @@ describe.skipIf(!url)('whatsapp bots on PostgreSQL', () => {
     expect(graph).toHaveLength(0);
     expect(fake.calls).toHaveLength(1);
 
-    await deliver(channelId, webhook(NUMBER, [message('wamid.in.2', 'Kargo ne zaman gelir?', 1_766_000_100)], ayse));
+    await deliver(channelId, webhook(NUMBER, [message('wamid.in.2', 'Kargo ne zaman gelir?', T0 + 100)], ayse));
     expect(fake.calls).toHaveLength(2);
     expect(fake.calls[1].context).not.toContain('greeted');
     expect(fake.calls[1].history.map((turn) => turn.role)).toEqual(['user', 'assistant', 'assistant']);
     expect(graph.filter((call) => call.body?.type === 'text')).toHaveLength(1);
 
     graph.length = 0;
-    await deliver(channelId, webhook(NUMBER, [{ from: '905551112233', from_user_id: 'TR.88812345', id: `wamid.in.3.${suffix}`, timestamp: '1766000200', type: 'audio', audio: { id: 'm1', mime_type: 'audio/ogg; codecs=opus' } }], ayse));
+    await deliver(channelId, webhook(NUMBER, [{ from: '905551112233', from_user_id: 'TR.88812345', id: `wamid.in.3.${suffix}`, timestamp: String(T0 + 200), type: 'audio', audio: { id: 'm1', mime_type: 'audio/ogg; codecs=opus' } }], ayse));
     expect(graph.map((call) => (call.body?.text as { body: string } | undefined)?.body)).toEqual(['Yazı, fotoğraf, PDF ve belgeleri okuyabiliyorum. Lütfen sorunuzu yazın.']);
     expect(fake.calls).toHaveLength(2);
 
     fake.plan = [{ name: 'hand_off', input: { reason: 'iade talebi' } }];
     fake.reply = 'Bunu ekibe soruyorum.';
     graph.length = 0;
-    await deliver(channelId, webhook(NUMBER, [message('wamid.in.4', 'İade istiyorum', 1_766_000_300)], ayse));
+    await deliver(channelId, webhook(NUMBER, [message('wamid.in.4', 'İade istiyorum', T0 + 300)], ayse));
     fake.plan = [];
     fake.reply = 'Sipariş sistemi **çalışıyor**.';
     expect(graph.filter((call) => call.body?.type === 'text').map((call) => (call.body?.text as { body: string }).body)).toEqual(['Bir ekip arkadaşım buradan yazacak.']);
     expect((await prisma.botConversation.findUniqueOrThrow({ where: { id: conversation.id } })).status).toBe('handoff');
 
     graph.length = 0;
-    await deliver(channelId, webhook(NUMBER, [message('wamid.in.5', 'Orada mısınız?', 1_766_000_400)], ayse));
+    await deliver(channelId, webhook(NUMBER, [message('wamid.in.5', 'Orada mısınız?', T0 + 400)], ayse));
     expect(graph).toHaveLength(0);
     expect(fake.calls).toHaveLength(3);
     expect(await prisma.botMessage.count({ where: { conversationId: conversation.id, text: 'Orada mısınız?' } })).toBe(1);
@@ -227,7 +228,7 @@ describe.skipIf(!url)('whatsapp bots on PostgreSQL', () => {
     expect(await replyConversationAction(botId, conversation.id, '   ')).toEqual({ error: 'bots.reply.empty' });
     const replied = await replyConversationAction(botId, conversation.id, '**Merhaba** Ayşe, iadeyi başlattım.');
     expect(replied).toEqual({ ok: 'bots.reply.sent' });
-    expect(graph.at(-1)?.body).toMatchObject({ to: '905551112233', text: { body: '*Merhaba* Ayşe, iadeyi başlattım.' } });
+    expect(graph.at(-1)?.body).toMatchObject({ to: '+905551112233', text: { body: '*Merhaba* Ayşe, iadeyi başlattım.' } });
     const agent = await prisma.botMessage.findFirstOrThrow({ where: { conversationId: conversation.id, role: 'agent' } });
     expect(agent).toMatchObject({ author: user.name, text: '**Merhaba** Ayşe, iadeyi başlattım.' });
     expect(await prisma.auditEvent.count({ where: { userId: user.id, kind: 'bots.conversation.replied' } })).toBe(1);
@@ -236,18 +237,18 @@ describe.skipIf(!url)('whatsapp bots on PostgreSQL', () => {
     const late = await replyConversationAction(botId, conversation.id, 'Bir şey daha');
     failing.code = null;
     expect(late).toEqual({ error: 'bots.reply.failed', detail: '#131047 Re-engagement message' });
-    expect(await prisma.botChannel.findUniqueOrThrow({ where: { id: channelId } })).toMatchObject({ status: 'error', lastError: '#131047 Re-engagement message' });
+    expect(await prisma.botChannel.findUniqueOrThrow({ where: { id: channelId } })).toMatchObject({ status: 'connected', lastError: null });
 
     await prisma.botConversation.update({ where: { id: conversation.id }, data: { status: 'open' } });
     failing.code = 131047;
-    await deliver(channelId, webhook(NUMBER, [message('wamid.in.6', 'Teşekkürler', 1_766_000_500)], ayse));
+    await deliver(channelId, webhook(NUMBER, [message('wamid.in.6', 'Teşekkürler', T0 + 500)], ayse));
     failing.code = null;
     const notes = await prisma.botMessage.findMany({ where: { conversationId: conversation.id, role: 'note' }, orderBy: { createdAt: 'asc' } });
     expect(notes.at(-1)).toMatchObject({ text: '#131047 Re-engagement message', meta: { event: 'undelivered' } });
-    await deliver(channelId, webhook(NUMBER, [message('wamid.in.7', 'Tamam', 1_766_000_600)], ayse));
+    await deliver(channelId, webhook(NUMBER, [message('wamid.in.7', 'Tamam', T0 + 600)], ayse));
     expect(await prisma.botChannel.findUniqueOrThrow({ where: { id: channelId } })).toMatchObject({ status: 'connected', lastError: null });
 
-    expect(await saveBotAction(botId, { name: `Ada ${suffix}`, purpose: 'support', audience: 'internal', config })).toEqual({ error: 'whatsapp.error.internalOpen' });
+    expect(await saveBotAction(botId, { name: `Wizard ${suffix}`, purpose: 'support', audience: 'internal', config })).toEqual({ error: 'whatsapp.error.internalOpen' });
     expect(await saveGrantsAction(botId, [])).toEqual({ error: 'bots.error.channelProjects' });
 
     const stranger = webhook('999999', [message('wamid.in.8', 'Başka numara')], ayse);
@@ -255,14 +256,14 @@ describe.skipIf(!url)('whatsapp bots on PostgreSQL', () => {
     await deliver(channelId, stranger);
     expect(fake.calls).toHaveLength(before);
 
-    expect(await saveBotAction(botId, { name: `Ada ${suffix}`, purpose: 'support', audience: 'external', config: { ...config, language: 'auto', languages: ['tr', 'en', 'de'], primaryLanguage: 'en' } })).toMatchObject({ ok: 'form.saved' });
+    expect(await saveBotAction(botId, { name: `Wizard ${suffix}`, purpose: 'support', audience: 'external', config: { ...config, language: 'auto', languages: ['tr', 'en', 'de'], primaryLanguage: 'en' } })).toMatchObject({ ok: 'form.saved' });
     const hans = [{ profile: { name: 'Hans' }, wa_id: '4915112345678', user_id: 'DE.4711' }];
     const german = (id: string, body: string, at: number) => ({ from: '4915112345678', from_user_id: 'DE.4711', id: `${id}.${suffix}`, timestamp: String(at), type: 'text', text: { body } });
     graph.length = 0;
-    fake.reply = 'Hallo! Ich bin Ada. Das Bestellsystem **läuft**.';
-    await deliver(channelId, webhook(NUMBER, [german('wamid.de.1', 'Wo ist meine Bestellung?', 1_766_001_000)], hans));
-    expect(graph.filter((call) => call.body?.type === 'text').map((call) => (call.body?.text as { body: string }).body)).toEqual(['Hallo! Ich bin Ada. Das Bestellsystem *läuft*.']);
-    expect(fake.calls.at(-1)?.context).toContain(`This is the person's first message. Open your reply with this greeting, in the language you answer in, then answer their message: "Merhaba! Ben Ada."`);
+    fake.reply = 'Hallo! Ich bin Wizard. Das Bestellsystem **läuft**.';
+    await deliver(channelId, webhook(NUMBER, [german('wamid.de.1', 'Wo ist meine Bestellung?', T0 + 1000)], hans));
+    expect(graph.filter((call) => call.body?.type === 'text').map((call) => (call.body?.text as { body: string }).body)).toEqual(['Hallo! Ich bin Wizard. Das Bestellsystem *läuft*.']);
+    expect(fake.calls.at(-1)?.context).toContain(`This is the person's first message. Open your reply with this greeting, in the language you answer in, then answer their message: "Merhaba! Ben Wizard."`);
     expect(fake.calls.at(-1)?.context).not.toContain('You have just greeted');
     const germanChat = await prisma.botConversation.findFirstOrThrow({ where: { botId, contactKey: 'DE.4711' }, include: { messages: { orderBy: { createdAt: 'asc' } } } });
     expect(germanChat.messages.map((item) => item.role)).toEqual(['user', 'bot']);
@@ -270,7 +271,7 @@ describe.skipIf(!url)('whatsapp bots on PostgreSQL', () => {
     graph.length = 0;
     fake.plan = [{ name: 'hand_off', input: { reason: 'Rückerstattung' } }];
     fake.reply = 'Ich verbinde Sie mit unserem Team, jemand schreibt Ihnen hier.';
-    await deliver(channelId, webhook(NUMBER, [german('wamid.de.2', 'Ich möchte mein Geld zurück', 1_766_001_100)], hans));
+    await deliver(channelId, webhook(NUMBER, [german('wamid.de.2', 'Ich möchte mein Geld zurück', T0 + 1100)], hans));
     fake.plan = [];
     expect(graph.filter((call) => call.body?.type === 'text').map((call) => (call.body?.text as { body: string }).body)).toEqual(['Ich verbinde Sie mit unserem Team, jemand schreibt Ihnen hier.']);
     expect((await prisma.botConversation.findUniqueOrThrow({ where: { id: germanChat.id } })).status).toBe('handoff');
@@ -293,7 +294,7 @@ describe.skipIf(!url)('whatsapp bots on PostgreSQL', () => {
     const channelId = (added as { id: string }).id;
     expect((await prisma.botChannel.findUniqueOrThrow({ where: { id: channelId } })).config).toMatchObject({ allowList: ['905554443322'] });
 
-    const say = (from: string, id: string, body: string) => webhook(phone, [{ from, from_user_id: `TR.${from}`, id: `${id}.${suffix}`, timestamp: '1766000000', type: 'text', text: { body } }], [{ profile: { name: from }, wa_id: from, user_id: `TR.${from}` }]);
+    const say = (from: string, id: string, body: string) => webhook(phone, [{ from, from_user_id: `TR.${from}`, id: `${id}.${suffix}`, timestamp: String(T0), type: 'text', text: { body } }], [{ profile: { name: from }, wa_id: from, user_id: `TR.${from}` }]);
     graph.length = 0;
     await deliver(channelId, say('905550000001', 'wamid.x.1', 'loglar?'));
     expect(fake.calls).toHaveLength(0);

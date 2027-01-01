@@ -187,6 +187,7 @@ describe('job logs', () => {
 });
 
 describe('workflow authoring', () => {
+  const AZURE_ID = '33333333-3333-4333-8333-333333333333';
   const hosts: HostTarget[] = [
     { type: 'cloud_run_service', project: 'acme-prod', region: 'europe-west1', name: 'api' },
     { type: 'cloud_run_worker_pool', project: 'acme-prod', region: 'europe-west1', name: 'worker' },
@@ -194,6 +195,14 @@ describe('workflow authoring', () => {
     { type: 'kubernetes', namespace: 'prod', workload: 'deployment', name: 'api', container: 'api' },
     { type: 'docker', container: 'shop-api-1', composeProject: 'shop', composeService: 'api' },
     { type: 'gce', project: 'acme-prod', zone: 'europe-west1-b', instance: 'vm-1', disks: [] },
+    { type: 'aws_ecs', region: 'eu-central-1', cluster: 'shop', name: 'api' },
+    { type: 'aws_ecs_task', region: 'eu-central-1', cluster: 'shop', name: 'report' },
+    { type: 'aws_lambda', region: 'eu-central-1', cluster: '', name: 'mailer:live' },
+    { type: 'aws_ec2', region: 'eu-central-1', cluster: '', name: 'i-0abc12345678' },
+    { type: 'azure_container_app', subscription: AZURE_ID, group: 'shop-rg', name: 'api' },
+    { type: 'azure_container_job', subscription: AZURE_ID, group: 'shop-rg', name: 'nightly' },
+    { type: 'azure_app_service', subscription: AZURE_ID, group: 'shop-rg', name: 'site' },
+    { type: 'azure_vm', subscription: AZURE_ID, group: 'shop-rg', name: 'vm-1' },
     { type: 'none' },
   ];
 
@@ -220,6 +229,13 @@ describe('workflow authoring', () => {
     expect(codes('name: x\non: push\n')).toEqual(expect.arrayContaining(['error:noJobs', 'warning:noRunsOn', 'warning:noDispatch']));
     expect(codes('name: x\non: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@main\n      - uses: ./local\n      - run: echo ${{ secrets.TOKEN }}\n')).toEqual(expect.arrayContaining(['warning:unpinned', 'warning:secretEcho']));
     expect(codes('name: x\non: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: google-github-actions/auth@v2\n        with:\n          workload_identity_provider: p\n')).toContain('error:idToken');
+    const signIn = (uses: string, input: string, top = '') => codes(`name: x\non: push\n${top}jobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ${uses}\n        with:\n${input}`);
+    expect(signIn('aws-actions/configure-aws-credentials@v6', '          role-to-assume: r\n')).toContain('error:idToken');
+    expect(signIn('aws-actions/configure-aws-credentials@v6', '          role-to-assume: r\n          aws-access-key-id: k\n')).not.toContain('error:idToken');
+    expect(signIn('azure/login@v3', '          client-id: c\n')).toContain('error:idToken');
+    expect(signIn('azure/login@v3', '          creds: c\n')).not.toContain('error:idToken');
+    expect(signIn('azure/login@v3', '          client-id: c\n', 'permissions:\n  id-token: write\n')).not.toContain('error:idToken');
+    expect(signIn('azure/login@v3', '          client-id: c\n', 'permissions: write-all\n')).not.toContain('error:idToken');
     expect(codes('name: x\n<<<<<<< ours\non: push\n=======\non: pull_request\n>>>>>>> theirs\n')).toContain('error:markers');
   });
 
