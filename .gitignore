@@ -2,6 +2,7 @@
 /.next/
 /.next-*/
 /out/
+/dist/
 next-env.d.ts
 
 # Dependencies

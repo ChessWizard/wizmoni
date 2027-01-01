@@ -84,7 +84,7 @@ describe('meet settings', () => {
     expect(meetLanguageProblem({ ...settings, language: 'de', replies: 'voice', voiceName: 'tr-TR-Wavenet-A' })).toBe('meet.error.voiceLanguage');
     expect(meetLanguageProblem({ ...settings, language: 'de', replies: 'chat', voiceName: 'tr-TR-Wavenet-A' })).toBeNull();
     expect(meetSettingsProblem({ ...settings, language: 'ar' }, new Set())).toBe('meet.error.languageRecall');
-    expect(reportInstruction('Ada', 'de')).toContain('Write every field in German.');
+    expect(reportInstruction('Wizard', 'de')).toContain('Write every field in German.');
     for (const texts of Object.values(MEET_TEXT)) for (const key of MEET_TEXT_KEYS) expect(texts[key].trim()).not.toBe('');
   });
 
@@ -158,21 +158,21 @@ describe('meetings', () => {
 });
 
 describe('who the bot is spoken to', () => {
-  const words = wakeWords('Ada', ['Asistan Ada']);
+  const words = wakeWords('Wizard', ['Asistan Wizard']);
 
   it('answers a spoken question that starts or ends with its name', () => {
-    expect(addressed('Ada, hata oranı nedir?', words, 'speech')).toBe('question');
-    expect(addressed('Hey Ada what is the error rate', words, 'speech')).toBe('question');
-    expect(addressed('Peki asistan ada son deploy ne zaman', words, 'speech')).toBe('question');
-    expect(addressed('Bugünkü hata oranı ne, Ada?', words, 'speech')).toBe('question');
-    expect(addressed('Ada?', words, 'speech')).toBe('wake');
-    expect(addressed('Tamam Ada', words, 'speech')).toBe('wake');
+    expect(addressed('Wizard, hata oranı nedir?', words, 'speech')).toBe('question');
+    expect(addressed('Hey Wizard what is the error rate', words, 'speech')).toBe('question');
+    expect(addressed('Peki asistan wizard son deploy ne zaman', words, 'speech')).toBe('question');
+    expect(addressed('Bugünkü hata oranı ne, Wizard?', words, 'speech')).toBe('question');
+    expect(addressed('Wizard?', words, 'speech')).toBe('wake');
+    expect(addressed('Tamam Wizard', words, 'speech')).toBe('wake');
   });
 
   it('ignores the name in the middle of speech but not in chat', () => {
-    expect(addressed('Dün Ada ile konuştuk ve karar verdik', words, 'speech')).toBeNull();
-    expect(addressed('Bugünkü hata oranı ne Ada', words, 'speech')).toBeNull();
-    expect(addressed('dün ada ile konuştuk, sence ne yapalım', words, 'chat')).toBe('question');
+    expect(addressed('Dün Wizard ile konuştuk ve karar verdik', words, 'speech')).toBeNull();
+    expect(addressed('Bugünkü hata oranı ne Wizard', words, 'speech')).toBeNull();
+    expect(addressed('dün wizard ile konuştuk, sence ne yapalım', words, 'chat')).toBe('question');
     expect(addressed('Toplantı başlasın', words, 'chat')).toBeNull();
   });
 
@@ -189,22 +189,22 @@ describe('transcripts', () => {
   const entries = [
     { kind: 'event', speaker: '', text: '', at: start },
     { kind: 'speech', speaker: 'Ayşe', text: 'Deploy  yarın.', at: start + 5_000 },
-    { kind: 'chat', speaker: 'Mehmet', text: 'Ada, hata oranı?', at: start + 65_000 },
-    { kind: 'bot', speaker: 'Ada', text: 'Yüzde 0,2.', at: start + 70_000 },
+    { kind: 'chat', speaker: 'Mehmet', text: 'Wizard, hata oranı?', at: start + 65_000 },
+    { kind: 'bot', speaker: 'Wizard', text: 'Yüzde 0,2.', at: start + 70_000 },
     { kind: 'speech', speaker: '', text: 'Tamam.', at: start + 3_725_000 },
   ];
 
   it('builds the recent context within its budget, newest kept', () => {
-    expect(recentTranscript(entries, 'Ada')).toBe('Ayşe: Deploy yarın.\n[chat] Mehmet: Ada, hata oranı?\nAda (you): Yüzde 0,2.\nSomeone: Tamam.');
-    expect(recentTranscript(entries, 'Ada', 40)).toBe('Ada (you): Yüzde 0,2.\nSomeone: Tamam.');
+    expect(recentTranscript(entries, 'Wizard')).toBe('Ayşe: Deploy yarın.\n[chat] Mehmet: Wizard, hata oranı?\nWizard (you): Yüzde 0,2.\nSomeone: Tamam.');
+    expect(recentTranscript(entries, 'Wizard', 43)).toBe('Wizard (you): Yüzde 0,2.\nSomeone: Tamam.');
   });
 
   it('stamps the full transcript and keeps head and tail when it is too long', () => {
-    const full = fullTranscript(entries, 'Ada', start);
+    const full = fullTranscript(entries, 'Wizard', start);
     expect(full.truncated).toBe(false);
-    expect(full.text.split('\n')).toEqual(['[00:05] Ayşe: Deploy yarın.', '[01:05] [chat] Mehmet: Ada, hata oranı?', '[01:10] Ada (you): Yüzde 0,2.', '[1:02:05] Someone: Tamam.']);
+    expect(full.text.split('\n')).toEqual(['[00:05] Ayşe: Deploy yarın.', '[01:05] [chat] Mehmet: Wizard, hata oranı?', '[01:10] Wizard (you): Yüzde 0,2.', '[1:02:05] Someone: Tamam.']);
     const long = Array.from({ length: 50 }, (_, index) => ({ kind: 'speech', speaker: 'A', text: `line ${index}`, at: start + index * 1000 }));
-    const cut = fullTranscript(long, 'Ada', start, 200);
+    const cut = fullTranscript(long, 'Wizard', start, 200);
     expect(cut.truncated).toBe(true);
     expect(cut.text).toContain('line 0');
     expect(cut.text).toContain('line 49');
@@ -228,7 +228,7 @@ describe('meet events', () => {
         data: {
           data: {
             words: [
-              { text: 'Ada', start_timestamp: { relative: 12.5, absolute: '2026-12-19T10:00:12.500Z' } },
+              { text: 'Wizard', start_timestamp: { relative: 12.5, absolute: '2026-12-19T10:00:12.500Z' } },
               { text: ',', start_timestamp: null },
               { text: 'durum', start_timestamp: null },
               { text: 'ne?', start_timestamp: null },
@@ -240,7 +240,7 @@ describe('meet events', () => {
       },
       now,
     );
-    expect(speech).toEqual([{ kind: 'speech', botId: 'rb-1', meetingId: 'm-1', id: 'speech:100:12500', speaker: 'Ayşe', text: 'Ada, durum ne?', at: Date.parse('2026-12-19T10:00:12.500Z'), offsetMs: 12500, toBot: false }]);
+    expect(speech).toEqual([{ kind: 'speech', botId: 'rb-1', meetingId: 'm-1', id: 'speech:100:12500', speaker: 'Ayşe', text: 'Wizard, durum ne?', at: Date.parse('2026-12-19T10:00:12.500Z'), offsetMs: 12500, toBot: false }]);
     const chat = recallEvents({ event: 'participant_events.chat_message', data: { data: { participant: { id: 7, name: 'Mehmet' }, timestamp: { relative: 3, absolute: null }, data: { text: 'hello', to: 'only_bot' } }, bot: recallBot } }, now);
     expect(chat[0]).toMatchObject({ kind: 'chat', id: 'chat:7:3000', toBot: true, at: now });
     expect(recallEvents({ event: 'transcript.partial_data', data: { data: {}, bot: recallBot } })).toEqual([]);
@@ -338,7 +338,7 @@ describe('meet signatures', () => {
 describe('meet clients', () => {
   const recall = meetSettingsSchema.parse({ backend: 'recall', region: 'eu-central-1', replies: 'voice', ttsCredentialId: 'cred-1', voiceName: 'tr-TR-Wavenet-A' });
   const attendee = meetSettingsSchema.parse({ backend: 'attendee', baseUrl: 'https://attendee.example.test', language: 'en', transcription: 'speech' });
-  const request = { meetingId: 'm-1', meetingUrl: 'https://meet.google.com/abc-defg-hij', botName: 'Ada', webhookUrl: 'https://panel.example.test/api/bots/meet/c1', greeting: 'Merhaba, ben Ada.', voice: true, joinAt: Date.UTC(2026, 11, 20, 9) };
+  const request = { meetingId: 'm-1', meetingUrl: 'https://meet.google.com/abc-defg-hij', botName: 'Wizard', webhookUrl: 'https://panel.example.test/api/bots/meet/c1', greeting: 'Merhaba, ben Wizard.', voice: true, joinAt: Date.UTC(2026, 11, 20, 9) };
 
   function stub(...responses: { status?: number; body: unknown }[]) {
     const calls: { url: string; init: RequestInit }[] = [];
@@ -362,11 +362,11 @@ describe('meet clients', () => {
     const body = JSON.parse(String(calls[0].init.body));
     expect(body).toMatchObject({
       meeting_url: 'https://meet.google.com/abc-defg-hij',
-      bot_name: 'Ada',
+      bot_name: 'Wizard',
       metadata: { wizmoni_meeting: 'm-1' },
       join_at: '2026-12-20T09:00:00.000Z',
       recording_config: { transcript: { provider: { meeting_captions: { language_code: 'tr' } } }, realtime_endpoints: [{ type: 'webhook', url: request.webhookUrl, events: ['transcript.data', 'participant_events.chat_message'] }] },
-      chat: { on_bot_join: { send_to: 'everyone', message: 'Merhaba, ben Ada.' } },
+      chat: { on_bot_join: { send_to: 'everyone', message: 'Merhaba, ben Wizard.' } },
       automatic_audio_output: { in_call_recording: { data: { kind: 'mp3', b64_data: SILENT_MP3 } } },
       automatic_leave: { waiting_room_timeout: 600, everyone_left_timeout: { timeout: 60 }, in_call_recording_timeout: 14400 },
     });
@@ -404,7 +404,7 @@ describe('meet clients', () => {
     expect(JSON.parse(String(calls[0].init.body))).toMatchObject({
       webhooks: [{ url: request.webhookUrl, triggers: ['bot.state_change', 'transcript.update', 'chat_messages.update'] }],
       transcription_settings: { deepgram: { language: 'en' } },
-      bot_chat_message: { to: 'everyone', message: 'Merhaba, ben Ada.' },
+      bot_chat_message: { to: 'everyone', message: 'Merhaba, ben Wizard.' },
       automatic_leave_settings: { waiting_room_timeout_seconds: 600, only_participant_in_meeting_timeout_seconds: 60, max_uptime_seconds: 14400 },
     });
     await client.chat('bot_x', 'selam');

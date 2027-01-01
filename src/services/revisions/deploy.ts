@@ -3,6 +3,7 @@ import { CURRENT_TEMPLATE, currentSplit, deleteRefusal, deployRequest, diffTempl
 import type { CloudRunTarget } from '@/services/gcp/run';
 import { cloudRunResource, cloudRunRevision, deleteCloudRunRevision, patchCloudRun } from '@/services/gcp/run';
 import type { Reachable } from '@/services/hosts/access';
+import { compareCloud, deployCloud, isCloudRevisions } from './clouds';
 
 export interface RunHandle {
   run: CloudRunTarget;
@@ -12,6 +13,11 @@ export interface RunHandle {
 export function runHandle(target: Reachable): RunHandle | null {
   if (target.host.type !== 'cloud_run_service' && target.host.type !== 'cloud_run_worker_pool') return null;
   return { run: { project: target.host.project, region: target.host.region, name: target.host.name }, kind: target.host.type === 'cloud_run_service' ? 'service' : 'workerPool' };
+}
+
+/** Which checks a plan has to pass, or null where a resource takes no new revision from here. */
+export function planKind(target: Reachable): RunKind | null {
+  return runHandle(target)?.kind ?? (isCloudRevisions(target.host) ? 'workerPool' : null);
 }
 
 function handleOf(target: Reachable): RunHandle {
@@ -29,6 +35,7 @@ export interface DeployOutcome {
 }
 
 export async function deployRevision(target: Reachable, plan: DeployPlan, dryRun: boolean, now = new Date()): Promise<DeployOutcome> {
+  if (isCloudRevisions(target.host)) return deployCloud(target.credentialId, target.host, plan, dryRun, now);
   const { run, kind } = handleOf(target);
   const resource = (await cloudRunResource(target.credentialId, run, kind)) as RunResourceState;
   const base: RunTemplate = plan.source === CURRENT_TEMPLATE ? resource.template ?? {} : templateFromRevision(await cloudRunRevision(target.credentialId, run, kind, plan.source));
@@ -38,6 +45,7 @@ export async function deployRevision(target: Reachable, plan: DeployPlan, dryRun
 }
 
 export async function compareRevision(target: Reachable, revision: string): Promise<TemplateChange[]> {
+  if (isCloudRevisions(target.host)) return compareCloud(target.credentialId, target.host, revision);
   const { run, kind } = handleOf(target);
   const [resource, chosen] = await Promise.all([cloudRunResource(target.credentialId, run, kind) as Promise<RunResourceState>, cloudRunRevision(target.credentialId, run, kind, revision)]);
   return diffTemplates(templateFromRevision(chosen), resource.template ?? {});

@@ -7,11 +7,11 @@ import type { EnvTab } from '@/features/environments/tabs';
 import { envTabs } from '@/features/environments/tabs';
 import { loadProject } from '@/features/projects/load';
 
-export default async function EnvironmentsPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ tab?: string; env?: string }> }) {
+export default async function EnvironmentsPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ tab?: string }> }) {
   const [{ slug }, query] = await Promise.all([params, searchParams]);
   const [user, project] = await Promise.all([requireUser(), loadProject(slug)]);
   if (!permits(project.access, 'environments', 'view') && !permits(project.access, 'secrets', 'view')) notFound();
   const data = await loadEnvironments({ id: project.id, slug: project.slug, name: project.name }, { id: user.id, role: project.role, access: project.access });
   const tab: EnvTab = envTabs(data.rights).find((item) => item === query.tab) ?? 'values';
-  return <EnvironmentsScreen data={data} tab={tab} selected={query.env ?? null} />;
+  return <EnvironmentsScreen data={data} tab={tab} />;
 }

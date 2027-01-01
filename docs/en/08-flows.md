@@ -17,7 +17,7 @@ A flow is a trigger, an optional condition and an action. New flows start **disa
 | Finding | When a finding opens or escalates for chosen rules (or any rule) at or above a severity |
 | External call | When something calls the flow's secret URL |
 | Deploy regression | When the [regression watch](34-delivery.md#regression-watch) confirms a regression after a deploy to one of the chosen servers, or to any server when none is chosen |
-| Deploy | When a new deploy lands on one of the chosen servers, or on any server when none is chosen: a pipeline deploy, a deploy sent through the API, or a version change the platform reports. A notification message and the inputs of *Start a pipeline* can use `{{deploy.version}}`, `{{deploy.revision}}`, `{{deploy.image}}` and `{{deploy.resource}}`. |
+| Deploy | When a new deploy lands on one of the chosen servers, or on any server when none is chosen: a pipeline deploy, a deploy sent through the API or noted by hand, or a version change the platform reports. It starts within seconds; a deploy that is noted more than three hours later starts nothing. A notification message and the inputs of *Start a pipeline* can use `{{deploy.version}}`, `{{deploy.revision}}`, `{{deploy.image}}` and `{{deploy.resource}}`. |
 | Attack | When an [attack](31-security.md#attacks) starts on one of the chosen resources, or on any watched resource, and again when it gets worse. Choose the kinds, the lowest severity and how far it must have got. |
 | Security scan | When a [scan](31-security.md#scans) ends with a new or worse problem of the chosen severity. Choose the plans, or leave them empty for every scan. |
 
@@ -36,19 +36,21 @@ Optional, and one of two kinds:
 
 | Action | Does |
 |---|---|
-| Set a service's instances | Scales a worker or an API to a fixed count |
+| Set a service's instances | Scales a worker or an API to a fixed count. Where the platform scales by itself (Cloud Run, Container Apps), it is the least number that is kept; on App Service the number belongs to the plan and so to every app on it |
 | Autoscale a worker | Sizes a worker from one of its consumes relations |
-| Resize a service | Sets the CPU and memory of a worker's or an API's container (Cloud Run service or worker pool, Kubernetes). Cloud Run rolls out a new revision; Kubernetes rolls the pods. A flow that finds the size already right does nothing. |
+| Resize a service | Sets the CPU and memory of a worker's or an API's instances, on Cloud Run, ECS, Container Apps, App Service or Kubernetes, and the memory of a Lambda function. The platform replaces the instances with new ones. A flow that finds the size already right does nothing. |
 | Send a notification | Adds a notification with a severity and message |
 | Call a webhook | POSTs `{source, flow, project, at}` as JSON to a URL |
 | Run a backup | Runs a backup policy |
 | Start a pipeline | Starts a workflow of a connected repository on a branch or tag, with the inputs filled in the same form as **Run a pipeline** under Delivery. With *On a schedule*, this is a scheduled deploy. |
 | Roll back a deploy | Re-runs the previous successful deploy of a server's link, as **Roll back** does under Delivery. With *On deploy regression*, choose *The deploy that caused the regression* to roll back whichever server regressed. |
 | Adjust an SLO limit | Sets the limit of a threshold SLO from a metric's recent average, as described below |
-| Block the attackers | Blocks the source addresses of the attack with the method chosen in the [security settings](31-security.md#blocking-addresses), and lifts the block when the time is up. Needs the *Attack* trigger. |
+| Block the attackers | Blocks the source addresses of the attack on your proxies and firewalls, in the [places](31-security.md#blocking-addresses) you set up, and lifts the block when the time is up. Needs the *Attack* trigger. |
 | Start a security scan | Starts one of your scan plans, a standard scan of the project, or one of the attacked resource only |
 
-CPU is given in cores (`1`, `2`) or millicores (`500m`), memory with a unit (`512Mi`, `2Gi`). Cloud Run accepts only certain pairs (2 CPU needs at least 1 GiB); the platform's refusal is recorded on the run.
+CPU is given in cores (`1`, `2`) or millicores (`500m`), memory with a unit (`512Mi`, `2Gi`). Cloud Run accepts only certain pairs (2 CPU needs at least 1 GiB); the platform's refusal is recorded on the run. Fargate, the consumption plan of Container Apps and App Service have fixed sizes: wizmoni takes the smallest one that is big enough and records in the audit log which one that was.
+
+The form offers only services whose platform lets the number or the size be set; the table in [Google Cloud, AWS and Azure](48-clouds.md#what-each-service-can-do) says which do.
 
 A pipeline or rollback flow needs GitHub connected under Delivery, and its runs show on the Pipelines tab like any other. GitHub's approvals and environment rules still apply, so a workflow that waits for a reviewer waits for one when a flow starts it too.
 
@@ -57,6 +59,7 @@ A pipeline or rollback flow needs GitHub connected under Delivery, and its runs 
 **Security → Attacks → Automation** has ready-made examples, and you can build your own from the two triggers above. They work with every action: call a webhook, start a pipeline, scale a service, send a message.
 
 - **Block the attackers** leaves addresses alone that sent fewer attack requests than the limit you set (20 by default), and blocks at most ten per run. Trusted and private addresses are never blocked, and all automatic blocks together stop at the hourly limit in the security settings.
+- **Where to block** is **In every place that is always chosen** or **Only in these places**, which you tick. Without a place there is nothing to block in, so the flow records that and does nothing: add one under **Security → Settings** first.
 - Leave the hours empty to use the length from the security settings; 0 keeps a block until somebody lifts it.
 - In messages, webhook addresses and pipeline inputs, the *Attack* trigger fills `{{attack.type}}`, `{{attack.resource}}`, `{{attack.severity}}`, `{{attack.stage}}`, `{{attack.requests}}`, `{{attack.addresses}}`, `{{attack.sources}}` and `{{attack.link}}`.
 - A finished scan cannot start another scan; that would never end.

@@ -23,11 +23,12 @@ export const AREAS = [
   'security',
   'settings',
   'bots',
+  'sdk',
   'products',
 ] as const;
 export type Area = (typeof AREAS)[number];
 
-export const CONSOLE_AREAS: readonly Area[] = ['bots', 'products'];
+export const CONSOLE_AREAS: readonly Area[] = ['bots', 'sdk', 'products'];
 export const PROJECT_AREAS: readonly Area[] = AREAS.filter((area) => !CONSOLE_AREAS.includes(area));
 
 export const LEVELS = ['none', 'view', 'operate', 'configure'] as const;
@@ -46,7 +47,7 @@ export const AREA_GROUPS = [
   { id: 'respond', areas: ['incidents', 'notifications', 'assistant', 'help'] },
   { id: 'operate', areas: ['delivery', 'planning', 'costs', 'flows', 'backups', 'onprem'] },
   { id: 'environments', areas: ['environments', 'secrets'] },
-  { id: 'govern', areas: ['tests', 'security', 'settings', 'bots', 'products'] },
+  { id: 'govern', areas: ['tests', 'security', 'settings', 'bots', 'sdk', 'products'] },
 ] as const satisfies readonly { id: string; areas: readonly Area[] }[];
 
 export const FIXED_ROLES: readonly Role[] = ['OWNER'];

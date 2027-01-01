@@ -7,7 +7,7 @@ import type { Condition, ConditionOp, Fault } from '@/core/planning/chaos';
 import type { PlanningSettings } from '@/core/planning/forecast';
 import { useAllowed } from '@/features/access/components/access-provider';
 import type { ExperimentRow, RunRow } from '@/services/planning/chaos';
-import { runsOnPlatform } from '@/core/resources/kinds';
+import { canScale, runsOnPlatform } from '@/core/resources/kinds';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { useNow } from '@/shared/lib/clock';
@@ -95,7 +95,7 @@ function ExperimentEditor({ project, resources, initial, presetTarget, onClose }
   const [quiet, setQuiet] = useState(initial?.quietAlerts ?? true);
   const [error, setError] = useState<string | null>(null);
   const target = resources.find((resource) => resource.id === targetId) ?? null;
-  const scalable = Boolean(target && runsOnPlatform(target.kind) && target.platform && target.platform !== 'none');
+  const scalable = Boolean(target && runsOnPlatform(target.kind) && canScale(target.platform));
   return (
     <Modal
       open

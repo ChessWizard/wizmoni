@@ -10,17 +10,14 @@ import { LANGUAGE_INFO } from '@/core/languages/model';
 import { AttachField } from '@/features/claude-files/components/attach';
 import { useAttachments } from '@/features/claude-files/use-attachments';
 import { useTranslator } from '@/shared/i18n/provider';
-import type { MessageKey } from '@/shared/i18n/translate';
-import { hasKey } from '@/shared/i18n/translate';
-import { useFormat } from '@/shared/lib/format';
+import { saidText } from '@/shared/i18n/translate';
+import { ClaudeTextarea } from '@/shared/ui/claude-text';
 import { Icon } from '@/shared/ui/icons';
 import { InlineMarkdown } from '@/shared/ui/markdown';
 import { Chip, Notice, Panel } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
 import { applyHelpBlueprintAction, blueprintHelpAction } from '../actions';
 
-const MAX_PROMPT = 4000;
-const MAX_REFERENCE = 60_000;
 
 export interface BlueprintCenter {
   id: string;
@@ -42,7 +39,6 @@ interface Kept {
 
 export function HelpBlueprintPanel({ projectId, center, onApplied }: { projectId: string; center: BlueprintCenter | null; onApplied: (result: { id: string; pages: number; domains: number; skipped: string[] }) => void }) {
   const t = useTranslator();
-  const format = useFormat();
   const [prompt, setPrompt] = useState('');
   const [reference, setReference] = useState('');
   const attachments = useAttachments('help', projectId);
@@ -119,14 +115,14 @@ export function HelpBlueprintPanel({ projectId, center, onApplied }: { projectId
           <Notice>{t('help.claude.privacy')}</Notice>
           <div className="field">
             <label htmlFor="help-blueprint-prompt">{t('help.blueprint.prompt')}</label>
-            <textarea id="help-blueprint-prompt" className="textarea" rows={4} maxLength={MAX_PROMPT} value={prompt} disabled={planning} placeholder={t('help.blueprint.promptPlaceholder')} onChange={(event) => setPrompt(event.target.value)} />
+            <ClaudeTextarea id="help-blueprint-prompt" className="textarea" rows={4} value={prompt} disabled={planning} placeholder={t('help.blueprint.promptPlaceholder')} onChange={(event) => setPrompt(event.target.value)} />
           </div>
           <AttachField attachments={attachments} disabled={planning} hint={t('help.claude.files')} />
           <details className="hc-assist-reference">
             <summary className="small">{t('help.claude.reference')}</summary>
-            <textarea className="textarea mono" rows={6} maxLength={MAX_REFERENCE} value={reference} disabled={planning} placeholder={t('help.claude.referencePlaceholder')} aria-label={t('help.claude.reference')} onChange={(event) => setReference(event.target.value)} />
+            <ClaudeTextarea className="textarea mono" rows={6} value={reference} disabled={planning} placeholder={t('help.claude.referencePlaceholder')} aria-label={t('help.claude.reference')} onChange={(event) => setReference(event.target.value)} />
             <span className="hint">
-              {t('help.claude.referenceHint')} · {format.number(reference.length)} / {format.number(MAX_REFERENCE)}
+              {t('help.claude.referenceHint')}
             </span>
           </details>
           <div className="row wrap">
@@ -136,7 +132,7 @@ export function HelpBlueprintPanel({ projectId, center, onApplied }: { projectId
             </button>
             <span className="xs faint">{t('help.claude.modelHint')}</span>
           </div>
-          {error ? <Notice tone="crit">{hasKey(error) ? t(error as MessageKey) : error}</Notice> : null}
+          {error ? <Notice tone="crit">{saidText(t, error)}</Notice> : null}
         </div>
       </Panel>
       {blueprint && kept ? (

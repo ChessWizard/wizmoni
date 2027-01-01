@@ -3,6 +3,7 @@ import type { EngineFile } from '@/core/files/claude';
 import { FILE_LIMITS } from '@/core/files/model';
 import { translateDynamic } from '@/shared/i18n/translate';
 import { getLocale } from '@/services/panel/locale';
+import { ClaudeRefused } from '@/core/claude/refusal';
 import type { Claim } from './store';
 import { FileRefused, claimFiles, engineFiles, fileIds } from './store';
 
@@ -21,7 +22,7 @@ export async function withClaimedFiles<T>(ids: readonly string[], claim: Claim, 
     if (result && typeof result === 'object' && 'error' in result && typeof result.error === 'string' && isFileError(result.error)) return { ...result, ...plain(result.error) };
     return result;
   } catch (error) {
-    if (error instanceof FileRefused) return plain(error.key, error.params);
+    if (error instanceof FileRefused || error instanceof ClaudeRefused) return plain(error.key, error.params);
     if (error instanceof Error && isFileError(error.message)) return plain(error.message);
     throw error;
   }

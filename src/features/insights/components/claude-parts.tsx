@@ -10,6 +10,7 @@ import type { AnalysisResult } from '@/core/claude/prompts';
 import { describeError } from '@/core/format/errors';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useNumberLocale, useTranslator } from '@/shared/i18n/provider';
+import { saidText } from '@/shared/i18n/translate';
 import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
 import { InlineMarkdown, Markdown } from '@/shared/ui/markdown';
@@ -83,7 +84,7 @@ export function FailureBox({ error, retry, source, onRetried }: { error: string 
         {failure.status ? <Chip tone="crit">{failure.status}</Chip> : null}
         {failure.type ? <Chip>{failure.type}</Chip> : null}
       </div>
-      <p className="failure-message">{failure.message || t('analysisDetail.failure.empty')}</p>
+      <p className="failure-message">{failure.message ? saidText(t, failure.message) : t('analysisDetail.failure.empty')}</p>
       {hint ? <div className="small muted">{t(hint)}</div> : null}
       {failure.detailed || failure.requestId ? (
         <details className="raw-details">
@@ -103,7 +104,7 @@ export function FailureBox({ error, retry, source, onRetried }: { error: string 
                 setProblem(null);
                 try {
                   const result = await retry();
-                  if ('error' in result) setProblem(t(result.error as MessageKey));
+                  if ('error' in result) setProblem(saidText(t, result.error));
                   else onRetried?.(result.id);
                 } catch (failed) {
                   setProblem(describeError(failed));

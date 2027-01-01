@@ -67,6 +67,7 @@ Daha güvenli seçenek fine-grained token'dır. Oluştururken yalnızca deploy e
 | Environments | Bir GitHub environment'ına değer göndereceksen okuma ve yazma | GitHub environment'ının secret'ları ve değişkenleri ([Ortamlar ve gizli değerler](41-environments-secrets.md)) |
 | Secrets, Variables | Reponun tamamına değer göndereceksen okuma ve yazma | Reponun secret'ları ve değişkenleri |
 | Administration | wizmoni GitHub environment'ı oluşturacak ya da koruma kurallarını değiştirecekse okuma ve yazma | Environment oluşturmak ve kurallarını kaydetmek |
+| Dependabot alerts, Code scanning alerts, Secret scanning alerts | [Güvenlik taraması](31-security.md#neler-kontrol-edilir) okuyacaksa okuma | Reponun açık güvenlik uyarıları |
 | Metadata | Okuma | GitHub kendisi ekler |
 
 Classic token da `repo` kapsamıyla, workflow dosyası kaydetmek için ayrıca `workflow` kapsamıyla çalışır; ama hesabın bütün repolarına erişir.
@@ -266,14 +267,16 @@ Bir repo kartındaki ya da **Sunucular ve pipeline'ları** panelindeki **Workflo
 
 1. **Başlangıç:** repoyu, sonra `.github/workflows` altındaki bir dosyayı ya da yeni bir dosyayı seç. Yeni bir dosya, deploy edeceği sunucuya göre hazırlanmış bir şablondan başlayabilir:
    - `gcloud` ve Workload Identity Federation ile bir Cloud Run servisi, worker pool'u ya da job'ı;
-   - GKE ya da kubeconfig ile erişilen herhangi bir Kubernetes kümesi;
+   - GitHub'ın saklanan bir anahtar olmadan üstlendiği bir AWS rolüyle bir ECS servisi ya da görev tanımı ya da bir Lambda işlevi;
+   - saklanan bir gizli değer olmadan, federe girişle Azure Container Apps, bir Container Apps işi ya da App Service;
+   - aynı girişlerle GKE, EKS ya da AKS, ya da kubeconfig ile erişilen herhangi bir Kubernetes kümesi;
    - SSH ile bir sunucuda Docker Compose ya da düz bir komut;
    - GitHub Container Registry'ye gönderilen bir konteyner imajı;
    - boş bir workflow.
 
    Her şablon verdiğin branch'e push'ta çalışır ve `workflow_dispatch` içerir; böylece **Deploy** onu başlatabilir.
 2. **Düzenleme:** editör satırları numaralar, iki boşlukla girinti yapar ve Enter'a basınca girintiyi korur. **Değişiklikler**, düzenlemeni dosyanın açtığın andaki haliyle karşılaştırır. Dosya sen yazarken kontrol edilir:
-   - **Kaydetmeyi durduran hatalar:** girintide sekme, en üst düzeyde `on:` ya da `jobs:` olmaması, `id-token: write` olmadan Workload Identity ile Google Cloud girişi ve conflict işaretleri.
+   - **Kaydetmeyi durduran hatalar:** girintide sekme, en üst düzeyde `on:` ya da `jobs:` olmaması, `id-token: write` olmadan, saklanan bir anahtar kullanmayan Google Cloud, AWS ya da Azure girişi ve conflict işaretleri.
    - **Uyarılar:** `runs-on` olmaması, `workflow_dispatch` olmaması, yayımlanmış bir sürüme sabitlenmemiş action'lar ve `echo` ile yazdırılan secret'lar.
 3. **Oluşturulması gereken secret ve değişkenler:** şablon ya da Claude'un taslağı dosyanın ihtiyaç duyduğu secret ve değişkenleri, onları oluşturacağın repo ayar sayfalarının bağlantılarıyla listeler. wizmoni bunların değerlerini asla görmez ve saklamaz.
 4. **Claude yazsın:** workflow'un ne yapacağını anlat. Claude reponun en üst düzeydeki dosyalarını, mevcut workflow'larını ve seçilen sunucuyu okur; ihtiyaç duyduğu secret'lar ve kurulum adımlarıyla birlikte eksiksiz bir dosya yazar. Bir dosya açıkken bunun yerine bir değişiklik anlat: Claude dosyayı düzenler, önceki metin bir tık uzakta kalır. Model ve eforu düğmenin yanından ya da [Bu projede Claude](11-assistant.md#bu-projede-claude) altındaki **Workflow yazma** satırından seçersin.
@@ -317,7 +320,7 @@ Workflow göndermek için yapılandırma (configure) yetkisi gerekir; token'da d
 **Claude ile analiz et**, Claude'a şunları gönderir:
 
 - **Pull request:** başlığı, açıklaması, branch'leri ve büyüklüğü.
-- **Diff'ler:** sunuculara ulaşan dosyalar önce gelir. Her dosyadan en fazla 12.000 karakter, hepsinden toplam yaklaşık 120.000 karakter gönderilir. Dışarıda kalan dosyalar adıyla listelenir; böylece Claude neyi görmediğini bilir.
+- **Diff'ler:** sunuculara ulaşan dosyalar önce gelir. Her dosyadan en fazla 60.000 karakter, hepsinden toplam yaklaşık 400.000 karakter gönderilir; daha küçük pencereli bir modele wizmoni daha azını gönderir. Dışarıda kalan dosyalar adıyla listelenir; böylece Claude neyi görmediğini bilir.
 - **Bağlı sunucular:** branch'leri, workflow'ları, environment'ları ve kod yolları; değişikliğin hangilerine ulaştığı ve hangilerinin birleşince deploy edildiği.
 - **İzlenen uç noktalar:** [İzler](28-traces.md)'den son 30 dakikanın en yoğun 60 işlemi; dakikadaki çağrı sayısı, p95 ve hata oranıyla.
 - **Anlık yük:** değişikliğin ulaştığı sunucuların izlenen metriklerinin son bir saatlik ortalamaları.
@@ -600,7 +603,7 @@ Asistan projenin sürüm akışlarını bilir: adımlarını, başarısız adım
 - Pipeline'lar, deploy'lar ve geri almalar GitLab CI, Google Cloud Build ve Argo CD ile de çalışır; [CI/CD sağlayıcıları](36-ci-cd-providers.md) bölümüne bak. Pull request'ler, workflow düzenleyicisi ve çakışma çözümü yalnızca GitHub'da var.
 - wizmoni webhook almak yerine GitHub'a düzenli olarak sorar; yeni bir çalıştırma 20 saniye ile 2 dakika içinde görünür.
 - **Açık** her reponun en son güncellenen 50 açık pull request'ini gösterir. **Birleşen**, **Kapanan** ve **Tümü** her sayfada repo başına 30 tane okur.
-- Workflow editörü 200 KB'a kadar dosya alır. Conflict çözümü 400 KB'a kadar dosyaları okur ve Claude'a bir seferde yaklaşık 120.000 karaktere kadar çakışma gönderir; dışarıda kalan dosyaları sayfa adıyla söyler.
+- Workflow editörü 200 KB'a kadar dosya alır. Conflict çözümü 400 KB'a kadar dosyaları okur ve Claude'a bir seferde yaklaşık 300.000 karaktere kadar çakışma gönderir; dışarıda kalan dosyaları sayfa adıyla söyler.
 - Bir pull request sayfası en fazla 300 değişen dosyayı, her türden en fazla 100 inceleme ve yorumu okur.
 - Claude yalnızca kendisine gönderileni görür. Büyük pull request'ler yukarıdaki sınıra göre kırpılır; dışarıda kalan bir dosya önemli olabilecekse analiz bunu söyler.
 
@@ -624,5 +627,5 @@ Asistan projenin sürüm akışlarını bilir: adımlarını, başarısız adım
 8. **Geri alma.** *Regresyon* durumunda *api-prod*'daki **Geri al** önceki deploy çalıştırmasını yeniden çalıştırıyor. *Regresyona yol açan deploy*'u geri alan bir *Deploy regresyonunda* flow'u varsa bu, kimse düğmeye basmadan oluyor ve flow'un çalıştırması nedenini kaydediyor.
 
 <!-- foot -->
-← Önceki: [Durum sayfası ve mobil nöbet](33-status-page-oncall.md) · [Dokümantasyon](README.md) · Sonraki: [Job çalıştırmaları: Cloud Run job'ları ve Kubernetes CronJob'ları](35-executions.md) →
+← Önceki: [Durum sayfası ve mobil nöbet](33-status-page-oncall.md) · [Dokümantasyon](README.md) · Sonraki: [Job çalıştırmaları: bulut job'ları ve Kubernetes CronJob'ları](35-executions.md) →
 <!-- /foot -->

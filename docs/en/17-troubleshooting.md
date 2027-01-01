@@ -32,6 +32,12 @@ A pull consumer's clients cannot be counted from subjects. Set the worker's **NA
 
 The worker was not busy during the last collection, so its pace is what arrived, not what it can do. Wait for a busy period, set the rate on the worker from a load test, or read the required count as an upper bound.
 
+## nginx answers 404 under a path
+
+wizmoni runs under a path such as `/wizmoni`, and nginx's own *404 Not Found* appears after you create or choose an environment. Versions before 0.1.0-beta.20 left the path out of the address there. What you created is saved: update, and until then open **Environments** from the menu again or put the path back into the address (`https://example.com/wizmoni/p/...`).
+
+If a page of wizmoni ends in nginx's 404 after the update too, nginx does not pass everything under the path on, or passes it on without the path. Compare its `location` blocks with the ones in [Under a path, behind nginx](15-docker.md#under-a-path-behind-nginx): `proxy_pass http://127.0.0.1:3200;` ends at the port, without a `/`.
+
 ## Findings open and resolve repeatedly
 
 A value sits on a threshold. Raise or lower the rule's parameters for the project under **Insights → Rules**, lengthen the rule's confirmation (**Readings** and **Minutes** under **Confirm before opening**), or lengthen the resource's interval. A finding that keeps coming back is reopened, not duplicated: **came back N×** counts the returns. To stop hearing about a known condition without deleting anything, **Archive** it until it gets worse or for a set time.
@@ -87,6 +93,30 @@ Without `pg_monitor` (or a superuser) the server hides other users' queries and 
 ## Google Cloud calls fail
 
 **Project settings → Credentials → Test** shows whether a token can be issued. A 403 names the missing permission: Cloud Run needs `run.services.get` and `run.services.update` (or the worker pool equivalents), metrics need `monitoring.timeSeries.list`, snapshots need Compute Engine disk and snapshot permissions, Cloud Storage targets need object create and delete on the bucket. User credentials also need a quota project.
+
+## AWS calls fail
+
+wizmoni shows AWS's own code and message. **Rights it needs** on the connection writes the policy for everything it can do ([Google Cloud, AWS and Azure](48-clouds.md#the-rights-a-connection-needs)).
+
+| What you see | What it means | What to do |
+|---|---|---|
+| `AccessDenied`, `AccessDeniedException`, `UnauthorizedOperation` | The policy lacks an action; the message names it | Add the action to the policy |
+| `AccessDenied` for `sts:AssumeRole` | The role does not trust the user of the connection, or the external ID differs | Correct the role's trust policy |
+| `InvalidClientTokenId`, `UnrecognizedClientException`, `AuthFailure`, `SignatureDoesNotMatch` | The access key is wrong, switched off or deleted | Enter a valid key |
+| `RequestExpired`, `RequestTimeTooSkewed` | The clock of wizmoni's machine is wrong | Set the clock, for example with NTP |
+| `No AWS credential was found here` | The machine has no role, or a container on EC2 cannot reach the metadata service | Attach a role. For a container on EC2, set the hop limit of the instance metadata service to 2 |
+| The resource is not found, but it exists | It lives in another region or cluster | Correct the region and the cluster on the resource |
+
+## Azure calls fail
+
+| What you see | What it means | What to do |
+|---|---|---|
+| `AuthorizationFailed` | The role lacks an action; the message names it | Give the application or identity the role that **Rights it needs** writes. Azure can take up to 10 minutes to apply it |
+| `AADSTS7000215` | The client secret is wrong | Enter the secret's *value*, not its ID |
+| `AADSTS7000222` | The client secret has expired | Make a new one in Microsoft Entra ID, or use a certificate |
+| `AADSTS700016`, `AADSTS90002` | The application or the directory was not found | Correct the application ID and the directory (tenant) ID |
+| `SubscriptionNotFound`, or an empty list | The application has no role in the subscription | Assign it a role there |
+| `No Azure credential was found here` | The machine has no managed identity | Switch one on, or use an application |
 
 ## Stored secrets cannot be read
 

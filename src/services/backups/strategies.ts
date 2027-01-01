@@ -7,6 +7,7 @@ import {
   definitionRestoreCommand,
   holdsData,
   inFolder,
+  isCloudWorkload,
   nativeBackupStatement,
   nativeRestoreStatement,
   proxyRestoreCommand,
@@ -15,6 +16,7 @@ import {
   schemaOrder,
   shellQuote,
   tableRestoreCommand,
+  WORKLOAD_FILES,
   zitadelImportCommand,
 } from '@/core/backups/formats';
 import type { BackupStrategy } from '@/core/backups/types';
@@ -33,6 +35,7 @@ import {
 } from '@/core/backups/types';
 import { describeError } from '@/core/format/errors';
 import { maskEnv } from '@/core/hosts/mask';
+import { hostOf } from '@/core/hosts/target';
 import { pairs, parseInfo } from '@/core/redis/info';
 import type { ClickHouseConfig, NatsConfig, PostgresConfig, ProxyConfig, RedisConfig, StackConfig, ZitadelConfig } from '@/core/resources/kinds';
 import { clickhouseSecretSchema, postgresSecretSchema, redisSecretSchema, zitadelSecretSchema } from '@/core/resources/kinds';
@@ -41,6 +44,8 @@ import { pgQuery, postgresAccess } from '@/services/postgres/client';
 import { dumpDatabase, dumpGlobals, pgDumpTool } from '@/services/postgres/dump';
 import type { ClickHouseAccess } from '@/services/clickhouse/client';
 import { chExportToFile, chQuery, clickhouseAccess } from '@/services/clickhouse/client';
+import { describeCloud } from '@/services/cloud/describe';
+import { snapshotScope, takeSnapshots } from '@/services/cloud/snapshots';
 import { natsDerivedOf } from '@/services/collectors/collect';
 import { containersOf, dockerGet } from '@/services/docker/engine';
 import { createDiskSnapshot, diskSizeGb } from '@/services/gcp/compute';
@@ -379,6 +384,7 @@ async function definitionOf(resource: ResourceRecord): Promise<Definition> {
     const value = await dockerGet<Record<string, unknown>>(target.docker, target.platformSecret, `/containers/${encodeURIComponent(container.Id)}/json`);
     return { host: 'docker', place: { type: 'docker', composeProject: host.composeProject, composeService: host.composeService }, file: 'container.json', value };
   }
+  if (isCloudWorkload(host)) return { host: host.type, place: host, file: WORKLOAD_FILES[host.type], value: (await describeCloud(resource.credentialId, host)) as Record<string, unknown> };
   throw new Error('This resource does not say where it runs, so there is no definition to save.');
 }
 
@@ -541,6 +547,14 @@ async function diskSnapshots({ resource, options, stamp, policyId, log }: InPlac
   return { items, location: `projects/${parsed.project}/global/snapshots`, destinations: [] };
 }
 
+async function cloudSnapshots({ resource, stamp, policyId, log }: InPlaceRun): Promise<InPlaceResult> {
+  const host = hostOf(resource.kind, resource.config);
+  log.push(`snapshot of ${host.type} ${resource.name}`);
+  const made = await takeSnapshots(resource.credentialId, host, { resource: resource.name, stamp, policy: policyId });
+  log.push(...made.map((item) => `${item.name} → ${item.location}`));
+  return { items: made.map((item) => ({ ...item, bytes: item.bytes ?? 0 })), location: made.length === 1 ? made[0].location : `${made.length} snapshots`, destinations: [] };
+}
+
 function bucketPrefix(prefix: string, ...parts: string[]): string {
   return [prefix, ...parts]
     .map((part) => part.replace(/^\/+|\/+$/g, ''))
@@ -604,6 +618,8 @@ export function produceInPlace(strategy: BackupStrategy, run: InPlaceRun): Promi
   switch (strategy) {
     case 'gce-disk-snapshot':
       return diskSnapshots(run);
+    case 'cloud-snapshot':
+      return cloudSnapshots(run);
     case 'memorystore-export':
       return memorystoreExport(run);
     case 'clickhouse-native':
@@ -635,6 +651,15 @@ async function planDisks({ resource, options }: StrategyInput): Promise<BackupPl
     }),
   );
   return { items, notes: [{ key: 'backup.plan.diskProvisioned', tone: 'info' }] };
+}
+
+async function planSnapshots({ resource }: StrategyInput): Promise<BackupPlan> {
+  const host = hostOf(resource.kind, resource.config);
+  const { items, sizes } = await snapshotScope(resource.credentialId, host);
+  const notes: PlanNote[] = [{ key: sizes === 'disks' ? 'backup.plan.cloudDisks' : sizes === 'storage' ? 'backup.plan.cloudStorage' : 'backup.plan.cloudNoSize', tone: 'info' }];
+  if (host.type === 'azure_vm' && items.length > 1) notes.push({ key: 'backup.plan.azureDisksApart', tone: 'warn' });
+  notes.push({ key: 'backup.plan.cloudKeeps', tone: 'info' });
+  return { items: items.map((item) => ({ ...item, rows: null })), notes };
 }
 
 async function planRedis({ resource }: StrategyInput): Promise<BackupPlan> {
@@ -770,6 +795,8 @@ export function planBackup(strategy: BackupStrategy, input: StrategyInput & { ta
       return planNats(input);
     case 'gce-disk-snapshot':
       return planDisks(input);
+    case 'cloud-snapshot':
+      return planSnapshots(input);
     case 'redis-rdb':
       return planRedis(input);
     case 'memorystore-export':

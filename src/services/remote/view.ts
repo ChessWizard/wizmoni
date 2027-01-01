@@ -34,6 +34,8 @@ export interface RemoteServiceView {
   type: RemoteType;
   container: string;
   state: string;
+  copies: { up: number; total: number } | null;
+  code: number | null;
   resource: RemoteResource | null;
   suggestion: RemoteSuggestion;
 }
@@ -136,7 +138,7 @@ export async function remoteView(installationId: string, projectId: string, now 
         console: session ? time(state.console) : null,
         machine: state.machine,
         machineResource: machine,
-        services: state.services.map((service) => ({ name: service.name, title: service.title, type: service.type, container: service.container, state: service.state, resource: found.get(service.name) ?? null, suggestion: suggestionOf(service, link.key, service.image || images.get(service.name.toLowerCase())) })),
+        services: state.services.map((service) => ({ name: service.name, title: service.title, type: service.type, container: service.container, state: service.state, copies: service.total ? { up: service.up ?? 0, total: service.total } : null, code: service.code ?? null, resource: found.get(service.name) ?? null, suggestion: suggestionOf(service, link.key, service.image || images.get(service.name.toLowerCase())) })),
         missing: [...(machine ? [] : [MACHINE_SERVICE]), ...[...found].filter(([, resource]) => resource === null).map(([name]) => name)],
         commands: state.commands,
         settings: state.settings?.count ?? null,

@@ -1,5 +1,5 @@
 import type { AgentJobChunk, AgentJobRequest, AgentJobResult, ClaudeJob } from '@/core/agent/protocol';
-import { agentTakesFiles, refuseClaudeJob } from '@/core/agent/protocol';
+import { agentTakesFiles, agentTakesLong, needsLongAgent, refuseClaudeJob } from '@/core/agent/protocol';
 import type { SandboxJobRequest } from '@/core/agent/sandbox';
 import { refuseSandboxJob } from '@/core/agent/sandbox';
 import { prisma } from '@/services/db/client';
@@ -12,6 +12,7 @@ import { prisma } from '@/services/db/client';
  */
 const FOLLOW_MS = 120;
 const CLAIM_WITHIN_MS = 45_000;
+const PROMPT_KEPT = 4_000;
 
 export class AgentJobError extends Error {
   constructor(message: string) {
@@ -23,9 +24,11 @@ export class AgentJobError extends Error {
 export async function enqueueClaude(agentId: string, job: ClaudeJob, options: { label: string; timeoutMs: number }): Promise<string> {
   const refusal = refuseClaudeJob({ ...job, id: 'pending', kind: 'claude', timeoutMs: options.timeoutMs, label: options.label });
   if (refusal) throw new AgentJobError(`The request was refused before it left: ${refusal}.`);
-  if (job.files?.length) {
+  const long = needsLongAgent(job);
+  if (long || job.files?.length) {
     const agent = await prisma.agent.findUnique({ where: { id: agentId }, select: { version: true } });
-    if (!agentTakesFiles(agent?.version)) throw new AgentJobError('files.error.agentOld');
+    if (job.files?.length && !agentTakesFiles(agent?.version)) throw new AgentJobError('files.error.agentOld');
+    if (long && !agentTakesLong(agent?.version)) throw new AgentJobError('claude.error.agentOld');
   }
   const row = await prisma.agentJob.create({
     data: { agentId, kind: 'claude', label: options.label.slice(0, 200), request: job as unknown as object, timeoutMs: options.timeoutMs },
@@ -80,7 +83,7 @@ export async function finishJob(jobId: string, result: AgentJobResult): Promise<
       timedOut: result.timedOut,
       error: result.error?.slice(0, 500) ?? null,
       endedAt: new Date(),
-      request: { ...request, input: '' } as object,
+      request: { ...request, input: '', ...(typeof request.prompt === 'string' ? { prompt: request.prompt.slice(0, PROMPT_KEPT) } : {}) } as object,
     },
   });
 }

@@ -2,9 +2,9 @@
 
 import Link from 'next/link';
 import { useState, useTransition } from 'react';
-import { SHARED_LIMITS } from '@/core/bots/files';
+import { sharedSizes } from '@/core/bots/limits';
 import type { Audience, BotConfig, BotPurpose } from '@/core/bots/model';
-import { AUDIENCES, BOT_DESCRIPTION_MAX, BOT_MESSAGE_MAX, BOT_NAME_MAX, BOT_PERSONA_MAX, BOT_PURPOSES, PURPOSE_SHAPES } from '@/core/bots/model';
+import { AUDIENCES, BOT_DESCRIPTION_MAX, BOT_MESSAGE_MAX, BOT_NAME_MAX, BOT_PURPOSES, PURPOSE_SHAPES } from '@/core/bots/model';
 import type { Effort } from '@/core/claude/prompts';
 import { EFFORTS } from '@/core/claude/prompts';
 import type { BotRecord } from '@/services/bots/repo';
@@ -17,9 +17,11 @@ import { SelectBox } from '@/shared/ui/select-box';
 import { useModelChoice } from '@/features/assistant/components/ask-claude';
 import type { FormResult } from '@/features/settings/actions';
 import { FormResultLine } from '@/features/settings/components/form-result';
+import { ClaudeTextarea } from '@/shared/ui/claude-text';
 import { saveBotAction } from '../actions';
 import { presetPersona } from './bot-bits';
 import { BotBehaviourFields } from './bot-fields';
+import { BotLimitFields, SentWithEveryMessage } from './bot-limits';
 
 export function BotIdentity({ bot }: { bot: BotRecord }) {
   const t = useTranslator();
@@ -105,9 +107,10 @@ export function BotIdentity({ bot }: { bot: BotRecord }) {
           </div>
           <div className="field">
             <label htmlFor="bot-persona">{t('bots.field.persona')}</label>
-            <textarea id="bot-persona" className="input" rows={7} maxLength={BOT_PERSONA_MAX} value={config.persona} onChange={(event) => set('persona', event.target.value)} placeholder={t('bots.field.personaPlaceholder')} />
+            <ClaudeTextarea id="bot-persona" className="input" rows={7} value={config.persona} onChange={(event) => set('persona', event.target.value)} placeholder={t('bots.field.personaPlaceholder')} />
             <span className="hint">
-              {t('bots.field.personaHint')} · {config.persona.length}/{BOT_PERSONA_MAX}
+              {t('bots.field.personaHint')}
+              <SentWithEveryMessage characters={config.persona.length} />
             </span>
           </div>
           <div className="field">
@@ -167,8 +170,9 @@ export function BotIdentity({ bot }: { bot: BotRecord }) {
               <input type="checkbox" checked={config.files} onChange={(event) => set('files', event.target.checked)} />
               {t('bots.field.files')}
             </label>
-            <span className="hint">{t('bots.field.filesHint', { image: SHARED_LIMITS.image / 1_000_000, file: SHARED_LIMITS.file / 1_000_000 })}</span>
+            <span className="hint">{t('bots.field.filesHint', sharedSizes(config.limits))}</span>
           </div>
+          <BotLimitFields limits={config.limits} files={config.files} onChange={(limits) => set('limits', limits)} />
         </div>
       </Panel>
 

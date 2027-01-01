@@ -19,8 +19,10 @@ import { Chip, Empty, Panel } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
 import type { FormResult } from '@/features/settings/actions';
 import { FormResultLine } from '@/features/settings/components/form-result';
+import type { TemplatesRead } from '../actions';
 import { deleteChannelAction, saveMeetChannelAction, saveSlackChannelAction, saveWhatsAppChannelAction, setChannelEnabledAction, testMeetChannelAction, testSlackChannelAction, testWhatsAppChannelAction } from '../actions';
 import { channelStatus, channelTone } from './bot-bits';
+import { WebForm, WebInstall, webSummary } from './web-channel';
 
 type Projects = { id: string; slug: string; name: string }[];
 
@@ -54,7 +56,7 @@ function readMap(text: string, projects: Projects): Record<string, string> | nul
   return out;
 }
 
-const BLANK: SlackSettings = { channels: [], allowDms: true, askers: 'members', userIds: [], defaultProjectId: null, channelProjects: {} };
+const BLANK: SlackSettings = { channels: [], allowDms: true, askers: 'members', userIds: [], defaultProjectId: null, channelProjects: {}, ticketRoom: '' };
 
 function SlackForm({ data, channel, onDone }: { data: BotDetail; channel: ChannelView | null; onDone: () => void }) {
   const t = useTranslator();
@@ -67,6 +69,7 @@ function SlackForm({ data, channel, onDone }: { data: BotDetail; channel: Channe
   const [allowDms, setAllowDms] = useState(base.allowDms);
   const [defaultProjectId, setDefaultProjectId] = useState<string | null>(base.defaultProjectId && projects.some((project) => project.id === base.defaultProjectId) ? base.defaultProjectId : null);
   const [channelMap, setChannelMap] = useState(mapText(base.channelProjects, projects));
+  const [ticketRoom, setTicketRoom] = useState(base.ticketRoom);
   const [botToken, setBotToken] = useState('');
   const [appToken, setAppToken] = useState('');
   const [result, setResult] = useState<FormResult | null>(null);
@@ -84,7 +87,7 @@ function SlackForm({ data, channel, onDone }: { data: BotDetail; channel: Channe
         enabled,
         botToken,
         appToken,
-        settings: { channels: splitList(channels), allowDms, askers, userIds: askers === 'members' ? userIds : [], defaultProjectId, channelProjects },
+        settings: { channels: splitList(channels), allowDms, askers, userIds: askers === 'members' ? userIds : [], defaultProjectId, channelProjects, ticketRoom },
       });
       setResult(saved);
       if (saved && 'ok' in saved) {
@@ -172,6 +175,11 @@ function SlackForm({ data, channel, onDone }: { data: BotDetail; channel: Channe
           <textarea id="slack-channel-map" className="input mono" rows={3} value={channelMap} onChange={(event) => setChannelMap(event.target.value)} placeholder={projects[0] ? `C0123ABCD=${projects[0].slug}` : 'C0123ABCD=project'} spellCheck={false} />
           <span className="hint">{t('slack.field.channelMapHint')}</span>
         </div>
+        <div className="field">
+          <label htmlFor="slack-ticket-room">{t('slack.field.ticketRoom')}</label>
+          <input id="slack-ticket-room" className="input mono" value={ticketRoom} onChange={(event) => setTicketRoom(event.target.value)} placeholder="C0123ABCD" spellCheck={false} />
+          <span className="hint">{t('slack.field.ticketRoomHint')}</span>
+        </div>
       </div>
       <label className="check">
         <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
@@ -257,10 +265,21 @@ function splitContacts(text: string): string[] {
   ];
 }
 
+function TemplatesLine({ read }: { read: TemplatesRead }) {
+  const t = useTranslator();
+  if ('count' in read) return <div className="ok-text small">{t('whatsapp.templates.count', { count: read.count })}</div>;
+  return (
+    <div className="notice warn small">
+      {t(`whatsapp.templates.problem.${read.problem}`)}
+      {read.detail ? <div className="mono xs">{read.detail}</div> : null}
+    </div>
+  );
+}
+
 function WhatsAppForm({ data, channel, onDone }: { data: BotDetail; channel: ChannelView | null; onDone: () => void }) {
   const t = useTranslator();
   const internal = data.bot.audience === 'internal';
-  const base = channel?.whatsapp?.settings ?? { via: 'meta' as const, phoneNumberId: '', phone: '', graphVersion: DEFAULT_GRAPH_VERSION, contacts: internal ? ('list' as const) : ('anyone' as const), allowList: [], defaultProjectId: null, webhookBase: '' };
+  const base = channel?.whatsapp?.settings ?? { via: 'meta' as const, phoneNumberId: '', phone: '', graphVersion: DEFAULT_GRAPH_VERSION, wabaId: '', contacts: internal ? ('list' as const) : ('anyone' as const), allowList: [], defaultProjectId: null, webhookBase: '' };
   const projects: Projects = data.grants.map((grant) => ({ id: grant.projectId, slug: grant.slug, name: grant.name }));
   const [via, setVia] = useState<WhatsAppVia>(base.via);
   const [enabled, setEnabled] = useState(channel ? channel.enabled || channel.needsKeys : true);
@@ -273,10 +292,15 @@ function WhatsAppForm({ data, channel, onDone }: { data: BotDetail; channel: Cha
   const [accessToken, setAccessToken] = useState('');
   const [appSecret, setAppSecret] = useState('');
   const [apiKey, setApiKey] = useState('');
+  const [wabaId, setWabaId] = useState(base.wabaId);
+  const [templateToken, setTemplateToken] = useState('');
+  const [dropToken, setDropToken] = useState(false);
   const [webhookBase, setWebhookBase] = useState(base.webhookBase);
   const [result, setResult] = useState<FormResult | null>(null);
+  const [templates, setTemplates] = useState<TemplatesRead | null>(null);
   const [pending, start] = useTransition();
   const gateway = via === 'gateway';
+  const readToken = dropToken && !templateToken.trim() ? null : templateToken;
   const path = `/api/bots/whatsapp/${channel?.id ?? '…'}`;
   const shownBase = webhookBase.trim().replace(/\/+$/, '') || data.webhookBase;
 
@@ -287,17 +311,27 @@ function WhatsAppForm({ data, channel, onDone }: { data: BotDetail; channel: Cha
         accessToken,
         appSecret,
         apiKey,
-        settings: { via, phoneNumberId: gateway ? '' : phoneNumberId.trim(), phone: gateway ? phone.trim() : '', graphVersion: graphVersion.trim(), contacts, allowList: contacts === 'list' ? splitContacts(allowList) : [], defaultProjectId, webhookBase: webhookBase.trim() },
+        templateToken: readToken,
+        settings: { via, phoneNumberId: gateway ? '' : phoneNumberId.trim(), phone: gateway ? phone.trim() : '', graphVersion: graphVersion.trim(), wabaId: wabaId.trim(), contacts, allowList: contacts === 'list' ? splitContacts(allowList) : [], defaultProjectId, webhookBase: webhookBase.trim() },
       });
       setResult(saved);
+      setTemplates(null);
       if (saved && 'ok' in saved) {
         setAccessToken('');
         setAppSecret('');
         setApiKey('');
+        setTemplateToken('');
+        setDropToken(false);
         onDone();
       }
     });
-  const test = () => start(async () => setResult(await testWhatsAppChannelAction(data.bot.id, channel?.id ?? null, gateway ? { via, phone: phone.trim(), apiKey } : { via, phoneNumberId: phoneNumberId.trim(), graphVersion: graphVersion.trim(), accessToken })));
+  const test = () =>
+    start(async () => {
+      const account = { wabaId: wabaId.trim(), templateToken: readToken };
+      const tested = await testWhatsAppChannelAction(data.bot.id, channel?.id ?? null, gateway ? { via, phone: phone.trim(), apiKey, ...account } : { via, phoneNumberId: phoneNumberId.trim(), graphVersion: graphVersion.trim(), accessToken, ...account });
+      setResult(tested);
+      setTemplates(tested.templates ?? null);
+    });
 
   return (
     <form
@@ -349,6 +383,26 @@ function WhatsAppForm({ data, channel, onDone }: { data: BotDetail; channel: Cha
           </div>
         </div>
       )}
+      <div className="form-grid">
+        <div className="field">
+          <label htmlFor="wa-account">{t('whatsapp.field.wabaId')}</label>
+          <input id="wa-account" className="input mono" inputMode="numeric" value={wabaId} onChange={(event) => setWabaId(event.target.value)} placeholder="102290129340398" spellCheck={false} />
+          <span className="hint">{t(gateway ? 'whatsapp.field.wabaIdHintGateway' : 'whatsapp.field.wabaIdHint')}</span>
+        </div>
+        {gateway ? (
+          <div className="field">
+            <label htmlFor="wa-template-token">{t('whatsapp.field.templateToken')}</label>
+            <PasswordInput id="wa-template-token" className="input mono" value={templateToken} onChange={(event) => setTemplateToken(event.target.value)} autoComplete="off" placeholder={channel?.whatsapp?.templateTokenHint && !dropToken ? `${t('channel.keepSecret')} (${channel.whatsapp.templateTokenHint})` : 'EAA…'} />
+            <span className="hint">{t('whatsapp.field.templateTokenHint')}</span>
+            {channel?.whatsapp?.templateTokenHint ? (
+              <label className="check small">
+                <input type="checkbox" checked={dropToken} onChange={(event) => setDropToken(event.target.checked)} />
+                {t('whatsapp.field.templateTokenDrop')}
+              </label>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
 
       <div className="field">
         <span className="label">{t('whatsapp.field.contacts')}</span>
@@ -401,6 +455,7 @@ function WhatsAppForm({ data, channel, onDone }: { data: BotDetail; channel: Cha
         </button>
       </div>
       <FormResultLine result={result} />
+      {templates ? <TemplatesLine read={templates} /> : null}
     </form>
   );
 }
@@ -704,6 +759,7 @@ export function BotChannels({ data }: { data: BotDetail }) {
   const slack = data.channels.filter((channel) => channel.provider === 'slack');
   const numbers = data.channels.filter((channel) => channel.provider === 'whatsapp');
   const rooms = data.channels.filter((channel) => channel.provider === 'meet');
+  const sites = data.channels.filter((channel) => channel.provider === 'web');
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
   const show = (key: string) => setOpen((current) => new Set(current).add(key));
   const hide = (key: string) =>
@@ -722,6 +778,22 @@ export function BotChannels({ data }: { data: BotDetail }) {
   return (
     <div className="stack">
       <p className="small muted">{t('bots.channels.lede', { name: data.bot.name })}</p>
+      <Panel title={t('bots.provider.web')} icon="globe" actions={sites.length ? null : add('new-web', t('webchat.add'))}>
+        <div className="stack">
+          <p className="small muted">{t('webchat.lede')}</p>
+          {open.has('new-web') && !sites.length ? <WebForm data={data} channel={null} onDone={() => hide('new-web')} /> : null}
+          {sites.map((channel) =>
+            open.has(channel.id) ? (
+              <WebForm key={channel.id} data={data} channel={channel} onDone={() => hide(channel.id)} />
+            ) : (
+              <ChannelCard key={channel.id} data={data} channel={channel} title={channel.web?.settings.appearance.title || t('bots.provider.web')} summary={webSummary(channel, t)} onEdit={() => show(channel.id)}>
+                <WebInstall data={data} channel={channel} />
+              </ChannelCard>
+            ),
+          )}
+          {!sites.length && !open.has('new-web') ? <Empty title={t('webchat.empty')} body={t('webchat.emptyBody')} /> : null}
+        </div>
+      </Panel>
       <Panel title={t('bots.provider.slack')} icon="message" actions={add('new-slack', t('bots.slack.add'))}>
         <div className="stack">
           <p className="small muted">{t('bots.slack.lede')}</p>

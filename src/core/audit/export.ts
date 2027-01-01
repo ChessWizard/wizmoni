@@ -1,7 +1,14 @@
 import { z } from 'zod';
+import type { CloudId } from '../providers/registry';
 
-export const AUDIT_EXPORT_KINDS = ['gcs', 'bigquery', 'webhook', 'splunk', 'syslog'] as const;
+export const AUDIT_EXPORT_KINDS = ['gcs', 'bigquery', 's3', 'azblob', 'webhook', 'splunk', 'syslog'] as const;
 export type AuditExportKind = (typeof AUDIT_EXPORT_KINDS)[number];
+
+const EXPORT_CLOUD: Partial<Record<AuditExportKind, CloudId>> = { gcs: 'gcp', bigquery: 'gcp', s3: 'aws', azblob: 'azure' };
+
+/** The cloud whose connection opens a destination; null for the ones that need none. */
+export const exportCloud = (kind: AuditExportKind): CloudId | null => EXPORT_CLOUD[kind] ?? null;
+
 export const AUDIT_EXPORT_START = ['now', 'all'] as const;
 export type AuditExportStart = (typeof AUDIT_EXPORT_START)[number];
 export const SYSLOG_FACILITIES = { auth: 4, authpriv: 10, audit: 13, local0: 16, local1: 17, local2: 18, local3: 19, local4: 20, local5: 21, local6: 22, local7: 23 } as const;
@@ -11,8 +18,11 @@ export const EXPORT_SETTLE_MS = 15_000;
 export const EXPORT_MAX_BATCHES = 20;
 export const EXPORT_ALERT_FAILURES = 5;
 
-const NAME = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,59}$/;
+const NAME = /^[\p{L}\p{N}][\p{L}\p{M}\p{N} ._-]{0,59}$/u;
 const BUCKET = /^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$/;
+const S3_BUCKET = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/;
+const STORAGE_ACCOUNT = /^[a-z0-9]{3,24}$/;
+const BLOB_CONTAINER = /^(?!.*--)[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
 const GCP_PROJECT = /^[a-z][a-z0-9-]{4,28}[a-z0-9]$|^[a-z0-9.-]+:[a-z][a-z0-9-]{4,28}[a-z0-9]$/;
 const DATASET = /^[A-Za-z0-9_]{1,1024}$/;
 const TABLE = /^[A-Za-z0-9_]{1,1024}$/;
@@ -38,16 +48,31 @@ const headerSchema = z.object({
   value: z.string().max(2000, 'auditExport.error.header'),
 });
 
+const prefixSchema = z
+  .string()
+  .trim()
+  .max(200, 'auditExport.error.prefix')
+  .regex(/^[A-Za-z0-9._\-/]*$/, 'auditExport.error.prefix')
+  .transform((value) => value.replace(/^\/+|\/+$/g, ''))
+  .default('wizmoni/audit');
+
 export const gcsConfigSchema = z.object({
   kind: z.literal('gcs'),
   bucket: z.string().trim().regex(BUCKET, 'auditExport.error.bucket'),
-  prefix: z
-    .string()
-    .trim()
-    .max(200, 'auditExport.error.prefix')
-    .regex(/^[A-Za-z0-9._\-/]*$/, 'auditExport.error.prefix')
-    .transform((value) => value.replace(/^\/+|\/+$/g, ''))
-    .default('wizmoni/audit'),
+  prefix: prefixSchema,
+});
+
+export const s3ConfigSchema = z.object({
+  kind: z.literal('s3'),
+  bucket: z.string().trim().regex(S3_BUCKET, 'auditExport.error.bucket'),
+  prefix: prefixSchema,
+});
+
+export const azblobConfigSchema = z.object({
+  kind: z.literal('azblob'),
+  account: z.string().trim().regex(STORAGE_ACCOUNT, 'auditExport.error.account'),
+  container: z.string().trim().regex(BLOB_CONTAINER, 'auditExport.error.container'),
+  prefix: prefixSchema,
 });
 
 export const bigqueryConfigSchema = z.object({
@@ -100,7 +125,7 @@ export const syslogConfigSchema = z.object({
   ca: z.string().max(20_000).default(''),
 });
 
-export const auditExportConfigSchema = z.discriminatedUnion('kind', [gcsConfigSchema, bigqueryConfigSchema, webhookConfigSchema, splunkConfigSchema, syslogConfigSchema]);
+export const auditExportConfigSchema = z.discriminatedUnion('kind', [gcsConfigSchema, bigqueryConfigSchema, s3ConfigSchema, azblobConfigSchema, webhookConfigSchema, splunkConfigSchema, syslogConfigSchema]);
 export type AuditExportConfig = z.infer<typeof auditExportConfigSchema>;
 
 export const auditExportInputSchema = z
@@ -135,10 +160,6 @@ export function mergeSecrets(kind: AuditExportKind, previous: ExportSecrets | nu
   return out;
 }
 
-export function usesCredential(kind: AuditExportKind): boolean {
-  return kind === 'gcs' || kind === 'bigquery';
-}
-
 export function needsSecret(kind: AuditExportKind): boolean {
   return kind === 'splunk';
 }
@@ -155,6 +176,10 @@ export function destinationOf(config: AuditExportConfig): string {
       return `gs://${config.bucket}/${config.prefix ? `${config.prefix}/` : ''}`;
     case 'bigquery':
       return `${config.project}.${config.dataset}.${config.table}`;
+    case 's3':
+      return `s3://${config.bucket}/${config.prefix ? `${config.prefix}/` : ''}`;
+    case 'azblob':
+      return `${config.account}/${config.container}/${config.prefix ? `${config.prefix}/` : ''}`;
     case 'webhook':
     case 'splunk':
       try {

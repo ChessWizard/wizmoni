@@ -1,10 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useState, useTransition } from 'react';
+import { useCallback, useState } from 'react';
 import type { EntryType } from '@/core/environments/model';
 import { ENTRY_TYPES, kindOf } from '@/core/environments/model';
 import type { PlannedChange } from '@/core/environments/plan';
-import type { FoundValue, TargetPreview } from '@/services/environments/deliver';
 import type { EnvironmentView, EnvironmentsData, TargetView } from '@/services/environments/view';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
@@ -13,11 +12,11 @@ import { Icon } from '@/shared/ui/icons';
 import { Modal } from '@/shared/ui/interactive';
 import { Chip, Notice } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
-import { adoptValuesAction, foundValuesAction, previewTargetAction } from '../actions';
+import { foundValuesAction, previewTargetAction } from '../actions';
+import { mayWrite } from '../bring';
 import type { Flash } from './env-bits';
-import { ApprovalFields, ErrorLine, NameList, SubmitButton, TargetMark, useChange } from './env-bits';
+import { ApprovalFields, ErrorLine, NameList, SubmitButton, TargetMark, useAsked, useChange } from './env-bits';
 
-type Loaded = { preview: TargetPreview; warnings: string[]; containers: string[] };
 const MARK = { add: '+', change: '~', remove: '−', same: '=' } as const;
 
 function ChangeRow({ change, notes }: { change: PlannedChange; notes: string[] }) {
@@ -44,101 +43,58 @@ function ChangeRow({ change, notes }: { change: PlannedChange; notes: string[] }
   );
 }
 
-function Adopt({ data, target, onDone }: { data: EnvironmentsData; target: TargetView; onDone: (names: string[]) => void }) {
+function Adopt({ data, environment, target, onDone }: { data: EnvironmentsData; environment: EnvironmentView; target: TargetView; onDone: (flash: Flash) => void }) {
   const t = useTranslator();
-  const [found, setFound] = useState<FoundValue[] | null>(null);
+  const ask = useCallback(() => foundValuesAction(data.project.id, target.id), [data.project.id, target.id]);
+  const { answer, failure } = useAsked(ask);
   const [types, setTypes] = useState<Record<string, EntryType>>({});
   const [skipped, setSkipped] = useState<Record<string, boolean>>({});
-  const [failure, setFailure] = useState<{ error: string; detail?: string } | null>(null);
-  const [pending, start] = useTransition();
-  useEffect(() => {
-    let live = true;
-    void foundValuesAction(data.project.id, target.id).then((outcome) => {
-      if (!live) return;
-      if ('error' in outcome) setFailure(outcome);
-      else setFound(outcome.values.filter((item) => !item.known));
-    });
-    return () => {
-      live = false;
-    };
-  }, [data.project.id, target.id]);
-  const rows = (found ?? []).map((item) => ({ ...item, type: types[item.name] ?? item.type }));
-  const picks = rows.filter((row) => row.readable && !skipped[row.name]);
+  const change = useChange(data, environment, onDone);
+  const allowed = (type: EntryType) => mayWrite(data.rights, type) && (kindOf(type) === 'variable' || target.secrets);
+  const rows = (answer?.values ?? []).filter((item) => !item.known).map((item) => ({ ...item, type: types[item.name] ?? item.type }));
+  const readable = rows.filter((row) => row.readable).map((row) => ({ ...row, on: allowed(row.type) && !skipped[row.name] }));
+  const picks = readable.filter((row) => row.on);
   const unreadable = rows.filter((row) => !row.readable);
   return (
     <div className="env-adopt">
       <p className="small muted">{t('env.adopt.lede')}</p>
-      {found === null && !failure ? <p className="small muted">{t('common.loading')}</p> : null}
+      {!answer && !failure ? <p className="small muted">{t('common.loading')}</p> : null}
       <ul className="env-import">
-        {rows
-          .filter((row) => row.readable)
-          .map((row) => (
-            <li key={row.name} className={cn(skipped[row.name] && 'is-off')}>
-              <input type="checkbox" checked={!skipped[row.name]} aria-label={row.name} onChange={(event) => setSkipped((current) => ({ ...current, [row.name]: !event.target.checked }))} />
-              <span className="mono small break env-import-text">{row.name}</span>
-              <SelectBox className="select select-sm" aria-label={t('env.entry.type')} value={row.type} onChange={(event) => setTypes((current) => ({ ...current, [row.name]: event.target.value as EntryType }))}>
-                {ENTRY_TYPES.map((type) => (
-                  <option key={type} value={type} disabled={kindOf(type) === 'secret' ? !target.secrets || !data.rights.secretValues : false}>
-                    {t(`env.type.${type}`)}
-                  </option>
-                ))}
-              </SelectBox>
-            </li>
-          ))}
+        {readable.map((row) => (
+          <li key={row.name} className={cn(!row.on && 'is-off')}>
+            <input type="checkbox" checked={row.on} disabled={!allowed(row.type)} aria-label={row.name} onChange={(event) => setSkipped((current) => ({ ...current, [row.name]: !event.target.checked }))} />
+            <span className="mono small break env-import-text">{row.name}</span>
+            <SelectBox className="select select-sm" aria-label={t('env.entry.type')} value={row.type} onChange={(event) => setTypes((current) => ({ ...current, [row.name]: event.target.value as EntryType }))}>
+              {ENTRY_TYPES.map((type) => (
+                <option key={type} value={type} disabled={!allowed(type)}>
+                  {t(`env.type.${type}`)}
+                </option>
+              ))}
+            </SelectBox>
+          </li>
+        ))}
       </ul>
       {unreadable.length ? (
         <p className="xs muted">
           {t('env.adopt.unreadable')} <NameList names={unreadable.map((row) => row.name)} />
         </p>
       ) : null}
-      <ErrorLine {...(failure ?? { error: null })} />
-      <button
-        type="button"
-        className="btn btn-sm btn-primary"
-        disabled={!picks.length || pending}
-        onClick={() =>
-          start(async () => {
-            const outcome = await adoptValuesAction(
-              data.project.id,
-              target.id,
-              picks.map((row) => ({ name: row.name, type: row.type })),
-            );
-            if ('error' in outcome) setFailure(outcome);
-            else onDone(outcome.names);
-          })
-        }
-      >
+      {picks.length ? <ApprovalFields environment={environment} owner={data.rights.owner} value={change.options} onChange={change.setOptions} /> : null}
+      <ErrorLine {...(change.failure ?? failure ?? { error: null })} />
+      <SubmitButton pending={change.pending} disabled={!picks.length} asks={change.asks} icon="download" onClick={() => change.run({ op: 'adopt', targetId: target.id, picks: picks.map((row) => ({ name: row.name, type: row.type })) })}>
         {t('env.adopt.submit', { count: picks.length })}
-      </button>
+      </SubmitButton>
     </div>
   );
 }
 
 export function DeliveryDialog({ data, environment, target, readOnly = false, onClose, onDone }: { data: EnvironmentsData; environment: EnvironmentView; target: TargetView; readOnly?: boolean; onClose: () => void; onDone: (flash: Flash) => void }) {
   const t = useTranslator();
-  const [loaded, setLoaded] = useState<Loaded | null>(null);
-  const [failure, setFailure] = useState<{ error: string; detail?: string } | null>(null);
+  const ask = useCallback(() => previewTargetAction(data.project.id, target.id), [data.project.id, target.id]);
+  const { answer: loaded, failure, again } = useAsked(ask);
   const [adopting, setAdopting] = useState(false);
   const [showSame, setShowSame] = useState(false);
   const change = useChange(data, environment, onDone);
-  const load = useCallback(async () => {
-    setFailure(null);
-    setLoaded(null);
-    const outcome = await previewTargetAction(data.project.id, target.id);
-    if ('error' in outcome) setFailure(outcome);
-    else setLoaded(outcome);
-  }, [data.project.id, target.id]);
-  useEffect(() => {
-    let live = true;
-    void previewTargetAction(data.project.id, target.id).then((outcome) => {
-      if (!live) return;
-      if ('error' in outcome) setFailure(outcome);
-      else setLoaded(outcome);
-    });
-    return () => {
-      live = false;
-    };
-  }, [data.project.id, target.id]);
   const plan = loaded?.preview;
   const count = (action: PlannedChange['action']) => plan?.changes.filter((item) => item.action === action).length ?? 0;
   const pending = plan?.changes.filter((item) => item.action !== 'same') ?? [];
@@ -161,7 +117,7 @@ export function DeliveryDialog({ data, environment, target, readOnly = false, on
           <button type="button" className="btn btn-ghost" onClick={onClose}>
             {t('common.close')}
           </button>
-          {mayDeliver && pending.length ? (
+          {mayDeliver && pending.length && !adopting ? (
             <SubmitButton pending={change.pending} disabled={blocked.length > 0} asks={change.asks} icon="send" onClick={() => change.run({ op: 'deliver', targetId: target.id })}>
               {t('env.deliver.submit', { count: pending.length })}
             </SubmitButton>
@@ -179,7 +135,7 @@ export function DeliveryDialog({ data, environment, target, readOnly = false, on
         ) : null}
         <ErrorLine {...(failure ?? { error: null })} />
         {failure ? (
-          <button type="button" className="btn btn-sm" onClick={() => void load()}>
+          <button type="button" className="btn btn-sm" onClick={again}>
             {t('common.retry')}
           </button>
         ) : null}
@@ -209,6 +165,11 @@ export function DeliveryDialog({ data, environment, target, readOnly = false, on
                 {t('env.warning.shadowed')} <NameList names={plan.shadowed} />
               </Notice>
             ) : null}
+            {plan.empty.length ? (
+              <Notice tone="warn">
+                {t('env.deliver.empty')} <NameList names={plan.empty} />
+              </Notice>
+            ) : null}
             {pending.length ? (
               <ul className="env-changes">
                 {pending.map((item) => (
@@ -228,21 +189,21 @@ export function DeliveryDialog({ data, environment, target, readOnly = false, on
               <div className="env-unmanaged">
                 <div className="row spread wrap">
                   <p className="small">{t('env.deliver.unmanaged', { count: plan.unmanaged.length })}</p>
-                  {!readOnly && data.rights.sync && data.rights.secretsView && !environment.protected ? (
-                    <button type="button" className="btn btn-sm" onClick={() => setAdopting((current) => !current)}>
-                      <Icon name="download" size={14} />
-                      {t('env.adopt.open')}
+                  {!readOnly && data.rights.sync && data.rights.secretValues ? (
+                    <button type="button" className={cn('btn btn-sm', adopting && 'btn-ghost')} onClick={() => setAdopting((current) => !current)}>
+                      {adopting ? null : <Icon name="download" size={14} />}
+                      {adopting ? t('common.cancel') : t('env.adopt.open')}
                     </button>
                   ) : null}
                 </div>
                 {adopting ? (
-                  <Adopt data={data} target={target} onDone={(names) => onDone({ tone: 'ok', text: t('env.adopt.done', { count: names.length }) })} />
+                  <Adopt data={data} environment={environment} target={target} onDone={onDone} />
                 ) : (
                   <NameList names={plan.unmanaged.map((item) => item.name)} max={12} />
                 )}
               </div>
             ) : null}
-            {pending.length && mayDeliver ? <ApprovalFields environment={environment} owner={data.rights.owner} value={change.options} onChange={change.setOptions} /> : null}
+            {pending.length && mayDeliver && !adopting ? <ApprovalFields environment={environment} owner={data.rights.owner} value={change.options} onChange={change.setOptions} /> : null}
             {pending.length && !mayDeliver && !readOnly ? <p className="small muted">{t('env.deliver.noRight')}</p> : null}
             <ErrorLine {...(change.failure ?? { error: null })} />
           </>

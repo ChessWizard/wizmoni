@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import type { Attempt, TriedAttempt } from '@/core/claude/attempts';
-import { StructuredFailure, failureReason, nextAttempt } from '@/core/claude/attempts';
+import { failureReason, nextAttempt, saidInstead, StructuredFailure } from '@/core/claude/attempts';
 import type { OutputLanguage } from '@/core/claude/prompts';
 import { resolveChoice } from '@/core/claude/processes';
 import { analysisEngine, languageOf } from '@/core/claude/scopes';
@@ -180,7 +180,7 @@ export async function analyzePull(request: { projectId: string; userId: string; 
           model: scope.model,
           effort: attempt.effort,
         });
-        if (!outcome.result) throw new StructuredFailure(outcome.text.trim().slice(0, 400) || 'Claude returned no analysis.', 'shape');
+        if (!outcome.result) throw new StructuredFailure(saidInstead(outcome.text) || 'Claude returned no analysis.', 'shape');
         const impact = impactOf(outcome.result, known, files);
         const model = outcome.model ?? scope.model;
         await prisma.analysis.update({

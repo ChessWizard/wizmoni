@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import { saidInstead, toldFailure } from '@/core/claude/attempts';
 import type { EngineFile } from '@/core/files/claude';
 import type { HelpDesignDraft } from '@/core/help-design/claude';
 import { HELP_DESIGN_JSON_SCHEMA, HELP_DESIGN_JSON_SHAPE, cleanDesignDraft, designContext, designInstruction, helpDesignDraftSchema } from '@/core/help-design/claude';
@@ -96,7 +97,7 @@ async function record<T>(input: { projectId: string; centerId: string; userId: s
   } catch (error) {
     const message = describeError(error);
     await prisma.analysis.update({ where: { id: row.id }, data: { status: 'FAILED', finishedAt: new Date(), error: message } });
-    return { error: message, analysisId: row.id };
+    return { error: toldFailure(error), analysisId: row.id };
   }
 }
 
@@ -117,7 +118,7 @@ export async function designHelpWithClaude(request: { centerId: string; userId: 
   const result = await record({ projectId: center.projectId, centerId: center.id, userId: request.userId, engine: target.engine, model: scope.model, effort: scope.effort, language, label: request.prompt }, async () => {
     const outcome = await structuredCall({ target: target.target, files: request.files, schema: helpDesignDraftSchema, jsonSchema: HELP_DESIGN_JSON_SCHEMA, jsonShape: HELP_DESIGN_JSON_SHAPE, context, instruction: designInstruction(subject, request.current !== null), model: scope.model, effort: scope.effort });
     const draft = outcome.result as HelpDesignDraft | null;
-    if (!draft) throw new Error(outcome.text.trim().slice(0, 400) || 'Claude returned no design.');
+    if (!draft) throw new Error(saidInstead(outcome.text) || 'Claude returned no design.');
     const design = cleanDesignDraft(draft, { base: request.current ?? base, language, languages, sections: center.sections.map((section) => section.slug) });
     const text = [draft.summary, '', `mode: ${design.mode}, font: ${design.font}/${design.headingFont}, radius: ${design.radius}, accent: ${design.light.accent}`, `blocks: ${design.blocks.map((block) => block.type).join(', ')}`].join('\n').trim();
     return { value: { design, summary: draft.summary }, model: outcome.model, summary: draft.summary || 'Help center design', text };

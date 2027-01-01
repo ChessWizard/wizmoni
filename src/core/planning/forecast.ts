@@ -43,6 +43,7 @@ export const FORECAST_METRICS: Record<ResourceKind, ForecastMetric[]> = {
   postgres: [
     { key: 'pg.connections_pct', unit: 'pct', limit: { type: 'const', value: 100 } },
     { key: 'pg.wraparound_pct', unit: 'pct', limit: { type: 'const', value: 100 } },
+    { key: 'platform.disk_pct', unit: 'pct', limit: { type: 'const', value: 100 } },
     { key: 'pg.bytes', unit: 'bytes', limit: null },
     { key: 'pg.tps', unit: 'rate', limit: null },
   ],

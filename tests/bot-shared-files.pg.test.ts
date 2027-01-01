@@ -49,7 +49,7 @@ describe.skipIf(!url)('files sent to bots on PostgreSQL', () => {
     },
     send: async (_to, payload) => {
       texts.push(JSON.stringify(payload));
-      return `wamid.f.${suffix}.${(ids += 1)}`;
+      return { id: `wamid.f.${suffix}.${(ids += 1)}`, held: false };
     },
     markRead: async () => undefined,
     media: async ({ id, number }) => {
@@ -118,13 +118,26 @@ describe.skipIf(!url)('files sent to bots on PostgreSQL', () => {
     await say({ type: 'document', reply: { type: 'media', media: 'document', id: 'pdf1', caption: '', name: 'offer.pdf', mediaType: 'application/pdf' } });
     expect(fake.asked[0]).toMatchObject({ question: FILE_WITHOUT_WORDS, files: ['offer.pdf:pdf'] });
     await say({ type: 'audio', reply: { type: 'media', media: 'audio', id: 'v1', caption: '', name: '', mediaType: 'audio/ogg; codecs=opus' } });
-    await say({ type: 'location', reply: { type: 'location', lat: 1, lng: 2, address: '' } });
     await photo('gone', 'What is this?');
     expect(fake.asked).toHaveLength(1);
-    expect(texts.slice(1)).toEqual(['I can read text, photos, PDF files and documents. Please write your question.', 'I can read text, photos, PDF files and documents. Please write your question.', 'I could not open this file. Please send it again or write your question.']);
+    expect(texts.slice(1)).toEqual(['I can read text, photos, PDF files and documents. Please write your question.', 'I could not open this file. Please send it again or write your question.']);
     const notes = (await messages()).filter((message) => message.role === 'note');
     expect(notes).toHaveLength(1);
     expect(notes[0]).toMatchObject({ text: 'the media is gone', meta: { event: 'fileRefused', problem: 'failed', name: 'photo.png' } });
+  });
+
+  it('puts a place, a contact card, an order and form answers into words', async () => {
+    const { say, messages } = await whatsapp();
+    await say({ type: 'location', reply: { type: 'location', lat: 40.99, lng: 29.02, address: 'Acme Store, Istanbul' } });
+    await say({ type: 'contacts', reply: { type: 'contact', name: 'Mehmet', phone: '+90 555 000 11 22' } });
+    await say({ type: 'order', reply: { type: 'order', items: '2 × MUG-1', total: '20 USD', note: 'Gift wrap please' } });
+    await say({ type: 'interactive', reply: { type: 'form', token: 'x', values: { flow_token: 'x', size: 'L', gift: true } } });
+    const words = ['Location: Acme Store, Istanbul (40.99, 29.02)', 'Contact card: Mehmet, +90 555 000 11 22', 'Order: 2 × MUG-1\nTotal: 20 USD\nGift wrap please', 'Form answers:\n- size: L\n- gift: Yes'];
+    expect(fake.asked.map((call) => call.question)).toEqual(words);
+    expect((await messages()).filter((message) => message.role === 'user').map((message) => message.text)).toEqual(words);
+    await say({ type: 'unsupported' });
+    expect(fake.asked).toHaveLength(4);
+    expect(texts.at(-1)).toBe('I can read text, photos, PDF files and documents. Please write your question.');
   });
 
   it('never opens a file when the bot is told not to', async () => {

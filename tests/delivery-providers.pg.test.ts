@@ -67,7 +67,7 @@ const gl = {
 };
 
 function pipeline(id: number, patch: Record<string, unknown>) {
-  return { id, iid: id - 500, status: 'success', ref: 'main', sha: SHA_A, source: 'push', web_url: `https://gitlab.example.com/platform/payments-api/-/pipelines/${id}`, user: { username: 'ada' }, created_at: ago(90_000_000), started_at: ago(90_000_000), finished_at: ago(86_400_000), updated_at: ago(86_400_000), ...patch };
+  return { id, iid: id - 500, status: 'success', ref: 'main', sha: SHA_A, source: 'push', web_url: `https://gitlab.example.com/platform/payments-api/-/pipelines/${id}`, user: { username: 'wizard' }, created_at: ago(90_000_000), started_at: ago(90_000_000), finished_at: ago(86_400_000), updated_at: ago(86_400_000), ...patch };
 }
 
 function job(id: number, name: string, stage: string, status: string, pipelineId: number) {
@@ -75,7 +75,7 @@ function job(id: number, name: string, stage: string, status: string, pipelineId
 }
 
 function deployment(id: number, jobId: number, pipelineId: number, sha: string, finishedAt: string) {
-  return { id, status: 'success', environment: 'production', sha, ref: 'main', user: { username: 'ada' }, created_at: finishedAt, updated_at: finishedAt, deployable: { id: jobId, name: 'deploy', finished_at: finishedAt, pipeline: { id: pipelineId, sha, ref: 'main', web_url: `https://gitlab.example.com/platform/payments-api/-/pipelines/${pipelineId}` } } };
+  return { id, status: 'success', environment: 'production', sha, ref: 'main', user: { username: 'wizard' }, created_at: finishedAt, updated_at: finishedAt, deployable: { id: jobId, name: 'deploy', finished_at: finishedAt, pipeline: { id: pipelineId, sha, ref: 'main', web_url: `https://gitlab.example.com/platform/payments-api/-/pipelines/${pipelineId}` } } };
 }
 
 function gitlab(call: Call): Response {
@@ -134,14 +134,14 @@ function argoApp() {
       resources: [{ group: 'apps', kind: 'Deployment', namespace: 'orders', name: 'api', syncWave: 0 }],
       history: [
         { id: 1, revision: SHA_A, deployStartedAt: h1Start, deployedAt: h1End, initiatedBy: { automated: true }, source: { repoURL: 'https://git.example.com/orders.git', targetRevision: 'main' } },
-        { id: 2, revision: SHA_B, deployStartedAt: h2Start, deployedAt: h2End, initiatedBy: { username: 'ada' }, source: { repoURL: 'https://git.example.com/orders.git', targetRevision: 'main' } },
+        { id: 2, revision: SHA_B, deployStartedAt: h2Start, deployedAt: h2End, initiatedBy: { username: 'wizard' }, source: { repoURL: 'https://git.example.com/orders.git', targetRevision: 'main' } },
       ],
       operationState: {
         phase: 'Succeeded',
         message: 'successfully synced (all tasks run)',
         startedAt: h2Start,
         finishedAt: h2End,
-        operation: { initiatedBy: { username: 'ada' }, sync: { revision: SHA_B } },
+        operation: { initiatedBy: { username: 'wizard' }, sync: { revision: SHA_B } },
         syncResult: {
           revision: SHA_B,
           resources: [
@@ -262,7 +262,7 @@ describe.skipIf(!url)('Delivery providers on PostgreSQL with fake GitLab and Arg
     const first = await prisma.pipelineRun.findFirstOrThrow({ where: { repositoryId: added.id, externalId: '501' } });
     const markers = await prisma.deployMarker.findMany({ where: { projectId: project.id } });
     expect(markers).toHaveLength(1);
-    expect(markers[0]).toMatchObject({ resourceId: payments.id, source: 'gitlab', revision: SHA_A.slice(0, 12), author: 'ada', pipelineRunId: first.id, externalRef: 'gitlab:deployment:71:7001' });
+    expect(markers[0]).toMatchObject({ resourceId: payments.id, source: 'gitlab', revision: SHA_A.slice(0, 12), author: 'wizard', pipelineRunId: first.id, externalRef: 'gitlab:deployment:71:7001' });
     await pipelines.syncRepository(added.id);
     expect(await prisma.deployMarker.count({ where: { projectId: project.id } })).toBe(1);
 

@@ -1,71 +1,46 @@
-import type { ApiConfig, ClickHouseConfig, NatsConfig, PostgresConfig, ProxyConfig, RedisConfig, WebappConfig, ZitadelConfig } from '@/core/resources/kinds';
-import { isHttpAddress } from '@/core/resources/kinds';
-import type { ResourceDerived } from '@/core/resources/derived';
-import type { CheckOutcome, ScanDepth } from '@/core/security/checks';
-import { skipped } from '@/core/security/checks';
-import type { ZitadelFacts } from '@/core/security/products';
-import { adminOutcome, publicRunOutcome, rateLimitOutcome, versionOutcomes, zitadelOutcomes } from '@/core/security/products';
-import type { RuntimeFacts } from '@/core/security/runtime';
-import { cloudRunFacts, dockerFacts, identityOutcome, instanceFacts, instanceOutcomes, podFacts, runtimeOutcomes } from '@/core/security/runtime';
-import type { ProbeFound, SiteFacts } from '@/core/security/sites';
-import { FOREIGN_ORIGIN, PROBE_BYTES, SCAN_AGENT, SITE_PROBES, siteOutcomes } from '@/core/security/sites';
-import type { ClickHouseUser, NatsFacts, PostgresAccessRule } from '@/core/security/stores';
-import { addressOutcome, clickhouseOutcomes, natsOutcomes, postgresOutcomes, redisOutcomes, transportOutcome } from '@/core/security/stores';
-import type { VersionProduct } from '@/core/security/versions';
-import { describeError } from '@/core/format/errors';
 import { varzSchema } from '@/core/nats/monitor';
+import type { ResourceDerived } from '@/core/resources/derived';
+import type { ClickHouseConfig, NatsConfig, PostgresConfig, ProxyConfig, RedisConfig, WebappConfig, ZitadelConfig } from '@/core/resources/kinds';
+import type { CheckOutcome } from '@/core/security/checks';
+import { skipped } from '@/core/security/checks';
+import { INPUT_CHECKS } from '@/core/security/inputs';
+import type { ZitadelFacts } from '@/core/security/products';
+import { adminOutcome, rateLimitOutcome, versionOutcomes, zitadelOutcomes } from '@/core/security/products';
+import { PROXY_CONFIG_CHECKS, proxyConfigOutcomes } from '@/core/security/proxy-config';
+import { runtimeOutcomes } from '@/core/security/runtime';
+import { PROBE_CHECKS, siteOutcomes } from '@/core/security/sites';
+import type { ClickHouseUser, NatsFacts, PostgresAccessRule } from '@/core/security/stores';
+import { addressOutcome, clickhouseOutcomes, natsOutcomes, postgresOutcomes, redisOutcomes, redisUsers, transportOutcome } from '@/core/security/stores';
+import type { VersionProduct } from '@/core/security/versions';
+import { vulnerableOutcome } from '@/core/security/vulnerabilities';
 import { chQuery, clickhouseAccess } from '@/services/clickhouse/client';
-import { containersOf, dockerGet } from '@/services/docker/engine';
-import { gcpFetch } from '@/services/gcp/auth';
-import { cloudRunPath, cloudRunResource } from '@/services/gcp/run';
 import type { Reachable } from '@/services/hosts/access';
-import { workloadOf } from '@/services/kubernetes/api';
 import { stateOf } from '@/services/live/views';
 import { monitorAccess } from '@/services/nats/monitor';
-import { isPublicHost } from '@/services/net/address';
-import { dialTls, isTunnelledUrl } from '@/services/net/dial';
-import type { TlsMaterial } from '@/services/net/http';
+import { isTunnelledUrl } from '@/services/net/dial';
 import { httpCall, httpJson } from '@/services/net/http';
 import { postgresAccess, withClient } from '@/services/postgres/client';
 import { proxyConfigReadable, readProxyConfig } from '@/services/proxies/config';
 import { RespError, redisCommands } from '@/services/redis/client';
-import { inBatches } from '@/services/webapps/read';
 import { listAdmins, searchTokens } from '@/services/zitadel/directory';
 import { readPolicies } from '@/services/zitadel/monitor';
-
-export interface GatherContext {
-  target: Reachable;
-  now: number;
-  depth: ScanDepth;
-  marker: string;
-  chosen: ReadonlySet<string>;
-}
-
-export interface Gatherer {
-  keys: readonly string[];
-  run: (context: GatherContext) => Promise<CheckOutcome[]>;
-}
-
-function scanAgent(context: GatherContext): string {
-  return `${SCAN_AGENT}/${context.marker}`;
-}
-
-async function outsideOf(url: string): Promise<boolean | null> {
-  if (isTunnelledUrl(url)) return false;
-  return isPublicHost(url);
-}
+import type { GatherContext, Gatherer } from './context';
+import { outsideOf, scanAgent } from './context';
+import { portsGather } from './port-reads';
+import { runtimeRead } from './runtime-reads';
+import { readSites, siteTls, sitesOf } from './site-reads';
 
 function hostText(host: string): string {
   return host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
 }
 
-interface StoreAddress {
+export interface StoreAddress {
   url: string;
   shown: string;
   encrypted: boolean;
 }
 
-function storeAddress(target: Reachable): StoreAddress | null {
+export function storeAddress(target: Pick<Reachable, 'kind' | 'config'>): StoreAddress | null {
   switch (target.kind) {
     case 'postgres': {
       const config = target.config as PostgresConfig;
@@ -106,7 +81,7 @@ async function readPostgres(target: Reachable) {
         return null;
       }
     };
-    const settings = (await maybe(`SELECT name, setting FROM pg_settings WHERE name IN ('password_encryption', 'log_connections', 'ssl')`, (rows) => Object.fromEntries(rows.map((row) => [String(row.name), String(row.setting ?? '')])))) ?? {};
+    const settings = (await maybe(`SELECT name, setting FROM pg_settings WHERE name IN ('password_encryption', 'log_connections', 'ssl', 'ssl_min_protocol_version')`, (rows) => Object.fromEntries(rows.map((row) => [String(row.name), String(row.setting ?? '')])))) ?? {};
     const rules = await maybe(
       `SELECT type, database, user_name, address, netmask, auth_method FROM pg_hba_file_rules WHERE error IS NULL`,
       (rows) =>
@@ -127,42 +102,84 @@ async function readPostgres(target: Reachable) {
       `SELECT a.usename, coalesce(a.application_name, '') AS app, r.rolsuper, count(*)::int AS n FROM pg_stat_activity a JOIN pg_roles r ON r.rolname = a.usename WHERE a.backend_type = 'client backend' AND a.pid <> pg_backend_pid() GROUP BY 1, 2, 3 ORDER BY 4 DESC LIMIT 200`,
       (rows) => rows.map((row) => ({ user: String(row.usename), application: String(row.app), superuser: row.rolsuper === true, count: Number(row.n) })).filter((row) => !TOOLS.test(row.application)),
     );
+    const strongRoles = await maybe(
+      `SELECT m.rolname AS name, g.rolname AS granted FROM pg_auth_members a JOIN pg_roles m ON m.oid = a.member JOIN pg_roles g ON g.oid = a.roleid WHERE g.rolname IN ('pg_read_server_files', 'pg_write_server_files', 'pg_execute_server_program') AND NOT m.rolsuper AND m.rolname !~ '^pg_'
+       UNION ALL SELECT rolname, 'CREATEROLE' FROM pg_roles WHERE rolcreaterole AND rolcanlogin AND NOT rolsuper AND rolname !~ '^pg_'
+       UNION ALL SELECT rolname, 'BYPASSRLS' FROM pg_roles WHERE rolbypassrls AND rolcanlogin AND NOT rolsuper AND rolname !~ '^pg_'`,
+      (rows) => {
+        const held = new Map<string, string[]>();
+        for (const row of rows) held.set(String(row.name), [...(held.get(String(row.name)) ?? []), String(row.granted)]);
+        return [...held.entries()].map(([name, rights]) => ({ name, rights }));
+      },
+    );
     const link = await maybe(`SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()`, (rows) => (rows[0] ? rows[0].ssl === true : null));
     const plainClients = await maybe(
       `SELECT count(*)::int AS n FROM pg_stat_ssl s JOIN pg_stat_activity a USING (pid) WHERE s.ssl IS FALSE AND a.pid <> pg_backend_pid() AND a.client_addr IS NOT NULL AND NOT (a.client_addr <<= '127.0.0.0/8'::inet OR a.client_addr = '::1'::inet)`,
       (rows) => Number(rows[0]?.n ?? 0),
     );
     const databases = (await maybe(`SELECT datname FROM pg_database WHERE datallowconn AND NOT datistemplate AND has_database_privilege(datname, 'CONNECT') ORDER BY pg_database_size(datname) DESC LIMIT 10`, (rows) => rows.map((row) => String(row.datname)))) ?? [config.database];
-    return { settings, rules, roles, weakUsers, clients, link, plainClients, databases };
+    return { settings, rules, roles, weakUsers, clients, strongRoles, link, plainClients, databases };
   });
 }
 
-async function openSchemasOf(target: Reachable, databases: readonly string[]): Promise<string[] | null> {
+const OWN_SCHEMAS = `n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast') AND n.nspname !~ '^pg_temp'`;
+const IN_EXTENSION = (catalog: string, id: string) => `EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = '${catalog}'::regclass AND d.objid = ${id} AND d.deptype = 'e')`;
+
+interface DatabaseReads {
+  openSchemas: string[] | null;
+  definers: string[] | null;
+  publicTables: string[] | null;
+  extensions: string[] | null;
+}
+
+async function readDatabases(target: Reachable, databases: readonly string[]): Promise<DatabaseReads> {
   const config = target.config as PostgresConfig;
   const secret = target.secret as { password?: string; key?: string };
-  let read = 0;
-  const open: string[] = [];
+  const out: DatabaseReads = { openSchemas: null, definers: null, publicTables: null, extensions: null };
+  const put = (key: keyof DatabaseReads, items: string[]) => {
+    out[key] = [...(out[key] ?? []), ...items];
+  };
   for (const database of databases) {
+    const prefix = databases.length > 1 ? `${database}: ` : '';
     try {
-      const found = await withClient(postgresAccess(config, secret, database), async (client) => (await client.query(`SELECT has_schema_privilege('public', 'public', 'CREATE') AS open`)).rows[0]?.open === true, 5_000);
-      read += 1;
-      if (found) open.push(database);
+      await withClient(
+        postgresAccess(config, secret, database),
+        async (client) => {
+          const names = async (sql: string): Promise<string[] | null> => {
+            try {
+              return ((await client.query(sql)).rows as { name: string }[]).map((row) => `${prefix}${row.name}`);
+            } catch {
+              return null;
+            }
+          };
+          const open = await names(`SELECT 'public' AS name WHERE has_schema_privilege('public', 'public', 'CREATE')`);
+          if (open) put('openSchemas', open.length ? [database] : []);
+          const definers = await names(`SELECT n.nspname || '.' || p.proname AS name FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE p.prosecdef AND ${OWN_SCHEMAS} AND NOT EXISTS (SELECT 1 FROM unnest(coalesce(p.proconfig, '{}')) c WHERE c LIKE 'search_path=%') AND NOT ${IN_EXTENSION('pg_proc', 'p.oid')} ORDER BY 1 LIMIT 100`);
+          if (definers) put('definers', definers);
+          const tables = await names(`SELECT n.nspname || '.' || c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') AND ${OWN_SCHEMAS} AND EXISTS (SELECT 1 FROM aclexplode(c.relacl) a WHERE a.grantee = 0) AND NOT ${IN_EXTENSION('pg_class', 'c.oid')} ORDER BY 1 LIMIT 100`);
+          if (tables) put('publicTables', tables);
+          const extensions = await names(`SELECT extname AS name FROM pg_extension WHERE extname IN ('plpython3u', 'plpython2u', 'plpythonu', 'plperlu', 'pltclu', 'file_fdw', 'dblink', 'adminpack') UNION SELECT lanname FROM pg_language WHERE NOT lanpltrusted AND lanname NOT IN ('internal', 'c') ORDER BY 1`);
+          if (extensions) put('extensions', extensions.map((item) => (prefix ? `${item.slice(prefix.length)} (${database})` : item)));
+        },
+        8_000,
+      );
     } catch {
       continue;
     }
   }
-  return read ? open : null;
+  return out;
 }
 
-const POSTGRES_KEYS = ['security.postgres.trust', 'security.postgres.anywhere', 'security.postgres.weak_hash', 'security.postgres.superusers', 'security.postgres.public_schema', 'security.postgres.logging'];
+const DATABASE_KEYS = ['security.postgres.public_schema', 'security.postgres.definer', 'security.postgres.public_tables', 'security.postgres.extensions'];
+const POSTGRES_KEYS = ['security.postgres.trust', 'security.postgres.anywhere', 'security.postgres.weak_hash', 'security.postgres.superusers', 'security.postgres.logging', 'security.postgres.server_files', 'security.postgres.tls_version', ...DATABASE_KEYS];
 
 async function postgresGather(context: GatherContext): Promise<CheckOutcome[]> {
   const { target, chosen } = context;
   const address = storeAddress(target)!;
   const [facts, outside] = await Promise.all([readPostgres(target), outsideOf(address.url)]);
-  const openSchemas = chosen.has('security.postgres.public_schema') ? await openSchemasOf(target, facts.databases) : null;
+  const inside = await readDatabases(target, DATABASE_KEYS.some((key) => chosen.has(key)) ? facts.databases : []);
   return [
-    ...postgresOutcomes({ settings: facts.settings, rules: facts.rules, roles: facts.roles, weakUsers: facts.weakUsers, clients: facts.clients, plainClients: facts.plainClients, openSchemas }, outside),
+    ...postgresOutcomes({ settings: facts.settings, rules: facts.rules, roles: facts.roles, weakUsers: facts.weakUsers, clients: facts.clients, plainClients: facts.plainClients, strongRoles: facts.strongRoles, ...inside }, outside),
     addressOutcome({ address: address.shown, outside, encrypted: facts.link === true, tunnelled: isTunnelledUrl(address.url) }),
     transportOutcome({ encrypted: facts.link ?? address.encrypted, tunnelled: isTunnelledUrl(address.url), outside, serverOffers: facts.settings.ssl ? facts.settings.ssl === 'on' : null, plainClients: facts.plainClients, address: address.shown }),
   ];
@@ -184,13 +201,15 @@ async function redisAnswersAnyone(config: RedisConfig, key: string | undefined):
   }
 }
 
+const REDIS_SWITCHES = new Set(['enable-debug-command', 'enable-module-command', 'enable-protected-configs']);
+
 async function redisGather({ target }: GatherContext): Promise<CheckOutcome[]> {
   const config = target.config as RedisConfig;
   const secret = target.secret as { password?: string; key?: string };
   const address = storeAddress(target);
   if (!address) return [];
   const outside = await outsideOf(address.url);
-  const [mode, bind, who, account] = (await redisCommands(config, secret, [['CONFIG', 'GET', 'protected-mode'], ['CONFIG', 'GET', 'bind'], ['ACL', 'WHOAMI'], ['ACL', 'GETUSER', 'default']])).replies;
+  const [mode, bind, who, account, users, switches] = (await redisCommands(config, secret, [['CONFIG', 'GET', 'protected-mode'], ['CONFIG', 'GET', 'bind'], ['ACL', 'WHOAMI'], ['ACL', 'GETUSER', 'default'], ['ACL', 'LIST'], ['CONFIG', 'GET', 'enable-*']])).replies;
   const user = account instanceof RespError ? null : pairs(account);
   const flags = Array.isArray(account) ? account[account.indexOf('flags') + 1] : null;
   const answersAnyone = await redisAnswersAnyone(config, secret.key);
@@ -202,6 +221,8 @@ async function redisGather({ target }: GatherContext): Promise<CheckOutcome[]> {
         bind: bind instanceof RespError ? null : (pairs(bind).bind ?? null),
         account: user && Object.keys(user).length ? { name: 'default', enabled: Array.isArray(flags) ? flags.includes('on') : true, open: Array.isArray(flags) && flags.includes('nopass'), commands: user.commands ?? '', keys: user.keys ?? '' } : null,
         signedInAs: who instanceof RespError || who === null ? null : String(who),
+        users: Array.isArray(users) ? redisUsers(users.map(String)) : null,
+        commands: switches instanceof RespError ? null : Object.fromEntries(Object.entries(pairs(switches)).filter(([name]) => REDIS_SWITCHES.has(name))),
       },
       outside,
     ),
@@ -231,8 +252,14 @@ async function clickhouseGather({ target }: GatherContext): Promise<CheckOutcome
   const logging = await chQuery<{ value: string }>(access, `SELECT value FROM system.settings WHERE name = 'log_queries'`)
     .then((result) => result.rows[0]?.value !== '0')
     .catch(() => true);
+  const strongUsers = await chQuery<{ name: string }>(access, `SELECT DISTINCT user_name AS name FROM system.grants WHERE user_name IS NOT NULL AND access_type IN ('ALL', 'ACCESS MANAGEMENT', 'CREATE USER', 'ROLE ADMIN') AND database IS NULL AND NOT is_partial_revoke ORDER BY name LIMIT 200`)
+    .then((result) => result.rows.map((row) => row.name))
+    .catch(() => null);
+  const limits = await chQuery<{ name: string; value: string }>(access, `SELECT name, value FROM system.settings WHERE name IN ('max_memory_usage', 'max_execution_time', 'max_rows_to_read')`)
+    .then((result) => Object.fromEntries(result.rows.map((row) => [row.name, row.value])))
+    .catch(() => null);
   return [
-    ...clickhouseOutcomes({ users, answersAnyone, queryLog: logs ? logs.has('query_log') && logging : null, sessionLog: logs ? logs.has('session_log') : null }, outside),
+    ...clickhouseOutcomes({ users, answersAnyone, queryLog: logs ? logs.has('query_log') && logging : null, sessionLog: logs ? logs.has('session_log') : null, strongUsers, limits }, outside),
     addressOutcome({ address: address.shown, outside, encrypted: address.encrypted, tunnelled: isTunnelledUrl(address.url) }),
     transportOutcome({ encrypted: address.encrypted, tunnelled: isTunnelledUrl(address.url), outside, serverOffers: null, plainClients: null, address: address.shown }),
   ];
@@ -243,7 +270,7 @@ interface VarzDoors {
   gateway?: { port?: number; host?: string; tls_required?: boolean };
   leaf?: { port?: number; host?: string; tls_required?: boolean };
   mqtt?: { port?: number; host?: string; tls_timeout?: number; no_auth_user?: string };
-  websocket?: { port?: number; host?: string; no_tls?: boolean };
+  websocket?: { port?: number; host?: string; no_tls?: boolean; no_auth_user?: string };
 }
 
 async function natsGather({ target }: GatherContext): Promise<CheckOutcome[]> {
@@ -253,6 +280,9 @@ async function natsGather({ target }: GatherContext): Promise<CheckOutcome[]> {
   const raw = await httpJson<unknown>(new URL('varz', base).toString(), { auth: access.auth, tls: access.tls, timeoutMs: 8_000 });
   const varz = varzSchema.parse(raw);
   const doors = raw as VarzDoors;
+  const accounts = await httpJson<{ accounts?: string[] }>(new URL('accountz', base).toString(), { auth: access.auth, tls: access.tls, timeoutMs: 8_000 })
+    .then((body) => (Array.isArray(body.accounts) ? body.accounts.map(String) : null))
+    .catch(() => null);
   const facts: NatsFacts = {
     authRequired: varz.auth_required,
     tlsRequired: varz.tls_required,
@@ -263,6 +293,8 @@ async function natsGather({ target }: GatherContext): Promise<CheckOutcome[]> {
       ...(doors.leaf?.port ? [{ name: 'leafnodes', port: doors.leaf.port, host: doors.leaf.host ?? '', tls: doors.leaf.tls_required === true }] : []),
       ...(doors.websocket?.port ? [{ name: 'websocket', port: doors.websocket.port, host: doors.websocket.host ?? '', tls: doors.websocket.no_tls !== true }] : []),
     ],
+    accounts,
+    openUsers: [...(doors.mqtt?.no_auth_user ? [`mqtt: ${doors.mqtt.no_auth_user}`] : []), ...(doors.websocket?.no_auth_user ? [`websocket: ${doors.websocket.no_auth_user}`] : [])],
   };
   const address = storeAddress(target)!;
   const outside = config.serverUrl ? await outsideOf(address.url) : null;
@@ -272,157 +304,16 @@ async function natsGather({ target }: GatherContext): Promise<CheckOutcome[]> {
   return out;
 }
 
-export function sitesOf(target: Reachable): string[] {
-  switch (target.kind) {
-    case 'webapp':
-      return [(target.config as WebappConfig).url || (target.config as WebappConfig).health.target].filter((url) => isHttpAddress(url));
-    case 'proxy':
-      return (target.config as ProxyConfig).sites.map((site) => site.url).filter((url) => isHttpAddress(url)).slice(0, 10);
-    case 'api':
-      return [(target.config as ApiConfig).health.target].filter((url) => isHttpAddress(url));
-    case 'zitadel':
-      return [(target.config as ZitadelConfig).url];
-    case 'endpoint': {
-      const url = (target.config as { target: string }).target;
-      return isHttpAddress(url) ? [url] : [];
-    }
-    default:
-      return [];
-  }
-}
-
-function siteTls(target: Reachable): TlsMaterial {
-  const config = target.config as { siteTls?: { ca?: string; cert?: string; serverName?: string; insecure?: boolean }; tls?: { ca?: string; cert?: string; serverName?: string; insecure?: boolean }; health?: { tls?: { ca?: string; cert?: string; serverName?: string; insecure?: boolean } } };
-  const tls = config.siteTls ?? config.health?.tls ?? config.tls ?? {};
-  return { ca: tls.ca, cert: tls.cert, serverName: tls.serverName, insecure: true, key: target.secret.healthKey ?? target.secret.key };
-}
-
-function oldProtocols(url: string): Promise<string[] | null> {
-  const place = new URL(url);
-  const port = Number(place.port) || 443;
-  const host = place.hostname.replace(/^\[|\]$/g, '');
-  const accepts = (version: 'TLSv1' | 'TLSv1.1') =>
-    new Promise<boolean | null>((resolve) => {
-      let settled = false;
-      const done = (value: boolean | null) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        socket.destroy();
-        resolve(value);
-      };
-      const timer = setTimeout(() => done(null), 6_000);
-      const socket = dialTls({ host, port }, { servername: /^[\d.:]+$/.test(host) ? undefined : host, minVersion: version, maxVersion: version, ciphers: 'DEFAULT:@SECLEVEL=0', rejectUnauthorized: false });
-      socket.once('secureConnect', () => done(true));
-      socket.once('error', (error: NodeJS.ErrnoException) => done(/^(ECONN|ENOTFOUND|EAI|ETIMEDOUT|EHOST)/.test(error.code ?? '') ? null : false));
-    });
-  return Promise.all([accepts('TLSv1'), accepts('TLSv1.1')]).then(([one, two]) => (one === null && two === null ? null : [...(one ? ['TLS 1.0'] : []), ...(two ? ['TLS 1.1'] : [])]));
-}
-
-async function plainAnswer(url: string, agent: string): Promise<SiteFacts['plain']> {
-  const place = new URL(url);
-  if (place.port && place.port !== '443') return null;
-  try {
-    const answer = await httpCall(`http://${place.hostname}${place.pathname}`, { headers: { 'user-agent': agent }, timeoutMs: 5_000, maxBytes: 4_096, cut: true });
-    return { status: answer.status, location: String(answer.headers.location ?? '') };
-  } catch {
-    return 'closed';
-  }
-}
-
-async function probesOf(url: string, target: Reachable, agent: string): Promise<SiteFacts['probes']> {
-  const base = new URL(url);
-  const tls = siteTls(target);
-  const found: ProbeFound[] = [];
-  let failures = 0;
-  await inBatches(SITE_PROBES, 4, async (probe) => {
-    try {
-      const answer = await httpCall(`${base.origin}${probe.path}`, { method: probe.method, headers: { 'user-agent': agent, accept: '*/*' }, tls, timeoutMs: 6_000, maxBytes: PROBE_BYTES, cut: true });
-      if (probe.hit({ status: answer.status, headers: answer.headers, body: answer.body })) found.push({ id: probe.id, check: probe.check, path: probe.path, severity: probe.severity });
-    } catch {
-      failures += 1;
-    }
-  });
-  return { found, asked: SITE_PROBES.length, failed: failures };
-}
-
-async function readSite(url: string, target: Reachable, context: GatherContext): Promise<SiteFacts> {
-  const agent = scanAgent(context);
-  const tls = siteTls(target);
-  const outside = await outsideOf(url);
-  const deep = context.depth === 'deep' && target.kind !== 'endpoint' && SITE_PROBES.some((probe) => context.chosen.has(probe.check));
-  let current = url;
-  try {
-    let answer = await httpCall(current, { headers: { 'user-agent': agent, origin: FOREIGN_ORIGIN, accept: 'text/html, */*' }, tls, timeoutMs: 10_000, maxBytes: 512 * 1024, cut: true });
-    for (let hop = 0; hop < 3 && answer.status >= 300 && answer.status < 400 && answer.headers.location; hop += 1) {
-      const next = new URL(String(answer.headers.location), current);
-      if (next.hostname !== new URL(current).hostname) break;
-      current = next.toString();
-      answer = await httpCall(current, { headers: { 'user-agent': agent, origin: FOREIGN_ORIGIN, accept: 'text/html, */*' }, tls, timeoutMs: 10_000, maxBytes: 512 * 1024, cut: true });
-    }
-    const secure = current.startsWith('https:');
-    return {
-      url: current,
-      outside,
-      error: null,
-      status: answer.status,
-      headers: answer.headers,
-      plain: secure && context.chosen.has('security.web.https') ? await plainAnswer(current, agent) : null,
-      oldProtocols: secure && context.chosen.has('security.web.tls') ? await oldProtocols(current) : null,
-      probes: deep ? await probesOf(current, target, agent) : null,
-    };
-  } catch (error) {
-    return { url, outside, error: describeError(error).slice(0, 300), status: null, headers: {}, plain: null, oldProtocols: null, probes: null };
-  }
-}
-
 async function siteGather(context: GatherContext): Promise<CheckOutcome[]> {
-  const urls = sitesOf(context.target);
-  const facts = await inBatches(urls, 3, (url) => readSite(url, context.target, context));
-  return siteOutcomes(context.target.kind, facts, context.chosen);
-}
-
-async function runtimeFacts(target: Reachable): Promise<{ facts: RuntimeFacts[]; extra: CheckOutcome[] } | null> {
-  const { host } = target;
-  if (target.docker) {
-    const containers = await containersOf(target.docker, target.platformSecret);
-    const running = containers.filter((item) => item.State === 'running');
-    const picked = (running.length ? running : containers).slice(0, 5);
-    const facts = await Promise.all(picked.map(async (item) => dockerFacts(await dockerGet<unknown>(target.docker!, target.platformSecret, `/containers/${encodeURIComponent(item.Id)}/json`))));
-    return { facts, extra: [skipped('security.run.identity', 'platform')] };
-  }
-  if (target.kube) {
-    const workload = await workloadOf(target.kube, target.platformSecret);
-    return { facts: podFacts(workload.spec?.template?.spec, workload.metadata?.name ?? target.name), extra: [skipped('security.run.identity', 'platform')] };
-  }
-  if (host.type === 'cloud_run_service' || host.type === 'cloud_run_worker_pool') {
-    const kind = host.type === 'cloud_run_service' ? 'service' : 'workerPool';
-    const service = await cloudRunResource(target.credentialId, host, kind);
-    const template = (service.template ?? {}) as { serviceAccount?: string };
-    const extra: CheckOutcome[] = [identityOutcome(template.serviceAccount ?? '', true, true)];
-    if (target.kind === 'worker') {
-      if (kind === 'workerPool') extra.push(skipped('security.run.public', 'platform'));
-      else {
-        const ingress = (service.ingress as string | undefined) ?? 'INGRESS_TRAFFIC_ALL';
-        const anyone = await gcpFetch<{ bindings?: { role: string; members?: string[] }[] }>(target.credentialId, `https://run.googleapis.com/v2/${cloudRunPath(host, kind)}:getIamPolicy`, { quotaProject: host.project })
-          .then((policy) => (policy.bindings ?? []).some((binding) => /run\.(invoker|admin)$/.test(binding.role) && (binding.members ?? []).some((member) => member === 'allUsers' || member === 'allAuthenticatedUsers')))
-          .catch(() => null);
-        extra.push(publicRunOutcome({ ingressAll: ingress === 'INGRESS_TRAFFIC_ALL', anyone }));
-      }
-    }
-    return { facts: cloudRunFacts(service), extra };
-  }
-  if (host.type === 'gce') {
-    const instance = await gcpFetch<unknown>(target.credentialId, `https://compute.googleapis.com/compute/v1/projects/${host.project}/zones/${host.zone}/instances/${host.instance}`, { quotaProject: host.project });
-    return { facts: [], extra: instanceOutcomes(target.kind, instanceFacts(instance)) };
-  }
-  return null;
+  return siteOutcomes(context.target.kind, await readSites(context.target, context), context.chosen);
 }
 
 async function runtimeGather(context: GatherContext): Promise<CheckOutcome[]> {
-  const read = await runtimeFacts(context.target);
-  if (!read) return ['security.container.privileged', 'security.container.root', 'security.container.limits', 'security.container.ports', 'security.container.env', 'security.container.image', 'security.run.identity', 'security.run.public', 'security.instance.settings'].map((key) => skipped(key, 'noHost'));
-  return [...runtimeOutcomes(context.target.kind, read.facts), ...read.extra];
+  const read = await runtimeRead(context.target);
+  const nowhere = context.target.kind === 'machine' ? 'notApplicable' : 'noHost';
+  if (read === null || read === 'managed') return RUNTIME_KEYS.map((key) => skipped(key, read ? 'platform' : nowhere));
+  const said = new Set(read.extra.map((outcome) => outcome.key));
+  return [...runtimeOutcomes(context.target.kind, read.facts).filter((outcome) => !said.has(outcome.key)), ...read.extra];
 }
 
 async function adminGather(context: GatherContext): Promise<CheckOutcome[]> {
@@ -457,8 +348,9 @@ async function zitadelGather({ target, now }: GatherContext): Promise<CheckOutco
 }
 
 async function proxyGather({ target }: GatherContext): Promise<CheckOutcome[]> {
-  if (!proxyConfigReadable(target)) return [skipped('security.proxy.rate_limit', 'noConfig')];
-  return [rateLimitOutcome((await readProxyConfig(target)).files)];
+  if (!proxyConfigReadable(target)) return [skipped('security.proxy.rate_limit', 'noConfig'), ...proxyConfigOutcomes('other', null)];
+  const { files } = await readProxyConfig(target);
+  return [rateLimitOutcome(files), ...proxyConfigOutcomes((target.config as ProxyConfig).engine, files.filter((file) => !file.hidden))];
 }
 
 function versionOfState(target: Reachable, derived: ResourceDerived | null): { product: VersionProduct | null; version: string | null } {
@@ -501,27 +393,32 @@ async function nextVersion(target: Reachable, agent: string): Promise<string | n
   return null;
 }
 
+function allVersionOutcomes(product: VersionProduct | null, version: string | null, now: number): CheckOutcome[] {
+  return [...versionOutcomes(product, version, now), vulnerableOutcome(product, version)];
+}
+
 async function versionGather(context: GatherContext): Promise<CheckOutcome[]> {
   const { target, now } = context;
   const state = await stateOf(target.id);
   if (target.kind === 'webapp') {
     const framework = (state.derived as { web?: { framework?: string | null } | null } | null)?.web?.framework ?? (target.config as WebappConfig).framework;
-    if (framework !== 'nextjs') return versionOutcomes(null, null, now);
-    return versionOutcomes('nextjs', await nextVersion(target, scanAgent(context)).catch(() => null), now);
+    if (framework !== 'nextjs') return allVersionOutcomes(null, null, now);
+    return allVersionOutcomes('nextjs', await nextVersion(target, scanAgent(context)).catch(() => null), now);
   }
   const { product, version } = versionOfState(target, state.derived);
-  return versionOutcomes(product, version, now);
+  return allVersionOutcomes(product, version, now);
 }
 
 const STORE_KEYS = ['security.address.public', 'security.transport.plain'];
-const SITE_KEYS = ['security.web.https', 'security.web.tls', 'security.web.headers', 'security.web.cookies', 'security.web.cors', 'security.web.disclosure', 'security.web.files', 'security.web.debug', 'security.web.listing', 'security.web.errors', 'security.web.redirects', 'security.web.methods'];
-const RUNTIME_KEYS = ['security.container.ports', 'security.run.public', 'security.run.identity', 'security.container.privileged', 'security.container.root', 'security.container.limits', 'security.container.env', 'security.instance.settings', 'security.container.image'];
+const PAGE_KEYS = ['security.web.mixed', 'security.web.forms', 'security.web.scripts', 'security.web.cache', 'security.web.internal', 'security.web.jwt', 'security.web.leak', 'security.web.libraries', 'security.web.default_page'];
+const SITE_KEYS = ['security.web.https', 'security.web.tls', 'security.tls.ciphers', 'security.web.headers', 'security.web.cookies', 'security.web.cors', 'security.web.disclosure', ...PAGE_KEYS, ...PROBE_CHECKS, ...INPUT_CHECKS];
+const RUNTIME_KEYS = ['security.container.ports', 'security.run.public', 'security.run.identity', 'security.container.privileged', 'security.container.root', 'security.container.limits', 'security.container.env', 'security.container.writable', 'security.container.privilege_gain', 'security.container.namespaces', 'security.kubernetes.token', 'security.kubernetes.network', 'security.instance.settings', 'security.container.image'];
 
 const BY_KIND: Partial<Record<Reachable['kind'], Gatherer>> = {
   postgres: { keys: [...POSTGRES_KEYS, ...STORE_KEYS], run: postgresGather },
-  redis: { keys: ['security.redis.no_password', 'security.redis.full_access', ...STORE_KEYS], run: redisGather },
-  clickhouse: { keys: ['security.clickhouse.no_password', 'security.clickhouse.anywhere', 'security.clickhouse.logging', ...STORE_KEYS], run: clickhouseGather },
-  nats: { keys: ['security.nats.no_auth', 'security.nats.open_links', ...STORE_KEYS], run: natsGather },
+  redis: { keys: ['security.redis.no_password', 'security.redis.full_access', 'security.redis.users', 'security.redis.commands', ...STORE_KEYS], run: redisGather },
+  clickhouse: { keys: ['security.clickhouse.no_password', 'security.clickhouse.anywhere', 'security.clickhouse.weak_hash', 'security.clickhouse.rights', 'security.clickhouse.limits', 'security.clickhouse.logging', ...STORE_KEYS], run: clickhouseGather },
+  nats: { keys: ['security.nats.no_auth', 'security.nats.open_links', 'security.nats.accounts', ...STORE_KEYS], run: natsGather },
 };
 
 export function gatherersFor(kind: Reachable['kind']): Gatherer[] {
@@ -529,10 +426,11 @@ export function gatherersFor(kind: Reachable['kind']): Gatherer[] {
   return [
     ...(own ? [own] : []),
     ...(['webapp', 'proxy', 'api', 'zitadel', 'endpoint'].includes(kind) ? [{ keys: SITE_KEYS, run: siteGather }] : []),
-    ...(kind === 'endpoint' || kind === 'machine' ? [] : [{ keys: RUNTIME_KEYS, run: runtimeGather }]),
+    ...(kind === 'endpoint' ? [] : [{ keys: RUNTIME_KEYS, run: runtimeGather }]),
     ...(kind === 'proxy' || kind === 'zitadel' ? [{ keys: ['security.admin.open'], run: adminGather }] : []),
     ...(kind === 'zitadel' ? [{ keys: ['security.zitadel.login', 'security.zitadel.admins', 'security.zitadel.tokens'], run: zitadelGather }] : []),
-    ...(kind === 'proxy' ? [{ keys: ['security.proxy.rate_limit'], run: proxyGather }] : []),
-    { keys: ['security.version.unsupported', 'security.version.behind'], run: versionGather },
+    ...(kind === 'proxy' ? [{ keys: ['security.proxy.rate_limit', ...PROXY_CONFIG_CHECKS], run: proxyGather }] : []),
+    { keys: ['security.version.unsupported', 'security.version.behind', 'security.version.vulnerable'], run: versionGather },
+    { keys: ['security.host.ports'], run: (context) => portsGather(context, storeAddress(context.target)?.url ?? null) },
   ];
 }

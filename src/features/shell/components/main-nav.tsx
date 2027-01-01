@@ -45,6 +45,7 @@ export function useNavSections(project: NavProject | null, consoleAreas: readonl
   }
   const entries: NavEntry[] = [{ key: 'projects', href: '/projects', icon: 'layers', label: t('nav.projects'), on: pathname.startsWith('/projects') }];
   if (consoleAreas?.includes('bots')) entries.push({ key: 'bots', href: '/bots', icon: 'bot', label: t('nav.bots'), on: pathname.startsWith('/bots') });
+  if (consoleAreas?.includes('sdk')) entries.push({ key: 'sdk', href: '/sdk', icon: 'sdk', label: t('nav.sdk'), on: pathname.startsWith('/sdk') });
   if (consoleAreas?.includes('products')) entries.push({ key: 'products', href: '/products', icon: 'package', label: t('nav.products'), on: pathname.startsWith('/products') });
   entries.push({ key: 'settings', href: '/settings', icon: 'settings', label: t('nav.settings'), on: pathname.startsWith('/settings') });
   sections.push({ id: 'console', label: t('nav.console'), icon: 'grid', entries });

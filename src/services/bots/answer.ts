@@ -7,7 +7,9 @@ import { botSystemPrompt, botTurnContext } from '@/core/bots/prompt';
 import type { ActionView } from '@/core/claude/console';
 import type { EngineFile } from '@/core/files/claude';
 import { resolveChoice } from '@/core/claude/processes';
-import { describeError } from '@/core/format/errors';
+import { toldFailure } from '@/core/claude/attempts';
+import { fittingTurns } from '@/core/claude/turns';
+import { coded } from '@/core/format/coded';
 import type { Language } from '@/core/languages/model';
 import { buildContext } from '@/services/claude/context';
 import { enabledHelpProjects } from '@/services/help/public';
@@ -42,6 +44,9 @@ export interface AnswerInput {
   flows?: readonly FlowOffer[] | null;
   guidance?: string | null;
   within?: string | null;
+  visitor?: readonly string[] | null;
+  about?: readonly string[] | null;
+  on?: { delta?: (text: string) => void; reading?: () => void } | null;
   now?: number;
 }
 
@@ -146,6 +151,7 @@ export async function answerAsBot(request: AnswerInput): Promise<AnswerResult> {
     cited,
   );
   const system = botSystemPrompt({ name: input.bot.name, description: input.bot.description, audience: input.bot.audience, config: input.bot.config, knowledge: input.knowledge, sources: sources.map((source) => ({ name: source.name, kind: source.kind, live: source.config.liveRead })), ...(flows.length ? { flows } : {}) });
+  const files = input.files ?? [];
   const context = botTurnContext({
     now: new Date(started).toISOString(),
     provider: input.provider,
@@ -162,7 +168,11 @@ export async function answerAsBot(request: AnswerInput): Promise<AnswerResult> {
     sources: sources.length > 0,
     guidance: input.guidance ?? null,
     within: input.within ?? null,
+    visitor: input.visitor ?? null,
+    about: input.about ?? null,
   });
+
+  const history = fittingTurns(input.history, { model: choice.model, asked: system.length + context.length + input.question.length + JSON.stringify(tools?.definitions ?? []).length, files });
 
   let text = '';
   let streamed = '';
@@ -174,10 +184,13 @@ export async function answerAsBot(request: AnswerInput): Promise<AnswerResult> {
   let cacheWriteTokens = 0;
   const actions: ActionView[] = [];
   try {
-    for await (const chunk of apiChat({ apiKey: key, model: choice.model, effort: choice.effort, fallbacks: settings.fallbacks, history: input.history, context, question: input.question, files: input.files ?? [], tools, system })) {
-      if (chunk.kind === 'delta') streamed += chunk.text;
+    for await (const chunk of apiChat({ apiKey: key, model: choice.model, effort: choice.effort, fallbacks: settings.fallbacks, history, context, question: input.question, files, tools, system })) {
+      if (chunk.kind === 'delta') {
+        streamed += chunk.text;
+        input.on?.delta?.(chunk.text);
+      } else if (chunk.kind === 'status') input.on?.reading?.();
       else if (chunk.kind === 'action') actions.push(chunk.action);
-      else if (chunk.kind === 'error') error = chunk.message;
+      else if (chunk.kind === 'error') error = coded(chunk.message, chunk.params);
       else if (chunk.kind === 'done') {
         text = chunk.text || streamed;
         model = typeof chunk.meta.model === 'string' ? chunk.meta.model : null;
@@ -188,7 +201,7 @@ export async function answerAsBot(request: AnswerInput): Promise<AnswerResult> {
       }
     }
   } catch (caught) {
-    error = describeError(caught);
+    error = toldFailure(caught);
   }
   const answer = (text || streamed).trim();
   return { text: answer, actions, handedOff, error, ...(flows.length ? { flow } : {}), meta: meta({ model, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, ...(error ? { error } : {}) }) };

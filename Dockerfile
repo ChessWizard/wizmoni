@@ -29,6 +29,7 @@ COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1 \
     WIZMONI_BUILD_BASE_PATH=/__wizmoni_base__
 RUN npm run build \
+ && npm run api:build \
  && cd .next/standalone/node_modules \
  && rm -rf .prisma @prisma sharp @img
 
@@ -94,18 +95,23 @@ COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
 COPY --from=build --chown=node:node /app/public ./public
 COPY --from=build --chown=node:node /app/prisma ./prisma
-COPY LICENSE ./LICENSE
+# The API the SDKs talk to: a second program in the same image, run beside the console
+# (WIZMONI_API=on) or in containers of its own (command: node api/server.mjs).
+COPY --from=build --chown=node:node /app/dist/api ./api
+COPY LICENSE THIRD-PARTY-NOTICES.md ./
 
 RUN --mount=type=bind,source=docker/native-check.mjs,target=/tmp/native-check.mjs \
     for name in .prisma @prisma sharp @img; do \
       ln -s "/opt/wizmoni/native/node_modules/$name" "/app/node_modules/$name"; \
     done \
  && node /tmp/native-check.mjs /app /opt/wizmoni/native/node_modules /usr/local/bin/nats \
- && node -e "const load = require('node:module').createRequire('/app/node_modules/next/package.json'); load('sharp'); load('@prisma/client');"
+ && node -e "const load = require('node:module').createRequire('/app/node_modules/next/package.json'); load('sharp'); load('@prisma/client');" \
+ && node -e "const load = require('node:module').createRequire('/app/api/server.mjs'); load.resolve('onnxruntime-web'); load.resolve('@huggingface/tokenizers');" \
+ && node /app/api/server.mjs --check
 
 COPY --chmod=0755 docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY docker/base-path.mjs /usr/local/lib/wizmoni/base-path.mjs
-COPY deploy/compose.yaml deploy/Caddyfile deploy/.env.example deploy/install.sh deploy/install.ps1 /opt/wizmoni/deploy/
+COPY deploy/compose.yaml deploy/Caddyfile deploy/clickhouse.xml deploy/.env.example deploy/install.sh deploy/install.ps1 /opt/wizmoni/deploy/
 RUN sed -i 's/\r$//' /usr/local/bin/entrypoint.sh /opt/wizmoni/deploy/install.sh \
  && mkdir -p /data \
  && chown -R node:node /data
@@ -114,10 +120,10 @@ RUN sed -i 's/\r$//' /usr/local/bin/entrypoint.sh /opt/wizmoni/deploy/install.sh
 # one, the built-in database.
 VOLUME ["/data"]
 
-EXPOSE 3200
+EXPOSE 3200 3201
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --start-interval=5s --retries=3 \
-  CMD wget -q --spider "http://127.0.0.1:${PORT:-3200}$(cat /app/.next/.wizmoni-base-path 2>/dev/null)/api/health" || exit 1
+  CMD wget -q --spider "$(cat /run/wizmoni-health 2>/dev/null || echo "http://127.0.0.1:${PORT:-3200}$(cat /app/.next/.wizmoni-base-path 2>/dev/null)/api/health")" || exit 1
 
 ARG VERSION=dev
 ARG REVISION=

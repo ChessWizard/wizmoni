@@ -13,7 +13,9 @@ import type { HelpCenterView, HelpPageRow, HelpSectionView } from '@/services/he
 import type { HelpStudioData } from '@/services/help/design';
 import { useFormat } from '@/shared/lib/format';
 import { useTranslator } from '@/shared/i18n/provider';
+import { saidText } from '@/shared/i18n/translate';
 import type { MessageKey } from '@/shared/i18n/translate';
+import { ClaudeTextarea } from '@/shared/ui/claude-text';
 import { Icon } from '@/shared/ui/icons';
 import { ConfirmButton, Modal, Segmented } from '@/shared/ui/interactive';
 import { Chip, Empty, Notice, PageHead, Panel, Trail } from '@/shared/ui/primitives';
@@ -144,7 +146,7 @@ function SectionModal({ centerId, section, languages, onClose }: { centerId: str
           </div>
         </div>
       </div>
-      {error ? <Notice tone="crit">{t(error as MessageKey)}</Notice> : null}
+      {error ? <Notice tone="crit">{saidText(t, error)}</Notice> : null}
     </Modal>
   );
 }
@@ -260,11 +262,11 @@ function PageModal({ project, center, initialSection, onClose, onWritten }: { pr
           <>
             <div className="field full">
               <label htmlFor="help-page-prompt">{t('help.claude.prompt')}</label>
-              <textarea id="help-page-prompt" className="textarea" rows={4} maxLength={4000} value={prompt} placeholder={t('help.page.promptPlaceholder')} onChange={(event) => setPrompt(event.target.value)} />
+              <ClaudeTextarea id="help-page-prompt" className="textarea" rows={4} value={prompt} placeholder={t('help.page.promptPlaceholder')} onChange={(event) => setPrompt(event.target.value)} />
             </div>
             <details className="hc-assist-reference full">
               <summary className="small">{t('help.claude.reference')}</summary>
-              <textarea className="textarea mono" rows={5} maxLength={60_000} value={reference} placeholder={t('help.claude.referencePlaceholder')} aria-label={t('help.claude.reference')} onChange={(event) => setReference(event.target.value)} />
+              <ClaudeTextarea className="textarea mono" rows={5} value={reference} placeholder={t('help.claude.referencePlaceholder')} aria-label={t('help.claude.reference')} onChange={(event) => setReference(event.target.value)} />
             </details>
             <div className="full">
               <AttachField attachments={attachments} disabled={pending} hint={t('help.claude.files')} />
@@ -286,7 +288,7 @@ function PageModal({ project, center, initialSection, onClose, onWritten }: { pr
           </>
         ) : null}
       </div>
-      {error ? <Notice tone="crit">{t(error as MessageKey)}</Notice> : null}
+      {error ? <Notice tone="crit">{saidText(t, error)}</Notice> : null}
     </Modal>
   );
 }

@@ -3,15 +3,11 @@
 import type { ReactNode } from 'react';
 import { useState } from 'react';
 import type { FlowForm, StepOf } from '@/core/botflow/model';
-import { formJson, sheetJson, templateSheets } from '@/core/botflow/templates';
+import { formJson, sheetJson, templateSheets, trackingBase } from '@/core/botflow/templates';
 import { useTranslator } from '@/shared/i18n/provider';
 import { CopyButton, Modal } from '@/shared/ui/interactive';
 import { Chip, Notice } from '@/shared/ui/primitives';
 import { stepName } from './bits';
-
-export function trackingBase(base: string): string {
-  return `${(base || 'https://example.com').replace(/\/+$/, '')}/api/bots/go/`;
-}
 
 function Sheet({ head, json, copy, children }: { head: ReactNode; json: string; copy: string; children?: ReactNode }) {
   const t = useTranslator();

@@ -8,10 +8,13 @@ import { hiddenFromAssistant } from '@/services/remote/addresses';
 import { prisma } from '@/services/db/client';
 import { translateDynamic } from '@/shared/i18n/translate';
 import { activeAttacks, listAttacks } from './attacks';
-import { listBlocks } from './blocks';
+import { blockStanding, placeTitle } from '@/core/security/block-places';
+import { blockPlaces } from './block-places';
+import { blockedCount, listBlocks } from './blocks';
 import { runningScan } from './engine';
 import { localInventory } from './inventory';
-import { securityReport, shortAttack } from './report';
+import { listOwnChecks } from './own-checks';
+import { importedFrom, securityReport, shortAttack } from './report';
 import { securitySettings } from './scan';
 import { scanProfiles, scanRuns, securityPosture } from './scans';
 
@@ -85,21 +88,33 @@ export async function securityRead(project: Project, input: Input): Promise<obje
     return { page: `${base}/${part}s/${id}`, ...built.report };
   }
   if (part === 'scans') {
-    const [profiles, runs] = await Promise.all([scanProfiles(project.id), scanRuns(project.id, { resourceId: scope?.ids ?? null, limit: Math.min(limit, 25) })]);
+    const [profiles, runs, own] = await Promise.all([scanProfiles(project.id), scanRuns(project.id, { resourceId: scope?.ids ?? null, limit: Math.min(limit, 25) }), listOwnChecks(project.id)]);
     return {
       page: `${base}?tab=scans`,
       running: runningScan(project.id) !== null,
-      plans: profiles.map((profile) => ({ name: say(profile.name), on: profile.enabled, cron: profile.cron, timeZone: profile.timeZone, depth: profile.scope.depth, areas: profile.scope.areas, lastRunAt: iso(profile.lastRunAt), nextRunAt: iso(profile.nextRunAt) })),
-      runs: runs.rows.map((run) => ({ id: run.id, page: `${base}/scans/${run.id}`, name: say(run.name), status: run.status, trigger: run.trigger, by: run.by, startedAt: iso(run.startedAt), finishedAt: iso(run.finishedAt), resources: run.resources, passed: run.passed, critical: run.crit, warnings: run.warn, notes: run.info, couldNotBeRead: run.errors, newProblems: run.opened, solved: run.resolved })),
+      plans: profiles.map((profile) => ({ name: say(profile.name), on: profile.enabled, cron: profile.cron, timeZone: profile.timeZone, depth: profile.scope.depth, areas: profile.scope.areas, reportFiles: profile.report.formats, lastRunAt: iso(profile.lastRunAt), nextRunAt: iso(profile.nextRunAt) })),
+      runs: runs.rows.map((run) => ({ id: run.id, page: `${base}/scans/${run.id}`, name: say(run.name), status: run.status, trigger: run.trigger, by: run.by, startedAt: iso(run.startedAt), finishedAt: iso(run.finishedAt), resources: run.resources, passed: run.passed, critical: run.crit, warnings: run.warn, notes: run.info, couldNotBeRead: run.errors, newProblems: run.opened, solved: run.resolved, reportFiles: run.reports.map((file) => file.format), ...importedFrom(run) })),
+      checksTheTeamWrote: own.map((check) => ({ name: check.name, looksAt: say(`security.own.kind.${check.kind}`), severity: check.severity, on: check.enabled, onlyOnChosenResources: check.resourceIds.length || undefined, lastRun: check.last ? { ...check.last, at: iso(check.last.at) } : null })),
     };
   }
   if (part === 'blocks') {
-    const [blocks, settings] = await Promise.all([listBlocks(project.id, { limit: 200 }), securitySettings(project.id)]);
+    const [blocks, places, settings] = await Promise.all([listBlocks(project.id, { limit: 200 }), blockPlaces(project.id), securitySettings(project.id)]);
+    const titles = new Map(places.map((place) => [place.id, placeTitle(place, say)]));
+    const health = new Map(places.map((place) => [place.id, place.health]));
     return {
       page: `${base}?tab=attacks&part=blocks`,
-      method: settings.blocking.method,
+      places: places.map((place) => ({
+        name: titles.get(place.id),
+        kind: say(`security.block.method.${place.kind}`),
+        state: say(`security.place.health.${place.health}`),
+        chosenByItself: place.byDefault,
+        addressesBlockedHere: place.blocked,
+        changesWaiting: place.waiting,
+        problem: place.state.problem ? translateDynamic('en', place.state.problem.key, place.state.problem.params, place.state.problem.key) : null,
+        lastPutInPlace: iso(place.state.appliedAt),
+      })),
       trusted: settings.watch.allow,
-      blocks: blocks.slice(0, limit).map((block) => ({ address: block.address, status: block.status, reason: block.reason, origin: block.origin, by: block.createdBy, since: iso(block.createdAt), until: iso(block.expiresAt), attack: block.attackId, error: block.error ? say(block.error) : null })),
+      blocks: blocks.slice(0, limit).map((block) => ({ address: block.address, status: say(`security.block.status.${blockStanding(block.status, health.get(block.placeId ?? ''))}`), place: (block.placeId && titles.get(block.placeId)) || say(`security.block.method.${block.method}`), reason: block.reason, origin: block.origin, by: block.createdBy, since: iso(block.createdAt), until: iso(block.expiresAt), attack: block.attackId, error: block.error ? say(block.error) : null })),
     };
   }
   const items = await localInventory(project.id);
@@ -110,7 +125,7 @@ export async function securityDigest(project: Project, seen: (id: string) => boo
   const [posture, attacks, blocked, settings] = await Promise.all([
     securityPosture(project.id),
     activeAttacks(project.id),
-    prisma.securityBlock.count({ where: { projectId: project.id, status: 'ACTIVE' } }),
+    blockedCount(project.id),
     securitySettings(project.id),
   ]);
   return {

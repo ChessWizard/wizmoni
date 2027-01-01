@@ -6,15 +6,21 @@ import { FLOW_DESCRIPTION_MAX, FLOW_NAME_MAX, MAX_FLOWS, SECRET_NAME, flowDefini
 import type { FlowDefinition } from '../botflow/model';
 import { flowTimingSchema } from '../botflow/schedule';
 import { meetSettingsSchema } from '../meet/model';
+import { PICTURE_NAME_MAX, isPictureRef } from '../pictures/model';
 import { slackSettingsSchema } from '../slack/model';
+import { webSettingsSchema } from '../webchat/model';
 import { whatsappSettingsSchema } from '../whatsapp/model';
-import { BOT_NAME_MAX, KNOWLEDGE_MAX_ENTRIES, KNOWLEDGE_TOTAL_MAX, MAX_BOT_PROJECTS, MAX_GRANT_RESOURCES, botFormSchema, grantSchema, knowledgeSchema, knowledgeSize } from './model';
+import { BOT_TEXT_MAX } from './limits';
+import { BOT_NAME_MAX, KNOWLEDGE_MAX_ENTRIES, MAX_BOT_PROJECTS, MAX_GRANT_RESOURCES, botFormSchema, botTextSize, grantSchema, knowledgeSchema } from './model';
+import { storageSchema } from './storage';
 import { MAX_SOURCES, SOURCE_KINDS, SOURCE_NAME_MAX, sourceConfigSchema } from './sources';
 
 export const BOT_FILE = 'wizmoni-bot';
 export const BOT_FILE_VERSION = 1;
 export const MAX_BOT_FILE_BYTES = 32_000_000;
 export const MAX_FILE_CHANNELS = 20;
+export const MAX_FILE_PICTURES = 20;
+export const MAX_FILE_PICTURE_CHARS = 20_000_000;
 
 export const BOT_PARTS = ['knowledge', 'sources', 'flows', 'channels', 'access', 'people'] as const;
 export type BotPart = (typeof BOT_PARTS)[number];
@@ -78,8 +84,12 @@ const channelEntry = z.discriminatedUnion('provider', [
   }),
   z.object({ ...channelBase, provider: z.literal('whatsapp'), settings: whatsappSettingsSchema.omit({ defaultProjectId: true }) }),
   z.object({ ...channelBase, provider: z.literal('meet'), voiceCredential: label, settings: meetSettingsSchema.omit({ ttsCredentialId: true, defaultProjectId: true }) }),
+  z.object({ ...channelBase, provider: z.literal('web'), settings: webSettingsSchema.omit({ defaultProjectId: true }) }),
 ]);
 export type FileChannel = z.infer<typeof channelEntry>;
+
+const pictureEntry = z.object({ ref: z.string().refine(isPictureRef), name: z.string().trim().max(PICTURE_NAME_MAX).default(''), data: z.base64().max(MAX_FILE_PICTURE_CHARS) });
+export type FilePicture = z.infer<typeof pictureEntry>;
 
 type FileBot = z.infer<z.ZodObject<typeof botFormSchema.shape>>;
 
@@ -95,16 +105,18 @@ export const botFileSchema = z.object({
   version: z.number().int().min(1).max(BOT_FILE_VERSION),
   exportedAt: z.string().max(40).default(''),
   bot: z.object(botFormSchema.shape).transform(settled),
+  storage: storageSchema.optional(),
   knowledge: z.array(knowledgeSchema).max(KNOWLEDGE_MAX_ENTRIES, 'bots.error.knowledgeCount').default([]),
   sources: z.array(sourceEntry).max(MAX_SOURCES, 'bots.sources.error.tooMany').default([]),
   flows: z.array(flowEntry).max(MAX_FLOWS, 'botflow.error.count').default([]),
   channels: z.array(channelEntry).max(MAX_FILE_CHANNELS).default([]),
   access: z.array(accessEntry).max(MAX_BOT_PROJECTS, 'bots.error.projects').default([]),
   testNumbers: z.array(testNumberSchema).max(MAX_TEST_NUMBERS).default([]),
+  pictures: z.array(pictureEntry).max(MAX_FILE_PICTURES).default([]),
 });
 export type BotFile = z.infer<typeof botFileSchema>;
 
-export const FILE_SECTIONS = ['bot', 'knowledge', 'sources', 'flows', 'channels', 'access', 'testNumbers'] as const;
+export const FILE_SECTIONS = ['bot', 'storage', 'knowledge', 'sources', 'flows', 'channels', 'access', 'testNumbers', 'pictures'] as const;
 export type FileSection = (typeof FILE_SECTIONS)[number];
 
 export interface FileProblem {
@@ -137,7 +149,7 @@ export function parseBotFile(value: unknown): { file: BotFile } | FileProblem {
   if (head.data.version > BOT_FILE_VERSION) return { error: 'bots.transfer.error.newer' };
   const parsed = botFileSchema.safeParse(value);
   if (!parsed.success) return problemOf(parsed.error.issues[0]);
-  if (knowledgeSize(parsed.data.knowledge) > KNOWLEDGE_TOTAL_MAX) return { error: 'bots.error.knowledgeSize' };
+  if (botTextSize(parsed.data.bot.config, parsed.data.knowledge) > BOT_TEXT_MAX) return { error: 'bots.error.knowledgeSize' };
   return { file: parsed.data };
 }
 
@@ -202,6 +214,7 @@ export function onlyParts(file: BotFile, parts: readonly BotPart[]): BotFile {
     channels: kept.has('channels') ? (kept.has('people') ? file.channels : file.channels.map(withoutPeople)) : [],
     access: kept.has('access') ? file.access : [],
     testNumbers: kept.has('people') ? file.testNumbers : [],
+    pictures: kept.has('channels') ? file.pictures : [],
   };
 }
 

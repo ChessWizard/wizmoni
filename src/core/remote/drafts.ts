@@ -161,6 +161,23 @@ export function watchedOn(address: string, others: Iterable<{ kind: string; conf
   return names;
 }
 
+export interface ContainerOwner {
+  id: string;
+  name: string;
+}
+
+/** Which resource watches which container on an agent's server, by the names the container is known under. */
+export function ownersOn(address: string, others: Iterable<{ id: string; name: string; config: unknown }>): Record<string, ContainerOwner> {
+  const key = remoteTarget(address)?.key;
+  const owners: Record<string, ContainerOwner> = {};
+  if (!key) return owners;
+  for (const { id, name, config } of others) {
+    const docker = (config as { docker?: { host?: unknown; composeService?: unknown } } | null)?.docker;
+    if (docker?.host === dockerAddress(key) && typeof docker.composeService === 'string' && docker.composeService) owners[docker.composeService] ??= { id, name };
+  }
+  return owners;
+}
+
 export function draftName(prefix: string, label: string, taken: ReadonlySet<string>): string {
   const base = [prefix, label].filter(Boolean).join(' · ').slice(0, 80).trim();
   if (!taken.has(base)) return base;

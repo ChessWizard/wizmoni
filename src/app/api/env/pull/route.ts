@@ -2,6 +2,7 @@ import { clientIp } from '@/core/dashboards/share';
 import { envText } from '@/core/environments/dotenv';
 import type { EnvFileFormat } from '@/core/environments/model';
 import { ENV_FILE_FORMATS } from '@/core/environments/model';
+import { PULL_REFUSED } from '@/core/environments/pull';
 import { tokenFromHeaders } from '@/core/ingest/tokens';
 import { audit } from '@/services/audit/log';
 import type { TokenRefusal } from '@/services/environments/tokens';
@@ -11,7 +12,7 @@ export const dynamic = 'force-dynamic';
 
 const PLAIN = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
 const REFUSED: Record<TokenRefusal, { status: number; error: string }> = {
-  unknown: { status: 401, error: 'A valid environment token is required.' },
+  unknown: { status: 401, error: PULL_REFUSED },
   expired: { status: 401, error: 'This environment token has expired.' },
   network: { status: 403, error: 'This environment token is not allowed from this address.' },
 };

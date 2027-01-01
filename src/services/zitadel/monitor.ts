@@ -207,7 +207,7 @@ export async function readZitadel(resource: Pick<ResourceRecord, 'id' | 'config'
           (error: unknown) => ({ samples: null, error: describeError(error) }),
         )
       : Promise.resolve({ samples: null, error: null }),
-    hostPlatform(config, resource.credentialId, secret),
+    hostPlatform('zitadel', config, resource.credentialId, secret),
     readApi(resource.id, config, secret, at),
   ]);
   const { body, ...rest } = discovery;

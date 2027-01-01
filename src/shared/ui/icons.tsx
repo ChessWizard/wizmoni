@@ -82,10 +82,12 @@ const PATHS = {
   download: 'M12 4v12m0 0-5-5m5 5 5-5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3',
   calendar: 'M5 5h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM4 10h16M8 3v4M16 3v4',
   phoneScreen: 'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM12 18h.01',
+  tablet: 'M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM12 17.5h.01',
   bookmark: 'M6 3h12v18l-6-4-6 4z',
   star: 'M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z',
   rocket: 'M5 15c-1.5 1.3-2 5-2 5s3.7-.5 5-2c.7-.8.7-2.1-.1-2.9a2.2 2.2 0 0 0-2.9-.1zM12 15l-3-3a22 22 0 0 1 2-4A12.9 12.9 0 0 1 22 2c0 2.7-.8 7.5-6 11a22.4 22.4 0 0 1-4 2zM9 12H4s.6-3 2-4c1.6-1.1 5 0 5 0M12 15v5s3-.6 4-2c1.1-1.6 0-5 0-5',
   code: 'M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16',
+  sdk: 'M7.5 6 2 12l5.5 6M16.5 6l5.5 6-5.5 6M12 9.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4z',
   bot: 'M12 3v4M8 7h8a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3zM9.5 12v1M14.5 12v1M10 16h4M2 12v3M22 12v3',
   video: 'M4 6h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zm12 5 6-4v10l-6-4',
   undo: 'M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3',
@@ -111,9 +113,19 @@ const PATHS = {
   proxy: 'M9 4h6v16H9zM2 8h5m0 0L5 6m2 2L5 10M2 16h5m0 0-2-2m2 2-2 2M17 8h5m0 0-2-2m2 2-2 2M17 16h5m0 0-2-2m2 2-2 2',
   identity: 'M12 11a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM5 20c.4-3.6 3.3-6 7-6 1.2 0 2.3.3 3.3.7M17 21.5a2.3 2.3 0 1 0 0-4.6 2.3 2.3 0 0 0 0 4.6zM18.6 17.6 22 14.2M20.6 15.6l1.2 1.2',
   stack: 'M12 3l9 4.5-9 4.5-9-4.5zM3 12l9 4.5 9-4.5M3 16.5 12 21l9-4.5',
+  digits: 'M5 9h15M4 15h15M10.5 4l-2.5 16M16 4l-2.5 16',
+  cards: 'M3 5h8v6H3zM13 5h8v6h-8zM3 13h8v6H3zM13 13h8v6h-8z',
+  area: 'M3 20v-6l5-5 4 3 9-8v16z',
+  bars: 'M5 20v-7M12 20V5M19 20v-10',
+  ranking: 'M4 5h16M4 12h11M4 19h6',
+  pie: 'M10.5 4.5a8 8 0 1 0 9 9h-9zM14.5 3.5a7 7 0 0 1 6 6h-6z',
+  funnel: 'M3 5h18M6 10h12M9 15h6M11 20h2',
+  heat: 'M4 4h4v4H4zM10 4h4v4h-4zM16 4h4v4h-4zM4 10h4v4H4zM10 10h4v4h-4zM16 10h4v4h-4zM4 16h4v4H4zM10 16h4v4h-4zM16 16h4v4h-4z',
+  strips: 'M3 6h10M17 6h4M3 12h4M11 12h10M3 18h13M20 18h1',
 } as const;
 
 export type IconName = keyof typeof PATHS;
+export const isIconName = (name: string): name is IconName => Object.hasOwn(PATHS, name);
 
 /** The icon each kind of resource is drawn with. */
 export const KIND_ICON = {

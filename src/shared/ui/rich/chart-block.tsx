@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChartSpec } from '@/core/charts/spec';
 import { chartRange, lineSegments, niceScale, pieParts } from '@/core/charts/spec';
 import { useTranslator } from '@/shared/i18n/provider';
+import { chartFiles } from '@/shared/lib/figure-files';
 import { useFormat } from '@/shared/lib/format';
 import { SERIES_COLORS } from '../charts';
 import { RichFigure } from './figure';
@@ -201,7 +202,7 @@ export function ChartBlock({ spec, source, lang = 'json' }: { spec: ChartSpec; s
   const rows = useMemo(() => [[t('rich.label'), ...spec.series.map((item) => (spec.unit ? `${item.name} (${spec.unit})` : item.name))], ...spec.labels.map((label, index) => [label, ...spec.series.map((item) => (item.values[index] === null ? '' : String(item.values[index])))])], [spec, t]);
   const title = spec.title || (spec.series.length === 1 && Number.isNaN(Number(spec.series[0].name)) ? spec.series[0].name : t('rich.chart'));
   return (
-    <RichFigure title={spec.unit && spec.type !== 'pie' && !title.toLowerCase().includes(spec.unit.toLowerCase()) ? `${title} (${spec.unit})` : title} source={source} lang={lang} other={{ label: t('rich.table'), node: <DataTable rows={rows} /> }}>
+    <RichFigure title={spec.unit && spec.type !== 'pie' && !title.toLowerCase().includes(spec.unit.toLowerCase()) ? `${title} (${spec.unit})` : title} source={source} lang={lang} downloads={chartFiles(title, spec, rows, t)} other={{ label: t('rich.table'), node: <DataTable rows={rows} /> }}>
       {spec.type === 'pie' ? <Parts spec={spec} /> : <Plot spec={spec} />}
     </RichFigure>
   );

@@ -51,7 +51,7 @@ function AttachmentChip({ item, onRemove }: { item: Attachment; onRemove: () => 
       <span className="attach-chip-mark">
         {item.picture ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={item.picture} alt="" />
+          <img src={item.picture} alt="" loading="lazy" decoding="async" />
         ) : (
           <Icon name="file" size={16} />
         )}
@@ -61,10 +61,11 @@ function AttachmentChip({ item, onRemove }: { item: Attachment; onRemove: () => 
         {item.problem ? (
           <small className="error-text">{text(item.problem)}</small>
         ) : sending ? (
-          <small>{t('files.sending', { percent: format.percent(item.progress, 0) })}</small>
+          <small>{item.waiting ? t('files.queued') : t('files.sending', { percent: format.percent(item.progress, 0) })}</small>
         ) : (
           <small>
             {format.bytes(item.file?.size ?? item.size)}
+            {item.file?.pages ? ` · ${t('files.pages', { count: item.file.pages })}` : ''}
             {item.file?.masked ? ` · ${t('files.masked', { count: item.file.masked })}` : ''}
             {item.file?.kind === 'text' && item.file.size > TEXT_SENT_MAX ? ` · ${t('files.cut', { count: format.number(TEXT_SENT_MAX) })}` : ''}
           </small>
@@ -78,11 +79,23 @@ function AttachmentChip({ item, onRemove }: { item: Attachment; onRemove: () => 
   );
 }
 
+const MANY = 6;
+
 export function AttachmentList({ attachments }: { attachments: Attachments }) {
+  const t = useTranslator();
+  const format = useFormat();
   const text = useProblemText();
   if (!attachments.items.length && !attachments.problem) return null;
   return (
     <div className="attach-list">
+      {attachments.items.length > MANY ? (
+        <div className="row spread">
+          <span className="small muted">{t('files.total', { count: attachments.items.length, size: format.bytes(attachments.items.reduce((sum, item) => sum + (item.file?.size ?? item.size), 0)) })}</span>
+          <button type="button" className="btn btn-sm btn-ghost" onClick={attachments.removeAll}>
+            {t('files.clear')}
+          </button>
+        </div>
+      ) : null}
       {attachments.items.length ? (
         <ul>
           {attachments.items.map((item) => (

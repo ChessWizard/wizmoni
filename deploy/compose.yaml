@@ -6,6 +6,9 @@
 # are switched on with COMPOSE_PROFILES in .env:
 #   https     Caddy in front, with certificates from Let's Encrypt for WIZMONI_DOMAIN
 #   postgres  PostgreSQL (or TimescaleDB) in its own container instead of the built-in one
+#   clickhouse  ClickHouse for the conversations of bots, for tens of millions of messages
+#   api       the API of the SDKs in containers of its own, next to WIZMONI_API=on which runs
+#             it inside the console's container; needs a database other than the built-in one
 # Changes of your own go in compose.override.yaml, which upgrades never replace.
 # Full guide: docs/en/15-docker.md
 name: wizmoni
@@ -16,6 +19,9 @@ services:
     restart: unless-stopped
     ports:
       - '${WIZMONI_BIND:-0.0.0.0}:${WIZMONI_PORT:-3200}:3200'
+      # The API of the SDKs (WIZMONI_API=on). Without WIZMONI_API_PORT any free local port is
+      # taken, so an upgrade never clashes with something else on this host.
+      - '${WIZMONI_API_BIND:-127.0.0.1}:${WIZMONI_API_PORT:-}:3201'
     environment:
       # Empty: the container runs its own PostgreSQL on the data volume.
       DATABASE_URL: ${DATABASE_URL:-}
@@ -32,10 +38,51 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       WIZMONI_GATEWAY_API_URL: ${WIZMONI_GATEWAY_API_URL:-}
       WIZMONI_GATEWAY_API_VERSION: ${WIZMONI_GATEWAY_API_VERSION:-}
+      WIZMONI_CONVERSATIONS_URL: ${WIZMONI_CONVERSATIONS_URL:-}
+      WIZMONI_API: ${WIZMONI_API:-off}
+      WIZMONI_API_URL: ${WIZMONI_API_URL:-}
+      WIZMONI_API_TRUST_PROXY: ${WIZMONI_API_TRUST_PROXY:-off}
+      WIZMONI_API_RATE: ${WIZMONI_API_RATE:-1200}
+      WIZMONI_API_LOG: ${WIZMONI_API_LOG:-on}
     volumes:
       - data:/data
     # Long enough for the built-in database to shut down cleanly.
     stop_grace_period: 60s
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '5'
+
+  # More of them: docker compose up -d --scale api=3
+  api:
+    image: ${WIZMONI_IMAGE:-chesswizard07/wizmoni}:${WIZMONI_VERSION:-latest}
+    profiles: [api]
+    restart: unless-stopped
+    command: ['node', 'api/server.mjs']
+    depends_on: [wizmoni]
+    ports:
+      - '${WIZMONI_API_BIND:-127.0.0.1}:${WIZMONI_API_PORTS:-}:3201'
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-}
+      # Empty: the one the console generated is read from the data volume.
+      AUTH_SECRET: ${AUTH_SECRET:-}
+      WIZMONI_URL: ${WIZMONI_URL:-http://localhost:3200}
+      WIZMONI_BASE_PATH: ${WIZMONI_BASE_PATH:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      WIZMONI_GATEWAY_API_URL: ${WIZMONI_GATEWAY_API_URL:-}
+      WIZMONI_GATEWAY_API_VERSION: ${WIZMONI_GATEWAY_API_VERSION:-}
+      WIZMONI_CONVERSATIONS_URL: ${WIZMONI_CONVERSATIONS_URL:-}
+      WIZMONI_API_URL: ${WIZMONI_API_URL:-}
+      WIZMONI_API_TRUST_PROXY: ${WIZMONI_API_TRUST_PROXY:-off}
+      WIZMONI_API_RATE: ${WIZMONI_API_RATE:-1200}
+      WIZMONI_API_LOG: ${WIZMONI_API_LOG:-on}
+    volumes:
+      - data:/data:ro
+    # Answers that are being written are finished first.
+    stop_grace_period: 40s
     security_opt:
       - no-new-privileges:true
     logging:
@@ -55,6 +102,7 @@ services:
       - '${HTTPS_PORT:-443}:443/udp'
     environment:
       WIZMONI_DOMAIN: ${WIZMONI_DOMAIN:-localhost}
+      WIZMONI_API_UPSTREAM: ${WIZMONI_API_UPSTREAM:-wizmoni}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
@@ -88,8 +136,37 @@ services:
         max-size: 10m
         max-file: '5'
 
+  clickhouse:
+    image: ${CLICKHOUSE_IMAGE:-clickhouse/clickhouse-server:26.8}
+    profiles: [clickhouse]
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_USER: wizmoni
+      CLICKHOUSE_DB: wizmoni
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-}
+    volumes:
+      - clickhouse:/var/lib/clickhouse
+      - ./clickhouse.xml:/etc/clickhouse-server/config.d/wizmoni.xml:ro
+    mem_limit: ${CLICKHOUSE_MEMORY:-4g}
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    stop_grace_period: 60s
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -q --spider http://127.0.0.1:8123/ping']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '5'
+
 volumes:
   data:
   caddy-data:
   caddy-config:
   postgres:
+  clickhouse:

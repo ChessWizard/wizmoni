@@ -148,7 +148,7 @@ export function LoadTestDetail({
           ) : null}
           {series.errors.length ? (
             <Panel title={t('loadtest.chart.errors')} icon="alert">
-              <AreaChart window={span} format={(value) => `${format.number(value, 2)}%`} empty={t('loadtest.chart.empty')} series={[{ label: t('loadtest.chart.errorPct'), color: 'var(--crit)', points: series.errors }]} />
+              <AreaChart window={span} format={(value) => format.percent(value / 100, 2)} empty={t('loadtest.chart.empty')} series={[{ label: t('loadtest.chart.errorPct'), color: 'var(--crit)', points: series.errors }]} />
             </Panel>
           ) : null}
           {series.backlog.length ? (

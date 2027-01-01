@@ -10,7 +10,7 @@ import { useAllowed } from '@/features/access/components/access-provider';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { translateDynamic } from '@/shared/i18n/translate';
 import { useLocale, useNumberLocale, useTranslator } from '@/shared/i18n/provider';
-import { withBasePath } from '@/shared/lib/base-path';
+import { showAddress } from '@/shared/lib/address-bar';
 import { fetchJson } from '@/shared/lib/fetcher';
 import { useFormat } from '@/shared/lib/format';
 import { SERIES_COLORS, Sparkline, StackedBars } from '@/shared/ui/charts';
@@ -101,7 +101,7 @@ export function CostsScreen({
     const shown = new URLSearchParams(query);
     if (scope.type === 'resource') shown.delete('r');
     const path = scope.type === 'resource' ? `/p/${slug}/resources/${scope.resourceId}/costs` : `/p/${slug}/costs`;
-    window.history.replaceState(null, '', withBasePath(`${path}${shown.toString() ? `?${shown.toString()}` : ''}`));
+    showAddress(`${path}${shown.toString() ? `?${shown.toString()}` : ''}`);
   }, [query, scope, slug]);
 
   const report = data?.report ?? null;

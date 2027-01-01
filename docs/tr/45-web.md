@@ -15,7 +15,7 @@ wizmoni üç kaynağı okuyabilir. Başlamak için biri yeter; ekran her sayın�
 | Kaynak | Ne verir | Ne ister |
 |---|---|---|
 | **Durum adresi** | İstekler, bağlantılar, arkasındaki sunucular, tuttuğu sertifikalar | wizmoni'nin erişebildiği bir adres |
-| **Erişim logu** | Durum koduna göre istekler, hata oranı, yanıt süreleri, ziyaretçiler | Sunucunun çalıştığı Docker ya da Kubernetes; **Çalıştığı yer** alanında seçilir |
+| **Erişim logu** | Durum koduna göre istekler, hata oranı, yanıt süreleri, ziyaretçiler | Sunucunun çalıştığı Docker, Kubernetes, ECS servisi ya da Container App; **Çalıştığı yer** alanında seçilir. Satırlar Azure'un loguna yaklaşık beş dakika geç ulaşır, bu yüzden sayıları da o kadar eskidir; sayfa bunu belirtir |
 | **Yayınladığı siteler** | Her adresin açılıp açılmadığı, hızı ve sertifikasının ne kadar süreceği | Hiçbir şey; wizmoni adresi bir ziyaretçi gibi açar |
 
 Hiçbir kaynağın vermediği değer sıfır değil, boş görünür. Örneğin nginx'in durum sayfası ne durum kodlarını ne de yanıt sürelerini bilir; bunlar erişim logu okunabildiğinde gelir.

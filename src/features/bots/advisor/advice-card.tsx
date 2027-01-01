@@ -5,13 +5,12 @@ import { useTransition } from 'react';
 import type { ReactNode } from 'react';
 import type { Feature } from '@/core/auth/features';
 import type { AdviceKind, AdvicePayload, AdviceStatus, AdviceStepView } from '@/core/bots/advice';
-import { adviceTargetName } from '@/core/bots/advice';
 import { describeError } from '@/core/format/errors';
 import { useAllowed } from '@/features/access/components/access-provider';
-import { ADVICE_FIELD_KEY, LONG_FIELDS, settingText } from '@/shared/i18n/bot-texts';
+import { ADVICE_FIELD_KEY, LONG_FIELDS, adviceTitle, settingText } from '@/shared/i18n/bot-texts';
 import { useTranslator } from '@/shared/i18n/provider';
 import type { MessageKey, Translator } from '@/shared/i18n/translate';
-import { hasKey } from '@/shared/i18n/translate';
+import { saidText } from '@/shared/i18n/translate';
 import { cn } from '@/shared/lib/cn';
 import { useFormat } from '@/shared/lib/format';
 import type { IconName } from '@/shared/ui/icons';
@@ -50,34 +49,7 @@ const NEEDS: Partial<Record<AdviceKind, Feature>> = {
 const TONE: Record<AdviceStatus, Tone> = { open: 'accent', done: 'ok', dismissed: 'muted', failed: 'crit' };
 
 export function shownError(error: string, t: Translator): string {
-  return hasKey(error) ? t(error as MessageKey) : error;
-}
-
-function titleOf(payload: AdvicePayload, t: Translator): string {
-  const { input } = payload;
-  const params = { name: adviceTargetName(payload), bot: payload.bot?.name ?? '' };
-  switch (input.kind) {
-    case 'task':
-      return input.title;
-    case 'bot.switch':
-      return t(input.on ? 'bots.advisor.title.botOn' : 'bots.advisor.title.botOff', params);
-    case 'flow.switch':
-      return t(input.on ? 'bots.advisor.title.flowOn' : 'bots.advisor.title.flowOff', params);
-    case 'knowledge.save':
-      return t(payload.entry ? 'bots.advisor.title.entryRewrite' : 'bots.advisor.title.entryAdd', params);
-    case 'knowledge.remove':
-      return t('bots.advisor.title.entryRemove', params);
-    case 'bot.settings':
-      return t('bots.advisor.title.settings', params);
-    case 'bot.create':
-      return t('bots.advisor.title.botCreate', params);
-    case 'flow.create':
-      return t('bots.advisor.title.flowCreate', params);
-    case 'flow.change':
-      return t('bots.advisor.title.flowChange', params);
-    default:
-      return t('bots.advisor.title.flowPublish', params);
-  }
+  return saidText(t, error);
 }
 
 function applyKey(payload: AdvicePayload): MessageKey {
@@ -221,7 +193,7 @@ export function AdviceCard({ step, withBot, hold = null, onChange, onReview }: {
     <div className={cn('action-card advice-card', !waiting && 'is-settled')} data-step={step.id}>
       <div className="action-head">
         <Icon name={ICON[input.kind]} size={15} />
-        <span className="advice-title">{titleOf(payload, t)}</span>
+        <span className="advice-title">{adviceTitle(payload, t)}</span>
         {withBot && bot && input.kind !== 'bot.settings' && input.kind !== 'bot.switch' ? <Chip>{bot.name}</Chip> : null}
         {status === 'open' ? null : <Chip tone={TONE[status]}>{t(step.replaced ? 'bots.advisor.status.replaced' : `bots.advisor.status.${status}`)}</Chip>}
         {step.decidedAt && status !== 'failed' ? <span className="faint xs">{t('bots.advisor.ago', { ago: format.ago(step.decidedAt) })}</span> : null}

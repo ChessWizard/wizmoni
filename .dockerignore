@@ -2,6 +2,7 @@ node_modules
 .next
 .next-*
 out
+dist
 .wizmoni
 .git
 .github

@@ -11,9 +11,8 @@ import { AttachField } from '@/features/claude-files/components/attach';
 import { useAttachments } from '@/features/claude-files/use-attachments';
 import type { HelpCenterView } from '@/services/help/centers';
 import { useTranslator } from '@/shared/i18n/provider';
-import { useFormat } from '@/shared/lib/format';
-import type { MessageKey } from '@/shared/i18n/translate';
-import { hasKey } from '@/shared/i18n/translate';
+import { saidText } from '@/shared/i18n/translate';
+import { ClaudeTextarea } from '@/shared/ui/claude-text';
 import { Icon } from '@/shared/ui/icons';
 import { InlineMarkdown } from '@/shared/ui/markdown';
 import { Segmented } from '@/shared/ui/interactive';
@@ -23,8 +22,6 @@ import { centerPath } from '../tabs';
 import { HelpBlueprintPanel } from './help-blueprint';
 import { HelpArticle } from './help-content';
 
-const MAX_PROMPT = 4000;
-const MAX_REFERENCE = 60_000;
 
 function Draft({ body }: { body: string }) {
   const t = useTranslator();
@@ -76,7 +73,6 @@ export function HelpClaude({ project, center }: { project: { id: string; slug: s
 function HelpPlanner({ project, center }: { project: { id: string; slug: string }; center: HelpCenterView }) {
   const allowed = useAllowed();
   const t = useTranslator();
-  const format = useFormat();
   const router = useRouter();
   const [prompt, setPrompt] = useState('');
   const [reference, setReference] = useState('');
@@ -136,14 +132,14 @@ function HelpPlanner({ project, center }: { project: { id: string; slug: string 
           <Notice>{t('help.claude.privacy')}</Notice>
           <div className="field">
             <label htmlFor="help-claude-prompt">{t('help.claude.prompt')}</label>
-            <textarea id="help-claude-prompt" className="textarea" rows={4} maxLength={MAX_PROMPT} value={prompt} disabled={!allowed('help.claude') || planning} placeholder={t('help.claude.promptPlaceholder')} onChange={(event) => setPrompt(event.target.value)} />
+            <ClaudeTextarea id="help-claude-prompt" className="textarea" rows={4} value={prompt} disabled={!allowed('help.claude') || planning} placeholder={t('help.claude.promptPlaceholder')} onChange={(event) => setPrompt(event.target.value)} />
           </div>
           <AttachField attachments={attachments} disabled={planning} hint={t('help.claude.files')} />
           <div className="field">
             <label htmlFor="help-claude-reference">{t('help.claude.reference')}</label>
-            <textarea id="help-claude-reference" className="textarea mono" rows={8} maxLength={MAX_REFERENCE} value={reference} disabled={!allowed('help.claude') || planning} placeholder={t('help.claude.referencePlaceholder')} onChange={(event) => setReference(event.target.value)} />
+            <ClaudeTextarea id="help-claude-reference" className="textarea mono" rows={8} value={reference} disabled={!allowed('help.claude') || planning} placeholder={t('help.claude.referencePlaceholder')} onChange={(event) => setReference(event.target.value)} />
             <span className="hint">
-              {t('help.claude.referenceHint')} · {format.number(reference.length)} / {format.number(MAX_REFERENCE)}
+              {t('help.claude.referenceHint')}
             </span>
           </div>
           <div className="row wrap">
@@ -153,7 +149,7 @@ function HelpPlanner({ project, center }: { project: { id: string; slug: string 
             </button>
             <span className="xs faint">{t('help.claude.modelHint')}</span>
           </div>
-          {error ? <Notice tone="crit">{hasKey(error) ? t(error as MessageKey) : error}</Notice> : null}
+          {error ? <Notice tone="crit">{saidText(t, error)}</Notice> : null}
           {added ? (
             <Notice tone="ok">
               {t('help.claude.added', { pages: added.pages, sections: added.sections })}{' '}

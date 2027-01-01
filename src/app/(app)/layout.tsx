@@ -34,17 +34,18 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     const access = accesses.get(row.id);
     return access ? [{ ...row, segments: openSegments(access), views: allows(access, 'dashboards.views') }] : [];
   });
+  const consoleAreas = visibleAreas(own, CONSOLE_AREAS);
   return (
     <I18nProvider locale={locale} renderedAt={renderedAt()}>
       <AppearanceProvider initial={shown}>
         <AppShell
           projects={projects}
-          user={{ name: user.name, email: user.email, role: user.role, consoleAreas: visibleAreas(own, CONSOLE_AREAS) }}
+          user={{ name: user.name, email: user.email, role: user.role, consoleAreas }}
           railClosed={jar.get('wizmoni_rail')?.value === 'closed'}
           theme={theme}
           brand={{ name: brand.name, description: brand.description, logoUrl: brand.logoUrl }}
         >
-          <AccessProvider closed={closedFeatures(own)}>{children}</AccessProvider>
+          <AccessProvider closed={closedFeatures(own)} areas={consoleAreas}>{children}</AccessProvider>
         </AppShell>
       </AppearanceProvider>
     </I18nProvider>

@@ -2,7 +2,7 @@ import type { BotChannel } from '@prisma/client';
 import type { CheckContext, FlowIssue, KnownFlow } from '@/core/botflow/check';
 import { blocking, checkFlow, isPublicBase, knownFlow } from '@/core/botflow/check';
 import type { FlowDefinition, FlowView } from '@/core/botflow/model';
-import { linkedFlows } from '@/core/botflow/model';
+import { linkedFlows, sendsTemplates } from '@/core/botflow/model';
 import type { FlowTiming } from '@/core/botflow/schedule';
 import type { OutsideMode } from '@/core/bots/model';
 import type { WhatsAppStored } from '@/core/whatsapp/model';
@@ -14,6 +14,7 @@ import { channelSettings } from './channels';
 import type { FlowRecord, FlowSecretView, FlowStats } from './flows';
 import { botFlows, flowSecretNames, flowStats, stepReach } from './flows';
 import type { BotRecord } from './repo';
+import { knownLists, refreshLists } from './templates';
 
 export interface FlowNumber {
   id: string;
@@ -100,7 +101,7 @@ export function otherFlow(record: Pick<FlowRecord, 'id' | 'name' | 'description'
 }
 
 export function checkContextOf(self: string, setup: FlowSetup, others: readonly OtherFlow[], secrets: readonly string[]): CheckContext {
-  return { self, flows: new Map(others.map((flow) => [flow.id, flow])), secrets, gateway: setup.gateway, claude: setup.claude, publicUrl: isPublicBase(setup.base) };
+  return { self, flows: new Map(others.map((flow) => [flow.id, flow])), secrets, gateway: setup.gateway, claude: setup.claude, publicUrl: isPublicBase(setup.base), templates: knownLists(setup.numbers) };
 }
 
 export async function flowsDetail(botId: string): Promise<FlowsDetail> {
@@ -167,7 +168,10 @@ export async function flowEditor(bot: BotRecord, flowId: string): Promise<FlowEd
   };
 }
 
+const PUBLISH_FRESH_MS = 60_000;
+
 export async function flowIssues(botId: string, flowId: string, definition: FlowDefinition): Promise<FlowIssue[]> {
+  if (sendsTemplates(definition)) await refreshLists(botId, PUBLISH_FRESH_MS);
   const [records, secrets, setup] = await Promise.all([botFlows(botId), flowSecretNames(botId), flowSetup(botId)]);
   return checkFlow(definition, checkContextOf(flowId, setup, records.filter((record) => record.id !== flowId).map(otherFlow), secrets.map((secret) => secret.name)));
 }

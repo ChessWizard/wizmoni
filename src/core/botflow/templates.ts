@@ -1,6 +1,7 @@
+import { buttonKey, cardKey, placeLabel, valueKey } from './compose-template';
 import type { FlowCard, FlowDefinition, FlowStep, FormField, StepOf, TemplateButton } from './model';
 import { WA } from './model';
-import { clip, codeFrom, numbered, oneLine, plainValue, readPath, slotsOf } from './text';
+import { clip, codeFrom, oneLine, plainValue, readPath, slotsOf, templateText, urlTail, writeTemplate } from './text';
 
 export const FLOW_JSON_VERSION = '7.3';
 
@@ -139,16 +140,22 @@ interface Written {
   values: string[];
 }
 
-function written(text: string, named: boolean, samples: Record<string, string>): Written {
-  const { text: positional, slots } = numbered(text.trim());
-  const values = slots.map((slot) => samples[slot.name] || slot.name.replace(/_/g, ' '));
-  const names = slots.map((slot) => slot.name);
-  return { text: named ? positional.replace(/\{\{(\d+)\}\}/g, (_, at: string) => `{{${names[Number(at) - 1]}}}`) : positional, names, values };
+function sampled(text: string, samples: Record<string, string>): string {
+  return slotsOf(text).reduce((out, slot) => out.replace(slot.raw, samples[slot.name] || slot.name.replace(/_/g, ' ')), text.trim());
 }
 
-function exampleOf(part: Written, named: boolean, key: 'header_text' | 'body_text'): { example?: object } {
+function written(text: string, step: StepOf<'template'>, samples: Record<string, string>, keyOf: (place: string) => string): Written {
+  const { parts, places } = templateText(text.trim(), step.named);
+  const values = places.map((place) => {
+    const given = place.raw && !step.named ? '' : (step.values[keyOf(place.key)] ?? '').trim();
+    return sampled(given || place.raw, samples) || place.key;
+  });
+  return { text: writeTemplate(parts, placeLabel), names: places.map((place) => place.key), values };
+}
+
+function exampleOf(part: Written, key: 'header_text' | 'body_text'): { example?: object } {
   if (!part.values.length) return {};
-  if (named) return { example: { [`${key}_named_params`]: part.values.map((value, at) => ({ param_name: part.names[at], example: value })) } };
+  if (part.names.some((name) => !/^\d+$/.test(name))) return { example: { [`${key}_named_params`]: part.values.map((value, at) => ({ param_name: part.names[at], example: value })) } };
   return { example: { [key]: key === 'body_text' ? [part.values] : part.values } };
 }
 
@@ -156,9 +163,8 @@ function mediaHeader(kind: string): object {
   return { type: 'HEADER', format: kind.toUpperCase(), example: { header_handle: ['<HEADER_HANDLE>'] } };
 }
 
-function urlButton(label: string, raw: string, named: boolean, samples: Record<string, string>): object {
-  const url = written(raw, named, samples);
-  const filled = url.values.reduce((text, value, at) => text.replace(named ? `{{${url.names[at]}}}` : `{{${at + 1}}}`, encodeURIComponent(value)), url.text);
+function urlButton(label: string, url: Written): object {
+  const filled = url.values.reduce((text, value, at) => text.replace(`{{${url.names[at]}}}`, () => urlTail(value, url.text)), url.text);
   return { type: 'URL', text: label, url: url.text, ...(url.values.length ? { example: [filled] } : {}) };
 }
 
@@ -168,22 +174,30 @@ function buttonObject(button: TemplateButton, step: StepOf<'template'>, samples:
     case 'reply':
       return { type: 'QUICK_REPLY', text };
     case 'link':
-      return urlButton(text, button.track ? `${tracking}{{link}}` : button.url, step.named, samples);
+      return urlButton(text, button.track ? { text: `${tracking}{{${step.named ? 'link' : 1}}}`, names: [step.named ? 'link' : '1'], values: [samples.link || 'x'] } : written(button.url, step, samples, () => buttonKey(button.id)));
     case 'copy':
-      return { type: 'COPY_CODE', example: written(button.value, false, samples).values[0] || button.value.trim() };
+      return { type: 'COPY_CODE', example: clip(sampled(button.value, samples), WA.copyCode) };
     case 'phone':
       return { type: 'PHONE_NUMBER', text, phone_number: button.phone.replace(/[^\d+]/g, '') };
     case 'form':
       return { type: 'FLOW', text, flow_id: button.formId.trim() || '<FLOW_ID>', flow_action: 'navigate', navigate_screen: button.screen.trim() || screenId(0) };
+    case 'call':
+      return { type: 'VOICE_CALL', text };
+    case 'catalog':
+      return { type: 'CATALOG', text: text || 'View catalog' };
+    case 'products':
+      return { type: 'MPM', text: text || 'View items' };
+    case 'other':
+      return { type: 'SPM', text: text || 'View' };
     default:
       return { type: 'REQUEST_CONTACT_INFO' };
   }
 }
 
 function cardObject(card: FlowCard, step: StepOf<'template'>, samples: Record<string, string>): object {
-  const body = written(card.text, false, samples);
-  const buttons = [...card.options.map((option) => ({ type: 'QUICK_REPLY', text: option.label.trim() })), ...(card.linkUrl.trim() ? [urlButton(card.linkLabel.trim(), card.linkUrl, false, samples)] : [])];
-  return { components: [mediaHeader(card.video ? 'video' : 'image'), ...(body.text ? [{ type: 'BODY', text: body.text, ...exampleOf(body, false, 'body_text') }] : []), ...(buttons.length ? [{ type: 'BUTTONS', buttons }] : [])] };
+  const body = written(card.text, step, samples, (place) => cardKey(card.id, place));
+  const buttons = [...card.options.map((option) => ({ type: 'QUICK_REPLY', text: option.label.trim() })), ...(card.linkUrl.trim() ? [urlButton(card.linkLabel.trim(), written(card.linkUrl, step, samples, () => cardKey(card.id, 'link')))] : [])];
+  return { components: [mediaHeader(card.video ? 'video' : 'image'), ...(body.text ? [{ type: 'BODY', text: body.text, ...exampleOf(body, 'body_text') }] : []), ...(buttons.length ? [{ type: 'BUTTONS', buttons }] : [])] };
 }
 
 function loginSheet(step: string, name: string, language: string, minutes: number): TemplateSheet {
@@ -201,22 +215,30 @@ function loginSheet(step: string, name: string, language: string, minutes: numbe
   };
 }
 
+export const TRACKING_PATH = '/api/bots/go/';
+
+export function trackingBase(base: string): string {
+  return `${(base || 'https://example.com').replace(/\/+$/, '')}${TRACKING_PATH}`;
+}
+
 export function templateSheet(step: FlowStep, samples: Record<string, string>, tracking: string): TemplateSheet | null {
   if (step.kind === 'verify') return step.template.trim() ? loginSheet(step.id, step.template.trim(), step.language, step.minutes) : null;
   if (step.kind !== 'template' || !step.template.trim()) return null;
   if (step.category === 'authentication') return loginSheet(step.id, step.template.trim(), step.language, 0);
-  const body = written(step.text, step.named, samples);
+  const body = written(step.text, step, samples, (place) => valueKey('body', place));
   const components: object[] = [];
   const files: string[] = [];
   if (step.header.kind === 'text' && step.header.text.trim()) {
-    const head = written(step.header.text, step.named, samples);
-    components.push({ type: 'HEADER', format: 'TEXT', text: head.text, ...exampleOf(head, step.named, 'header_text') });
+    const head = written(step.header.text, step, samples, (place) => valueKey('header', place));
+    components.push({ type: 'HEADER', format: 'TEXT', text: head.text, ...exampleOf(head, 'header_text') });
+  } else if (step.header.kind === 'location' || step.header.kind === 'product') {
+    components.push({ type: 'HEADER', format: step.header.kind.toUpperCase() });
   } else if (step.header.kind === 'image' || step.header.kind === 'video' || step.header.kind === 'document') {
     components.push(mediaHeader(step.header.kind));
     files.push(step.header.url.trim());
   }
   if (step.offer.trim()) components.push({ type: 'LIMITED_TIME_OFFER', limited_time_offer: { text: step.offer.trim(), has_expiration: true } });
-  components.push({ type: 'BODY', text: body.text, ...exampleOf(body, step.named, 'body_text') });
+  components.push({ type: 'BODY', text: body.text, ...exampleOf(body, 'body_text') });
   if (step.footer.trim()) components.push({ type: 'FOOTER', text: step.footer.trim() });
   if (step.buttons.length) components.push({ type: 'BUTTONS', buttons: step.buttons.map((button) => buttonObject(button, step, samples, tracking)) });
   if (step.cards.length) {

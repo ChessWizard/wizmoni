@@ -67,6 +67,7 @@ A fine-grained token is the safer choice. When you create it, select only the re
 | Environments | Read and write, if you send values to a GitHub environment | The secrets and variables of a GitHub environment ([Environments and secrets](41-environments-secrets.md)) |
 | Secrets, Variables | Read and write, if you send values to a whole repository | The secrets and variables of the repository |
 | Administration | Read and write, if wizmoni should create GitHub environments or change their protection rules | Creating an environment and saving its rules |
+| Dependabot alerts, Code scanning alerts, Secret scanning alerts | Read, if a [security scan](31-security.md#what-is-checked) should read them | The open security alerts of the repository |
 | Metadata | Read | GitHub adds it by itself |
 
 A classic token also works with the `repo` scope, and `workflow` to save workflow files, but it reaches every repository of its account.
@@ -266,14 +267,16 @@ GitHub records such a run under the tag's name (`v1.4.0`), not under a branch, s
 
 1. **Start from:** pick the repository, then an existing file under `.github/workflows` or a new file. A new file can start from a template made for the server it will deploy:
    - a Cloud Run service, worker pool or job, through `gcloud` and Workload Identity Federation;
-   - GKE, or any Kubernetes cluster through a kubeconfig;
+   - an ECS service or task definition, or a Lambda function, through a role in AWS that GitHub takes on without a stored key;
+   - Azure Container Apps, a Container Apps job or App Service, through a federated sign-in to Azure without a stored secret;
+   - GKE, EKS or AKS with the same sign-ins, or any Kubernetes cluster through a kubeconfig;
    - Docker Compose, or a plain command, on a server over SSH;
    - a container image pushed to GitHub Container Registry;
    - an empty workflow.
 
    Every template runs on pushes to the branch you name and has `workflow_dispatch`, so **Deploy** can start it.
 2. **Edit:** the editor numbers the lines, indents with two spaces and keeps the indentation when you press Enter. **Changes** shows your edit against the file as you opened it. The file is checked as you type:
-   - **Errors, which stop the save:** tabs in the indentation, no top-level `on:` or `jobs:`, a Google Cloud login through Workload Identity without `id-token: write`, and conflict markers.
+   - **Errors, which stop the save:** tabs in the indentation, no top-level `on:` or `jobs:`, a sign-in to Google Cloud, AWS or Azure without a stored key that lacks `id-token: write`, and conflict markers.
    - **Warnings:** no `runs-on`, no `workflow_dispatch`, actions not pinned to a released version, and secrets passed to `echo`.
 3. **Secrets and variables to create:** the template or Claude's draft lists the secrets and variables the file needs, with links to the repository's settings pages where you create them. wizmoni never sees or stores their values.
 4. **Let Claude write it:** describe what the workflow should do. Claude reads the repository's top-level files, its existing workflows and the chosen server, and writes a complete file, with the secrets it needs and the setup steps. With a file open, describe a change instead: Claude edits the file, and the previous text is one click away. Pick the model and effort next to the button or under **Writing workflows** in [Claude in this project](11-assistant.md#claude-in-this-project).
@@ -317,7 +320,7 @@ Viewers can see everything. Developers and above can comment, review, analyze an
 **Analyze with Claude** sends Claude:
 
 - **The pull request:** its title, description, branches and size.
-- **The diffs:** the files that reach servers come first. Each file is sent up to 12,000 characters, and all files together up to about 120,000. Files left out are listed by name, so Claude knows what it did not see.
+- **The diffs:** the files that reach servers come first. Each file is sent up to 60,000 characters, and all files together up to about 400,000; for a model with a smaller window wizmoni sends less. Files left out are listed by name, so Claude knows what it did not see.
 - **The linked servers:** their branch, workflow, environment and code paths, which of them the change reaches, and which deploy on merge.
 - **The traced endpoints:** the 60 busiest operations of the last 30 minutes from [Traces](28-traces.md), with calls per minute, p95 and error rate.
 - **The current load:** the last hour's averages of the watched metrics of the servers the change reaches.
@@ -600,7 +603,7 @@ The assistant knows the project's release flows: their steps, recent runs with t
 - Pipelines, deploys and rollbacks also work with GitLab CI, Google Cloud Build and Argo CD; see [CI/CD providers](36-ci-cd-providers.md). Pull requests, the workflow editor and conflict resolution are GitHub only.
 - wizmoni polls GitHub instead of receiving webhooks, so a new run shows up within 20 seconds to 2 minutes.
 - **Open** shows the 50 most recently updated open pull requests of each repository. **Merged**, **Closed** and **All** read 30 per repository on each page.
-- The workflow editor takes files up to 200 KB. Conflict resolution reads files up to 400 KB, and sends Claude up to about 120,000 characters of conflicts at a time; the page names the files left out.
+- The workflow editor takes files up to 200 KB. Conflict resolution reads files up to 400 KB, and sends Claude up to about 300,000 characters of conflicts at a time; the page names the files left out.
 - A pull request page reads up to 300 changed files and 100 reviews and comments of each kind.
 - Claude sees only what is sent to it. Large pull requests are cut to the budget above, and the analysis says when a left-out file could matter.
 
@@ -624,5 +627,5 @@ The assistant knows the project's release flows: their steps, recent runs with t
 8. **The rollback.** On *Regressed*, **Roll back** on *api-prod* re-runs the previous deploy run. With a flow on *On deploy regression* that rolls back *The deploy that caused the regression*, it happens without anyone pressing the button, and the flow's run records why.
 
 <!-- foot -->
-← Previous: [Status page and mobile on-call](33-status-page-oncall.md) · [Documentation](README.md) · Next: [Job executions: Cloud Run jobs and Kubernetes CronJobs](35-executions.md) →
+← Previous: [Status page and mobile on-call](33-status-page-oncall.md) · [Documentation](README.md) · Next: [Job executions: cloud jobs and Kubernetes CronJobs](35-executions.md) →
 <!-- /foot -->

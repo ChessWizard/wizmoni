@@ -25,10 +25,11 @@ Every hour wizmoni reads the last 28 days of hourly history for each metric belo
 | NATS server | JetStream storage (the server's JetStream limit), stored bytes, publish rate |
 | Cluster | JetStream storage (the cluster's limit), incoming load |
 | Redis | memory (`maxmemory`), client connections (100%), commands per second |
-| PostgreSQL | connections (100%), transaction ID wraparound (100%), database size, transactions per second |
+| PostgreSQL | connections (100%), transaction ID wraparound (100%), storage of a managed database or its machine (100%), database size, transactions per second |
 | ClickHouse | memory (100%), stored bytes, inserted rows per second |
 | API | request rate (modelled capacity), concurrency (100%), CPU and memory (100%) |
 | Worker | arrival rate (modelled capacity), backlog, CPU and memory (100%) |
+| Machine | disk, memory and processor (100%) |
 | Endpoint | latency |
 
 Sizes use each hour's average; rates, percentages and counts use each hour's busiest reading, because capacity runs out at the peak. A limit is a fixed ceiling (100%), a limit the resource reports itself (JetStream storage, `maxmemory`) or, for APIs and workers, the capacity the system model gives them. A metric without a limit is still forecast, so its growth shows.

@@ -27,9 +27,9 @@ describe('slack channel settings', () => {
 
   it('builds a Socket Mode manifest named after the bot, with the scopes and events it reads', () => {
     type Manifest = { settings: { socket_mode_enabled: boolean; event_subscriptions: { bot_events: string[] }; interactivity: { is_enabled: boolean } }; oauth_config: { scopes: { bot: string[] } }; display_information: { name: string; description: string }; features: { bot_user: { display_name: string } } };
-    const manifest = slackManifest('  Ada  ', 'Answers payment questions') as Manifest;
-    expect(manifest.display_information).toEqual({ name: 'Ada', description: 'Answers payment questions' });
-    expect(manifest.features.bot_user.display_name).toBe('Ada');
+    const manifest = slackManifest('  Wizard  ', 'Answers payment questions') as Manifest;
+    expect(manifest.display_information).toEqual({ name: 'Wizard', description: 'Answers payment questions' });
+    expect(manifest.features.bot_user.display_name).toBe('Wizard');
     expect(manifest.settings.socket_mode_enabled).toBe(true);
     expect(manifest.settings.interactivity.is_enabled).toBe(true);
     expect(manifest.settings.event_subscriptions.bot_events).toEqual(['app_mention', 'message.im', 'message.channels', 'message.groups']);
@@ -128,8 +128,8 @@ describe('slack formatting', () => {
     expect(buttons.map((button) => button.action_id)).toEqual([APPLY_ACTION, REJECT_ACTION, 'wizmoni_open']);
     expect(buttons[0].value).toBe('a1');
     expect(JSON.stringify(card.blocks)).toContain('`minRequests`: 100 → 300');
-    const done = actionBlocks({ ...action, status: 'APPLIED' }, { ...labels, status: 'Applied', note: 'by Ada' }, { buttons: true, link: null });
+    const done = actionBlocks({ ...action, status: 'APPLIED' }, { ...labels, status: 'Applied', note: 'by Wizard' }, { buttons: true, link: null });
     expect(done.blocks.some((block) => block.type === 'actions')).toBe(false);
-    expect(JSON.stringify(done.blocks)).toContain('Applied · by Ada');
+    expect(JSON.stringify(done.blocks)).toContain('Applied · by Wizard');
   });
 });

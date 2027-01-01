@@ -3,6 +3,8 @@ import { deriveNats } from '@/core/nats/derive';
 import { workerConfigSchema } from '@/core/resources/kinds';
 import { estimateCapacity } from '@/core/workers/capacity';
 import { connectionNameMatcher, deriveWorker, EMPTY_PLATFORM } from '@/core/workers/derive';
+import { sameShape } from '@/core/workers/quantity';
+import { scaleNotes } from '@/core/workers/scaling';
 import { snapshot } from './fixtures/nats';
 
 const T0 = Date.UTC(2026, 11, 1, 10, 0, 0);
@@ -144,5 +146,40 @@ describe('estimateCapacity', () => {
     const result = estimateCapacity({ ...base, instances: null, ackRate: null, saturated: false });
     expect(result.rateSource).toBe('unknown');
     expect(result.requiredInstances).toBeNull();
+  });
+});
+
+describe('two sizes', () => {
+  it('are the same however they are written', () => {
+    expect(sameShape({ cpu: '1000m', memory: '2048Mi' }, { cpu: '1', memory: '2Gi' })).toBe(true);
+    expect(sameShape({ cpu: '0.7', memory: '512Mi' }, { cpu: '700m', memory: '512Mi' })).toBe(true);
+    expect(sameShape({ cpu: '1', memory: '2Gi' }, { cpu: '1', memory: '2G' })).toBe(false);
+    expect(sameShape({ cpu: '2', memory: '2Gi' }, { cpu: '1', memory: '2Gi' })).toBe(false);
+  });
+
+  it('are not the same when one of them is unknown', () => {
+    expect(sameShape({ cpu: null, memory: '2Gi' }, { cpu: '1', memory: '2Gi' })).toBe(false);
+    expect(sameShape({}, {})).toBe(false);
+  });
+});
+
+describe('what else changes with the number of instances', () => {
+  const automatic = { minInstances: 2, maxInstances: 6, scalingMode: 'AUTOMATIC' };
+  const codes = (...input: Parameters<typeof scaleNotes>) => scaleNotes(...input).map((note) => note.code);
+
+  it('tells of a limit only where wizmoni moves it', () => {
+    expect(scaleNotes('aws_ecs', automatic, 9)).toEqual([{ code: 'limits', params: { min: 2, max: 6 } }]);
+    expect(codes('aws_ecs', automatic, 1)).toEqual(['limits']);
+    expect(codes('aws_ecs', automatic, 4)).toEqual([]);
+    expect(codes('aws_ecs', { minInstances: 3, maxInstances: 3, scalingMode: 'MANUAL' }, 9)).toEqual([]);
+    expect(codes('azure_container_app', automatic, 1)).toEqual([]);
+    expect(codes('azure_container_app', automatic, 7)).toEqual(['limits']);
+    expect(codes('kubernetes', automatic, 9)).toEqual([]);
+  });
+
+  it('names the other apps of an App Service plan', () => {
+    const planned = { minInstances: 2, maxInstances: 30, scalingMode: 'MANUAL' };
+    expect(scaleNotes('azure_app_service', { ...planned, shared: { plan: 'shop', apps: 3 } }, 4)).toEqual([{ code: 'plan', params: { plan: 'shop', apps: 3 } }]);
+    expect(codes('azure_app_service', { ...planned, shared: { plan: 'shop', apps: 1 } }, 4)).toEqual([]);
   });
 });

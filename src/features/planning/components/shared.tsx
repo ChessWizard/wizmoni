@@ -15,7 +15,7 @@ export function useUnitValue() {
     if (value === null || value === undefined || !Number.isFinite(value)) return '—';
     if (unit === 'bytes') return format.bytes(value);
     if (unit === 'rate') return format.rate(value);
-    if (unit === 'pct') return `${format.number(value, value < 10 ? 1 : 0)}%`;
+    if (unit === 'pct') return format.percent(value / 100, value < 10 ? 1 : 0);
     if (unit === 'ms') return `${format.number(value, value < 10 ? 1 : 0)} ms`;
     return format.number(value, value < 10 && !Number.isInteger(value) ? 1 : 0);
   };

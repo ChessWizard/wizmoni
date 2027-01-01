@@ -1,4 +1,5 @@
-import type { AdviceField, AdviceValue } from '@/core/bots/advice';
+import type { AdviceField, AdvicePayload, AdviceValue } from '@/core/bots/advice';
+import { adviceTargetName } from '@/core/bots/advice';
 import type { MessageKey, Translator } from './translate';
 
 export const ADVICE_FIELD_KEY: Record<AdviceField, MessageKey> = {
@@ -46,4 +47,32 @@ export function settingText(field: AdviceField, value: AdviceValue, t: Translato
   if (field === 'language') return value === 'auto' ? t('bots.language.auto') : t('bots.language.fixed', { language: t(`language.${String(value)}` as MessageKey) });
   if (field === 'primaryLanguage') return t(`language.${String(value)}` as MessageKey);
   return String(value);
+}
+
+/** What a proposal of the bot advisor would do, in one line. */
+export function adviceTitle(payload: AdvicePayload, t: Translator): string {
+  const { input } = payload;
+  const params = { name: adviceTargetName(payload), bot: payload.bot?.name ?? '' };
+  switch (input.kind) {
+    case 'task':
+      return input.title;
+    case 'bot.switch':
+      return t(input.on ? 'bots.advisor.title.botOn' : 'bots.advisor.title.botOff', params);
+    case 'flow.switch':
+      return t(input.on ? 'bots.advisor.title.flowOn' : 'bots.advisor.title.flowOff', params);
+    case 'knowledge.save':
+      return t(payload.entry ? 'bots.advisor.title.entryRewrite' : 'bots.advisor.title.entryAdd', params);
+    case 'knowledge.remove':
+      return t('bots.advisor.title.entryRemove', params);
+    case 'bot.settings':
+      return t('bots.advisor.title.settings', params);
+    case 'bot.create':
+      return t('bots.advisor.title.botCreate', params);
+    case 'flow.create':
+      return t('bots.advisor.title.flowCreate', params);
+    case 'flow.change':
+      return t('bots.advisor.title.flowChange', params);
+    default:
+      return t('bots.advisor.title.flowPublish', params);
+  }
 }

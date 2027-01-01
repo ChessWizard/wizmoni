@@ -1,6 +1,11 @@
-import type { FlowCard, FlowDefinition, FlowHeader, FlowOption, FlowStep, FlowView, StepOf } from './model';
-import { SYSTEM_VARS, WA, exitsOf, isJump, linkedFlows, optionsOf, reachable, savedVariables, stepById, waitsForChoice } from './model';
-import { namesIn, numbered, slotsOf, wordKey } from './text';
+import { fitTemplate } from '../whatsapp/template-fit';
+import type { TemplateDefinition, TemplateStatus } from '../whatsapp/templates';
+import { knownLanguage } from '../whatsapp/templates';
+import { loginOut, plainTemplate, templateTexts } from './compose-template';
+import type { OutTemplate, TemplateGapPart } from './message';
+import type { FlowCard, FlowDefinition, FlowHeader, FlowOption, FlowStep, FlowView, StepOf, TemplateButton, TemplateButtonType } from './model';
+import { SYSTEM_VARS, WA, exitsOf, isJump, linkedFlows, optionsOf, reachable, savedVariables, stepById, takesOrders, waitsForAnswer, waitsForChoice } from './model';
+import { namesIn, numberPlaces, numbered, strayPlaces, templateText, wordKey, writeTemplate } from './text';
 
 export type IssueLevel = 'error' | 'warn' | 'info';
 
@@ -19,6 +24,12 @@ export interface KnownFlow {
   links?: readonly string[];
 }
 
+export interface KnownTemplates {
+  number: string;
+  templates: readonly TemplateDefinition[];
+  partial?: boolean;
+}
+
 export interface CheckContext {
   self?: string;
   flows?: ReadonlyMap<string, KnownFlow>;
@@ -26,6 +37,7 @@ export interface CheckContext {
   gateway?: boolean;
   claude?: boolean;
   publicUrl?: boolean;
+  templates?: readonly KnownTemplates[] | null;
 }
 
 const TEMPLATE_NAME = /^[a-z0-9_]{1,512}$/;
@@ -48,6 +60,12 @@ export function urlProblem(raw: string): 'missing' | 'invalid' | 'host' | null {
   }
 }
 
+export function mediaProblem(raw: string): ReturnType<typeof urlProblem> {
+  const value = raw.trim();
+  if (!/^\{\{[^{}]*\}\}$/.test(value)) return urlProblem(value);
+  return namesIn(value).some((name) => !name.startsWith('secret.')) ? null : 'invalid';
+}
+
 export function isPublicBase(raw: string): boolean {
   try {
     const { protocol, hostname } = new URL(raw);
@@ -61,8 +79,7 @@ export function isExampleUrl(raw: string): boolean {
   return EXAMPLE_HOST.test(raw.trim());
 }
 
-function checkUrl(raw: string, add: Add, what: string): void {
-  const problem = urlProblem(raw);
+function checkUrl(raw: string, add: Add, what: string, problem = urlProblem(raw)): void {
   if (problem) add('error', `botflow.issue.url.${problem}`, { what });
   else if (isExampleUrl(raw)) add('warn', 'botflow.issue.url.example', { what });
 }
@@ -79,7 +96,7 @@ function checkHeader(header: FlowHeader, add: Add): void {
     if (header.text.length > WA.header) add('error', 'botflow.issue.headerLong', { max: WA.header, count: header.text.length });
     return;
   }
-  checkUrl(header.url, add, header.kind);
+  checkUrl(header.url, add, header.kind, mediaProblem(header.url));
 }
 
 function checkFooter(footer: string, add: Add): void {
@@ -102,8 +119,7 @@ function checkCards(cards: readonly FlowCard[], links: boolean, template: boolea
   if (cards.length < WA.cardsMin || cards.length > WA.cardsMax) add('error', 'botflow.issue.cardCount', { min: WA.cardsMin, max: WA.cardsMax, count: cards.length });
   cards.forEach((card, index) => {
     const number = index + 1;
-    const problem = urlProblem(card.url);
-    if (problem) add('error', 'botflow.issue.cardMedia', { number });
+    if (mediaProblem(card.url)) add('error', 'botflow.issue.cardMedia', { number });
     if (card.text.length > WA.cardText) add('error', 'botflow.issue.cardText', { number, max: WA.cardText, count: card.text.length });
     if (links) {
       if (!card.linkLabel.trim()) add('error', 'botflow.issue.cardLabel', { number });
@@ -112,7 +128,8 @@ function checkCards(cards: readonly FlowCard[], links: boolean, template: boolea
       return;
     }
     const buttons = card.options.length + (template && card.linkUrl.trim() ? 1 : 0);
-    if (!buttons) add('error', 'botflow.issue.cardLabel', { number });
+    if (!buttons || (template && card.linkUrl.trim() && !card.linkLabel.trim())) add('error', 'botflow.issue.cardLabel', { number });
+    if (template && card.linkUrl.trim() && urlProblem(card.linkUrl)) add('error', 'botflow.issue.cardLink', { number });
     if (buttons > WA.cardButtons) add('error', 'botflow.issue.cardButtons', { number, max: WA.cardButtons });
     for (const option of card.options) {
       const label = option.label.trim();
@@ -195,57 +212,122 @@ function checkForm(step: StepOf<'form'>, context: CheckContext, add: Add): void 
   }
 }
 
-function checkTemplate(step: StepOf<'template'>, context: CheckContext, add: Add): void {
-  if (!TEMPLATE_NAME.test(step.template.trim())) add('error', 'botflow.issue.templateName');
-  checkHeader(step.header, add);
-  checkFooter(step.footer, add);
-  if (step.category === 'authentication') {
-    if (!step.code.trim()) add('error', 'botflow.issue.templateCode');
+const OWN_GAPS = new Set<TemplateGapPart>(['copy', 'code', 'media', 'cardMedia']);
+const SINGLE_BUTTONS: readonly TemplateButtonType[] = ['copy', 'phone', 'form', 'contact', 'call', 'catalog', 'products'];
+const UNNAMED_BUTTONS: readonly TemplateButtonType[] = ['copy', 'contact', 'catalog', 'products', 'other'];
+
+function checkNumbers(texts: readonly string[], named: boolean, add: Add): void {
+  for (const text of texts) {
+    const numbers = numberPlaces(text);
+    if (!numbers.length) continue;
+    if (named) {
+      add('error', 'botflow.issue.templateNumbers', { places: numbers.map((number) => `{{${number}}}`).join(', ') });
+      continue;
+    }
+    const keys = new Set(templateText(text, false).places.map((place) => Number(place.key)));
+    const missing = Array.from({ length: Math.max(...keys) }, (_, index) => index + 1).filter((number) => !keys.has(number));
+    if (missing.length) add('error', 'botflow.issue.templateSkipped', { places: missing.map((number) => `{{${number}}}`).join(', ') });
+  }
+}
+
+const PASSING: ReadonlySet<TemplateStatus> = new Set(['PENDING', 'PAUSED', 'IN_APPEAL']);
+
+function checkApproved(out: OutTemplate, context: CheckContext, add: Add): void {
+  const lists = (context.templates ?? []).filter((list) => !list.partial || list.templates.some((template) => template.name === out.name));
+  if (!lists.length || !out.name) return;
+  const known = lists.filter((list) => list.templates.some((template) => template.name === out.name));
+  if (!known.length) {
+    add('error', 'botflow.fit.missing', { name: out.name });
     return;
   }
+  const absent = lists.filter((list) => !known.includes(list));
+  if (absent.length) add('warn', 'botflow.issue.templateElsewhere', { numbers: absent.map((list) => list.number).join(', ') });
+  const fits = known.map((list) => fitTemplate(list.templates, out));
+  const told = new Set<string>();
+  for (const { definition, problems } of fits) {
+    for (const { key, params } of problems) {
+      const text = JSON.stringify([key, params]);
+      if (!told.has(text)) add(key === 'status' && definition && PASSING.has(definition.status) ? 'warn' : 'error', `botflow.fit.${key}`, params);
+      told.add(text);
+    }
+  }
+  if (!told.size && fits.some((fit) => fit.changes.length)) add('info', 'botflow.issue.templateDiffers');
+}
+
+function checkTemplate(step: StepOf<'template'>, context: CheckContext, add: Add): void {
+  const out = plainTemplate(step);
+  if (!TEMPLATE_NAME.test(step.template.trim())) add('error', 'botflow.issue.templateName');
+  if (!knownLanguage(step.language)) add('error', 'botflow.issue.templateLanguage', { language: step.language || '–' });
+  if (step.category === 'authentication') {
+    if (!step.code.trim()) add('error', 'botflow.issue.templateCode');
+    return checkApproved(out, context, add);
+  }
+  if (step.header.kind === 'location' || step.header.kind === 'product') {
+    if (step.header.kind === 'product' && step.header.catalog.trim() && !/^\d{5,}$/.test(step.header.catalog.trim())) add('error', 'botflow.issue.catalog');
+  } else checkHeader({ ...step.header, kind: step.header.kind }, add);
+  checkFooter(step.footer, add);
   const offer = Boolean(step.offer.trim() || step.offerMinutes);
   checkText(step.text, offer ? WA.offerBody : WA.body, add);
-  const body = step.text.trim();
-  const slots = slotsOf(body);
-  if (slots.length && (body.startsWith(slots[0].raw) || body.endsWith(slots[slots.length - 1].raw))) add('warn', 'botflow.issue.templateEdge');
-  if (step.named && (new Set(slots.map((slot) => slot.name)).size < slots.length || [...slots, ...slotsOf(step.header.text)].some((slot) => !/^[a-z_]+$/.test(slot.name)))) add('error', 'botflow.issue.templateNamed');
-  if (slotsOf(step.header.text).length > 1) add('error', 'botflow.issue.templateHeader');
-  if (step.header.kind === 'text' && UNPLAIN.test(numbered(step.header.text).text)) add('warn', 'botflow.issue.templateHeaderPlain');
-  if (slotsOf(step.footer).length) add('error', 'botflow.issue.templateFooter');
+  for (const gap of out.gaps ?? []) if (!OWN_GAPS.has(gap.part)) add('error', `botflow.gap.${gap.part}`, { name: gap.name });
+  checkNumbers([step.header.kind === 'text' ? step.header.text : '', step.text], step.named, add);
+  checkNumbers(step.cards.map((card) => card.text), false, add);
+  const body = templateText(step.text.trim(), step.named);
+  const head = step.header.kind === 'text' ? templateText(step.header.text.trim(), step.named) : null;
+  if (body.places.length && (typeof body.parts[0] !== 'string' || typeof body.parts.at(-1) !== 'string')) add('warn', 'botflow.issue.templateEdge');
+  const names = [...(head?.places ?? []), ...body.places].filter((place) => place.name);
+  if (step.named && (body.spots.length > body.places.length || names.some((place) => !/^[a-z_]+$/.test(place.name)))) add('error', 'botflow.issue.templateNamed');
+  if (head && head.places.length > 1) add('error', 'botflow.issue.templateHeader');
+  if (head && UNPLAIN.test(writeTemplate(head.parts, () => ''))) add('warn', 'botflow.issue.templateHeaderPlain');
+  if (templateText(step.footer, false).places.length) add('error', 'botflow.issue.templateFooter');
   if ((offer || step.cards.length) && step.category !== 'marketing') add('error', 'botflow.issue.templateMarketing');
-  const count = (type: string) => step.buttons.filter((button) => button.type === type).length;
+  const count = (type: TemplateButtonType) => step.buttons.filter((button) => button.type === type).length;
   if (offer) {
     if (!step.offer.trim() || !step.offerMinutes) add('error', 'botflow.issue.offerMinutes');
     if (step.offer.trim().length > WA.offerText) add('error', 'botflow.issue.labelLong', { label: step.offer.trim(), max: WA.offerText, count: step.offer.trim().length });
-    if (step.header.kind === 'text' || step.header.kind === 'document') add('error', 'botflow.issue.offerHeader');
+    if (step.header.kind !== 'none' && step.header.kind !== 'image' && step.header.kind !== 'video') add('error', 'botflow.issue.offerHeader');
     if (step.footer.trim()) add('error', 'botflow.issue.offerFooter');
     if (!count('link') || (count('copy') && step.buttons[0].type !== 'copy')) add('error', 'botflow.issue.offerButtons');
   }
   if (step.cards.length && (step.header.kind !== 'none' || step.footer.trim() || step.buttons.length)) add('error', 'botflow.issue.cardsOnly');
   if (step.buttons.length > WA.templateButtons) add('error', 'botflow.issue.templateButtons', { max: WA.templateButtons });
   if (count('link') > 2) add('error', 'botflow.issue.templateOnly', { what: 'link', max: 2 });
-  for (const type of ['copy', 'phone', 'form', 'contact']) if (count(type) > 1) add('error', 'botflow.issue.templateOnly', { what: type, max: 1 });
+  for (const type of SINGLE_BUTTONS) if (count(type) > 1) add('error', 'botflow.issue.templateOnly', { what: type, max: 1 });
   if (count('contact') && step.buttons.length > 1) add(count('copy') || count('form') ? 'error' : 'warn', 'botflow.issue.templateContact');
   const groups = step.buttons.map((button) => button.type === 'reply').filter((reply, index, all) => index === 0 || all[index - 1] !== reply);
   if (groups.length > 2) add('error', 'botflow.issue.templateOrder');
-  step.buttons.forEach((button, index) => {
-    const label = button.label.trim();
-    if (!label && button.type !== 'copy' && button.type !== 'contact') add('error', 'botflow.issue.labelEmpty', { number: index + 1 });
-    const max = button.type === 'form' ? WA.formTrigger : WA.templateButton;
-    if (label.length > max) add('error', 'botflow.issue.labelLong', { label, max, count: label.length });
-    if (button.type === 'copy' && !button.value.trim()) add('error', 'botflow.issue.templateCopy');
-    if (button.type === 'form' && button.formId.trim() && !/^\d{5,}$/.test(button.formId.trim())) add('error', 'botflow.issue.formId');
-    if (button.type === 'phone' && button.phone.replace(/\D/g, '').length < 7) add('error', 'botflow.issue.templatePhone');
-    if (button.type !== 'link') return;
-    checkUrl(button.url, add, 'link');
-    if (button.track) {
-      if (context.publicUrl === false) add('error', 'botflow.issue.publicUrl');
-      return;
-    }
-    const inUrl = slotsOf(button.url);
-    if (inUrl.length > 1 || (inUrl.length === 1 && !button.url.trim().endsWith(inUrl[0].raw))) add('error', 'botflow.issue.templateUrl');
-  });
+  step.buttons.forEach((button, index) => checkTemplateButton(button, index, step, context, add));
   if (step.cards.length) checkCards(step.cards, false, true, add);
+  checkApproved(out, context, add);
+}
+
+function checkTemplateButton(button: TemplateButton, index: number, step: StepOf<'template'>, context: CheckContext, add: Add): void {
+  const label = button.label.trim();
+  if (!label && !UNNAMED_BUTTONS.includes(button.type)) add('error', 'botflow.issue.labelEmpty', { number: index + 1 });
+  const max = button.type === 'form' ? WA.formTrigger : WA.templateButton;
+  if (label.length > max) add('error', 'botflow.issue.labelLong', { label, max, count: label.length });
+  if (button.type === 'copy' && !button.value.trim()) add('error', 'botflow.issue.templateCopy');
+  if (button.type === 'form' && button.formId.trim() && !/^\d{5,}$/.test(button.formId.trim())) add('error', 'botflow.issue.formId');
+  if (button.type === 'phone' && button.phone.replace(/\D/g, '').length < 7) add('error', 'botflow.issue.templatePhone');
+  if (button.type === 'products') {
+    const items = step.products.filter((item) => item.id.trim());
+    if (items.length > WA.products) add('error', 'botflow.issue.productCount', { max: WA.products });
+    if (items.some((item) => !item.section.trim())) add('error', 'botflow.issue.sectionTitle');
+  }
+  if (button.type !== 'link') return;
+  checkUrl(button.url, add, 'link');
+  if (button.track) {
+    if (context.publicUrl === false) add('error', 'botflow.issue.publicUrl');
+    return;
+  }
+  const { parts, spots } = templateText(button.url.trim(), step.named);
+  if (spots.length > 1 || (spots.length === 1 && typeof parts.at(-1) === 'string')) add('error', 'botflow.issue.templateUrl');
+}
+
+function checkPlaces(step: FlowStep, add: Add): void {
+  const texts = step.kind === 'template' ? [step.text, step.header.text, step.footer, ...step.cards.map((card) => card.text), ...step.buttons.map((button) => button.url), ...templateTexts(step)] : textsOf(step);
+  const strays = new Set(texts.flatMap(strayPlaces));
+  if (step.kind !== 'template') for (const text of texts) for (const number of numberPlaces(text)) strays.add(`{{${number}}}`);
+  if (strays.size) add(step.kind === 'template' ? 'error' : 'warn', 'botflow.issue.stray', { places: [...strays].slice(0, 5).join(', ') });
 }
 
 function checkStep(step: FlowStep, definition: FlowDefinition, context: CheckContext, add: Add): void {
@@ -294,6 +376,8 @@ function checkStep(step: FlowStep, definition: FlowDefinition, context: CheckCon
       return;
     case 'verify':
       if (step.template.trim() && !TEMPLATE_NAME.test(step.template.trim())) add('error', 'botflow.issue.templateName');
+      if (step.template.trim() && !knownLanguage(step.language)) add('error', 'botflow.issue.templateLanguage', { language: step.language || '–' });
+      if (step.template.trim()) checkApproved(loginOut(step.template, step.language, '', '000000'), context, add);
       if (step.button.trim().length > WA.button) add('error', 'botflow.issue.labelLong', { label: step.button.trim(), max: WA.button, count: step.button.trim().length });
       if (context.publicUrl === false) add('error', 'botflow.issue.publicUrl');
       return;
@@ -328,8 +412,8 @@ export function secretsIn(step: StepOf<'request'>): string[] {
 function pauses(step: FlowStep): boolean {
   if (step.kind === 'ask' || step.kind === 'form' || step.kind === 'verify' || step.kind === 'handoff') return true;
   if (step.kind === 'wait') return step.until !== 'time';
-  if (step.kind === 'message') return waitsForChoice(step) || step.action.type === 'products';
-  if (step.kind === 'template') return waitsForChoice(step) || step.buttons.some((button) => button.type === 'form' || button.type === 'contact');
+  if (step.kind === 'message') return waitsForChoice(step) || takesOrders(step);
+  if (step.kind === 'template') return waitsForChoice(step) || waitsForAnswer(step);
   return false;
 }
 
@@ -357,6 +441,7 @@ export function endlessSteps(definition: FlowDefinition): string[] {
 }
 
 function textsOf(step: FlowStep): string[] {
+  if (step.kind === 'template') return templateTexts(step);
   const out: string[] = [];
   const read = (value: unknown, key: string) => {
     if (typeof value === 'string') {
@@ -414,6 +499,7 @@ export function checkFlow(definition: FlowDefinition, context: CheckContext = {}
   for (const step of definition.steps) {
     const put = adder(step.id);
     checkStep(step, definition, context, put);
+    checkPlaces(step, put);
     for (const exit of exitsOf(step)) if (exit.to && !isJump(exit.to) && !ids.has(exit.to)) put('error', 'botflow.issue.target', { to: exit.to });
     if (!open.has(step.id)) put('warn', 'botflow.issue.unreachable');
     if (endless.has(step.id)) put('error', 'botflow.issue.endless');

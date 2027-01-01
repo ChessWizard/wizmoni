@@ -7,6 +7,7 @@ import { accessGap, classifyFailure, failureParams, targetSide } from '../insigh
 import { platformGap } from './failure';
 import type { HistoryFrame, RuleContext, RuleDefinition, RuleHit } from './types';
 import { holding, lastValues, sustainedMin } from './types';
+import { readinessReason } from '../workers/instances';
 
 const api = apiView;
 
@@ -257,6 +258,30 @@ export const apiLatencyHigh: RuleDefinition<{ windowFrames: number; critFactor: 
   },
 };
 
+/** The average latency above the target, for platforms that keep no percentiles: then most requests are slow, not only the tail. */
+export const apiMeanLatencyHigh: RuleDefinition<{ windowFrames: number; critFactor: number; minRequests: number; critMinRequests: number }> = {
+  key: 'api.mean_latency.high',
+  appliesTo: 'api',
+  category: 'performance',
+  defaults: { windowFrames: 10, critFactor: 2, minRequests: 100, critMinRequests: 200 },
+  fixes: 3,
+  evaluate({ derived, history, params }) {
+    const current = api(derived);
+    if (!current?.traffic || current.traffic.latency.p95 !== null) return [];
+    const requests = requestsIn(history.slice(-params.windowFrames));
+    const lowest = sustainedMin(history, 'api.latency_mean', params.windowFrames);
+    if (requests < params.minRequests || lowest === null || lowest <= current.slo.latencyMs) return [];
+    return [
+      {
+        subject: 'latency',
+        severity: lowest >= current.slo.latencyMs * params.critFactor && requests >= params.critMinRequests ? 'CRIT' : 'WARN',
+        params: { mean: Math.round(current.traffic.latency.mean ?? lowest), threshold: current.slo.latencyMs },
+        evidence: { latency: current.traffic.latency },
+      },
+    ];
+  },
+};
+
 /** Requests stopped after a period with traffic: a broken route, DNS or ingress, or callers that gave up. */
 export const apiTrafficStopped: RuleDefinition<{ quietFrames: number; baselineFrames: number; minRate: number }> = {
   key: 'api.traffic.stopped',
@@ -349,7 +374,7 @@ export const apiNotReady: RuleDefinition<{ forFrames: number }> = {
     if (!current || current.platformInfo.ready !== false) return [];
     const recent = lastValues(history, 'platform.ready', params.forFrames);
     if (recent.length < params.forFrames || recent.some((value) => value > 0)) return [];
-    return [{ subject: 'platform', severity: 'CRIT', params: { revision: current.platformInfo.revision ?? '—' }, evidence: { revision: current.platformInfo.revision } }];
+    return [{ subject: 'platform', severity: 'CRIT', params: readinessReason(current.platformInfo), evidence: { revision: current.platformInfo.revision, note: current.platformInfo.note ?? null } }];
   },
 };
 
@@ -469,6 +494,7 @@ export const API_RULES = [
   apiErrorsHigh,
   apiClientErrorsHigh,
   apiLatencyHigh,
+  apiMeanLatencyHigh,
   apiTrafficStopped,
   apiConcurrencyHigh,
   apiCpuThrottled,

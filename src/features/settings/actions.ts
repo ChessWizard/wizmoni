@@ -12,7 +12,8 @@ import { projectClaudeInputSchema } from '@/core/claude/processes';
 import type { ScopesInput } from '@/core/claude/scopes';
 import { scopesInputSchema } from '@/core/claude/scopes';
 import { RETENTION_LIMITS, retentionProblem } from '@/core/metrics/tiers';
-import { dockerConnectionSchema, kubernetesConnectionSchema } from '@/core/providers/registry';
+import type { CloudId } from '@/core/providers/registry';
+import { awsConnectionSchema, azureConnectionSchema, dockerConnectionSchema, kubernetesConnectionSchema } from '@/core/providers/registry';
 import { audit } from '@/services/audit/log';
 import { requirePermission, requireFeature } from '@/services/auth/guard';
 import { createInvitation, revokeInvitation } from '@/services/auth/invitations';
@@ -23,6 +24,7 @@ import { createConnection } from '@/services/credentials/connections';
 import { createCredential, deleteCredential } from '@/services/credentials/repo';
 import { testConnection } from '@/services/credentials/test';
 import { prisma } from '@/services/db/client';
+import { cloudClusters } from '@/services/kubernetes/clouds';
 import { saveProjectClaude } from '@/services/settings/project-claude';
 import { anthropicKey, assistantSettings, retentionSettings, saveAnthropicKey, saveAssistantScopes, saveConsoleSettings, saveRetentionSettings } from '@/services/settings/settings';
 import { describeError } from '@/core/format/errors';
@@ -67,9 +69,11 @@ export async function testCredentialAction(id: string): Promise<FormResult> {
 const connectionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('docker-engine'), name: z.string().trim().min(1).max(80), docker: dockerConnectionSchema, secret: z.string().max(20_000).optional() }),
   z.object({ kind: z.literal('kubernetes-cluster'), name: z.string().trim().min(1).max(80), kubernetes: kubernetesConnectionSchema, secret: z.string().max(20_000).optional() }),
+  z.object({ kind: z.literal('aws'), name: z.string().trim().min(1).max(80), aws: awsConnectionSchema, secret: z.string().max(20_000).optional() }),
+  z.object({ kind: z.literal('azure'), name: z.string().trim().min(1).max(80), azure: azureConnectionSchema, secret: z.string().max(20_000).optional() }),
 ]);
 
-/** Add a Docker engine or a Kubernetes cluster that this project's services can name. */
+/** Add a Docker engine, a Kubernetes cluster or a cloud account that this project's services can name. */
 export async function saveConnectionAction(projectId: string, input: z.input<typeof connectionSchema>): Promise<FormResult> {
   const user = await requireFeature('settings.credentials', projectId);
   const parsed = connectionSchema.safeParse(input);
@@ -81,11 +85,34 @@ export async function saveConnectionAction(projectId: string, input: z.input<typ
     await createConnection(projectId, parsed.data);
   } catch (error) {
     if (uniqueViolation(error)) return { error: 'credential.error.exists' };
-    return { error: 'form.error.invalid', detail: describeError(error) };
+    const message = describeError(error);
+    return message.startsWith('connection.error.') ? { error: message } : { error: 'form.error.invalid', detail: message };
   }
   await audit('credential.created', { name: parsed.data.name, kind: parsed.data.kind }, { projectId, userId: user.id });
   revalidatePath('/p', 'layout');
   return { ok: 'form.saved' };
+}
+
+export interface CloudClusterRow {
+  provider: CloudId;
+  name: string;
+  place: string;
+  account: string;
+  version: string;
+  state: string;
+  apiUrl: string;
+  ca: string;
+}
+
+/** The managed Kubernetes clusters a cloud connection of the project can see, to pick one instead of typing its address. */
+export async function cloudClustersAction(projectId: string, credentialId: string): Promise<{ clusters: CloudClusterRow[] } | { error: string; detail?: string }> {
+  await requireFeature('settings.credentials', projectId);
+  if (!(await prisma.credential.count({ where: { id: credentialId, projectId } }))) return { error: 'form.error.invalid' };
+  try {
+    return { clusters: await cloudClusters(credentialId) };
+  } catch (error) {
+    return { error: 'credential.test.fail', detail: describeError(error) };
+  }
 }
 
 export async function deleteCredentialAction(id: string): Promise<void> {

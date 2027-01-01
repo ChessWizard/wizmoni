@@ -1,7 +1,7 @@
 'use client';
 
 import { useId, useState } from 'react';
-import type { FlowAction, FlowCard, FlowHeader, FlowOption, FlowStep, HeaderKind, StepOf, TemplateButton, TemplateButtonType } from '@/core/botflow/model';
+import type { FlowAction, FlowCard, FlowHeader, FlowOption, FlowProduct, FlowStep, HeaderKind, StepOf, TemplateButton, TemplateButtonType } from '@/core/botflow/model';
 import { ACTION_TYPES, HEADER_KINDS, TEMPLATE_BUTTONS, TIMEOUT_MAX_MINUTES, WA, freeId, optionsOf } from '@/core/botflow/model';
 import { useTranslator } from '@/shared/i18n/provider';
 import { cn } from '@/shared/lib/cn';
@@ -30,18 +30,23 @@ export function Picker<T extends string>({ label, value, options, onChange }: { 
   );
 }
 
+export function MediaFields({ kind, url, filename, variables = true, onChange }: { kind: 'image' | 'video' | 'document' | 'audio'; url: string; filename: string; variables?: boolean; onChange: (patch: { url: string } | { filename: string }) => void }) {
+  const t = useTranslator();
+  return (
+    <>
+      <LineField label={t('botflow.form.mediaUrl')} help={t(`botflow.form.mediaHelp.${kind}`)} type="url" mono variables={variables} value={url} max={2000} placeholder="https://" onChange={(next) => onChange({ url: next })} />
+      {kind === 'document' ? <LineField label={t('botflow.form.filename')} variables={variables} value={filename} max={240} placeholder="guide.pdf" onChange={(next) => onChange({ filename: next })} /> : null}
+    </>
+  );
+}
+
 export function HeaderFields({ header, onChange, kinds = HEADER_KINDS }: { header: FlowHeader; onChange: (header: FlowHeader) => void; kinds?: readonly HeaderKind[] }) {
   const t = useTranslator();
   return (
     <>
       <Picker label={t('botflow.form.header')} value={header.kind} onChange={(kind) => onChange({ ...header, kind })} options={kinds.map((kind) => ({ value: kind, label: t(`botflow.header.${kind}`), icon: HEADER_ICON[kind] }))} />
       {header.kind === 'text' ? <LineField label={t('botflow.form.headerText')} value={header.text} max={WA.header} onChange={(text) => onChange({ ...header, text })} /> : null}
-      {header.kind !== 'none' && header.kind !== 'text' ? (
-        <>
-          <LineField label={t('botflow.form.mediaUrl')} help={t(`botflow.form.mediaHelp.${header.kind}`)} type="url" mono value={header.url} max={2000} placeholder="https://" onChange={(url) => onChange({ ...header, url })} />
-          {header.kind === 'document' ? <LineField label={t('botflow.form.filename')} value={header.filename} max={240} placeholder="guide.pdf" onChange={(filename) => onChange({ ...header, filename })} /> : null}
-        </>
-      ) : null}
+      {header.kind !== 'none' && header.kind !== 'text' ? <MediaFields kind={header.kind} url={header.url} filename={header.filename} onChange={(patch) => onChange({ ...header, ...patch })} /> : null}
     </>
   );
 }
@@ -214,35 +219,43 @@ export function ActionFields({ step, change }: { step: StepOf<'message'>; change
   );
 }
 
+export function ProductItems({ items, sections, onChange }: { items: FlowProduct[]; sections: boolean; onChange: (items: FlowProduct[], tag?: string) => void }) {
+  const t = useTranslator();
+  return (
+    <div className="bf-options">
+      {items.map((item, index) => (
+        <div key={index} className="bf-option">
+          <div className="bf-option-head">
+            <span className="bf-num">{index + 1}</span>
+            <input className="input mono" value={item.id} aria-label={t('botflow.form.productId')} placeholder={t('botflow.form.productId')} onChange={(event) => onChange(replaced(items, index, { ...item, id: event.target.value }), `product:${index}:id`)} />
+            <RowTools index={index} count={items.length} label={item.name || item.id || String(index + 1)} onMove={(to) => onChange(moved(items, index, to))} onRemove={() => onChange(without(items, index))} />
+          </div>
+          <div className="bf-pair">
+            <input className="input input-sm" value={item.name} aria-label={t('botflow.form.productName')} placeholder={t('botflow.form.productName')} onChange={(event) => onChange(replaced(items, index, { ...item, name: event.target.value }), `product:${index}:name`)} />
+            {sections ? <input className="input input-sm" value={item.section} aria-label={t('botflow.form.sectionTitle')} placeholder={t('botflow.form.sectionTitle')} onChange={(event) => onChange(replaced(items, index, { ...item, section: event.target.value }), `product:${index}:section`)} /> : null}
+          </div>
+        </div>
+      ))}
+      <AddRow disabled={items.length >= WA.products} onClick={() => onChange([...items, { section: items.at(-1)?.section ?? '', id: '', name: '' }])}>
+        {t('botflow.form.addProduct')}
+      </AddRow>
+    </div>
+  );
+}
+
 function ProductFields({ action, onChange }: { action: Extract<FlowAction, { type: 'products' }>; onChange: (action: FlowAction, tag?: string) => void }) {
   const t = useTranslator();
   return (
     <>
       <PickField label={t('botflow.form.productView')} value={action.view} options={(['one', 'list', 'catalog'] as const).map((view) => ({ value: view, label: t(`botflow.form.productViews.${view}`) }))} onChange={(view) => onChange({ ...action, view })} />
       <LineField label={t('botflow.form.catalog')} help={t('botflow.form.catalogHelp')} mono variables={false} value={action.catalog} max={64} onChange={(catalog) => onChange({ ...action, catalog }, 'catalog')} />
-      <div className="bf-options">
-        {action.items.map((item, index) => (
-          <div key={index} className="bf-option">
-            <div className="bf-option-head">
-              <span className="bf-num">{index + 1}</span>
-              <input className="input mono" value={item.id} aria-label={t('botflow.form.productId')} placeholder={t('botflow.form.productId')} onChange={(event) => onChange({ ...action, items: replaced(action.items, index, { ...item, id: event.target.value }) }, `product:${index}:id`)} />
-              <RowTools index={index} count={action.items.length} label={item.name || item.id || String(index + 1)} onMove={(to) => onChange({ ...action, items: moved(action.items, index, to) })} onRemove={() => onChange({ ...action, items: without(action.items, index) })} />
-            </div>
-            <div className="bf-pair">
-              <input className="input input-sm" value={item.name} aria-label={t('botflow.form.productName')} placeholder={t('botflow.form.productName')} onChange={(event) => onChange({ ...action, items: replaced(action.items, index, { ...item, name: event.target.value }) }, `product:${index}:name`)} />
-              {action.view === 'list' ? <input className="input input-sm" value={item.section} aria-label={t('botflow.form.sectionTitle')} placeholder={t('botflow.form.sectionTitle')} onChange={(event) => onChange({ ...action, items: replaced(action.items, index, { ...item, section: event.target.value }) }, `product:${index}:section`)} /> : null}
-            </div>
-          </div>
-        ))}
-        <AddRow disabled={action.items.length >= WA.products} onClick={() => onChange({ ...action, items: [...action.items, { section: action.items.at(-1)?.section ?? '', id: '', name: '' }] })}>
-          {t('botflow.form.addProduct')}
-        </AddRow>
-      </div>
+      <ProductItems items={action.items} sections={action.view === 'list'} onChange={(items, tag) => onChange({ ...action, items }, tag)} />
     </>
   );
 }
 
-const BUTTON_ICON: Record<TemplateButtonType, IconName> = { reply: 'reply', link: 'external', copy: 'copy', phone: 'phone', form: 'form', contact: 'users' };
+const BUTTON_ICON: Record<TemplateButtonType, IconName> = { reply: 'reply', link: 'external', copy: 'copy', phone: 'phone', form: 'form', contact: 'users', call: 'audio', catalog: 'bag', products: 'list', other: 'more' };
+const FIXED_LABEL: ReadonlySet<TemplateButtonType> = new Set(['copy', 'contact', 'catalog', 'products', 'other']);
 
 export function TemplateButtons({ step, change }: { step: StepOf<'template'>; change: StepChange<StepOf<'template'>> }) {
   const t = useTranslator();
@@ -260,7 +273,7 @@ export function TemplateButtons({ step, change }: { step: StepOf<'template'>; ch
               <Icon name={BUTTON_ICON[button.type]} size={12} />
             </span>
             <span className="bf-inline">
-              <input className="input" value={button.label} id={`${typeId}-${button.id}`} aria-label={t('botflow.form.optionLabel', { number: index + 1 })} placeholder={t(`botflow.button.${button.type}`)} disabled={button.type === 'copy' || button.type === 'contact'} onChange={(event) => set(index, { label: event.target.value }, `button:${button.id}`)} />
+              <input className="input" value={button.label} id={`${typeId}-${button.id}`} aria-label={t('botflow.form.optionLabel', { number: index + 1 })} placeholder={t(`botflow.button.${button.type}`)} disabled={FIXED_LABEL.has(button.type)} onChange={(event) => set(index, { label: event.target.value }, `button:${button.id}`)} />
               <Count value={button.label} max={button.type === 'form' ? WA.formTrigger : WA.templateButton} />
             </span>
             <RowTools index={index} count={buttons.length} label={button.label || String(index + 1)} onMove={(to) => change({ buttons: moved(buttons, index, to) })} onRemove={() => change({ buttons: without(buttons, index) })} />
@@ -291,11 +304,13 @@ export function TemplateButtons({ step, change }: { step: StepOf<'template'>; ch
               <p className="hint">{t('botflow.form.formSame')}</p>
             </>
           ) : null}
-          {button.type === 'contact' ? <p className="hint">{t('botflow.form.contactHint')}</p> : null}
+          {button.type === 'contact' || button.type === 'call' || button.type === 'catalog' || button.type === 'other' ? <p className="hint">{t(`botflow.form.${button.type}Hint`)}</p> : null}
+          {button.type === 'catalog' || button.type === 'products' ? <LineField label={t('botflow.form.thumbnail')} help={t('botflow.form.thumbnailHelp')} mono value={button.value} max={200} onChange={(value) => set(index, { value }, `value:${button.id}`)} /> : null}
+          {button.type === 'products' ? <ProductItems items={step.products} sections onChange={(products, tag) => change({ products }, tag)} /> : null}
         </div>
       ))}
       <div className="bf-add-grid">
-        {TEMPLATE_BUTTONS.map((type) => (
+        {TEMPLATE_BUTTONS.filter((type) => type !== 'other').map((type) => (
           <button key={type} type="button" className="chip-btn" disabled={buttons.length >= WA.templateButtons || (type !== 'reply' && type !== 'link' && buttons.some((button) => button.type === type))} onClick={() => change({ buttons: [...buttons, { id: freeId(taken, 'button'), type, label: '', value: '', to: '', url: '', track: false, phone: '', formId: '', screen: '' }] })}>
             <Icon name="plus" size={11} />
             {t(`botflow.button.${type}`)}

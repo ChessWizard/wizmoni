@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contains, inRanges, overlaps, parseRange, publicRange, rangeText, readRanges } from '@/core/net/cidr';
+import { contains, inRanges, maskLength, overlaps, parseRange, publicRange, rangeText, readRanges } from '@/core/net/cidr';
 
 const range = (text: string) => parseRange(text)!;
 
@@ -20,6 +20,22 @@ describe('address ranges', () => {
     ['64:ff9b::192.0.2.1', '64:ff9b::c000:201'],
   ])('reads %s as %s', (input, output) => {
     expect(rangeText(range(input))).toBe(output);
+  });
+
+  it.each([
+    ['255.255.255.0', 24],
+    ['255.255.255.255', 32],
+    ['0.0.0.0', 0],
+    ['255.255.240.0', 20],
+    ['ffff:ffff:ffff::', 48],
+    ['::', 0],
+    ['ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff', 128],
+    ['255.0.255.0', null],
+    ['0.0.0.255', null],
+    ['24', null],
+    ['', null],
+  ])('counts the bits of the mask %s: %s', (mask, bits) => {
+    expect(maskLength(mask)).toBe(bits);
   });
 
   it.each(['', '   ', 'example.com', '256.1.1.1', '1.2.3', '1.2.3.4.5', '1.2.3.4/33', '1.2.3.4/-1', '1.2.3.4/', '1.2.3.4/24/1', '/24', '2001:db8::/129', '1::2::3', '1:2:3:4:5:6:7', '1:2:3:4:5:6:7:8:9', '12345::', 'fe80::1%eth0', '[2001:db8::1]', '1.2.3.4; allow all', 'a'.repeat(5000)])('refuses %j', (input) => {

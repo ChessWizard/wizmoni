@@ -4,7 +4,7 @@ import type { FlowForm } from '@/core/botflow/model';
 import { shapeOf } from '@/core/botflow/model';
 import { MAX_DESIGN_TURNS } from '@/core/botflow/plan';
 import type { AdvicePayload } from '@/core/bots/advice';
-import { MAX_DESIGN_REFERENCE, clip } from '@/core/bots/design';
+import { CLAUDE_TEXT_MAX } from '@/core/claude/limits';
 import type { OutsideMode } from '@/core/bots/model';
 import type { EngineFile } from '@/core/files/claude';
 import { FILE_LIMITS } from '@/core/files/model';
@@ -64,7 +64,7 @@ async function material(adviceId: string): Promise<{ reference: string; files: E
   const said: string[] = [];
   let length = 0;
   for (const text of rows.map((row) => row.content.trim()).filter(Boolean).reverse()) {
-    if (length + text.length > MAX_DESIGN_REFERENCE / 2) break;
+    if (length + text.length > CLAUDE_TEXT_MAX / 2) break;
     length += text.length;
     said.unshift(text);
   }
@@ -105,7 +105,7 @@ export async function designAdviceFlow(step: BotAdviceStep, userId: string, requ
     userId,
     request: {
       prompt: request.earlier.length ? prompt : [order.lead, prompt].filter(Boolean).join('\n\n'),
-      reference: clip([given.reference, request.reference.trim()].filter(Boolean).join('\n\n'), MAX_DESIGN_REFERENCE),
+      reference: [given.reference, request.reference.trim()].filter(Boolean).join('\n\n'),
       earlier: request.earlier,
       current: request.current.length || !flow ? request.current : [{ id: flow.id, form: flow.form }],
       only: Boolean(flow),

@@ -4,8 +4,10 @@ import type { ReactNode } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { checkFlow, isPublicBase, knownFlow } from '@/core/botflow/check';
 import type { FlowForm, FlowView } from '@/core/botflow/model';
+import { sendsTemplates } from '@/core/botflow/model';
 import type { FlowPart } from '@/core/botflow/part';
 import { isWhole, partInputs, partSteps } from '@/core/botflow/part';
+import { knownFrom } from '@/core/whatsapp/accounts';
 import { useAllowed } from '@/features/access/components/access-provider';
 import type { FlowSetup } from '@/services/bots/flow-views';
 import type { Locale } from '@/shared/i18n/config';
@@ -13,6 +15,7 @@ import { useTranslator } from '@/shared/i18n/provider';
 import { cn } from '@/shared/lib/cn';
 import { Icon } from '@/shared/ui/icons';
 import { Modal, Segmented } from '@/shared/ui/interactive';
+import { useTemplateLists } from '../templates/use-templates';
 import { LiveRun } from './live-run';
 import type { LivePlan } from './live-setup';
 import { LiveSetup } from './live-setup';
@@ -94,16 +97,22 @@ export function TryDesk({ bot, locale, names, own, dirty, linked, secrets, setup
   }, [here]);
 
   const inputs = useMemo(() => partInputs(flows, parts), [flows, parts]);
+  const templated = parts.some((part) => {
+    const flow = flows.get(part.flow);
+    return flow ? sendsTemplates(flow.definition) : false;
+  });
+  const { accounts } = useTemplateLists(bot.id, templated && (mayLive || allowed('bots.flows.edit')));
+  const templates = useMemo(() => knownFrom(accounts ?? []), [accounts]);
   const issues = useMemo<LivePlan['issues']>(() => {
     const known = new Map([...flows.values()].map((flow) => [flow.id, knownFlow(flow, true)]));
     return [...new Set(parts.map((part) => part.flow))].flatMap((id) => {
       const flow = flows.get(id);
       if (!flow) return [];
       const steps = new Set(parts.filter((part) => part.flow === id).flatMap((part) => [...partSteps(flow.definition, part)]));
-      const found = checkFlow(flow.definition, { self: id, flows: known, secrets, gateway: setup.gateway, claude: setup.claude, publicUrl: isPublicBase(setup.base) }).filter((issue) => issue.level === 'error' && issue.step !== null && steps.has(issue.step));
+      const found = checkFlow(flow.definition, { self: id, flows: known, secrets, gateway: setup.gateway, claude: setup.claude, publicUrl: isPublicBase(setup.base), templates }).filter((issue) => issue.level === 'error' && issue.step !== null && steps.has(issue.step));
       return found.length ? [{ flow: id, name: flow.name, issues: found }] : [];
     });
-  }, [flows, parts, secrets, setup.base, setup.claude, setup.gateway]);
+  }, [flows, parts, secrets, setup.base, setup.claude, setup.gateway, templates]);
   const draft = useMemo<{ id: string; form: FlowForm } | null>(() => (own && dirty && allowed('bots.flows.edit') ? { id: own.id, form: { name: own.name, description: own.description ?? '', definition: own.definition } } : null), [allowed, dirty, own]);
   const kinds = useMemo(() => new Set(parts.flatMap((part) => flows.get(part.flow)?.definition.steps.map((step) => step.kind) ?? [])), [flows, parts]);
 

@@ -4,18 +4,22 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import type { BackupStrategy } from '@/core/backups/types';
 import {
+  azblobTargetSchema,
   BACKUP_STRATEGIES,
   backupSubject,
   gcsTargetSchema,
   localTargetSchema,
+  s3TargetSchema,
   sftpTargetSchema,
   STRATEGY_NEEDS_TARGET,
   STRATEGY_OPTIONS,
   STRATEGY_STORAGE,
   strategiesFor,
+  TARGET_CLOUD,
   targetSecretSchema,
 } from '@/core/backups/types';
 import { backupScope, policiesIn } from '@/core/backups/coverage';
+import { cloudOfConnection } from '@/core/providers/registry';
 import { prisma } from '@/services/db/client';
 import { audit } from '@/services/audit/log';
 import { encryptJson } from '@/services/auth/crypto';
@@ -33,6 +37,8 @@ const common = { name: z.string().trim().min(1).max(80), credentialId: z.string(
 const targetSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('local'), config: localTargetSchema, ...common }),
   z.object({ kind: z.literal('gcs'), config: gcsTargetSchema, ...common }),
+  z.object({ kind: z.literal('s3'), config: s3TargetSchema, ...common }),
+  z.object({ kind: z.literal('azblob'), config: azblobTargetSchema, ...common }),
   z.object({ kind: z.literal('sftp'), config: sftpTargetSchema, ...common }),
 ]);
 
@@ -41,7 +47,11 @@ export async function saveTargetAction(projectId: string, input: z.input<typeof 
   const parsed = targetSchema.safeParse(input);
   if (!parsed.success) return { error: 'form.error.invalid' };
   const data = parsed.data;
-  if (data.kind === 'gcs' && !data.credentialId) return { error: 'backup.error.credential' };
+  const cloud = TARGET_CLOUD[data.kind];
+  if (cloud) {
+    const credential = data.credentialId ? await prisma.credential.findUnique({ where: { id: data.credentialId }, select: { kind: true, projectId: true } }) : null;
+    if (credential?.projectId !== projectId || cloudOfConnection(credential.kind) !== cloud) return { error: `backup.error.credential.${cloud}` };
+  }
   if (data.kind === 'sftp' && !data.secret?.privateKey) return { error: 'backup.error.privateKey' };
   if (data.config.encrypt && (data.secret?.passphrase ?? '').length < 16) return { error: 'backup.error.passphrase' };
   const secret = { privateKey: data.kind === 'sftp' ? data.secret?.privateKey : undefined, passphrase: data.config.encrypt ? data.secret?.passphrase : undefined };
@@ -51,7 +61,7 @@ export async function saveTargetAction(projectId: string, input: z.input<typeof 
       kind: data.kind,
       name: data.name,
       config: data.config,
-      credentialId: data.kind === 'gcs' ? (data.credentialId ?? null) : null,
+      credentialId: cloud ? (data.credentialId ?? null) : null,
       secret: secret.privateKey || secret.passphrase ? encryptJson(secret) : null,
     },
   });

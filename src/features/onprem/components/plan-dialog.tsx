@@ -5,12 +5,13 @@ import type { UpgradeKind } from '@/core/onprem/upgrade';
 import type { InstallationView, OnpremView, UpgradeView } from '@/services/onprem/view';
 import { useTranslator } from '@/shared/i18n/provider';
 import { useNow } from '@/shared/lib/clock';
+import { Choices } from '@/shared/ui/choices';
 import { Icon } from '@/shared/ui/icons';
 import { CopyButton, DialogButtons, Modal } from '@/shared/ui/interactive';
 import { Notice } from '@/shared/ui/primitives';
 import { planUpgradeAction, recordApprovalAction, renewApprovalAction } from '../actions';
 import type { Flash } from './onprem-bits';
-import { Choices, Problem, useRun, useWhen } from './onprem-bits';
+import { Problem, useRun, useWhen } from './onprem-bits';
 
 function localInput(at: number): string {
   const date = new Date(at);

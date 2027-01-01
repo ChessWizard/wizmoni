@@ -23,7 +23,7 @@
 | Servis hesabı token'ı | wizmoni event'leri, kullanıcıları ve politikaları bununla okur. Yoksa yalnızca erişilebilirlik izlenir |
 | İç adres | wizmoni ZITADEL'e proxy üzerinden değil doğrudan ulaşıyorsa. Dış alan adı yine gönderilir |
 | Süreç ölçümlerini oku | `/debug/metrics` adresini okur. Proxy bu adresi kapatıyorsa kapat |
-| Çalıştığı yer | Docker, Kubernetes, Compute Engine ya da diğer; logların ve konteyner durumunun nereden geleceğini belirler |
+| Çalıştığı yer | Docker, Kubernetes, ECS, Container Apps, bir sanal makine (Compute Engine, EC2 ya da Azure) ya da diğer; logların ve konteyner durumunun nereden geleceğini belirler |
 
 ### Token
 
@@ -99,5 +99,5 @@ Böylece ürünü tek durumlu tek bir kart olarak görürsün. Gruptaki PostgreS
 Geri yüklenen veritabanı yalnızca instance'ın ana anahtarıyla (`ZITADEL_MASTERKEY`) okunabilir. wizmoni bu anahtarı hiç görmez; onu diğer anahtarlarını sakladığın yerde sakla ([Yedekler](09-backups.md)).
 
 <!-- foot -->
-← Önceki: [Web sunucularını ve web uygulamalarını izlemek](45-web.md) · [Dokümantasyon](README.md)
+← Önceki: [Web sunucularını ve web uygulamalarını izlemek](45-web.md) · [Dokümantasyon](README.md) · Sonraki: [API ve SDK](47-api-sdk.md) →
 <!-- /foot -->

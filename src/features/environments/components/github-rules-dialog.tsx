@@ -1,9 +1,8 @@
 'use client';
 
-import { useEffect, useState, useTransition } from 'react';
+import { useCallback, useState } from 'react';
 import type { GithubEnvironmentRules } from '@/core/environments/places';
 import type { TargetView } from '@/services/environments/view';
-import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { Icon } from '@/shared/ui/icons';
 import { Modal } from '@/shared/ui/interactive';
@@ -11,32 +10,22 @@ import { Chip } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
 import { githubRulesAction, saveGithubRulesAction } from '../actions';
 import type { Flash } from './env-bits';
-import { ErrorLine } from './env-bits';
+import { ErrorLine, useAsked, useCall } from './env-bits';
 
 export function GithubRulesDialog({ projectId, target, onClose, onDone }: { projectId: string; target: TargetView; onClose: () => void; onDone: (flash: Flash) => void }) {
   const t = useTranslator();
-  const [rules, setRules] = useState<GithubEnvironmentRules | null | undefined>(undefined);
-  const [failure, setFailure] = useState<{ error: string; detail?: string } | null>(null);
-  const [pending, start] = useTransition();
-  useEffect(() => {
-    let live = true;
-    void githubRulesAction(projectId, target.id).then((outcome) => {
-      if (!live) return;
-      if ('error' in outcome) setFailure(outcome);
-      else setRules(outcome.rules);
-    });
-    return () => {
-      live = false;
-    };
-  }, [projectId, target.id]);
-  const save = () =>
-    start(async () => {
-      if (!rules) return;
-      setFailure(null);
-      const outcome = await saveGithubRulesAction(projectId, target.id, { waitMinutes: rules.waitMinutes, preventSelfReview: rules.preventSelfReview, branches: rules.branches });
-      if (outcome && 'error' in outcome && outcome.error) setFailure({ error: outcome.error });
-      else onDone({ tone: 'ok', text: t('env.github.saved') });
-    });
+  const ask = useCallback(() => githubRulesAction(projectId, target.id), [projectId, target.id]);
+  const { answer, failure: unread, again } = useAsked(ask);
+  const [edited, setRules] = useState<GithubEnvironmentRules | null>(null);
+  const { pending, failure, call } = useCall();
+  const rules = edited ?? answer?.rules ?? null;
+  const save = () => {
+    if (!rules) return;
+    call(
+      () => saveGithubRulesAction(projectId, target.id, { waitMinutes: rules.waitMinutes, preventSelfReview: rules.preventSelfReview, branches: rules.branches }),
+      () => onDone({ tone: 'ok', text: t('env.github.saved') }),
+    );
+  };
   return (
     <Modal
       open
@@ -56,8 +45,8 @@ export function GithubRulesDialog({ projectId, target, onClose, onDone }: { proj
     >
       <div className="stack">
         <p className="small muted">{t('env.github.lede', { place: target.place })}</p>
-        {rules === undefined && !failure ? <p className="small muted">{t('common.loading')}</p> : null}
-        {rules === null ? <p className="small">{t('env.github.missing')}</p> : null}
+        {!answer && !unread ? <p className="small muted">{t('common.loading')}</p> : null}
+        {answer && !answer.rules ? <p className="small">{t('env.github.missing')}</p> : null}
         {rules ? (
           <>
             <div className="field">
@@ -97,7 +86,12 @@ export function GithubRulesDialog({ projectId, target, onClose, onDone }: { proj
             ) : null}
           </>
         ) : null}
-        <ErrorLine error={failure?.error as MessageKey | undefined} detail={failure?.detail} />
+        <ErrorLine {...(failure ?? unread ?? { error: null })} />
+        {unread ? (
+          <button type="button" className="btn btn-sm" onClick={again}>
+            {t('common.retry')}
+          </button>
+        ) : null}
       </div>
     </Modal>
   );

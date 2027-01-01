@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import type { FleetRow, PlaceChoice, ProductView } from '@/services/onprem/view';
+import type { CloudChoice, FleetRow, PlaceChoice, ProductView } from '@/services/onprem/view';
 import { useTranslator } from '@/shared/i18n/provider';
 import type { IconName } from '@/shared/ui/icons';
 import { ButtonLink, Notice, PageHead, Trail } from '@/shared/ui/primitives';
@@ -18,7 +18,7 @@ import { ProductSettings } from './product-settings';
 
 const TAB_ICON: Record<ProductTab, IconName> = { releases: 'package', installations: 'server', plans: 'list', keys: 'key', settings: 'settings' };
 
-export function ProductScreen({ product, tab, fleet, stores, credentials }: { product: ProductView; tab: ProductTab; fleet: { rows: FleetRow[]; hidden: number }; stores: PlaceChoice[]; credentials: PlaceChoice[] }) {
+export function ProductScreen({ product, tab, fleet, stores, credentials }: { product: ProductView; tab: ProductTab; fleet: { rows: FleetRow[]; hidden: number }; stores: PlaceChoice[]; credentials: CloudChoice[] }) {
   const t = useTranslator();
   const [note, setNote] = useState<{ tab: ProductTab; flash: Flash } | null>(null);
   const flash = note?.tab === tab ? note.flash : null;

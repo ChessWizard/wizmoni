@@ -3,6 +3,7 @@
 import { useState, useTransition } from 'react';
 import type { BotPart } from '@/core/bots/transfer';
 import { BOT_PARTS, EXPORT_FEATURE } from '@/core/bots/transfer';
+import { downloadText } from '@/shared/lib/download';
 import { useAllowed } from '@/features/access/components/access-provider';
 import type { BotDetail } from '@/services/bots/views';
 import { useLocale, useTranslator } from '@/shared/i18n/provider';
@@ -10,7 +11,7 @@ import { translateDynamic } from '@/shared/i18n/translate';
 import { Icon } from '@/shared/ui/icons';
 import { Modal } from '@/shared/ui/interactive';
 import { Notice } from '@/shared/ui/primitives';
-import { download, fileName } from '../flows/runs';
+import { fileName } from '../flows/runs';
 import { exportBotAction } from '../transfer-actions';
 import type { PartRow } from './bot-parts';
 import { BotParts } from './bot-parts';
@@ -38,7 +39,7 @@ export function ExportBot({ data }: { data: BotDetail }) {
         return;
       }
       const name = `${fileName(made.name)}.json`;
-      download(name, made.text, 'application/json');
+      downloadText(name, made.text, 'application/json');
       setWritten(made.written);
       setSaved(name);
     });

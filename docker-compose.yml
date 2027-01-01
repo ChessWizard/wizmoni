@@ -17,6 +17,7 @@ services:
     restart: unless-stopped
     ports:
       - '${WIZMONI_PORT:-3200}:3200'
+      - '127.0.0.1:${WIZMONI_API_PORT:-3201}:3201'
     environment:
       # Empty on purpose: the container then runs its own database on /data.
       DATABASE_URL: ${WIZMONI_DATABASE_URL:-}
@@ -29,6 +30,8 @@ services:
       WIZMONI_JOBS: ${WIZMONI_JOBS:-on}
       WIZMONI_SECURE_COOKIES: ${WIZMONI_SECURE_COOKIES:-false}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      WIZMONI_API: ${WIZMONI_API:-on}
+      WIZMONI_API_URL: ${WIZMONI_API_URL:-http://localhost:3201}
     volumes:
       - wizmoni-data:/data
     stop_grace_period: 60s

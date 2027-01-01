@@ -31,7 +31,7 @@ describe('drafts of a person access', () => {
   });
 
   it('makes initials from a name, and from the address when there is none', () => {
-    expect(initialsOf('Ada Byron Lovelace', 'ada@example.test')).toBe('AL');
+    expect(initialsOf('Wizard Park', 'wizard@example.test')).toBe('WP');
     expect(initialsOf('Deniz', 'deniz@example.test')).toBe('DE');
     expect(initialsOf(' ', 'kaan@example.test')).toBe('KA');
   });

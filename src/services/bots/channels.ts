@@ -54,6 +54,13 @@ export async function saveChannel(input: { id: string | null; botId: string; pro
   return prisma.botChannel.create({ data: { ...data, botId: input.botId, provider: input.provider } });
 }
 
+export async function patchChannelConfig(id: string, patch: Record<string, string>): Promise<void> {
+  const row = await prisma.botChannel.findUnique({ where: { id }, select: { config: true, updatedAt: true } });
+  const config = row?.config && typeof row.config === 'object' && !Array.isArray(row.config) ? row.config : null;
+  if (!row || !config || Object.entries(patch).every(([name, value]) => config[name] === value)) return;
+  await prisma.botChannel.updateMany({ where: { id, updatedAt: row.updatedAt }, data: { config: { ...config, ...patch } } });
+}
+
 export async function setChannelEnabled(id: string, enabled: boolean): Promise<void> {
   await prisma.botChannel.update({ where: { id }, data: { enabled, ...(enabled ? {} : { status: 'idle' }) } });
 }

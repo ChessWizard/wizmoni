@@ -13,6 +13,9 @@ import { cloudRunJob } from '@/services/gcp/jobs';
 import { httpCall } from '@/services/net/http';
 import type { Reachable } from '@/services/hosts/access';
 import { MASKED, maskEnv } from '@/core/hosts/mask';
+import { ecsService } from '@/services/aws/ecs';
+import { hostActivity } from '@/services/cloud/activity';
+import { describeCloud } from '@/services/cloud/describe';
 
 /*
  * What the platform a resource runs on says about it: the VM, the Cloud Run service and its
@@ -108,6 +111,22 @@ export async function platformQuery(id: string, target: Reachable, params: Recor
         columns: [{ key: 'revision', unit: 'code' }, { key: 'created', unit: 'time' }, { key: 'share_pct', unit: 'percent' }, { key: 'tags', unit: 'code' }, { key: 'ready', unit: 'bool' }, { key: 'image', unit: 'code' }, { key: 'cpu' }, { key: 'memory' }, { key: 'concurrency', unit: 'number' }, { key: 'min', unit: 'number' }, { key: 'max', unit: 'number' }],
         rows,
       };
+    }
+    case 'cloud.resource':
+      return { type: 'json', value: maskEnv(await describeCloud(target.credentialId, target.host)), note: 'explorer.note.envHidden' };
+    case 'cloud.activity': {
+      const to = Date.now();
+      const changes = await hostActivity(target.credentialId, target.host, { from: to - Number(params.minutes || 10_080) * 60_000, to });
+      return {
+        type: 'table',
+        columns: [{ key: 'at', unit: 'time' }, { key: 'who' }, { key: 'what', unit: 'code' }, { key: 'target', unit: 'code' }, { key: 'from', unit: 'code' }, { key: 'ok', unit: 'bool' }, { key: 'detail' }],
+        rows: changes.map(({ at, who, what, target: changed, from, ok, detail }) => ({ at: new Date(at).toISOString(), who, what, target: changed, from, ok, detail })),
+      };
+    }
+    case 'aws.events': {
+      if (target.host.type !== 'aws_ecs') throw new Error('The resource does not run on Amazon ECS.');
+      const service = await ecsService({ credentialId: target.credentialId, region: target.host.region }, target.host);
+      return { type: 'table', columns: [{ key: 'at', unit: 'time' }, { key: 'message' }], rows: (service.events ?? []).map((event) => ({ at: event.createdAt ? new Date(event.createdAt * 1000).toISOString() : null, message: event.message ?? '' })) };
     }
     case 'k8s.workload': {
       const { kube: target_, secret } = kube(target);

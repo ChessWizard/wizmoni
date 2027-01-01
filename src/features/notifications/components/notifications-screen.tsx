@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
+import { tellsEnd } from '@/core/notifications/types';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { translateDynamic } from '@/shared/i18n/translate';
 import { useLocale, useTranslator } from '@/shared/i18n/provider';
@@ -91,12 +92,12 @@ function InboxItem({ item, slug, projectId, onRead }: { item: NotificationRow; s
   const title = translateDynamic(locale, item.titleKey, item.params, item.titleKey);
   return (
     <div className="finding" style={{ opacity: item.read ? 0.72 : 1 }}>
-      <span className={`sev-bar ${item.kind === 'finding.resolved' ? 'OK' : item.severity}`} />
+      <span className={`sev-bar ${tellsEnd(item.kind) ? 'OK' : item.severity}`} />
       <div className="grow" style={{ minWidth: 0 }}>
         <div className="row spread wrap">
           <span className="row" style={{ gap: 8 }}>
             <span className="xs faint">{translateDynamic(locale, `notif.kind.${item.kind}`, undefined, item.kind)}</span>
-            {item.kind === 'finding.resolved' ? <Chip tone="ok">{t('notifications.resolved')}</Chip> : <SeverityChip severity={item.severity} />}
+            {tellsEnd(item.kind) ? <Chip tone="ok">{t('notifications.resolved')}</Chip> : <SeverityChip severity={item.severity} />}
           </span>
           <span className="xs faint" title={format.dateTime(item.at)}>
             {format.ago(item.at)}

@@ -1,10 +1,14 @@
+import { grantableScopes } from '@/core/api/grants';
 import { can } from '@/core/auth/roles';
 import { isAgentOnline } from '@/core/agent/protocol';
 import { claudeOf, listAgents, pendingPairing } from '@/services/agent/registry';
+import { apiUrl } from '@/services/api/address';
+import { apiKeyRows } from '@/services/api/keys';
+import { liveApiServers } from '@/services/api/servers';
 import { exportCredentials, listAuditExports } from '@/services/audit/export';
 import { requireUser } from '@/services/auth/guard';
 import { isProjectRole } from '@/core/auth/access';
-import { DEFAULT_CLAIMS, parseClaims } from '@/core/auth/claims';
+import { DEFAULT_CLAIMS, allows, parseClaims } from '@/core/auth/claims';
 import { accessFor, holdsPermission, templateClaims } from '@/services/auth/claims';
 import { assistantGrantsOf, roleAssistantDefaults } from '@/services/auth/assistant-access';
 import { DEFAULT_ASSISTANT, parseAssistant } from '@/core/claude/access';
@@ -28,6 +32,7 @@ import { SETTINGS_TABS } from '@/features/settings/tabs';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { searchView } from '@/services/knowledge/view';
+import { version } from '../../../../package.json';
 
 async function accessCatalog(): Promise<AccessCatalog> {
   const [roles, assistant, projects] = await Promise.all([templateClaims(), roleAssistantDefaults(), prisma.project.findMany({ orderBy: { name: 'asc' }, select: { slug: true, name: true, restricted: true } })]);
@@ -41,8 +46,8 @@ function checkedAt(): number {
 /** Loads only what the open tab shows, so a tab with slow checks (Claude Code, storage) costs nothing elsewhere. */
 export default async function ConsoleSettingsPage({ searchParams }: { searchParams: Promise<{ tab?: string; user?: string }> }) {
   const user = await requireUser();
-  const [canAdmin, canConfigure, query] = await Promise.all([holdsPermission(user, 'admin'), holdsPermission(user, 'configure'), searchParams]);
-  const tabs = SETTINGS_TABS.filter((item) => (item === 'appearance' ? user.role === 'OWNER' : item === 'people' || item === 'roles' || item === 'mail' || item === 'security' ? canAdmin : item === 'data' || item === 'assistant' ? canConfigure : true));
+  const [canAdmin, canConfigure, access, query] = await Promise.all([holdsPermission(user, 'admin'), holdsPermission(user, 'configure'), accessFor(user, user.role), searchParams]);
+  const tabs = SETTINGS_TABS.filter((item) => (item === 'appearance' ? user.role === 'OWNER' : item === 'api' ? allows(access, 'bots.api') : item === 'people' || item === 'roles' || item === 'mail' || item === 'security' ? canAdmin : item === 'data' || item === 'assistant' ? canConfigure : true));
   const requested = query.tab as SettingsTab | 'slack' | undefined;
   if (requested === 'slack') redirect('/bots');
   const tab: SettingsTab = requested && tabs.includes(requested) ? requested : 'general';
@@ -103,7 +108,7 @@ export default async function ConsoleSettingsPage({ searchParams }: { searchPara
     const [assistant, key, masked, cli, models, agents] = await Promise.all([assistantSettings(), anthropicKey(), maskedAnthropicKey(), claudeCodeStatus(), modelOptions(), listAgents(user.id)]);
     const now = checkedAt();
     data.assistant = {
-      assistant: { fallbacks: assistant.fallbacks, history: assistant.history, chat: assistant.chat, analysis: assistant.analysis, auto: assistant.auto, review: assistant.review },
+      assistant: { fallbacks: assistant.fallbacks, history: assistant.history, sandbox: assistant.sandbox, chat: assistant.chat, analysis: assistant.analysis, auto: assistant.auto, review: assistant.review },
       ready: {
         key: { masked, source: key.source },
         cli: { available: cli.available, version: cli.version, error: cli.error, flags: cli.flags },
@@ -118,6 +123,9 @@ export default async function ConsoleSettingsPage({ searchParams }: { searchPara
       },
       ...(canAdmin ? { search: await searchView() } : {}),
     };
+  } else if (tab === 'api') {
+    const [keys, bots, servers] = await Promise.all([apiKeyRows(), prisma.bot.findMany({ orderBy: { name: 'asc' }, select: { id: true, name: true } }), liveApiServers()]);
+    data.api = { keys, bots, servers, url: apiUrl(), version, grantable: grantableScopes(access) };
   } else if (tab === 'machines') {
     const [agents, pairing] = await Promise.all([listAgents(user.id), pendingPairing(user.id)]);
     data.machines = {

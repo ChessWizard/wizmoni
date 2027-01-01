@@ -25,10 +25,11 @@ The bell in the top bar shows the unread count and the latest notifications; **N
 | | Attack | An attack is noticed, or a known one gets worse; from the severity chosen in the security settings |
 | | Scan result | A security scan finishes or fails; the scan plan decides which results are told |
 | | Security finding | A scan or the live watch finds a weak spot that was not known before |
+| | Blocking not working / works again | A proxy, a firewall or a list no longer does its part, so blocked addresses can get in there; told after the third failure in a row, and once more when it works again (see [Following a block](31-security.md#following-a-block)) |
 | Backups | Backup failed / overdue / succeeded | A run ends, or nothing has succeeded for two intervals; *Data without a backup* and *Backups keep failing* arrive as findings |
 | Flows | Flow failed / acted / dry run | A flow fails, runs its action, or decides in dry run |
 | Tests | Scheduled test failed / did not run | A scheduled test fails after passing or on its first run, and is not announced again until it passes; or a scheduled run cannot start or ends before it can judge anything, once per reason (see [Tests](37-tests.md#schedules)) |
-| Changes made in wizmoni | Traffic split changed / rollout action / certificate renewal requested | Someone changes a Cloud Run split, restarts, pauses, resumes or rolls back a Kubernetes rollout, or renews a cert-manager certificate from wizmoni; informational, naming who did it and linking to the page |
+| Changes made in wizmoni | Traffic split changed / rollout action / certificate renewal requested | Someone moves traffic between versions, puts out or brings back a version, restarts, pauses or resumes a service, or renews a cert-manager certificate from wizmoni; informational, naming who did it and linking to the page |
 | Environments and secrets | Secret change waits for approval | Someone asks to change or send the values of a protected environment (see [Environments and secrets](41-environments-secrets.md#approvals)) |
 | | Values changed outside wizmoni | The hourly check finds values at a target that differ from what wizmoni sent; a warning for production, informational elsewhere |
 | On-prem installations | Licence or updates about to end / ended | 60, 30 and 7 days before the licence or the right to updates ends, and once when it has ended (see [On-premises customers](43-onprem.md)) |
@@ -57,9 +58,9 @@ A finding announces once per severity: a warning that becomes critical is announ
 | Opsgenie | An API integration key (Teams → Integrations → API) and the region, US or EU | Creates, acknowledges and closes one alert per incident; Opsgenie's routing and calls take over |
 | Email | Up to 20 recipients | Sends each notification as an email through the console's mail server (Settings → Email) |
 
-PagerDuty and Opsgenie take only what opens, acknowledges or resolves an alert: findings opening, getting worse and resolving; incidents opening, getting worse, reopening, being acknowledged and resolving; pages; failed and overdue backups; failed flows; tests.
+PagerDuty and Opsgenie take only what opens, acknowledges or resolves an alert: findings opening, getting worse and resolving; incidents opening, getting worse, reopening, being acknowledged and resolving; pages; blocking that stops working and works again; failed and overdue backups; failed flows; tests.
 
-A Slack, webhook, PagerDuty or Opsgenie delivery that fails with a network error, a timeout, 429 or a 5xx is tried once more a second later, with the same `x-wizmoni-delivery`; what still fails shows in the channel's last deliveries. The alert key is the incident (`wizmoni-incident-<id>`), or the finding when it has no incident, so every message about one problem updates the same alert. Acknowledging or resolving the alert in PagerDuty or Opsgenie does not acknowledge the incident in wizmoni: do it in wizmoni (or with the link in the message), and the alert follows.
+A Slack, webhook, PagerDuty or Opsgenie delivery that fails with a network error, a timeout, 429 or a 5xx is tried once more a second later, with the same `x-wizmoni-delivery`; what still fails shows in the channel's last deliveries. The alert key is the incident (`wizmoni-incident-<id>`), the finding when it has no incident, or the place where blocking stopped, so every message about one problem updates the same alert. Acknowledging or resolving the alert in PagerDuty or Opsgenie does not acknowledge the incident in wizmoni: do it in wizmoni (or with the link in the message), and the alert follows.
 
 Click a channel, or **Details**, to change any of it in the same dialog. The dialog also lists the last deliveries with their errors, sends a test to that one channel (after saving), and deletes the channel. **Turn off** pauses a channel without losing its settings; a paused channel is not paged either. The lightning button on the panel tests every channel at once.
 

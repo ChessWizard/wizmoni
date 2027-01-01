@@ -1,17 +1,33 @@
 import { Prisma } from '@prisma/client';
 import type { BotConversation, BotMessage } from '@prisma/client';
-import { SHARED_LIMITS, sharedFiles } from '@/core/bots/files';
+import { sharedFiles, spokenFiles } from '@/core/bots/files';
+import { maskMeta, maskPersonal } from '@/core/bots/mask';
 import type { BotProvider, ConversationStatus } from '@/core/bots/model';
-import type { WhatsAppDelivery } from '@/core/whatsapp/events';
+import type { ContactMove, MarketingChoice, MessageChange, WhatsAppDelivery } from '@/core/whatsapp/events';
 import { deliveryAdvances } from '@/core/whatsapp/events';
-import { CONVERSATION_STATUSES, HISTORY_TURNS, dayKey } from '@/core/bots/model';
-import { authoredTurn } from '@/core/bots/prompt';
+import { CONVERSATION_STATUSES, dayKey } from '@/core/bots/model';
+import { recordEvent } from '@/services/api/events';
 import { prisma } from '@/services/db/client';
-import type { RecentTurn } from './shared-files';
+import { masksPersonal } from './repo';
 import { recordSourceUses, sourcesOf } from './source-log';
 
 export const MESSAGE_ROLES = ['user', 'bot', 'agent', 'note'] as const;
 export type MessageRole = (typeof MESSAGE_ROLES)[number];
+
+const jsonOf = (value: unknown): Record<string, unknown> => (value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
+
+const ONE = { increment: 1 };
+
+async function storedTitle(botId: string, title: string): Promise<string> {
+  const masked = maskPersonal(title);
+  return masked !== title && (await masksPersonal({ id: botId })) ? masked : title;
+}
+
+async function storedWords<T extends object>(conversationId: string, words: { text: string; meta: T | null }): Promise<{ text: string; meta: T | null }> {
+  const masked = { text: maskPersonal(words.text), meta: words.meta ? maskMeta(words.meta) : null };
+  const differs = masked.text !== words.text || JSON.stringify(masked.meta) !== JSON.stringify(words.meta);
+  return differs && (await masksPersonal({ conversations: { some: { id: conversationId } } })) ? masked : words;
+}
 
 export interface ConversationOpen {
   botId: string;
@@ -24,14 +40,20 @@ export interface ConversationOpen {
   userId: string | null;
   projectId: string | null;
   testId?: string | null;
+  meta?: object | null;
 }
 
-export async function openConversation(input: ConversationOpen): Promise<BotConversation> {
-  return prisma.botConversation.upsert({
-    where: { botId_provider_externalKey: { botId: input.botId, provider: input.provider, externalKey: input.externalKey } },
-    create: { ...input, title: input.title.slice(0, 160) || input.contactName || input.externalKey },
-    update: { channelId: input.channelId, ...(input.contactName ? { contactName: input.contactName } : {}), ...(input.userId ? { userId: input.userId } : {}) },
+export async function openConversation({ meta, ...input }: ConversationOpen): Promise<BotConversation> {
+  const where = { botId_provider_externalKey: { botId: input.botId, provider: input.provider, externalKey: input.externalKey } };
+  const before = meta && input.provider === 'whatsapp' ? await prisma.botConversation.findUnique({ where, select: { meta: true } }) : null;
+  const known = meta ? { meta: { ...jsonOf(before?.meta), ...meta } as Prisma.InputJsonObject } : {};
+  const title = await storedTitle(input.botId, input.title.slice(0, 400));
+  const row = await prisma.botConversation.upsert({
+    where,
+    create: { ...input, ...known, title: title.slice(0, 160) || input.contactName || input.externalKey },
+    update: { unstored: ONE, channelId: input.channelId, ...known, ...(input.contactName ? { contactName: input.contactName } : {}), ...(input.userId ? { userId: input.userId } : {}) },
   });
+  return row.title ? row : prisma.botConversation.update({ where: { id: row.id }, data: { title: title.slice(0, 160) || input.contactName || input.externalKey } });
 }
 
 export async function findConversation(botId: string, provider: BotProvider, externalKey: string): Promise<BotConversation | null> {
@@ -40,11 +62,13 @@ export async function findConversation(botId: string, provider: BotProvider, ext
 
 export async function appendMessage(conversationId: string, input: { role: MessageRole; author: string; text: string; externalId?: string | null; meta?: object | null; at?: Date }): Promise<BotMessage | null> {
   const at = input.at ?? new Date();
+  const { text, meta } = await storedWords(conversationId, { text: input.text, meta: input.meta ?? null });
   try {
-    const [message] = await prisma.$transaction([
-      prisma.botMessage.create({ data: { conversationId, role: input.role, author: input.author.slice(0, 200), text: input.text, externalId: input.externalId ?? null, ...(input.meta ? { meta: input.meta } : {}), createdAt: at } }),
-      prisma.botConversation.update({ where: { id: conversationId }, data: { messageCount: { increment: 1 }, lastMessageAt: at } }),
+    const [message, conversation] = await prisma.$transaction([
+      prisma.botMessage.create({ data: { conversationId, role: input.role, author: input.author.slice(0, 200), text, externalId: input.externalId ?? null, ...(meta ? { meta } : {}), createdAt: at } }),
+      prisma.botConversation.update({ where: { id: conversationId }, data: { messageCount: ONE, unstored: ONE, lastMessageAt: at } }),
     ]);
+    if (conversation && !conversation.testId) await recordEvent({ type: 'message.created', botId: conversation.botId, channel: conversation.provider, subjectId: conversationId, partId: message.id });
     return message;
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return null;
@@ -58,32 +82,106 @@ export async function appendAnswer(botId: string, conversationId: string, input:
   return message;
 }
 
-export async function recordDelivery(channelId: string, update: WhatsAppDelivery): Promise<boolean> {
-  const row = await prisma.botMessage.findFirst({ where: { externalId: update.id, role: { in: ['bot', 'agent'] }, conversation: { channelId } }, select: { id: true, meta: true } });
-  if (!row) return false;
-  const meta = row.meta && typeof row.meta === 'object' && !Array.isArray(row.meta) ? (row.meta as Record<string, unknown>) : {};
-  if (!deliveryAdvances(meta.delivery, update.state)) return false;
-  await prisma.botMessage.update({ where: { id: row.id }, data: { meta: { ...meta, delivery: update.state, deliveryAt: update.at, ...(update.error ? { deliveryError: update.error } : {}) } as Prisma.InputJsonObject } });
+/** Changes a stored message and leaves the mark that sends it to the bot's own database again. */
+export async function changeMessage(id: string, conversationId: string, change: { text?: string; meta: Record<string, unknown> }): Promise<BotMessage> {
+  const words = await storedWords(conversationId, { text: change.text ?? '', meta: change.meta });
+  const [message] = await prisma.$transaction([
+    prisma.botMessage.update({ where: { id }, data: { ...(change.text === undefined ? {} : { text: words.text }), meta: words.meta as Prisma.InputJsonObject, unstored: ONE } }),
+    prisma.botConversation.update({ where: { id: conversationId }, data: { unstored: ONE } }),
+  ]);
+  return message;
+}
+
+type MessagePatch = (message: { text: string; meta: Record<string, unknown> }) => { text?: string; meta: Record<string, unknown> } | null;
+
+async function changeSent(channelId: string, externalId: string, roles: readonly MessageRole[], patch: MessagePatch): Promise<boolean> {
+  const row = await prisma.botMessage.findFirst({ where: { externalId, role: { in: [...roles] }, conversation: { channelId } }, select: { id: true, text: true, meta: true, conversationId: true, conversation: { select: { botId: true, provider: true, testId: true } } } });
+  const change = row ? patch({ text: row.text, meta: jsonOf(row.meta) }) : null;
+  if (!row || !change) return false;
+  await changeMessage(row.id, row.conversationId, change);
+  if (row.conversation && !row.conversation.testId) await recordEvent({ type: 'message.updated', botId: row.conversation.botId, channel: row.conversation.provider, subjectId: row.conversationId, partId: row.id });
   return true;
+}
+
+export async function recordDelivery(channelId: string, update: WhatsAppDelivery): Promise<boolean> {
+  return changeSent(channelId, update.id, ['bot', 'agent'], ({ meta }) => (deliveryAdvances(meta.delivery, update.state) ? { meta: { ...meta, delivery: update.state, deliveryAt: update.at, ...(update.error ? { deliveryError: update.error } : {}) } } : null));
+}
+
+function leaving(meta: Record<string, unknown>, name: string): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(meta).filter(([key]) => key !== name));
+}
+
+export async function recordReaction(channelId: string, id: string, emoji: string): Promise<boolean> {
+  return changeSent(channelId, id, ['user', 'bot', 'agent'], ({ meta }) => ({ meta: { ...leaving(meta, 'reaction'), ...(emoji ? { reaction: emoji.slice(0, 16) } : {}) } }));
+}
+
+export async function recordChange(channelId: string, { id, text }: MessageChange): Promise<boolean> {
+  return changeSent(channelId, id, ['user'], ({ meta }) => {
+    if (meta.revoked) return null;
+    if (text === null) return { text: '', meta: { ...leaving(meta, 'files'), revoked: true } };
+    const files = sharedFiles(meta);
+    return { text: files.length ? spokenFiles(files, text) : text, meta: { ...meta, edited: true } };
+  });
+}
+
+async function threadsOf(channelId: string, number: string, keys: readonly string[]): Promise<BotConversation[]> {
+  const known = keys.filter(Boolean);
+  if (!known.length) return [];
+  return prisma.botConversation.findMany({ where: { channelId, provider: 'whatsapp', testId: null, OR: [{ externalKey: { in: known.map((key) => `${number}:${key}`) } }, ...known.map((key) => ({ externalKey: { startsWith: `${number}:` }, meta: { path: ['phone'], equals: key } }))] }, orderBy: { lastMessageAt: 'desc' }, take: 5 });
+}
+
+export async function moveContact(channelId: string, number: string, move: ContactMove): Promise<string | null> {
+  const [thread] = await threadsOf(channelId, number, move.from);
+  const key = move.userId ?? move.phone;
+  if (!thread || !key) return null;
+  const externalKey = `${number}:${key}`;
+  const free = externalKey === thread.externalKey || !(await findConversation(thread.botId, 'whatsapp', externalKey));
+  if (!free) return null;
+  await prisma.botConversation.update({ where: { id: thread.id }, data: { unstored: ONE, externalKey, contactKey: key, meta: { ...jsonOf(thread.meta), ...(move.phone ? { phone: move.phone } : {}) } as Prisma.InputJsonObject } });
+  return thread.id;
+}
+
+export async function recordMarketing(channelId: string, number: string, choice: MarketingChoice): Promise<string | null> {
+  const [thread] = await threadsOf(channelId, number, choice.keys);
+  if (!thread) return null;
+  await prisma.botConversation.update({ where: { id: thread.id }, data: { unstored: ONE, meta: { ...jsonOf(thread.meta), marketing: choice.stopped ? 'stopped' : 'allowed' } as Prisma.InputJsonObject } });
+  return thread.id;
+}
+
+export async function messageByExternalId(conversationId: string, externalId: string): Promise<{ role: string; text: string } | null> {
+  return prisma.botMessage.findUnique({ where: { conversationId_externalId: { conversationId, externalId } }, select: { role: true, text: true } });
+}
+
+export async function toldToday(conversationId: string, event: string, now = Date.now()): Promise<boolean> {
+  return Boolean(await prisma.botMessage.findFirst({ where: { conversationId, role: 'bot', createdAt: { gte: new Date(`${dayKey(now)}T00:00:00.000Z`) }, meta: { path: ['event'], equals: event } }, select: { id: true } }));
 }
 
 export async function messageSeen(conversationId: string, externalId: string): Promise<boolean> {
   return Boolean(await prisma.botMessage.findUnique({ where: { conversationId_externalId: { conversationId, externalId } }, select: { id: true } }));
 }
 
-export async function recentTurns(conversationId: string, limit = HISTORY_TURNS, now = Date.now()): Promise<RecentTurn[]> {
-  const rows = await prisma.botMessage.findMany({ where: { conversationId, role: { in: ['user', 'bot', 'agent'] } }, orderBy: { createdAt: 'desc' }, take: limit, select: { role: true, author: true, text: true, meta: true, createdAt: true } });
-  const turns: RecentTurn[] = rows.reverse().map((row) => {
-    if (row.role !== 'user') return { role: 'assistant' as const, content: row.text };
-    const shared = now - row.createdAt.getTime() < SHARED_LIMITS.days * 86_400_000 ? sharedFiles(row.meta) : [];
-    return { role: 'user' as const, content: authoredTurn(row.author, row.text), ...(shared.length ? { shared } : {}) };
-  });
-  while (turns[0]?.role === 'assistant') turns.shift();
-  return turns;
+export async function setConversationStatus(id: string, status: ConversationStatus): Promise<void> {
+  const row = await prisma.botConversation.update({ where: { id }, data: { status, unstored: ONE } });
+  if (row && !row.testId) await recordEvent({ type: 'conversation.updated', botId: row.botId, channel: row.provider, subjectId: id });
 }
 
-export async function setConversationStatus(id: string, status: ConversationStatus): Promise<void> {
-  await prisma.botConversation.update({ where: { id }, data: { status } });
+export const ANSWER_LEASE_MS = 120_000;
+
+/** One answer at a time per conversation, whichever server took the message. Null when another one is being written; otherwise call the result when the answer is stored. */
+export async function holdAnswer(id: string, now = Date.now()): Promise<(() => Promise<void>) | null> {
+  const free = { OR: [{ busyUntil: null }, { busyUntil: { lt: new Date(now) } }] };
+  const { count } = await prisma.botConversation.updateMany({ where: { id, ...free }, data: { busyUntil: new Date(now + ANSWER_LEASE_MS) } });
+  if (!count) return null;
+  let beating: Promise<unknown> = Promise.resolve();
+  const beat = setInterval(() => {
+    beating = prisma.botConversation.updateMany({ where: { id }, data: { busyUntil: new Date(Date.now() + ANSWER_LEASE_MS) } }).catch(() => undefined);
+  }, ANSWER_LEASE_MS / 3);
+  beat.unref?.();
+  return async () => {
+    clearInterval(beat);
+    await beating;
+    await prisma.botConversation.updateMany({ where: { id }, data: { busyUntil: null } });
+  };
 }
 
 export async function setConversationProject(id: string, projectId: string | null): Promise<void> {
@@ -140,74 +238,4 @@ export async function sessionFor(conversationId: string, project: { id: string; 
 export async function conversationOfSession(botId: string, sessionId: string): Promise<BotConversation | null> {
   const row = await prisma.botSession.findUnique({ where: { sessionId }, include: { conversation: true } });
   return row && row.conversation.botId === botId ? row.conversation : null;
-}
-
-export interface ConversationListItem {
-  id: string;
-  provider: string;
-  title: string;
-  contactName: string;
-  status: string;
-  messageCount: number;
-  lastMessageAt: number;
-  createdAt: number;
-}
-
-export async function listConversations(botId: string, filter: { provider?: BotProvider | null; status?: ConversationStatus | null; tests?: boolean; query?: string | null; cursor?: string | null; take?: number }): Promise<{ items: ConversationListItem[]; next: string | null }> {
-  const take = Math.min(100, Math.max(1, filter.take ?? 30));
-  const query = filter.query?.trim();
-  const rows = await prisma.botConversation.findMany({
-    where: {
-      botId,
-      testId: filter.tests ? { not: null } : null,
-      ...(filter.provider ? { provider: filter.provider } : {}),
-      ...(filter.status ? { status: filter.status } : {}),
-      ...(query ? { OR: [{ title: { contains: query, mode: 'insensitive' } }, { contactName: { contains: query, mode: 'insensitive' } }, { messages: { some: { text: { contains: query, mode: 'insensitive' } } } }] } : {}),
-    },
-    orderBy: [{ lastMessageAt: 'desc' }, { id: 'desc' }],
-    take: take + 1,
-    ...(filter.cursor ? { cursor: { id: filter.cursor }, skip: 1 } : {}),
-  });
-  const items = rows.slice(0, take).map((row) => ({
-    id: row.id,
-    provider: row.provider,
-    title: row.title,
-    contactName: row.contactName,
-    status: row.status,
-    messageCount: row.messageCount,
-    lastMessageAt: row.lastMessageAt.getTime(),
-    createdAt: row.createdAt.getTime(),
-  }));
-  return { items, next: rows.length > take ? (items.at(-1)?.id ?? null) : null };
-}
-
-export interface MessageView {
-  id: string;
-  role: MessageRole;
-  author: string;
-  text: string;
-  meta: Record<string, unknown> | null;
-  createdAt: number;
-}
-
-export async function conversationDetail(botId: string, id: string): Promise<{ conversation: BotConversation; messages: MessageView[] } | null> {
-  const conversation = await prisma.botConversation.findFirst({ where: { id, botId } });
-  if (!conversation) return null;
-  const rows = await prisma.botMessage.findMany({ where: { conversationId: id }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: 2000 });
-  return {
-    conversation,
-    messages: rows.map((row) => ({
-      id: row.id,
-      role: (MESSAGE_ROLES as readonly string[]).includes(row.role) ? (row.role as MessageRole) : 'note',
-      author: row.author,
-      text: row.text,
-      meta: row.meta && typeof row.meta === 'object' && !Array.isArray(row.meta) ? (row.meta as Record<string, unknown>) : null,
-      createdAt: row.createdAt.getTime(),
-    })),
-  };
-}
-
-export async function deleteConversation(botId: string, id: string): Promise<boolean> {
-  const { count } = await prisma.botConversation.deleteMany({ where: { id, botId } });
-  return count > 0;
 }

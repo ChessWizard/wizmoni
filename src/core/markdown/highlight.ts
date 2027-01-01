@@ -18,7 +18,7 @@ const SQL_WORDS = words(
 );
 
 const C_LIKE = words('js jsx ts tsx javascript typescript json json5 jsonc java kotlin kt cs csharp c h cpp hpp go golang rust rs php swift scala dart css scss less proto graphql groovy solidity');
-const HASH_LIKE = words('py python rb ruby sh bash zsh shell console yaml yml toml dockerfile docker makefile make ini conf cfg nginx env properties hcl tf terraform perl pl r elixir ex powershell ps1 caddyfile');
+const HASH_LIKE = words('py python rb ruby sh bash zsh shell console yaml yml toml dockerfile docker makefile make ini conf cfg nginx env properties hcl tf terraform perl pl r elixir ex powershell ps1 caddyfile caddy apache haproxy');
 const SQL_LIKE = words('sql postgres postgresql psql clickhouse mysql plsql');
 const MARKUP = words('html xml svg vue xhtml');
 const DIFF = words('diff patch');

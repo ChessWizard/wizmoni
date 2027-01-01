@@ -7,16 +7,16 @@ import { CostSources } from './cost-sources';
 import type { PickableResource } from './resource-picker';
 
 export function SourcesTab({
-  projectId,
+  project,
   manage,
   status,
   resources,
 }: {
-  projectId: string;
+  project: { id: string; slug: string };
   manage: CostsManage;
   status: CostSourceStatus[];
   resources: PickableResource[];
 }) {
   const router = useRouter();
-  return <CostSources projectId={projectId} manage={manage} status={status} resources={resources} onChanged={() => router.refresh()} />;
+  return <CostSources project={project} manage={manage} status={status} resources={resources} onChanged={() => router.refresh()} />;
 }

@@ -12,11 +12,14 @@ import { Icon } from '@/shared/ui/icons';
 import { ActionButton, ConfirmButton, LoadMore } from '@/shared/ui/interactive';
 import { Chip, Empty, Panel } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
+import type { OwnCheckRow } from '@/services/security/own-checks';
 import type { ScanProfileRow, ScanRunRow } from '@/services/security/scans';
 import type { ScanActionResult } from '../scan-actions';
 import { deleteProfileAction, loadRunsAction, startProfileAction, toggleProfileAction } from '../scan-actions';
+import { ImportDialog } from './import-dialog';
+import { OwnChecksPanel } from './own-checks-panel';
 import { Outcome, useDynamic } from './scan-bits';
-import type { ChannelOption, ScanResourceOption } from './scan-dialog';
+import type { ChannelOption, ScanOptions } from './scan-dialog';
 import { ScanDialog } from './scan-dialog';
 import { RunTable, RunningScan, ScopeChips } from './scan-parts';
 
@@ -40,13 +43,13 @@ function ProfileCard({ projectId, profile, busy, names, channels, onEdit, onResu
           {profile.enabled ? null : <Chip>{t('security.profile.paused')}</Chip>}
         </div>
         <ScopeChips scope={profile.scope} names={names} />
-        <div className="xs muted row wrap" style={{ gap: 4 }}>
+        <div className="xs muted row wrap" style={{ gap: '2px 10px' }}>
           <span className="row" style={{ gap: 4 }}>
             <Icon name="clock" size={12} />
             {profile.enabled && profile.nextRunAt ? t('security.profile.next', { at: format.dateTime(profile.nextRunAt) }) : t('security.profile.noNext')}
           </span>
           <span className="mono">
-            · {profile.cron} · {profile.timeZone}
+            {profile.cron} · {profile.timeZone}
           </span>
         </div>
         <div className="xs muted row" style={{ gap: 4 }}>
@@ -56,6 +59,12 @@ function ProfileCard({ projectId, profile, busy, names, channels, onEdit, onResu
             {profile.notify.off ? '' : ` · ${profile.notify.minSeverity === 'CRIT' ? t('security.scan.onlyCritical') : t('security.scan.andAbove', { severity: t(`severity.${profile.notify.minSeverity}`) })}`}
           </span>
         </div>
+        {profile.report.formats.length ? (
+          <div className="xs muted row" style={{ gap: 4 }}>
+            <Icon name="file" size={12} />
+            <span>{`${profile.report.formats.map((item) => t(`files.format.${item}`)).join(', ')} · ${t(`language.${profile.report.language}`)}`}</span>
+          </div>
+        ) : null}
       </div>
       <div className="row wrap sec-profile-actions">
         {allowed('security.scans.run') ? (
@@ -89,14 +98,15 @@ function ProfileCard({ projectId, profile, busy, names, channels, onEdit, onResu
   );
 }
 
-export function ScansView({ projectId, slug, profiles, profileId, runs, running, resources, channels }: { projectId: string; slug: string; profiles: ScanProfileRow[]; profileId: string | null; runs: PageOf<ScanRunRow>; running: ScanRunRow | null; resources: ScanResourceOption[]; channels: ChannelOption[] }) {
+export function ScansView({ projectId, slug, profiles, profileId, runs, running, options, own }: { projectId: string; slug: string; profiles: ScanProfileRow[]; profileId: string | null; runs: PageOf<ScanRunRow>; running: ScanRunRow | null; options: ScanOptions; own: OwnCheckRow[] }) {
   const t = useTranslator();
   const say = useDynamic();
   const allowed = useAllowed();
   const router = useRouter();
   const [dialog, setDialog] = useState<{ mode: 'profile' | 'once'; profile: ScanProfileRow | null } | null>(null);
+  const [importing, setImporting] = useState(false);
   const [result, setResult] = useState<ScanActionResult | null>(null);
-  const names = Object.fromEntries(resources.map((resource) => [resource.id, resource.name]));
+  const names = Object.fromEntries(options.resources.map((resource) => [resource.id, resource.name]));
   return (
     <div className="stack-lg">
       <AutoRefresh when={running !== null} everyMs={3000} />
@@ -127,32 +137,42 @@ export function ScansView({ projectId, slug, profiles, profileId, runs, running,
         {profiles.length ? (
           <ul className="sec-profiles">
             {profiles.map((profile) => (
-              <ProfileCard key={profile.id} projectId={projectId} profile={profile} busy={running !== null} names={names} channels={channels} onEdit={() => setDialog({ mode: 'profile', profile })} onResult={setResult} />
+              <ProfileCard key={profile.id} projectId={projectId} profile={profile} busy={running !== null} names={names} channels={options.channels} onEdit={() => setDialog({ mode: 'profile', profile })} onResult={setResult} />
             ))}
           </ul>
         ) : (
           <Empty title={t('security.profiles.empty')} body={t('security.profiles.emptyBody')} />
         )}
       </Panel>
+      <OwnChecksPanel projectId={projectId} checks={own} resources={options.resources} />
       <Panel
         title={t('security.runs.title')}
         icon="logs"
         actions={
-          profiles.length > 1 ? (
-            <SelectBox className="select sec-filter" aria-label={t('security.runs.profile')} value={profileId ?? ''} onChange={(event) => router.push(`/p/${slug}/security?tab=scans${event.target.value ? `&profile=${event.target.value}` : ''}`, { scroll: false })}>
-              <option value="">{t('security.runs.allProfiles')}</option>
-              {profiles.map((profile) => (
-                <option key={profile.id} value={profile.id}>
-                  {say(profile.name, undefined, profile.name)}
-                </option>
-              ))}
-            </SelectBox>
-          ) : null
+          <>
+            {allowed('security.scans.manage') ? (
+              <button type="button" className="btn btn-sm" onClick={() => setImporting(true)}>
+                <Icon name="upload" size={14} />
+                {t('security.import.open')}
+              </button>
+            ) : null}
+            {profiles.length > 1 ? (
+              <SelectBox className="select sec-filter" aria-label={t('security.runs.profile')} value={profileId ?? ''} onChange={(event) => router.push(`/p/${slug}/security?tab=scans${event.target.value ? `&profile=${event.target.value}` : ''}`, { scroll: false })}>
+                <option value="">{t('security.runs.allProfiles')}</option>
+                {profiles.map((profile) => (
+                  <option key={profile.id} value={profile.id}>
+                    {say(profile.name, undefined, profile.name)}
+                  </option>
+                ))}
+              </SelectBox>
+            ) : null}
+          </>
         }
       >
         <RunLog key={profileId ?? 'all'} projectId={projectId} slug={slug} first={runs} profileId={profileId} />
       </Panel>
-      {dialog ? <ScanDialog projectId={projectId} mode={dialog.mode} initial={dialog.profile} resources={resources} channels={channels} onClose={() => setDialog(null)} /> : null}
+      {dialog ? <ScanDialog projectId={projectId} mode={dialog.mode} initial={dialog.profile} options={options} onClose={() => setDialog(null)} /> : null}
+      {importing ? <ImportDialog projectId={projectId} slug={slug} resources={options.resources} onClose={() => setImporting(false)} /> : null}
     </div>
   );
 }

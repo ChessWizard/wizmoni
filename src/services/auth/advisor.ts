@@ -4,6 +4,7 @@ import { isProjectRole } from '@/core/auth/access';
 import { claimsOf, parseClaims } from '@/core/auth/claims';
 import type { Role } from '@/core/auth/roles';
 import { canAssign } from '@/core/auth/roles';
+import { saidInstead } from '@/core/claude/attempts';
 import { translateDynamic } from '@/shared/i18n/translate';
 import { structuredCall } from '@/services/claude/engines';
 import { analysisTarget } from '@/services/claude/target';
@@ -41,7 +42,7 @@ export async function adviseAccess(request: { actorId: string; actorRole: Role; 
     model: scope.model,
     effort: scope.effort,
   });
-  if (!outcome.result) return { error: outcome.text.trim().slice(0, 400) || 'claims.advice.error.empty' };
+  if (!outcome.result) return { error: saidInstead(outcome.text) || 'claims.advice.error.empty' };
   const advice = cleanAdvice(outcome.result, { roles, assignable: assignable as readonly AdvisableRole[], projectSlugs: new Set(projects.map((project) => project.slug)) });
   if (!advice) return { error: 'users.error.role' };
   return { advice, model: outcome.model ?? scope.model };

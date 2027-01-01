@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { allows } from '@/core/auth/claims';
 import { plansSchema } from '@/core/onprem/licence';
 import type { PlaceInput } from '@/core/onprem/model';
-import { looksPrivate, placeSchema, productSchema, registrySchema } from '@/core/onprem/model';
+import { looksPrivate, placeSchema, productSchema, registryCloud, registrySchema } from '@/core/onprem/model';
 import type { ReleaseState } from '@/core/onprem/release';
 import { RELEASE_STATES, releaseInputSchema } from '@/core/onprem/release';
 import { audit } from '@/services/audit/log';
@@ -19,6 +19,7 @@ import { activateLicenceKey, addReleaseKey, createLicenceKey, retireKey } from '
 import { currentLicence } from '@/services/onprem/licences';
 import { releaseMessage, sendCustomerMail } from '@/services/onprem/mails';
 import { createProduct, createPublishToken, deleteProduct, productOf, revokePublishToken, savePlace, savePlans, saveRegistry, updateProduct } from '@/services/onprem/products';
+import { registryLogin } from '@/services/onprem/registry';
 import { deleteRelease, moveRelease, releaseOf, saveRelease } from '@/services/onprem/releases';
 import { announce } from '@/services/onprem/rollout';
 import { toolPlaces } from '@/services/onprem/tool';
@@ -97,14 +98,14 @@ export async function savePlansAction(id: string, input: z.input<typeof plansSch
 
 const extraSchema = z.object({ credentialId: z.string().max(40).nullable().default(null), secret: z.string().max(10_000).nullable().default(null) });
 
-export async function saveRegistryAction(id: string, input: z.input<typeof registrySchema>, extra: z.input<typeof extraSchema>): Promise<FormResult> {
+export async function saveRegistryAction(id: string, input: z.input<typeof registrySchema>, extra: z.input<typeof extraSchema>): Promise<Failure | { ok: string; refused: Failure | null }> {
   const user = await requireFeature('products.registry');
   const parsed = registrySchema.safeParse(input);
   const more = extraSchema.safeParse(extra);
   if (!parsed.success) return issue(parsed.error);
   if (!more.success) return { error: 'form.error.invalid' };
   try {
-    if (parsed.data.kind === 'gcp' && more.data.credentialId) {
+    if (registryCloud(parsed.data.kind) && more.data.credentialId) {
       const product = await productOf(id);
       const credential = await prisma.credential.findUnique({ where: { id: more.data.credentialId }, select: { projectId: true } });
       const access = credential ? (await projectAccesses(user)).get(credential.projectId) : undefined;
@@ -113,7 +114,8 @@ export async function saveRegistryAction(id: string, input: z.input<typeof regis
     const product = await saveRegistry(id, parsed.data, more.data);
     await audit('product.registry', { product: product.name, kind: parsed.data.kind, host: parsed.data.host }, { userId: user.id });
     refresh();
-    return { ok: 'form.saved' };
+    const refused = registryCloud(parsed.data.kind) ? await registryLogin(product).then(() => null, (error: unknown) => onpremFailure(error, 'products.error.registryToken')) : null;
+    return { ok: 'form.saved', refused };
   } catch (error) {
     return onpremFailure(error, 'products.error.save');
   }

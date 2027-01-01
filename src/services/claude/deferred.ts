@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { describeError } from '@/core/format/errors';
+import { toldFailure } from '@/core/claude/attempts';
 
 export const DEFER_WAIT_MS = 20_000;
 const KEEP_MS = 15 * 60_000;
@@ -40,7 +40,7 @@ export async function settleOrDefer<T>(owner: string, work: () => Promise<T>, wa
   const entry: Entry = { owner, promise: Promise.resolve(), done: false, value: undefined };
   entry.promise = Promise.resolve()
     .then(work)
-    .catch((error: unknown) => ({ error: describeError(error) }))
+    .catch((error: unknown) => ({ error: toldFailure(error) }))
     .then((value) => {
       entry.value = value;
       entry.done = true;

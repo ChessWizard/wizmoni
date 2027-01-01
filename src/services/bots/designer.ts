@@ -2,6 +2,7 @@ import type { BotDraft, DraftRequest, DraftSubject } from '@/core/bots/draft';
 import { BOT_DRAFT_JSON_SCHEMA, BOT_DRAFT_JSON_SHAPE, botDraftSchema, cleanDraft, draftContext, draftInstruction } from '@/core/bots/draft';
 import type { BotDesign, DesignArea, DesignSubject } from '@/core/bots/design';
 import { BOT_DESIGN_JSON_SCHEMA, BOT_DESIGN_JSON_SHAPE, botDesignSchema, cleanDesign, designContext, designInstruction } from '@/core/bots/design';
+import { saidInstead } from '@/core/claude/attempts';
 import { analysisEngine } from '@/core/claude/scopes';
 import { readyAgentFor } from '@/services/agent/registry';
 import type { EngineFile } from '@/core/files/claude';
@@ -51,7 +52,7 @@ export async function designBot(request: { botId: string; userId: string; prompt
   const blocks = [designContext(subject), `<request>\n${request.prompt}\n</request>`];
   if (request.reference.trim()) blocks.push(`<reference_material>\n${request.reference}\n</reference_material>`);
   const outcome = await structuredCall({ target: target.target, files: request.files, schema: botDesignSchema, jsonSchema: BOT_DESIGN_JSON_SCHEMA, jsonShape: BOT_DESIGN_JSON_SHAPE, context: blocks.join('\n\n'), instruction: designInstruction(request.areas, subject.audience), model: scope.model, effort: scope.effort });
-  if (!outcome.result) return { error: outcome.text.trim().slice(0, 400) || 'Claude returned no settings.' };
+  if (!outcome.result) return { error: saidInstead(outcome.text) || 'Claude returned no settings.' };
   return { design: cleanDesign(outcome.result, subject, request.areas), current: subject, model: outcome.model ?? scope.model };
 }
 
@@ -77,6 +78,6 @@ export async function draftBot(request: DraftRequest & { userId: string; withPro
   const scope = settings.analysis;
   const current = request.current ? cleanDraft(request.current, { ...subject, names: [] }, request.fallbackName) : null;
   const outcome = await structuredCall({ target: target.target, files: request.files, schema: botDraftSchema, jsonSchema: BOT_DRAFT_JSON_SCHEMA, jsonShape: BOT_DRAFT_JSON_SHAPE, context: draftContext(subject, { ...request, current }), instruction: draftInstruction(current !== null), model: scope.model, effort: scope.effort });
-  if (!outcome.result) return { error: outcome.text.trim().slice(0, 400) || 'Claude returned no settings.' };
+  if (!outcome.result) return { error: saidInstead(outcome.text) || 'Claude returned no settings.' };
   return { draft: cleanDraft(outcome.result, subject, request.fallbackName), model: outcome.model ?? scope.model };
 }

@@ -1,9 +1,9 @@
 import { allows } from '@/core/auth/claims';
 import { notFound } from 'next/navigation';
-import { isDashboardRange } from '@/core/dashboards/model';
+import { WIDGET_KINDS, isDashboardRange, widgetAllowed } from '@/core/dashboards/model';
 import { isShareAccess } from '@/core/dashboards/share';
-import { relationName } from '@/core/metrics/catalog';
 import { requireUser } from '@/services/auth/guard';
+import { dashboardSources } from '@/services/dashboards/data';
 import { dashboardOf } from '@/services/dashboards/manage';
 import { prisma } from '@/services/db/client';
 import { loadProjectArea } from '@/features/projects/load';
@@ -14,15 +14,7 @@ export default async function DashboardPage({ params, searchParams }: { params: 
   const [user, project, query] = await Promise.all([requireUser(), loadProjectArea(slug, 'dashboards'), searchParams]);
   const dashboard = await dashboardOf(project.id, id);
   if (!dashboard) notFound();
-  const [resources, links, slos, checks, budgets] = await Promise.all([
-    prisma.resource.findMany({ where: { projectId: project.id }, select: { id: true, name: true, kind: true }, orderBy: { name: 'asc' } }),
-    prisma.relation.findMany({ where: { projectId: project.id }, select: { id: true, fromId: true, toId: true, config: true } }),
-    prisma.slo.findMany({ where: { projectId: project.id }, select: { id: true, name: true }, orderBy: { name: 'asc' } }),
-    prisma.syntheticCheck.findMany({ where: { projectId: project.id }, select: { id: true, name: true }, orderBy: { name: 'asc' } }),
-    prisma.costBudget.findMany({ where: { projectId: project.id }, select: { id: true, name: true }, orderBy: { name: 'asc' } }),
-  ]);
-  const names = new Map(resources.map((resource) => [resource.id, resource.name]));
-  const relations = links.map((link) => ({ id: link.id, label: relationName(link, names) }));
+  const sources = await dashboardSources(project.id);
   const canCreate = allows(project.access, 'dashboards.edit');
   const canEdit = canCreate && (dashboard.createdById === user.id || allows(project.access, 'dashboards.edit.others'));
   const canShare = allows(project.access, 'dashboards.share');
@@ -32,7 +24,8 @@ export default async function DashboardPage({ params, searchParams }: { params: 
       key={dashboard.id}
       project={{ id: project.id, slug: project.slug, name: project.name }}
       dashboard={{ id: dashboard.id, name: dashboard.name, description: dashboard.description, range: dashboard.range, widgets: dashboard.widgets, createdBy: dashboard.createdBy, updatedAt: dashboard.updatedAt }}
-      sources={{ resources, relations, slos, checks, budgets }}
+      sources={sources}
+      kinds={WIDGET_KINDS.filter((kind) => widgetAllowed(project.access, kind) && (kind !== 'query' || allows(project.access, 'dashboards.edit.query')))}
       canEdit={canEdit}
       canCreate={canCreate}
       canShare={canShare}

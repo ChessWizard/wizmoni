@@ -37,6 +37,7 @@ export const whatsappSettingsSchema = z.object({
     .pipe(z.string().regex(/^(?:[1-9]\d{7,14})?$/, 'whatsapp.error.phone'))
     .default(''),
   graphVersion: z.string().trim().regex(GRAPH_VERSION_PATTERN, 'whatsapp.error.version').default(DEFAULT_GRAPH_VERSION),
+  wabaId: z.string().trim().regex(/^(?:\d{5,25})?$/, 'whatsapp.error.wabaId').default(''),
   contacts: z.enum(WHATSAPP_CONTACTS).default('anyone'),
   allowList: z.array(z.string().trim().regex(CONTACT_PATTERN, 'whatsapp.error.allowList')).max(MAX_ALLOWED_CONTACTS, 'whatsapp.error.allowListSize').default([]),
   defaultProjectId: z.string().trim().min(1).max(64).nullable().default(null),
@@ -54,6 +55,7 @@ export type WhatsAppSettingsInput = z.input<typeof whatsappSettingsSchema>;
 export const whatsappStoredSchema = whatsappSettingsSchema.extend({
   displayPhone: z.string().default(''),
   verifiedName: z.string().default(''),
+  waba: z.string().default(''),
 });
 export type WhatsAppStored = z.infer<typeof whatsappStoredSchema>;
 
@@ -67,6 +69,11 @@ export type WhatsAppSecret = z.infer<typeof whatsappSecretSchema>;
 export const gatewaySecretSchema = z.object({
   apiKey: z.string().trim().regex(/^\S{20,512}$/, 'whatsapp.error.apiKey'),
   webhookSecret: z.string().regex(/^[A-Za-z0-9_-]{24,128}$/),
+  templateToken: z
+    .string()
+    .trim()
+    .regex(/^(?:\S{20,2048})?$/, 'whatsapp.error.accessToken')
+    .default(''),
 });
 export type GatewaySecret = z.infer<typeof gatewaySecretSchema>;
 
@@ -86,6 +93,13 @@ export function whatsappSettingsProblem(settings: Pick<WhatsAppSettings, 'via' |
   if (audience === 'internal' && settings.contacts !== 'list') return 'whatsapp.error.internalOpen';
   if (settings.defaultProjectId && !granted.has(settings.defaultProjectId)) return 'bots.error.channelProjects';
   return null;
+}
+
+const FULL_PHONE = /^\d{6,20}$/;
+
+export function recipientOf(known: { phone: string; contactKey: string }, last: { from: string | null; userId: string | null } | null): { to: string | null; userId: string | null } {
+  const id = known.contactKey && !FULL_PHONE.test(known.contactKey) ? known.contactKey : (last?.userId ?? null);
+  return { to: known.phone || last?.from || (FULL_PHONE.test(known.contactKey) ? known.contactKey : null), userId: id };
 }
 
 export function contactAllowed(settings: Pick<WhatsAppSettings, 'contacts' | 'allowList'>, audience: Audience, contact: { from: string | null; waId: string | null; userId: string | null }): boolean {

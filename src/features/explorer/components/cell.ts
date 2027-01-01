@@ -23,8 +23,9 @@ export function useCell() {
         case 'seconds':
           return { text: Number.isFinite(number) ? format.duration(number) : String(value), mono: true };
         case 'percent':
-          return { text: Number.isFinite(number) ? `${format.number(number, 1)} %` : String(value), mono: true };
+          return { text: Number.isFinite(number) ? format.percent(number / 100, 1) : String(value), mono: true };
         case 'time': {
+          if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return { text: format.day(Date.parse(value)), mono: false };
           const at = typeof value === 'number' ? value : Date.parse(String(value).includes('T') || String(value).endsWith('Z') ? String(value) : `${String(value).replace(' ', 'T')}Z`);
           return { text: Number.isFinite(at) && at > 0 ? format.dateTime(at) : String(value), mono: false };
         }

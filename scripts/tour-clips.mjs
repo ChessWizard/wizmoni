@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const words = Object.fromEntries(['en', 'tr'].map((l) => [l, JSON.parse(readFileSync(fileURLToPath(new URL(`../src/shared/i18n/messages/${l}.json`, import.meta.url)), 'utf8'))]));
-const m = (t, key) => words[t.lang][key] ?? key;
-const button = (text) => `button:has-text("${text}")`;
+export const m = (t, key) => words[t.lang][key] ?? key;
+export const button = (text) => `button:has-text("${text}")`;
 
 export const SAMPLE = {
   hub: 'nats-main',
@@ -16,6 +16,7 @@ export const SAMPLE = {
   blankDashboard: { en: 'Morning check', tr: 'Sabah kontrolü' },
   customerBot: { en: 'Acme Assistant', tr: 'Acme Asistan' },
   teamBot: { en: 'Ops Buddy', tr: 'Nöbetçi Yardımcı' },
+  shopBot: 'Lumi',
   product: { en: 'Acme Warehouse', tr: 'Acme Depo' },
 };
 
@@ -342,7 +343,7 @@ export const clips = (P, id) => [
         tr: ['İlk andan itibaren canlı', 'İstediğini taşı, boyutla, değiştir; sonra kaydet.'],
         before: async (t) => {
           await t.page.waitForTimeout(1500);
-          await t.page.locator(`${button(m(t, 'dashboards.plan.apply.append'))}, ${button(m(t, 'dashboards.plan.apply.replace'))}`).last().click({ timeout: 6000 }).catch(() => {});
+          await t.page.locator(button(m(t, 'dashboards.plan.apply').split(' (')[0])).last().click({ timeout: 6000 }).catch(() => {});
           await t.wait(2500);
         },
         first: 2200,

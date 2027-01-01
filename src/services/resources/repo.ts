@@ -26,6 +26,7 @@ import { invalidateProjectGraph } from '@/services/incidents/graph';
 import { decryptJson, encryptJson } from '@/services/auth/crypto';
 import { forgetLive } from '@/services/live/cache';
 import { deleteResourceMetrics } from '@/services/metrics/store';
+import { completePlace } from '@/services/credentials/places';
 import { foreignAddress } from '@/services/remote/addresses';
 
 export interface ResourceRecord {
@@ -320,13 +321,14 @@ function clampInterval(value: number): number {
 
 export async function createResource(projectId: string, input: ResourceInput): Promise<ResourceRecord> {
   if (await foreignAddress(projectId, input.config)) throw new Error('remote.error.otherProject');
+  const config = await completePlace(input.kind, parseConfig(input.kind, input.config), input.credentialId, projectId);
   const row = await prisma.resource.create({
     data: {
       projectId,
       kind: input.kind,
       name: input.name.trim(),
       description: input.description?.trim() || null,
-      config: parseConfig(input.kind, input.config),
+      config: parseConfig(input.kind, config),
       secret: secretFor(input.kind, {}, input),
       credentialId: input.credentialId || null,
       intervalSec: clampInterval(input.intervalSec),
@@ -365,6 +367,7 @@ export async function updateResource(id: string, input: ResourceInput): Promise<
   const from = isResourceKind(current.kind) ? current.kind : input.kind;
   if (!canSwitchKind(from, input.kind)) throw new Error('resource.error.kind');
   if (from !== input.kind && !(await relationsFit(id, input.kind))) throw new Error('resource.error.kindRelations');
+  const config = await completePlace(input.kind, parseConfig(input.kind, input.config), input.credentialId, current.projectId);
   const stored = await secretRow(id);
   const row = await prisma.resource.update({
     where: { id },
@@ -372,7 +375,7 @@ export async function updateResource(id: string, input: ResourceInput): Promise<
       kind: input.kind,
       name: input.name.trim(),
       description: input.description?.trim() || null,
-      config: parseConfig(input.kind, input.config),
+      config: parseConfig(input.kind, config),
       secret: secretFor(input.kind, stored, input),
       ...(secretChanged(input.kind, stored, input) ? { secretChangedAt: new Date() } : {}),
       credentialId: input.credentialId || null,

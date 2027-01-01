@@ -1,13 +1,15 @@
 import { z } from 'zod';
 
 export const REMOTE_PROTOCOL = 1;
+/** The version of the agent this wizmoni hands out. */
+export const AGENT_VERSION = '1.2.0';
 export const REMOTE_SUFFIX = '.agent.internal';
 export const REMOTE_READER = 'onprem_access';
 
 export const FRAME = { open: 1, accept: 2, data: 3, credit: 4, end: 5, reset: 6, state: 7 } as const;
 export const WINDOW = 1024 * 1024;
 
-export const GRANTS = ['observe', 'logs', 'data', 'export', 'operate', 'settings', 'commands', 'assistant'] as const;
+export const GRANTS = ['observe', 'logs', 'config', 'data', 'export', 'operate', 'settings', 'commands', 'assistant'] as const;
 export type Grant = (typeof GRANTS)[number];
 
 export const REMOTE_TYPES = ['postgres', 'redis', 'clickhouse', 'nats', 'zitadel', 'app'] as const;
@@ -40,6 +42,9 @@ const serviceSchema = z.object({
   container: plain(80).default(''),
   project: plain(80).default(''),
   state: plain(30).default(''),
+  up: z.number().int().min(0).max(10_000).optional().catch(undefined),
+  total: z.number().int().min(0).max(10_000).optional().catch(undefined),
+  code: z.number().int().min(0).max(255).optional().catch(undefined),
   database: plain(80).optional(),
   kept: z.boolean().catch(false).default(false),
   unit: z.boolean().optional().catch(undefined),

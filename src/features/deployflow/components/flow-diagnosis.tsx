@@ -11,6 +11,7 @@ import type { Tone } from '@/shared/ui/primitives';
 import { Chip, Panel } from '@/shared/ui/primitives';
 import { ModelPicker, useModelChoice, useModelPick } from '@/features/assistant/components/ask-claude';
 import { settled } from '@/features/assistant/deferred';
+import { ExportMenu } from '@/features/claude-files/components/export-menu';
 import { diagnoseFlowRunAction } from '../actions';
 import { useIssueText } from './flow-parts';
 import { InlineMarkdown } from '@/shared/ui/markdown';
@@ -64,6 +65,7 @@ export function FlowDiagnosisPanel({ projectId, runId, definition, diagnoses, on
           <div className="row wrap">
             <Chip tone="crit">{t(`deployflow.diagnosis.cause.${result.cause}`)}</Chip>
             <Chip tone={RETRY_TONE[result.retry]}>{t(`deployflow.diagnosis.retry.${result.retry}`)}</Chip>
+            {latest ? <ExportMenu of="analysis" id={latest.id} /> : null}
             {result.failedStep ? (
               <button type="button" className="link-button small" onClick={() => onSelect(result.failedStep as string)}>
                 {stepName(result.failedStep)}

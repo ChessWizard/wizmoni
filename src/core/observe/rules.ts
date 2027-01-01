@@ -31,6 +31,8 @@ export const OBSERVE_RULES: ObserveRuleMeta[] = [
   { key: 'security.expiry', source: 'security', category: 'security', fixes: 3 },
   { key: 'security.rotation', source: 'security', category: 'security', fixes: 3 },
   { key: 'security.personalCredential', source: 'security', category: 'security', fixes: 3 },
+  { key: 'security.own', source: 'security', category: 'security', fixes: 2 },
+  { key: 'security.import', source: 'security', category: 'security', fixes: 3 },
   ...SECURITY_CHECKS.filter((check) => !DECLARED.has(check.key) && !ANSWERED_ELSEWHERE.has(check.key)).map((check): ObserveRuleMeta => ({ key: check.key, source: 'security', category: CHECK_CATEGORY[check.area] ?? 'security', fixes: check.fixes })),
 ];
 

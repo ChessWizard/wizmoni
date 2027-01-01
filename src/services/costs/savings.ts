@@ -1,23 +1,26 @@
 import type { Prisma } from '@prisma/client';
-import type { BillingSourceConfig } from '@/core/costs/billing';
 import { addDays, dayKey } from '@/core/costs/query';
 import { lastCompleteCostDay } from '@/core/costs/unit';
 import type { BilledLine, SavingDetail, SavingItem, SavingKind } from '@/core/costs/savings';
 import { idleAddresses, idleDisks, monthlyCost, OVERSIZE_DAYS, oversize, percentile, SCAN_EVERY_MS, stoppedVms } from '@/core/costs/savings';
+import { awsIdle, azureIdle } from '@/core/costs/idle-clouds';
 import { readCostSettings } from '@/core/costs/settings';
 import { describeError } from '@/core/format/errors';
-import { hostOf } from '@/core/hosts/target';
+import { azureId } from '@/core/azure/places';
+import { inPool } from '@/core/async/pool';
+import { hostOf, hostReady } from '@/core/hosts/target';
 import type { ResourceKind } from '@/core/resources/kinds';
 import type { PlatformInfo } from '@/core/workers/derive';
+import type { CloudAccount } from '@/services/cloud/accounts';
+import { cloudAccounts } from '@/services/cloud/accounts';
+import { awsInventory, azureInventory } from '@/services/cloud/inventory';
 import { prisma } from '@/services/db/client';
-import { GCP_CREDENTIAL_KINDS } from '@/services/gcp/auth';
 import { computeInventory } from '@/services/gcp/inventory';
 import { readWindow } from '@/services/metrics/store';
 import { consoleSettings } from '@/services/settings/settings';
 import { costRows } from './read';
 import { recordScan } from './settings';
 
-const MAX_ACCOUNTS = 20;
 const HOUR = 3_600_000;
 
 export interface ScanTarget {
@@ -52,32 +55,25 @@ export interface ScanOutcome {
 
 const running = new Set<string>();
 
+/** The Google Cloud projects a project works in. */
 export async function scanTargets(projectId: string): Promise<ScanTarget[]> {
-  const [resources, sources, credentials] = await Promise.all([
-    prisma.resource.findMany({ where: { projectId }, select: { kind: true, config: true, credentialId: true } }),
-    prisma.costSource.findMany({ where: { projectId, enabled: true }, select: { credentialId: true, config: true } }),
-    prisma.credential.findMany({ where: { projectId, kind: { in: [...GCP_CREDENTIAL_KINDS] } }, select: { id: true, meta: true }, orderBy: { name: 'asc' } }),
-  ]);
-  const out = new Map<string, ScanTarget>();
-  const add = (account: string | null | undefined, credentialId: string | null) => {
-    const name = (account ?? '').trim();
-    if (!name || out.has(name) || out.size >= MAX_ACCOUNTS) return;
-    out.set(name, { account: name, credentialId });
-  };
-  for (const resource of resources) {
-    const host = hostOf(resource.kind as ResourceKind, resource.config);
-    if (host.type === 'gce' || host.type === 'cloud_run_service' || host.type === 'cloud_run_worker_pool' || host.type === 'cloud_run_job' || host.type === 'memorystore') add(host.project, resource.credentialId);
-  }
-  for (const source of sources) for (const account of (source.config as unknown as BillingSourceConfig).projects ?? []) add(account, source.credentialId);
-  for (const credential of credentials) add((credential.meta as { project?: string | null } | null)?.project, credential.id);
-  return [...out.values()];
+  return (await cloudAccounts(projectId)).filter((item) => item.cloud === 'gcp').map((item) => ({ account: item.place, credentialId: item.credentialId }));
 }
 
-async function gceOwners(projectId: string): Promise<Map<string, string>> {
+async function idleIn({ cloud, place, credentialId }: CloudAccount, now: number, idleDays: number): Promise<SavingItem[]> {
+  if (cloud === 'aws') return awsIdle(await awsInventory({ credentialId, region: place }), now, idleDays);
+  if (cloud === 'azure') return azureIdle(await azureInventory(credentialId, place), now, idleDays);
+  const { disks, addresses, instances } = await computeInventory(credentialId, place);
+  return [...idleDisks(place, disks, now, idleDays), ...idleAddresses(place, addresses, now, idleDays), ...stoppedVms(place, instances, disks, now, idleDays)];
+}
+
+async function machineOwners(projectId: string): Promise<Map<string, string>> {
   const resources = await prisma.resource.findMany({ where: { projectId }, select: { id: true, kind: true, config: true } });
   const out = new Map<string, string>();
   for (const resource of resources) {
     const host = hostOf(resource.kind as ResourceKind, resource.config);
+    if (host.type === 'aws_ec2') out.set(host.name, resource.id);
+    if (host.type === 'azure_vm' && hostReady(host)) out.set(azureId('vm', host).toLowerCase(), resource.id);
     if (host.type !== 'gce') continue;
     out.set(`${host.project}/${host.zone}/instances/${host.instance}`, resource.id);
     for (const disk of host.disks) out.set(`${host.project}/${host.zone}/disks/${disk}`, resource.id);
@@ -86,6 +82,8 @@ async function gceOwners(projectId: string): Promise<Map<string, string>> {
 }
 
 function ownerKey(item: SavingItem): string | null {
+  if (item.detail.cloud === 'aws') return String(item.detail.id);
+  if (item.detail.cloud === 'azure') return item.key;
   if (item.kind === 'stopped-vm') return `${item.account}/${item.location}/instances/${item.name}`;
   if (item.kind === 'idle-disk') return `${item.account}/${item.location}/disks/${item.name}`;
   return null;
@@ -155,22 +153,19 @@ export async function scanSavings(projectId: string, now = Date.now()): Promise<
     const project = await prisma.project.findUnique({ where: { id: projectId }, select: { costSettings: true } });
     if (!project) return null;
     const settings = readCostSettings(project.costSettings);
-    const targets = await scanTargets(projectId);
-    const items: SavingItem[] = [];
-    const scanned: string[] = [];
-    const errors: { account: string; message: string }[] = [];
-    for (const target of targets) {
+    const targets = await cloudAccounts(projectId);
+    const read = await inPool(targets, 4, async (target) => {
       try {
-        const inventory = await computeInventory(target.credentialId, target.account);
-        items.push(...idleDisks(target.account, inventory.disks, now, settings.idleDays));
-        items.push(...idleAddresses(target.account, inventory.addresses, now, settings.idleDays));
-        items.push(...stoppedVms(target.account, inventory.instances, inventory.disks, now, settings.idleDays));
-        scanned.push(target.account);
+        return { target, items: await idleIn(target, now, settings.idleDays), message: null };
       } catch (error) {
-        errors.push({ account: target.account, message: describeError(error).slice(0, 500) });
+        return { target, items: [], message: describeError(error).slice(0, 500) };
       }
-    }
-    const owners = await gceOwners(projectId);
+    });
+    const items = read.flatMap((item) => item.items);
+    const scanned = read.flatMap((item) => (item.message === null ? [item.target.label] : []));
+    const errors = read.flatMap((item) => (item.message === null ? [] : [{ account: item.target.label, message: item.message }]));
+    const unread = new Set(read.flatMap((item) => (item.message === null ? [] : [item.target.place])));
+    const owners = await machineOwners(projectId);
     for (const item of items) {
       const key = ownerKey(item);
       const owner = key ? owners.get(key) : undefined;
@@ -211,8 +206,7 @@ export async function scanSavings(projectId: string, now = Date.now()): Promise<
       if (current) await prisma.costSaving.update({ where: { id: current.id }, data });
       else await prisma.costSaving.create({ data: { ...data, projectId, key: item.key, firstSeenAt: new Date(now) } });
     }
-    const failed = new Set(errors.map((error) => error.account));
-    const kept = (row: { kind: string; account: string; resourceId: string | null }) => (row.kind === 'oversized' ? row.resourceId !== null && sized.unknown.has(row.resourceId) : failed.has(row.account));
+    const kept = (row: { key: string; kind: string; account: string; resourceId: string | null }) => (row.kind === 'oversized' ? row.resourceId !== null && sized.unknown.has(row.resourceId) : unread.has(row.account) || [...unread].some((place) => row.key.startsWith(`aws:${place}:`)));
     const gone = existing.filter((row) => !seen.has(row.key) && !kept(row));
     if (gone.length) await prisma.costSaving.deleteMany({ where: { id: { in: gone.map((row) => row.id) } } });
     const outcome = { found: items.length, accounts: scanned, errors };

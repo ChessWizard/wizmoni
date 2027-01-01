@@ -43,6 +43,12 @@ function tone(check: CertificateCheck, steps: ExpirySteps): 'ok' | 'warn' | 'cri
 
 const RENEWAL_TONE: Record<RenewalState, 'ok' | 'warn' | 'crit' | 'info'> = { requested: 'info', issuing: 'info', renewed: 'ok', failed: 'crit', stalled: 'warn' };
 
+function renewalHost(hostType: string): 'gce' | 'docker' | 'kubernetes' | 'aws' | 'azure' | 'other' {
+  if (hostType === 'gce' || hostType === 'aws_ec2' || hostType === 'azure_vm') return 'gce';
+  if (hostType === 'docker' || hostType === 'kubernetes') return hostType;
+  return hostType.startsWith('aws_') ? 'aws' : hostType.startsWith('azure_') ? 'azure' : 'other';
+}
+
 function CheckFacts({ check }: { check: CertificateCheck }) {
   const t = useTranslator();
   return (
@@ -322,7 +328,7 @@ export function CertificatesScreen({
               <Notice>{t('certs.manager.none')}</Notice>
             )
           ) : null}
-          {!google && !managed?.certificates.length ? <p className="muted small">{t(`certs.renew.manual.${hostType === 'gce' || hostType === 'docker' || hostType === 'kubernetes' ? hostType : 'other'}` as MessageKey)}</p> : null}
+          {!google && !managed?.certificates.length ? <p className="muted small">{t(`certs.renew.manual.${renewalHost(hostType)}`)}</p> : null}
         </div>
       </Panel>
     </div>

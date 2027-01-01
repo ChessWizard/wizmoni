@@ -6,6 +6,7 @@ import type { RedisCounters } from '@/core/redis/derive';
 import type { ZitadelCounters } from '@/core/zitadel/derive';
 import type { ResourceDerived } from '@/core/resources/derived';
 import type { HistoryFrame } from '@/core/rules/types';
+import type { PlatformInfo } from '@/core/workers/derive';
 import type { ResourceKind } from '@/core/resources/kinds';
 
 /**
@@ -22,6 +23,8 @@ export interface LiveEntry {
   name: string;
   status: LiveStatus;
   derived: ResourceDerived | null;
+  /** What the engine, cluster or cloud says about where a server runs, kept as long as the server itself does not answer. */
+  place?: PlatformInfo | null;
   counters: NatsCounters | RedisCounters | ClickHouseCounters | PostgresCounters | ProxyCounters | ZitadelCounters | null;
   /**
    * For a NATS server: subject → ids of the connections subscribed to it, from its last

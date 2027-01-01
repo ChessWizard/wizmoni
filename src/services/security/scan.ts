@@ -6,17 +6,20 @@ import { DAY_MS, effectiveSteps, expiryLevel, readAlert, stepsFrom } from '@/cor
 import { describeError } from '@/core/format/errors';
 import type { EvaluatedHit } from '@/core/rules/catalog';
 import { effectiveParams, ruleByKey } from '@/core/rules/catalog';
-import { hostOf } from '@/core/hosts/target';
+import { awsMachineKey } from '@/core/cloudsec/exposure';
+import type { HostTarget } from '@/core/hosts/target';
+import { azureHostId, hostOf } from '@/core/hosts/target';
 import type { ResourceKind } from '@/core/resources/kinds';
 import type { ItemState, SecurityKind } from '@/core/security/inventory';
 import { isAccepted, isSecurityKind, ownLimit, securityHits, stateOf } from '@/core/security/inventory';
 import type { DeclaredPort, PortRisk } from '@/core/security/ports';
-import { declaredRisk, exposuresOf, instanceKey, portsInConfig } from '@/core/security/ports';
+import { declaredRisk, instanceKey, portsInConfig } from '@/core/security/ports';
 import type { SecurityScan, SecuritySettings, SecuritySettingsInput } from '@/core/security/settings';
 import { readSecuritySettings } from '@/core/security/settings';
-import { scanTargets } from '@/services/costs/savings';
+import { cloudAccounts } from '@/services/cloud/accounts';
+import { accountExposures } from '@/services/cloudsec/exposure';
 import { prisma } from '@/services/db/client';
-import { listFirewalls, listInstances, serviceAccountKey } from '@/services/gcp/security';
+import { serviceAccountKey } from '@/services/gcp/security';
 import { refreshUploadedExpiry, uploadedExpiries } from '@/services/certs/store';
 import { RESOLVE_AFTER, reconcileScope, ruleOverrides } from '@/services/insights/findings';
 import type { InventoryItem } from './inventory';
@@ -98,13 +101,19 @@ async function store(projectId: string, items: InventoryItem[], keep: (row: Secu
   if (stale.length) await prisma.securityItem.deleteMany({ where: { id: { in: stale } } });
 }
 
+function declaredAt(host: HostTarget): string | null {
+  if (host.type === 'gce') return instanceKey(host.project, host.zone, host.instance);
+  if (host.type === 'aws_ec2') return awsMachineKey(host.region, host.name);
+  return host.type === 'azure_vm' ? azureHostId(host).toLowerCase() : null;
+}
+
 async function declaredPorts(projectId: string): Promise<Map<string, DeclaredPort[]>> {
   const resources = await prisma.resource.findMany({ where: { projectId }, select: { id: true, name: true, kind: true, config: true } });
   const out = new Map<string, DeclaredPort[]>();
   for (const resource of resources) {
     const host = hostOf(resource.kind as ResourceKind, resource.config);
-    if (host.type !== 'gce') continue;
-    const key = instanceKey(host.project, host.zone, host.instance);
+    const key = declaredAt(host);
+    if (!key) continue;
     const list = out.get(key) ?? [];
     for (const item of portsInConfig(resource.config)) list.push({ port: item.port, resourceId: resource.id, resourceName: resource.name, risk: declaredRisk(item.field) });
     out.set(key, list);
@@ -156,12 +165,11 @@ async function takeInventory(projectId: string, now: number): Promise<SecurityOu
   const exposures: InventoryItem[] = [];
   let accounts = 0;
   if (settings.exposureScan) {
-    const [targets, declared] = await Promise.all([scanTargets(projectId), declaredPorts(projectId)]);
+    const [targets, declared] = await Promise.all([cloudAccounts(projectId), declaredPorts(projectId)]);
     accounts = targets.length;
     for (const target of targets) {
       try {
-        const [firewalls, instances] = await Promise.all([listFirewalls(target.credentialId, target.account), listInstances(target.credentialId, target.account)]);
-        for (const exposure of exposuresOf(target.account, firewalls, instances, declared)) {
+        for (const exposure of await accountExposures(target, declared)) {
           exposures.push({
             key: exposure.key,
             kind: 'open-port',
@@ -169,18 +177,18 @@ async function takeInventory(projectId: string, now: number): Promise<SecurityOu
             account: exposure.project,
             resourceId: exposure.resourceIds[0] ?? null,
             credentialId: null,
-            detail: { ...exposure, key: undefined },
+            detail: { ...exposure, key: undefined, source: target.label },
             expiresAt: null,
           });
         }
       } catch (error) {
-        failed.add(target.account);
-        errors.push({ account: target.account, error: describeError(error).slice(0, 500) });
+        failed.add(target.label);
+        errors.push({ account: target.label, error: describeError(error).slice(0, 500) });
       }
     }
   }
   await refreshKeys(local);
-  await store(projectId, [...local, ...exposures], (row) => row.kind === 'open-port' && settings.exposureScan && failed.has(row.account), settings, now);
+  await store(projectId, [...local, ...exposures], (row) => row.kind === 'open-port' && settings.exposureScan && failed.has(String((row.detail as { source?: string }).source ?? row.account)), settings, now);
   const rows = await prisma.securityItem.findMany({ where: { projectId } });
   const scan: SecurityScan = { at: now, found: attention(rows, settings, now), accounts, errors };
   await patchSecuritySettings(projectId, { lastScan: scan });

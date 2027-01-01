@@ -5,10 +5,11 @@ import { useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { useId, useState, useTransition } from 'react';
 import type { CheckState, OwaspRisk, ScanArea } from '@/core/security/checks';
-import { OWASP_URL, securityCheck } from '@/core/security/checks';
+import { OWASP_URL } from '@/core/security/checks';
 import type { AttackStage } from '@/core/security/attacks';
 import type { AttackStatus } from '@/core/security/campaigns';
-import type { ScanStatus } from '@/core/security/scans';
+import type { ScanResultRow, ScanStatus } from '@/core/security/scans';
+import { resultMessage, resultTitle } from '@/core/security/results';
 import type { Severity } from '@/core/rules/types';
 import { useAllowed } from '@/features/access/components/access-provider';
 import type { MessageKey } from '@/shared/i18n/translate';
@@ -17,11 +18,9 @@ import { useLocale, useTranslator } from '@/shared/i18n/provider';
 import type { IconName } from '@/shared/ui/icons';
 import { Icon } from '@/shared/ui/icons';
 import { Modal } from '@/shared/ui/interactive';
-import { InlineMarkdown } from '@/shared/ui/markdown';
 import type { Tone } from '@/shared/ui/primitives';
 import { Chip } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
-import type { ScanResultRow } from '@/services/security/scans';
 import type { ScanActionResult } from '../scan-actions';
 import { acceptRiskAction, withdrawRiskAction } from '../scan-actions';
 import { ACCEPT_OPTIONS } from './shared';
@@ -47,16 +46,12 @@ export function Outcome({ result }: { result: ScanActionResult | null }) {
 
 export function useResultText() {
   const say = useDynamic();
-  return (row: Pick<ScanResultRow, 'check' | 'state' | 'params' | 'reason' | 'resourceName' | 'rule'>): string => {
-    if (row.state === 'fail') return say(`rule.${row.rule}.message`, { ...row.params, resource: row.resourceName }, row.check);
-    if (row.reason) return say(`scan.reason.${row.reason}`, undefined, say(row.reason, undefined, row.reason));
-    return '';
-  };
+  return (row: Pick<ScanResultRow, 'check' | 'state' | 'params' | 'reason' | 'resourceName' | 'rule'>): string => resultMessage(row, say);
 }
 
 export function useResultTitle() {
   const say = useDynamic();
-  return (row: Pick<ScanResultRow, 'check' | 'state' | 'rule' | 'accepted'>): string => say(row.state === 'fail' ? `rule.${row.rule}.title` : `scan.check.${row.check}`, undefined, row.check);
+  return (row: Pick<ScanResultRow, 'check' | 'state' | 'rule' | 'params'>): string => resultTitle(row, say);
 }
 
 export function ResultChip({ row }: { row: Pick<ScanResultRow, 'state' | 'severity' | 'accepted'> }) {
@@ -76,24 +71,18 @@ export function OwaspTag({ risk }: { risk: OwaspRisk | string | null }) {
   );
 }
 
-export function FixList({ rule, count, params }: { rule: string; count: number; params: Record<string, string | number> }) {
+/** The same mark without the link, for places that are buttons themselves. */
+export function OwaspMark({ risk }: { risk: string | null }) {
   const say = useDynamic();
-  const fixes = Array.from({ length: count }, (_, index) => say(`rule.${rule}.fix.${index + 1}`, params)).filter(Boolean);
-  if (!fixes.length) return null;
-  return (
-    <ol className="sec-fixes">
-      {fixes.map((fix, index) => (
-        <li key={index}>
-          <InlineMarkdown text={fix} />
-        </li>
-      ))}
-    </ol>
-  );
+  return risk ? (
+    <span className="sec-owasp hide-sm" title={say(`scan.owasp.${risk}`)}>
+      {risk}
+    </span>
+  ) : null;
 }
 
-export function RiskDialog({ projectId, target, onClose }: { projectId: string; target: { resourceId: string | null; resourceName: string; check: string; rule: string }; onClose: () => void }) {
+export function RiskDialog({ projectId, target, onClose }: { projectId: string; target: { resourceId: string | null; resourceName: string; check: string; title: string }; onClose: () => void }) {
   const t = useTranslator();
-  const say = useDynamic();
   const router = useRouter();
   const id = useId();
   const [note, setNote] = useState('');
@@ -104,7 +93,7 @@ export function RiskDialog({ projectId, target, onClose }: { projectId: string; 
     <Modal
       open
       onClose={onClose}
-      title={t('security.accept.title', { name: `${target.resourceName}: ${say(`rule.${target.rule}.title`)}` })}
+      title={t('security.accept.title', { name: `${target.resourceName}: ${target.title}` })}
       footer={
         <>
           <button type="button" className="btn btn-ghost" onClick={onClose}>
@@ -182,30 +171,6 @@ export function RiskControls({ projectId, row, onAccept }: { projectId: string; 
   );
 }
 
-function valueText(value: unknown): string {
-  if (value === null || value === undefined || value === '') return '—';
-  if (Array.isArray(value)) return value.length ? value.map(valueText).join(', ') : '—';
-  if (typeof value === 'object') return Object.entries(value as Record<string, unknown>).map(([key, item]) => `${key}: ${valueText(item)}`).join(' · ');
-  return String(value);
-}
-
-const HIDDEN_EVIDENCE = new Set(['findingIds', 'attackIds', 'rule']);
-
-export function EvidenceList({ evidence }: { evidence: Record<string, unknown> }) {
-  const entries = Object.entries(evidence).filter(([key]) => !HIDDEN_EVIDENCE.has(key));
-  if (!entries.length) return null;
-  return (
-    <dl className="sec-evidence">
-      {entries.map(([key, value]) => (
-        <div key={key}>
-          <dt>{key}</dt>
-          <dd>{Array.isArray(value) && value.length > 1 ? value.slice(0, 30).map((item, index) => <span key={index}>{valueText(item)}</span>) : valueText(value)}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
 export function AreaLabel({ area }: { area: ScanArea }) {
   const t = useTranslator();
   return (
@@ -216,12 +181,15 @@ export function AreaLabel({ area }: { area: ScanArea }) {
   );
 }
 
-export function areaOf(check: string): ScanArea {
-  return securityCheck(check)?.area ?? 'configuration';
-}
-
-export function owaspOf(check: string): OwaspRisk | null {
-  return securityCheck(check)?.owasp ?? null;
+/** A sentence that opens with the name of its resource shows the name once, as the link. */
+export function NamedText({ name, text, children }: { name: string; text: string; children: ReactNode }) {
+  const opens = Boolean(name) && text.startsWith(name);
+  return (
+    <>
+      <b>{children}</b>
+      {opens ? text.slice(name.length) : text ? ` — ${text}` : null}
+    </>
+  );
 }
 
 export function ResourceLink({ slug, id, name, children }: { slug: string; id: string | null; name: string; children?: ReactNode }) {

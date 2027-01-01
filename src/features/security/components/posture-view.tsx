@@ -15,7 +15,8 @@ import { ButtonLink, Notice, Panel } from '@/shared/ui/primitives';
 import type { AttackRow } from '@/services/security/attacks';
 import type { ScanProfileRow, ScanRunRow, SecurityPosture } from '@/services/security/scans';
 import { AttackList } from './attack-parts';
-import type { ChannelOption, ScanResourceOption } from './scan-dialog';
+import { ReportMenu } from './report-parts';
+import type { ScanOptions } from './scan-dialog';
 import { ScanDialog } from './scan-dialog';
 import { AreaBars, OwaspGrid, PlanList, PostureRing, RunTable, RunningScan } from './scan-parts';
 import { useDynamic } from './scan-bits';
@@ -29,8 +30,7 @@ export function PostureView({
   trend,
   profiles,
   settings,
-  resources,
-  channels,
+  options,
   extra,
 }: {
   projectId: string;
@@ -41,8 +41,7 @@ export function PostureView({
   trend: { at: number; passed: number; failed: number; crit: number; warn: number }[];
   profiles: ScanProfileRow[];
   settings: Pick<SecuritySettings, 'watch'>;
-  resources: ScanResourceOption[];
-  channels: ChannelOption[];
+  options: ScanOptions;
   extra?: React.ReactNode;
 }) {
   const t = useTranslator();
@@ -97,6 +96,7 @@ export function PostureView({
                 </button>
               ) : null}
               {extra}
+              {scanned && allowed('security.scans') ? <ReportMenu projectId={projectId} of="posture" id={projectId} /> : null}
             </div>
             <span className="xs faint">
               {posture.checkedAt !== null ? t('security.posture.checked', { ago: format.ago(posture.checkedAt) }) : null}
@@ -130,7 +130,7 @@ export function PostureView({
 
       <div className="split">
         <Panel title={t('security.plan.title')} icon="list">
-          <PlanList projectId={projectId} slug={slug} plan={posture.plan} fixes={posture.fixes} scanned={scanned} />
+          <PlanList projectId={projectId} slug={slug} plan={posture.plan} scanned={scanned} />
         </Panel>
         <div className="stack-lg">
           {attacks?.length ? (
@@ -168,7 +168,7 @@ export function PostureView({
           <RunTable slug={slug} rows={runs.slice(0, 5)} />
         </Panel>
       ) : null}
-      {scanning ? <ScanDialog projectId={projectId} mode="once" resources={resources} channels={channels} onClose={() => setScanning(false)} /> : null}
+      {scanning ? <ScanDialog projectId={projectId} mode="once" options={options} onClose={() => setScanning(false)} /> : null}
     </div>
   );
 }

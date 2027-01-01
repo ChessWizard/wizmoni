@@ -16,8 +16,9 @@ import { useFormat } from '@/shared/lib/format';
 import { withBasePath } from '@/shared/lib/base-path';
 import { useTranslator } from '@/shared/i18n/provider';
 import type { MessageKey, Translator } from '@/shared/i18n/translate';
-import { hasKey } from '@/shared/i18n/translate';
+import { saidText } from '@/shared/i18n/translate';
 import { cn } from '@/shared/lib/cn';
+import { ClaudeTextarea } from '@/shared/ui/claude-text';
 import type { IconName } from '@/shared/ui/icons';
 import { Icon } from '@/shared/ui/icons';
 import { ConfirmButton, Segmented } from '@/shared/ui/interactive';
@@ -161,12 +162,12 @@ function ClaudeAssist({ data, form, onApply }: { data: HelpEditorData; form: For
         />
         <div className="field">
           <label htmlFor="help-assist-prompt">{t('help.editor.claude.prompt')}</label>
-          <textarea id="help-assist-prompt" className="textarea" rows={3} maxLength={4000} value={prompt} disabled={pending} placeholder={t(mode === 'write' ? 'help.editor.claude.writePlaceholder' : 'help.editor.claude.improvePlaceholder')} onChange={(event) => setPrompt(event.target.value)} />
+          <ClaudeTextarea id="help-assist-prompt" className="textarea" rows={3} value={prompt} disabled={pending} placeholder={t(mode === 'write' ? 'help.editor.claude.writePlaceholder' : 'help.editor.claude.improvePlaceholder')} onChange={(event) => setPrompt(event.target.value)} />
         </div>
         {allowed('help.claude') ? <AttachField attachments={attachments} disabled={pending} hint={t('help.claude.files')} /> : null}
         <details className="hc-assist-reference">
           <summary className="small">{t('help.editor.claude.reference')}</summary>
-          <textarea className="textarea mono" rows={6} maxLength={60_000} value={reference} disabled={pending} placeholder={t('help.claude.referencePlaceholder')} aria-label={t('help.editor.claude.reference')} onChange={(event) => setReference(event.target.value)} />
+          <ClaudeTextarea className="textarea mono" rows={6} value={reference} disabled={pending} placeholder={t('help.claude.referencePlaceholder')} aria-label={t('help.editor.claude.reference')} onChange={(event) => setReference(event.target.value)} />
         </details>
         <Notice>{t('help.claude.privacy')}</Notice>
         <div className="row wrap">
@@ -175,7 +176,7 @@ function ClaudeAssist({ data, form, onApply }: { data: HelpEditorData; form: For
             {pending ? t('help.editor.claude.working') : t('help.editor.claude.run')}
           </button>
         </div>
-        {error ? <Notice tone="crit">{hasKey(error) ? t(error as MessageKey) : error}</Notice> : null}
+        {error ? <Notice tone="crit">{saidText(t, error)}</Notice> : null}
         {draft ? (
           <div className="hc-assist-result">
             <div className="row wrap">
@@ -237,7 +238,7 @@ function TranslationHelp({ data, onFill, disabled }: { data: HelpEditorData; onF
           </button>
         </div>
         <span className="xs faint">{t('help.editor.translation.hint')}</span>
-        {error ? <Notice tone="crit">{hasKey(error) ? t(error as MessageKey) : error}</Notice> : null}
+        {error ? <Notice tone="crit">{saidText(t, error)}</Notice> : null}
         <details className="hc-assist-reference">
           <summary className="small">{t('help.editor.translation.source', names)}</summary>
           <div lang={data.center.language} dir={LANGUAGE_INFO[data.center.language].rtl ? 'rtl' : 'ltr'}>

@@ -34,6 +34,14 @@ export function memoryBytes(quantity: string | null | undefined): number | null 
   return Number(match[1]) * MEMORY_SUFFIX[match[2] ?? ''];
 }
 
+/** Whether two sizes are the same, however they are written: `1000m` is `1`, `2048Mi` is `2Gi`. */
+export function sameShape(one: { cpu?: string | null; memory?: string | null }, other: { cpu?: string | null; memory?: string | null }): boolean {
+  const cores = [cpuCores(one.cpu), cpuCores(other.cpu)];
+  const bytes = [memoryBytes(one.memory), memoryBytes(other.memory)];
+  if (cores[0] === null || cores[1] === null || bytes[0] === null || bytes[1] === null) return false;
+  return Math.abs(cores[0] - cores[1]) < 1e-6 && Math.abs(bytes[0] - bytes[1]) < 1;
+}
+
 /** A size a person typed for a resize: CPU as cores or millicores, memory with a binary unit. */
 export function validShape(shape: { cpu: string; memory: string }): boolean {
   const cores = cpuCores(shape.cpu);

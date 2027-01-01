@@ -7,13 +7,16 @@ import type { AttackGroup } from '@/core/security/attacks';
 import { ATTACK_GROUPS } from '@/core/security/attacks';
 import type { AttackStatus } from '@/core/security/campaigns';
 import { ATTACK_STATUSES } from '@/core/security/campaigns';
+import { inTrouble } from '@/core/security/block-places';
 import type { BlockingSettings } from '@/core/security/blocks';
+import { isWanted } from '@/core/security/blocks';
 import { useAllowed } from '@/features/access/components/access-provider';
 import { useNumberLocale, useTranslator } from '@/shared/i18n/provider';
 import { useNow, useTimeZone } from '@/shared/lib/clock';
 import { useFormat } from '@/shared/lib/format';
 import type { PageOf } from '@/shared/lib/use-paged';
 import { usePaged } from '@/shared/lib/use-paged';
+import { AutoRefresh } from '@/shared/ui/auto-refresh';
 import type { StackedBucket } from '@/shared/ui/charts';
 import { StackedBars } from '@/shared/ui/charts';
 import { Icon } from '@/shared/ui/icons';
@@ -22,12 +25,14 @@ import { Chip, Empty, Notice, Panel } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
 import { ResourceMark } from '@/shared/ui/tech-logos';
 import type { AttackDay, AttackRow, WatchedResource } from '@/services/security/attacks';
+import type { PlaceRow } from '@/services/security/block-places';
 import type { BlockRow } from '@/services/security/blocks';
 import type { ScanActionResult } from '../scan-actions';
 import { loadAttacksAction, watchNowAction } from '../scan-actions';
-import { AttackTable, BlockDialog, BlockTable, Snippets } from './attack-parts';
+import { AttackTable } from './attack-parts';
 import type { ProtectionFlow } from './automation-part';
 import { AutomationPart } from './automation-part';
+import { BlockDialog, BlockTable, HealthChip, PlaceMark, Snippets, TroubledPlaces, usePlaceTitle } from './block-parts';
 import { Outcome, useDynamic } from './scan-bits';
 
 export interface AttackFilterValue {
@@ -50,6 +55,7 @@ export function AttacksView({
   filter,
   history,
   blocks,
+  places,
   watched,
   watch,
   blocking,
@@ -63,6 +69,7 @@ export function AttacksView({
   filter: AttackFilterValue;
   history: AttackDay[];
   blocks: BlockRow[];
+  places: PlaceRow[];
   watched: WatchedResource[];
   watch: { enabled: boolean; everyMin: number; watchedAt: number | null };
   blocking: BlockingSettings;
@@ -74,7 +81,7 @@ export function AttacksView({
   const [blockingOpen, setBlockingOpen] = useState(false);
   const [result, setResult] = useState<ScanActionResult | null>(null);
   const [pending, start] = useTransition();
-  const active = blocks.filter((block) => block.status === 'ACTIVE');
+  const blocked = new Set(blocks.filter((block) => isWanted(block.status)).map((block) => block.address)).size;
   const go = (next: Partial<AttackFilterValue> & { part?: Part }) => {
     const value = { ...filter, ...next };
     const query = new URLSearchParams({ tab: 'attacks' });
@@ -94,7 +101,7 @@ export function AttacksView({
           onChange={(value) => go({ part: value })}
           options={[
             { value: 'attacks', label: t('security.attacks.part.attacks') },
-            { value: 'blocks', label: t('security.attacks.part.blocks', { count: active.length }) },
+            { value: 'blocks', label: t('security.attacks.part.blocks', { count: blocked }) },
             { value: 'watch', label: t('security.attacks.part.watch', { count: watched.filter((item) => item.watched).length }) },
             ...(flows ? [{ value: 'flows' as const, label: t('security.attacks.part.flows', { count: flows.rows.length }) }] : []),
           ]}
@@ -127,10 +134,10 @@ export function AttacksView({
       </div>
       <Outcome result={result} />
       {part === 'attacks' ? <AttackLog key={`${filter.status}|${filter.group}|${filter.resourceId}|${filter.all}`} projectId={projectId} slug={slug} first={first} filter={filter} history={history} watched={watched} go={go} /> : null}
-      {part === 'blocks' ? <BlocksPart projectId={projectId} slug={slug} blocks={blocks} method={blocking.method} /> : null}
+      {part === 'blocks' ? <BlocksPart projectId={projectId} slug={slug} blocks={blocks} places={places} usual={blocking.hours} /> : null}
       {part === 'watch' ? <WatchedPart slug={slug} rows={watched} enabled={watch.enabled} /> : null}
       {part === 'flows' && flows ? <AutomationPart slug={slug} flows={flows.rows} names={flows.names} /> : null}
-      {blockingOpen ? <BlockDialog projectId={projectId} addresses={[]} attackId={null} blocking={blocking} onClose={() => setBlockingOpen(false)} /> : null}
+      {blockingOpen ? <BlockDialog projectId={projectId} slug={slug} addresses={[]} attackId={null} blocking={blocking} places={places} onClose={() => setBlockingOpen(false)} /> : null}
     </div>
   );
 }
@@ -208,16 +215,33 @@ function AttackLog({ projectId, slug, first, filter, history, watched, go }: { p
   );
 }
 
-function BlocksPart({ projectId, slug, blocks, method }: { projectId: string; slug: string; blocks: BlockRow[]; method: BlockingSettings['method'] }) {
+function BlocksPart({ projectId, slug, blocks, places, usual }: { projectId: string; slug: string; blocks: BlockRow[]; places: PlaceRow[]; usual: number }) {
   const t = useTranslator();
-  const manual = blocks.filter((block) => block.status === 'ACTIVE' && block.method === 'manual').map((block) => block.address);
+  const title = usePlaceTitle();
+  const manual = [...new Set(blocks.filter((block) => block.status === 'ACTIVE' && block.method === 'manual').map((block) => block.address))];
   return (
     <>
+      <AutoRefresh when={blocks.some((block) => block.status === 'WAITING' || block.status === 'ENDING')} everyMs={10_000} />
+      <TroubledPlaces projectId={projectId} slug={slug} places={places.filter((place) => inTrouble(place.health))} />
       <Panel title={t('security.blocks.title')} icon="shield" bodyClassName="stack">
-        <p className="small muted">
-          {t(`security.block.methodHint.${method}`)} <Link href={`/p/${slug}/security?tab=settings`}>{t('security.blocks.change')}</Link>
-        </p>
-        {blocks.length ? <BlockTable projectId={projectId} slug={slug} rows={blocks} /> : <Empty title={t('security.blocks.empty')} body={t('security.blocks.emptyBody')} />}
+        <div className="row wrap small" style={{ gap: '6px 14px' }}>
+          {places.length ? (
+            <>
+              <span className="muted">{t('security.blocks.places')}:</span>
+              {places.map((place) => (
+                <span key={place.id} className="row" style={{ gap: 6 }}>
+                  <PlaceMark place={place} size={14} />
+                  <span className="break">{title(place)}</span>
+                  <HealthChip health={place.health} />
+                </span>
+              ))}
+            </>
+          ) : (
+            <span className="muted">{t('security.places.emptyBody')}</span>
+          )}
+          <Link href={`/p/${slug}/security?tab=settings`}>{t(places.length ? 'security.blocks.change' : 'security.block.addPlace')}</Link>
+        </div>
+        {blocks.length ? <BlockTable projectId={projectId} slug={slug} rows={blocks} places={places} usual={usual} /> : <Empty title={t('security.blocks.empty')} body={t('security.blocks.emptyBody')} />}
       </Panel>
       {manual.length ? (
         <Panel title={t('security.snippet.title')} icon="code" bodyClassName="stack">

@@ -55,8 +55,10 @@ export function describeAction(t: Translator, action: FlowAction | null, names: 
       return t('flow.summary.sloLimit', { slo: names[action.sloId] ?? '?', factor: action.factor, min: action.min, max: action.max, window: Math.round(action.windowSec / 60) });
     case 'rollback':
       return action.linkId === ROLLBACK_FROM_TRIGGER ? t('flow.summary.rollbackTrigger') : t('flow.summary.rollback', { target: names[action.linkId] ?? '?' });
-    case 'block':
-      return action.hours === null ? t('flow.summary.block', { min: action.minRequests, most: action.most }) : action.hours === 0 ? t('flow.summary.blockForever', { min: action.minRequests, most: action.most }) : t('flow.summary.blockFor', { min: action.minRequests, most: action.most, hours: action.hours });
+    case 'block': {
+      const what = action.hours === null ? t('flow.summary.block', { min: action.minRequests, most: action.most }) : action.hours === 0 ? t('flow.summary.blockForever', { min: action.minRequests, most: action.most }) : t('flow.summary.blockFor', { min: action.minRequests, most: action.most, hours: action.hours });
+      return action.placeIds ? t('flow.summary.blockIn', { what, places: action.placeIds.map((id) => names[id] ?? '?').join(', ') }) : what;
+    }
     case 'scan':
       return action.profileId ? t('flow.summary.scanPlan', { plan: names[action.profileId] ?? '?' }) : t('flow.summary.scan');
   }

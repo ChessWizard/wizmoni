@@ -18,6 +18,11 @@ export interface WebLog {
 
 export const LINES_MAX = 5_000;
 
+/** How long a line takes until it can be read, on the hosts whose log is counted at every reading. */
+const LINE_DELAY_MS: Record<string, number> = { docker: 0, kubernetes: 0, aws_ecs: 30_000, azure_container_app: 300_000 };
+
+export const lineDelay = (host: string): number | null => LINE_DELAY_MS[host] ?? null;
+
 export function webLogReadable(resource: Pick<ResourceRecord, 'kind' | 'config'>): boolean {
   return hostAbilities(hostOf(resource.kind, resource.config)).logs !== null;
 }

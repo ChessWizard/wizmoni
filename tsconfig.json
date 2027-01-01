@@ -46,7 +46,9 @@
     ".next-check/types/**/*.ts",
     ".next-check/dev/types/**/*.ts",
     ".next-buildcheck/types/**/*.ts",
-    ".next-buildcheck/dev/types/**/*.ts"
+    ".next-buildcheck/dev/types/**/*.ts",
+    ".next-trial/types/**/*.ts",
+    ".next-trial/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

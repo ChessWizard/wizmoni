@@ -2,15 +2,15 @@
 
 import type { FlowIssue, IssueLevel } from '@/core/botflow/check';
 import { START_KEY } from '@/core/botflow/engine';
-import type { FlowDefinition, FlowStep, HeaderKind, StepKind } from '@/core/botflow/model';
+import type { FlowDefinition, FlowStep, HeaderKind, StepKind, TemplateHeaderKind } from '@/core/botflow/model';
 import { isJump, stepById } from '@/core/botflow/model';
 import { oneLine } from '@/core/botflow/text';
-import type { MessageKey, Translator } from '@/shared/i18n/translate';
+import type { Translator } from '@/shared/i18n/translate';
 import { stepName } from '@/shared/i18n/flow-texts';
-import { hasKey } from '@/shared/i18n/translate';
+import { saidText } from '@/shared/i18n/translate';
 import type { IconName } from '@/shared/ui/icons';
 
-export { exitName, issueText, stepName } from '@/shared/i18n/flow-texts';
+export { exitName, failureHint, failureText, issueText, stepName } from '@/shared/i18n/flow-texts';
 
 export const KIND_ICON: Record<StepKind, IconName> = {
   message: 'message',
@@ -53,7 +53,7 @@ export const KIND_GROUPS = [
   { id: 'end', kinds: ['handoff', 'flow', 'end'] },
 ] as const satisfies readonly { id: string; kinds: readonly StepKind[] }[];
 
-export const HEADER_ICON: Record<HeaderKind, IconName> = { none: 'x', text: 'edit', image: 'image', video: 'video', document: 'file', audio: 'audio' };
+export const HEADER_ICON: Record<HeaderKind | TemplateHeaderKind, IconName> = { none: 'x', text: 'edit', image: 'image', video: 'video', document: 'file', audio: 'audio', location: 'location', product: 'bag' };
 
 export const LEVEL_TONE: Record<IssueLevel, 'crit' | 'warn' | 'info'> = { error: 'crit', warn: 'warn', info: 'info' };
 
@@ -99,13 +99,7 @@ export function stepSnippet(step: FlowStep, t: Translator, flows: ReadonlyMap<st
 }
 
 export function errorText(t: Translator, error: string): string {
-  return hasKey(error) ? t(error as MessageKey) : error;
-}
-
-export function failureText(t: Translator, error: string | null): string {
-  if (!error) return '';
-  const key = `botflow.failure.${error}`;
-  return hasKey(key) ? t(key as MessageKey) : errorText(t, error);
+  return saidText(t, error);
 }
 
 export function worstLevel(issues: readonly FlowIssue[]): Map<string, IssueLevel> {

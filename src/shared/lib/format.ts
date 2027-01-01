@@ -13,6 +13,7 @@ export function useFormat() {
   return useMemo(
     () => ({
       number: (value: number | null | undefined, digits = 0) => formatNumber(value, locale, digits),
+      amount: ({ count, about }: { count: number; about: boolean }) => `${about ? '≈ ' : ''}${formatNumber(count, locale, 0)}`,
       compact: (value: number | null | undefined) => formatCompact(value, locale),
       rate: (value: number | null | undefined) => formatRate(value, locale),
       bytes: (value: number | null | undefined) => formatBytes(value, locale),
@@ -22,6 +23,7 @@ export function useFormat() {
       date: (at: number | string | Date | null | undefined, zone: string = timeZone) =>
         at === null || at === undefined ? '—' : new Date(at).toLocaleDateString(locale, { dateStyle: 'medium', timeZone: zone }),
       day: (at: number | Date | null | undefined) => (at === null || at === undefined ? '—' : new Date(at).toLocaleDateString(locale, { dateStyle: 'medium', timeZone: 'UTC' })),
+      time: (at: number | Date) => new Date(at).toLocaleTimeString(locale, { timeStyle: 'medium', timeZone }),
       dateTime: (at: number | string | Date | null | undefined) =>
         at === null || at === undefined ? '—' : new Date(at).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'medium', timeZone }),
     }),

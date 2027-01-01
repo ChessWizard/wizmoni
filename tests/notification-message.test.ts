@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { codedParam } from '@/core/format/coded';
 import { slackPayload } from '@/core/notifications/types';
 import { messageFor } from '@/services/notifications/notify';
 
@@ -32,6 +33,18 @@ describe('a finding written for a channel', () => {
     expect(message.title).toBe("Consumer'lar sınırsız yeniden teslim ediyor");
     expect(message.sections[1].heading).toBe('Ne yapmalı');
     expect(message.linkLabel).toBe("wizmoni'de aç");
+  });
+
+  it('names a place that stopped blocking with its reason, and says that it works again as good news', () => {
+    const params = { place: 'msg:security.block.method.list', count: 3, problem: 'security.place.problem.command {"command":"nginx -t","said":"no such file"}' };
+    const broken = messageFor('en', { projectId: 'p1', kind: 'blocking.failed', severity: 'WARN', titleKey: 'notif.blocking.failed.title', bodyKey: 'notif.blocking.failed.body', params }, project, new Date(), null);
+    expect([broken.kindLabel, broken.title, broken.body]).toEqual(['Blocking not working', 'Blocking does not work: List address', 'Addresses that should be blocked there: 3. nginx -t failed: no such file']);
+    expect([broken.severityLabel, broken.emoji]).toEqual(['Warning', undefined]);
+    const silent = messageFor('en', { projectId: 'p1', kind: 'blocking.failed', severity: 'WARN', titleKey: 'notif.blocking.failed.title', bodyKey: 'notif.blocking.failed.body', params: { ...params, count: 1, problem: codedParam('security.place.healthHint.silent') } }, project, new Date(), null);
+    expect(silent.body).toMatch(/^Addresses that should be blocked there: 1\. No server has read the list for more than ten minutes\./);
+    const works = messageFor('tr', { projectId: 'p1', kind: 'blocking.restored', severity: 'WARN', titleKey: 'notif.blocking.restored.title', bodyKey: 'notif.blocking.restored.body', params: { place: 'Vitrin', count: 3 } }, project, new Date(), null);
+    expect([works.title, works.body, works.emoji]).toEqual(['Engelleme yeniden çalışıyor: Vitrin', 'Şu an orada engelli adres sayısı: 3.', ':white_check_mark:']);
+    expect(works.severityLabel).toBe('Çözüldü');
   });
 
   it('gives a failed backup its policy, resource and first steps', () => {

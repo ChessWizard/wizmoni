@@ -10,6 +10,7 @@ import { memoryMbOf } from '@/core/tests/sandbox';
 import { prisma } from '@/services/db/client';
 import { reachable } from '@/services/hosts/access';
 import { getResource } from '@/services/resources/repo';
+import { isCloudRevisions } from '@/services/revisions/clouds';
 import { revisionsOf } from '@/services/revisions/read';
 import { credentialsFor, resourceHttp, sendHttp } from './http';
 
@@ -148,18 +149,22 @@ export async function baseUrlOf(projectId: string, resourceId: string | null): P
   return facts?.http?.base ?? '';
 }
 
+const IMAGE = /^\S+[:/@]\S+$/;
+/** An app without a container names its runtime there, such as `node 20`. */
+const imageOf = (value: string | undefined): string | null => (value && IMAGE.test(value) ? value : null);
+
 async function revisionFacts(resourceId: string): Promise<{ image: string | null; args: string[]; env: { name: string; secret: boolean }[]; ports: number[]; memoryMb: number | null; note: Note | null }> {
   const record = await getResource(resourceId);
   if (!record) return { image: null, args: [], env: [], ports: [], memoryMb: null, note: null };
   try {
     const target = await reachable(record);
-    if (target.host.type !== 'cloud_run_service' && target.host.type !== 'cloud_run_worker_pool' && !target.kube) return { image: null, args: [], env: [], ports: [], memoryMb: null, note: null };
+    if (target.host.type !== 'cloud_run_service' && target.host.type !== 'cloud_run_worker_pool' && !target.kube && !isCloudRevisions(target.host)) return { image: null, args: [], env: [], ports: [], memoryMb: null, note: null };
     const view = await revisionsOf(target);
     const row = view.rows.find((item) => item.current) ?? view.rows.find((item) => item.name === view.latestReady) ?? view.rows[0];
     const config = row?.config;
-    if (!config) return { image: row?.image || null, args: [], env: [], ports: [], memoryMb: null, note: view.error ? { key: 'tests.sandbox.note.revisions', params: { error: view.error.slice(0, 200) } } : null };
+    if (!config) return { image: imageOf(row?.image), args: [], env: [], ports: [], memoryMb: null, note: view.error ? { key: 'tests.sandbox.note.revisions', params: { error: view.error.slice(0, 200) } } : null };
     return {
-      image: config.image || row.image || null,
+      image: imageOf(config.image) ?? imageOf(row.image),
       args: config.args,
       env: config.env.map((entry) => ({ name: entry.name, secret: entry.source === 'secret' })),
       ports: config.ports,

@@ -7,9 +7,12 @@ import type { GapLevel } from '@/core/bots/gaps';
 import { GAP_LEVELS } from '@/core/bots/gaps';
 import { foldText } from '@/core/botflow/text';
 import { actionBlocks } from '@/core/claude/console';
+import { limitsOf } from '@/core/claude/limits';
 import type { Engine } from '@/core/claude/prompts';
 import { FILES_ONLY, fileBlocks } from '@/core/files/claude';
 import type { FileView } from '@/core/files/model';
+import { wantsDocument } from '@/core/claude/sandbox';
+import { coded } from '@/core/format/coded';
 import { describeError } from '@/core/format/errors';
 import { agentReady, readyAgentFor } from '@/services/agent/registry';
 import type { SignedInUser } from '@/services/auth/session';
@@ -20,7 +23,7 @@ import { agentChat, apiChat, claudeCodeStatus, cliChat } from '@/services/claude
 import { fileTools } from '@/services/claude/file-tools';
 import { endReply, isReplying, startReply } from '@/services/claude/running';
 import { prisma } from '@/services/db/client';
-import { FileRefused, attachFiles, claimFiles, engineFiles, filesOfAdvice, saveWritten } from '@/services/files/store';
+import { FileRefused, attachFiles, claimFiles, engineFiles, filesOfAdvice, saveProduced, saveWritten } from '@/services/files/store';
 import { anthropicKey, assistantSettings } from '@/services/settings/settings';
 import type { Locale } from '@/shared/i18n/config';
 import { createTranslator } from '@/shared/i18n/translate';
@@ -30,9 +33,10 @@ import type { Proposer } from './advisor-steps';
 import { AdviceRejected, botNamed, flowNamed, proposeStep, stepView } from './advisor-steps';
 import { designProblem } from './designer';
 
-const TOOLS_BUDGET = 60_000;
-const COMPLETE_BUDGET = 220_000;
-const READ_MAX = 80_000;
+const TOOLS_BUDGET = 120_000;
+const COMPLETE_BUDGET = 600_000;
+const BUDGET_SHARE = 0.4;
+const READ_MAX = 400_000;
 const NOTES = 30;
 const PAGE = 20;
 const EMPTY_MS = 10 * 60_000;
@@ -292,6 +296,7 @@ async function* reply(input: AdviceQuestion, signal: AbortSignal): AsyncGenerato
     return;
   }
   const complete = advice.engine !== 'api';
+  const { model, effort } = settings.chat;
   const context = adviceContext({
     scope: adviceScope(advice),
     mode,
@@ -305,19 +310,20 @@ async function* reply(input: AdviceQuestion, signal: AbortSignal): AsyncGenerato
       return { kind: step.kind as AdviceKind, status: view.status, target: adviceTargetName(step.payload as unknown as AdvicePayload) };
     }),
     complete,
-    budget: complete ? COMPLETE_BUDGET : TOOLS_BUDGET,
+    budget: Math.min(complete ? COMPLETE_BUDGET : TOOLS_BUDGET, limitsOf(model).characters * BUDGET_SHARE),
   });
   const written: FileView[] = [];
   const steps: AdviceStepView[] = [];
   const queued: AdviceStepView[] = [];
   const proposer: Proposer = { adviceId: id, states: bots, own: own?.id ?? null, proposed: [] };
-  const { model, effort } = settings.chat;
   const common = { question: wanted, context, resumeId: advice.externalId, model, effort, system: ADVISOR_SYSTEM, files, signal };
+  let leftOut = 0;
   let source: AsyncGenerator<ChatChunk>;
   if (advice.engine === 'claude-code') source = cliChat(common);
   else if (machine) source = agentChat({ ...common, agentId: machine.id, machine: machine.name });
   else {
-    const earlier = await chatHistory(advice.messages, files, filesOfAdvice);
+    const earlier = await chatHistory(advice.messages, files, { model, asked: wanted.length + context.length + ADVISOR_SYSTEM.length, filesOf: filesOfAdvice });
+    leftOut = earlier.left;
     source = apiChat({
       apiKey: key!,
       model,
@@ -329,7 +335,20 @@ async function* reply(input: AdviceQuestion, signal: AbortSignal): AsyncGenerato
       system: ADVISOR_SYSTEM,
       files,
       signal,
-      tools: together(adviceTools({ states: bots, own: proposer.own, mode, proposer, onStep: (step) => queued.push(step) }), fileTools({ projectId: null, userId: user.id, place: 'bots', onFile: (file) => written.push(file) })),
+      ...(settings.sandbox
+        ? {
+            sandbox: {
+              container: advice.externalId,
+              documents: wantsDocument([...advice.messages.filter((message) => message.role === 'user').map((message) => message.content), wanted]),
+              keep: async (file: { name: string; data: Buffer }) => {
+                const saved = await saveProduced({ projectId: null, ownerId: user.id, place: 'bots', ...file });
+                if ('file' in saved) written.push(saved.file);
+                return saved;
+              },
+            },
+          }
+        : {}),
+      tools: together(adviceTools({ states: bots, own: proposer.own, mode, proposer, onStep: (step) => queued.push(step) }), fileTools({ projectId: null, userId: user.id, place: 'bots', locale: input.locale, onFile: (file) => written.push(file) })),
     });
   }
 
@@ -368,18 +387,18 @@ async function* reply(input: AdviceQuestion, signal: AbortSignal): AsyncGenerato
       const documents = fileBlocks(found.text);
       const fileErrors: string[] = [];
       for (const file of documents.files) {
-        const saved = await saveWritten({ projectId: null, ownerId: user.id, place: 'bots', file });
+        const saved = await saveWritten({ projectId: null, ownerId: user.id, place: 'bots', file, locale: input.locale });
         if ('error' in saved) fileErrors.push(saved.error);
         else {
           written.push(saved.file);
           yield { kind: 'file', file: saved.file };
         }
       }
-      await keep(documents.text, { ...chunk.meta, ...(stepErrors.length ? { stepErrors } : {}), ...(fileErrors.length ? { fileErrors } : {}) });
+      await keep(documents.text, { ...chunk.meta, ...(leftOut ? { leftOut } : {}), ...(stepErrors.length ? { stepErrors } : {}), ...(fileErrors.length ? { fileErrors: [...(Array.isArray(chunk.meta.fileErrors) ? chunk.meta.fileErrors : []), ...fileErrors] } : {}) });
       yield { ...chunk, text: documents.text };
       continue;
     }
-    if (chunk.kind === 'error' && (answer || steps.length)) await keep(answer, { error: chunk.message });
+    if (chunk.kind === 'error' && (answer || steps.length)) await keep(answer, { error: coded(chunk.message, chunk.params) });
     yield chunk;
   }
 }

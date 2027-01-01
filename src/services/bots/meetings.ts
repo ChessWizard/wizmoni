@@ -1,11 +1,17 @@
-import type { BotChannel, BotMeeting, BotUtterance } from '@prisma/client';
+import type { BotActionItem, BotChannel, BotMeeting, BotUtterance } from '@prisma/client';
 import { Prisma } from '@prisma/client';
+import { maskPersonal } from '@/core/bots/mask';
 import type { MeetBackend, MeetingMode, MeetingStatus, ReportStatus, UtteranceKind } from '@/core/meet/model';
 import { REPORT_STALE_MS, foldText, meetSettingsSchema } from '@/core/meet/model';
+import type { StoredMessage } from '@/core/bots/stores/model';
 import type { MeetingReport, StoredReport } from '@/core/meet/report';
 import { storedReportSchema } from '@/core/meet/report';
+import { recordEvent } from '@/services/api/events';
 import { prisma } from '@/services/db/client';
 import { channelSettings } from './channels';
+import { masksPersonal } from './repo';
+import type { Unread } from './stores/read';
+import { StoreUnreachable, wholeTalk } from './stores/read';
 
 export type MeetingWithChannel = BotMeeting & { channel: BotChannel | null };
 
@@ -38,20 +44,32 @@ export async function meetingForEvent(externalId: string, meetingId: string | nu
   return prisma.botMeeting.findFirst({ where: { externalId }, include: { channel: true }, orderBy: { createdAt: 'desc' } });
 }
 
+async function tellMeeting(row: Pick<BotMeeting, 'id' | 'botId'> | null | undefined): Promise<void> {
+  if (row?.botId) await recordEvent({ type: 'meeting.updated', botId: row.botId, channel: 'meet', subjectId: row.id });
+}
+
 export async function updateMeetingState(id: string, patch: { status?: MeetingStatus; startedAt?: Date; endedAt?: Date; lastError?: string | null }): Promise<void> {
-  await prisma.botMeeting.update({ where: { id }, data: patch });
+  await tellMeeting(await prisma.botMeeting.update({ where: { id }, data: { ...patch, storedAt: null } }));
+}
+
+const AGAIN = { storedAt: null };
+
+async function spoken(meetingId: string, texts: readonly string[]): Promise<string[]> {
+  const masked = texts.map(maskPersonal);
+  return masked.some((text, index) => text !== texts[index]) && (await masksPersonal({ meetings: { some: { id: meetingId } } })) ? masked : [...texts];
 }
 
 export async function appendUtterance(meetingId: string, input: { kind: UtteranceKind; speaker: string; text: string; externalId?: string | null; meta?: object | null; at?: Date }): Promise<'new' | 'changed' | 'same'> {
-  const data = { meetingId, kind: input.kind, speaker: input.speaker.slice(0, 200), text: input.text, externalId: input.externalId ?? null, meta: input.meta ?? Prisma.JsonNull, ...(input.at ? { at: input.at } : {}) };
+  const [text] = await spoken(meetingId, [input.text]);
+  const data = { meetingId, kind: input.kind, speaker: input.speaker.slice(0, 200), text, externalId: input.externalId ?? null, meta: input.meta ?? Prisma.JsonNull, ...(input.at ? { at: input.at } : {}) };
   try {
-    await prisma.botUtterance.create({ data });
+    await prisma.$transaction([prisma.botUtterance.create({ data }), prisma.botMeeting.updateMany({ where: { id: meetingId, storedAt: { not: null } }, data: AGAIN })]);
     return 'new';
   } catch (error) {
     if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002' || !input.externalId) throw error;
     const existing = await prisma.botUtterance.findUnique({ where: { meetingId_externalId: { meetingId, externalId: input.externalId } } });
-    if (!existing || existing.text === input.text) return 'same';
-    await prisma.botUtterance.update({ where: { id: existing.id }, data: { text: input.text } });
+    if (!existing || existing.text === text) return 'same';
+    await prisma.$transaction([prisma.botUtterance.update({ where: { id: existing.id }, data: { text } }), prisma.botMeeting.updateMany({ where: { id: meetingId, storedAt: { not: null } }, data: AGAIN })]);
     return 'changed';
   }
 }
@@ -60,8 +78,20 @@ export async function hasUtterance(meetingId: string, externalId: string): Promi
   return (await prisma.botUtterance.count({ where: { meetingId, externalId } })) > 0;
 }
 
+function movedLine(line: StoredMessage): BotUtterance {
+  const { kind, ...meta } = line.meta ?? {};
+  return { id: line.id, meetingId: line.conversationId, kind: typeof kind === 'string' ? kind : 'speech', speaker: line.author, text: line.text, externalId: line.externalId, meta: Object.keys(meta).length ? (meta as Prisma.JsonObject) : null, at: new Date(line.createdAt) };
+}
+
+/** The whole transcript, also when it has moved to the bot's own database. Throws StoreUnreachable when that one does not answer. */
 export async function meetingUtterances(meetingId: string): Promise<BotUtterance[]> {
-  return prisma.botUtterance.findMany({ where: { meetingId }, orderBy: [{ at: 'asc' }, { id: 'asc' }] });
+  const [here, talk] = await Promise.all([
+    prisma.botUtterance.findMany({ where: { meetingId }, orderBy: [{ at: 'asc' }, { id: 'asc' }] }),
+    prisma.botMeeting.findUnique({ where: { id: meetingId }, select: { id: true, botId: true, movedAt: true, movedTo: true } }),
+  ]);
+  if (!talk?.movedTo) return here;
+  const known = new Set(here.map((row) => row.id));
+  return [...(await wholeTalk(talk)).filter((line) => !known.has(line.id)).map(movedLine), ...here].sort((left, right) => left.at.getTime() - right.at.getTime() || (left.id < right.id ? -1 : 1));
 }
 
 export async function recentUtterances(meetingId: string, take = 120): Promise<BotUtterance[]> {
@@ -71,11 +101,13 @@ export async function recentUtterances(meetingId: string, take = 120): Promise<B
 
 export async function replaceSpeech(meetingId: string, lines: readonly { speaker: string; text: string; offsetMs: number }[], startedAt: Date | null): Promise<number> {
   const origin = startedAt?.getTime() ?? Date.now();
+  const texts = await spoken(meetingId, lines.map((line) => line.text));
   await prisma.$transaction([
     prisma.botUtterance.deleteMany({ where: { meetingId, kind: 'speech' } }),
     prisma.botUtterance.createMany({
-      data: lines.map((line, index) => ({ meetingId, kind: 'speech', speaker: line.speaker.slice(0, 200), text: line.text, externalId: `final:${index}`, meta: { offsetMs: line.offsetMs, final: true }, at: new Date(origin + Math.max(0, line.offsetMs)) })),
+      data: lines.map((line, index) => ({ meetingId, kind: 'speech', speaker: line.speaker.slice(0, 200), text: texts[index], externalId: `final:${index}`, meta: { offsetMs: line.offsetMs, final: true }, at: new Date(origin + Math.max(0, line.offsetMs)) })),
     }),
+    prisma.botMeeting.update({ where: { id: meetingId }, data: AGAIN }),
   ]);
   return lines.length;
 }
@@ -86,7 +118,7 @@ export async function bumpAnswers(meetingId: string): Promise<number> {
 }
 
 export async function setReportState(meetingId: string, status: ReportStatus, error: string | null = null): Promise<void> {
-  await prisma.botMeeting.update({ where: { id: meetingId }, data: { reportStatus: status, reportError: error } });
+  await tellMeeting(await prisma.botMeeting.update({ where: { id: meetingId }, data: { reportStatus: status, reportError: error, ...AGAIN } }));
 }
 
 export async function claimReport(meetingId: string, mode: 'first' | 'again', now = Date.now()): Promise<boolean> {
@@ -101,20 +133,16 @@ export async function saveReport(meetingId: string, report: StoredReport, items:
   await prisma.$transaction([
     prisma.botActionItem.deleteMany({ where: { meetingId } }),
     prisma.botActionItem.createMany({ data: items.map((item, position) => ({ meetingId, text: item.text, owner: item.owner, due: item.due, position, done: done.has(foldText(item.text)) })) }),
-    prisma.botMeeting.update({ where: { id: meetingId }, data: { report, reportStatus: 'ready', reportError: null, reportAt: at } }),
+    prisma.botMeeting.update({ where: { id: meetingId }, data: { report, reportStatus: 'ready', reportError: null, reportAt: at, ...AGAIN } }),
   ]);
+  await tellMeeting(await prisma.botMeeting.findUnique({ where: { id: meetingId }, select: { id: true, botId: true } }));
 }
 
 export async function setActionItemDone(botId: string, itemId: string, done: boolean): Promise<string | null> {
   const item = await prisma.botActionItem.findUnique({ where: { id: itemId }, include: { meeting: { select: { botId: true, id: true } } } });
   if (!item || item.meeting.botId !== botId) return null;
-  await prisma.botActionItem.update({ where: { id: itemId }, data: { done } });
+  await prisma.$transaction([prisma.botActionItem.update({ where: { id: itemId }, data: { done } }), prisma.botMeeting.update({ where: { id: item.meeting.id }, data: AGAIN })]);
   return item.meeting.id;
-}
-
-export async function deleteMeeting(botId: string, id: string): Promise<boolean> {
-  const { count } = await prisma.botMeeting.deleteMany({ where: { id, botId } });
-  return count > 0;
 }
 
 export interface MeetingListItem {
@@ -204,14 +232,21 @@ export interface MeetingDetail {
   reportStale: boolean;
   items: ActionItemView[];
   utterances: UtteranceView[];
+  unread: Unread | null;
 }
 
 export async function meetingDetail(botId: string, id: string, now = Date.now()): Promise<MeetingDetail | null> {
   const row = await botMeeting(botId, id);
   if (!row) return null;
+  let unread: Unread | null = null;
+  const lines = meetingUtterances(id).catch((error: unknown) => {
+    if (!(error instanceof StoreUnreachable)) throw error;
+    unread = { store: error.store, reason: error.reason };
+    return [];
+  });
   const [items, utterances, project, creator] = await Promise.all([
     prisma.botActionItem.findMany({ where: { meetingId: id }, orderBy: { position: 'asc' } }),
-    meetingUtterances(id),
+    lines,
     row.projectId ? prisma.project.findUnique({ where: { id: row.projectId }, select: { slug: true, name: true } }) : Promise.resolve(null),
     row.createdById ? prisma.user.findUnique({ where: { id: row.createdById }, select: { name: true } }) : Promise.resolve(null),
   ]);
@@ -247,5 +282,17 @@ export async function meetingDetail(botId: string, id: string, now = Date.now())
       at: utterance.at.getTime(),
       meta: utterance.meta && typeof utterance.meta === 'object' && !Array.isArray(utterance.meta) ? (utterance.meta as Record<string, unknown>) : null,
     })),
+    unread,
   };
+}
+
+export async function meetingRows(botId: string, filter: { status?: MeetingStatus | null; cursor?: string | null; take: number }): Promise<{ rows: BotMeeting[]; open: Map<string, number>; next: string | null }> {
+  const rows = await prisma.botMeeting.findMany({ where: { botId, ...(filter.status ? { status: filter.status } : {}) }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: filter.take + 1, ...(filter.cursor ? { cursor: { id: filter.cursor }, skip: 1 } : {}) });
+  const page = rows.slice(0, filter.take);
+  const counts = page.length ? await prisma.botActionItem.groupBy({ by: ['meetingId'], where: { meetingId: { in: page.map((row) => row.id) }, done: false }, _count: { _all: true } }) : [];
+  return { rows: page, open: new Map(counts.map((item) => [item.meetingId, item._count._all])), next: rows.length > filter.take ? (page.at(-1)?.id ?? null) : null };
+}
+
+export async function meetingItems(meetingId: string): Promise<BotActionItem[]> {
+  return prisma.botActionItem.findMany({ where: { meetingId }, orderBy: [{ position: 'asc' }, { id: 'asc' }] });
 }

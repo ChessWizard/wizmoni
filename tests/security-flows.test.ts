@@ -47,9 +47,9 @@ describe('reading stored settings', () => {
   });
 
   it('never loses the trusted addresses because another setting went out of range', () => {
-    const settings = readSecuritySettings({ watch: { allow: ['203.0.113.0/24'], everyMin: 999_999 }, blocking: { hours: BLOCK_HOURS_MAX + 1, method: 'manual' } });
+    const settings = readSecuritySettings({ watch: { allow: ['203.0.113.0/24'], everyMin: 999_999 }, blocking: { hours: BLOCK_HOURS_MAX + 1, perHour: 7 } });
     expect(settings.watch.allow).toEqual(['203.0.113.0/24']);
-    expect(settings.blocking.method).toBe('manual');
+    expect(settings.blocking.perHour).toBe(7);
     expect(settings.blocking.hours).toBeLessThanOrEqual(BLOCK_HOURS_MAX);
   });
 });

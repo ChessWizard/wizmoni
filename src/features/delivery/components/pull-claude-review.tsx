@@ -16,6 +16,7 @@ import { Chip, Notice, Panel } from '@/shared/ui/primitives';
 import { SkeletonLines } from '@/shared/ui/skeleton';
 import { SelectBox } from '@/shared/ui/select-box';
 import { ModelPicker, useModelChoice, useModelPick } from '@/features/assistant/components/ask-claude';
+import { ExportMenu } from '@/features/claude-files/components/export-menu';
 import { reviewCodeAction } from '../review-actions';
 import type { PendingReview } from '../review-store';
 import { newCommentId } from '../review-store';
@@ -205,6 +206,7 @@ function ReviewBody({
           </Chip>
         )}
         {result.checks.length ? <Chip tone="warn">{t('delivery.pr.code.checks', { count: result.checks.length })}</Chip> : null}
+        <ExportMenu of="analysis" id={view.id} />
       </div>
       {result.summary ? (
         <div className="pull-markdown pr-code-summary">

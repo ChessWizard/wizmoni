@@ -1,8 +1,11 @@
 import { readFile } from 'node:fs/promises';
+import type { PodLike } from '@/core/kubernetes/pods';
+import { podInstance, selectorText } from '@/core/kubernetes/pods';
 import type { WorkerConfig, WorkerSecret } from '@/core/resources/kinds';
-import { cpuCores, memoryBytes } from '@/core/workers/quantity';
 import type { PlatformInfo } from '@/core/workers/derive';
 import { EMPTY_PLATFORM } from '@/core/workers/derive';
+import { summarizeInstances } from '@/core/workers/instances';
+import { sameShape } from '@/core/workers/quantity';
 import type { HttpAuth, TlsMaterial } from '@/services/net/http';
 import { httpCall, httpJson } from '@/services/net/http';
 
@@ -51,27 +54,17 @@ interface Container {
 
 interface Workload {
   metadata?: { generation?: number; annotations?: Record<string, string> };
-  spec?: { replicas?: number; selector?: { matchLabels?: Record<string, string> }; template?: { spec?: { containers?: Container[] } } };
+  spec?: { replicas?: number; selector?: Parameters<typeof selectorText>[0]; template?: { spec?: { containers?: Container[] } } };
   status?: { readyReplicas?: number; availableReplicas?: number; replicas?: number; currentRevision?: string };
 }
 
-interface PodList {
-  items: { status?: { containerStatuses?: { restartCount?: number }[] } }[];
-}
-
 interface PodMetricsList {
-  items: { containers: { name: string; usage: { cpu?: string; memory?: string } }[] }[];
+  items: { metadata?: { name?: string }; containers: { name: string; usage: { cpu?: string; memory?: string } }[] }[];
 }
 
 function containerOf(workload: Workload, name: string): Container | null {
   const containers = workload.spec?.template?.spec?.containers ?? [];
   return (name ? containers.find((container) => container.name === name) : containers[0]) ?? null;
-}
-
-function selectorOf(workload: Workload): string {
-  return Object.entries(workload.spec?.selector?.matchLabels ?? {})
-    .map(([key, value]) => `${key}=${value}`)
-    .join(',');
 }
 
 export async function kubernetesWorkerInfo(target: KubeTarget, secret: WorkerSecret): Promise<PlatformInfo> {
@@ -85,46 +78,37 @@ export async function kubernetesWorkerInfo(target: KubeTarget, secret: WorkerSec
   const workload = await call<Workload>(workloadPath(target));
   const container = containerOf(workload, target.container);
   const namespace = encodeURIComponent(target.namespace || 'default');
-  const selector = encodeURIComponent(selectorOf(workload));
+  const selector = encodeURIComponent(selectorText(workload.spec?.selector));
   const [pods, metrics] = await Promise.all([
-    selector ? call<PodList>(`/api/v1/namespaces/${namespace}/pods?labelSelector=${selector}`).catch(() => null) : null,
+    selector ? call<{ items: KubePod[] }>(`/api/v1/namespaces/${namespace}/pods?labelSelector=${selector}`).catch(() => null) : null,
     selector ? call<PodMetricsList>(`/apis/metrics.k8s.io/v1beta1/namespaces/${namespace}/pods?labelSelector=${selector}`).catch(() => null) : null,
   ]);
-  const cpuLimit = cpuCores(container?.resources?.limits?.cpu ?? container?.resources?.requests?.cpu);
-  const memoryLimit = memoryBytes(container?.resources?.limits?.memory ?? container?.resources?.requests?.memory);
-  let cpu = 0;
-  let memory = 0;
-  let measured = 0;
-  for (const pod of metrics?.items ?? []) {
-    const usage = pod.containers.find((item) => item.name === container?.name) ?? pod.containers[0];
-    if (!usage) continue;
-    cpu += cpuCores(usage.usage.cpu) ?? 0;
-    memory += memoryBytes(usage.usage.memory) ?? 0;
-    measured += 1;
-  }
+  const usage = new Map((metrics?.items ?? []).map((pod) => [pod.metadata?.name ?? '', (pod.containers.find((item) => item.name === container?.name) ?? pod.containers[0])?.usage ?? null]));
   const replicas = workload.spec?.replicas ?? null;
   const ready = workload.status?.readyReplicas ?? 0;
+  const now = Date.now();
+  const summary = pods ? summarizeInstances(pods.items.map((pod) => podInstance(pod, container?.name ?? '', usage.get(pod.metadata.name) ?? null, now))) : null;
   return {
     ...EMPTY_PLATFORM,
+    ...summary,
     reachable: true,
     instances: ready,
     manualInstances: replicas,
     scalingMode: 'MANUAL',
-    cpuUtilization: measured && cpuLimit ? cpu / measured / cpuLimit : null,
-    memoryUtilization: measured && memoryLimit ? memory / measured / memoryLimit : null,
     ready: replicas === null ? null : ready >= replicas,
-    restarts: pods ? pods.items.reduce((total, pod) => total + (pod.status?.containerStatuses ?? []).reduce((sum, status) => sum + (status.restartCount ?? 0), 0), 0) : null,
     revision: workload.metadata?.annotations?.['deployment.kubernetes.io/revision'] ?? workload.status?.currentRevision ?? null,
     image: container?.image ?? null,
     cpuLimit: container?.resources?.limits?.cpu ?? null,
     memoryLimit: container?.resources?.limits?.memory ?? null,
+    ...(summary ? { note: replicas === 0 ? { code: 'zero' as const, detail: '' } : ready >= (replicas ?? 1) ? null : summary.note } : {}),
   };
 }
 
-export async function scaleKubernetes(target: KubeTarget, secret: WorkerSecret, replicas: number): Promise<{ field: string; previous: number | null }> {
+export async function scaleKubernetes(target: KubeTarget, secret: WorkerSecret, replicas: number): Promise<{ field: string; previous: number | null; unchanged?: true }> {
   const api = await access(target, secret);
   const path = `${api.base}${workloadPath(target)}/scale`;
   const current = await httpJson<{ spec?: { replicas?: number } }>(path, { auth: api.auth, tls: api.tls });
+  if ((current.spec?.replicas ?? 0) === replicas) return { field: 'spec.replicas', previous: replicas, unchanged: true };
   await httpJson(path, {
     method: 'PATCH',
     headers: { 'content-type': 'application/merge-patch+json' },
@@ -136,13 +120,15 @@ export async function scaleKubernetes(target: KubeTarget, secret: WorkerSecret, 
 }
 
 /** Sets the container's CPU and memory, as both request and limit; Kubernetes rolls the pods. */
-export async function resizeKubernetes(target: KubeTarget, secret: WorkerSecret, shape: { cpu: string; memory: string }): Promise<{ container: string; previous: Record<string, string> }> {
+export async function resizeKubernetes(target: KubeTarget, secret: WorkerSecret, shape: { cpu: string; memory: string }): Promise<{ container: string; previous: Record<string, string>; unchanged?: true }> {
   const api = await access(target, secret);
   const path = `${api.base}${workloadPath(target)}`;
   const workload = await httpJson<Workload>(path, { auth: api.auth, tls: api.tls });
   const container = containerOf(workload, target.container);
   if (!container) throw new Error('The workload has no container to resize.');
   const resources = { cpu: shape.cpu, memory: shape.memory };
+  const previous = container.resources?.limits ?? {};
+  if (sameShape(previous, shape) && sameShape(container.resources?.requests ?? {}, shape)) return { container: container.name, previous, unchanged: true };
   await httpJson(path, {
     method: 'PATCH',
     headers: { 'content-type': 'application/strategic-merge-patch+json' },
@@ -150,7 +136,7 @@ export async function resizeKubernetes(target: KubeTarget, secret: WorkerSecret,
     auth: api.auth,
     tls: api.tls,
   });
-  return { container: container.name, previous: container.resources?.limits ?? {} };
+  return { container: container.name, previous };
 }
 
 /** A GET, PATCH or POST on the Kubernetes API with the target's credentials; `dryRun` asks the server to check a write without making it. */
@@ -187,7 +173,7 @@ export interface KubeWorkload {
     replicas?: number;
     paused?: boolean;
     strategy?: Record<string, unknown>;
-    selector?: { matchLabels?: Record<string, string> };
+    selector?: Parameters<typeof selectorText>[0];
     template?: { metadata?: { annotations?: Record<string, string>; labels?: Record<string, string> }; spec?: Record<string, unknown> & { containers?: (Container & { image?: string })[] } };
   };
   status?: Record<string, unknown> & { readyReplicas?: number; updatedReplicas?: number; availableReplicas?: number; replicas?: number; observedGeneration?: number; conditions?: { type: string; status: string; reason?: string; message?: string; lastUpdateTime?: string }[] };
@@ -200,23 +186,10 @@ export async function workloadOf(target: KubeTarget, secret: WorkerSecret): Prom
 
 /** The label selector of a workload, as the API takes it in `labelSelector`. */
 export function workloadSelector(workload: KubeWorkload): string {
-  return Object.entries(workload.spec?.selector?.matchLabels ?? {})
-    .map(([key, value]) => `${key}=${value}`)
-    .join(',');
+  return selectorText(workload.spec?.selector);
 }
 
-export interface KubePod {
-  metadata: { name: string; uid?: string; creationTimestamp?: string; labels?: Record<string, string>; ownerReferences?: { kind: string; name: string }[] };
-  spec?: { nodeName?: string; containers?: { name: string; image?: string }[] };
-  status?: {
-    phase?: string;
-    podIP?: string;
-    startTime?: string;
-    reason?: string;
-    conditions?: { type: string; status: string }[];
-    containerStatuses?: { name: string; ready?: boolean; restartCount?: number; image?: string; state?: Record<string, { reason?: string; startedAt?: string; exitCode?: number }>; lastState?: Record<string, { reason?: string; exitCode?: number; finishedAt?: string }> }[];
-  };
-}
+export type KubePod = PodLike;
 
 /** The pods a workload runs, found through its selector. */
 export async function workloadPods(target: KubeTarget, secret: WorkerSecret): Promise<{ workload: KubeWorkload; pods: KubePod[] }> {

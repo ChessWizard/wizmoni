@@ -12,9 +12,9 @@ import { cn } from '@/shared/lib/cn';
 import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
 import { Chip } from '@/shared/ui/primitives';
-import { errorText, failureText, startLink } from '../flows/bits';
+import { errorText, failureHint, failureText, startLink } from '../flows/bits';
 import type { LiveSession } from './use-live';
-import { hintText, stateText } from './use-live';
+import { stateText } from './use-live';
 
 const STATE_TONE: Record<TargetState, 'ok' | 'warn' | 'crit' | 'info' | 'muted'> = { waiting: 'info', sending: 'info', running: 'ok', done: 'ok', stopped: 'muted', handoff: 'warn', expired: 'muted', failed: 'crit' };
 
@@ -61,7 +61,7 @@ export function LiveRun({ botId, live, onNew }: { botId: string; live: LiveSessi
   const link = waits && test.channel?.phone ? startLink(test.channel.phone, '') : '';
   const svg = link ? qrSvg(link, 'M') : null;
   const error = problemOf(target, t);
-  const hint = hintText(t, target.error);
+  const hint = failureHint(t, target.error);
   const asked = asking === null ? null : test.parts[asking];
   return (
     <div className="bt-run">

@@ -5,7 +5,7 @@ import { useAllowed } from '@/features/access/components/access-provider';
 import { useTranslator } from '@/shared/i18n/provider';
 import { useFormat } from '@/shared/lib/format';
 import { ButtonLink, Empty, Panel } from '@/shared/ui/primitives';
-import type { ScanResultRow } from '@/services/security/scans';
+import type { ScanResultRow } from '@/core/security/scans';
 import { ResultGroups } from './scan-run-view';
 
 export function ScannedArea({ projectId, slug, area, rows, checkedAt }: { projectId: string; slug: string; area: Extract<ScanArea, 'exposure' | 'encryption' | 'secrets'>; rows: ScanResultRow[]; checkedAt: number | null }) {

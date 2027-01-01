@@ -1,5 +1,5 @@
 import { WA } from './model';
-import { clip, oneLine } from './text';
+import { clip, oneLine, urlTail } from './text';
 
 export interface OutHeader {
   kind: 'text' | 'image' | 'video' | 'document';
@@ -23,8 +23,17 @@ export interface OutCard {
   url: string;
   text: string;
   values: string[];
+  names?: string[];
   options: OutOption[];
-  link: { label: string; url: string; value: string | null } | null;
+  link: { label: string; url: string; value: string | null; before?: string; name?: string } | null;
+  buttons?: OutTemplateButton[];
+}
+
+export interface OutAddress {
+  url: string;
+  value: string | null;
+  before: string;
+  name: string;
 }
 
 export interface OutValue {
@@ -34,11 +43,21 @@ export interface OutValue {
 
 export type OutTemplateButton =
   | { type: 'reply'; label: string; id: string }
-  | { type: 'link'; label: string; url: string; name: string; value: string | null }
+  | { type: 'link'; label: string; url: string; name: string; value: string | null; before?: string; own?: OutAddress }
   | { type: 'copy'; label: string; value: string }
   | { type: 'phone'; label: string; phone: string }
   | { type: 'form'; label: string; token: string }
-  | { type: 'contact'; label: string };
+  | { type: 'catalog'; label: string; item: string }
+  | { type: 'products'; label: string; item: string; sections: { title: string; items: string[] }[] }
+  | { type: 'contact' | 'call' | 'other'; label: string };
+
+export const TEMPLATE_GAPS = ['header', 'body', 'link', 'copy', 'card', 'media', 'cardMedia', 'code', 'place', 'product', 'products'] as const;
+export type TemplateGapPart = (typeof TEMPLATE_GAPS)[number];
+
+export interface TemplateGap {
+  part: TemplateGapPart;
+  name: string;
+}
 
 export interface OutTemplate {
   type: 'template';
@@ -47,8 +66,14 @@ export interface OutTemplate {
   category: 'utility' | 'marketing' | 'authentication';
   header: OutHeader | null;
   headerValues: OutValue[];
+  place?: { lat: string; lng: string; name: string; address: string } | null;
+  product?: { catalog: string; item: string } | null;
   text: string;
   values: OutValue[];
+  spots?: number[];
+  frame?: string;
+  gaps?: TemplateGap[];
+  partial?: boolean;
   named: boolean;
   footer: string;
   buttons: OutTemplateButton[];
@@ -95,21 +120,63 @@ function parameter(value: string): string {
   return oneLine(value) || '-';
 }
 
-function textParameters(values: readonly OutValue[], named: boolean) {
-  return values.map((item) => ({ type: 'text', ...(named ? { parameter_name: item.name } : {}), text: parameter(item.value) }));
+function nameOf(name: string, named: boolean): { parameter_name?: string } {
+  return named && name && !/^\d+$/.test(name) ? { parameter_name: name } : {};
 }
 
-function urlParameter(value: string): string {
-  return encodeURIComponent(value) || '-';
+function textParameters(values: readonly OutValue[], named: boolean) {
+  return values.map((item) => ({ type: 'text', ...nameOf(item.name, named), text: parameter(item.value) }));
+}
+
+function urlParameter(value: string, before = ''): string {
+  return urlTail(value, before) || '-';
+}
+
+export function cardButtons(card: OutCard): OutTemplateButton[] {
+  if (card.buttons) return card.buttons;
+  const replies = card.options.map((option): OutTemplateButton => ({ type: 'reply', label: option.label, id: option.id }));
+  return card.link ? [...replies, { type: 'link', label: card.link.label, url: card.link.url, name: card.link.name ?? '', value: card.link.value, before: card.link.before }] : replies;
+}
+
+function productSections(sections: readonly { title: string; items: readonly string[] }[]) {
+  return sections.map((section) => ({ ...(section.title ? { title: clip(section.title, WA.sectionTitle) } : {}), product_items: section.items.map((item) => ({ product_retailer_id: item })) }));
+}
+
+function placeNumberOf(value: string): number | string {
+  const number = Number(value.trim().replace(',', '.'));
+  return value.trim() && Number.isFinite(number) ? number : value.trim();
+}
+
+function headerComponents(out: OutTemplate): object[] {
+  if (out.place) return [{ type: 'header', parameters: [{ type: 'location', location: { latitude: placeNumberOf(out.place.lat), longitude: placeNumberOf(out.place.lng), ...(out.place.name ? { name: out.place.name } : {}), ...(out.place.address ? { address: out.place.address } : {}) } }] }];
+  if (out.product) return [{ type: 'header', parameters: [{ type: 'product', product: { product_retailer_id: out.product.item, catalog_id: out.product.catalog } }] }];
+  if (!out.header) return [];
+  if (out.header.kind !== 'text') return [{ type: 'header', parameters: [mediaObject(out.header.kind, out.header.url, out.header.filename)] }];
+  return out.headerValues.length ? [{ type: 'header', parameters: textParameters(out.headerValues, out.named) }] : [];
+}
+
+function buttonComponent(button: OutTemplateButton, index: string, named: boolean, offer: boolean): object[] {
+  const made = (sub_type: string, parameter: object) => [{ type: 'button', sub_type, index, parameters: [parameter] }];
+  switch (button.type) {
+    case 'reply':
+      return button.id ? made('quick_reply', { type: 'payload', payload: button.id }) : [];
+    case 'link':
+      return button.value === null ? [] : made('url', { type: 'text', ...nameOf(button.name, named), text: urlParameter(button.value, button.before) });
+    case 'copy':
+      return made('copy_code', { type: 'coupon_code', coupon_code: parameter(button.value).slice(0, offer ? WA.offerCode : WA.copyCode) });
+    case 'form':
+      return made('flow', { type: 'action', action: { flow_token: button.token || 'unused' } });
+    case 'catalog':
+      return button.item ? made('CATALOG', { type: 'action', action: { thumbnail_product_retailer_id: button.item } }) : [];
+    case 'products':
+      return made('mpm', { type: 'action', action: { thumbnail_product_retailer_id: button.item || (button.sections[0]?.items[0] ?? ''), sections: productSections(button.sections) } });
+    default:
+      return [];
+  }
 }
 
 function templateComponents(out: OutTemplate): object[] {
-  const components: object[] = [];
-  if (out.header) {
-    if (out.header.kind === 'text') {
-      if (out.headerValues.length) components.push({ type: 'header', parameters: textParameters(out.headerValues, out.named) });
-    } else components.push({ type: 'header', parameters: [mediaObject(out.header.kind, out.header.url, out.header.filename)] });
-  }
+  const components: object[] = [...headerComponents(out)];
   if (out.offer?.until) components.push({ type: 'limited_time_offer', parameters: [{ type: 'limited_time_offer', limited_time_offer: { expiration_time_ms: out.offer.until } }] });
   if (out.code !== null) {
     const code = parameter(out.code).slice(0, WA.loginCode);
@@ -118,13 +185,7 @@ function templateComponents(out: OutTemplate): object[] {
     return components;
   }
   if (out.values.length) components.push({ type: 'body', parameters: textParameters(out.values, out.named) });
-  out.buttons.forEach((button, at) => {
-    const index = String(at);
-    if (button.type === 'reply') components.push({ type: 'button', sub_type: 'quick_reply', index, parameters: [{ type: 'payload', payload: button.id }] });
-    else if (button.type === 'link' && button.value !== null) components.push({ type: 'button', sub_type: 'url', index, parameters: [{ type: 'text', ...(out.named ? { parameter_name: button.name } : {}), text: urlParameter(button.value) }] });
-    else if (button.type === 'copy') components.push({ type: 'button', sub_type: 'copy_code', index, parameters: [{ type: 'coupon_code', coupon_code: parameter(button.value).slice(0, out.offer ? WA.offerCode : WA.copyCode) }] });
-    else if (button.type === 'form') components.push({ type: 'button', sub_type: 'flow', index, parameters: [{ type: 'action', action: { flow_token: button.token } }] });
-  });
+  out.buttons.forEach((button, at) => components.push(...buttonComponent(button, String(at), out.named, Boolean(out.offer))));
   if (out.cards.length)
     components.push({
       type: 'carousel',
@@ -132,9 +193,8 @@ function templateComponents(out: OutTemplate): object[] {
         card_index: at,
         components: [
           { type: 'header', parameters: [mediaObject(card.video ? 'video' : 'image', card.url, '')] },
-          ...(card.values.length ? [{ type: 'body', parameters: card.values.map((value) => ({ type: 'text', text: parameter(value) })) }] : []),
-          ...card.options.map((option, index) => ({ type: 'button', sub_type: 'quick_reply', index: String(index), parameters: [{ type: 'payload', payload: option.id }] })),
-          ...(card.link && card.link.value !== null ? [{ type: 'button', sub_type: 'url', index: String(card.options.length), parameters: [{ type: 'text', text: urlParameter(card.link.value) }] }] : []),
+          ...(card.values.length ? [{ type: 'body', parameters: textParameters(card.values.map((value, index) => ({ name: card.names?.[index] ?? '', value })), Boolean(card.names)) }] : []),
+          ...cardButtons(card).flatMap((button, index) => buttonComponent(button, String(index), Boolean(card.names), false)),
         ],
       })),
     });
@@ -232,7 +292,7 @@ export function payloadOf(out: OutMessage): Payload {
           ...footerObject(out.footer),
           action: {
             catalog_id: out.catalog,
-            sections: out.sections.map((section) => ({ ...(section.title ? { title: clip(section.title, WA.sectionTitle) } : {}), product_items: section.items.map((item) => ({ product_retailer_id: item })) })),
+            sections: productSections(out.sections),
           },
         };
       }
@@ -303,7 +363,7 @@ export function summaryOf(out: OutMessage): OutSummary {
       ...header,
       ...footer,
       options: out.buttons.map((button) => button.label),
-      ...(out.cards.length ? { cards: out.cards.map((card) => ({ title: card.title, text: card.text, url: card.url, options: card.options.map((option) => option.label) })) } : {}),
+      ...(out.cards.length ? { cards: out.cards.map((card) => ({ title: card.title, text: card.text, url: card.url, options: [...card.options.map((option) => option.label), ...(card.link ? [card.link.label] : [])] })) } : {}),
     };
   return { type: out.type, ...footer };
 }

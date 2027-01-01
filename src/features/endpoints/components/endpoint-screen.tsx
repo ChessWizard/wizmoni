@@ -9,15 +9,13 @@ import { fetchJson } from '@/shared/lib/fetcher';
 import { useFormat } from '@/shared/lib/format';
 import { AnimatedNumber, Sparkline } from '@/shared/ui/charts';
 import { Icon } from '@/shared/ui/icons';
-import { ActionButton } from '@/shared/ui/interactive';
-import { ButtonLink, Chip, Empty, Kv, Notice, PageHead, Panel, Trail } from '@/shared/ui/primitives';
+import { ButtonLink, Chip, Kv, Notice, PageHead, Panel, Trail } from '@/shared/ui/primitives';
 import { StatusChip } from '@/shared/ui/status';
 import { AskClaudeButton } from '@/features/assistant/components/ask-claude';
 import type { ChartPreset } from '@/features/nats/components/history-chart';
 import { HistoryChart } from '@/features/nats/components/history-chart';
-import { collectNowAction } from '@/features/resources/actions';
-import { CollectNotice } from '@/features/resources/components/collect-error';
 import { ResourceMark } from '@/shared/ui/tech-logos';
+import { CollectButton, ScreenWaiting } from '@/features/resources/components/screen-parts';
 
 /** An address checked on an interval: reachable or not, how fast, what it answered, and when its certificate runs out. */
 export function EndpointScreen({
@@ -39,26 +37,12 @@ export function EndpointScreen({
   const actions = (
     <>
       {allowed('resources.manage') ? <ButtonLink href={`/p/${project.slug}/resources/${live.id}/edit`} icon="settings">{t('common.edit')}</ButtonLink> : null}
-      {allowed('resources.collect') ? (
-        <ActionButton action={() => collectNowAction(live.id)} icon="refresh">
-          {t('resources.collectNow')}
-        </ActionButton>
-      ) : null}
+      <CollectButton id={live.id} />
       {allowed('assistant.chat') ? <AskClaudeButton projectId={project.id} slug={project.slug} resourceId={live.id} title={live.name} /> : null}
     </>
   );
 
-  if (!derived) {
-    return (
-      <div className="page">
-        <PageHead eyebrow={<Trail steps={[{ label: t('nav.resources'), href: `/p/${project.slug}/resources` }]} />} title={live.name} actions={actions} />
-        <CollectNotice error={live.error} />
-        <div className="panel">
-          <Empty title={t('resources.waiting.title')} body={t('resources.waiting.body', { interval: live.intervalSec })} />
-        </div>
-      </div>
-    );
-  }
+  if (!derived) return <ScreenWaiting project={project} live={live} />;
 
   const presets: ChartPreset[] = [
     { id: 'latency', label: 'chart.latency', unit: 'number', keys: [{ key: 'endpoint.latency_ms', label: t('endpoint.kpi.latency') }] },
@@ -89,7 +73,7 @@ export function EndpointScreen({
             <Icon name="activity" size={14} />
             {t('endpoint.kpi.up')}
           </span>
-          <span className="tile-value">{derived.up ? t('endpoint.up') : t('endpoint.down')}</span>
+          <span className="tile-value small">{derived.up ? t('endpoint.up') : t('endpoint.down')}</span>
           <span className="tile-sub">{derived.scheme.toUpperCase()}</span>
         </div>
         <div className={`panel tile ${derived.slow ? 'warn' : ''}`}>
@@ -118,7 +102,7 @@ export function EndpointScreen({
             <Icon name="shield" size={14} />
             {t('endpoint.kpi.certificate')}
           </span>
-          <span className="tile-value">{certificate ? t('endpoint.daysLeft', { days: certificate.daysLeft }) : '—'}</span>
+          <span className="tile-value small">{certificate ? t('endpoint.daysLeft', { days: certificate.daysLeft }) : '—'}</span>
           <span className="tile-sub">{certificate ? format.dateTime(certificate.validTo) : t('endpoint.noCertificate')}</span>
         </div>
       </div>

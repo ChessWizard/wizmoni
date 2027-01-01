@@ -69,6 +69,7 @@ export default async function ProjectSettingsPage({ params, searchParams }: { pa
   for (const row of [...resourceUse, ...targetUse]) {
     if (row.credentialId) usedBy.set(row.credentialId, (usedBy.get(row.credentialId) ?? 0) + row._count);
   }
+  for (const { through } of credentials) if (through) usedBy.set(through, (usedBy.get(through) ?? 0) + 1);
   return (
     <ProjectSettingsScreen
       project={{ id: project.id, slug: project.slug, name: project.name, description: project.description, environment: project.environment }}

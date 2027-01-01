@@ -1,6 +1,7 @@
 import type { Severity } from '@prisma/client';
 import type { Assessment } from '@/core/claude/assessment';
 import { ASSESSMENT_INSTRUCTIONS, ASSESSMENT_JSON_SCHEMA, ASSESSMENT_JSON_SHAPE, assessmentLanguageInstruction, assessmentMarkdown, assessmentSchema } from '@/core/claude/assessment';
+import { saidInstead } from '@/core/claude/attempts';
 import type { PeriodicAnalysis, PeriodicItem } from '@/core/claude/periodic';
 import { PERIODIC_ANALYSES, PERIODIC_KIND, budgetLeft, fingerprint, nextRunAt, planPeriodicRuns, resourceInScope, shouldNotify, startOfUtcDay } from '@/core/claude/periodic';
 import type { Digest } from '@/core/claude/periodic-reports';
@@ -213,7 +214,7 @@ async function execute(
       model,
       effort: record.effort,
     });
-    if (!outcome.result) throw new Error(outcome.text.trim().slice(0, 400) || 'Claude returned no assessment.');
+    if (!outcome.result) throw new Error(saidInstead(outcome.text) || 'Claude returned no assessment.');
     const assessment = outcome.result;
     await prisma.analysis.update({
       where: { id },

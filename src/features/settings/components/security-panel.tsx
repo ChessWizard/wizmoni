@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import type { AuditExportConfig, AuditExportInput, AuditExportKind, SyslogFacility } from '@/core/audit/export';
-import { AUDIT_EXPORT_KINDS, SYSLOG_FACILITIES, secretUse, usesCredential } from '@/core/audit/export';
+import { AUDIT_EXPORT_KINDS, SYSLOG_FACILITIES, exportCloud, secretUse } from '@/core/audit/export';
 import type { PasswordMode, SsoProvider, SsoRole } from '@/core/auth/sso';
 import { PASSWORD_MODES, SSO_ROLES } from '@/core/auth/sso';
 import type { MessageKey } from '@/shared/i18n/translate';
@@ -12,7 +12,7 @@ import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
 import { ActionButton, ConfirmButton, CopyButton, Modal, Segmented } from '@/shared/ui/interactive';
 import { Chip, Empty, Notice, Panel } from '@/shared/ui/primitives';
-import type { AuditExportRow } from '@/services/audit/export';
+import type { AuditExportRow, ExportCredential } from '@/services/audit/export';
 import type { SsoView } from '@/services/auth/sso';
 import type { SecurityActionResult } from '../security-actions';
 import { deleteAuditExportAction, runAuditExportAction, saveAuditExportAction, saveSsoAction, testAuditExportAction, testSsoAction, toggleAuditExportAction } from '../security-actions';
@@ -199,6 +199,8 @@ interface Draft {
   credentialId: string;
   bucket: string;
   prefix: string;
+  account: string;
+  container: string;
   project: string;
   dataset: string;
   table: string;
@@ -223,11 +225,13 @@ interface Draft {
   caRemove: boolean;
 }
 
-function draftOf(row: AuditExportRow | null, credentials: { id: string }[]): Draft {
+function draftOf(row: AuditExportRow | null): Draft {
   const config = row?.config;
   const pick = <K extends AuditExportConfig['kind']>(kind: K) => (config?.kind === kind ? (config as Extract<AuditExportConfig, { kind: K }>) : null);
   const gcs = pick('gcs');
   const bigquery = pick('bigquery');
+  const s3 = pick('s3');
+  const azblob = pick('azblob');
   const webhook = pick('webhook');
   const splunk = pick('splunk');
   const syslog = pick('syslog');
@@ -236,9 +240,11 @@ function draftOf(row: AuditExportRow | null, credentials: { id: string }[]): Dra
     kind: row?.kind ?? 'gcs',
     enabled: row?.enabled ?? true,
     start: 'now',
-    credentialId: row?.credentialId ?? credentials[0]?.id ?? '',
-    bucket: gcs?.bucket ?? '',
-    prefix: gcs?.prefix ?? 'wizmoni/audit',
+    credentialId: row?.credentialId ?? '',
+    bucket: (gcs ?? s3)?.bucket ?? '',
+    prefix: (gcs ?? s3 ?? azblob)?.prefix ?? 'wizmoni/audit',
+    account: azblob?.account ?? '',
+    container: azblob?.container ?? '',
     project: bigquery?.project ?? '',
     dataset: bigquery?.dataset ?? '',
     table: bigquery?.table ?? 'wizmoni_audit',
@@ -264,11 +270,15 @@ function draftOf(row: AuditExportRow | null, credentials: { id: string }[]): Dra
   };
 }
 
-function inputOf(draft: Draft): AuditExportInput {
-  const base = { name: draft.name, enabled: draft.enabled, secret: draft.secret, authValue: draft.authValue, clearSecrets: draft.clearSecrets, credentialId: usesCredential(draft.kind) ? draft.credentialId || null : null, start: draft.start };
+function inputOf(draft: Draft, credentialId: string): AuditExportInput {
+  const base = { name: draft.name, enabled: draft.enabled, secret: draft.secret, authValue: draft.authValue, clearSecrets: draft.clearSecrets, credentialId: exportCloud(draft.kind) ? credentialId || null : null, start: draft.start };
   switch (draft.kind) {
     case 'gcs':
       return { ...base, config: { kind: 'gcs', bucket: draft.bucket, prefix: draft.prefix } };
+    case 's3':
+      return { ...base, config: { kind: 's3', bucket: draft.bucket, prefix: draft.prefix } };
+    case 'azblob':
+      return { ...base, config: { kind: 'azblob', account: draft.account, container: draft.container, prefix: draft.prefix } };
     case 'bigquery':
       return { ...base, config: { kind: 'bigquery', project: draft.project, dataset: draft.dataset, table: draft.table, location: draft.location } };
     case 'webhook': {
@@ -299,10 +309,10 @@ function Field({ id, label, hint, children }: { id: string; label: string; hint?
   );
 }
 
-function ExportDialog({ row, credentials, onClose }: { row: AuditExportRow | null; credentials: { id: string; name: string; project: string }[]; onClose: () => void }) {
+function ExportDialog({ row, credentials, onClose }: { row: AuditExportRow | null; credentials: ExportCredential[]; onClose: () => void }) {
   const t = useTranslator();
   const router = useRouter();
-  const [draft, setDraft] = useState<Draft>(() => draftOf(row, credentials));
+  const [draft, setDraft] = useState<Draft>(() => draftOf(row));
   const [result, setResult] = useState<SecurityActionResult | null>(null);
   const [pending, start] = useTransition();
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((current) => ({ ...current, [key]: value }));
@@ -312,6 +322,9 @@ function ExportDialog({ row, credentials, onClose }: { row: AuditExportRow | nul
     </Field>
   );
   const secretKind = secretUse(draft.kind);
+  const cloud = exportCloud(draft.kind);
+  const usable = credentials.filter((credential) => credential.cloud === cloud);
+  const credentialId = usable.find((credential) => credential.id === draft.credentialId)?.id ?? usable[0]?.id ?? '';
   const sameKind = row?.kind === draft.kind;
   const keptToken = sameKind && Boolean(row?.secrets.token) && !draft.clearSecrets;
   const keptAuth = sameKind && Boolean(row?.secrets.auth) && !draft.clearSecrets;
@@ -333,7 +346,7 @@ function ExportDialog({ row, credentials, onClose }: { row: AuditExportRow | nul
             disabled={pending}
             onClick={() =>
               start(async () => {
-                const outcome = await saveAuditExportAction(inputOf(draft), row?.id ?? null);
+                const outcome = await saveAuditExportAction(inputOf(draft, credentialId), row?.id ?? null);
                 setResult(outcome);
                 if ('ok' in outcome) {
                   router.refresh();
@@ -361,24 +374,31 @@ function ExportDialog({ row, credentials, onClose }: { row: AuditExportRow | nul
           </Field>
         </div>
         <p className="xs faint">{t(`auditExport.kindHint.${draft.kind}`)}</p>
-        {usesCredential(draft.kind) ? (
-          <Field id="export-credential" label={t('auditExport.credential')} hint={t(`auditExport.roleHint.${draft.kind as 'gcs' | 'bigquery'}`)}>
-            {credentials.length ? (
-              <SelectBox id="export-credential" className="select" value={draft.credentialId} onChange={(event) => set('credentialId', event.target.value)}>
-                {credentials.map((credential) => (
+        {cloud ? (
+          <Field id="export-credential" label={t('auditExport.credential', { cloud: t(`provider.${cloud}`) })} hint={t(`auditExport.roleHint.${draft.kind as 'gcs' | 'bigquery' | 's3' | 'azblob'}`)}>
+            {usable.length ? (
+              <SelectBox id="export-credential" className="select" value={credentialId} onChange={(event) => set('credentialId', event.target.value)}>
+                {usable.map((credential) => (
                   <option key={credential.id} value={credential.id}>
                     {credential.name} · {credential.project}
                   </option>
                 ))}
               </SelectBox>
             ) : (
-              <Notice tone="warn">{t('auditExport.noCredentials')}</Notice>
+              <Notice tone="warn">{t('auditExport.noCredentials', { cloud: t(`provider.${cloud}`) })}</Notice>
             )}
           </Field>
         ) : null}
-        {draft.kind === 'gcs' ? (
+        {draft.kind === 'gcs' || draft.kind === 's3' ? (
           <div className="grid cols-2">
             {text('bucket', 'export-bucket', t('auditExport.bucket'), { placeholder: 'acme-audit-logs', mono: true })}
+            {text('prefix', 'export-prefix', t('auditExport.prefix'), { hint: t('auditExport.prefixHint'), mono: true })}
+          </div>
+        ) : null}
+        {draft.kind === 'azblob' ? (
+          <div className="grid cols-2">
+            {text('account', 'export-account', t('auditExport.account'), { placeholder: 'acmeaudit', mono: true })}
+            {text('container', 'export-container', t('auditExport.container'), { placeholder: 'audit-logs', mono: true })}
             {text('prefix', 'export-prefix', t('auditExport.prefix'), { hint: t('auditExport.prefixHint'), mono: true })}
           </div>
         ) : null}
@@ -469,7 +489,7 @@ function ExportState({ row }: { row: AuditExportRow }) {
   return <Chip tone="ok">{t('auditExport.state.ok')}</Chip>;
 }
 
-function ExportsPanel({ rows, credentials }: { rows: AuditExportRow[]; credentials: { id: string; name: string; project: string }[] }) {
+function ExportsPanel({ rows, credentials }: { rows: AuditExportRow[]; credentials: ExportCredential[] }) {
   const t = useTranslator();
   const format = useFormat();
   const router = useRouter();
@@ -572,7 +592,7 @@ export interface SecuritySettingsData {
   redirectUri: string;
   stable: boolean;
   exports: AuditExportRow[];
-  credentials: { id: string; name: string; project: string }[];
+  credentials: ExportCredential[];
 }
 
 export function SecurityPanel({ data }: { data: SecuritySettingsData }) {

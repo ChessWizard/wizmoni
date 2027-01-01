@@ -263,7 +263,7 @@ describe('Argo CD mapping', () => {
     spec: { project: 'default', source: { repoURL: 'https://git.example.com/orders.git', path: 'deploy', targetRevision: 'main' } },
     status: {
       history: [
-        { id: 2, revision: 'bbb', deployStartedAt: at(100), deployedAt: at(130), initiatedBy: { username: 'ada' } },
+        { id: 2, revision: 'bbb', deployStartedAt: at(100), deployedAt: at(130), initiatedBy: { username: 'wizard' } },
         { id: 1, revision: 'aaa', deployStartedAt: at(0), deployedAt: at(30), initiatedBy: { automated: true } },
       ],
       resources: [
@@ -297,7 +297,7 @@ describe('Argo CD mapping', () => {
     const runs = argoRuns(app, 'https://argocd.example.com');
     expect(runs.map((run) => [run.externalId, run.number, run.attempt, run.event, run.sha, run.actor, run.status, run.branch])).toEqual([
       [at(0), 1, 1, 'automated', 'aaa', null, 'completed', 'main'],
-      [at(100), 2, 1, 'manual', 'bbb', 'ada', 'completed', 'main'],
+      [at(100), 2, 1, 'manual', 'bbb', 'wizard', 'completed', 'main'],
       [at(200), 3, 2, 'manual', 'ccc', 'grace', 'in_progress', 'main'],
     ]);
     expect(runs[2].url).toBe('https://argocd.example.com/applications/argocd/orders-api');
@@ -423,15 +423,15 @@ describe('provider clients against stubbed APIs', () => {
     fake.routes.set('POST /api/v4/projects/42/jobs/7/play', () => json({ id: 7, status: 'pending' }));
     fake.routes.set('POST /api/v4/projects/42/jobs/8/play', () => json({ id: 8, status: 'pending' }));
     fake.http.length = 0;
-    expect(await gitLabProvider.review(repository, row({ status: 'in_progress', conclusion: null }), [], 'approved', 'ship it', 'Ada')).toEqual(['deploy', 'notify']);
+    expect(await gitLabProvider.review(repository, row({ status: 'in_progress', conclusion: null }), [], 'approved', 'ship it', 'Wizard')).toEqual(['deploy', 'notify']);
     expect(fake.http.filter((call) => call.method === 'POST').map((call) => [new URL(call.url).pathname, call.body])).toEqual([
-      ['/api/v4/projects/42/deployments/55/approval', { status: 'approved', comment: expect.stringContaining('Sent from wizmoni by Ada') }],
+      ['/api/v4/projects/42/deployments/55/approval', { status: 'approved', comment: expect.stringContaining('Sent from wizmoni by Wizard') }],
       ['/api/v4/projects/42/jobs/7/play', undefined],
       ['/api/v4/projects/42/jobs/8/play', undefined],
     ]);
-    await expect(gitLabProvider.review(repository, row({}), [], 'rejected', '', 'Ada')).rejects.toMatchObject({ key: 'delivery.provider.gitlab.error.reject' });
+    await expect(gitLabProvider.review(repository, row({}), [], 'rejected', '', 'Wizard')).rejects.toMatchObject({ key: 'delivery.provider.gitlab.error.reject' });
     fake.http.length = 0;
-    expect(await gitLabProvider.review(repository, row({}), [7], 'rejected', 'not now', 'Ada')).toEqual(['deploy']);
+    expect(await gitLabProvider.review(repository, row({}), [7], 'rejected', 'not now', 'Wizard')).toEqual(['deploy']);
     expect(fake.http.filter((call) => call.method === 'POST').map((call) => new URL(call.url).pathname)).toEqual(['/api/v4/projects/42/deployments/55/approval']);
 
     fake.routes.set('POST /api/v4/projects/42/jobs/7001/retry', () => json({ id: 7002, status: 'pending' }, 201));
@@ -481,7 +481,7 @@ describe('provider clients against stubbed APIs', () => {
     fake.routes.set('POST /api/v1/applications/orders-api/rollback', () => json({}));
     expect(await argoProvider.rollback(repository, { row: row({ number: 1 }), externalRef: null })).toEqual({ reopened: false, externalId: null });
     expect(fake.http.at(-1)?.body).toEqual({ name: 'orders-api', id: 1, prune: false, dryRun: false, appNamespace: 'argocd' });
-    await expect(argoProvider.review(repository, row({}), [], 'approved', '', 'Ada')).rejects.toMatchObject({ key: 'delivery.error.cannotApprove' });
+    await expect(argoProvider.review(repository, row({}), [], 'approved', '', 'Wizard')).rejects.toMatchObject({ key: 'delivery.error.cannotApprove' });
   });
 
   it('runs Cloud Build triggers, reads step logs from Cloud Logging and retries builds', async () => {
@@ -529,9 +529,9 @@ describe('provider clients against stubbed APIs', () => {
 
     fake.answers.set(`GET ${base}/builds/b-3`, { id: 'b-3', status: 'PENDING', approval: { state: 'PENDING' }, steps: [] });
     fake.answers.set(`POST ${base}/builds/b-3:approve`, {});
-    expect(await cloudBuildProvider.review(repository, row({ externalId: 'b-3', workflow: 'deploy-orders-api' }), [], 'rejected', 'wrong image', 'Ada')).toEqual(['deploy-orders-api']);
-    expect(fake.gcp.at(-1)?.body).toEqual({ approvalResult: { decision: 'REJECTED', comment: expect.stringContaining('Sent from wizmoni by Ada') } });
-    await expect(cloudBuildProvider.review(repository, row({ externalId: 'b-1' }), [], 'approved', '', 'Ada')).rejects.toMatchObject({ key: 'delivery.error.cannotApprove' });
+    expect(await cloudBuildProvider.review(repository, row({ externalId: 'b-3', workflow: 'deploy-orders-api' }), [], 'rejected', 'wrong image', 'Wizard')).toEqual(['deploy-orders-api']);
+    expect(fake.gcp.at(-1)?.body).toEqual({ approvalResult: { decision: 'REJECTED', comment: expect.stringContaining('Sent from wizmoni by Wizard') } });
+    await expect(cloudBuildProvider.review(repository, row({ externalId: 'b-1' }), [], 'approved', '', 'Wizard')).rejects.toMatchObject({ key: 'delivery.error.cannotApprove' });
 
     fake.answers.set(`POST ${base}/builds/b-1:retry`, { name: 'operations/2', metadata: { build: { id: 'b-4' } } });
     expect(await cloudBuildProvider.rollback(repository, { row: row({ externalId: 'b-1' }), externalRef: null })).toEqual({ reopened: false, externalId: 'b-4' });

@@ -2,8 +2,11 @@
 
 import { revalidatePath } from '@/services/panel/revalidate';
 import { z } from 'zod';
-import type { ApiConfig, ApiSecret, ClickHouseConfig, ClusterConfig, ClickHouseSecret, EndpointConfig, EndpointSecret, MachineConfig, NatsConfig, NatsSecret, PostgresConfig, PostgresSecret, ProxyConfig, ProxySecret, RedisConfig, RedisSecret, ResourceKind, WebappConfig, WorkerConfig, WorkerSecret, ZitadelConfig, ZitadelSecret } from '@/core/resources/kinds';
+import type { ApiConfig, ApiSecret, ClickHouseConfig, ClusterConfig, ClickHouseSecret, EndpointConfig, EndpointSecret, MachineConfig, NatsConfig, NatsSecret, PostgresConfig, PostgresSecret, ProxyConfig, ProxySecret, RedisConfig, RedisSecret, ResourceKind, ServerHostConfig, WebappConfig, WorkerConfig, WorkerSecret, ZitadelConfig, ZitadelSecret } from '@/core/resources/kinds';
 import { healthEndpointConfig } from '@/core/apis/derive';
+import { dockerGap } from '@/core/docker/errors';
+import type { PlatformInfo } from '@/core/workers/derive';
+import { nothingRuns, readinessReason } from '@/core/workers/instances';
 import { configSchemaFor, isGroup, mergeSecret, RESOURCE_KINDS, SECRET_FIELDS, servesHttp } from '@/core/resources/kinds';
 import { webPages } from '@/core/webapps/derive';
 import { readPage } from '@/core/web/html';
@@ -22,16 +25,18 @@ import { pgQuery, postgresAccess } from '@/services/postgres/client';
 import { forgetPostgres } from '@/services/postgres/monitor';
 import { forgetCertificates } from '@/services/certs/check';
 import { probeRedis } from '@/services/redis/monitor';
+import { managedRedisInstance, managedRedisMetrics } from '@/services/redis/managed';
 import { correctKind, keepKinds } from '@/services/resources/recognition';
 import { CORRECTABLE_KINDS } from '@/core/resources/recognize';
-import { memorystoreInstance, memorystoreMetrics } from '@/services/gcp/memorystore';
 import { apiTraffic } from '@/services/apis/traffic';
 import { hostPlatform } from '@/services/hosts/platform';
 import { siteCheck } from '@/services/proxies/monitor';
 import { readProxyStatus } from '@/services/proxies/status';
+import { leavePlaces } from '@/services/security/block-places';
 import { fetchPage, plainHeaders, webHttp } from '@/services/webapps/read';
 import { readZitadel } from '@/services/zitadel/monitor';
 import { describeError } from '@/core/format/errors';
+import { completePlace } from '@/services/credentials/places';
 
 const inputSchema = z.object({
   kind: z.enum(RESOURCE_KINDS),
@@ -135,8 +140,9 @@ export async function deleteResourceAction(resourceId: string): Promise<void> {
   const user = await requireFeature('resources.manage.delete', { resource: resourceId });
   const resource = await getResourceDraft(resourceId);
   if (!resource) return;
+  const { left } = await leavePlaces({ resourceId }, user.name || user.email);
   await deleteResource(resourceId);
-  await audit('resource.deleted', { name: resource.name }, { projectId: resource.projectId, userId: user.id });
+  await audit('resource.deleted', { name: resource.name, ...(left ? { blockListsLeft: left } : {}) }, { projectId: resource.projectId, userId: user.id });
   revalidatePath('/p', 'layout');
 }
 
@@ -191,6 +197,7 @@ export async function setEntryStreamAction(clusterId: string, input: z.input<typ
 }
 
 type TestLine = TestResult['lines'][number];
+const MEASURED_TRAFFIC: ReadonlySet<ApiConfig['platform']> = new Set(['cloud_run_service', 'aws_ecs', 'aws_lambda', 'azure_container_app', 'azure_app_service']);
 
 async function testWebapp(config: WebappConfig, secret: ApiSecret): Promise<TestLine[]> {
   const pages = webPages(config);
@@ -204,10 +211,24 @@ async function testWebapp(config: WebappConfig, secret: ApiSecret): Promise<Test
   });
 }
 
+function platformLine(info: PlatformInfo, okKey: 'test.platformOk' | 'test.hostOk' = 'test.platformOk'): TestLine[] {
+  if (!info.reachable) {
+    const gap = dockerGap(info.error);
+    return [{ ok: false, key: 'test.platformFail', params: { error: info.error ?? '' } }, ...(gap ? [{ ok: false, key: `platform.gap.${gap}` }] : [])];
+  }
+  if (info.note?.code === 'missing') return [info.note.detail ? { ok: false, key: 'test.platformSimilar', params: { names: info.note.detail } } : { ok: false, key: 'test.platformMissing' }];
+  if (nothingRuns(info)) {
+    const { revision: reason, detail } = readinessReason(info);
+    return [{ ok: false, key: 'test.platformDown', params: { reason, detail } }];
+  }
+  if (info.job) return [{ ok: true, key: 'test.jobOk', params: { running: String(info.instances ?? 0), latest: info.job.latest ?? '—' } }];
+  return [{ ok: true, key: okKey, params: { instances: String(info.instances ?? '—'), revision: info.revision ?? '—' } }];
+}
+
 async function testProxy(config: ProxyConfig, secret: ProxySecret, credentialId: string | null): Promise<TestLine[]> {
   const [status, info, sites] = await Promise.all([
     config.statusUrl ? readProxyStatus(config, secret) : null,
-    hostPlatform(config, credentialId, secret),
+    hostPlatform('proxy', config, credentialId, secret),
     Promise.all(config.sites.slice(0, 10).map(async (site) => ({ site, probe: await probeEndpoint(siteCheck(config, site), {}) }))),
   ]);
   const lines: TestLine[] = [];
@@ -218,7 +239,7 @@ async function testProxy(config: ProxyConfig, secret: ProxySecret, credentialId:
         : { ok: false, key: 'test.proxyStatusFail', params: { error: status.error ?? '' } },
     );
   }
-  if (info) lines.push(info.reachable ? { ok: true, key: 'test.platformOk', params: { instances: String(info.instances ?? '—'), revision: info.revision ?? '—' } } : { ok: false, key: 'test.platformFail', params: { error: info.error ?? '' } });
+  if (info) lines.push(...platformLine(info, 'test.hostOk'));
   for (const { site, probe } of sites) {
     lines.push(probe.ok ? { ok: true, key: 'test.siteOk', params: { site: site.url, status: String(probe.statusCode ?? '—'), latency: String(probe.latencyMs ?? '—') } } : { ok: false, key: 'test.siteFail', params: { site: site.url, error: probe.error ?? '' } });
   }
@@ -240,7 +261,7 @@ async function testZitadel(config: ZitadelConfig, secret: ZitadelSecret, resourc
     lines.push({ ok: true, key: 'test.zitadelToken', params: { name: snapshot.api.name ?? snapshot.api.instanceId ?? '—', version: snapshot.api.version ?? '—' } });
     if (snapshot.api.errors.length) lines.push({ ok: false, key: 'test.zitadelParts', params: { parts: snapshot.api.errors.map((item) => item.part).join(', ') } });
   }
-  if (snapshot.platform) lines.push(snapshot.platform.reachable ? { ok: true, key: 'test.platformOk', params: { instances: String(snapshot.platform.instances ?? '—'), revision: snapshot.platform.revision ?? '—' } } : { ok: false, key: 'test.platformFail', params: { error: snapshot.platform.error ?? '' } });
+  if (snapshot.platform) lines.push(...platformLine(snapshot.platform, 'test.hostOk'));
   return lines;
 }
 
@@ -256,8 +277,11 @@ export async function testResourceAction(projectId: string, input: ResourceFormI
   const parsed = inputSchema.safeParse(input);
   if (!parsed.success) return { ok: false, lines: [{ ok: false, key: 'test.invalidConfig' }] };
   const kind = parsed.data.kind;
-  const config = configSchemaFor(kind).safeParse(parsed.data.config);
-  if (!config.success) return { ok: false, lines: [{ ok: false, key: 'test.invalidConfig' }] };
+  const given = configSchemaFor(kind).safeParse(parsed.data.config);
+  if (!given.success) return { ok: false, lines: [{ ok: false, key: 'test.invalidConfig' }] };
+  const placed = await completePlace(kind, given.data, parsed.data.credentialId, projectId).catch((error: unknown) => ({ problem: describeError(error) }));
+  if (placed && typeof placed === 'object' && 'problem' in placed) return { ok: false, lines: [{ ok: false, key: String(placed.problem) }] };
+  const config = { data: configSchemaFor(kind).parse(placed) };
   const secret = mergeSecret(await storedSecret(resourceId, kind), allowedSecrets(kind, parsed.data.secrets), parsed.data.clearSecrets ?? []);
   const lines: TestResult['lines'] = [];
   try {
@@ -277,20 +301,21 @@ export async function testResourceAction(projectId: string, input: ResourceFormI
       const redis = config.data as RedisConfig;
       let address = redis.address;
       let tls = redis.tls;
-      if (redis.platform === 'gcp_memorystore') {
+      const service = `msg:redis.platform.${redis.platform}`;
+      if (redis.platform !== 'self_managed') {
         try {
-          const { managed, serverCa } = await memorystoreInstance(parsed.data.credentialId ?? null, redis.memorystore, `test:${resourceId ?? 'new'}`);
-          lines.push({ ok: managed.state === 'READY', key: 'test.memorystoreOk', params: { tier: managed.tier ?? '—', state: managed.state ?? '—', version: managed.version ?? '—', size: String(managed.memorySizeGb ?? '—') } });
+          const { managed, serverCa } = await managedRedisInstance(redis, parsed.data.credentialId ?? null, `test:${resourceId ?? 'new'}`);
+          lines.push({ ok: managed.state === 'READY', key: 'test.managedRedisOk', params: { service, tier: managed.tier ?? '—', state: managed.state ?? '—', version: managed.version ?? '—', size: String(managed.memorySizeGb ?? '—') } });
           if (!address && managed.host) address = `${managed.transitEncryption ? 'rediss' : 'redis'}://${managed.host}:${managed.port ?? 6379}`;
           if (serverCa && !tls.ca) tls = { ...tls, ca: serverCa };
-          const metrics = await memorystoreMetrics(parsed.data.credentialId ?? null, redis.memorystore, `test:${resourceId ?? 'new'}`, true);
+          const metrics = await managedRedisMetrics(redis, parsed.data.credentialId ?? null, `test:${resourceId ?? 'new'}`, true);
           lines.push(
             metrics.memoryUsed !== null || metrics.clients !== null
-              ? { ok: true, key: 'test.memorystoreMetrics', params: { clients: String(metrics.clients ?? '—'), memory: metrics.memoryUsed === null ? '—' : `${Math.round(metrics.memoryUsed / 1048576)} MB` } }
-              : { ok: false, key: 'test.memorystoreNoMetrics' },
+              ? { ok: true, key: 'test.managedRedisMetrics', params: { service, clients: String(metrics.clients ?? '—'), memory: metrics.memoryUsed === null ? '—' : `${Math.round(metrics.memoryUsed / 1048576)} MB` } }
+              : { ok: false, key: 'test.managedRedisNoMetrics', params: { service } },
           );
         } catch (error) {
-          lines.push({ ok: false, key: 'test.memorystoreFail', params: { error: describeError(error) } });
+          lines.push({ ok: false, key: 'test.managedRedisFail', params: { service, error: describeError(error) } });
         }
       }
       if (address) {
@@ -298,7 +323,7 @@ export async function testResourceAction(projectId: string, input: ResourceFormI
         lines.push(
           probe.ok
             ? { ok: true, key: 'test.redisOk', params: { version: probe.version ?? '?', role: probe.role ?? '?', latency: String(probe.latencyMs ?? '—') } }
-            : { ok: redis.platform === 'gcp_memorystore', key: 'test.redisFail', params: { error: probe.error ?? '' } },
+            : { ok: redis.platform !== 'self_managed', key: 'test.redisFail', params: { error: probe.error ?? '' } },
         );
       }
     } else if (kind === 'clickhouse') {
@@ -336,7 +361,7 @@ export async function testResourceAction(projectId: string, input: ResourceFormI
       }
     } else if (kind === 'machine') {
       try {
-        const { reading, latencyMs } = await readMachine(config.data as MachineConfig);
+        const { reading, latencyMs } = await readMachine(config.data as MachineConfig, parsed.data.credentialId ?? null);
         lines.push({ ok: true, key: 'test.machineOk', params: { name: reading.name || '—', containers: String(reading.containers.length), latency: String(latencyMs) } });
       } catch (error) {
         lines.push({ ok: false, key: 'test.machineFail', params: { error: describeError(error) } });
@@ -356,11 +381,7 @@ export async function testResourceAction(projectId: string, input: ResourceFormI
       if (worker.platform === 'none') lines.push({ ok: true, key: 'test.noPlatform' });
       else {
         const info = await platformInfo(worker, parsed.data.credentialId ?? null, secret as WorkerSecret);
-        lines.push(
-          info.reachable
-            ? { ok: true, key: 'test.platformOk', params: { instances: String(info.instances ?? '—'), revision: info.revision ?? '—' } }
-            : { ok: false, key: 'test.platformFail', params: { error: info.error ?? '' } },
-        );
+        lines.push(...platformLine(info));
       }
     } else if (servesHttp(kind)) {
       const api = config.data as ApiConfig;
@@ -368,17 +389,15 @@ export async function testResourceAction(projectId: string, input: ResourceFormI
       if (api.platform === 'none') lines.push({ ok: true, key: 'test.noPlatform' });
       else {
         const info = await platformInfo(api, parsed.data.credentialId ?? null, apiSecret);
-        lines.push(
-          info.reachable
-            ? { ok: true, key: 'test.platformOk', params: { instances: String(info.instances ?? '—'), revision: info.revision ?? '—' } }
-            : { ok: false, key: 'test.platformFail', params: { error: info.error ?? '' } },
-        );
-        if (api.platform === 'cloud_run_service' && info.reachable) {
+        lines.push(...platformLine(info));
+        if (MEASURED_TRAFFIC.has(api.platform) && info.reachable) {
           const traffic = await apiTraffic(`test:${resourceId ?? 'new'}`, api, parsed.data.credentialId ?? null);
           lines.push(
             traffic.traffic
               ? { ok: true, key: 'test.trafficOk', params: { rate: traffic.traffic.requestRate.toFixed(2), p95: traffic.traffic.latency.p95 === null ? '—' : String(Math.round(traffic.traffic.latency.p95)) } }
-              : { ok: false, key: 'test.trafficFail', params: { error: traffic.error ?? '' } },
+              : traffic.error
+                ? { ok: false, key: 'test.trafficFail', params: { error: traffic.error } }
+                : { ok: true, key: 'test.trafficNone' },
           );
         }
       }
@@ -403,6 +422,10 @@ export async function testResourceAction(projectId: string, input: ResourceFormI
         const days = Math.floor((probe.certificate.validTo - Date.now()) / 86_400_000);
         lines.push({ ok: days > 14, key: 'test.certificate', params: { days: String(days), issuer: probe.certificate.issuer } });
       }
+    }
+    if (kind === 'nats' || kind === 'redis' || kind === 'clickhouse' || kind === 'postgres') {
+      const where = await hostPlatform(kind, config.data as ServerHostConfig, parsed.data.credentialId ?? null, secret);
+      if (where) lines.push(...platformLine(where, 'test.hostOk'));
     }
   } catch (error) {
     lines.push({ ok: false, key: 'test.platformFail', params: { error: describeError(error) } });

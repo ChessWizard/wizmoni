@@ -1,6 +1,7 @@
 import { isPeriodicAnalysis } from '@/core/claude/periodic';
 import type { AnalysisKind, Effort, OutputLanguage } from '@/core/claude/prompts';
 import { ANALYSIS_KINDS, EFFORTS, isOutputLanguage } from '@/core/claude/prompts';
+import { textProblem } from '@/core/claude/text';
 import { securitySubjectSchema } from '@/core/security/subjects';
 import { prisma } from '@/services/db/client';
 import { copyAnalysisFiles } from '@/services/files/store';
@@ -14,8 +15,6 @@ export interface CallPick {
   effort?: Effort | null;
   language?: OutputLanguage | null;
 }
-
-export const QUESTION_LIMIT = 2000;
 
 export type Started = { id: string; reused: boolean } | { error: string };
 
@@ -63,7 +62,8 @@ export async function askAboutFinding(input: { findingId: string; userId: string
 export async function followUpAnalysis(input: { analysisId: string; question: string; userId: string; pick?: CallPick | null; files?: readonly string[] }): Promise<Started> {
   const question = input.question.trim();
   if (!question && !input.files?.length) return { error: 'claudeAsk.error.empty' };
-  if (question.length > QUESTION_LIMIT) return { error: 'claudeAsk.error.long' };
+  const long = textProblem(question);
+  if (long) return { error: long };
   const parent = await prisma.analysis.findUnique({ where: { id: input.analysisId } });
   if (!parent) return { error: 'claudeAsk.error.missing' };
   if (!isAnalysisKind(parent.kind) || isPeriodicAnalysis((parent.input as StoredInput | null)?.periodic)) return { error: 'claudeAsk.error.kind' };

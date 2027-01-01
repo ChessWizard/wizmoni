@@ -1,11 +1,13 @@
 import type { DeliveryState } from '../whatsapp/events';
-import type { OutCard, OutHeader, OutMessage, OutOption, OutTemplateButton } from './message';
+import type { TemplateVoice } from './compose-template';
+import { addressOf, buttonKey, loginOut, mediaAddress, templateOut } from './compose-template';
+import type { OutCard, OutHeader, OutMessage, OutOption, OutTemplate } from './message';
 import { simplerOf } from './message';
 import type { FlowAction, FlowCard, FlowCondition, FlowDefinition, FlowHeader, FlowOption, FlowStep, FlowView, FormField, RequestMethod, StepOf } from './model';
-import { WA, formOf, optionsOf, secretVariables, stepById, waitsForChoice } from './model';
+import { WA, formOf, optionsOf, secretVariables, stepById, takesOrders, waitsForAnswer, waitsForChoice } from './model';
 import { closedSaying } from './schedule';
 import type { Lookup, TextFormat } from './text';
-import { clip, codeFrom, fill, foldText, hasWord, isWord, numbered, plainValue, readPath, wordKey } from './text';
+import { clip, codeFrom, fill, foldText, hasWord, isWord, plainValue, readPath, urlTail, wordKey } from './text';
 
 export const RUN_STATUSES = ['active', 'done', 'stopped', 'expired', 'handoff', 'failed', 'replaced'] as const;
 export type RunStatus = (typeof RUN_STATUSES)[number];
@@ -119,7 +121,7 @@ export type FlowInput =
   | { type: 'form'; token: string; values: Record<string, unknown>; at?: number }
   | { type: 'location'; lat: number; lng: number; address: string }
   | { type: 'contact'; name: string; phone: string }
-  | { type: 'order'; items: string; total: string }
+  | { type: 'order'; items: string; total: string; note?: string }
   | { type: 'media'; media: string; id: string; caption: string }
   | { type: 'open'; step: string }
   | { type: 'event'; data: unknown }
@@ -138,7 +140,6 @@ export const REPEAT_TAP_MS = 2_000;
 export const MAX_FAILS = 3;
 export const START_KEY = '@start';
 export const OFFER_VAR = 'offer_until';
-export const TRACK_VAR = 'link';
 const MAX_TRAIL = 60;
 const MAX_TAPS = 40;
 const VALUE_MAX = 4000;
@@ -252,12 +253,16 @@ function outHeader(header: FlowHeader, run: FlowRun, env: FlowEnv): OutHeader | 
     const text = say(header.text, run, env);
     return text ? { kind: 'text', text, url: '', filename: '' } : null;
   }
-  const url = fillUrl(header.url, run, env);
+  const url = fileUrl(header.url, run, env);
   return url ? { kind: header.kind, text: '', url, filename: say(header.filename, run, env) } : null;
 }
 
 function fillUrl(url: string, run: FlowRun, env: FlowEnv): string {
-  return fill(url.trim(), lookupOf(run, env), env.format, encodeURIComponent);
+  return fill(url.trim(), lookupOf(run, env), env.format, (value, before, after) => (after ? encodeURIComponent(value) : urlTail(value, before)));
+}
+
+function fileUrl(url: string, run: FlowRun, env: FlowEnv): string {
+  return mediaAddress(url, { say: (text) => say(text, run, env), url: (text) => fillUrl(text, run, env) });
 }
 
 function outOptions(flow: string, step: string, options: readonly FlowOption[], run: FlowRun, env: FlowEnv): OutOption[] {
@@ -265,24 +270,20 @@ function outOptions(flow: string, step: string, options: readonly FlowOption[], 
 }
 
 function outCards(step: { id: string }, cards: readonly FlowCard[], links: boolean, flow: string, run: FlowRun, env: FlowEnv): OutCard[] {
-  return cards.map((card) => {
-    const slots = numbered(card.text).slots;
-    const linked = numbered(card.linkUrl.trim()).slots;
-    return {
-      title: say(card.title, run, env),
-      video: card.video,
-      url: fillUrl(card.url, run, env),
-      text: say(card.text, run, env),
-      values: slots.map((slot) => say(slot.raw, run, env)),
-      options: links ? [] : outOptions(flow, step.id, card.options, run, env),
-      link: card.linkUrl.trim() ? { label: say(card.linkLabel, run, env), url: fillUrl(card.linkUrl, run, env), value: linked.length ? say(linked[0].raw, run, env) : null } : null,
-    };
-  });
+  return cards.map((card) => ({
+    title: say(card.title, run, env),
+    video: card.video,
+    url: fileUrl(card.url, run, env),
+    text: say(card.text, run, env),
+    values: [],
+    options: links ? [] : outOptions(flow, step.id, card.options, run, env),
+    link: card.linkUrl.trim() ? { label: say(card.linkLabel, run, env), url: fillUrl(card.linkUrl, run, env), value: null } : null,
+  }));
 }
 
 function mediaOut(header: FlowHeader, text: string, run: FlowRun, env: FlowEnv): OutMessage | null {
   if (header.kind === 'none' || header.kind === 'text') return null;
-  const url = fillUrl(header.url, run, env);
+  const url = fileUrl(header.url, run, env);
   return url ? { type: 'media', media: header.kind, url, text, filename: say(header.filename, run, env) } : null;
 }
 
@@ -346,45 +347,25 @@ export function composeMessage(step: StepOf<'message'>, flow: FlowView, run: Flo
   }
 }
 
-export function composeTemplate(step: StepOf<'template'>, flow: FlowView, run: FlowRun, env: FlowEnv): OutMessage {
-  const body = numbered(step.text.trim());
-  const head = step.header.kind === 'text' ? numbered(step.header.text.trim()) : null;
-  const buttons: OutTemplateButton[] = step.buttons.map((button) => {
-    const label = say(button.label, run, env);
-    if (button.type === 'reply') return { type: 'reply', label, id: optionKey(flow.id, step.id, button.id) };
-    if (button.type === 'copy') return { type: 'copy', label, value: say(button.value, run, env) };
-    if (button.type === 'phone') return { type: 'phone', label, phone: button.phone.trim() };
-    if (button.type === 'contact') return { type: 'contact', label };
-    if (button.type === 'form') return { type: 'form', label, token: optionKey(flow.id, step.id, run.id) };
-    if (button.track) {
-      const url = env.link('open', step.id, button.id);
-      return { type: 'link', label, url, name: TRACK_VAR, value: url.slice(url.lastIndexOf('/') + 1) };
-    }
-    const { slots } = numbered(button.url.trim());
-    return { type: 'link', label, url: fillUrl(button.url, run, env), name: slots[0]?.name ?? '', value: slots.length ? say(slots[0].raw, run, env) : null };
-  });
-  const code = step.category === 'authentication' ? say(step.code, run, env) : null;
+function templateVoice(step: StepOf<'template'>, flow: string, run: FlowRun, env: FlowEnv): TemplateVoice {
   return {
-    type: 'template',
-    name: step.template.trim(),
-    language: step.language,
-    category: step.category,
-    header: outHeader(step.header, run, env),
-    headerValues: head ? head.slots.map((slot) => ({ name: slot.name, value: say(slot.raw, run, env) })) : [],
-    text: say(step.text, run, env),
-    values: body.slots.map((slot) => ({ name: slot.name, value: say(slot.raw, run, env) })),
-    named: step.named,
-    footer: step.footer.trim(),
-    buttons,
-    cards: outCards(step, step.cards, false, flow.id, run, env),
-    offer: step.offer.trim() ? { text: step.offer.trim(), until: step.offerMinutes ? Number(run.state.vars[OFFER_VAR]) || env.now() + step.offerMinutes * 60_000 : null } : null,
-    code,
+    say: (text) => say(text, run, env),
+    url: (text) => fillUrl(text, run, env),
+    reply: (id) => optionKey(flow, step.id, id),
+    tracked: (button) => env.link('open', step.id, button),
+    token: optionKey(flow, step.id, run.id),
+    until: step.offerMinutes ? Number(run.state.vars[OFFER_VAR]) || env.now() + step.offerMinutes * 60_000 : null,
   };
 }
 
+export function composeTemplate(step: StepOf<'template'>, flow: FlowView, run: FlowRun, env: FlowEnv): OutTemplate {
+  return templateOut(step, templateVoice(step, flow.id, run, env));
+}
+
 export function destinationOf(run: FlowRun, step: FlowStep, part: string, env: FlowEnv): string {
-  const url = step.kind === 'message' && step.action.type === 'link' ? step.action.url : step.kind === 'template' ? (step.buttons.find((button) => button.id === part)?.url ?? '') : '';
-  return fillUrl(url, run, env);
+  if (step.kind === 'message') return step.action.type === 'link' ? fillUrl(step.action.url, run, env) : '';
+  const button = step.kind === 'template' ? step.buttons.find((item) => item.id === part) : undefined;
+  return button && step.kind === 'template' ? addressOf(button.url, buttonKey(button.id), step, templateVoice(step, run.state.flow, run, env)).url : '';
 }
 
 export function formFields(step: StepOf<'form'>): FormField[] {
@@ -533,7 +514,7 @@ export function composeRequest(step: StepOf<'request'>, run: FlowRun, env: FlowE
   const lookup = lookupOf(run, env);
   return {
     method: step.method,
-    url: fillUrl(step.url, run, env),
+    url: fill(step.url.trim(), lookup, env.format, encodeURIComponent),
     headers: step.headers.filter((header) => header.name.trim()).map((header) => ({ name: header.name.trim(), value: fill(header.value, lookup, env.format).replace(/[\r\n]+/g, ' ').trim() })),
     body: step.method === 'GET' || step.method === 'DELETE' ? '' : fill(step.body, lookup, env.format, jsonText).trim(),
   };
@@ -580,7 +561,7 @@ function* perform(run: FlowRun, step: FlowStep, flow: FlowView, env: FlowEnv): P
       if (step.offerMinutes) store(run, OFFER_VAR, String(env.now() + step.offerMinutes * 60_000));
       const sent = yield* deliver(run, step, [composeTemplate(step, flow, run, env)], env);
       if (!sent) return step.onFail || broken(run);
-      if (waitsForChoice(step) || step.buttons.some((button) => button.type === 'form' || button.type === 'contact')) return wait(run, step, 'choice', deadline(step, env));
+      if (waitsForChoice(step) || waitsForAnswer(step)) return wait(run, step, !waitsForChoice(step) && takesOrders(step) ? 'order' : 'choice', deadline(step, env));
       return step.next;
     }
     case 'branch':
@@ -625,7 +606,7 @@ function* perform(run: FlowRun, step: FlowStep, flow: FlowView, env: FlowEnv): P
       state.check = { step: step.id, code, until: env.now() + step.minutes * 60_000, left: step.tries };
       const outs: OutMessage[] = [
         step.template.trim()
-          ? { type: 'template', name: step.template.trim(), language: step.language, category: 'authentication', header: null, headerValues: [], text: '', values: [], named: false, footer: '', buttons: [], cards: [], offer: null, code }
+          ? loginOut(step.template, step.language, '', code)
           : { type: 'text', text: env.words.codeText.replace('{code}', code) },
         verifyOut(step, run, env),
       ];
@@ -1073,7 +1054,8 @@ export function* repeat(run: FlowRun, env: FlowEnv): Play {
 }
 
 function namedItems(items: string, definition: FlowDefinition | undefined): string {
-  const names = new Map((definition?.steps ?? []).flatMap((step) => (step.kind === 'message' && step.action.type === 'products' ? step.action.items.filter((item) => item.name).map((item) => [item.id, item.name] as const) : [])));
+  const listed = (step: FlowStep) => (step.kind === 'message' && step.action.type === 'products' ? step.action.items : step.kind === 'template' ? step.products : []);
+  const names = new Map((definition?.steps ?? []).flatMap(listed).flatMap((item) => (item.name ? [[item.id, item.name] as const] : [])));
   return items
     .split(', ')
     .map((entry) => {
@@ -1171,7 +1153,8 @@ export function* receive(run: FlowRun, input: FlowInput, env: FlowEnv): Play<Out
       state.answer = namedItems(input.items, at?.flow.definition);
       store(run, 'order_items', state.answer);
       store(run, 'order_total', input.total);
-      if (state.waiting?.for !== 'order' || !at || !('next' in at.step)) return yield* offScript(run, env);
+      store(run, 'order_note', input.note ?? '');
+      if (!at || !takesOrders(at.step) || !(state.waiting?.for === 'order' || state.waiting?.for === 'choice') || !('next' in at.step)) return yield* offScript(run, env);
       yield* enter(run, at.step.next, env);
       return 'handled';
     case 'open':

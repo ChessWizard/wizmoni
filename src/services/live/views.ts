@@ -20,6 +20,7 @@ import { workSummary } from '@/core/system/model';
 import { prisma } from '@/services/db/client';
 import { listRelations } from '@/services/relations/repo';
 import { listResources } from '@/services/resources/repo';
+import type { PlatformInfo } from '@/core/workers/derive';
 import { peekLive } from './cache';
 
 /** What the screens poll: the latest state of resources, shaped for drawing. */
@@ -37,6 +38,8 @@ export interface ResourceLive {
   error: string | null;
   latencyMs: number | null;
   derived: ResourceDerived | null;
+  /** Where a server runs and how that goes, while the server itself has never answered. */
+  place: PlatformInfo | null;
   /** The last values of the keys a resource screen draws as sparklines, oldest first. */
   recent: Record<string, number[]>;
 }
@@ -130,6 +133,7 @@ function sparkKeys(derived: ResourceDerived | null): string[] {
       'api.request_rate',
       'api.error_pct',
       'api.latency_p95',
+      'api.latency_mean',
       'api.instances',
       'api.concurrency_pct',
       'health.latency_ms',
@@ -237,6 +241,7 @@ export async function resourceLive(resourceId: string): Promise<ResourceLive | n
     error: state.error,
     latencyMs: state.latencyMs,
     derived: state.derived,
+    place: state.derived ? null : (peekLive(resourceId)?.place ?? null),
     recent,
   };
 }
@@ -392,7 +397,7 @@ function headline(derived: ResourceDerived | null): Record<string, number | stri
     instances: derived.instances,
     ackRate: derived.throughput.ackRate,
     arrivalRate: derived.throughput.arrivalRate,
-    backlog: derived.throughput.backlog,
+    backlog: derived.consumes.length ? derived.throughput.backlog : null,
   };
 }
 

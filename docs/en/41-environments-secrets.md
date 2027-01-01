@@ -4,7 +4,7 @@
 
 # Environments and secrets
 
-Keep the settings and secrets of every environment (production, staging, test and so on) in one place, see how they differ, and send them where they are needed: GitHub, GitLab, Cloud Run, Kubernetes, Docker or a `.env` file on a server. Secrets stay encrypted in wizmoni or in a store your team already uses, every change keeps its history, and nothing leaves wizmoni before you have seen what would change.
+Keep the settings and secrets of every environment (production, staging, test and so on) in one place, see how they differ, and send them where they are needed: GitHub, GitLab, Cloud Run, AWS, Azure, Kubernetes, Docker or a `.env` file on a server. Secrets stay encrypted in wizmoni or in a store your team already uses, every change keeps its history, and nothing leaves wizmoni before you have seen what would change.
 
 The page is under **Operate → Environments** in a project.
 
@@ -16,10 +16,10 @@ The page is under **Operate → Environments** in a project.
 | Value | A name and what it holds: a plain **variable** or a **secret** |
 | Target | A place that receives the values of one environment |
 | Delivery | One sending of values to one target: what was added, changed and removed |
-| Secret store | Where the secrets themselves are kept: in wizmoni, in Google Secret Manager or in Vault |
+| Secret store | Where the secrets themselves are kept: in wizmoni, in the secret store of a cloud or in Vault |
 
-1. **Create an environment** and say what kind it is.
-2. **Add its values**: one by one, from a `.env` file, or from a place that already has them.
+1. **Create an environment** and check its kind, which wizmoni reads from the name. It starts empty or with the values of another one.
+2. **Add its values**: one by one, from a `.env` file, from another environment, or from a place that already has them.
 3. **Add a target** and choose which values it gets. Adding a target sends nothing.
 4. **Preview and send.** wizmoni reads what the target has now, shows the difference and sends only that.
 
@@ -43,6 +43,7 @@ The reminder is a suggestion you can change or turn off; when it is due, the val
 
 Each value is checked when it is saved, and the list marks what needs a look (**To check**):
 
+- a name that has no value yet (**Waits for a value**);
 - a secret stored as a plain setting;
 - a test key in production, or a live key anywhere else;
 - the same secret in production and in another environment;
@@ -55,15 +56,23 @@ Keys of well-known providers (Stripe, GitHub, GitLab, Slack, AWS, Google, Anthro
 
 ### Importing a `.env` file
 
-**Import .env** takes a pasted text or a file. It is read in your browser: you see every name with the kind wizmoni suggests, choose what to take, and only then is anything saved. Values that already exist stay as they are unless you tick **Also replace values that already exist**.
+**Import** takes a pasted text or a file. It is read in your browser: you see every name with the kind wizmoni suggests and what importing it would do here, choose what to take, and only then is anything saved. Values that already exist stay as they are unless you tick **Also replace values that already exist**; a replaced value takes the kind you chose in the list.
+
+The download button beside the filters goes the other way: a `.env.example` for your repository, with every name and note, the plain settings with their values and the secrets left empty.
+
+### Starting from another environment
+
+Choose another environment under **Values to start with** when you create one, or later under **Import → Another environment**. Settings arrive with their values. Of the secrets only the names arrive, marked **Waits for a value**, so that each environment gets passwords and keys of its own. A name that waits is not sent to any target.
+
+Tick **Copy the secrets with their values too** when both environments really share them. When the other environment asks for approval, only someone who may change its protection can do that.
 
 ### Comparing environments
 
-**Compare** puts the environments side by side: which names are missing where, and which values differ. Secrets are compared by a fingerprint, so you see that two environments share a secret without seeing the secret.
+**Compare** puts the environments side by side: which names are missing where, and which values differ. Secrets are compared by a fingerprint, so you see that two environments share a secret without seeing the secret. The **+** at a missing name opens the form with the kind, the note and, for a plain setting, the value from the other environment.
 
 ### History
 
-Every saved value is a version with who changed it and when. **Bring back** makes an earlier version the current one again, and **Erase this version** removes what an old version held. An environment holds up to 500 values of up to 48 KB each.
+Every saved value is a version with who changed it and when. **Bring back** makes an earlier version the current one again, and **Erase this version** removes what an old version held. A deleted value goes away with its history; **Choose** above the list marks several to delete them together. An environment holds up to 500 values of up to 48 KB each.
 
 ## Seeing a secret
 
@@ -82,6 +91,10 @@ Someone who signs in only with single sign-on has no password in wizmoni, so the
 | GitHub | Secrets and variables for GitHub Actions, in one GitHub environment (recommended) or for the whole repository | Seals each secret with GitHub's public key before it leaves wizmoni; creates the GitHub environment at the first delivery when it is missing | A connected repository ([Delivery](34-delivery.md)) whose token has the permissions below |
 | GitLab | CI/CD variables with an environment scope | Masks secrets in job logs where GitLab allows it; can give them only to protected branches and tags | A connected GitLab project whose token has the `api` scope and the Maintainer role |
 | Cloud Run | The variables of a service, a job or a worker pool | Changes only the variables of the container; secrets go through Secret Manager and the service gets a reference | A Cloud Run resource whose Google Cloud connection may deploy the service and has `roles/secretmanager.admin` |
+| Amazon ECS | The variables of a service or a scheduled task | Registers a new revision of the task definition; a service rolls to it at once. Secrets go through Secrets Manager or Parameter Store and the definition gets their address | An ECS resource whose AWS connection has the rights of **Scale, deploy and run**, and those of **Keep secrets** for the secrets |
+| AWS Lambda | The variables of a function | Changes the function's variables, and publishes a new version for an alias when you want that | A Lambda resource whose AWS connection has the rights of **Scale, deploy and run** |
+| Azure Container Apps | The variables of an app or a job | Creates a new revision; a secret becomes a secret of the app, or a link to Key Vault | A Container Apps resource whose Azure connection has the rights of **Scale, deploy and run** |
+| Azure App Service | The app settings of an app, a function app or a slot | Changes only the settings you send; Azure restarts the app | An App Service resource whose Azure connection has the rights of **Scale, deploy and run** |
 | Kubernetes | A Secret and a ConfigMap of its own for a workload | Connects both to the workload (`envFrom`) and restarts its pods one after another | A Kubernetes resource whose account may `get`, `create` and `patch` secrets and config maps, and `get` and `patch` the workload |
 | Docker | The variables of a container | Starts a new container with the same settings and stops the old one, because a running container's variables cannot change | A Docker resource |
 | `.env` file on a server | Lines in a file, for Docker Compose, systemd or a shell script | Changes only its own lines over SSH and replaces the file in one step | An SSH key and a user that may write the file |
@@ -92,11 +105,11 @@ A target gets everything in the environment, including values you add later, or 
 ### What happens when you send
 
 1. **Preview and send** reads the target and lists what will be added, changed or removed and why. Values are never shown there, only names.
-2. Cloud Run and Kubernetes check the change themselves first, so a mistake shows before anything changes. Secrets that are not in Secret Manager yet are the exception: Google cannot check them beforehand, and the preview says so.
+2. Cloud Run and Kubernetes check the change themselves first, so a mistake shows before anything changes. For AWS and Azure, wizmoni checks it against what is there now. Secrets that are not in Secret Manager or Secrets Manager yet are the exception: nobody can check them beforehand, and the preview says so.
 3. **Send** writes only the differences. A running service restarts to read them.
 4. **Deliveries** keeps who sent what, when and with which result, again without values.
 
-Values at the target that are not managed here are left alone. **Manage them here** brings them into the environment without changing the target; GitHub's secrets and hidden GitLab variables cannot be read back, so add those by hand.
+Values at the target that are not managed here are left alone. **Manage them here** brings them into the environment without changing the target, after an approval if the environment asks for one; GitHub's secrets and hidden GitLab variables cannot be read back, so add those by hand.
 
 wizmoni compares every target with what it sent once an hour. When someone changed a value by hand, the target shows **Changed outside** with the names, and the project gets the notification *Values changed outside wizmoni* ([Notifications](10-notifications.md)).
 
@@ -115,6 +128,12 @@ wizmoni compares every target with what it sent once an hour. When someone chang
 
 **Cloud Run.** **Through Secret Manager** is the default. When the environment keeps its secrets in Google Secret Manager, the service refers to those; otherwise wizmoni writes them into Secret Manager in the service's own project. The service account the service runs as must be allowed to read them (`roles/secretmanager.secretAccessor`). **As plain text** needs no Secret Manager, but everyone who can open the service in Google Cloud can read the values. A delivery creates a new revision; if traffic is fixed to an older one, the preview says so.
 
+**ECS.** **Through Secrets Manager** is the default. The task's *execution role* must be allowed to read the secrets: `secretsmanager:GetSecretValue` or `ssm:GetParameters`, and `kms:Decrypt` with a key of your own. A schedule that names a fixed revision of the task keeps starting the old one, and the preview says so.
+
+**Lambda.** Lambda cannot refer to a secret kept elsewhere: whoever may open the function's settings can read its variables. All of them together may take up to 4 KB. A published version keeps the variables it was published with. If the resource names an alias, wizmoni can publish a new version and point the alias at it.
+
+**Container Apps and App Service.** When the environment keeps its secrets in Azure Key Vault, the app can get a link instead of the value. Its managed identity then needs the role *Key Vault Secrets User* on the vault.
+
 **Docker.** The new container keeps the image, ports, volumes, networks and every other setting. If it does not stay up or its health check fails, wizmoni removes it and starts the old one again. By default the old container is kept, stopped, so you can go back by hand; one that Docker Compose manages is removed instead. For such a container, change the compose or `.env` file as well, or use the `.env` file target instead: the next `docker compose up` brings the compose file's values back. wizmoni cannot replace the container it runs in.
 
 **`.env` file.** wizmoni asks the server for its host key and you confirm it; after that it accepts no other key. Use an SSH key without a passphrase for a user that may write this file and little else. The file keeps its owner and its rights, and a new file can be read only by its owner. Comments and lines that wizmoni did not write stay. The service reads the file the next time it starts.
@@ -123,7 +142,7 @@ wizmoni compares every target with what it sent once an hour. When someone chang
 
 Turn on **Ask for approval** for the environments that matter, usually production. Every change and every delivery then waits until another person with **Configure** on Secrets approves it under **Approvals**:
 
-- The request shows who asks, which names it touches, the new value of plain settings and the note they wrote. The secrets in it are kept encrypted and erased once the request is decided.
+- The request shows who asks, which names it touches, every plain setting with its current and its new value, whether existing values are replaced, and the note they wrote. The secrets in it are kept encrypted and erased once the request is decided.
 - You cannot approve your own change, unless you are the only person in the project who may approve.
 - Approving applies the change at once.
 - An owner can skip the approval by writing a reason, which goes to the audit log.
@@ -138,6 +157,9 @@ Plain variables always stay in wizmoni. Secrets stay there too unless you connec
 |---|---|---|
 | wizmoni (built in) | In wizmoni's database, encrypted with AES-256-GCM and `AUTH_SECRET` | Nothing |
 | Google Secret Manager | One secret per value, named `<prefix><environment>-<NAME>`, with a version for every change | A Google Cloud connection with `roles/secretmanager.admin` in the project |
+| AWS Secrets Manager | One secret per value, named `<prefix><environment>/<NAME>`, with a version for every change | An AWS connection with the rights of **Keep secrets** ([The rights a connection needs](48-clouds.md#the-rights-a-connection-needs)). AWS bills each secret by the month |
+| AWS Parameter Store | One encrypted parameter per value (*SecureString*) | The same rights. Free up to 4 KB; a longer value becomes an advanced parameter, which AWS bills |
+| Azure Key Vault | One secret per value, with a version for every change | An Azure connection with the role *Key Vault Secrets Officer* on the vault, and a vault that uses Azure role-based access control |
 | HashiCorp Vault, OpenBao | One document per environment, `<path>/<environment>`, in a key/value engine of version 2 | A token or an AppRole that may create, read and update below the path |
 
 For Vault, a policy like this is enough for the mount `secret` and the path `wizmoni`:
@@ -148,6 +170,8 @@ path "secret/data/wizmoni/*" {
 }
 ```
 
+With an encryption key of your own in AWS, the connection also needs `kms:Decrypt` and `kms:GenerateDataKey`. What wizmoni deletes in Secrets Manager can be brought back for 30 days, in Key Vault for as long as the vault keeps deleted secrets.
+
 wizmoni checks a store before it saves the connection. Choosing another store copies the current value of every secret into it; older versions stay where they were written. When someone changes a secret in the store itself, wizmoni takes the new value over the next time it reads it, as a new version.
 
 ## Servers that fetch values themselves
@@ -157,6 +181,8 @@ Instead of sending values to a server, you can let the server fetch them when it
 ```bash
 umask 077 && curl -fsS -H "Authorization: Bearer $WIZMONI_ENV_KEY" "https://wizmoni.example.com/api/env/pull?format=dotenv" -o .env
 ```
+
+The page writes this command with your address: the one in `WIZMONI_URL`, or the one you opened wizmoni with. **Try the address** asks it the way a server does and says whether wizmoni answers there, or a web server or a sign-in page in front of it.
 
 | `format` | Gives |
 |---|---|
@@ -189,13 +215,17 @@ The assistant can answer questions such as "which secrets are missing in staging
 | *The new container did not stay up, so the old one is running again* | Nothing changed. Read the container's logs, correct the value and send again |
 | *The workload also sets these names itself* | A Kubernetes workload's own `env` wins over the Secret and the ConfigMap. Remove the name from the workload |
 | Google refuses a new revision because of a secret | Give the service's own service account the role `roles/secretmanager.secretAccessor` |
+| New ECS tasks stop with `ResourceInitializationError` | The execution role may not read the secret. Give it the rights above |
+| An Azure app does not start, or shows `@Microsoft.KeyVault(…)` as the value | Its managed identity may not read the vault. Give it the role *Key Vault Secrets User* |
 | GitHub answers 403 | The token lacks one of the permissions above |
+| *Something in front of wizmoni answered instead of it* | A server that fetches its values gets the page of nginx or of a sign-in service. Pass every address under wizmoni's path on to it ([Under a path, behind nginx](15-docker.md#under-a-path-behind-nginx)), and leave `/api/env/pull` out of an extra sign-in: it accepts nobody without a key |
+| *No answer came from the server* | The connection broke, or something in front of wizmoni answered in its place. What you entered stays in the form: check the connection, or sign in again in another tab, and press the button once more |
 | *The saved value cannot be read* | `AUTH_SECRET` has changed since the value was saved. Bring the earlier one back, or enter the values again |
 
 ## Example: production and staging of a shop
 
 1. Create **Staging** and **Production**. For Production, turn on **Ask for approval**.
-2. In Staging, choose **Import .env** and paste the file the team uses today. wizmoni tells secrets and settings apart; correct a kind where it guessed wrong.
+2. In Staging, choose **Import a .env file** and paste the file the team uses today. wizmoni tells secrets and settings apart; correct a kind where it guessed wrong.
 3. Repeat it for Production. **Compare** now shows the names Production lacks and warns that both environments use the same `SESSION_SECRET`. Generate a new one for Staging.
 4. Add a **GitHub** target for each environment, so that only jobs that name it get its values, and a **Cloud Run** target for the API.
 5. **Preview and send.** Staging goes out at once; Production waits in **Approvals** until a colleague approves it.

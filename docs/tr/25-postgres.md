@@ -14,7 +14,7 @@ Bir PostgreSQL kaynağı istatistik görünümleriyle okunur (`pg_stat_database`
 | Kullanıcı, parola | `pg_monitor` rolüne sahip bir kullanıcı süper kullanıcı olmadan tüm oturumları ve istatistikleri görür: `CREATE ROLE wizmoni LOGIN PASSWORD '…'; GRANT pg_monitor TO wizmoni;` |
 | Veritabanı | wizmoni'nin bağlandığı veritabanı. Sunucu geneli değerler (transaction'lar, bağlantılar, replikasyon, wraparound) tüm veritabanlarını, tablo değerleri yalnızca bunu kapsar. |
 | SSL modu | `disable`, `prefer` (sunucu sunuyorsa TLS), `require` (TLS, sertifika denetlenmez) ya da `verify-full` (TLS ve TLS bölümündeki CA'ya göre doğrulanmış sertifika). |
-| Çalıştığı yer | Her sunucu türünde olduğu gibi Compute Engine, Docker, Kubernetes ya da diğer; logların, platform sorularının ve disk snapshot'larının nereden geleceğini belirler. |
+| Çalıştığı yer | Bir makine ya da container (Compute Engine, EC2, Azure sanal makinesi, ECS, Container Apps, Docker, Kubernetes), yönetilen bir veritabanı (Cloud SQL, Amazon RDS ya da Aurora, Azure Database for PostgreSQL) ya da diğer. Logların, platform sorularının ve snapshot'ların nereden geleceğini belirler. |
 
 **Bağlantıyı test et** sürümü, rolü (primary ya da standby), bağlantının TLS kullanıp kullanmadığını ve kullanıcının `pg_monitor` rolü olup olmadığını bildirir.
 
@@ -33,6 +33,19 @@ PostgreSQL 10 ve sonrası okunur. `pg_stat_statements` kuruluysa en pahalı sorg
 | En büyük tablolar, veritabanları, sorgular | Beş dakikada bir okunur: boyutlar, ölü satır payı, son autovacuum, veritabanı başına XID yaşı ve toplam süresi en yüksek sorgular. |
 
 Geçmiş grafikleri transaction'ları, satırları, önbellek isabetini, bağlantıları, süreleri, WAL ve geçici baytları ve replikasyon gecikmesini tutar.
+
+## Bulutun çalıştırdığı PostgreSQL
+
+Cloud SQL, Amazon RDS ve Aurora ile Azure Database for PostgreSQL sunucuyu senin yerine çalıştırır. **Çalıştığı yer** altında servisi, o bulutun bağlantısıyla seç; sayfaya bir **Yönetilen servis** paneli gelir:
+
+- durum, boyut ve sürüm, depolama ve kendiliğinden büyüyüp büyümediği, başka bölgedeki yedek sunucu, okuma replikaları;
+- otomatik yedekler, ne kadar saklandıkları ve veritabanının ne kadar geriye dönebileceği;
+- bakım penceresi ve bulutun planladıkları;
+- genel adres, her adresin bağlanıp bağlanamadığı, TLS, şifreleme ve silinmeye karşı koruma.
+
+İşlemci, bellek ve depolama bulutun kendi ölçümleridir. Panel yalnızca bulut bağlantısını ister: wizmoni veritabanının kendisine ulaşamadığında, örneğin adresi özel ya da parola yanlışken, sayfa bulutun söylediklerini yine gösterir ve gerisinin neden eksik olduğunu yazar.
+
+Yönetilen servisin snapshot'ları ayrı bir [yedekleme stratejisidir](09-backups.md); loglar da servisten gelir ([Logs Explorer](23-logs.md)).
 
 ## Bulgular
 
@@ -53,6 +66,11 @@ Geçmiş grafikleri transaction'ları, satırları, önbellek isabetini, bağlan
 | `postgres.rollbacks.high` | Geri alınan transaction payı | 1 tx/sn ve üzerinde %10 |
 | `postgres.temp.high` | Saniyede yazılan geçici dosya | 20 MB/sn |
 | `postgres.tables.bloat` | Büyük bir tablodaki ölü satırlar | %20 ve 100.000 satır |
+| `postgres.managed.backups_off` | Otomatik yedeği olmayan yönetilen veritabanı | — |
+| `postgres.managed.open_to_all` | Her adresi içeri alan yönetilen veritabanı | kritik |
+| `postgres.managed.maintenance` | Bulutun veritabanı için planladığı çalışma | bildirim 7 gün, uyarı 1 gün |
+| `postgres.host_disk.high` | Yönetilen veritabanının ya da makinesinin depolama alanı | uyarı %80, kritik %92, 3 toplama |
+| `postgres.not_ready`, `postgres.restarts`, `postgres.host_memory.high` | Çalıştığı container'ın, pod'un ya da makinenin sorunu, yeniden başlamaları ve belleği | [Kurallar](06-findings-rules.md#kurallar) |
 
 Her bulgu, konusunu gösteren Explorer sorusuna bağlanır; bildirimler diğer her kural gibi projenin kanallarını izler ([Bulgular ve kurallar](06-findings-rules.md), [Bildirimler](10-notifications.md)).
 
@@ -64,7 +82,7 @@ SQL konsolu tek bir okuma sorgusunu (`SELECT`, `WITH`, `VALUES`, `TABLE`, `SHOW`
 
 ## Loglar
 
-`logging_collector` açıkken [Logs Explorer](23-logs.md) sunucunun kendi log dosyalarını (`jsonlog` açıksa o, değilse `stderr`) `pg_current_logfile()`, `pg_ls_logdir()` ve `pg_read_file()` ile, en yeniden başlayarak, arama başına en çok 8 MB okur; `DETAIL`, `HINT` ve `STATEMENT` satırlarını mesajlarına ekler. Dosya okumak için süper kullanıcı ya da `GRANT pg_read_server_files TO wizmoni` ile `GRANT EXECUTE ON FUNCTION pg_read_file(text, bigint, bigint) TO wizmoni` gerekir. Toplayıcı kapalıyken loglar sunucunun çalıştığı yerden (Docker, Kubernetes, Cloud Logging) gelir.
+`logging_collector` açıkken [Logs Explorer](23-logs.md) sunucunun kendi log dosyalarını (`jsonlog` açıksa o, değilse `stderr`) `pg_current_logfile()`, `pg_ls_logdir()` ve `pg_read_file()` ile, en yeniden başlayarak, arama başına en çok 8 MB okur; `DETAIL`, `HINT` ve `STATEMENT` satırlarını mesajlarına ekler. Dosya okumak için süper kullanıcı ya da `GRANT pg_read_server_files TO wizmoni` ile `GRANT EXECUTE ON FUNCTION pg_read_file(text, bigint, bigint) TO wizmoni` gerekir. Toplayıcı kapalıyken loglar sunucunun çalıştığı yerden (Docker, Kubernetes, Cloud Logging, RDS'in log dosyaları ya da bir Log Analytics çalışma alanı) gelir.
 
 ## Yedekler
 

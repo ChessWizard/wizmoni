@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useState, useSyncExternalStore, useTransition } from 'react';
-import type { ReactNode } from 'react';
+import { useEffect, useEffectEvent, useState, useSyncExternalStore, useTransition } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslator } from '@/shared/i18n/provider';
 import { copyText } from '@/shared/lib/clipboard';
@@ -10,6 +10,29 @@ import type { IconName } from './icons';
 import { Icon } from './icons';
 
 const noopSubscribe = () => () => undefined;
+
+const openDialogs: symbol[] = [];
+
+export function holdFocus(event: MouseEvent<HTMLElement>): void {
+  if (event.target === event.currentTarget) event.preventDefault();
+}
+
+export function useDialogEscape(open: boolean, onClose: () => void): void {
+  const close = useEffectEvent(onClose);
+  useEffect(() => {
+    if (!open) return;
+    const own = Symbol('dialog');
+    openDialogs.push(own);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented && openDialogs.at(-1) === own) close();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      openDialogs.splice(openDialogs.indexOf(own), 1);
+    };
+  }, [open]);
+}
 
 export function DialogButtons({ form, onCancel, pending = false, disabled = false, icon, label, children }: { form: string; onCancel: () => void; pending?: boolean; disabled?: boolean; icon?: IconName; label: string; children?: ReactNode }) {
   const t = useTranslator();
@@ -44,19 +67,12 @@ export function Modal({
   size?: 'md' | 'lg' | 'xl';
   className?: string;
 }) {
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  useDialogEscape(open, onClose);
   const mounted = useSyncExternalStore(noopSubscribe, () => true, () => false);
   if (!open || !mounted) return null;
   return createPortal(
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className={cn('modal', size === 'lg' && 'modal-lg', size === 'xl' && 'modal-xl', className)} role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
+    <div className="modal-backdrop" onMouseDown={holdFocus} onClick={(event) => event.stopPropagation()}>
+      <div className={cn('modal', size === 'lg' && 'modal-lg', size === 'xl' && 'modal-xl', className)} role="dialog" aria-modal="true">
         <div className="modal-head">
           <h3>{title}</h3>
           <button type="button" className="icon-btn modal-close" onClick={onClose} aria-label="×">

@@ -26,9 +26,9 @@ afterEach(() => {
 
 describe('GitHub client', () => {
   it('sends the token and API version and reads the account', async () => {
-    const calls = stub(() => json({ login: 'ada', name: 'Ada' }, 200, { 'x-oauth-scopes': 'repo', 'github-authentication-token-expiration': '2027-01-15 09:30:00 UTC' }));
+    const calls = stub(() => json({ login: 'wizard', name: 'Wizard' }, 200, { 'x-oauth-scopes': 'repo', 'github-authentication-token-expiration': '2027-01-15 09:30:00 UTC' }));
     const viewer = await gitHub('ghp_secret-token-value-123456').viewer();
-    expect(viewer).toEqual({ user: { login: 'ada', name: 'Ada' }, scopes: 'repo', expires: '2027-01-15 09:30:00 UTC' });
+    expect(viewer).toEqual({ user: { login: 'wizard', name: 'Wizard' }, scopes: 'repo', expires: '2027-01-15 09:30:00 UTC' });
     expect(calls[0].url).toBe('https://api.github.com/user');
     expect(calls[0].headers).toMatchObject({ Authorization: 'Bearer ghp_secret-token-value-123456', Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'wizmoni' });
   });
@@ -87,7 +87,7 @@ describe('GitHub client', () => {
   it('reads jobs, pending deployments and branches', async () => {
     stub((call) => {
       if (call.url.includes('/jobs')) return json({ total_count: 1, jobs: [{ id: 1, name: 'build', status: 'completed', conclusion: 'success', steps: [{ name: 'checkout', number: 1, status: 'completed', conclusion: 'success' }] }] });
-      if (call.url.includes('/pending_deployments')) return json([{ environment: { id: 11, name: 'production' }, current_user_can_approve: true, reviewers: [{ type: 'User', reviewer: { login: 'ada' } }] }]);
+      if (call.url.includes('/pending_deployments')) return json([{ environment: { id: 11, name: 'production' }, current_user_can_approve: true, reviewers: [{ type: 'User', reviewer: { login: 'wizard' } }] }]);
       if (call.url.includes('/tags')) return json([{ name: 'v1.2.0', commit: { sha: 'abc' } }, { name: 'v1.10.0' }]);
       return json([{ name: 'main', protected: true }, { name: 'dev' }]);
     });

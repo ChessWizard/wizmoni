@@ -293,7 +293,7 @@ describe('refused sign-ins at the data server', () => {
     expect(detectDatabaseLogins([...failed(2, '203.0.113.5'), success], DEFAULT_LIMITS, [], suspects)).toMatchObject({ detail: { failures: 42 } });
     expect(detectDatabaseLogins([{ ...success, address: '198.51.100.7' }], DEFAULT_LIMITS, [], suspects)).toBeNull();
     expect(detectDatabaseLogins([success], DEFAULT_LIMITS, [parseRange('203.0.113.5')!], suspects)).toBeNull();
-    const entered: ZitadelEvent = { at: NOW + 10_000, type: 'user.human.password.check.succeeded', label: '', aggregateType: 'user', aggregateId: 'u9', owner: 'o', editorId: 'u9', editorName: 'Ada', sequence: 5, payload: { ip: '203.0.113.5' } } as ZitadelEvent;
+    const entered: ZitadelEvent = { at: NOW + 10_000, type: 'user.human.password.check.succeeded', label: '', aggregateType: 'user', aggregateId: 'u9', owner: 'o', editorId: 'u9', editorName: 'Wizard', sequence: 5, payload: { ip: '203.0.113.5' } } as ZitadelEvent;
     expect(detectIdentity([entered], DEFAULT_LIMITS, [], suspects)).toEqual([expect.objectContaining({ type: 'identity', stage: 'breach', severity: 'CRIT' })]);
     expect(detectIdentity([entered], DEFAULT_LIMITS, [])).toEqual([]);
   });

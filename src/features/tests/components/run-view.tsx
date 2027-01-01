@@ -145,7 +145,7 @@ function LoadPanel({ project, detail }: { project: { slug: string }; detail: Run
         <Kv
           items={[
             [t('tests.run.requests'), format.number(summary.requests)],
-            [t('tests.run.errorPct'), summary.errorPct === null ? '—' : `${format.number(summary.errorPct, 2)}%`],
+            [t('tests.run.errorPct'), summary.errorPct === null ? '—' : format.percent(summary.errorPct / 100, 2)],
             [t('tests.run.p95'), summary.p95 === null ? '—' : `${format.number(summary.p95)} ms`],
             [t('tests.run.peak'), format.rate(summary.peakRps)],
             ...(detail.type === 'stress' ? ([[t('tests.run.breaking'), summary.breakingRps === null ? t('tests.run.notBroken') : format.rate(summary.breakingRps)]] as [string, string][]) : []),

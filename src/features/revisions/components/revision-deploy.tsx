@@ -5,9 +5,11 @@ import { useState, useTransition } from 'react';
 import type { DeployPlan, EnvChange, SplitTarget, TemplateChange } from '@/core/revisions/template';
 import { checkPlan, CURRENT_TEMPLATE } from '@/core/revisions/template';
 import { useAllowed } from '@/features/access/components/access-provider';
-import type { RevisionRow, RevisionsView } from '@/services/revisions/read';
+import type { DeployField, RevisionPlatform, RevisionRow, RevisionsView } from '@/core/revisions/view';
+import { deployFields } from '@/core/revisions/view';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
+import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
 import { ConfirmButton } from '@/shared/ui/interactive';
 import { Chip, Notice, Panel } from '@/shared/ui/primitives';
@@ -17,6 +19,8 @@ import { PasswordInput } from '@/shared/ui/password-input';
 import { SelectBox } from '@/shared/ui/select-box';
 
 type Translator = ReturnType<typeof useTranslator>;
+
+const ABOUT: Partial<Record<RevisionPlatform, MessageKey>> = { aws_ecs: 'revisions.deploy.aboutEcs', aws_lambda: 'revisions.deploy.aboutLambda', azure_container_app: 'revisions.deploy.aboutApp', azure_app_service: 'revisions.deploy.aboutSite' };
 
 function message(t: Translator, error: string): string {
   return /^revisions\.[a-zA-Z.]+$/.test(error) ? t(error as MessageKey) : error;
@@ -57,8 +61,8 @@ export function ChangeList({ changes }: { changes: TemplateChange[] }) {
   );
 }
 
-function splitText(split: SplitTarget[]): string {
-  return split.map((target) => `${target.revision ?? 'latest'} ${target.percent ?? 0}%${target.tag ? ` (${target.tag})` : ''}`).join(' · ');
+function splitText(split: SplitTarget[], percent: (ratio: number) => string): string {
+  return split.map((target) => `${target.revision ?? 'latest'} ${percent((target.percent ?? 0) / 100)}${target.tag ? ` (${target.tag})` : ''}`).join(' · ');
 }
 
 export function RevisionDetail({ resourceId, row, view, onRedeploy }: { resourceId: string; row: RevisionRow; view: RevisionsView; onRedeploy: (revision: string) => void }) {
@@ -125,13 +129,13 @@ export function RevisionDetail({ resourceId, row, view, onRedeploy }: { resource
             {t('revisions.compare')}
           </button>
         ) : null}
-        {allowed('resources.revisions.change') ? (
+        {allowed('resources.revisions.change') && view.abilities.deploy && deployFields(view).has('source') ? (
           <button type="button" className="btn btn-sm" onClick={() => onRedeploy(row.name)}>
             <Icon name="upload" size={14} />
             {t('revisions.redeploy')}
           </button>
         ) : null}
-        {allowed('resources.revisions.change') && view.kind === 'service' ? (
+        {allowed('resources.revisions.change') && view.platform === 'cloud_run' && view.kind === 'service' ? (
           <span className="row">
             <input className="input input-sm mono" style={{ width: 140 }} placeholder={t('revisions.tag.placeholder')} value={tag} onChange={(event) => setTag(event.target.value.trim().toLowerCase())} />
             <ConfirmButton
@@ -211,12 +215,17 @@ function textOrUndefined(value: string): string | undefined {
 
 export function DeployPanel({ resourceId, view, source, onSource }: { resourceId: string; view: RevisionsView; source: string; onSource: (source: string) => void }) {
   const t = useTranslator();
+  const format = useFormat();
   const router = useRouter();
-  const service = view.kind === 'service';
+  const pool = view.kind === 'workerPool';
+  const isRun = view.platform === 'cloud_run';
+  const shown = deployFields(view);
+  const has = (field: DeployField): boolean => shown.has(field);
   const current = view.rows.find((row) => row.current) ?? view.rows[0];
   const [fields, setFields] = useState({ image: '', cpu: '', memory: '', concurrency: '', timeout: '', min: '', max: '', suffix: '', tag: '' });
   const [env, setEnv] = useState<EnvRow[]>([]);
-  const [traffic, setTraffic] = useState<'none' | 'latest'>('none');
+  const [chosen, setTraffic] = useState<'none' | 'latest'>('none');
+  const traffic = has('traffic') ? chosen : 'latest';
   const [restart, setRestart] = useState(false);
   const [checked, setChecked] = useState<Extract<DeployResult, { ok: true }> | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -227,21 +236,21 @@ export function DeployPanel({ resourceId, view, source, onSource }: { resourceId
   };
   const envChanges: EnvChange[] = env.filter((row) => row.name.trim()).map((row) => (row.remove ? { name: row.name.trim(), remove: true } : { name: row.name.trim(), value: row.value }));
   const plan: DeployPlan = {
-    source,
+    source: has('source') ? source : CURRENT_TEMPLATE,
     image: textOrUndefined(fields.image),
     cpu: textOrUndefined(fields.cpu),
     memory: textOrUndefined(fields.memory),
-    concurrency: service ? numberOrUndefined(fields.concurrency) : undefined,
-    timeoutSec: service ? numberOrUndefined(fields.timeout) : undefined,
-    minInstances: service ? numberOrUndefined(fields.min) : undefined,
-    maxInstances: service ? numberOrUndefined(fields.max) : undefined,
+    concurrency: numberOrUndefined(fields.concurrency),
+    timeoutSec: numberOrUndefined(fields.timeout),
+    minInstances: numberOrUndefined(fields.min),
+    maxInstances: numberOrUndefined(fields.max),
     revisionSuffix: textOrUndefined(fields.suffix),
-    tag: service ? textOrUndefined(fields.tag) : undefined,
+    tag: textOrUndefined(fields.tag),
     env: envChanges.length ? envChanges : undefined,
     traffic,
     restart,
   };
-  const invalid = checkPlan(plan, view.kind === 'workerPool' ? 'workerPool' : 'service');
+  const invalid = checkPlan(plan, isRun && !pool ? 'service' : 'workerPool');
   const envNames = current?.config?.env.map((entry) => entry.name) ?? [];
   const input = (key: keyof typeof fields, label: string, placeholder: string, mono = true) => (
     <div className="field">
@@ -252,9 +261,9 @@ export function DeployPanel({ resourceId, view, source, onSource }: { resourceId
   return (
     <Panel title={t('revisions.deploy.title')} icon="upload">
       <div className="stack">
-        <p className="muted small">{t(service ? 'revisions.deploy.about' : 'revisions.deploy.aboutPool')}</p>
+        <p className="muted small">{t(ABOUT[view.platform] ?? (pool ? 'revisions.deploy.aboutPool' : 'revisions.deploy.about'))}</p>
         <div className="form-grid">
-          <div className="field full">
+          {has('source') ? <div className="field full">
             <label htmlFor="deploy-source">{t('revisions.deploy.source')}</label>
             <SelectBox
               id="deploy-source"
@@ -273,21 +282,21 @@ export function DeployPanel({ resourceId, view, source, onSource }: { resourceId
                 </option>
               ))}
             </SelectBox>
-          </div>
+          </div> : null}
           <div className="field full">
             <label htmlFor="deploy-image">{t('revisions.deploy.image')}</label>
             <input id="deploy-image" className="input mono" placeholder={current?.image ?? ''} value={fields.image} onChange={(event) => set('image', event.target.value)} />
           </div>
-          {input('cpu', t('revisions.deploy.cpu'), current?.config?.cpu ?? '1')}
-          {input('memory', t('revisions.deploy.memory'), current?.config?.memory ?? '512Mi')}
-          {service ? input('concurrency', t('revisions.deploy.concurrency'), String(current?.config?.concurrency ?? 80)) : null}
-          {service ? input('timeout', t('revisions.deploy.timeout'), (current?.config?.timeout ?? '300s').replace(/s$/, '')) : null}
-          {service ? input('min', t('revisions.deploy.min'), String(current?.config?.minInstances ?? 0)) : null}
-          {service ? input('max', t('revisions.deploy.max'), String(current?.config?.maxInstances ?? 100)) : null}
-          {input('suffix', t('revisions.deploy.suffix', { name: `${view.resourceName}-…` }), 'v42')}
-          {service ? input('tag', t('revisions.deploy.tag'), 'canary') : null}
+          {has('cpu') ? input('cpu', t('revisions.deploy.cpu'), current?.config?.cpu ?? '1') : null}
+          {has('memory') ? input('memory', t('revisions.deploy.memory'), current?.config?.memory ?? '512Mi') : null}
+          {has('concurrency') ? input('concurrency', t('revisions.deploy.concurrency'), String(current?.config?.concurrency ?? 80)) : null}
+          {has('timeout') ? input('timeout', t('revisions.deploy.timeout'), (current?.config?.timeout ?? '300s').replace(/s$/, '')) : null}
+          {has('min') ? input('min', t('revisions.deploy.min'), String(current?.config?.minInstances ?? 0)) : null}
+          {has('max') ? input('max', t('revisions.deploy.max'), String(current?.config?.maxInstances ?? (isRun ? 100 : 10))) : null}
+          {has('suffix') ? input('suffix', t('revisions.deploy.suffix', { name: `${view.resourceName}${isRun ? '-' : '--'}…` }), 'v42') : null}
+          {has('tag') ? input('tag', t('revisions.deploy.tag'), 'canary') : null}
         </div>
-        <div className="stack">
+        {has('env') ? <div className="stack">
           <span className="label">{t('revisions.deploy.env')}</span>
           <p className="faint xs">{t('revisions.deploy.envAbout')}</p>
           <datalist id="deploy-env-names">
@@ -342,18 +351,22 @@ export function DeployPanel({ resourceId, view, source, onSource }: { resourceId
               {t('revisions.deploy.envAdd')}
             </button>
           </div>
-        </div>
-        <div className="stack">
-          <span className="label">{t(service ? 'revisions.deploy.traffic' : 'revisions.deploy.instances')}</span>
-          <label className="check">
-            <input type="radio" name="deploy-traffic" checked={traffic === 'none'} onChange={() => { setChecked(null); setTraffic('none'); }} />
-            {t(service ? 'revisions.deploy.trafficNone' : 'revisions.deploy.instancesNone')}
-          </label>
-          <label className="check">
-            <input type="radio" name="deploy-traffic" checked={traffic === 'latest'} onChange={() => { setChecked(null); setTraffic('latest'); }} />
-            {t(service ? 'revisions.deploy.trafficLatest' : 'revisions.deploy.instancesLatest')}
-          </label>
-          <label className="check">
+        </div> : null}
+        {has('traffic') || has('restart') ? <div className="stack">
+          {has('traffic') ? (
+            <>
+              <span className="label">{t(pool ? 'revisions.deploy.instances' : 'revisions.deploy.traffic')}</span>
+              <label className="check">
+                <input type="radio" name="deploy-traffic" checked={traffic === 'none'} onChange={() => { setChecked(null); setTraffic('none'); }} />
+                {t(pool ? 'revisions.deploy.instancesNone' : 'revisions.deploy.trafficNone')}
+              </label>
+              <label className="check">
+                <input type="radio" name="deploy-traffic" checked={traffic === 'latest'} onChange={() => { setChecked(null); setTraffic('latest'); }} />
+                {t(pool ? 'revisions.deploy.instancesLatest' : 'revisions.deploy.trafficLatest')}
+              </label>
+            </>
+          ) : null}
+          {has('restart') ? <label className="check">
             <input
               type="checkbox"
               checked={restart}
@@ -363,14 +376,14 @@ export function DeployPanel({ resourceId, view, source, onSource }: { resourceId
               }}
             />
             {t('revisions.deploy.restart')}
-          </label>
-        </div>
+          </label> : null}
+        </div> : null}
         <Notice tone="warn">{t('revisions.deploy.ciNote')}</Notice>
         {invalid ? <span className="error-text xs">{t(invalid)}</span> : null}
         {error ? <Notice tone="crit">{error}</Notice> : null}
         {checked ? (
           <div className="stack">
-            <Notice tone="ok">{t('revisions.deploy.checked', { revision: checked.newRevision ?? t('revisions.deploy.autoName'), split: splitText(checked.split) })}</Notice>
+            <Notice tone="ok">{t(isRun ? 'revisions.deploy.checked' : 'revisions.deploy.checkedOwn', { revision: checked.newRevision ?? t('revisions.deploy.autoName'), split: splitText(checked.split, format.percent) })}</Notice>
             <ChangeList changes={checked.changes} />
           </div>
         ) : null}

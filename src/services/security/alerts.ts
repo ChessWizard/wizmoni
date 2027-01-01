@@ -1,4 +1,5 @@
 import type { Finding } from '@prisma/client';
+import { REPORT_LINK_DAYS } from '@/core/reports/model';
 import { atLeast, severityRank } from '@/core/rules/types';
 import { scanNameParam } from '@/core/security/scans';
 import { prisma } from '@/services/db/client';
@@ -7,6 +8,7 @@ import { setFindingRoute } from '@/services/insights/findings';
 import { notify } from '@/services/notifications/notify';
 import type { ScanReport } from './engine';
 import { onScanFinished } from './engine';
+import { reportLinks } from './report-files';
 import { securitySettings } from './scan';
 
 const LISTED = 8;
@@ -31,12 +33,13 @@ export function newInScan(report: Pick<ScanReport, 'opened' | 'escalated'>, minS
 
 export async function announceScan(report: ScanReport): Promise<void> {
   const { run, notify: settings } = report;
-  if (settings.off) return;
+  if (!settings || settings.off) return;
   const found = newInScan(report, settings.minSeverity);
   const broken = run.status === 'FAILED';
   if (!found.length && !broken && settings.onlyNew) return;
   const [project, channelIds] = await Promise.all([prisma.project.findUnique({ where: { id: run.projectId }, select: { slug: true, name: true } }), chosenChannels(run.projectId, settings.channelIds)]);
   if (!project) return;
+  const files = await reportLinks(run);
   const names = new Map((await prisma.resource.findMany({ where: { id: { in: found.flatMap((finding) => finding.resourceId ?? []) } }, select: { id: true, name: true } })).map((resource) => [resource.id, resource.name]));
   await notify({
     projectId: run.projectId,
@@ -54,6 +57,7 @@ export async function announceScan(report: ScanReport): Promise<void> {
       params: finding.params as Record<string, string | number>,
       resource: (finding.resourceId && names.get(finding.resourceId)) || project.name,
     })),
+    files: files.length ? { titleKey: 'notif.security.scan.files', params: { days: REPORT_LINK_DAYS }, links: files } : undefined,
   });
 }
 

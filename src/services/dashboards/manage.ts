@@ -70,13 +70,14 @@ export async function dashboardOf(projectId: string, id: string): Promise<Dashbo
 
 async function checkRefs(projectId: string, widgets: Widget[]): Promise<void> {
   const refs = widgetRefs(widgets);
-  const [resources, slos, checks, budgets] = await Promise.all([
+  const [resources, slos, checks, budgets, schedules] = await Promise.all([
     refs.resources.length ? prisma.resource.count({ where: { projectId, id: { in: refs.resources } } }) : 0,
     refs.slos.length ? prisma.slo.count({ where: { projectId, id: { in: refs.slos } } }) : 0,
     refs.checks.length ? prisma.syntheticCheck.count({ where: { projectId, id: { in: refs.checks } } }) : 0,
     refs.budgets.length ? prisma.costBudget.count({ where: { projectId, id: { in: refs.budgets } } }) : 0,
+    refs.schedules.length ? prisma.onCallSchedule.count({ where: { projectId, id: { in: refs.schedules } } }) : 0,
   ]);
-  if (resources !== refs.resources.length || slos !== refs.slos.length || checks !== refs.checks.length || budgets !== refs.budgets.length) throw new DashboardError('dashboards.error.source');
+  if (resources !== refs.resources.length || slos !== refs.slos.length || checks !== refs.checks.length || budgets !== refs.budgets.length || schedules !== refs.schedules.length) throw new DashboardError('dashboards.error.source');
 }
 
 function taken(error: unknown): boolean {

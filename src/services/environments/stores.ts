@@ -1,10 +1,11 @@
 import type { SecretStore } from '@prisma/client';
 import type { GcpStoreConfig, VaultStoreConfig } from '@/core/environments/model';
-import { gcpStoreSchema, vaultStoreSchema } from '@/core/environments/model';
+import { awsStoreSchema, azureStoreSchema, gcpStoreSchema, vaultStoreSchema } from '@/core/environments/model';
 import { decryptSecret } from '@/services/auth/crypto';
 import { pool } from '@/services/delivery/providers/http';
 import { GcpError, gcpFetch } from '@/services/gcp/auth';
 import { HttpError, httpJson } from '@/services/net/http';
+import { awsStore, azureStore } from './cloud-stores';
 import { EnvError } from './errors';
 
 export interface StoredRef {
@@ -172,6 +173,8 @@ export function vaultStore(storeId: string, config: VaultStoreConfig, secret: st
 
 export function storeClient(store: Pick<SecretStore, 'id' | 'kind' | 'config' | 'secret' | 'credentialId'>): StoreClient {
   if (store.kind === 'gcp') return gcpStore(store.credentialId, gcpStoreSchema.parse(store.config));
+  if (store.kind === 'aws') return awsStore(store.credentialId, awsStoreSchema.parse(store.config));
+  if (store.kind === 'azure') return azureStore(store.credentialId, azureStoreSchema.parse(store.config));
   const secret = decryptSecret(store.secret);
   if (!secret) throw new EnvError('env.store.error.secret');
   return vaultStore(store.id, vaultStoreSchema.parse(store.config), secret);

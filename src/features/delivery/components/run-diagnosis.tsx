@@ -14,6 +14,7 @@ import { Icon } from '@/shared/ui/icons';
 import { InlineMarkdown } from '@/shared/ui/markdown';
 import type { Tone } from '@/shared/ui/primitives';
 import { ButtonLink, Chip, Notice } from '@/shared/ui/primitives';
+import { ExportMenu } from '@/features/claude-files/components/export-menu';
 import { diagnoseRunAction, runChatAction, runDiagnosesAction } from '../actions';
 import { useErrorText } from './delivery-parts';
 import { settled } from '@/features/assistant/deferred';
@@ -184,8 +185,9 @@ export function RunDiagnosis({ project, runId }: { project: { id: string; slug: 
       {current?.diagnosis ? <DiagnosisBody diagnosis={current.diagnosis} analysisId={current.id} slug={project.slug} /> : null}
       {items && !items.length && !pending ? <p className="small muted" style={{ margin: 0 }}>{allowed('delivery.runs.claude') ? t('delivery.diagnosis.empty') : t('delivery.diagnosis.emptyView')}</p> : null}
       {current?.diagnosis ? (
-        <div className="xs faint">
+        <div className="row wrap xs faint" style={{ gap: 6 }}>
           {t('delivery.diagnosis.meta', { model: current.model ?? '—', time: format.ago(current.at) })}
+          <ExportMenu of="analysis" id={current.id} />
         </div>
       ) : null}
     </section>

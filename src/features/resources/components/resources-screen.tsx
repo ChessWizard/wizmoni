@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useState } from 'react';
 import { useAllowed } from '@/features/access/components/access-provider';
 import useSWR from 'swr';
 import type { ProjectLive, ResourceSummary } from '@/services/live/views';
@@ -8,10 +9,13 @@ import type { KindSuggestion } from '@/services/resources/recognition';
 import { useTranslator } from '@/shared/i18n/provider';
 import { fetchJson } from '@/shared/lib/fetcher';
 import { useFormat } from '@/shared/lib/format';
+import { Icon } from '@/shared/ui/icons';
 import { ResourceMark, variantOf } from '@/shared/ui/tech-logos';
 import { ButtonLink, Empty, PageHead } from '@/shared/ui/primitives';
 import { StatusChip, StatusDot } from '@/shared/ui/status';
 import { CollectLine } from './collect-error';
+import type { LookingConnection } from './discover-dialog';
+import { DiscoverDialog } from './discover-dialog';
 import { KindReview } from './kind-review';
 
 interface Figure {
@@ -154,9 +158,9 @@ function CardFace({ resource, partOf }: { resource: ResourceSummary; partOf?: st
   return (
     <>
       <div className="row spread">
-        <div className="row">
+        <div className="row" style={{ minWidth: 0 }}>
           <ResourceMark kind={resource.kind} platform={resource.headline.platform as string | null | undefined} memberKind={resource.memberKind} variant={variantOf(resource.headline)} size={20} />
-          <h3 className="trunc">{resource.name}</h3>
+          <h3 className="trunc" title={resource.name}>{resource.name}</h3>
         </div>
         <StatusChip status={resource.status} />
       </div>
@@ -215,8 +219,10 @@ function ResourceGroup({ slug, node, figuresOf }: { slug: string; node: Node; fi
   );
 }
 
-export function ResourcesScreen({ project, initial, suggestions }: { project: { id: string; slug: string }; initial: ProjectLive; suggestions: KindSuggestion[] }) {
+export function ResourcesScreen({ project, initial, suggestions, connections, discover }: { project: { id: string; slug: string }; initial: ProjectLive; suggestions: KindSuggestion[]; connections: LookingConnection[]; discover: string | null }) {
   const allowed = useAllowed();
+  const manages = allowed('resources.manage');
+  const [looking, setLooking] = useState(discover !== null && manages);
   const t = useTranslator();
   const figuresOf = useFigures();
   const { data } = useSWR<ProjectLive>(`/api/projects/${project.id}/live`, fetchJson, { refreshInterval: 3000, fallbackData: initial });
@@ -224,11 +230,22 @@ export function ResourcesScreen({ project, initial, suggestions }: { project: { 
   const nodes = treeOf(live.resources);
   const groups = nodes.filter((node) => node.children.length);
   const single = nodes.filter((node) => !node.children.length);
-  const add = allowed('resources.manage') ? <ButtonLink href={`/p/${project.slug}/resources/new`} variant="primary" icon="plus">{t('resources.add')}</ButtonLink> : null;
+  const add = manages ? (
+    <>
+      <button type="button" className="btn" onClick={() => setLooking(true)}>
+        <Icon name="search" size={16} />
+        {t('discover.open')}
+      </button>
+      <ButtonLink href={`/p/${project.slug}/resources/new`} variant="primary" icon="plus">
+        {t('resources.add')}
+      </ButtonLink>
+    </>
+  ) : null;
 
   return (
     <div className="page">
       <PageHead eyebrow={t('nav.section.observe')} title={t('resources.title')} lede={t('resources.lede')} actions={add} />
+      {looking ? <DiscoverDialog project={project} connections={connections} initial={discover} onClose={() => setLooking(false)} /> : null}
       {suggestions.length ? <KindReview projectId={project.id} suggestions={suggestions} /> : null}
       {live.resources.length === 0 ? (
         <div className="panel">

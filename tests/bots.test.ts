@@ -3,7 +3,7 @@ import type { Access } from '@/core/auth/claims';
 import { claimsOf } from '@/core/auth/claims';
 import type { Role } from '@/core/auth/roles';
 import type { GrantInput } from '@/core/bots/model';
-import { ACCESS_SCOPES, BOT_PURPOSES, PURPOSE_SHAPES, ROLE_SCOPES, botConfigSchema, botFormSchema, effectiveAccess, finalReply, grantProblem, grantsSchema, knowledgeSize, primaryOf, roleOfScopes, scopesOfRole } from '@/core/bots/model';
+import { ACCESS_SCOPES, BOT_PERSONA_MAX, BOT_PURPOSES, PURPOSE_SHAPES, ROLE_SCOPES, botConfigSchema, botFormSchema, effectiveAccess, finalReply, grantProblem, grantsSchema, knowledgeSize, primaryOf, roleOfScopes, scopesOfRole } from '@/core/bots/model';
 import { accessLines, authoredTurn, botSystemPrompt, botTurnContext, languageText } from '@/core/bots/prompt';
 import { HAND_OFF_DEFINITION, PROPOSE_TOOL, PUBLIC_STATUS_TOOL, SCOPE_TOOLS, keepFindings, keepIncident, namedResource, scopeOfTool, toolNames, withProject } from '@/core/bots/tools';
 
@@ -17,14 +17,14 @@ const grants: GrantInput[] = [
 describe('bot settings', () => {
   it('fills safe defaults and refuses customer bots that change things or hand off silently', () => {
     expect(botConfigSchema.parse({})).toMatchObject({ persona: '', language: 'auto', tone: 'friendly', answerLength: 'medium', unknownPolicy: 'say', actions: 'none', model: null, effort: null, dailyMessages: 500, contactDailyMessages: 60 });
-    const form = (over: Record<string, unknown>, config: Record<string, unknown> = {}) => botFormSchema.safeParse({ name: 'Ada', ...over, config });
+    const form = (over: Record<string, unknown>, config: Record<string, unknown> = {}) => botFormSchema.safeParse({ name: 'Wizard', ...over, config });
     expect(form({}).success).toBe(true);
     expect(form({ name: ' ' }).error?.issues[0]?.message).toBe('bots.error.name');
     expect(form({ audience: 'external' }, { actions: 'propose' }).error?.issues[0]?.message).toBe('bots.error.externalActions');
     expect(form({}, { unknownPolicy: 'handoff' }).error?.issues[0]?.message).toBe('bots.error.handoffMessage');
     expect(form({}, { unknownPolicy: 'handoff', handoffMessage: 'A colleague will answer.' }).success).toBe(true);
     expect(form({}, { model: 'not a model' }).error?.issues[0]?.message).toBe('bots.error.model');
-    expect(form({}, { persona: 'x'.repeat(6001) }).error?.issues[0]?.message).toBe('bots.error.persona');
+    expect(form({}, { persona: 'x'.repeat(BOT_PERSONA_MAX + 1) }).error?.issues[0]?.message).toBe('bots.error.persona');
   });
 
   it('turns roles into scopes and recognises a preset from its scopes', () => {
@@ -84,9 +84,9 @@ describe('bot persona', () => {
   const config = botConfigSchema.parse({ persona: 'Focus on the payment services.', unknownPolicy: 'handoff', handoffMessage: 'A colleague will reply here soon.' });
 
   it('introduces the bot by its own name and never as the model or the product behind it', () => {
-    const prompt = botSystemPrompt({ name: ' Ada ', description: 'answers payment questions', audience: 'internal', config: botConfigSchema.parse({}), knowledge: [] });
-    expect(prompt.startsWith('You are Ada: answers payment questions.')).toBe(true);
-    expect(prompt).toContain('introduce yourself as Ada');
+    const prompt = botSystemPrompt({ name: ' Wizard ', description: 'answers payment questions', audience: 'internal', config: botConfigSchema.parse({}), knowledge: [] });
+    expect(prompt.startsWith('You are Wizard: answers payment questions.')).toBe(true);
+    expect(prompt).toContain('introduce yourself as Wizard');
     expect(prompt).toContain('Never call yourself Claude');
     expect(prompt).toContain('never name Anthropic, wizmoni or any other product');
     expect(prompt).toContain('say that you are an AI assistant. Never claim to be human.');
@@ -96,7 +96,7 @@ describe('bot persona', () => {
   });
 
   it('adds the hand-off rule, the role text and the knowledge when they are set', () => {
-    const prompt = botSystemPrompt({ name: 'Ada', description: '', audience: 'external', config, knowledge: [{ title: 'Support "hours"', content: 'Weekdays 9 to 6.' }] });
+    const prompt = botSystemPrompt({ name: 'Wizard', description: '', audience: 'external', config, knowledge: [{ title: 'Support "hours"', content: 'Weekdays 9 to 6.' }] });
     expect(prompt).toContain('You talk with customers and other people outside the team.');
     expect(prompt).toContain('call the hand_off tool');
     expect(prompt).toContain('A colleague will reply here soon.');
@@ -171,7 +171,7 @@ describe('bot tools', () => {
 });
 
 describe('bot languages and style', () => {
-  const persona = (config: object) => botSystemPrompt({ name: 'Ada', description: '', audience: 'external', config: botConfigSchema.parse(config), knowledge: [] });
+  const persona = (config: object) => botSystemPrompt({ name: 'Wizard', description: '', audience: 'external', config: botConfigSchema.parse(config), knowledge: [] });
 
   it('keeps the languages in a fixed order without repeats and refuses unknown ones', () => {
     const config = botConfigSchema.parse({ languages: ['de', 'tr', 'de', 'ar'], primaryLanguage: 'ar' });
@@ -204,9 +204,9 @@ describe('bot languages and style', () => {
   });
 
   it('asks for a translated greeting on the first message', () => {
-    const context = botTurnContext({ now: '2026-12-20T10:00:00Z', provider: 'whatsapp', mode: 'chat', audience: 'external', asker: null, access: [], focus: null, live: null, meeting: null, openWith: 'Merhaba, ben Ada!' });
+    const context = botTurnContext({ now: '2026-12-20T10:00:00Z', provider: 'whatsapp', mode: 'chat', audience: 'external', asker: null, access: [], focus: null, live: null, meeting: null, openWith: 'Merhaba, ben Wizard!' });
     expect(context).toContain("This is the person's first message. Open your reply with this greeting");
-    expect(context).toContain('Merhaba, ben Ada!');
+    expect(context).toContain('Merhaba, ben Wizard!');
   });
 
   it('sends the model hand-off text when it answers in the person language', () => {

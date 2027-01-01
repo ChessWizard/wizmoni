@@ -117,7 +117,7 @@ describe.skipIf(!url)('slack bots on PostgreSQL', () => {
     await prisma.resource.create({ data: { projectId: project.id, kind: 'api', name: 'orders-api', config: { url: 'https://orders.example.test' } } });
 
     const { bot, channel, settings } = await makeBot({
-      name: `Ada ${suffix}`,
+      name: `Wizard ${suffix}`,
       audience: 'internal',
       config: { actions: 'apply', contactDailyMessages: 4 },
       grants: [
@@ -144,7 +144,7 @@ describe.skipIf(!url)('slack bots on PostgreSQL', () => {
     await handleSlackMessage(ctx, message({}));
     fake.plan = [];
     const asked = fake.calls[1];
-    expect(asked.system.startsWith(`You are Ada ${suffix}.`)).toBe(true);
+    expect(asked.system.startsWith(`You are Wizard ${suffix}.`)).toBe(true);
     expect(asked.system).toContain('Never call yourself Claude');
     expect(asked.question).toBe('why is it slow?');
     expect(asked.context).toContain(`This conversation is about the project with the slug ${project.slug}`);

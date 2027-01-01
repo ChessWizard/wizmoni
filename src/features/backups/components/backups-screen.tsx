@@ -4,8 +4,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useState, useTransition } from 'react';
 import type { CoverageRow } from '@/core/backups/coverage';
-import type { BackupStrategy } from '@/core/backups/types';
-import { STRATEGY_KEEPS_EVERYTHING } from '@/core/backups/types';
+import type { BackupStrategy, TargetKind } from '@/core/backups/types';
+import { STRATEGY_KEEPS_EVERYTHING, TARGET_CLOUD } from '@/core/backups/types';
+import type { CloudId } from '@/core/providers/registry';
 import { useAllowed } from '@/features/access/components/access-provider';
 import type { BackupRunView } from '@/services/backups/history';
 import type { BackupPlan } from '@/services/backups/runner';
@@ -85,14 +86,24 @@ function VerifyRun({ runId }: { runId: string }) {
 
 const STATUS_TONE = { RUNNING: 'info', SUCCEEDED: 'ok', FAILED: 'crit' } as const;
 
-function TargetDialog({ projectId, credentials, onClose }: { projectId: string; credentials: { id: string; name: string }[]; onClose: () => void }) {
+interface TargetCredential {
+  id: string;
+  name: string;
+  cloud: CloudId;
+}
+
+function TargetDialog({ projectId, credentials, onClose }: { projectId: string; credentials: TargetCredential[]; onClose: () => void }) {
   const t = useTranslator();
-  const [kind, setKind] = useState<'local' | 'gcs' | 'sftp'>('local');
+  const [kind, setKind] = useState<TargetKind>('local');
   const [name, setName] = useState('');
   const [path, setPath] = useState('backups');
   const [bucket, setBucket] = useState('');
   const [prefix, setPrefix] = useState('wizmoni');
-  const [credentialId, setCredentialId] = useState<string>(credentials[0]?.id ?? '');
+  const [account, setAccount] = useState('');
+  const [container, setContainer] = useState('');
+  const [chosenCredential, setCredentialId] = useState('');
+  const fitting = credentials.filter((credential) => credential.cloud === TARGET_CLOUD[kind]);
+  const credentialId = fitting.some((credential) => credential.id === chosenCredential) ? chosenCredential : (fitting[0]?.id ?? '');
   const [host, setHost] = useState('');
   const [port, setPort] = useState(22);
   const [username, setUsername] = useState('');
@@ -133,9 +144,11 @@ function TargetDialog({ projectId, credentials, onClose }: { projectId: string; 
             const result =
               kind === 'local'
                 ? await saveTargetAction(projectId, { kind, name, config: { path, encrypt }, secret })
-                : kind === 'gcs'
+                : kind === 'gcs' || kind === 's3'
                   ? await saveTargetAction(projectId, { kind, name, config: { bucket, prefix, encrypt }, credentialId: credentialId || null, secret })
-                  : await saveTargetAction(projectId, { kind, name, config: { host, port, username, path: remotePath, hostKeys, encrypt }, secret });
+                  : kind === 'azblob'
+                    ? await saveTargetAction(projectId, { kind, name, config: { account, container, prefix, encrypt }, credentialId: credentialId || null, secret })
+                    : await saveTargetAction(projectId, { kind, name, config: { host, port, username, path: remotePath, hostKeys, encrypt }, secret });
             if (result?.error) setError(result.error);
             else onClose();
           });
@@ -147,6 +160,8 @@ function TargetDialog({ projectId, credentials, onClose }: { projectId: string; 
           options={[
             { value: 'local', label: t('backup.target.local') },
             { value: 'gcs', label: t('backup.target.gcs') },
+            { value: 's3', label: t('backup.target.s3') },
+            { value: 'azblob', label: t('backup.target.azblob') },
             { value: 'sftp', label: t('backup.target.sftp') },
           ]}
         />
@@ -162,26 +177,41 @@ function TargetDialog({ projectId, credentials, onClose }: { projectId: string; 
               <span className="hint">{t('backup.field.pathHint')}</span>
             </div>
           ) : null}
-          {kind === 'gcs' ? (
+          {TARGET_CLOUD[kind] ? (
             <>
-              <div className="field">
-                <label htmlFor="bt-bucket">{t('backup.field.bucket')}</label>
-                <input id="bt-bucket" className="input mono" value={bucket} onChange={(event) => setBucket(event.target.value)} required />
-              </div>
+              {kind === 'azblob' ? (
+                <>
+                  <div className="field">
+                    <label htmlFor="bt-account">{t('backup.field.account')}</label>
+                    <input id="bt-account" className="input mono" value={account} onChange={(event) => setAccount(event.target.value.toLowerCase())} pattern="[a-z0-9]{3,24}" required />
+                    <span className="hint">{t('backup.field.accountHint')}</span>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="bt-container">{t('backup.field.container')}</label>
+                    <input id="bt-container" className="input mono" value={container} onChange={(event) => setContainer(event.target.value)} required />
+                  </div>
+                </>
+              ) : (
+                <div className="field">
+                  <label htmlFor="bt-bucket">{t('backup.field.bucket')}</label>
+                  <input id="bt-bucket" className="input mono" value={bucket} onChange={(event) => setBucket(event.target.value)} required />
+                </div>
+              )}
               <div className="field">
                 <label htmlFor="bt-prefix">{t('backup.field.prefix')}</label>
                 <input id="bt-prefix" className="input mono" value={prefix} onChange={(event) => setPrefix(event.target.value)} />
               </div>
               <div className="field">
-                <label htmlFor="bt-cred">{t('resources.field.credential')}</label>
+                <label htmlFor="bt-cred">{t('resources.field.cloudConnection', { cloud: t(`provider.${TARGET_CLOUD[kind] ?? 'gcp'}`) })}</label>
                 <SelectBox id="bt-cred" className="select" value={credentialId} onChange={(event) => setCredentialId(event.target.value)}>
-                  <option value="">{t('resources.field.noCredential')}</option>
-                  {credentials.map((credential) => (
+                  {fitting.length ? null : <option value="">{t('resources.field.noCloudConnection')}</option>}
+                  {fitting.map((credential) => (
                     <option key={credential.id} value={credential.id}>
                       {credential.name}
                     </option>
                   ))}
                 </SelectBox>
+                {kind === 'gcs' ? null : <span className="hint">{t(kind === 's3' ? 'backup.field.s3Rights' : 'backup.field.azblobRights')}</span>}
               </div>
             </>
           ) : null}
@@ -368,7 +398,7 @@ export interface BackupScreenData {
   resources: BackupResourceOption[];
   coverage: CoverageRow[];
   resourceFilter: { id: string; name: string } | null;
-  credentials: { id: string; name: string }[];
+  credentials: TargetCredential[];
 }
 
 export function BackupsScreen({ project, data, inside = false }: { project: { id: string; slug: string }; data: BackupScreenData; inside?: boolean }) {

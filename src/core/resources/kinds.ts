@@ -117,19 +117,54 @@ export const httpAuthSchema = z.object({
 export type HttpAuthConfig = z.infer<typeof httpAuthSchema>;
 export const HTTP_AUTH_DEFAULT: HttpAuthConfig = { mode: 'none', username: '', headerName: '' };
 
+/** Managed databases: the cloud runs the server, so what is known of its machine comes from the cloud. */
+export const DATABASE_HOSTS = ['cloud_sql', 'aws_rds', 'azure_postgres'] as const;
+export const VM_HOSTS = ['gce', 'aws_ec2', 'azure_vm'] as const;
+export type VmHost = (typeof VM_HOSTS)[number];
+
 /**
- * Where a server runs: a Compute Engine VM, a Docker container, a Kubernetes workload, or
- * somewhere wizmoni has no way into. It decides what the explorer, the logs, certificates and
- * backups can reach beyond the server's own protocol; the resource's credential is the way in.
+ * Where a server runs: a virtual machine or a container service of a cloud, a Docker container,
+ * a Kubernetes workload, a managed database, or somewhere wizmoni has no way into. It decides
+ * what the explorer, the logs, certificates and backups can reach beyond the server's own
+ * protocol; the resource's credential is the way in.
  */
-export const SERVER_HOSTS = ['gce', 'docker', 'kubernetes', 'other'] as const;
+export const SERVER_HOSTS = ['gce', 'docker', 'kubernetes', 'aws_ec2', 'aws_ecs', 'azure_vm', 'azure_container_app', ...DATABASE_HOSTS, 'other'] as const;
 export type ServerHost = (typeof SERVER_HOSTS)[number];
-export const NATS_HOSTS = SERVER_HOSTS;
 export const KUBERNETES_WORKLOADS = ['deployment', 'statefulset'] as const;
 export const WORKER_KUBERNETES_WORKLOADS = ['deployment', 'statefulset', 'cronjob'] as const;
 export type WorkerKubernetesWorkload = (typeof WORKER_KUBERNETES_WORKLOADS)[number];
 
-/** Where a service runs, read the same way whatever the service does: a Cloud Run service or worker pool, a Kubernetes workload, a Docker container. */
+/** Anything of AWS: its region, its name there, and the cluster of an ECS service or task. An EC2 instance goes by its id or its Name tag. */
+const awsTargetSchema = z.object({
+  region: z.string().trim().default(''),
+  cluster: z.string().trim().default(''),
+  name: z.string().trim().default(''),
+});
+export type AwsTarget = z.infer<typeof awsTargetSchema>;
+export const AWS_TARGET_DEFAULT: AwsTarget = { region: '', cluster: '', name: '' };
+
+/** Anything of Azure: its subscription, its resource group and its name. */
+const azureTargetSchema = z.object({
+  subscription: z.string().trim().default(''),
+  group: z.string().trim().default(''),
+  name: z.string().trim().default(''),
+});
+export type AzureTarget = z.infer<typeof azureTargetSchema>;
+export const AZURE_TARGET_DEFAULT: AzureTarget = { subscription: '', group: '', name: '' };
+
+const cloudSqlTargetSchema = z.object({
+  project: z.string().trim().default(''),
+  instance: z.string().trim().default(''),
+});
+export type CloudSqlTarget = z.infer<typeof cloudSqlTargetSchema>;
+export const CLOUD_SQL_DEFAULT: CloudSqlTarget = { project: '', instance: '' };
+
+const cloudTargetFields = {
+  aws: awsTargetSchema.optional(),
+  azure: azureTargetSchema.optional(),
+};
+
+/** Where a service runs, read the same way whatever the service does: a Cloud Run service or worker pool, an ECS service, a container app, a Kubernetes workload, a Docker container. */
 const cloudRunTargetSchema = z
   .object({
     project: z.string().trim().default(''),
@@ -176,12 +211,16 @@ const gceTargetSchema = z
   })
   .default({ project: '', zone: '', instance: '', disks: [] });
 
+export type GceTarget = z.infer<typeof gceTargetSchema>;
+
 /** The fields every server kind carries to say where it runs. */
 const serverHostFields = {
   host: z.enum(SERVER_HOSTS).default('other'),
   gce: gceTargetSchema,
   docker: dockerTargetSchema,
   kubernetes: kubernetesTargetSchema,
+  cloudSql: cloudSqlTargetSchema.optional(),
+  ...cloudTargetFields,
 };
 
 export type ServerHostConfig = {
@@ -189,6 +228,9 @@ export type ServerHostConfig = {
   gce: z.infer<typeof gceTargetSchema>;
   docker: z.infer<typeof dockerTargetSchema>;
   kubernetes: z.infer<typeof kubernetesTargetSchema>;
+  cloudSql?: CloudSqlTarget;
+  aws?: AwsTarget;
+  azure?: AzureTarget;
 };
 
 export const SERVER_HOST_DEFAULT: ServerHostConfig = {
@@ -228,7 +270,10 @@ export const natsSecretSchema = z.object({
 });
 export type NatsSecret = z.infer<typeof natsSecretSchema>;
 
-export const WORKER_PLATFORMS = ['none', 'cloud_run_service', 'cloud_run_worker_pool', 'cloud_run_job', 'kubernetes', 'docker'] as const;
+export const AWS_PLATFORMS = ['aws_ecs', 'aws_ecs_task', 'aws_lambda'] as const;
+export const AZURE_PLATFORMS = ['azure_container_app', 'azure_container_job', 'azure_app_service'] as const;
+
+export const WORKER_PLATFORMS = ['none', 'cloud_run_service', 'cloud_run_worker_pool', 'cloud_run_job', ...AWS_PLATFORMS, ...AZURE_PLATFORMS, 'kubernetes', 'docker'] as const;
 export type WorkerPlatform = (typeof WORKER_PLATFORMS)[number];
 export type ShownPlatform = WorkerPlatform | 'systemd';
 
@@ -241,6 +286,7 @@ export const workerConfigSchema = z.object({
   cloudRun: cloudRunTargetSchema,
   kubernetes: workerKubernetesTargetSchema,
   docker: dockerTargetSchema,
+  ...cloudTargetFields,
   natsConnectionName: z.string().trim().default(''),
   concurrency: z.number().int().min(1).max(10_000).default(1),
   perInstanceRate: z.number().positive().optional(),
@@ -312,7 +358,7 @@ export function isRedisAddress(value: string): boolean {
  * even where wizmoni cannot reach the server's private address. A new provider is a new
  * value here and its reader in `services/`.
  */
-export const REDIS_PLATFORMS = ['self_managed', 'gcp_memorystore'] as const;
+export const REDIS_PLATFORMS = ['self_managed', 'gcp_memorystore', 'aws_elasticache', 'azure_redis'] as const;
 export type RedisPlatform = (typeof REDIS_PLATFORMS)[number];
 
 export const redisConfigSchema = z
@@ -336,6 +382,8 @@ export const redisConfigSchema = z
     ...serverHostFields,
   })
   .refine((config) => config.platform !== 'self_managed' || Boolean(config.address), { message: 'A self-managed Redis needs an address', path: ['address'] })
+  .refine((config) => config.platform !== 'aws_elasticache' || Boolean(config.aws?.name), { message: 'An ElastiCache cache needs its name', path: ['aws'] })
+  .refine((config) => config.platform !== 'azure_redis' || Boolean(config.azure?.group && config.azure.name), { message: 'An Azure Redis needs its resource group and name', path: ['azure'] })
   .refine((config) => config.platform !== 'gcp_memorystore' || Boolean(config.memorystore.project && config.memorystore.region && config.memorystore.instance), {
     message: 'A Memorystore instance needs its project, region and instance ID',
     path: ['memorystore'],
@@ -417,8 +465,8 @@ export type ClusterConfig = z.infer<typeof clusterConfigSchema>;
 export const clusterSecretSchema = z.object({});
 export type ClusterSecret = z.infer<typeof clusterSecretSchema>;
 
-/** The platforms that serve HTTP; a Cloud Run worker pool takes no requests. */
-export const API_PLATFORMS = ['none', 'cloud_run_service', 'kubernetes', 'docker'] as const;
+/** The platforms that serve HTTP; a worker pool and a job take no requests. */
+export const API_PLATFORMS = ['none', 'cloud_run_service', 'aws_ecs', 'aws_lambda', 'azure_container_app', 'azure_app_service', 'kubernetes', 'docker'] as const;
 export type ApiPlatform = (typeof API_PLATFORMS)[number];
 
 /** `https://api.example.com/health`: an HTTP or HTTPS address with a host. */
@@ -464,6 +512,7 @@ export const apiConfigSchema = z.object({
   cloudRun: cloudRunTargetSchema,
   kubernetes: kubernetesTargetSchema,
   docker: dockerTargetSchema,
+  ...cloudTargetFields,
   natsConnectionName: z.string().trim().default(''),
   health: apiHealthSchema.default(API_HEALTH_DEFAULT),
   latencyMs: z.number().int().min(1).max(600_000).default(2_000),
@@ -484,12 +533,21 @@ export const apiSecretSchema = z.object({
 });
 export type ApiSecret = z.infer<typeof apiSecretSchema>;
 
-export const machineConfigSchema = z.object({
-  address: z
-    .string()
-    .trim()
-    .refine((value) => isAgentAddress(value), { message: 'A machine is read through the agent that runs on it' }),
-});
+export const MACHINE_HOSTS = ['agent', ...VM_HOSTS] as const;
+export type MachineHost = (typeof MACHINE_HOSTS)[number];
+
+/** A machine: one the agent runs on, which also sees its disks and containers, or a cloud's virtual machine, read through that cloud. */
+export const machineConfigSchema = z
+  .object({
+    host: z.enum(MACHINE_HOSTS).optional(),
+    address: z.string().trim().default(''),
+    gce: gceTargetSchema.optional(),
+    ...cloudTargetFields,
+  })
+  .refine((config) => (config.host ?? 'agent') !== 'agent' || isAgentAddress(config.address), { message: 'A machine is read through the agent that runs on it', path: ['address'] })
+  .refine((config) => config.host !== 'gce' || Boolean(config.gce?.project && config.gce.zone && config.gce.instance), { message: 'A Compute Engine VM needs its project, zone and name', path: ['gce'] })
+  .refine((config) => config.host !== 'aws_ec2' || Boolean(config.aws?.name), { message: 'An EC2 instance needs its id or its Name tag', path: ['aws'] })
+  .refine((config) => config.host !== 'azure_vm' || Boolean(config.azure?.group && config.azure.name), { message: 'An Azure virtual machine needs its resource group and name', path: ['azure'] });
 export type MachineConfig = z.infer<typeof machineConfigSchema>;
 
 export const machineSecretSchema = z.object({});
@@ -608,6 +666,31 @@ export type PlatformKind = (typeof PLATFORM_KINDS)[number];
 
 export function runsOnPlatform(kind: string): kind is PlatformKind {
   return kind === 'worker' || kind === 'api' || kind === 'webapp';
+}
+
+const ABILITIES: Record<WorkerPlatform, { scale: boolean; resize: boolean }> = {
+  none: { scale: false, resize: false },
+  cloud_run_service: { scale: true, resize: true },
+  cloud_run_worker_pool: { scale: true, resize: true },
+  cloud_run_job: { scale: false, resize: false },
+  aws_ecs: { scale: true, resize: true },
+  aws_ecs_task: { scale: false, resize: false },
+  aws_lambda: { scale: false, resize: true },
+  azure_container_app: { scale: true, resize: true },
+  azure_container_job: { scale: false, resize: false },
+  azure_app_service: { scale: true, resize: true },
+  kubernetes: { scale: true, resize: true },
+  docker: { scale: true, resize: false },
+};
+
+/** Whether the number of instances can be set: a job runs as executions, and a function gets as many as there are calls. */
+export function canScale(platform: string | null | undefined): boolean {
+  return ABILITIES[platform as WorkerPlatform]?.scale ?? false;
+}
+
+/** Whether the size of an instance can be set: a job and a compose service are sized in their own definition. */
+export function canResize(platform: string | null | undefined): boolean {
+  return ABILITIES[platform as WorkerPlatform]?.resize ?? false;
 }
 
 export const UNSTACKABLE_KINDS: readonly ResourceKind[] = ['stack', 'machine'];

@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import Link from 'next/link';
+import { useState } from 'react';
 import type { TargetInput, TargetKind } from '@/core/environments/model';
 import { ENV_FILE_FORMATS, TARGET_KINDS, targetNeeds } from '@/core/environments/model';
 import { nameProblem, restartsRuntime } from '@/core/environments/plan';
@@ -13,41 +14,69 @@ import { Notice } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
 import { githubEnvironmentsAction, saveEnvTargetAction, scanServerKeysAction } from '../actions';
 import type { Flash } from './env-bits';
-import { ErrorLine, TYPE_ICON, TargetMark } from './env-bits';
+import { ErrorLine, TYPE_ICON, TargetMark, useCall } from './env-bits';
 
 type Config = Record<string, string | number | boolean>;
-type Failure = { error: string; detail?: string } | null;
+type ModeKind = 'cloud_run' | 'aws_ecs' | 'azure_container_app' | 'azure_app_service';
+type KindGap = 'needRepository' | 'needResource' | 'needCustomerServer';
+
+const MODES: readonly TargetKind[] = ['cloud_run', 'aws_ecs', 'azure_container_app', 'azure_app_service'];
+
+function storeKind(data: EnvironmentsData, environment: EnvironmentView) {
+  return data.stores.find((store) => store.id === environment.storeId)?.kind ?? null;
+}
 
 function startConfig(kind: TargetKind, data: EnvironmentsData, environment: EnvironmentView): Config {
   const base = `${data.project.slug}-${environment.key}`.slice(0, 50).replace(/-+$/, '');
   if (kind === 'github') return { scope: 'environment', environment: environment.key };
   if (kind === 'gitlab') return { scope: environment.key, protected: environment.stage === 'production' };
-  if (kind === 'cloud_run') return { secretMode: 'reference', container: '' };
+  if (kind === 'cloud_run' || kind === 'aws_ecs') return { secretMode: 'reference', container: '' };
+  if (kind === 'azure_container_app') return { secretMode: 'reference', container: '', identity: '' };
+  if (kind === 'azure_app_service') return { secretMode: storeKind(data, environment) === 'azure' ? 'reference' : 'plain' };
+  if (kind === 'aws_lambda') return { moveAlias: true };
   if (kind === 'kubernetes') return { secretName: `${base}-secrets`, configName: `${base}-config`, attach: true };
   if (kind === 'docker') return { keepOld: true };
   if (kind === 'customer_server') return {};
   return { host: '', port: 22, username: '', path: '', hostKeys: '', format: 'dotenv' };
 }
 
+/** What has to exist before values can go to this kind of place. */
+function gapOf(kind: TargetKind, choices: EnvironmentsData['choices']): KindGap | null {
+  const needs = targetNeeds(kind);
+  if (needs === 'repository') return choices.repositories.some((item) => item.kind === kind) ? null : 'needRepository';
+  if (needs === 'resource') return choices.resources.some((item) => item.kind === kind) ? null : kind === 'customer_server' ? 'needCustomerServer' : 'needResource';
+  return null;
+}
+
 function KindStep({ data, onPick }: { data: EnvironmentsData; onPick: (kind: TargetKind) => void }) {
   const t = useTranslator();
-  const ready = (kind: TargetKind) => {
-    const needs = targetNeeds(kind);
-    if (needs === 'repository') return data.choices.repositories.some((item) => item.kind === kind);
-    if (needs === 'resource') return data.choices.resources.some((item) => item.kind === kind);
-    return true;
+  const base = `/p/${data.project.slug}`;
+  const wayOut: Record<KindGap, string | null> = {
+    needRepository: data.rights.repositories ? `${base}/delivery?tab=repositories` : null,
+    needResource: data.rights.resources ? `${base}/resources/new` : null,
+    needCustomerServer: data.rights.remote ? `${base}/onprem?tab=remote` : null,
   };
   return (
     <div className="env-kinds">
       {TARGET_KINDS.map((kind) => {
-        const on = ready(kind);
-        return (
-          <button key={kind} type="button" className="env-kind" disabled={!on} onClick={() => onPick(kind)}>
+        const gap = gapOf(kind, data.choices);
+        const href = gap ? wayOut[gap] : null;
+        const face = (
+          <>
             <span className="env-target-mark">
               <TargetMark kind={kind} size={20} />
             </span>
             <strong>{t(`env.target.${kind}`)}</strong>
-            <span className="xs muted">{on ? t(`env.target.${kind}What`) : t(kind === 'customer_server' ? 'env.target.needCustomerServer' : targetNeeds(kind) === 'repository' ? 'env.target.needRepository' : 'env.target.needResource')}</span>
+            <span className="xs muted">{gap ? t(`env.target.${gap}`) : t(`env.target.${kind}What`)}</span>
+          </>
+        );
+        return href ? (
+          <Link key={kind} href={href} className="env-kind is-gap">
+            {face}
+          </Link>
+        ) : (
+          <button key={kind} type="button" className="env-kind" disabled={gap !== null} onClick={() => onPick(kind)}>
+            {face}
           </button>
         );
       })}
@@ -58,8 +87,7 @@ function KindStep({ data, onPick }: { data: EnvironmentsData; onPick: (kind: Tar
 function GithubFields({ data, config, repositoryId, onConfig }: { data: EnvironmentsData; config: Config; repositoryId: string; onConfig: (patch: Config) => void }) {
   const t = useTranslator();
   const [names, setNames] = useState<string[] | null>(null);
-  const [failure, setFailure] = useState<Failure>(null);
-  const [pending, start] = useTransition();
+  const { pending, failure, call } = useCall();
   return (
     <>
       <div className="field">
@@ -84,12 +112,10 @@ function GithubFields({ data, config, repositoryId, onConfig }: { data: Environm
               className="btn"
               disabled={!repositoryId || pending}
               onClick={() =>
-                start(async () => {
-                  setFailure(null);
-                  const outcome = await githubEnvironmentsAction(data.project.id, repositoryId);
-                  if ('error' in outcome) setFailure(outcome);
-                  else setNames(outcome.names);
-                })
+                call(
+                  () => githubEnvironmentsAction(data.project.id, repositoryId),
+                  (answer) => setNames(answer.names),
+                )
               }
             >
               <Icon name="refresh" size={14} className={pending ? 'spin' : undefined} />
@@ -108,7 +134,7 @@ function GithubFields({ data, config, repositoryId, onConfig }: { data: Environm
           ) : (
             <span className="xs muted">{t('env.target.githubEnvironmentHint')}</span>
           )}
-          <ErrorLine error={failure?.error} detail={failure?.detail} />
+          <ErrorLine {...(failure ?? { error: null })} />
         </div>
       ) : null}
     </>
@@ -118,8 +144,7 @@ function GithubFields({ data, config, repositoryId, onConfig }: { data: Environm
 function ServerFields({ data, config, secret, saved, onConfig, onSecret }: { data: EnvironmentsData; config: Config; secret: string; saved: boolean; onConfig: (patch: Config) => void; onSecret: (value: string) => void }) {
   const t = useTranslator();
   const [found, setFound] = useState<{ line: string; type: string; fingerprint: string }[] | null>(null);
-  const [failure, setFailure] = useState<Failure>(null);
-  const [pending, start] = useTransition();
+  const { pending, failure, call } = useCall();
   const trusted = String(config.hostKeys ?? '');
   return (
     <>
@@ -172,15 +197,13 @@ function ServerFields({ data, config, secret, saved, onConfig, onSecret }: { dat
               type="button"
               className="btn btn-sm"
               disabled={!config.host || pending}
-              onClick={() =>
-                start(async () => {
-                  setFailure(null);
-                  setFound(null);
-                  const outcome = await scanServerKeysAction(data.project.id, { host: String(config.host), port: Number(config.port) });
-                  if ('error' in outcome) setFailure(outcome);
-                  else setFound(outcome.keys);
-                })
-              }
+              onClick={() => {
+                setFound(null);
+                call(
+                  () => scanServerKeysAction(data.project.id, { host: String(config.host), port: Number(config.port) }),
+                  (answer) => setFound(answer.keys),
+                );
+              }}
             >
               <Icon name={pending ? 'refresh' : 'search'} size={14} className={pending ? 'spin' : undefined} />
               {t('env.target.file.scan')}
@@ -204,7 +227,7 @@ function ServerFields({ data, config, secret, saved, onConfig, onSecret }: { dat
             )}
           </>
         )}
-        <ErrorLine error={failure?.error} detail={failure?.detail} />
+        <ErrorLine {...(failure ?? { error: null })} />
       </div>
     </>
   );
@@ -222,8 +245,7 @@ export function TargetDialog({ data, environment, target, onClose, onDone }: { d
   const [picking, setPicking] = useState(target ? !target.takesAll : false);
   const [picked, setPicked] = useState<string[]>(target?.picked ?? []);
   const [prune, setPrune] = useState(target?.prune ?? true);
-  const [failure, setFailure] = useState<Failure>(null);
-  const [pending, start] = useTransition();
+  const { pending, failure, setFailure, call } = useCall();
   const patch = (next: Config) => setConfig((current) => ({ ...current, ...next }));
   const choose = (next: TargetKind) => {
     const repositories = data.choices.repositories.filter((item) => item.kind === next);
@@ -238,25 +260,24 @@ export function TargetDialog({ data, environment, target, onClose, onDone }: { d
   const needs = kind ? targetNeeds(kind) : null;
   const available = environment.entries.filter((entry) => secrets || entry.kind === 'variable');
   const refused = kind ? available.filter((entry) => (!picking || picked.includes(entry.key)) && nameProblem(entry.key, kind)) : [];
-  const save = () =>
-    start(async () => {
-      if (!kind) return;
-      setFailure(null);
-      const input: TargetInput = {
-        kind,
-        name: name.trim() || (kind === 'env_file' ? `${String(config.host)}:${String(config.path)}`.slice(0, 120) : t(`env.target.${kind}`)),
-        repositoryId: needs === 'repository' ? repositoryId : null,
-        resourceId: needs === 'resource' ? resourceId : null,
-        config,
-        secret: needs === 'server' && secret.trim() ? secret : null,
-        secrets,
-        picked: picking ? picked.filter((key) => available.some((entry) => entry.key === key)) : null,
-        prune,
-      };
-      const outcome = await saveEnvTargetAction(data.project.id, environment.id, target?.id ?? null, input);
-      if ('error' in outcome) setFailure(outcome);
-      else onDone({ tone: 'ok', text: target ? t('form.saved') : t('env.target.created') });
-    });
+  const save = () => {
+    if (!kind) return;
+    const input: TargetInput = {
+      kind,
+      name: name.trim() || (kind === 'env_file' ? `${String(config.host)}:${String(config.path)}`.slice(0, 120) : t(`env.target.${kind}`)),
+      repositoryId: needs === 'repository' ? repositoryId : null,
+      resourceId: needs === 'resource' ? resourceId : null,
+      config,
+      secret: needs === 'server' && secret.trim() ? secret : null,
+      secrets,
+      picked: picking ? picked.filter((key) => available.some((entry) => entry.key === key)) : null,
+      prune,
+    };
+    call(
+      () => saveEnvTargetAction(data.project.id, environment.id, target?.id ?? null, input),
+      () => onDone({ tone: 'ok', text: target ? t('form.saved') : t('env.target.created') }),
+    );
+  };
   return (
     <Modal
       open
@@ -343,19 +364,41 @@ export function TargetDialog({ data, environment, target, onClose, onDone }: { d
               </label>
             </>
           ) : null}
-          {kind === 'cloud_run' ? (
+          {MODES.includes(kind) ? (
             <div className="field">
               <span className="label">{t('env.target.secretMode')}</span>
               <div className="env-options">
                 {(['reference', 'plain'] as const).map((mode) => (
                   <label key={mode} className={cn('env-option', config.secretMode === mode && 'is-on')}>
                     <input type="radio" className="sr-only" name="run-mode" checked={config.secretMode === mode} onChange={() => patch({ secretMode: mode })} />
-                    <strong>{t(`env.target.secretMode.${mode}`)}</strong>
-                    <span className="xs muted">{t(`env.target.secretMode.${mode}Hint`)}</span>
+                    <strong>{t(`env.target.secretMode.${kind as ModeKind}.${mode}`)}</strong>
+                    <span className="xs muted">{t(`env.target.secretMode.${kind as ModeKind}.${mode}Hint`)}</span>
                   </label>
                 ))}
               </div>
             </div>
+          ) : null}
+          {kind === 'aws_ecs' || kind === 'azure_container_app' ? (
+            <div className="form-grid">
+              <div className="field">
+                <label htmlFor="cloud-container">{t('env.target.container')}</label>
+                <input id="cloud-container" className="input mono" value={String(config.container ?? '')} spellCheck={false} onChange={(event) => patch({ container: event.target.value.trim() })} />
+                <span className="xs muted">{t('env.target.containerHint')}</span>
+              </div>
+              {kind === 'azure_container_app' && config.secretMode === 'reference' ? (
+                <div className="field">
+                  <label htmlFor="cloud-identity">{t('env.target.identity')}</label>
+                  <input id="cloud-identity" className="input mono" value={String(config.identity ?? '')} placeholder="system" spellCheck={false} onChange={(event) => patch({ identity: event.target.value.trim() })} />
+                  <span className="xs muted">{t('env.target.identityHint')}</span>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          {kind === 'aws_lambda' ? (
+            <label className="check">
+              <input type="checkbox" checked={config.moveAlias !== false} onChange={(event) => patch({ moveAlias: event.target.checked })} />
+              {t('env.target.moveAlias')}
+            </label>
           ) : null}
           {kind === 'kubernetes' ? (
             <>
@@ -427,7 +470,7 @@ export function TargetDialog({ data, environment, target, onClose, onDone }: { d
             <label htmlFor="target-name">{t('env.target.name')}</label>
             <input id="target-name" className="input" value={name} maxLength={120} placeholder={kind === 'env_file' ? 'web-1 · .env' : t(`env.target.${kind}`)} onChange={(event) => setName(event.target.value)} />
           </div>
-          <ErrorLine error={failure?.error} detail={failure?.detail} />
+          <ErrorLine {...(failure ?? { error: null })} />
         </div>
       )}
     </Modal>

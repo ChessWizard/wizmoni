@@ -1,6 +1,6 @@
 import type { Feature } from '@/core/auth/features';
 import type { HostTarget, HostType } from '@/core/hosts/target';
-import { hostAbilities, hostOf, hostReady } from '@/core/hosts/target';
+import { AWS_HOST_TYPES, AZURE_HOST_TYPES, CLOUD_HOST_TYPES, hostAbilities, hostOf, hostReady } from '@/core/hosts/target';
 import type { MemberKind, ProxyEngine, ResourceKind, StackTemplate } from '@/core/resources/kinds';
 import { effectiveKind, servesHttp } from '@/core/resources/kinds';
 import { EVENT_GROUPS } from '@/core/zitadel/events';
@@ -24,6 +24,8 @@ export interface QueryParam {
   default?: string;
   min?: number;
   max?: number;
+  /** Where the answers come from: the containers or pods the resource runs as. */
+  from?: 'instances';
 }
 
 export type ColumnUnit = 'text' | 'code' | 'number' | 'bytes' | 'ms' | 'us' | 'seconds' | 'time' | 'percent' | 'bool';
@@ -126,6 +128,7 @@ export const ZT_USER_STATES = ['all', 'active', 'inactive', 'locked', 'initial']
 export const ZT_USER_TYPES = ['all', 'human', 'machine'] as const;
 export const ZT_EVENT_OPTIONS = ['all', ...EVENT_GROUPS] as const;
 const USER: QueryParam = { name: 'user', type: 'text' };
+const DESCRIBED: readonly HostType[] = ['cloud_sql', ...AWS_HOST_TYPES, ...AZURE_HOST_TYPES];
 const WEEK = 7 * 1_440;
 const MONTH = 31 * 1_440;
 
@@ -368,7 +371,7 @@ export const EXPLORER_QUERIES: QueryDef[] = [
   { id: 'cloudrun.revisions', group: 'platform', permission: 'view', params: [], scope: 'member', when: onHost('cloud_run_service', 'cloud_run_worker_pool') },
   { id: 'k8s.workload', group: 'platform', permission: 'view', params: [], scope: 'member', when: onHost('kubernetes') },
   { id: 'k8s.pods', group: 'platform', permission: 'view', params: [], scope: 'member', rowLinks: [{ query: 'k8s.pod', params: { pod: 'name' } }], when: onHost('kubernetes') },
-  { id: 'k8s.pod', group: 'platform', permission: 'view', params: [{ name: 'pod', type: 'text', required: true }], scope: 'member', when: onHost('kubernetes') },
+  { id: 'k8s.pod', group: 'platform', permission: 'view', params: [{ name: 'pod', type: 'text', required: true, from: 'instances' }], scope: 'member', when: onHost('kubernetes') },
   { id: 'k8s.events', group: 'platform', permission: 'view', params: [], scope: 'member', when: onHost('kubernetes') },
   {
     id: 'docker.containers',
@@ -382,9 +385,12 @@ export const EXPLORER_QUERIES: QueryDef[] = [
     ],
     when: onHost('docker'),
   },
-  { id: 'docker.inspect', group: 'platform', permission: 'view', params: [{ name: 'container', type: 'text', required: true }], scope: 'member', when: onHost('docker') },
-  { id: 'docker.top', group: 'platform', permission: 'view', params: [{ name: 'container', type: 'text', required: true }], scope: 'member', when: onHost('docker') },
+  { id: 'docker.inspect', group: 'platform', permission: 'view', params: [{ name: 'container', type: 'text', required: true, from: 'instances' }], scope: 'member', when: onHost('docker') },
+  { id: 'docker.top', group: 'platform', permission: 'view', params: [{ name: 'container', type: 'text', required: true, from: 'instances' }], scope: 'member', when: onHost('docker') },
   { id: 'memorystore.instance', group: 'platform', permission: 'view', params: [], scope: 'member', when: onHost('memorystore') },
+  { id: 'cloud.resource', group: 'platform', permission: 'view', params: [], scope: 'member', when: onHost(...DESCRIBED) },
+  { id: 'aws.events', group: 'platform', permission: 'view', params: [], scope: 'member', when: onHost('aws_ecs') },
+  { id: 'cloud.activity', group: 'platform', permission: 'operate', params: [MINUTES('10080', 90 * 1_440)], scope: 'member', when: onHost(...CLOUD_HOST_TYPES) },
 ];
 
 const BY_ID = new Map(EXPLORER_QUERIES.map((query) => [query.id, query]));
@@ -440,6 +446,9 @@ export function queryHost(id: string): HostType[] | null {
   if (id.startsWith('k8s.')) return ['kubernetes'];
   if (id.startsWith('docker.')) return ['docker'];
   if (id.startsWith('memorystore.')) return ['memorystore'];
+  if (id === 'cloud.resource') return [...DESCRIBED];
+  if (id === 'cloud.activity') return [...CLOUD_HOST_TYPES];
+  if (id === 'aws.events') return ['aws_ecs'];
   return null;
 }
 

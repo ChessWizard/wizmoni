@@ -1,3 +1,5 @@
+import { CONVERSATION_STATUSES } from '../bots/model';
+
 export interface ToolDefinition {
   name: string;
   description: string;
@@ -92,12 +94,12 @@ export const EXPLORE_TOOLS: ToolDefinition[] = [
     description: 'Conversations the bots had (Slack, WhatsApp, Meet, tries), newest first, optionally for one bot, a status or containing text.',
     input_schema: {
       type: 'object',
-      properties: { bot: { type: 'string', description: 'Bot name' }, status: { type: 'string', enum: ['open', 'handed_off', 'closed'] }, text: { type: 'string' }, limit: LIMIT(100, 30) },
+      properties: { bot: { type: 'string', description: 'Bot name' }, status: { type: 'string', enum: [...CONVERSATION_STATUSES] }, text: { type: 'string' }, limit: LIMIT(100, 30) },
     },
   },
   {
     name: 'read_bot_conversation',
-    description: 'The messages of one bot conversation with what the bot used to answer.',
+    description: 'The newest messages of one bot conversation, oldest first, with what the bot used to answer.',
     input_schema: { type: 'object', properties: { id: { type: 'string' }, limit: LIMIT(500, 200) }, required: ['id'] },
   },
   {

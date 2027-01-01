@@ -29,6 +29,7 @@ Müşterinin sunucusunda küçük bir program çalışır: ajan. Bir konteynerin
 |---|---|---|
 | `observe` | Servisleri, sunucunun işlemcisini, belleğini ve disklerini, veritabanı boyutlarını, bağlantıları, kilitleri ve istatistikleri görmek | Her zaman dahildir; geri alınırsa diğer izinler de geri alınır. Çalışan ve yavaş sorguların metni de buna girer; bu metinlerde değerler bulunabilir |
 | `logs` | Ürünün servislerinin yazdıklarını okumak | Satırlar olduğu gibi iletilir |
+| `config` | Ürünün önündeki web sunucusunun yapılandırmasını okumak; o kaynağın sayfası ve güvenlik kontrolleri bunu kullanır | Parolalar, anahtarlar ve token'lar daha müşterinin sunucusundayken çıkarılır. Eski bir betikle açılmış erişimde bu izin, müşteri verene kadar yoktur |
 | `data` | PostgreSQL, ClickHouse, Redis ve NATS'e yalnızca okuyabilen sorular sormak | Hiçbir şey yazılamaz. Veritabanının kendi kullanıcılarını ve parolalarını tuttuğu tablolar kapalı kalır |
 | `export` | Yedek ve veritabanı dökümü almak | Kopya, müşterinin sunucusundan dışarı çıkar |
 | `operate` | Ürünün servislerini yeniden başlatmak, durdurmak ve başlatmak | Hiçbir şey oluşturulamaz ya da silinemez. Bir Docker stack'inin servisleri yalnızca yeniden başlatılabilir |
@@ -99,6 +100,8 @@ Aynı kaydı siz de **Erişim kaydı** düğmesiyle görürsünüz. O anda sunuc
 
 wizmoni bunları imajından, ayarlarından, adından ve portlarından tanır, nedenini söyler ve eklemeden önce türü değiştirmenize izin verir ([Türü tanımak ve değiştirmek](03-projects-resources.md#türü-tanımak-ve-değiştirmek)). Yalnızca diğerlerini hazırlayan ya da kontrol eden konteynerler yardımcı olarak işaretlenir ve seçili gelmez. İmajları ve portları ajan bildirir. 0.1.0-beta.19 öncesinden kalan bir ajan bunları bildirmez; sunucudaki betik güncellenene kadar wizmoni adlara bakar.
 
+Sunucunun sayfası her konteyneri ya da systemd servisini durumu, kendi sınırlarının yanında işlemci ve bellek kullanımı, portları, yeniden başlamaları ve neden durduğuyla listeler: çıkış kodu, belleğin yetmemesi ya da Docker'ın verdiği hata. **Uzaktan erişim** sekmesi bir servisin kaç kopyasının çalıştığını söyler; örneğin *3 kopyasından 2 tanesi çalışıyor*. Sınırlar, portlar ve nedenler ajanın 1.2.0 sürümünü gerektirir; daha eskisinde sekme bunu belirtir ve [sunucudaki betiğin](43-onprem.md#betiği-güncel-tutmak) değiştirilmesi gerekir.
+
 Sayfaları, bulguları, sorguları, logları, kontrolleri ve yedekleri kendi kaynaklarınızdakiyle aynıdır. Farklı olanlar şunlardır:
 
 - **Parola girilmez.** Veritabanlarına sunucudaki ajan bağlanır; wizmoni bunun hangi parolayla olduğunu hiç görmez.
@@ -132,7 +135,7 @@ Sayfaları, bulguları, sorguları, logları, kontrolleri ve yedekleri kendi kay
 - **Ajan kod kabul etmez.** Bağlantıdan gönderilen hiçbir şey ajanı değiştiremez. Sunucudaki betik ajanı yalnızca dosyasının özeti (hash) kendi bildiğiyle aynıysa başlatır. Betiğin kendisi de yalnızca imzalı bir sürümle ya da biri onu sunucuda yenilerse değişir.
 - **Sunucuda çok az şey yapabilir.** Konteyneri salt okunurdur; yetkisi ve açık portu yoktur, en fazla 384 MB bellek kullanır. systemd servisi olarak da aynı sınırlarla çalışır: sunucunun dosyalarını yalnızca okuyabilir, ek yetkisi (capability) yoktur. Yalnızca kendi kaydını ve ayarlarla komutların görevlerini yazar.
 - **Parolalar sunucuda kalır.** Ajan PostgreSQL'de yalnızca okuyabilen iki kullanıcı oluşturur: `onprem_access` ve `onprem_access_data`. Erişim duraklatıldığında, kapatıldığında ya da süresi dolduğunda bu kullanıcılar silinir. Diğer veritabanlarında servisin zaten var olan girişini kullanır ve yalnızca okuyan istekleri geçirir. wizmoni bu parolaların hiçbirini almaz.
-- **Her ifade denetlenir**, hem de wizmoni'de değil ajanda: yalnızca okuyan ifadeler geçer; dosyalara ya da başka sunuculara ulaşan fonksiyonlar geçmez; Redis ve NATS'in yalnızca bilinen komutları, Docker'ın ve systemd'nin yalnızca ürüne ait servisleri kullanılabilir. Bunların yanıtlarında ortam değişkenlerinin değerleri ve komut satırları maskelenir.
+- **Her ifade denetlenir**, hem de wizmoni'de değil ajanda: yalnızca okuyan ifadeler geçer; dosyalara ya da başka sunuculara ulaşan fonksiyonlar geçmez; Redis ve NATS'in yalnızca bilinen komutları, Docker'ın ve systemd'nin yalnızca ürüne ait servisleri kullanılabilir. Bunların yanıtlarında ortam değişkenlerinin değerleri ve komut satırları maskelenir. Bir konteynerin dosyalarından yalnızca bilinen web sunucularının yapılandırma klasörleri, `config` izniyle okunabilir; oradaki özel anahtarlar ve parola dosyaları hiç gönderilmez.
 - **Ayarları ve komutları** sunucudaki betik uygular ve izni bir kez daha denetler. Yeni değerler onu diskte değil, sunucunun belleğinde (`/run`) bekler; sonrasında nerede saklanacakları ürününüze bağlıdır.
 
 wizmoni, bağlantıdaki kendi anahtarını (şifreli olarak), servislerin adlarını ve nelere izin verildiğini saklar. Ölçümler diğer kaynaklardaki gibi saklanır; veriler, log satırları ve erişim kaydı saklanmaz.
@@ -219,6 +222,7 @@ Erişimi siz de sonlandırabilirsiniz: **Erişimi kapat** bağlantıyı hemen ke
 | **Yanıt vermiyor** | Sunucuda `access`, ajanın neden bağlı olmadığını söyler; `access resume` onu yeniden başlatır |
 | **Süresi doldu** | Müşteri `access until 90d` ile uzatır |
 | *Reading the data is not allowed, only the state of the server.* | Müşteri `data` iznini vermemiş. `access allow data` ile verebilir |
+| *Reading the configuration is not allowed on this server.* | Müşteri `config` iznini vermemiş. `access allow config` ile verebilir |
 | *Only the environment, the limits and the ports of the services can be changed from outside.* | Ayar, Compose dosyasında başka bir yerde de kullanılıyor. Sunucuda değiştirin ya da ürününüzün `settings.structural` listesine yazın |
 | *Bu ayarlar yalnızca müşterinin sunucusunda değiştirilebilir.* | Ürününüz onları `settings.fixed` ile sabitlemiş ya da üründen fazlasını etkilerler |
 | *Servisler yeni ayarlarla sağlıklı çalışmadı, sunucu eski ayarlara geri döndü.* | Adı yanında yazan servise ve gönderdiğiniz değere bakın. Denemenin kaydı sunucuda, `.onprem/log` altındadır |

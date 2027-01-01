@@ -27,6 +27,8 @@ interface Placed {
   docker?: { host?: string; container?: string; composeService?: string };
   kubernetes?: { name?: string };
   cloudRun?: { name?: string };
+  aws?: { name?: string };
+  azure?: { name?: string };
   platform?: string;
   host?: string;
   natsConnectionName?: string;
@@ -35,7 +37,7 @@ interface Placed {
 export function placeName(resource: Pick<ResourceRecord, 'name' | 'config'>): string {
   const config = resource.config as Placed;
   const where = config.platform ?? config.host;
-  const name = where === 'docker' ? config.docker?.composeService || config.docker?.container : where === 'kubernetes' ? config.kubernetes?.name : where?.startsWith('cloud_run') ? config.cloudRun?.name : '';
+  const name = where === 'docker' ? config.docker?.composeService || config.docker?.container : where === 'kubernetes' ? config.kubernetes?.name : where?.startsWith('cloud_run') ? config.cloudRun?.name : where?.startsWith('aws_') ? config.aws?.name : where?.startsWith('azure_') ? config.azure?.name?.split('/')[0] : '';
   return name || resource.name.split(' · ').at(-1) || resource.name;
 }
 

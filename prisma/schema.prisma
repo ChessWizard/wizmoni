@@ -178,8 +178,11 @@ model Project {
   securityItems    SecurityItem[]
   securityProfiles SecurityScanProfile[]
   securityRuns     SecurityScanRun[]
+  securityChecks   SecurityOwnCheck[]
   securityAttacks  SecurityAttack[]
   securityBlocks   SecurityBlock[]
+  blockPlaces      SecurityBlockPlace[]
+  cloudRepairs     CloudRepair[]
   claudeFiles      ClaudeFile[]
   secretStores     SecretStore[]
   appEnvironments  AppEnvironment[]
@@ -226,7 +229,7 @@ model Credential {
 }
 
 model Resource {
-  id              String           @id @default(cuid())
+  id              String               @id @default(cuid())
   projectId       String
   kind            String
   name            String
@@ -237,21 +240,21 @@ model Resource {
   /// The cluster resource this server belongs to; its shared streams, consumers and replication are read there.
   clusterId       String?
   stackId         String?
-  kindKept        Boolean          @default(false)
-  intervalSec     Int              @default(10)
-  enabled         Boolean          @default(true)
-  createdAt       DateTime         @default(now())
-  updatedAt       DateTime         @updatedAt
+  kindKept        Boolean              @default(false)
+  intervalSec     Int                  @default(10)
+  enabled         Boolean              @default(true)
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
   secretChangedAt DateTime?
-  project         Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  credential      Credential?      @relation(fields: [credentialId], references: [id], onDelete: SetNull)
-  cluster         Resource?        @relation("ClusterMembers", fields: [clusterId], references: [id], onDelete: SetNull)
-  members         Resource[]       @relation("ClusterMembers")
-  stack           Resource?        @relation("StackMembers", fields: [stackId], references: [id], onDelete: SetNull)
-  stackMembers    Resource[]       @relation("StackMembers")
+  project         Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  credential      Credential?          @relation(fields: [credentialId], references: [id], onDelete: SetNull)
+  cluster         Resource?            @relation("ClusterMembers", fields: [clusterId], references: [id], onDelete: SetNull)
+  members         Resource[]           @relation("ClusterMembers")
+  stack           Resource?            @relation("StackMembers", fields: [stackId], references: [id], onDelete: SetNull)
+  stackMembers    Resource[]           @relation("StackMembers")
   state           ResourceState?
-  outgoing        Relation[]       @relation("RelationFrom")
-  incoming        Relation[]       @relation("RelationTo")
+  outgoing        Relation[]           @relation("RelationFrom")
+  incoming        Relation[]           @relation("RelationTo")
   findings        Finding[]
   backupPolicies  BackupPolicy[]
   costRates       CostRate[]
@@ -269,6 +272,7 @@ model Resource {
   certificates    Certificate[]
   envTargets      EnvTarget[]
   attacks         SecurityAttack[]
+  blockPlaces     SecurityBlockPlace[]
 
   @@unique([projectId, name])
   @@index([clusterId])
@@ -414,20 +418,25 @@ model ClaudeFile {
   sha256          String
   width           Int?
   height          Int?
+  pages           Int?
   masked          Int               @default(0)
+  source          String?
   data            Bytes
   messageId       String?
   analysisId      String?
   adviceMessageId String?
+  botMessageId    String?
   createdAt       DateTime          @default(now())
   project         Project?          @relation(fields: [projectId], references: [id], onDelete: Cascade)
   message         ChatMessage?      @relation(fields: [messageId], references: [id], onDelete: Cascade)
   analysis        Analysis?         @relation(fields: [analysisId], references: [id], onDelete: Cascade)
   adviceMessage   BotAdviceMessage? @relation(fields: [adviceMessageId], references: [id], onDelete: Cascade)
+  botMessage      BotMessage?       @relation(fields: [botMessageId], references: [id], onDelete: Cascade)
 
   @@index([messageId])
   @@index([analysisId])
   @@index([adviceMessageId])
+  @@index([botMessageId])
   @@index([ownerId, createdAt])
   @@index([projectId])
 }
@@ -1051,6 +1060,8 @@ model DeployMarker {
   createdAt        DateTime     @default(now())
   pipelineRunId    String?
   externalRef      String?
+  /// When a background job started the flows of this deploy; empty until it has looked at it.
+  flowsAt          DateTime?
   project          Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
   resource         Resource?    @relation(fields: [resourceId], references: [id], onDelete: SetNull)
   pipelineRun      PipelineRun? @relation(fields: [pipelineRunId], references: [id], onDelete: SetNull)
@@ -1060,6 +1071,7 @@ model DeployMarker {
   @@index([projectId, at])
   @@index([resourceId, at])
   @@index([pipelineRunId])
+  @@index([flowsAt, createdAt])
 }
 
 model SyntheticCheck {
@@ -1329,6 +1341,30 @@ model SecurityItem {
   @@index([projectId, kind])
 }
 
+model CloudRepair {
+  id           String    @id @default(cuid())
+  projectId    String
+  cloud        String
+  account      String
+  region       String    @default("")
+  credentialId String?
+  issue        String
+  rule         String
+  repair       String
+  name         String
+  detail       Json      @default("{}")
+  note         String    @default("")
+  by           String    @default("")
+  until        DateTime?
+  createdAt    DateTime  @default(now())
+  undoneAt     DateTime?
+  undoneBy     String?
+  project      Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
+  @@index([projectId, issue])
+}
+
 model SecurityScanProfile {
   id        String            @id @default(cuid())
   projectId String
@@ -1339,6 +1375,7 @@ model SecurityScanProfile {
   timeZone  String            @default("UTC")
   scope     Json
   notify    Json
+  report    Json              @default("{}")
   createdBy String?
   createdAt DateTime          @default(now())
   updatedAt DateTime          @updatedAt
@@ -1350,35 +1387,78 @@ model SecurityScanProfile {
 }
 
 model SecurityScanRun {
-  id         String               @id @default(cuid())
-  projectId  String
-  profileId  String?
-  name       String
-  trigger    String
-  status     String
-  scope      Json
-  marker     String
-  userId     String?
-  startedAt  DateTime             @default(now())
-  finishedAt DateTime?
-  resources  Int                  @default(0)
-  scanned    Int                  @default(0)
-  passed     Int                  @default(0)
-  failed     Int                  @default(0)
-  skipped    Int                  @default(0)
-  errors     Int                  @default(0)
-  crit       Int                  @default(0)
-  warn       Int                  @default(0)
-  info       Int                  @default(0)
-  opened     Int                  @default(0)
-  resolved   Int                  @default(0)
-  error      String?
-  project    Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  profile    SecurityScanProfile? @relation(fields: [profileId], references: [id], onDelete: SetNull)
-  results    SecurityScanResult[]
+  id          String               @id @default(cuid())
+  projectId   String
+  profileId   String?
+  name        String
+  trigger     String
+  status      String
+  scope       Json
+  report      Json                 @default("{}")
+  source      Json?
+  marker      String
+  userId      String?
+  startedAt   DateTime             @default(now())
+  finishedAt  DateTime?
+  resources   Int                  @default(0)
+  scanned     Int                  @default(0)
+  passed      Int                  @default(0)
+  failed      Int                  @default(0)
+  skipped     Int                  @default(0)
+  errors      Int                  @default(0)
+  crit        Int                  @default(0)
+  warn        Int                  @default(0)
+  info        Int                  @default(0)
+  opened      Int                  @default(0)
+  resolved    Int                  @default(0)
+  error       String?
+  reportError String?
+  project     Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  profile     SecurityScanProfile? @relation(fields: [profileId], references: [id], onDelete: SetNull)
+  results     SecurityScanResult[]
+  reports     SecurityScanReport[]
 
   @@index([projectId, startedAt])
   @@index([profileId, startedAt])
+}
+
+model SecurityScanReport {
+  id        String          @id @default(cuid())
+  runId     String
+  projectId String
+  format    String
+  locale    String
+  name      String
+  mediaType String
+  size      Int
+  sha256    String
+  bytes     Bytes
+  createdAt DateTime        @default(now())
+  run       SecurityScanRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@unique([runId, format, locale])
+}
+
+model SecurityOwnCheck {
+  id          String   @id @default(cuid())
+  projectId   String
+  name        String
+  about       String   @default("")
+  fix         String   @default("")
+  kind        String
+  area        String
+  severity    String
+  owasp       String?
+  enabled     Boolean  @default(true)
+  resourceIds Json     @default("[]")
+  spec        Json
+  secret      String?
+  createdBy   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
 }
 
 model SecurityScanResult {
@@ -1401,6 +1481,7 @@ model SecurityScanResult {
 
   @@index([runId])
   @@index([projectId, resourceId, at])
+  @@index([projectId, check, at])
 }
 
 model SecurityAttack {
@@ -1435,25 +1516,51 @@ model SecurityAttack {
 }
 
 model SecurityBlock {
-  id        String          @id @default(cuid())
+  id        String              @id @default(cuid())
   projectId String
   address   String
   method    String
   target    Json
   status    String
-  reason    String          @default("")
+  reason    String              @default("")
   attackId  String?
   origin    String
   createdBy String?
-  createdAt DateTime        @default(now())
+  createdAt DateTime            @default(now())
   expiresAt DateTime?
   removedAt DateTime?
   removedBy String?
   error     String?
-  project   Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  attack    SecurityAttack? @relation(fields: [attackId], references: [id], onDelete: SetNull)
+  placeId   String?
+  appliedAt DateTime?
+  project   Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  attack    SecurityAttack?     @relation(fields: [attackId], references: [id], onDelete: SetNull)
+  place     SecurityBlockPlace? @relation(fields: [placeId], references: [id], onDelete: SetNull)
 
   @@index([projectId, status])
+  @@index([placeId, status])
+}
+
+/// Where blocked addresses are refused: a proxy wizmoni changes, a rule of a cloud firewall, or a list servers read by themselves.
+model SecurityBlockPlace {
+  id         String          @id @default(cuid())
+  projectId  String
+  kind       String
+  name       String          @default("")
+  resourceId String?
+  config     Json            @default("{}")
+  target     String          @default("")
+  byDefault  Boolean         @default(true)
+  state      Json            @default("{}")
+  createdBy  String?
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+  project    Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  resource   Resource?       @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  blocks     SecurityBlock[]
+
+  @@index([projectId])
+  @@index([target])
 }
 
 model Certificate {
@@ -1885,6 +1992,8 @@ model Bot {
   audience      String            @default("internal")
   enabled       Boolean           @default(true)
   config        Json
+  storage       Json              @default("{}")
+  storeId       String?
   createdById   String?
   createdAt     DateTime          @default(now())
   updatedAt     DateTime          @updatedAt
@@ -1901,6 +2010,12 @@ model Bot {
   advice        BotAdvice[]
   tests         BotTest[]
   testNumbers   BotTestNumber[]
+  tickets       BotTicket[]
+  apiSessions   ApiSession[]
+  apiEvents     ApiEvent[]
+  store         BotStore?         @relation(fields: [storeId], references: [id], onDelete: Restrict)
+
+  @@index([storeId])
 }
 
 model BotGrant {
@@ -1934,6 +2049,8 @@ model BotChannel {
   conversations BotConversation[]
   meetings      BotMeeting[]
   tests         BotTest[]
+  tickets       BotTicket[]
+  apiSessions   ApiSession[]
 
   @@unique([provider, externalId])
   @@index([botId])
@@ -2016,6 +2133,46 @@ model BotKnowledge {
   @@index([botId, position])
 }
 
+model BotStore {
+  id            String            @id @default(cuid())
+  name          String            @unique
+  kind          String
+  config        Json
+  secret        String?
+  status        String            @default("new")
+  error         String?
+  failures      Int               @default(0)
+  version       String            @default("")
+  search        Boolean           @default(false)
+  retryAt       DateTime?
+  busyUntil     DateTime?
+  checkedAt     DateTime?
+  writtenAt     DateTime?
+  tidiedAt      DateTime?
+  createdById   String?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+  bots          Bot[]
+  conversations BotConversation[]
+  meetings      BotMeeting[]
+  tasks         BotStoreTask[]
+}
+
+model BotStoreTask {
+  id        String    @id @default(cuid())
+  storeId   String
+  botId     String
+  removal   Json
+  attempts  Int       @default(0)
+  error     String?
+  retryAt   DateTime?
+  createdAt DateTime  @default(now())
+  store     BotStore  @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([storeId, createdAt])
+  @@index([botId])
+}
+
 model BotConversation {
   id            String         @id @default(cuid())
   botId         String
@@ -2031,6 +2188,10 @@ model BotConversation {
   messageCount  Int            @default(0)
   meta          Json?
   testId        String?
+  busyUntil     DateTime?
+  unstored      Int            @default(1)
+  movedAt       DateTime?
+  movedTo       String?
   lastMessageAt DateTime       @default(now())
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
@@ -2041,11 +2202,17 @@ model BotConversation {
   flowRuns      BotFlowRun[]
   test          BotTest?       @relation(fields: [testId], references: [id], onDelete: Cascade)
   testTarget    BotTestTarget?
+  tickets       BotTicket[]
+  older         BotStore?      @relation(fields: [movedTo], references: [id], onDelete: Restrict)
 
   @@unique([botId, provider, externalKey])
-  @@index([botId, lastMessageAt])
-  @@index([status, lastMessageAt])
+  @@index([botId, lastMessageAt, id, createdAt])
+  @@index([botId, status, lastMessageAt, id])
+  @@index([botId, contactKey])
   @@index([testId])
+  @@index([botId, unstored])
+  @@index([botId, movedAt, createdAt])
+  @@index([movedTo, botId])
 }
 
 model BotMessage {
@@ -2056,12 +2223,15 @@ model BotMessage {
   text           String
   externalId     String?
   meta           Json?
+  unstored       Int             @default(1)
   createdAt      DateTime        @default(now())
   conversation   BotConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  files          ClaudeFile[]
 
   @@unique([conversationId, externalId])
   @@index([conversationId, createdAt])
   @@index([externalId])
+  @@index([createdAt], type: Brin)
 }
 
 model BotSession {
@@ -2291,6 +2461,9 @@ model BotMeeting {
   reportStatus String          @default("none")
   reportError  String?
   reportAt     DateTime?
+  storedAt     DateTime?
+  movedAt      DateTime?
+  movedTo      String?
   createdById  String?
   createdAt    DateTime        @default(now())
   updatedAt    DateTime        @updatedAt
@@ -2298,10 +2471,12 @@ model BotMeeting {
   channel      BotChannel?     @relation(fields: [channelId], references: [id], onDelete: SetNull)
   utterances   BotUtterance[]
   actionItems  BotActionItem[]
+  older        BotStore?       @relation(fields: [movedTo], references: [id], onDelete: Restrict)
 
   @@index([botId, createdAt])
   @@index([channelId, externalId])
   @@index([status])
+  @@index([movedTo])
 }
 
 model BotUtterance {
@@ -2332,6 +2507,158 @@ model BotActionItem {
   meeting   BotMeeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
 
   @@index([meetingId, position])
+}
+
+/// A request opened through the API and worked on in Slack.
+model BotTicket {
+  id             String           @id @default(cuid())
+  botId          String
+  channelId      String?
+  conversationId String?
+  number         Int
+  title          String
+  body           String           @default("")
+  status         String           @default("open")
+  priority       String           @default("normal")
+  assignee       String           @default("")
+  requester      Json?
+  fields         Json?
+  labels         String[]         @default([])
+  reference      String?
+  room           String
+  messageTs      String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  resolvedAt     DateTime?
+  bot            Bot              @relation(fields: [botId], references: [id], onDelete: Cascade)
+  channel        BotChannel?      @relation(fields: [channelId], references: [id], onDelete: SetNull)
+  conversation   BotConversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  entries        BotTicketEntry[]
+
+  @@unique([botId, number])
+  @@unique([botId, reference])
+  @@index([botId, status, createdAt])
+  @@index([room, messageTs])
+  @@index([conversationId])
+}
+
+model BotTicketEntry {
+  id         String    @id @default(cuid())
+  ticketId   String
+  kind       String
+  source     String
+  author     String    @default("")
+  text       String    @default("")
+  externalId String?
+  createdAt  DateTime  @default(now())
+  ticket     BotTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@unique([ticketId, externalId])
+  @@index([ticketId, createdAt])
+}
+
+/// A key for the API behind the SDKs. A secret key belongs on a server; a publishable key may stand in a web page.
+model ApiKey {
+  id          String       @id @default(cuid())
+  kind        String
+  name        String
+  keyHash     String       @unique
+  prefix      String
+  last4       String
+  value       String?
+  scopes      String[]     @default([])
+  allBots     Boolean      @default(false)
+  botIds      String[]     @default([])
+  origins     String[]     @default([])
+  networks    String[]     @default([])
+  createdById String?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  expiresAt   DateTime?
+  revokedAt   DateTime?
+  lastUsedAt  DateTime?
+  trial       Boolean      @default(false)
+  sessions    ApiSession[] @relation("sessionKey")
+  opened      ApiSession[] @relation("sessionOpener")
+
+  @@index([kind, revokedAt])
+}
+
+/// A browser's pass to one bot's chat: its own conversations and nothing else.
+model ApiSession {
+  id         String     @id @default(cuid())
+  tokenHash  String     @unique
+  botId      String
+  channelId  String
+  keyId      String
+  openedById String?
+  contactKey String
+  name       String     @default("")
+  email      String     @default("")
+  attributes Json?
+  origin     String     @default("")
+  createdAt  DateTime   @default(now())
+  expiresAt  DateTime
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+  bot        Bot        @relation(fields: [botId], references: [id], onDelete: Cascade)
+  channel    BotChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  key        ApiKey     @relation("sessionKey", fields: [keyId], references: [id], onDelete: Cascade)
+  openedBy   ApiKey?    @relation("sessionOpener", fields: [openedById], references: [id], onDelete: Cascade)
+
+  @@index([botId, contactKey])
+  @@index([keyId])
+  @@index([openedById])
+  @@index([expiresAt])
+}
+
+/// What happened to bots, in order, for the servers that follow them through the API.
+model ApiEvent {
+  id        BigInt   @id @default(autoincrement())
+  type      String
+  botId     String
+  channel   String   @default("")
+  subjectId String
+  partId    String?
+  createdAt DateTime @default(now())
+  bot       Bot      @relation(fields: [botId], references: [id], onDelete: Cascade)
+
+  @@index([botId, id])
+  @@index([createdAt])
+}
+
+/// The answer already given to a request that carried an Idempotency-Key.
+model ApiRequest {
+  keyId       String
+  key         String
+  fingerprint String
+  status      Int?
+  body        Json?
+  createdAt   DateTime @default(now())
+  expiresAt   DateTime
+
+  @@id([keyId, key])
+  @@index([expiresAt])
+}
+
+model ApiRate {
+  key    String
+  window DateTime
+  count  Int      @default(0)
+
+  @@id([key, window])
+  @@index([window])
+}
+
+/// A running API server, so the console can say whether one is up.
+model ApiServer {
+  id          String   @id
+  version     String
+  fingerprint String   @default("")
+  startedAt   DateTime
+  seenAt      DateTime
+
+  @@index([seenAt])
 }
 
 model DeployFlow {
@@ -2856,4 +3183,39 @@ model CustomerMail {
   installation   Installation @relation(fields: [installationId], references: [id], onDelete: Cascade)
 
   @@index([installationId, sentAt])
+}
+
+model Picture {
+  id          String   @id
+  name        String
+  mediaType   String
+  size        Int
+  width       Int?
+  height      Int?
+  isMoving    Boolean  @default(false)
+  sha256      String   @unique
+  data        Bytes
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model SdkSetup {
+  id          String   @id @default(cuid())
+  name        String
+  product     String
+  part        String
+  subjectKind String?
+  subjectId   String?
+  version     String?
+  technology  String   @default("")
+  content     Json     @default("{}")
+  createdById String?
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([product, part])
+  @@index([subjectKind, subjectId])
 }

@@ -10,6 +10,7 @@ export const FILE_PLACES = {
   help: { project: true, features: ['help.claude'] },
   bots: { project: false, features: ['bots.claude'] },
   try: { project: false, features: ['bots.try'] },
+  sdk: { project: false, features: ['sdk.claude'] },
   access: { project: false, features: [] },
 } as const satisfies Record<string, { project: boolean; features: readonly Feature[] }>;
 

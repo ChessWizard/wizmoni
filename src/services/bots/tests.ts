@@ -143,7 +143,7 @@ export async function seatFor(channelId: string, person: { from: string | null; 
 
 export async function setTarget(id: string, change: { state?: TargetState; part?: number; error?: string | null; conversationId?: string; userId?: string; heardAt?: Date }): Promise<void> {
   const { state, error, ...rest } = change;
-  await prisma.botTestTarget.updateMany({ where: { id }, data: { ...rest, ...(state ? { status: state } : {}), ...(error !== undefined ? { error: error?.slice(0, 500) ?? null } : {}) } });
+  await prisma.botTestTarget.updateMany({ where: { id }, data: { ...rest, ...(state ? { status: state } : {}), ...(error !== undefined ? { error: error?.slice(0, 2000) ?? null } : {}) } });
 }
 
 async function closeTests(where: Prisma.BotTestWhereInput, now: number): Promise<number> {

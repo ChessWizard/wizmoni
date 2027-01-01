@@ -1,14 +1,15 @@
 import type { EnvBinding, EnvEntry } from '@prisma/client';
-import type { EntryKind, EntryType, TargetKind } from '@/core/environments/model';
+import type { AdoptPick, EntryKind, EntryType, TargetKind } from '@/core/environments/model';
 import { gitlabMaskable, nameProblem, pendingChanges, placementNotes, planOptions, planTarget, restartsRuntime } from '@/core/environments/plan';
 import type { DeliveredFact, NameProblem, Placement, PlannedChange, TargetPlan, WantedValue } from '@/core/environments/plan';
 import { guessType } from '@/core/environments/classify';
 import { prisma } from '@/services/db/client';
+import { putEntries } from './bulk';
 import { EnvError, envFailure } from './errors';
 import { adapterFor } from './targets';
 import type { OutValue, RemoteState, TargetRow } from './targets';
 import type { HeldValue } from './values';
-import { currentValues, writeValues } from './values';
+import { currentValues } from './values';
 
 const BUSY_MS = 5 * 60_000;
 
@@ -24,9 +25,14 @@ export async function targetRow(id: string): Promise<TargetRow> {
   return row;
 }
 
-export function takes(target: { takesAll: boolean; picked: string[]; secrets: boolean }, entry: { key: string; kind: string; version: number }): boolean {
-  if (entry.version === 0 || (entry.kind === 'secret' && !target.secrets)) return false;
-  return target.takesAll || target.picked.includes(entry.key);
+type Carrier = { takesAll: boolean; picked: string[]; secrets: boolean };
+
+function carries(target: Carrier, entry: { key: string; kind: string }): boolean {
+  return (entry.kind !== 'secret' || target.secrets) && (target.takesAll || target.picked.includes(entry.key));
+}
+
+export function takes(target: Carrier, entry: { key: string; kind: string; version: number }): boolean {
+  return entry.version > 0 && carries(target, entry);
 }
 
 export function wantedOf(entry: Pick<EnvEntry, 'id' | 'key' | 'kind' | 'version' | 'print'>): WantedValue {
@@ -48,6 +54,7 @@ export interface TargetPreview extends TargetPlan {
   warnings: string[];
   shadowed: string[];
   notes: PlanNote[];
+  empty: string[];
   restarts: boolean;
 }
 
@@ -77,11 +84,12 @@ async function prepare(row: TargetRow): Promise<Prepared> {
   const held = await currentValues(row.environment, entries.filter((entry) => takes(row, entry)));
   const plan = planTarget(held.map((item) => wantedOf(item.entry)), remote.values, bindings.map(deliveredOf), planOptions({ kind: row.kind as TargetKind, prune: row.prune }));
   const notes = notesFor(row, held);
+  const empty = entries.filter((entry) => entry.version === 0 && carries(row, entry)).map((entry) => entry.key);
   return {
     row,
     held,
     remote,
-    preview: { ...plan, exists: remote.exists, warnings: remote.warnings, shadowed: remote.shadowed ?? [], notes, restarts: restartsRuntime(row.kind as TargetKind) && pendingChanges(plan).length > 0 },
+    preview: { ...plan, exists: remote.exists, warnings: remote.warnings, shadowed: remote.shadowed ?? [], notes, empty, restarts: restartsRuntime(row.kind as TargetKind) && pendingChanges(plan).length > 0 },
   };
 }
 
@@ -186,7 +194,7 @@ export interface FoundValue {
 
 export async function foundValues(id: string): Promise<FoundValue[]> {
   const row = await targetRow(id);
-  const [remote, entries] = await Promise.all([adapterFor(row.kind).read(row), prisma.envEntry.findMany({ where: { environmentId: row.environmentId }, select: { key: true } })]);
+  const [remote, entries] = await Promise.all([adapterFor(row.kind).read(row), prisma.envEntry.findMany({ where: { environmentId: row.environmentId, version: { gt: 0 } }, select: { key: true } })]);
   const known = new Set(entries.map((entry) => entry.key));
   return remote.values.map((item) => {
     const type = item.value === null ? 'token' : guessType(item.name, item.value);
@@ -194,23 +202,26 @@ export async function foundValues(id: string): Promise<FoundValue[]> {
   });
 }
 
-export async function adoptValues(id: string, picks: readonly { name: string; type: EntryType }[], actor: string | null): Promise<string[]> {
+export async function adoptValues(id: string, picks: readonly AdoptPick[], actor: string | null): Promise<string[]> {
   const row = await targetRow(id);
   const remote = await adapterFor(row.kind).read(row);
-  const byName = new Map(remote.values.map((item) => [item.name, item]));
-  const usable = picks.filter((pick) => typeof byName.get(pick.name)?.value === 'string' && nameProblem(pick.name, 'env_file') === null);
-  const taken = new Set((await prisma.envEntry.findMany({ where: { environmentId: row.environmentId, key: { in: usable.map((pick) => pick.name) } }, select: { key: true } })).map((entry) => entry.key));
-  const fresh = usable.filter((pick) => !taken.has(pick.name) && (row.secrets || pick.type === 'config'));
-  if (!fresh.length) return [];
-  const entries = await prisma.$transaction(fresh.map((pick) => prisma.envEntry.create({ data: { projectId: row.projectId, environmentId: row.environmentId, key: pick.name, kind: pick.type === 'config' ? 'variable' : 'secret', type: pick.type } })));
-  const written = await writeValues(row.environment, entries.map((entry) => ({ entry, value: byName.get(entry.key)?.value ?? '' })), actor);
+  const byName = new Map(remote.values.map((item) => [item.name, item.value]));
+  const usable = picks.flatMap((pick) => {
+    const value = byName.get(pick.name);
+    return typeof value === 'string' && nameProblem(pick.name, 'env_file') === null && (row.secrets || pick.type === 'config') ? [{ key: pick.name, type: pick.type, value }] : [];
+  });
+  if (!usable.length) return [];
+  const { created, changed } = await putEntries(row.environment, usable, false, actor);
+  const names = [...created, ...changed];
+  if (!names.length) return [];
+  const written = await prisma.envEntry.findMany({ where: { environmentId: row.environmentId, key: { in: names } } });
   const at = new Date();
   await prisma.$transaction(async (tx) => {
     for (const entry of written) {
       const data = { entryId: entry.id, kind: entry.kind, version: entry.version, print: entry.print, at };
       await tx.envBinding.upsert({ where: { targetId_name: { targetId: id, name: entry.key } }, create: { targetId: id, name: entry.key, ...data }, update: data });
     }
-    await tx.envTarget.update({ where: { id }, data: { deliveredAt: row.deliveredAt ?? at, checkedAt: at, ...(row.takesAll ? {} : { picked: [...new Set([...row.picked, ...written.map((entry) => entry.key)])] }) } });
+    await tx.envTarget.update({ where: { id }, data: { deliveredAt: row.deliveredAt ?? at, checkedAt: at, ...(row.takesAll ? {} : { picked: [...new Set([...row.picked, ...names])] }) } });
   });
-  return written.map((entry) => entry.key);
+  return names;
 }

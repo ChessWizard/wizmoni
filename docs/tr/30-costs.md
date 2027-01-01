@@ -4,26 +4,28 @@
 
 # Maliyetler
 
-**İşletim → Maliyetler** projedeki kaynakların günlük, haftalık ve aylık maliyetini gösterir, her ayı bir bütçenin içinde tutar, 1.000 mesajın kaça mal olduğunu söyler ve parasını ödeyip kullanmadığın şeyleri listeler. Faturası olan yerde Google Cloud faturasını, faturası olmayan sunucularda senin girdiğin fiyatları okur; böylece Cloud Run, Docker sunucuları ve şirket içi makineleri karıştıran bir proje tek görünüm elde eder. Her kaynağın da kendi payını gösteren bir **Maliyet** sekmesi vardır.
+**İşletim → Maliyetler** projedeki kaynakların günlük, haftalık ve aylık maliyetini gösterir, her ayı bir bütçenin içinde tutar, 1.000 mesajın kaça mal olduğunu söyler ve parasını ödeyip kullanmadığın şeyleri listeler. Google Cloud, AWS ve Azure faturalarını, faturası olmayan sunucularda senin girdiğin fiyatları okur; böylece bulut servislerini, Docker sunucularını ve şirket içi makineleri karıştıran bir proje tek görünüm elde eder. Her kaynağın da kendi payını gösteren bir **Maliyet** sekmesi vardır.
 
 ## Beş sekme
 
 | Sekme | Soru | Neyden kurulur |
 |---|---|---|
-| Genel bakış | Para nereye gidiyor, ay nereye gidiyor? | Fatura dışa aktarımı ve girilen fiyatlar |
+| Genel bakış | Para nereye gidiyor, ay nereye gidiyor? | Bulut faturaları ve girilen fiyatlar |
 | Bütçeler | Bu ay sınırın içinde kalacak mı, kalmazsa kim haberdar olacak? | Her bütçenin kapsamı için aynı rakamlar, saatte bir kontrol edilir |
 | Birim maliyet | 1.000 mesaj kaça mal oluyor, günde 50 milyon kaça mal olur? | Her günün faturası, o günün bir metrikten gelen mesaj sayısına bölünür |
-| Tasarruf | Kullanmadan parasını ödediğimiz ne var? | Compute Engine envanteri, 14 günlük CPU ve bellek, fatura |
-| Fatura ve fiyatlar | Rakamlar nereden geliyor? | Dışa aktarım bağlantıları, girilen fiyatlar ve kaynaklara atanan faturalı kalemler |
+| Tasarruf | Kullanmadan parasını ödediğimiz ne var? | Bulut hesaplarının envanteri, 14 günlük CPU ve bellek, fatura |
+| Fatura ve fiyatlar | Rakamlar nereden geliyor? | Bağlanan faturalar, girilen fiyatlar ve kaynaklara atanan faturalı kalemler |
 
 ## Rakamlar nereden gelir
 
 | Kaynak | Ne verir | Nasıl |
 |---|---|---|
 | BigQuery'ye Cloud Billing dışa aktarımı (Google Cloud) | Faturalanan her kalemi gün gün: servis, SKU, bölge, bulut projesi, faturalandığı kaynak, maliyet ve krediler | wizmoni dışa aktarım tablosunu projenin Google Cloud bağlantısıyla 6 saatte bir sorgular ve günlük bir özet tutar |
+| Cost Explorer (AWS) | Faturayı gün ve servis ya da kullanım türü bazında; istenirse kaynak ya da etiket değeri bazında | AWS her isteği 0,01 $ ile faturaladığı için wizmoni günde bir kez sorar |
+| Cost Management (Azure) | Faturayı gün ve kaynak bazında | wizmoni 6 saatte bir sorar; Azure bunun için ücret almaz |
 | Girilen fiyatlar | Kendi faturası olmayan bir şeyin aylık fiyatı: VPS, Docker sunucusu, Kubernetes node havuzu, lisans | Sen girersin; wizmoni bunu günlük tutara çevirir (aylık × 12 ÷ 365) |
 
-**Gerçekte harcanan tutar yalnızca dışa aktarımdan gelir.** Google'ın diğer faturalama arayüzleri harcamayı döndürmez: Budget API bütçeleri ve eşiklerini saklar, Cloud Billing API hesapları ve proje bağlantılarını yönetir, Cloud Billing Catalog (fiyat) API'si ise senin kullanımını değil liste fiyatlarını verir. Cloud Monitoring'de de faturalama metriği yoktur. Yani servis hesabına verilecek bir rol bu API'lere maliyet söyletemez; Google'ın maliyeti yazdığı tek yer dışa aktarımdır. Google'ın [Export Cloud Billing data to BigQuery](https://docs.cloud.google.com/billing/docs/how-to/export-data-bigquery) ve [Set up Cloud Billing data export to BigQuery](https://docs.cloud.google.com/billing/docs/how-to/export-data-bigquery-setup) sayfalarına bak.
+**Google Cloud'da gerçekte harcanan tutar yalnızca dışa aktarımdan gelir.** Google'ın diğer faturalama arayüzleri harcamayı döndürmez: Budget API bütçeleri ve eşiklerini saklar, Cloud Billing API hesapları ve proje bağlantılarını yönetir, Cloud Billing Catalog (fiyat) API'si ise senin kullanımını değil liste fiyatlarını verir. Cloud Monitoring'de de faturalama metriği yoktur. Yani servis hesabına verilecek bir rol bu API'lere maliyet söyletemez; Google'ın maliyeti yazdığı tek yer dışa aktarımdır. Google'ın [Export Cloud Billing data to BigQuery](https://docs.cloud.google.com/billing/docs/how-to/export-data-bigquery) ve [Set up Cloud Billing data export to BigQuery](https://docs.cloud.google.com/billing/docs/how-to/export-data-bigquery-setup) sayfalarına bak.
 
 Google kaynak başına maliyeti yalnızca **detaylı** dışa aktarımla (`gcp_billing_export_resource_v1_…`) verir. Standart dışa aktarım (`gcp_billing_export_v1_…`) da çalışır ama yalnızca servisleri bilir, hiçbir şey bir kaynağa bağlanmaz.
 
@@ -43,12 +45,38 @@ Google kaynak başına maliyeti yalnızca **detaylı** dışa aktarımla (`gcp_b
    ```
 
    `JOB_PROJECT`, BigQuery'nin sorgu bedelini yazdığı projedir; faturalama projesinin kendisi olabilir.
-3. **Maliyetler → Fatura ve fiyatlar → Fatura dışa aktarımı bağla**'yı aç, bağlantıyı seç, tam tablo adını yapıştır ve **Test et**'e bas. Test bir deneme çalıştırmasıdır: ücretsizdir ve tam bir okumanın ne kadar veri tarayacağını söyler.
+3. **Maliyetler → Fatura ve fiyatlar → Bulut faturası bağla**'yı aç, Google Cloud'u ve bağlantıyı seç, tam tablo adını yapıştır ve **Test et**'e bas. Test bir deneme çalıştırmasıdır: ücretsizdir ve tam bir okumanın ne kadar veri tarayacağını söyler.
 4. Kaydet. İlk senkron belirlediğin gün sayısı kadar geriye okur (varsayılan 90). Sonrasında her senkron son 7 günü, günde bir kez de içinde bulunulan ve önceki ayı yeniden okur; çünkü Google geçmiş günlere kredi ve düzeltme ekler.
 
 Her sorgu bir bayt tavanı taşır (**Bir sorgunun tarayabileceği en çok veri**, varsayılan 50 GB). BigQuery daha fazlasını tarayacak sorguyu reddeder; böylece bir senkron asla bundan pahalıya gelmez. Sorgular dışa aktarımın partition'larını kullanır, yani 7 günlük bir senkron tablonun yaklaşık 7 gününü tarar.
 
 Günler varsayılan olarak Google'ın kendi fatura raporlarının saat dilimi olan `America/Los_Angeles`'a göre kesilir; böylece toplamlar konsolla aynı çıkar. İstersen kaynak üzerinde kendi saat dilimine çevirebilirsin. Bütçeler, birim maliyet ve tasarruf tutarlarının hepsi faturanın günlerini kullanır.
+
+### AWS faturasını bağlamak
+
+1. AWS konsolunda Cost Explorer'ı bir kez aç. AWS verilerini bir gün içinde hazırlar.
+2. AWS bağlantısının kullanıcısına ya da rolüne `ce:GetCostAndUsage` yetkisini ver. İlkeyi **Gereken yetkiler → Maliyetleri göster** yazar ([Bağlantının ihtiyaç duyduğu yetkiler](48-clouds.md#bağlantının-ihtiyaç-duyduğu-yetkiler)).
+3. **Maliyetler → Fatura ve fiyatlar → Bulut faturası bağla**'yı aç, AWS'i ve bağlantıyı seç.
+4. **Maliyetleri ayır** altında faturanın ne kadar ayrıntılı olacağını seç:
+
+| Ayırma | Ne verir | Ne ister |
+|---|---|---|
+| **Servis bazında** | Servis ve kullanım türü bazında faturayı. Bir servisin tamamını bir kaynağa atayabilirsin | Başka bir şey istemez |
+| **Kaynak bazında** | Her makinenin, fonksiyonun, veritabanının ve önbelleğin maliyetini | Cost Explorer ayarlarında *resource-level data*'nın açık olmasını ve `ce:GetCostAndUsageWithResources` yetkisini. AWS bunu 14 gün saklar; wizmoni okuduğunu saklar |
+| **Etikete göre** | Etiketi taşıyan her şeyin maliyetini. Etiketin değeri, kaynağının AWS'teki adıyla eşleştirilir | Etiketin maliyet dağıtım etiketi olarak etkin olmasını |
+
+- **Fargate üzerindeki ECS** servis başına değil görev başına faturalanır. Bunun yerine `aws:ecs:serviceName` etiketine göre ayır.
+- **Peşin bedeli günlere yay**, rezervasyonları ve tasarruf planlarını günlerine böler. Kapalıyken ödediğin gün tutarın tamamını gösterir.
+- Hesap yazmazsan wizmoni bağlantının görebildiği her şeyi tek hesap olarak okur. Her birini ayrı okumak için en çok 20 hesap yaz.
+- **Test et** de birkaç kez sorar; AWS bunun için en çok 0,03 $ yazar.
+
+### Azure faturasını bağlamak
+
+1. Azure bağlantısının uygulamasına ya da yönetilen kimliğine abonelikte *Cost Management Reader* ya da *Reader* rolünü ver.
+2. **Maliyetler → Fatura ve fiyatlar → Bulut faturası bağla**'yı aç, Azure'u ve bağlantıyı seç. Bağlantının kendi aboneliği için abonelikleri boş bırak ya da en çok 20 tane yaz.
+3. **Test et**'e bas. Bir günü okur.
+
+Azure her kaynağı tam kimliğiyle faturalar; maliyetler bu yüzden kaynaklarını kendiliğinden bulur. Rezervasyonlar burada da günlerine yayılabilir.
 
 ### Hangi kalem hangi kaynağa ait
 
@@ -56,7 +84,9 @@ Günler varsayılan olarak Google'ın kendi fatura raporlarının saat dilimi ol
 |---|---|
 | Cloud Run servisi ya da worker pool | *Cloud Run* servisi, servis adı, bölgesi ve bulut projesi |
 | Compute Engine VM | *Compute Engine* servisi, instance adı ya da disklerinden biri |
-| Memorystore | *Memorystore* servisi, instance adı |
+| Memorystore, Cloud SQL | *Memorystore* ya da *Cloud SQL* servisi, instance adı |
+| EC2, ECS, Lambda, RDS, ElastiCache | Fatura kaynak bazında ayrıldığında kaynağın kimliği ya da ARN'si, etikete göre ayrıldığında adı |
+| Azure | Kaynağın tam kimliği |
 
 Geri kalan her şey (load balancer'lar, bucket'lar, wizmoni'nin izlemediği veritabanları, ağ) Genel bakış'ta **Kaynağı olmayan faturalı kalemler** altında listelenir. Birinin yanından bir kaynak seçersen maliyeti geçmiş günler dahil oraya taşınır. Bu seçim saklanır ve Fatura ve fiyatlar'daki **Elle atanan kalemler** altından geri alınabilir.
 
@@ -148,16 +178,16 @@ Hızlar saniye başınadır; bir saatin ortalaması × 3.600 o saatin sayısıd�
 
 ## Tasarruf
 
-wizmoni günde bir kez ve biri **Şimdi tara**'ya bastığında bildiği her Google Cloud projesinin Compute Engine envanterini okur: kaynakların çalıştığı projeler, fatura dışa aktarımlarında listelenen projeler ve her Google Cloud bağlantısının projesi (en çok 20). Şunları listeler:
+wizmoni günde bir kez ve biri **Şimdi tara**'ya bastığında bildiği her bulut hesabının envanterini okur: kaynaklarının, faturalarının ve bağlantılarının Google Cloud projeleri, AWS bölgeleri ve Azure abonelikleri (her bulut için en çok 20). Şunları listeler:
 
 | Öneri | Kural | Ne yapılır |
 |---|---|---|
 | Bağlı olmayan disk | Hiçbir VM'in kullanmadığı, son ayrılmasından (hiç bağlanmadıysa oluşturulmasından) bu yana en az **N** gün geçmiş disk | Veri gerekebilirse snapshot al, sonra diski sil |
-| Kullanılmayan dış IP | Durumu `RESERVED` olan, en az **N** gün önce ayrılmış dış adres | VPC network → IP addresses altından serbest bırak |
+| Kullanılmayan dış IP | Hiçbir şeyin kullanmadığı ayrılmış adres: Google Cloud'da en az **N** gündür `RESERVED` durumunda, AWS'te bir şeye bağlanmamış Elastic IP, Azure'da yapılandırması olmayan genel IP | Serbest bırak |
 | Durdurulmuş VM | En az **N** gündür durdurulmuş ya da askıya alınmış VM: CPU ve bellek ücretlenmez ama diskleri ve statik IP'si ücretlenmeye devam eder | Sil ya da yalnızca boot diskinin snapshot'ını tut |
 | Gereğinden büyük servis | En yoğun saatlerinde bile sahip olduğunun yarısından azını kullanan API ya da worker (aşağıda) | Daha az instance, daha düşük minimum ya da yarı CPU veya bellek |
 
-**N**, **Kaç gün sonra boşta sayılsın** ayarıdır; varsayılan 7, 1 ile 90 arası. wizmoni'deki bir Compute Engine kaynağına ait durdurulmuş VM ya da disk o kaynağa bağlanır ve o kaynağın Maliyet sekmesinde de görünür.
+**N**, **Kaç gün sonra boşta sayılsın** ayarıdır; varsayılan 7, 1 ile 90 arası. wizmoni'deki bir kaynağa ait durdurulmuş VM ya da disk o kaynağa bağlanır ve o kaynağın Maliyet sekmesinde de görünür.
 
 **Gereğinden büyük servisler** wizmoni'nin kendi CPU ve bellek rakamlarını (limitin yüzdesi) kullanır: 14 gün boyunca saatlik tepelerin 95. yüzdeliği, en az 7 günlük veriyle. İhtiyaç, bu tepenin hedef kullanıma (**Konsol ayarları → Genel**, varsayılan %70) bölümüdür. İhtiyaç 0,5 ya da daha azsa:
 
@@ -169,9 +199,9 @@ wizmoni günde bir kez ve biri **Şimdi tara**'ya bastığında bildiği her Goo
 
 **Tutarlar.** Bir önerinin aylık tutarı, faturanın son 30 tam günündeki kendi satırlarından gelir: günlük ortalaması alınıp 365 ÷ 12 ile çarpılır; eşleşen satır yoksa tahmin yürütmek yerine bunu söyler. Üstteki toplam, tutarı olan önerileri toplar.
 
-**Kararlar kalır.** **Yok say** bir öneriyi isteğe bağlı bir notla (örneğin diskin neden tutulduğu) biri geri alana kadar gizler; sonraki taramalar onu yok sayılmış tutar. Bir öneri, tarama onu artık bulamadığında kaybolur; ancak projesi okunamadıysa (hata projeyle birlikte gösterilir) ya da gereğinden büyük bir serviste metrikleri okunamadıysa kalır. wizmoni Google'ın Recommender API'sini çağırmaz: bu kontroller yalnızca Compute Viewer ister ve wizmoni'nin geri kalanıyla aynı rakamları kullanır.
+**Kararlar kalır.** **Yok say** bir öneriyi isteğe bağlı bir notla (örneğin diskin neden tutulduğu) biri geri alana kadar gizler; sonraki taramalar onu yok sayılmış tutar. Bir öneri, tarama onu artık bulamadığında kaybolur; ancak projesi okunamadıysa (hata projeyle birlikte gösterilir) ya da gereğinden büyük bir serviste metrikleri okunamadıysa kalır. wizmoni bulutların kendi tasarruf önerilerine başvurmaz: bu kontroller yalnızca bakma yetkisi ister ve wizmoni'nin geri kalanıyla aynı rakamları kullanır.
 
-Tarama okuduğu her projede `roles/compute.viewer` ister:
+Tarama AWS'te `ec2:DescribeVolumes`, `ec2:DescribeAddresses` ve `ec2:DescribeInstances` yetkilerini, Azure'da *Reader* rolünü ister. Google Cloud'da okuduğu her projede `roles/compute.viewer` gerekir:
 
 ```bash
 gcloud projects add-iam-policy-binding PROJECT_ID \
@@ -180,7 +210,7 @@ gcloud projects add-iam-policy-binding PROJECT_ID \
 
 ## Bir kaynağın Maliyet sekmesi
 
-Endpoint dışındaki her kaynağın bir **Maliyet** sekmesi vardır: o kaynağa (küme ise üyeleriyle) daraltılmış Genel bakış, varsayılan olarak hizmete göre gruplu; ardından yalnızca bu kaynağı kapsayan bütçeler ve onun için açık tasarruf önerileri, tam sekmelere bağlantılarla.
+Endpoint'ler ve ürün grupları dışındaki her kaynağın bir **Maliyet** sekmesi vardır: o kaynağa (küme ise üyeleriyle) daraltılmış Genel bakış, varsayılan olarak hizmete göre gruplu; ardından yalnızca bu kaynağı kapsayan bütçeler ve onun için açık tasarruf önerileri, tam sekmelere bağlantılarla.
 
 ## Kim ne yapabilir
 
@@ -188,7 +218,7 @@ Endpoint dışındaki her kaynağın bir **Maliyet** sekmesi vardır: o kaynağa
 |---|---|
 | view | Maliyetleri, bütçeleri, birim maliyeti ve tasarrufu okumak |
 | operate | Senkron başlatmak, tasarruf taraması yapmak, önerileri yok saymak ve geri almak |
-| configure | Dışa aktarım bağlamak, fiyat girmek, faturalı kalemleri kaynaklara atamak, bütçeler, birim maliyet metriği, olağan dışı gün uyarısı ve boşta gün sayısı |
+| configure | Fatura bağlamak, fiyat girmek, faturalı kalemleri kaynaklara atamak, bütçeler, birim maliyet metriği, olağan dışı gün uyarısı ve boşta gün sayısı |
 
 Bağlama, senkron, fiyat ve atama işlemleri denetim kaydına yazılır; `costs.budget.create`, `costs.budget.update`, `costs.budget.delete`, `costs.settings`, `costs.savings.scan`, `costs.savings.dismiss` ve `costs.savings.restore` da öyle.
 

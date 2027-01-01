@@ -1,22 +1,28 @@
 'use client';
 
 import Link from 'next/link';
+import type { ReactNode } from 'react';
 import { useState } from 'react';
+import type { ExposureLinks } from '@/core/cloudsec/exposure';
+import { exposureLinks } from '@/core/cloudsec/exposure';
+import { isCloudId } from '@/core/providers/registry';
 import type { ExposedPort } from '@/core/security/ports';
 import type { SecuritySettings } from '@/core/security/settings';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { Icon } from '@/shared/ui/icons';
 import { Chip, Empty, Kv, Notice, Panel } from '@/shared/ui/primitives';
+import { TechLogo } from '@/shared/ui/tech-logos';
 import type { SecurityRow } from '@/services/security/scan';
 import { AcceptControls, AcceptDialog, AcceptedNote, StateChip } from './shared';
 
-function firewallUrl(project: string, rule: string): string {
-  return `https://console.cloud.google.com/networking/firewalls/details/${encodeURIComponent(rule)}?project=${encodeURIComponent(project)}`;
-}
-
-function instanceUrl(project: string, zone: string, instance: string): string {
-  return `https://console.cloud.google.com/compute/instancesDetail/zones/${encodeURIComponent(zone)}/instances/${encodeURIComponent(instance)}?project=${encodeURIComponent(project)}`;
+function Shown({ href, children }: { href: string | null; children: ReactNode }) {
+  if (!href) return <>{children}</>;
+  return (
+    <a href={href} target="_blank" rel="noreferrer noopener">
+      {children} <Icon name="external" size={12} />
+    </a>
+  );
 }
 
 export function ExposureView({
@@ -53,7 +59,7 @@ export function ExposureView({
 
       {shown.length === 0 ? (
         <Panel>
-          <Empty title={t('security.exposure.empty')} body={settings.lastScan ? t('security.exposure.emptyBody') : t('security.exposure.notScanned')} />
+          <Empty title={t(settings.lastScan ? 'security.exposure.empty' : 'security.scanned.never')} body={t(settings.lastScan ? 'security.exposure.emptyBody' : 'security.exposure.notScanned')} />
         </Panel>
       ) : (
         shown.map((row) => {
@@ -61,6 +67,8 @@ export function ExposureView({
           const project = String(detail.project ?? row.account);
           const zone = String(detail.zone ?? '');
           const rule = String(detail.rule ?? '');
+          const cloud = isCloudId(detail.cloud) ? detail.cloud : 'gcp';
+          const links = (detail.links as ExposureLinks | undefined) ?? exposureLinks({ project, zone, instance: row.name, rule });
           const ports = (Array.isArray(detail.ports) ? detail.ports : []) as ExposedPort[];
           const owned = (Array.isArray(detail.resourceIds) ? (detail.resourceIds as string[]) : []).filter((id) => resources[id]);
           return (
@@ -68,10 +76,10 @@ export function ExposureView({
               key={row.id}
               title={
                 <span className="row" style={{ gap: 8 }}>
-                  <Icon name="server" size={15} />
+                  <TechLogo tech={cloud} size={16} />
                   {row.name}
                   <span className="xs faint">
-                    {zone} · {project}
+                    {[zone, project].filter(Boolean).join(' · ')}
                   </span>
                 </span>
               }
@@ -94,18 +102,18 @@ export function ExposureView({
                 items={[
                   [
                     t('security.exposure.rule'),
-                    <a key="rule" href={firewallUrl(project, rule)} target="_blank" rel="noreferrer">
-                      {rule} <Icon name="external" size={12} />
-                    </a>,
+                    <Shown key="rule" href={links.rule}>
+                      {rule}
+                    </Shown>,
                   ],
-                  [t('security.exposure.network'), `${String(detail.network ?? '')} · ${t('security.exposure.priority', { priority: Number(detail.priority ?? 1000) })}`],
+                  [t('security.exposure.network'), cloud === 'gcp' ? `${String(detail.network ?? '')} · ${t('security.exposure.priority', { priority: Number(detail.priority ?? 1000) })}` : String(detail.network ?? '')],
                   [t('security.exposure.sources'), (Array.isArray(detail.sources) ? (detail.sources as string[]) : []).join(', ')],
                   [t('security.exposure.addresses'), (Array.isArray(detail.externalIps) ? (detail.externalIps as string[]) : []).join(', ')],
                   [
                     t('security.exposure.instance'),
-                    <a key="vm" href={instanceUrl(project, zone, row.name)} target="_blank" rel="noreferrer">
-                      {row.name} {detail.status ? `(${String(detail.status)})` : ''} <Icon name="external" size={12} />
-                    </a>,
+                    <Shown key="vm" href={links.machine}>
+                      {row.name} {detail.status ? `(${String(detail.status)})` : ''}
+                    </Shown>,
                   ],
                   [
                     t('security.exposure.resources'),

@@ -46,7 +46,9 @@ export interface JobSchedule {
   paused: boolean;
   lastRun: string | null;
   nextRun: string | null;
-  source: 'cloud_scheduler' | 'cronjob';
+  source: 'cloud_scheduler' | 'cronjob' | 'eventbridge' | 'azure_job';
+  /** Part of the job itself: it cannot be paused without changing the job. */
+  fixed?: boolean;
 }
 
 export interface JobSummary {
@@ -63,8 +65,19 @@ export interface JobSummary {
   executionCount: number | null;
 }
 
+export const JOB_PLATFORMS = ['cloud_run', 'kubernetes', 'aws_ecs', 'azure_job'] as const;
+export type JobPlatform = (typeof JOB_PLATFORMS)[number];
+
+/** What differs between the platforms: how much they remember, and what can be changed about a run. */
+export const JOB_ABILITIES: Record<JobPlatform, { remove: boolean; taskCount: boolean; timeout: boolean; previous: boolean; briefHistory: boolean }> = {
+  cloud_run: { remove: true, taskCount: true, timeout: true, previous: false, briefHistory: false },
+  kubernetes: { remove: true, taskCount: true, timeout: true, previous: true, briefHistory: false },
+  aws_ecs: { remove: false, taskCount: false, timeout: false, previous: false, briefHistory: true },
+  azure_job: { remove: false, taskCount: false, timeout: false, previous: false, briefHistory: false },
+};
+
 export interface ExecutionsView {
-  platform: 'cloud_run' | 'kubernetes';
+  platform: JobPlatform;
   resourceName: string;
   job: JobSummary | null;
   schedules: JobSchedule[];

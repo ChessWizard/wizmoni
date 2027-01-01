@@ -26,6 +26,7 @@ param(
   [string]$Domain = '',
   [string]$Database = '',
   [string]$DatabaseUrl = '',
+  [string]$Conversations = '',
   [string]$OwnerEmail = '',
   [string]$OwnerName = '',
   [switch]$DockerSocket,
@@ -49,6 +50,7 @@ if ($Database -and @('embedded', 'postgres', 'timescaledb', 'external') -notcont
 }
 if ($Database -eq 'external' -and -not $DatabaseUrl) { Fail '-Database external needs -DatabaseUrl' }
 if ($DatabaseUrl -and $Database -ne 'external') { Fail '-DatabaseUrl goes with -Database external' }
+if ($Conversations -and @('wizmoni', 'clickhouse') -notcontains $Conversations) { Fail '-Conversations is wizmoni or clickhouse' }
 if ($Url -match '^https?://https?://') { Fail "-Url names the scheme twice ($Url): write it once, e.g. https://example.com/wizmoni" }
 if ($Url -and $Url -notmatch '^https?://.') { Fail '-Url must start with http:// or https://, e.g. https://example.com/wizmoni' }
 if ($Domain -match '://|/') { Fail '-Domain takes a host name only, e.g. status.example.com' }
@@ -203,7 +205,7 @@ $ref = "${Image}:${Version}"
 Say "pulling $ref"
 if ((Invoke-Docker @('pull', $ref)) -ne 0) { Fail "cannot pull ${ref}: check the name and version, and run docker login first if the repository is private" }
 
-foreach ($file in @('compose.yaml', 'Caddyfile', '.env.example', 'install.ps1')) {
+foreach ($file in @('compose.yaml', 'Caddyfile', 'clickhouse.xml', '.env.example', 'install.ps1')) {
   $result = Get-DockerOutput @('run', '--rm', '--entrypoint', 'cat', $ref, "/opt/wizmoni/deploy/$file")
   if ($result.Code -ne 0) { Fail "cannot read $file from $ref" }
   Write-TextLine (Join-Path $Dir $file) $result.Lines
@@ -260,6 +262,19 @@ if ($Database) {
     }
   }
 }
+if ($Conversations -eq 'clickhouse') {
+  $password = Get-EnvValue 'CLICKHOUSE_PASSWORD'
+  if (-not $password) { $password = Get-RandomHex }
+  Write-EnvValue 'CLICKHOUSE_PASSWORD' $password
+  Write-EnvValue 'WIZMONI_CONVERSATIONS_URL' "http://wizmoni:$password@clickhouse:8123/wizmoni"
+  $profiles = Get-ProfilesWith $profiles 'clickhouse'
+} elseif ($Conversations -eq 'wizmoni') {
+  if (",$profiles," -like '*,clickhouse,*') {
+    Confirm-Step 'ClickHouse stops. Messages that moved there cannot be opened until it runs again: choose another place for every bot under Storage first, and wait until they are back.'
+  }
+  Write-EnvValue 'WIZMONI_CONVERSATIONS_URL' ''
+  $profiles = Get-ProfilesWithout $profiles 'clickhouse'
+}
 Write-EnvValue 'COMPOSE_PROFILES' $profiles
 
 if ($DockerSocket) {
@@ -297,6 +312,7 @@ foreach ($name in @($profilesBefore -split ',' | Where-Object { $_ })) {
   if (@($profiles -split ',') -notcontains $name) {
     if ($name -eq 'https') { [void](Get-DockerOutput @('compose', '--profile', 'https', 'rm', '-sf', 'caddy')) }
     if ($name -eq 'postgres') { [void](Get-DockerOutput @('compose', '--profile', 'postgres', 'rm', '-sf', 'postgres')) }
+    if ($name -eq 'clickhouse') { [void](Get-DockerOutput @('compose', '--profile', 'clickhouse', 'rm', '-sf', 'clickhouse')) }
   }
 }
 

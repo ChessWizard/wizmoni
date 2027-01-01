@@ -81,7 +81,22 @@ Sunucuların imajlarınızı indirmek için nasıl giriş yapacağını belirler
 |---|---|---|
 | wizmoni giriş bilgisi vermez | Hiçbir şey | Herkese açık imajlar ya da müşterinin zaten sahip olduğu bir giriş |
 | Google Artifact Registry | İhtiyaç duyduğu anda oluşturulan, bir saat geçerli bir giriş | `roles/artifactregistry.reader` rolü olan bir servis hesabı ve o hesap üzerinde `roles/iam.serviceAccountTokenCreator` rolü olan bir Google Cloud bağlantısı |
+| Amazon ECR | İhtiyaç duyduğu anda oluşturulan, yalnızca imaj okuyabilen bir giriş. AWS bu girişi 12 saat sonra bitirir | `AmazonEC2ContainerRegistryPullOnly` ilkesi olan bir okuyucu rol ve o rolü üstlenebilen (`sts:AssumeRole`) bir AWS bağlantısı |
+| Azure Container Registry | İhtiyaç duyduğu anda oluşturulan, üç saat geçerli bir giriş | Depoda yalnızca `AcrPull` rolü olan bir Azure bağlantısı; yazma hakkı da olan bir bağlantıyla wizmoni giriş vermez |
 | Sabit kullanıcı adı ve parola | Her sunucu için aynı giriş | Yalnızca okuyabilen bir hesap |
+
+AWS'te okuyucu rolün, bağlantının kullanıcısına ya da rolüne güvenmesi de gerekir. Güven ilkesi:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [{ "Effect": "Allow", "Principal": { "AWS": "arn:aws:iam::111122223333:user/wizmoni" }, "Action": "sts:AssumeRole" }]
+}
+```
+
+Azure'da sunucu, bağlantının kendi haklarını alır. Bunun için ayrı bir uygulama oluşturun; wizmoni'nin kaynaklarınızı yönettiği uygulamayı kullanmayın.
+
+Kaydettiğinizde wizmoni böyle bir girişi bir kez dener ve depo giriş vermiyorsa bunu söyler.
 
 İmajlara erişim lisansa bağlıdır: lisansı biten ya da geri çekilen sunucuya giriş verilmez. Depoya erişip wizmoni'ye erişemeyen sunucular için **Sunucular** sekmesindeki **Depo girişi**, müşteriye iletebileceğiniz bir giriş oluşturur.
 
@@ -451,17 +466,17 @@ Bir lisans bitmek üzereyken, bir müşteriyi bekleyen yeni sürüm olduğunda, 
 | *… başka bir dosya. Hiçbir şey değiştirilmedi* | O adda bir dosya zaten var ve bu betik değil. Başka bir ad seçin |
 | *1.6.0 yükseltmesi tamamlanmadı* | `upgrade` komutunu yeniden çalıştırın ya da önceki sürümü başlatmak için `rollback` kullanın |
 | *1.5.0 sürümünün imajları artık bu sunucuda yok ve alınamadı* | Hiçbir şey değişmedi. O sürümün imajlı paketiyle `rollback --bundle` çalıştırın ([Daha sonra geri dönmek](#daha-sonra-geri-dönmek)) |
-| *İmaj deposu girişi reddetti* | Ürünün imaj deposu ayarlarını ve okuyucu hesabın depoyu okuyabildiğini kontrol edin |
+| *İmaj deposu girişi reddetti* | Ürünün imaj deposu ayarlarını ve okuyucu hesabın, rolün ya da bağlantının depoyu okuyabildiğini kontrol edin |
 | *Bu pakette imaj yok* | Sunucu imaj deposuna erişemiyor. `pack` komutunun yazdığı, adı `-images.tar` ile biten paketi kullanın |
 | İki sunucu aynı makine kimliğini gösteriyor | Aynı şablondan kopyalanmışlar. Kopyaya kendi `/etc/machine-id` değerini verin ve onu yeniden bağlayın |
 
 ## Örnek: iki sunuculu yeni bir müşteri
 
-1. **Projeler** altında *Acme* projesini on-prem türüyle açın. **On-prem** sayfasında müşteriyi ve iletişim kişisi olarak Ada'yı girin, otomatik e-postaları açın ve on iki aylık bir lisans oluşturun.
-2. `app-1` sunucusunu `app` görevi ve 0 sırasıyla, `worker-1` sunucusunu `worker` görevi ve 1 sırasıyla ekleyin. **Bağla** ekranında her biri için çıkan komutları Ada'ya gönderin.
-3. Ada komutları çalıştırır, ardından önce `app-1`, sonra `worker-1` üzerinde `sudo sh onprem.sh install` der. İki sunucu da 1.5.0 sürümünde sağlıklı görünür.
-4. İki ay sonra CI'ınız 1.6.0 sürümünü yayınlar. Önce pilotlara, bir hafta sonra herkese açarsınız. Ada'ya yenilikleri ve ne kadar süreceğini anlatan bir e-posta gider.
-5. Ada `upgrade` komutunu önce `app-1`, sonra `worker-1` üzerinde çalıştırır. Yeni sürüm sağlıklı duruma gelmezse birkaç dakika içinde 1.5.0 geri gelir ve siz hangi adımın başarısız olduğunu görürsünüz.
+1. **Projeler** altında *Acme* projesini on-prem türüyle açın. **On-prem** sayfasında müşteriyi ve iletişim kişisi olarak Wizard'ı girin, otomatik e-postaları açın ve on iki aylık bir lisans oluşturun.
+2. `app-1` sunucusunu `app` görevi ve 0 sırasıyla, `worker-1` sunucusunu `worker` görevi ve 1 sırasıyla ekleyin. **Bağla** ekranında her biri için çıkan komutları Wizard'a gönderin.
+3. Wizard komutları çalıştırır, ardından önce `app-1`, sonra `worker-1` üzerinde `sudo sh onprem.sh install` der. İki sunucu da 1.5.0 sürümünde sağlıklı görünür.
+4. İki ay sonra CI'ınız 1.6.0 sürümünü yayınlar. Önce pilotlara, bir hafta sonra herkese açarsınız. Wizard'a yenilikleri ve ne kadar süreceğini anlatan bir e-posta gider.
+5. Wizard `upgrade` komutunu önce `app-1`, sonra `worker-1` üzerinde çalıştırır. Yeni sürüm sağlıklı duruma gelmezse birkaç dakika içinde 1.5.0 geri gelir ve siz hangi adımın başarısız olduğunu görürsünüz.
 6. Lisansın bitişine altmış gün kala ikinize de hatırlatma gider. **Yenile** dersiniz, sunucular yeni lisansı kendileri alır.
 
 <!-- foot -->

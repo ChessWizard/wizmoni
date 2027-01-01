@@ -45,7 +45,7 @@ function row(over: Partial<ChannelWithBot> = {}, bot: Partial<Bot> = {}): Channe
     lastEventAt: null,
     createdAt: new Date(0),
     updatedAt: new Date(1_000),
-    bot: { id: 'bot-1', name: 'Ada', description: '', purpose: 'team', audience: 'internal', enabled: true, config: {}, createdById: null, createdAt: new Date(0), updatedAt: new Date(1_000), ...bot },
+    bot: { id: 'bot-1', name: 'Wizard', description: '', purpose: 'team', audience: 'internal', enabled: true, config: {}, storage: {}, storeId: null, createdById: null, createdAt: new Date(0), updatedAt: new Date(1_000), ...bot },
     ...over,
   };
 }

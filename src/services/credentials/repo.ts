@@ -8,14 +8,16 @@ export interface CredentialSummary {
   kind: string;
   label: string;
   project: string | null;
+  /** The cloud connection a cluster signs in through. */
+  through: string | null;
   createdAt: Date;
 }
 
 export async function listCredentials(projectId: string): Promise<CredentialSummary[]> {
   const rows = await prisma.credential.findMany({ where: { projectId }, orderBy: { name: 'asc' } });
   return rows.map((row) => {
-    const meta = (row.meta ?? {}) as { label?: string; project?: string | null };
-    return { id: row.id, name: row.name, kind: row.kind, label: meta.label ?? '', project: meta.project ?? null, createdAt: row.createdAt };
+    const meta = (row.meta ?? {}) as { label?: string; project?: string | null; kubernetes?: { through?: { credentialId?: string } } };
+    return { id: row.id, name: row.name, kind: row.kind, label: meta.label ?? '', project: meta.project ?? null, through: meta.kubernetes?.through?.credentialId ?? null, createdAt: row.createdAt };
   });
 }
 

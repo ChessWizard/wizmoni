@@ -3,7 +3,8 @@ import type { DashboardSources } from '@/core/dashboards/model';
 import { readWidgets } from '@/core/dashboards/model';
 import { retainedPlan } from '@/core/metrics/tiers';
 import { MAX_REPORT_DAYS, customWindow, dateInput, parseDateInput, periodPresets, reportFileName, requestedWindow, sendReportSchema } from '@/core/reports/model';
-import { reportBlock, reportContext } from '@/services/reports/build';
+import { reportBlock } from '@/services/reports/build';
+import { reportContext } from '@/services/reports/parts';
 
 const IST = 'Europe/Istanbul';
 const NOW = Date.UTC(2026, 11, 15, 12, 0);
@@ -120,7 +121,7 @@ describe('metric tiers for a custom period', () => {
 });
 
 describe('report blocks for a custom period', () => {
-  const sources: DashboardSources = { resources: [{ id: 'r1', name: 'orders-db', kind: 'postgres' }], relations: [], slos: [{ id: 'slo1', name: 'Ödeme' }], checks: [{ id: 'c1', name: 'Ana sayfa' }], budgets: [] };
+  const sources: DashboardSources = { resources: [{ id: 'r1', name: 'orders-db', kind: 'postgres' }], relations: [], slos: [{ id: 'slo1', name: 'Ödeme' }], checks: [{ id: 'c1', name: 'Ana sayfa' }], budgets: [], schedules: [] };
   const from = Date.UTC(2026, 9, 31, 21, 0);
   const to = Date.UTC(2026, 10, 30, 21, 0);
   const context = reportContext({ locale: 'tr', timeZone: IST, sources, from, to, custom: true, safeErrors: false });

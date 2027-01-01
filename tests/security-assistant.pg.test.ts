@@ -15,6 +15,7 @@ const fake = vi.hoisted(() => ({
   calls: [] as { context: string; instruction: string }[],
 }));
 
+vi.mock('next/headers', async (importOriginal) => ({ ...(await importOriginal<object>()), headers: vi.fn(async () => new Headers({ 'x-forwarded-for': '192.0.2.44' })) }));
 vi.mock('@/services/auth/session', async (importOriginal) => ({ ...(await importOriginal<typeof SessionModule>()), currentUser: vi.fn(async () => fake.user) }));
 vi.mock('next/cache', async (importOriginal) => ({ ...(await importOriginal<typeof CacheModule>()), revalidatePath: vi.fn() }));
 vi.mock('@/services/panel/locale', () => ({ getLocale: vi.fn(async () => 'en'), getTheme: vi.fn(async () => 'dark') }));
@@ -143,7 +144,7 @@ describe.skipIf(!url)('the assistant and Claude on security, on PostgreSQL', () 
     expect(await tools.run('propose_change', { kind: 'security.block', reason: 'r', addresses: ['198.51.100.7'] })).toMatchObject({ isError: true });
     expect(await tools.run('propose_change', { kind: 'security.block', reason: 'r', addresses: ['10.0.0.4'] })).toMatchObject({ isError: true });
     const card = await propose({ kind: 'security.block', addresses: ['203.0.113.9'], hours: 6, attack: attack.id });
-    expect(card.preview).toMatchObject({ target: 'sqli · orders-api', changes: [{ field: '203.0.113.9', to: 'blocked for 6 h' }, { field: 'method' }] });
+    expect(card.preview).toMatchObject({ target: 'sqli · orders-api', changes: [{ field: '203.0.113.9', to: 'blocked for 6 h' }, { field: 'where', to: expect.stringContaining('no place to block in is set up') }] });
     expect(await prisma.securityBlock.count({ where: { projectId: project.id } })).toBe(0);
     fake.user = await person('DEVELOPER');
     const refused = await propose({ kind: 'security.block', addresses: ['203.0.113.9'] });
@@ -157,6 +158,25 @@ describe.skipIf(!url)('the assistant and Claude on security, on PostgreSQL', () 
     const lift = await propose({ kind: 'security.unblock', addresses: ['203.0.113.9'] });
     expect(await decideAssistantActionAction(lift.id, 'apply')).toMatchObject({ action: { status: 'APPLIED' } });
     expect((await prisma.securityBlock.findUniqueOrThrow({ where: { id: block.id } })).status).toBe('REMOVED');
+  });
+
+  it('blocks in the places a person names, and knows only those there are', async () => {
+    const { decideAssistantActionAction } = await import('@/features/assistant/change-actions');
+    const { addPlace } = await import('@/services/security/block-places');
+    const { project, admin, propose, read, tools } = await setup();
+    const add = (name: string, byDefault: boolean) => addPlace(project.id, { setup: { kind: 'list', reader: 'other' }, name, byDefault }, 'wizard');
+    await add('Front door', true);
+    const second = await add('Admin site', false);
+    const unknown = await tools.run('propose_change', { kind: 'security.block', reason: 'r', addresses: ['203.0.113.9'], places: ['Back door'] });
+    expect(JSON.stringify(unknown)).toContain('The places are: Front door, Admin site.');
+    const card = await propose({ kind: 'security.block', addresses: ['203.0.113.9'], places: ['admin site'] });
+    expect(card.preview).toMatchObject({ changes: [{ field: '203.0.113.9' }, { field: 'where', to: 'Admin site' }] });
+    fake.user = admin;
+    expect(await decideAssistantActionAction(card.id, 'apply')).toMatchObject({ action: { status: 'APPLIED', error: null } });
+    expect((await prisma.securityBlock.findMany({ where: { projectId: project.id } })).map((row) => [row.placeId, row.status])).toEqual([[second.id, 'WAITING']]);
+    const told = await read({ part: 'blocks' });
+    expect(told.places).toMatchObject([{ name: 'Front door', chosenByItself: true, addressesBlockedHere: 0, changesWaiting: 0 }, { name: 'Admin site', chosenByItself: false, addressesBlockedHere: 0, changesWaiting: 1 }]);
+    expect(told.blocks).toMatchObject([{ address: '203.0.113.9', place: 'Admin site', status: 'Not blocked yet' }]);
   });
 
   it('dismisses an attack and creates a protection flow that is off and in dry run', async () => {

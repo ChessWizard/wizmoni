@@ -8,7 +8,7 @@ export const DRAFT_ACCESS = ['public', 'observer', 'engineer', 'full'] as const 
 export const DRAFT_ACTIONS = ['none', 'propose'] as const;
 export const MAX_DRAFT_QUESTIONS = 4;
 export const DRAFT_QUESTION_MAX = 240;
-export const MAX_DRAFT_TURNS = 20;
+export const MAX_DRAFT_TURNS = 50;
 
 export const botDraftSchema = botDesignSchema.extend({
   name: z.string(),
@@ -62,7 +62,7 @@ export function draftContext(subject: DraftSubject, request: DraftRequest): stri
 
 export function draftInstruction(revising: boolean): string {
   return [
-    'You set up a new chat bot from a description. The bot answers people on Slack, WhatsApp and in video meetings. Read the request and any reference material, and return the complete settings of the bot. A person reviews and edits them before the bot is created.',
+    'You set up a new chat bot from a description. The bot answers people on Slack, on WhatsApp, on websites and in video meetings. Read the request and any reference material, and return the complete settings of the bot. A person reviews and edits them before the bot is created.',
     ...(revising ? ['<current_draft> is the draft as the person has it now, with their own edits. Change what the new request asks for and what follows from it, and return everything else word for word as it is. Leave out the questions that are answered now. Say in summary what you changed.'] : []),
     '- summary: two or three sentences to the person who asked: what the bot will do and the choices you made for them, in the language of the request.',
     `- name: a short name of at most ${BOT_NAME_MAX} characters that people will see, not one of <names_in_use>. Use the name from the request when it gives one.`,
@@ -70,7 +70,7 @@ export function draftInstruction(revising: boolean): string {
     '- audience: "external" when the bot talks with customers or anyone else outside the team, "internal" when everyone it talks with is on the team. When the request leaves it open, choose "external", which can read less, and ask about it in questions.',
     '- projects: the projects from <projects> the bot needs, by slug, each with the least access that is enough: "public" reads the public status page and the published help center; "observer" adds resources, findings, incidents, metrics and dashboards; "engineer" adds logs, releases, CI/CD, tests and jobs; "full" adds costs. An external bot always gets "public". Return an empty list when no project is needed or none fits, and never a slug that is not listed.',
     '- actions: "propose" only when the request wants the bot to suggest changes to the systems of the team, otherwise "none". Always "none" for an external bot.',
-    '- channels: the channels the request names, among "slack", "whatsapp" and "meet"; empty when it names none.',
+    '- channels: the channels the request names, among "slack", "whatsapp", "meet" and "web" (a chat on a website or in an app); empty when it names none.',
     `- questions: at most ${MAX_DRAFT_QUESTIONS} short questions whose answers would clearly improve the bot and that the request and the reference material leave open, the most important first, in the language of the request. Empty when nothing important is missing.`,
     ...FIELD_RULES,
     `- knowledge: the facts the bot needs to answer, ${KNOWLEDGE_RULE} Return an empty list when there are none.`,

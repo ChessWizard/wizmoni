@@ -181,7 +181,7 @@ describe.skipIf(!url)('whatsapp flows on PostgreSQL', () => {
     expect(sent[0].body).toEqual({
       messaging_product: 'whatsapp',
       recipient_type: 'individual',
-      to: PERSON,
+      to: `+${PERSON}`,
       type: 'interactive',
       interactive: { type: 'button', body: { text: 'Merhaba Ayşe!' }, action: { buttons: [{ type: 'reply', reply: { id: `wz:${flowId}:welcome:go`, title: 'Başlayalım' } }, { type: 'reply', reply: { id: `wz:${flowId}:welcome:later`, title: 'Sonra' } }] } },
     });
@@ -307,7 +307,8 @@ describe.skipIf(!url)('whatsapp flows on PostgreSQL', () => {
     const { POST } = await import('@/app/api/bots/events/[token]/route');
     const token = callback.slice(callback.lastIndexOf('/') + 1);
     const call = (value: string, body: string) => POST(new Request(`https://wizmoni.example.test/api/bots/events/${value}`, { method: 'POST', body }), { params: Promise.resolve({ token: value }) });
-    expect((await call(`${token.slice(0, -2)}xx`, '{}')).status).toBe(404);
+    const signed = token.lastIndexOf('.') + 1;
+    expect((await call(`${token.slice(0, signed)}${token[signed] === 'A' ? 'B' : 'A'}${token.slice(signed + 1)}`, '{}')).status).toBe(404);
     expect((await call(token, '{oops')).status).toBe(400);
     expect((await call(token, '{"receipt":"R-9","Bad Key":1}')).status).toBe(202);
     await fake.after.pop()?.();

@@ -114,13 +114,14 @@ describe('providers', () => {
     expect(providerOfPlatform('cloud_run_worker_pool')?.id).toBe('gcp');
     expect(providerOfPlatform('gcp_memorystore')?.id).toBe('gcp');
     expect(providerOfPlatform('docker')?.id).toBe('docker');
+    expect(['aws_ecs', 'aws_lambda', 'aws_ec2', 'azure_container_app', 'azure_vm'].map((platform) => providerOfPlatform(platform)?.id)).toEqual(['aws', 'aws', 'aws', 'azure', 'azure']);
     expect(providerOfPlatform('none')).toBeUndefined();
     expect(providerOfConnection('kubernetes-cluster')?.id).toBe('kubernetes');
     expect(connectionKindsFor('docker')).toEqual(['docker-engine']);
   });
 
-  it('suggests Google Cloud for cloud projects and Docker on premises, never a planned one', () => {
-    expect(suggestedProviders('CLOUD').map((provider) => provider.id)).toEqual(['gcp', 'kubernetes']);
+  it('suggests the clouds for cloud projects and Docker on premises, never a planned one', () => {
+    expect(suggestedProviders('CLOUD').map((provider) => provider.id)).toEqual(['gcp', 'aws', 'azure', 'kubernetes']);
     expect(suggestedProviders('ONPREM').map((provider) => provider.id)).toEqual(['docker', 'kubernetes']);
     expect(suggestedProviders('HYBRID').some((provider) => provider.status === 'planned')).toBe(false);
   });

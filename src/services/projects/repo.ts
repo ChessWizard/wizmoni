@@ -45,7 +45,10 @@ export async function listProjects(ids?: string[]): Promise<ProjectSummary[]> {
       providers: [
         ...new Set(
           [
-            ...project.resources.map((resource) => providerOfPlatform((resource.config as { platform?: string } | null)?.platform)?.id),
+            ...project.resources.map((resource) => {
+              const place = resource.config as { platform?: string; host?: string } | null;
+              return (providerOfPlatform(place?.platform) ?? providerOfPlatform(place?.host))?.id;
+            }),
             ...project.credentials.map((credential) => providerOfConnection(credential.kind)?.id),
           ].filter((id): id is NonNullable<typeof id> => Boolean(id)),
         ),
@@ -101,7 +104,7 @@ export async function deleteProject(id: string): Promise<void> {
     prisma.syntheticCheck.findMany({ where: { projectId: id }, select: { id: true } }),
     prisma.logMetric.findMany({ where: { projectId: id }, select: { id: true } }),
   ]);
-  await prisma.project.delete({ where: { id } });
+  await prisma.$transaction([prisma.appEnvironment.deleteMany({ where: { projectId: id } }), prisma.project.delete({ where: { id } })]);
   await deleteResourceMetrics([...resources.map((resource) => resource.id), ...checks.map((check) => checkSeries(check.id)), ...logMetrics.map((metric) => logMetricSeries(metric.id))]);
   await deleteSeriesWithPrefix(traceSeries(id, ''));
   await deleteProjectSpans(id);

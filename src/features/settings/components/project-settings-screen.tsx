@@ -2,21 +2,24 @@
 
 import { useState, useTransition } from 'react';
 import type { ComponentProps } from 'react';
-import type { Environment, Provider, ProviderId } from '@/core/providers/registry';
-import { PROVIDERS, providerOfConnection } from '@/core/providers/registry';
+import type { RightsPlace } from '@/core/cloud/rights';
+import { lookSourceOf } from '@/core/discovery/model';
+import type { CloudId, Environment, Provider, ProviderId } from '@/core/providers/registry';
+import { PROVIDERS, isCloudId, providerOfConnection } from '@/core/providers/registry';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
 import type { IconName } from '@/shared/ui/icons';
 import { ConfirmButton } from '@/shared/ui/interactive';
-import { Chip, PageHead, Panel } from '@/shared/ui/primitives';
+import { ButtonLink, Chip, PageHead, Panel } from '@/shared/ui/primitives';
 import { TechLogo } from '@/shared/ui/tech-logos';
 import { deleteProjectAction } from '@/features/projects/actions';
 import { ProjectForm } from '@/features/projects/components/project-form';
 import type { FormResult } from '../actions';
 import { deleteCredentialAction, testCredentialAction } from '../actions';
 import type { ProjectTab } from '../project-tabs';
+import { CloudRights } from './cloud-rights';
 import { ConnectionForm } from './connection-forms';
 import type { IncidentSettings } from '@/core/incidents/settings';
 import { useAllowed } from '@/features/access/components/access-provider';
@@ -42,12 +45,13 @@ export interface CredentialRow {
 
 const TAB_ICON: Record<ProjectTab, IconName> = { general: 'layers', providers: 'key', incidents: 'incident', ingest: 'upload', status: 'globe', claude: 'assistant', danger: 'alert' };
 
-function ConnectionCard({ credential }: { credential: CredentialRow }) {
+function ConnectionCard({ credential, slug }: { credential: CredentialRow; slug: string }) {
   const allowed = useAllowed();
   const t = useTranslator();
   const format = useFormat();
   const [result, setResult] = useState<FormResult | null>(null);
   const [pending, start] = useTransition();
+  const about = [credential.label, credential.project].filter(Boolean).join(' · ');
   return (
     <div className="action-card">
       <div className="row spread wrap">
@@ -59,9 +63,8 @@ function ConnectionCard({ credential }: { credential: CredentialRow }) {
         <span className="xs faint">{format.ago(credential.createdAt)}</span>
       </div>
       <div className="small muted" style={{ overflowWrap: 'anywhere' }}>
-        <span className="mono">{credential.label}</span>
-        {credential.project ? <span className="mono"> · {credential.project}</span> : null}
-        {' · '}
+        {about ? <span className="mono">{about}</span> : null}
+        {about ? ' · ' : null}
         {t('credential.usedBy', { count: credential.usedBy })}
       </div>
       <FormResultLine result={result} />
@@ -71,6 +74,11 @@ function ConnectionCard({ credential }: { credential: CredentialRow }) {
             <Icon name={pending ? 'refresh' : 'zap'} size={14} className={pending ? 'spin' : undefined} />
             {t('credential.test')}
           </button>
+          {lookSourceOf(credential.kind) && allowed('resources.manage') ? (
+            <ButtonLink href={`/p/${slug}/resources?discover=${credential.id}`} small icon="search">
+              {t('discover.open')}
+            </ButtonLink>
+          ) : null}
           <ConfirmButton
             label=""
             icon="trash"
@@ -87,11 +95,19 @@ function ConnectionCard({ credential }: { credential: CredentialRow }) {
   );
 }
 
-function ProviderCard({ provider, environment, connections, onAdd }: { provider: Provider; environment: Environment; connections: CredentialRow[]; onAdd: () => void }) {
+/** What a connection already says about its place, so that the lines for its rights are filled in. */
+function rightsOf(cloud: CloudId, connection: CredentialRow | undefined): RightsPlace {
+  if (!connection) return {};
+  if (cloud === 'azure') return { subscription: connection.project ?? undefined };
+  if (cloud === 'gcp') return { project: connection.project ?? undefined, who: connection.label.includes('.gserviceaccount.com') ? connection.label : undefined };
+  return {};
+}
+
+function ProviderCard({ provider, project, connections, onAdd }: { provider: Provider; project: { slug: string; environment: Environment }; connections: CredentialRow[]; onAdd: () => void }) {
   const allowed = useAllowed();
   const t = useTranslator();
   const planned = provider.status === 'planned';
-  const suggested = !planned && provider.environments.includes(environment);
+  const suggested = !planned && provider.environments.includes(project.environment);
   return (
     <section className={`provider-card${planned ? ' is-planned' : ''}`} aria-label={t(`provider.${provider.id}` as MessageKey)}>
       <div className="row spread wrap">
@@ -116,7 +132,7 @@ function ProviderCard({ provider, environment, connections, onAdd }: { provider:
           {connections.length ? (
             <div className="stack" style={{ gap: 8 }}>
               {connections.map((credential) => (
-                <ConnectionCard key={credential.id} credential={credential} />
+                <ConnectionCard key={credential.id} credential={credential} slug={project.slug} />
               ))}
             </div>
           ) : (
@@ -128,6 +144,7 @@ function ProviderCard({ provider, environment, connections, onAdd }: { provider:
                 <Icon name="plus" size={14} />
                 {t('connection.add')}
               </button>
+              {isCloudId(provider.id) ? <CloudRights cloud={provider.id} title={t(`provider.${provider.id}` as MessageKey)} start={rightsOf(provider.id, connections[0])} /> : null}
             </div>
           ) : null}
         </>
@@ -188,7 +205,7 @@ export function ProjectSettingsScreen({
               <ProviderCard
                 key={provider.id}
                 provider={provider}
-                environment={project.environment}
+                project={project}
                 connections={credentials.filter((credential) => providerOfConnection(credential.kind)?.id === provider.id)}
                 onAdd={() => setAdding(provider.id)}
               />
@@ -245,7 +262,7 @@ export function ProjectSettingsScreen({
         </Panel>
       ) : null}
 
-      {adding ? <ConnectionForm provider={adding} projectId={project.id} title={t('connection.addTo', { provider: t(`provider.${adding}` as MessageKey) })} onClose={() => setAdding(null)} /> : null}
+      {adding ? <ConnectionForm provider={adding} connections={credentials} projectId={project.id} title={t('connection.addTo', { provider: t(`provider.${adding}` as MessageKey) })} onClose={() => setAdding(null)} /> : null}
     </div>
   );
 }

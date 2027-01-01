@@ -50,7 +50,7 @@ function github(call: Call): Response {
 }
 
 function workflowRun(id: number, patch: Record<string, unknown>) {
-  return { id, run_number: id, run_attempt: 1, name: 'Deploy', display_title: `Change ${id}`, path: '.github/workflows/deploy.yml', event: 'push', head_branch: 'main', head_sha: `${id}`.padEnd(40, 'a'), html_url: `https://github.com/acme/api/actions/runs/${id}`, actor: { login: 'ada' }, ...patch };
+  return { id, run_number: id, run_attempt: 1, name: 'Deploy', display_title: `Change ${id}`, path: '.github/workflows/deploy.yml', event: 'push', head_branch: 'main', head_sha: `${id}`.padEnd(40, 'a'), html_url: `https://github.com/acme/api/actions/runs/${id}`, actor: { login: 'wizard' }, ...patch };
 }
 
 describe.skipIf(!url)('Delivery on PostgreSQL with a fake GitHub', () => {
@@ -140,7 +140,7 @@ describe.skipIf(!url)('Delivery on PostgreSQL with a fake GitHub', () => {
     expect(first.deployedAt).not.toBeNull();
     const markers = await prisma.deployMarker.findMany({ where: { projectId: project.id } });
     expect(markers).toHaveLength(1);
-    expect(markers[0]).toMatchObject({ resourceId: api.id, source: 'github', revision: '101aaaaaaaaa', author: 'ada', pipelineRunId: first.id, link: 'https://github.com/acme/api/actions/runs/101' });
+    expect(markers[0]).toMatchObject({ resourceId: api.id, source: 'github', revision: '101aaaaaaaaa', author: 'wizard', pipelineRunId: first.id, link: 'https://github.com/acme/api/actions/runs/101' });
     await prisma.codeRepository.update({ where: { id: added.id }, data: { etag: null } });
     await pipelines.syncRepository(added.id);
     expect(await prisma.deployMarker.count({ where: { projectId: project.id } })).toBe(1);
@@ -179,7 +179,7 @@ describe.skipIf(!url)('Delivery on PostgreSQL with a fake GitHub', () => {
     expect(await pipelines.deliveryStats(project.id)).toMatchObject({ runs: 4, deploys: 1, failedDeploys: 1, waiting: 1, active: 1 });
     const targets = await pipelines.deliveryTargets(project.id);
     expect(targets).toHaveLength(1);
-    expect(targets[0]).toMatchObject({ resource: { name: 'api-prod' }, workflow: '.github/workflows/deploy.yml', environment: 'production', lastDeploy: { runId: first.id, author: 'ada' }, lastRun: { id: waiting.id, state: 'waiting' } });
+    expect(targets[0]).toMatchObject({ resource: { name: 'api-prod' }, workflow: '.github/workflows/deploy.yml', environment: 'production', lastDeploy: { runId: first.id, author: 'wizard' }, lastRun: { id: waiting.id, state: 'waiting' } });
 
     fake.user = viewer;
     await expect(actions.reviewAction(project.id, { runId: waiting.id, decision: 'approved' })).rejects.toThrow('forbidden');

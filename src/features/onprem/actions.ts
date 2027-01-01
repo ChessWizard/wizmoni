@@ -7,7 +7,7 @@ import { can } from '@/core/onprem/access';
 import { licenceInputSchema } from '@/core/onprem/licence';
 import type { CustomerMessage, MailKind } from '@/core/onprem/mail';
 import type { PlaceInput } from '@/core/onprem/model';
-import { CODE_HOURS, formatCode, installationSchema, placeSchema, registryOf, serverSchema } from '@/core/onprem/model';
+import { CODE_HOURS, formatCode, installationSchema, placeSchema, registryCloud, registryOf, serverSchema } from '@/core/onprem/model';
 import { UPGRADE_KINDS, planInputSchema } from '@/core/onprem/upgrade';
 import { audit } from '@/services/audit/log';
 import { requireAccess, requireFeature } from '@/services/auth/guard';
@@ -332,7 +332,7 @@ export async function imageLoginAction(projectId: string): Promise<Failure | { h
   const user = await requireFeature('onprem.images', projectId);
   try {
     const installation = await installationOf(projectId);
-    if (!can(installation.access, 'images') || registryOf(installation.product.registry).kind !== 'gcp') return { error: 'onprem.error.imageLogin' };
+    if (!can(installation.access, 'images') || !registryCloud(registryOf(installation.product.registry).kind)) return { error: 'onprem.error.imageLogin' };
     const licence = await currentLicence(installation.id);
     if (!licence) return { error: 'onprem.error.licenceNeeded' };
     const login = await registryLogin(installation.product);

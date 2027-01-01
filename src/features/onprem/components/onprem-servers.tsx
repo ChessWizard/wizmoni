@@ -4,6 +4,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { can } from '@/core/onprem/access';
 import { SILENT_AFTER_MS } from '@/core/onprem/attention';
+import { registryCloud } from '@/core/onprem/model';
 import type { ServiceReport } from '@/core/onprem/report';
 import { troubled } from '@/core/onprem/report';
 import { isOlderScript, likelyPlace, scriptPath, setupCommand } from '@/core/onprem/tool';
@@ -259,7 +260,7 @@ export function OnpremServers({ data, installation, rights, onFlash }: { data: O
               {t('onprem.report.import')}
             </button>
           ) : null}
-          {allowed('onprem.images') && !reports && can(installation.access, 'images') && installation.product.registry === 'gcp' ? (
+          {allowed('onprem.images') && !reports && can(installation.access, 'images') && registryCloud(installation.product.registry) ? (
             <button type="button" className="btn" onClick={() => setOpen({ kind: 'images' })}>
               <Icon name="key" size={15} />
               {t('onprem.images.open')}

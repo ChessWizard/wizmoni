@@ -326,9 +326,10 @@ function viewOf(row: RunRow, now = Date.now()): RunView {
 export const RUN_FILTERS = ['all', 'active', 'deploys', 'failed'] as const;
 export type RunFilter = (typeof RUN_FILTERS)[number];
 
-export async function runsPage(projectId: string, options: { filter: RunFilter; repositoryId?: string | null; resourceId?: string | null; cursor?: string | null; take?: number }): Promise<{ items: RunView[]; next: string | null }> {
+export async function runsPage(projectId: string, options: { filter: RunFilter; repositoryId?: string | null; resourceId?: string | null; cursor?: string | null; take?: number; period?: { from: number; to: number } | null }): Promise<{ items: RunView[]; next: string | null }> {
   const take = options.take ?? 40;
   const where: Prisma.PipelineRunWhereInput = { projectId, ...(options.repositoryId ? { repositoryId: options.repositoryId } : {}) };
+  if (options.period) where.startedAt = { gte: new Date(options.period.from), lte: new Date(options.period.to) };
   if (options.filter === 'active') where.status = { not: 'completed' };
   if (options.filter === 'failed') where.conclusion = { in: ['failure', 'timed_out', 'startup_failure'] };
   if (options.filter === 'deploys') where.AND = [{ OR: [{ deployedAt: { not: null } }, { deploys: { some: {} } }] }];

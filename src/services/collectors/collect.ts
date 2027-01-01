@@ -2,17 +2,17 @@ import type { ApiDerived, ApiView } from '@/core/apis/derive';
 import { apiHealthFrom, deriveApi, healthEndpointConfig } from '@/core/apis/derive';
 import type { ClickHouseCounters, ClickHouseDerived } from '@/core/clickhouse/derive';
 import { deriveClickHouse } from '@/core/clickhouse/derive';
-import type { PostgresCounters } from '@/core/postgres/derive';
+import type { PostgresCounters, PostgresDerived } from '@/core/postgres/derive';
 import { derivePostgres } from '@/core/postgres/derive';
 import type { ClusterDerived, MemberReading, MemberStatus } from '@/core/clusters/derive';
 import { clusterStatus, mergeClickHouse, mergeNats, mergeRedis } from '@/core/clusters/derive';
 import type { EndpointDerived } from '@/core/endpoints/derive';
 import { deriveEndpoint } from '@/core/endpoints/derive';
-import { deriveMachine, troubledContainers } from '@/core/machines/derive';
+import { deriveMachine, machineStopped, troubledContainers } from '@/core/machines/derive';
 import type { NatsCounters, NatsDerived } from '@/core/nats/derive';
 import { deriveNats } from '@/core/nats/derive';
 import type { Frame } from '@/core/metrics/flatten';
-import { flattenApi, flattenClickHouse, flattenCluster, flattenEndpoint, flattenMachine, flattenNats, flattenPostgres, flattenProxy, flattenRedis, flattenStack, flattenWebapp, flattenWorker, flattenZitadel } from '@/core/metrics/flatten';
+import { flattenApi, flattenClickHouse, flattenCluster, flattenEndpoint, flattenMachine, flattenNats, flattenPlatform, flattenPostgres, flattenProxy, flattenRedis, flattenStack, flattenWebapp, flattenWorker, flattenZitadel } from '@/core/metrics/flatten';
 import type { NatsSnapshot } from '@/core/nats/monitor';
 import { percentilesOf } from '@/core/metrics/percentiles';
 import type { RedisCounters, RedisDerived, RedisSnapshot } from '@/core/redis/derive';
@@ -22,7 +22,7 @@ import { evaluateRules } from '@/core/rules/catalog';
 import { activeKey } from '@/core/rules/types';
 import { servingRate } from '@/core/rules/api-rules';
 import { accessGap, classifyFailure, targetSide, verdictOf } from '@/core/insights/reach';
-import type { ApiConfig, ApiSecret, ClickHouseConfig, ClusterConfig, EndpointConfig, EndpointSecret, MachineConfig, NatsConfig, PostgresConfig, ProxyConfig, RedisConfig, StackConfig, WebappConfig, WorkerConfig, ZitadelConfig } from '@/core/resources/kinds';
+import type { ApiConfig, ApiSecret, ClickHouseConfig, ClusterConfig, EndpointConfig, EndpointSecret, MachineConfig, NatsConfig, PostgresConfig, ProxyConfig, RedisConfig, ServerHostConfig, StackConfig, WebappConfig, WorkerConfig, ZitadelConfig } from '@/core/resources/kinds';
 import { assertNever } from '@/core/resources/kinds';
 import type { ProxyCounters } from '@/core/proxies/derive';
 import { deriveProxy, downPools, proxyReachable } from '@/core/proxies/derive';
@@ -35,6 +35,7 @@ import { deriveZitadel } from '@/core/zitadel/derive';
 import type { ResourceDerived } from '@/core/resources/derived';
 import type { RelationInput, WorkerDerived } from '@/core/workers/derive';
 import { deriveWorker } from '@/core/workers/derive';
+import { nothingRuns, partlyRuns } from '@/core/workers/instances';
 import { prisma } from '@/services/db/client';
 import { probeEndpoint } from '@/services/endpoints/probe';
 import { reconcileFindings, ruleOverrides } from '@/services/insights/findings';
@@ -42,10 +43,11 @@ import type { LiveEntry, LiveStatus } from '@/services/live/cache';
 import { liveEntry, peekLive, pushHistory } from '@/services/live/cache';
 import { recentFrames, writeFrame } from '@/services/metrics/store';
 import { collectNats } from '@/services/nats/monitor';
+import { hostPlatform } from '@/services/hosts/platform';
 import { platformInfo } from '@/services/platforms/workers';
 import { relationsOfWorker } from '@/services/relations/repo';
 import type { ResourceRecord } from '@/services/resources/repo';
-import { apiSecretOf, clickhouseSecretOf, clusterMembers, endpointSecretOf, getResource, natsSecretOf, postgresSecretOf, proxySecretOf, redisSecretOf, stackMembers, workerSecretOf, zitadelSecretOf } from '@/services/resources/repo';
+import { apiSecretOf, clickhouseSecretOf, clusterMembers, endpointSecretOf, getResource, natsSecretOf, postgresSecretOf, proxySecretOf, rawSecretOf, redisSecretOf, stackMembers, workerSecretOf, zitadelSecretOf } from '@/services/resources/repo';
 import { readProxy } from '@/services/proxies/monitor';
 import { PAGE_STATUS, readWeb } from '@/services/webapps/read';
 import { readZitadel } from '@/services/zitadel/monitor';
@@ -54,7 +56,7 @@ import { collectPostgres } from '@/services/postgres/monitor';
 import { latestCertificates } from '@/services/certs/check';
 import { ruleData } from '@/services/insights/rule-data';
 import { collectRedis } from '@/services/redis/monitor';
-import { memorystoreInstance, memorystoreMetrics } from '@/services/gcp/memorystore';
+import { managedRedisInstance, managedRedisMetrics } from '@/services/redis/managed';
 import { apiTraffic } from '@/services/apis/traffic';
 import { consoleSettings } from '@/services/settings/settings';
 import { inProject } from '@/services/remote/context';
@@ -134,9 +136,10 @@ async function collectRedisResource(resource: ResourceRecord, entry: LiveEntry) 
   let managed: ManagedRedis | null = null;
   let serverCa: string | null = null;
   let providerError: string | null = null;
-  if (config.platform === 'gcp_memorystore') {
+  const cloud = config.platform !== 'self_managed';
+  if (cloud) {
     try {
-      ({ managed, serverCa } = await memorystoreInstance(resource.credentialId, config.memorystore, resource.id));
+      ({ managed, serverCa } = await managedRedisInstance(config, resource.credentialId, resource.id));
     } catch (error) {
       providerError = describeError(error);
     }
@@ -154,9 +157,9 @@ async function collectRedisResource(resource: ResourceRecord, entry: LiveEntry) 
     }
   }
   let provider: ProviderRedisMetrics | null = null;
-  if (config.platform === 'gcp_memorystore' && (managed || !snapshot)) {
+  if (cloud && (managed || !snapshot)) {
     try {
-      provider = await memorystoreMetrics(resource.credentialId, config.memorystore, resource.id, snapshot === null);
+      provider = await managedRedisMetrics(config, resource.credentialId, resource.id, snapshot === null);
     } catch (error) {
       providerError ??= describeError(error);
     }
@@ -289,7 +292,8 @@ async function collectWorkerResource(resource: ResourceRecord) {
   });
   let status: LiveStatus = 'UP';
   if (config.platform !== 'none' && !platform.reachable) status = 'UNKNOWN';
-  if (derived.instances === 0 && derived.consumes.length > 0) status = 'DOWN';
+  if (partlyRuns(platform)) status = 'DEGRADED';
+  if ((derived.instances === 0 && derived.consumes.length > 0) || nothingRuns(platform)) status = 'DOWN';
   return { derived, frame: flattenWorker(derived), status, latencyMs: null };
 }
 
@@ -323,9 +327,11 @@ async function collectApiResource(resource: ResourceRecord, entry: LiveEntry) {
   });
   let status: LiveStatus = 'UP';
   if (config.platform !== 'none' && !platform.reachable && !derived.health && !derived.traffic) status = 'UNKNOWN';
+  if (partlyRuns(platform)) status = 'DEGRADED';
   const requestsPerMinute = (derived.traffic?.requestRate ?? 0) * 60;
   if (derived.errorShare !== null && requestsPerMinute >= 10 && derived.errorShare * 100 >= config.errorPct) status = 'DEGRADED';
   if (derived.health && !derived.health.up) status = apiHealthStatus(derived);
+  if (nothingRuns(platform) && !derived.health?.up) status = 'DOWN';
   return { derived, frame: flattenApi(derived), status, latencyMs: derived.health?.latencyMs ?? null };
 }
 
@@ -362,8 +368,9 @@ async function collectWebappResource(resource: ResourceRecord, entry: LiveEntry)
   let status: LiveStatus = known ? 'UP' : 'UNKNOWN';
   const requestsPerMinute = (derived.traffic?.requestRate ?? 0) * 60;
   if (derived.errorShare !== null && requestsPerMinute >= 10 && derived.errorShare * 100 >= config.errorPct) status = 'DEGRADED';
-  if (derived.web?.pages.some((page) => !page.up)) status = 'DEGRADED';
+  if (partlyRuns(platform) || derived.web?.pages.some((page) => !page.up)) status = 'DEGRADED';
   if (derived.health && !derived.health.up) status = apiHealthStatus(derived);
+  if (nothingRuns(platform) && !derived.health?.up) status = 'DOWN';
   return { derived, frame: flattenWebapp(derived), status, latencyMs: home?.reading.latencyMs ?? derived.health?.latencyMs ?? null };
 }
 
@@ -380,7 +387,7 @@ async function collectProxyResource(resource: ResourceRecord, entry: LiveEntry):
   const errors = derived.traffic.errorShare !== null && requestsPerMinute >= 10 && derived.traffic.errorShare * 100 >= config.errorPct;
   let status: LiveStatus = 'UP';
   if (errors || failed > 0 || downPools(derived).length > 0 || derived.configOk === false || (derived.status.configured && !derived.status.reachable) || derived.platformInfo?.ready === false) status = 'DEGRADED';
-  if ((derived.sites.length > 0 && failed === derived.sites.length) || (derived.platformInfo?.reachable && derived.platformInfo.instances === 0)) status = 'DOWN';
+  if ((derived.sites.length > 0 && failed === derived.sites.length) || (nothingRuns(derived.platformInfo) && !derived.sites.some((site) => site.up))) status = 'DOWN';
   return { derived, frame: flattenProxy(derived), status, latencyMs: derived.traffic.latency.p95 ?? derived.status.latencyMs ?? derived.sites[0]?.latencyMs ?? null };
 }
 
@@ -453,10 +460,10 @@ async function collectEndpointResource(resource: ResourceRecord, entry: LiveEntr
 }
 
 async function collectMachineResource(resource: ResourceRecord): Promise<Collected> {
-  const { reading, latencyMs } = await readMachine(resource.config as MachineConfig);
-  const derived = deriveMachine(reading, latencyMs);
-  const degraded = troubledContainers(derived).length > 0 || derived.disks.some((disk) => disk.usedPct >= FULL_DISK_PCT);
-  return { derived, frame: flattenMachine(derived), status: degraded ? 'DEGRADED' : 'UP', latencyMs };
+  const { reading, latencyMs, cloud } = await readMachine(resource.config as MachineConfig, resource.credentialId);
+  const derived = deriveMachine(reading, latencyMs, cloud);
+  const degraded = cloud?.state === 'unhealthy' || troubledContainers(derived).length > 0 || derived.disks.some((disk) => disk.usedPct >= FULL_DISK_PCT);
+  return { derived, frame: flattenMachine(derived), status: machineStopped(derived) ? 'DOWN' : degraded ? 'DEGRADED' : 'UP', latencyMs };
 }
 
 interface Collected {
@@ -466,12 +473,30 @@ interface Collected {
   latencyMs: number | null;
 }
 
+type ServerDerived = NatsDerived | RedisDerived | PostgresDerived | ClickHouseDerived;
+
+/** A server's own numbers beside the container, pod or machine it runs in. That place failing to answer never costs the reading, and it says why a server that does not answer is gone. */
+async function onHost(resource: ResourceRecord, entry: LiveEntry, reading: Promise<Collected & { derived: ServerDerived }>): Promise<Collected> {
+  const [own, place] = await Promise.allSettled([reading, rawSecretOf(resource.id).then((secret) => hostPlatform(resource.kind, resource.config as ServerHostConfig, resource.credentialId, secret))]);
+  const platform = place.status === 'fulfilled' ? place.value : null;
+  entry.place = own.status === 'rejected' ? platform : null;
+  if (own.status === 'rejected') {
+    if (platform && entry.derived && 'platformInfo' in entry.derived) entry.derived = { ...entry.derived, platformInfo: platform } as ResourceDerived;
+    if (platform && nothingRuns(platform)) throw new Error(`${describeError(own.reason)} (where it runs: ${[platform.note?.code, platform.note?.detail].filter(Boolean).join(', ')})`);
+    throw own.reason;
+  }
+  const { derived, frame, status, latencyMs } = own.value;
+  if (!platform) return own.value;
+  const troubled = platform.ready === false && platform.note?.code !== 'missing';
+  return { derived: { ...derived, platformInfo: platform }, frame: { ...frame, ...flattenPlatform(platform) }, status: status === 'UP' && troubled ? 'DEGRADED' : status, latencyMs };
+}
+
 function collectByKind(resource: ResourceRecord, entry: LiveEntry): Promise<Collected> {
   switch (resource.kind) {
     case 'nats':
-      return collectNatsResource(resource, entry);
+      return onHost(resource, entry, collectNatsResource(resource, entry));
     case 'redis':
-      return collectRedisResource(resource, entry);
+      return onHost(resource, entry, collectRedisResource(resource, entry));
     case 'worker':
       return collectWorkerResource(resource);
     case 'api':
@@ -489,9 +514,9 @@ function collectByKind(resource: ResourceRecord, entry: LiveEntry): Promise<Coll
     case 'machine':
       return collectMachineResource(resource);
     case 'clickhouse':
-      return collectClickHouseResource(resource, entry);
+      return onHost(resource, entry, collectClickHouseResource(resource, entry));
     case 'postgres':
-      return collectPostgresResource(resource, entry);
+      return onHost(resource, entry, collectPostgresResource(resource, entry));
     case 'cluster':
       return collectClusterResource(resource);
     default:
@@ -540,7 +565,7 @@ export async function collectResource(resourceId: string): Promise<void> {
     }
     const read = error ? { error, statusCode: null } : readFailure(entry.derived ?? null);
     noteReach(resource.id, at, read.error, read.statusCode);
-    const reach = reachContext(resource.id, resource.clusterId, at);
+    const reach = reachContext(resource, at);
     if (error) entry.status = verdictOf(classifyFailure(error), reach) === 'down' ? 'DOWN' : 'UNKNOWN';
     entry.error = error;
     entry.collectedAt = at;

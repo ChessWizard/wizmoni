@@ -6,7 +6,7 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState, useTransition } f
 import type { FlowDefinition, FlowForm, FlowView } from '@/core/botflow/model';
 import { FLOW_NAME_MAX, stepById } from '@/core/botflow/model';
 import type { FlowChanges } from '@/core/botflow/plan';
-import { MAX_DESIGN_TURNS, MAX_FLOW_PROMPT, flowChanges, relink } from '@/core/botflow/plan';
+import { MAX_DESIGN_TURNS, flowChanges, relink } from '@/core/botflow/plan';
 import type { OutsideMode } from '@/core/bots/model';
 import { describeError } from '@/core/format/errors';
 import type { DesignedFlow, FlowDesignResult } from '@/services/bots/flow-designer';
@@ -23,6 +23,7 @@ import { settled } from '@/features/assistant/deferred';
 import type { Deferred } from '@/services/claude/deferred';
 import type { Attachments } from '@/features/claude-files/use-attachments';
 import { useAttachments } from '@/features/claude-files/use-attachments';
+import { ClaudeTextarea, overLimit } from '@/shared/ui/claude-text';
 import { ReferenceField } from '../components/reference-field';
 import { createFlowsAction, designFlowsAction, saveFlowModeAction } from '../flow-actions';
 import { errorText, stepName, worstLevel } from './bits';
@@ -145,7 +146,7 @@ function Problem({ problem }: { problem: string }) {
 function AskForm({ id, prompt, material, busy, placeholder, hint, examples, submit, onPrompt, onReference, onSubmit }: { id: string; prompt: string; material: Material; busy: boolean; placeholder: string; hint: string; examples: boolean; submit: string; onPrompt: (value: string) => void; onReference: (value: string) => void; onSubmit: () => void }) {
   const t = useTranslator();
   const texts = EXAMPLES.map((key) => t(`botflow.claude.sample.${key}.text`));
-  const ready = !material.attachments.busy && Boolean(prompt.trim() || material.reference.trim() || material.attachments.ids.length);
+  const ready = !material.attachments.busy && !overLimit(prompt, material.reference) && Boolean(prompt.trim() || material.reference.trim() || material.attachments.ids.length);
   return (
     <form
       className="stack"
@@ -156,7 +157,7 @@ function AskForm({ id, prompt, material, busy, placeholder, hint, examples, subm
     >
       <div className="field">
         <label htmlFor={id}>{t('botflow.claude.prompt')}</label>
-        <textarea id={id} className="textarea is-text bf-design-prompt" rows={7} maxLength={MAX_FLOW_PROMPT} value={prompt} placeholder={placeholder} disabled={busy} onChange={(event) => onPrompt(event.target.value)} />
+        <ClaudeTextarea id={id} className="textarea is-text bf-design-prompt" rows={7} value={prompt} placeholder={placeholder} disabled={busy} onChange={(event) => onPrompt(event.target.value)} />
         <span className="hint">{hint}</span>
       </div>
       {examples ? (
@@ -194,7 +195,7 @@ function FollowUp({ questions, material, busy, onReference, onSubmit }: { questi
       className="stack bf-follow"
       onSubmit={(event) => {
         event.preventDefault();
-        if (text || material.attachments.ids.length) onSubmit(text.slice(0, MAX_FLOW_PROMPT));
+        if (text || material.attachments.ids.length) onSubmit(text);
       }}
     >
       {questions.length ? (
@@ -212,10 +213,10 @@ function FollowUp({ questions, material, busy, onReference, onSubmit }: { questi
       ) : null}
       <div className="field">
         <label htmlFor="bf-more">{t('botflow.claude.more')}</label>
-        <textarea id="bf-more" className="textarea is-text" rows={3} maxLength={MAX_FLOW_PROMPT} value={more} disabled={busy} placeholder={t('botflow.claude.moreHint')} onChange={(event) => setMore(event.target.value)} />
+        <ClaudeTextarea id="bf-more" className="textarea is-text" rows={3} value={more} disabled={busy} placeholder={t('botflow.claude.moreHint')} onChange={(event) => setMore(event.target.value)} />
       </div>
       <ReferenceField value={material.reference} disabled={busy} hint={t('botflow.claude.material')} onChange={onReference} attachments={material.attachments} />
-      <button type="submit" className="btn" disabled={busy || material.attachments.busy || (!text && !material.attachments.ids.length)}>
+      <button type="submit" className="btn" disabled={busy || material.attachments.busy || overLimit(text, material.reference) || (!text && !material.attachments.ids.length)}>
         <Icon name="assistant" size={15} />
         {t('botflow.claude.again')}
       </button>

@@ -75,13 +75,13 @@ const direct = (patch: Record<string, unknown> = {}) => zitadelConfigSchema.pars
 const secret = { token: 'pat-test' };
 
 function rawEvent(type: string, extra: Record<string, unknown> = {}) {
-  return { type: { type, localized: { localizedMessage: `about ${type}` } }, creationDate: '2026-12-10T09:59:00Z', sequence: '7', aggregate: { id: 'u1', type: { type: 'user' }, resourceOwner: 'org1' }, editor: { userId: 'e1', displayName: 'Ada' }, ...extra };
+  return { type: { type, localized: { localizedMessage: `about ${type}` } }, creationDate: '2026-12-10T09:59:00Z', sequence: '7', aggregate: { id: 'u1', type: { type: 'user' }, resourceOwner: 'org1' }, editor: { userId: 'e1', displayName: 'Wizard' }, ...extra };
 }
 
 describe('zitadel events', () => {
   it('parses API events, taking the type, object and editor from their nested shapes', () => {
     const [event] = parseEvents([rawEvent('user.human.password.check.failed', { payload: { userAgent: { ip: '10.0.0.9' } } })]);
-    expect(event).toMatchObject({ type: 'user.human.password.check.failed', label: 'about user.human.password.check.failed', aggregateType: 'user', aggregateId: 'u1', owner: 'org1', editorId: 'e1', editorName: 'Ada', sequence: 7, at: T0 - 60_000 });
+    expect(event).toMatchObject({ type: 'user.human.password.check.failed', label: 'about user.human.password.check.failed', aggregateType: 'user', aggregateId: 'u1', owner: 'org1', editorId: 'e1', editorName: 'Wizard', sequence: 7, at: T0 - 60_000 });
     expect(eventIp(event)).toBe('10.0.0.9');
   });
 
@@ -432,9 +432,9 @@ describe('zitadel explorer', () => {
   it('sums sign-ins per user', async () => {
     const at = (type: string, sequence: number, ip: string) => rawEvent(type, { sequence, payload: { ip } });
     routes['/admin/v1/events/_search'] = json({ events: [at('user.human.password.check.failed', 3, '10.0.0.1'), at('user.human.password.check.failed', 2, '10.0.0.2'), at('user.locked', 4, ''), at('user.human.password.check.succeeded', 1, '10.0.0.1')] });
-    routes['/v2/users'] = json({ result: [{ userId: 'u1', preferredLoginName: 'ada@acme.test', state: 'USER_STATE_LOCKED', human: {} }] });
+    routes['/v2/users'] = json({ result: [{ userId: 'u1', preferredLoginName: 'wizard@acme.test', state: 'USER_STATE_LOCKED', human: {} }] });
     const out = await zitadelQuery('zt.login_users', target(), {});
-    expect(out).toMatchObject({ rows: [{ user: 'ada@acme.test', state: 'locked', failed: 2, ok: 1, locked: 1 }] });
+    expect(out).toMatchObject({ rows: [{ user: 'wizard@acme.test', state: 'locked', failed: 2, ok: 1, locked: 1 }] });
     expect((out as unknown as { rows: { ips: string }[] }).rows[0].ips.split(' ').sort()).toEqual(['10.0.0.1', '10.0.0.2']);
   });
 });

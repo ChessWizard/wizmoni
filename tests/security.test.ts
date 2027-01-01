@@ -194,7 +194,7 @@ describe('project roles', () => {
 
 describe('single sign-on rules', () => {
   const settings = { issuer: 'https://idp.example.com', clientId: 'wizmoni', nonce: 'n-1', now: NOW };
-  const good: IdClaims = { iss: 'https://idp.example.com', aud: 'wizmoni', sub: 'u-1', exp: NOW / 1000 + 300, iat: NOW / 1000, nonce: 'n-1', email: 'Ada@Example.com', email_verified: true };
+  const good: IdClaims = { iss: 'https://idp.example.com', aud: 'wizmoni', sub: 'u-1', exp: NOW / 1000 + 300, iat: NOW / 1000, nonce: 'n-1', email: 'Wizard@Example.com', email_verified: true };
 
   it('parses domains and role maps', () => {
     expect(parseDomains('Example.com, @ops.example.com.tr;example.com')).toEqual(['example.com', 'ops.example.com.tr']);
@@ -274,10 +274,10 @@ describe('ID token signatures', () => {
     ];
     let calls = 0;
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(published[Math.min(calls++, 1)]), { status: 200 })));
-    const claims = { iss: 'https://idp.example.com', aud: 'wizmoni', sub: 'u-1', exp: NOW / 1000 + 300, nonce: 'n-1', email: 'ada@example.com', email_verified: true };
+    const claims = { iss: 'https://idp.example.com', aud: 'wizmoni', sub: 'u-1', exp: NOW / 1000 + 300, nonce: 'n-1', email: 'wizard@example.com', email_verified: true };
     const settings = { issuer: 'https://idp.example.com', clientId: 'wizmoni' };
     await expect(verifyIdToken(token({ alg: 'RS256', kid: 'r1' }, claims, rsa.privateKey, 'RS256'), settings, 'n-1', 'https://idp.example.com/jwks', NOW)).resolves.toMatchObject({ sub: 'u-1' });
-    await expect(verifyIdToken(token({ alg: 'ES256', kid: 'e1' }, claims, ec.privateKey, 'ES256'), settings, 'n-1', 'https://idp.example.com/jwks', NOW)).resolves.toMatchObject({ email: 'ada@example.com' });
+    await expect(verifyIdToken(token({ alg: 'ES256', kid: 'e1' }, claims, ec.privateKey, 'ES256'), settings, 'n-1', 'https://idp.example.com/jwks', NOW)).resolves.toMatchObject({ email: 'wizard@example.com' });
     expect(calls).toBe(2);
     const forged = token({ alg: 'RS256', kid: 'r1' }, { ...claims, sub: 'admin' }, generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey, 'RS256');
     await expect(verifyIdToken(forged, settings, 'n-1', 'https://idp.example.com/jwks', NOW)).rejects.toMatchObject({ key: 'sso.error.signature' });
@@ -290,17 +290,17 @@ describe('ID token signatures', () => {
 
 describe('audit export formats', () => {
   const event = { id: 'ckaaa1', at: new Date('2026-12-13T10:20:30.456Z'), kind: 'security.accept', projectId: 'p1', userId: 'u1', detail: { name: 'nats-1', note: 'ş' } };
-  const record = toRecord(event, new Map([['p1', 'shop']]), new Map([['u1', 'ada@example.com']]));
+  const record = toRecord(event, new Map([['p1', 'shop']]), new Map([['u1', 'wizard@example.com']]));
 
   it('normalises events and writes NDJSON, JSON arrays, Splunk and BigQuery rows', () => {
-    expect(record).toEqual({ id: 'ckaaa1', at: '2026-12-13T10:20:30.456Z', kind: 'security.accept', projectId: 'p1', project: 'shop', userId: 'u1', user: 'ada@example.com', detail: { name: 'nats-1', note: 'ş' } });
+    expect(record).toEqual({ id: 'ckaaa1', at: '2026-12-13T10:20:30.456Z', kind: 'security.accept', projectId: 'p1', project: 'shop', userId: 'u1', user: 'wizard@example.com', detail: { name: 'nats-1', note: 'ş' } });
     expect(toRecord({ ...event, detail: 'raw', projectId: null, userId: null }, new Map(), new Map())).toMatchObject({ project: null, user: null, detail: { value: 'raw' } });
     expect(ndjson([record, record]).split('\n')).toHaveLength(3);
     expect(JSON.parse(jsonArray([record]))).toEqual([record]);
     expect(webhookPayload([record], 'ndjson').contentType).toBe('application/x-ndjson');
     const splunk = JSON.parse(splunkBody([record], { index: 'security', sourcetype: 'wizmoni:audit', source: 'wizmoni' }, 'mon.example.com'));
     expect(splunk).toMatchObject({ time: Date.parse('2026-12-13T10:20:30.456Z') / 1000, host: 'mon.example.com', index: 'security', event: { id: 'ckaaa1' } });
-    expect(bigQueryRows([record])[0]).toEqual({ insertId: 'ckaaa1', json: { id: 'ckaaa1', at: record.at, kind: 'security.accept', project_id: 'p1', project: 'shop', user_id: 'u1', user: 'ada@example.com', detail: '{"name":"nats-1","note":"ş"}' } });
+    expect(bigQueryRows([record])[0]).toEqual({ insertId: 'ckaaa1', json: { id: 'ckaaa1', at: record.at, kind: 'security.accept', project_id: 'p1', project: 'shop', user_id: 'u1', user: 'wizard@example.com', detail: '{"name":"nats-1","note":"ş"}' } });
     expect(objectName('wizmoni/audit', [record])).toBe('wizmoni/audit/2026/12/13/102030-ckaaa1.ndjson');
   });
 
@@ -316,6 +316,11 @@ describe('audit export formats', () => {
     expect(auditExportConfigSchema.safeParse({ kind: 'gcs', bucket: 'Bad_Bucket' }).success).toBe(false);
     expect(destinationOf(auditExportConfigSchema.parse({ kind: 'gcs', bucket: 'acme-audit', prefix: '/audit/' }))).toBe('gs://acme-audit/audit/');
     expect(destinationOf(auditExportConfigSchema.parse({ kind: 'bigquery', project: 'acme-sec', dataset: 'audit' }))).toBe('acme-sec.audit.wizmoni_audit');
+    expect(destinationOf(auditExportConfigSchema.parse({ kind: 's3', bucket: 'acme-audit', prefix: '' }))).toBe('s3://acme-audit/');
+    expect(auditExportConfigSchema.safeParse({ kind: 's3', bucket: 'acme_audit' }).error?.issues[0].message).toBe('auditExport.error.bucket');
+    expect(destinationOf(auditExportConfigSchema.parse({ kind: 'azblob', account: 'acmeaudit', container: 'logs' }))).toBe('acmeaudit/logs/wizmoni/audit/');
+    expect(auditExportConfigSchema.safeParse({ kind: 'azblob', account: 'acmeaudit.blob.core.windows.net', container: 'logs' }).error?.issues[0].message).toBe('auditExport.error.account');
+    expect(auditExportConfigSchema.safeParse({ kind: 'azblob', account: 'acmeaudit', container: 'audit--logs' }).error?.issues[0].message).toBe('auditExport.error.container');
     expect(destinationOf(auditExportConfigSchema.parse({ kind: 'webhook', url: 'https://siem.example.com/in?token=abc' }))).toBe('https://siem.example.com/in');
     expect(auditExportConfigSchema.safeParse({ kind: 'webhook', url: 'http://siem.example.com' }).success).toBe(false);
     expect(auditExportConfigSchema.safeParse({ kind: 'webhook', url: 'http://localhost:9000/in' }).success).toBe(true);

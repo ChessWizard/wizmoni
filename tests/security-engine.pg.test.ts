@@ -170,7 +170,9 @@ describe.skipIf(!url)('security scans on PostgreSQL', () => {
     ]);
     const run = await scan(id);
     const planned = core.checksFor('postgres', scope({ areas: ['access'] })).map((item) => item.key).sort();
-    expect(run.results.map((row) => row.check).sort()).toEqual(planned);
+    const wide = core.projectChecksIn(scope({ areas: ['access'] })).map((item) => item.key).sort();
+    expect(run.results.filter((row) => row.resourceId).map((row) => row.check).sort()).toEqual(planned);
+    expect(run.results.filter((row) => !row.resourceId).map((row) => row.check).sort()).toEqual(wide);
     const by = new Map(run.results.map((row) => [row.check, row]));
     expect(by.get(TRUST)).toMatchObject({ state: 'fail', severity: 'CRIT', area: 'access', resourceName: 'orders-db', resourceKind: 'postgres' });
     expect(by.get(ANYWHERE)).toMatchObject({ state: 'error', reason: 'permission denied' });
@@ -178,7 +180,7 @@ describe.skipIf(!url)('security scans on PostgreSQL', () => {
     expect(by.get('security.postgres.superusers')).toMatchObject({ state: 'pass', reason: null });
     expect(by.get('security.run.identity')).toMatchObject({ state: 'skip', reason: 'notApplicable' });
     expect(run).toMatchObject({ status: 'PARTIAL', passed: 1, failed: 1, errors: 1, crit: 1, warn: 0, resources: 1, scanned: 1, opened: 1, resolved: 0 });
-    expect(run.skipped).toBe(planned.length - 3);
+    expect(run.skipped).toBe(planned.length + wide.length - 3);
     expect(run.finishedAt).not.toBeNull();
     expect(run.marker).toMatch(/^[0-9a-f]{18}$/);
   });
@@ -191,7 +193,7 @@ describe.skipIf(!url)('security scans on PostgreSQL', () => {
     });
     const run = await scan(id);
     expect(run.results.filter((row) => row.state === 'pass')).toEqual([]);
-    expect(run.results.every((row) => row.state === 'error' && row.reason?.includes('ECONNREFUSED'))).toBe(true);
+    expect(run.results.filter((row) => row.resourceId).every((row) => row.state === 'error' && row.reason?.includes('ECONNREFUSED'))).toBe(true);
     expect(run.status).toBe('PARTIAL');
   });
 
@@ -228,6 +230,7 @@ describe.skipIf(!url)('security scans on PostgreSQL', () => {
     expect(chosen.results.every((row) => row.resourceId === db)).toBe(true);
     const whole = await scan(id, { areas: ['secrets'] });
     expect(whole.results.map((row) => [row.check, row.resourceId, row.state]).sort()).toEqual([
+      ['security.cloud.keys', null, 'skip'],
       ['security.expiry', null, 'pass'],
       ['security.personalCredential', null, 'pass'],
       ['security.rotation', null, 'pass'],
@@ -411,10 +414,10 @@ describe.skipIf(!url)('security scans on PostgreSQL', () => {
     const db = await resource(id, 'orders-db', 'postgres');
     const foreign = await resource(other, 'other-db', 'postgres');
     const input = core.scanProfileSchema.parse({ name: 'nightly', cron: '0 2 * * *', scope: { areas: ['access'], resourceIds: [db, foreign] }, notify: {} });
-    const saved = (await scans.saveProfile(id, null, input, 'ada'))!;
-    expect(saved).toMatchObject({ name: 'nightly', builtIn: false, createdBy: 'ada', scope: { resourceIds: [db] } });
-    expect(await scans.saveProfile(other, saved.id, input, 'ada')).toBeNull();
-    expect(await scans.saveProfile(id, saved.id, { ...input, name: 'weekly', cron: '0 2 * * 1' }, 'ada')).toMatchObject({ name: 'weekly', cron: '0 2 * * 1' });
+    const saved = (await scans.saveProfile(id, null, input, 'wizard'))!;
+    expect(saved).toMatchObject({ name: 'nightly', builtIn: false, createdBy: 'wizard', scope: { resourceIds: [db] } });
+    expect(await scans.saveProfile(other, saved.id, input, 'wizard')).toBeNull();
+    expect(await scans.saveProfile(id, saved.id, { ...input, name: 'weekly', cron: '0 2 * * 1' }, 'wizard')).toMatchObject({ name: 'weekly', cron: '0 2 * * 1' });
     await scans.setProfileEnabled(id, saved.id, false);
     expect((await scans.scanProfiles(id)).find((row) => row.id === saved.id)).toMatchObject({ enabled: false, nextRunAt: null });
     expect(await scans.setProfileEnabled(other, saved.id, true)).toBeNull();
@@ -430,7 +433,7 @@ describe.skipIf(!url)('security scans on PostgreSQL', () => {
   it('does not widen a profile to the whole project when its chosen resources are unknown', async () => {
     const id = await project();
     const input = core.scanProfileSchema.parse({ name: 'one server', cron: '0 2 * * *', scope: { resourceIds: ['deleted-resource'] }, notify: {} });
-    await expect(scans.saveProfile(id, null, input, 'ada')).rejects.toThrow('security.scan.error.resources');
+    await expect(scans.saveProfile(id, null, input, 'wizard')).rejects.toThrow('security.scan.error.resources');
   });
 
   it('pages runs, filters them by profile and resource, and hides other projects', async () => {
@@ -438,6 +441,7 @@ describe.skipIf(!url)('security scans on PostgreSQL', () => {
     const db = await resource(id, 'orders-db', 'postgres');
     const cache = await resource(id, 'cache', 'redis');
     const first = await scan(id, { areas: ['access'], resourceIds: [db] });
+    await new Promise((resolve) => setTimeout(resolve, 5));
     const second = await scan(id, { areas: ['access'], resourceIds: [cache] });
     const page = await scans.scanRuns(id, { limit: 1 });
     expect(page).toMatchObject({ more: true, rows: [{ id: second.id }] });
@@ -461,7 +465,7 @@ describe.skipIf(!url)('security scans on PostgreSQL', () => {
     expect(found.plan[0].targets[0].findingId).toBe((await findings(id)).find((item) => item.ruleKey === ANYWHERE)?.id);
     expect((await scans.securityPosture(id, [])).results).toEqual([]);
     await prisma.resource.update({ where: { id: db }, data: { enabled: false } });
-    expect((await scans.securityPosture(id)).results).toEqual([]);
+    expect((await scans.securityPosture(id)).results.filter((row) => row.resourceId !== null)).toEqual([]);
   });
 
   it('accepts and withdraws a risk from the latest result', async () => {
@@ -469,8 +473,8 @@ describe.skipIf(!url)('security scans on PostgreSQL', () => {
     const db = await resource(id, 'orders-db', 'postgres');
     fake.gather.set('orders-db', fails(TRUST));
     await scan(id);
-    expect(await scans.acceptRisk(id, { resourceId: db, check: ANYWHERE, until: null, note: '' }, 'ada')).toBeNull();
-    expect(await scans.acceptRisk(id, { resourceId: db, check: TRUST, until: null, note: 'behind a tunnel' }, 'ada')).toEqual({ check: TRUST, resource: 'orders-db' });
+    expect(await scans.acceptRisk(id, { resourceId: db, check: ANYWHERE, until: null, note: '' }, 'wizard')).toBeNull();
+    expect(await scans.acceptRisk(id, { resourceId: db, check: TRUST, until: null, note: 'behind a tunnel' }, 'wizard')).toEqual({ check: TRUST, resource: 'orders-db' });
     expect(await statuses(id)).toEqual([`${TRUST}:RESOLVED`]);
     const covered = await scans.securityPosture(id);
     expect(covered).toMatchObject({ accepted: 1, plan: [] });

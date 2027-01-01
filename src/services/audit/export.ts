@@ -14,6 +14,7 @@ import {
   EXPORT_BATCH,
   EXPORT_MAX_BATCHES,
   EXPORT_SETTLE_MS,
+  exportCloud,
   isDue,
   mergeSecrets,
   ndjson,
@@ -24,14 +25,16 @@ import {
   syslogMessage,
   testRecord,
   toRecord,
-  usesCredential,
   webhookPayload,
 } from '@/core/audit/export';
 import { describeError } from '@/core/format/errors';
+import type { CloudId } from '@/core/providers/registry';
+import { cloudOfConnection } from '@/core/providers/registry';
 import { audit } from '@/services/audit/log';
 import { decryptJson, encryptJson } from '@/services/auth/crypto';
+import { s3Create } from '@/services/aws/s3';
+import { blobCreate } from '@/services/azure/blob';
 import { prisma } from '@/services/db/client';
-import { GCP_CREDENTIAL_KINDS } from '@/services/gcp/auth';
 import { ensureTable, insertRows } from '@/services/gcp/bigquery';
 import { uploadText } from '@/services/gcp/storage';
 import { webhookSignature } from '@/services/notifications/deliver';
@@ -126,9 +129,19 @@ export async function listAuditExports(now = Date.now()): Promise<AuditExportRow
   );
 }
 
-export async function exportCredentials(): Promise<{ id: string; name: string; project: string }[]> {
-  const rows = await prisma.credential.findMany({ where: { kind: { in: [...GCP_CREDENTIAL_KINDS] } }, include: { project: { select: { name: true } } }, orderBy: { name: 'asc' } });
-  return rows.map((row) => ({ id: row.id, name: row.name, project: row.project.name }));
+export interface ExportCredential {
+  id: string;
+  name: string;
+  project: string;
+  cloud: CloudId;
+}
+
+export async function exportCredentials(): Promise<ExportCredential[]> {
+  const rows = await prisma.credential.findMany({ select: { id: true, name: true, kind: true, project: { select: { name: true } } }, orderBy: { name: 'asc' } });
+  return rows.flatMap((row) => {
+    const cloud = cloudOfConnection(row.kind);
+    return cloud ? [{ id: row.id, name: row.name, project: row.project.name, cloud }] : [];
+  });
 }
 
 export async function saveAuditExport(input: AuditExportInput, id: string | null, now = Date.now()): Promise<{ id: string }> {
@@ -137,10 +150,10 @@ export async function saveAuditExport(input: AuditExportInput, id: string | null
   const existing = id ? await prisma.auditExport.findUnique({ where: { id } }) : null;
   if (id && !existing) throw new AuditExportError('auditExport.error.missing');
   let credentialId: string | null = null;
-  if (usesCredential(kind)) {
-    if (!parsed.credentialId) throw new AuditExportError('auditExport.error.credential');
-    const credential = await prisma.credential.findUnique({ where: { id: parsed.credentialId } });
-    if (!credential || !(GCP_CREDENTIAL_KINDS as readonly string[]).includes(credential.kind)) throw new AuditExportError('auditExport.error.credential');
+  const cloud = exportCloud(kind);
+  if (cloud) {
+    const credential = parsed.credentialId ? await prisma.credential.findUnique({ where: { id: parsed.credentialId } }) : null;
+    if (!credential || cloudOfConnection(credential.kind) !== cloud) throw new AuditExportError('auditExport.error.credential');
     credentialId = credential.id;
   }
   const previous = existing ? parseConfig(existing) : null;
@@ -234,6 +247,12 @@ async function send(row: Pick<AuditExport, 'credentialId' | 'secret'>, config: A
   switch (config.kind) {
     case 'gcs':
       await uploadText(row.credentialId, config.bucket, objectName(config.prefix, records), ndjson(records), 'application/x-ndjson');
+      return;
+    case 's3':
+      await s3Create(row.credentialId, config.bucket, objectName(config.prefix, records), ndjson(records), 'application/x-ndjson');
+      return;
+    case 'azblob':
+      await blobCreate(row.credentialId, config, objectName(config.prefix, records), ndjson(records), 'application/x-ndjson');
       return;
     case 'bigquery': {
       const key = `${row.credentialId}|${config.project}.${config.dataset}.${config.table}`;

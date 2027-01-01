@@ -11,15 +11,15 @@ import { fetchJson } from '@/shared/lib/fetcher';
 import { useFormat } from '@/shared/lib/format';
 import { AnimatedNumber, Meter, Sparkline } from '@/shared/ui/charts';
 import { Icon } from '@/shared/ui/icons';
-import { ActionButton } from '@/shared/ui/interactive';
 import { ButtonLink, Chip, Empty, Kv, Notice, PageHead, Panel, Trail } from '@/shared/ui/primitives';
 import { StatusChip } from '@/shared/ui/status';
 import { TechLogo } from '@/shared/ui/tech-logos';
 import { AskClaudeButton } from '@/features/assistant/components/ask-claude';
 import type { ChartPreset } from '@/features/nats/components/history-chart';
 import { HistoryChart } from '@/features/nats/components/history-chart';
-import { collectNowAction } from '@/features/resources/actions';
 import { CollectNotice } from '@/features/resources/components/collect-error';
+import { CollectButton, ScreenWaiting } from '@/features/resources/components/screen-parts';
+import { HostPanel } from '@/features/resources/components/platform-view';
 
 /**
  * A ClickHouse server as an operator reads one: the real query and insert load (wizmoni's own
@@ -48,26 +48,12 @@ export function ClickHouseScreen({
     <>
       {allowed('resources.manage') ? <ButtonLink href={`/p/${project.slug}/resources/${live.id}/edit`} icon="settings">{t('common.edit')}</ButtonLink> : null}
       <ExploreButton large feature="resources.explorer.sql" href={explore('ch.sql')}>{t('clickhouse.openSql')}</ExploreButton>
-      {allowed('resources.collect') ? (
-        <ActionButton action={() => collectNowAction(live.id)} icon="refresh">
-          {t('resources.collectNow')}
-        </ActionButton>
-      ) : null}
+      <CollectButton id={live.id} />
       {allowed('assistant.chat') ? <AskClaudeButton projectId={project.id} slug={project.slug} resourceId={live.id} title={live.name} /> : null}
     </>
   );
 
-  if (!derived) {
-    return (
-      <div className="page">
-        <PageHead eyebrow={<Trail steps={[{ label: t('nav.resources'), href: `/p/${project.slug}/resources` }]} />} title={live.name} actions={actions} />
-        <CollectNotice error={live.error} />
-        <div className="panel">
-          <Empty title={t('resources.waiting.title')} body={t('resources.waiting.body', { interval: live.intervalSec })} />
-        </div>
-      </div>
-    );
-  }
+  if (!derived) return <ScreenWaiting project={project} live={live} />;
 
   const { load, memory, parts, replication } = derived;
   const partsRatio = parts.maxPerPartition !== null && parts.delayAt ? parts.maxPerPartition / parts.delayAt : null;
@@ -184,6 +170,8 @@ export function ClickHouseScreen({
           <span className="tile-sub">{replication.replicatedTables ? t('clickhouse.kpi.replicationSub', { tables: replication.replicatedTables, queue: replication.sumQueue ?? 0 }) : t('clickhouse.kpi.noReplication')}</span>
         </div>
       </div>
+
+      <HostPanel info={derived.platformInfo} />
 
       <div className="grid cols-2 align-start">
         <Panel title={t('resources.history')} icon="activity">

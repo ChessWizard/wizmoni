@@ -4,9 +4,11 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import type { DashboardRange, WidgetKind } from '@/core/dashboards/model';
+import type { PlannedBoard } from '@/core/dashboards/plan-changes';
+import { applyChanges } from '@/core/dashboards/plan-changes';
 import { useAllowed } from '@/features/access/components/access-provider';
 import type { MessageKey } from '@/shared/i18n/translate';
-import { hasKey } from '@/shared/i18n/translate';
+import { saidText } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
@@ -15,7 +17,7 @@ import { Chip, Empty, PageHead, Panel } from '@/shared/ui/primitives';
 import { createDashboardAction, deleteDashboardAction, duplicateDashboardAction, planDashboardAction } from '../actions';
 import type { PlanFailure } from './board-planner';
 import { PlanFailureNotice, PlanPrompt, PlanThinking } from './board-planner';
-import { KIND_ICON } from './widget-editor';
+import { KIND_ICON } from './kind-gallery';
 import { settled } from '@/features/assistant/deferred';
 import { AttachField } from '@/features/claude-files/components/attach';
 import { useAttachments } from '@/features/claude-files/use-attachments';
@@ -43,6 +45,7 @@ function CreateDialog({ projectId, slug, onClose }: { projectId: string; slug: s
   const attachments = useAttachments('dashboard', projectId);
   const [error, setError] = useState<string | null>(null);
   const [failure, setFailure] = useState<PlanFailure | null>(null);
+  const [kept, setKept] = useState<{ asked: string; plan: PlannedBoard } | null>(null);
   const [pending, start] = useTransition();
   const ready = origin === 'claude' ? !attachments.busy && Boolean(prompt.trim()) : Boolean(name.trim());
   const create = () => {
@@ -51,14 +54,20 @@ function CreateDialog({ projectId, slug, onClose }: { projectId: string; slug: s
       setError(null);
       setFailure(null);
       if (origin === 'claude') {
-        const planned = await settled(await planDashboardAction(projectId, { prompt, mode: 'new', files: attachments.ids }));
-        if ('error' in planned) {
-          setError(planned.error);
-          setFailure(planned);
-          return;
+        const asked = JSON.stringify([prompt, attachments.ids]);
+        let plan = kept?.asked === asked ? kept.plan : null;
+        if (!plan) {
+          const planned = await settled(await planDashboardAction(projectId, { prompt, files: attachments.ids }));
+          if ('error' in planned) {
+            setError(planned.error);
+            setFailure(planned);
+            return;
+          }
+          plan = planned.plan;
+          setKept({ asked, plan });
         }
-        const title = name.trim() || planned.plan.name || prompt.trim().slice(0, 80);
-        const made = await createDashboardAction(projectId, { name: title, description: description.trim() || planned.plan.summary || null, range: '6h', widgets: planned.plan.widgets }, false);
+        const own = name.trim();
+        const made = await createDashboardAction(projectId, { name: own || plan.name || prompt.trim().slice(0, 80), description: (description.trim() || plan.summary).slice(0, 300) || null, range: plan.range ?? '6h', widgets: applyChanges([], plan.changes).widgets }, false, !own);
         if ('error' in made) {
           setError(made.error);
           return;
@@ -82,7 +91,7 @@ function CreateDialog({ projectId, slug, onClose }: { projectId: string; slug: s
       size={origin === 'claude' ? 'lg' : undefined}
       footer={
         <div className="row">
-          {error ? <span className="error-text grow">{hasKey(error) ? t(error as MessageKey) : error}</span> : <span className="grow" />}
+          {error && !failure?.dropped ? <span className="error-text grow">{saidText(t, error)}</span> : <span className="grow" />}
           <button type="button" className="btn" onClick={onClose}>
             {t('common.cancel')}
           </button>
@@ -180,7 +189,7 @@ export function DashboardList({
           ) : null
         }
       />
-      {error ? <div className="notice crit">{hasKey(error) ? t(error as MessageKey) : error}</div> : null}
+      {error ? <div className="notice crit">{saidText(t, error)}</div> : null}
       {dashboards.length ? (
         <div className="dash-cards">
           {dashboards.map((dashboard) => {

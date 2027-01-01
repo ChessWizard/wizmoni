@@ -3,7 +3,6 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import type { EnvironmentView, EnvironmentsData, TargetView } from '@/services/environments/view';
-import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { Icon } from '@/shared/ui/icons';
 import { ConfirmButton } from '@/shared/ui/interactive';
@@ -11,20 +10,21 @@ import { Chip, Empty } from '@/shared/ui/primitives';
 import { deleteEnvTargetAction } from '../actions';
 import { DeliveryDialog } from './delivery-dialog';
 import type { Flash } from './env-bits';
-import { ErrorLine, NameList, StateChip, TargetMark, useAgo } from './env-bits';
+import { ErrorLine, NameList, StateChip, TargetMark, useAgo, useDemand } from './env-bits';
 import { GithubRulesDialog } from './github-rules-dialog';
 import { TargetDialog } from './target-dialog';
 
 type Open = { kind: 'new' } | { kind: 'edit' | 'deliver' | 'rules'; target: TargetView } | null;
 
 function carries(environment: EnvironmentView, target: TargetView): { variables: number; secrets: number } {
-  const taken = environment.entries.filter((entry) => (target.takesAll || target.picked.includes(entry.key)) && (entry.kind === 'variable' || target.secrets));
+  const taken = environment.entries.filter((entry) => entry.version > 0 && (target.takesAll || target.picked.includes(entry.key)) && (entry.kind === 'variable' || target.secrets));
   return { variables: taken.filter((entry) => entry.kind === 'variable').length, secrets: taken.filter((entry) => entry.kind === 'secret').length };
 }
 
 function TargetCard({ data, environment, target, onOpen, onFlash }: { data: EnvironmentsData; environment: EnvironmentView; target: TargetView; onOpen: (open: Open) => void; onFlash: (flash: Flash) => void }) {
   const t = useTranslator();
   const ago = useAgo();
+  const demand = useDemand();
   const counts = carries(environment, target);
   const mayLook = data.rights.sync && (!target.secrets || data.rights.secretsView);
   const mayEdit = data.rights.targets && (!target.secrets || data.rights.secretTargets);
@@ -95,8 +95,7 @@ function TargetCard({ data, environment, target, onOpen, onFlash }: { data: Envi
             body={t('env.target.delete.body', { place: target.place })}
             confirmLabel={t('env.target.delete.confirm')}
             onConfirm={async () => {
-              const outcome = await deleteEnvTargetAction(data.project.id, target.id);
-              if (outcome && 'error' in outcome && outcome.error) throw new Error(t(outcome.error as MessageKey));
+              await demand(() => deleteEnvTargetAction(data.project.id, target.id));
               onFlash({ tone: 'ok', text: t('env.target.deleted') });
             }}
           />

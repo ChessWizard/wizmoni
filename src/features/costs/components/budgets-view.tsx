@@ -9,6 +9,7 @@ import type { CostSettings } from '@/core/costs/settings';
 import { useAllowed } from '@/features/access/components/access-provider';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
+import { useFormat } from '@/shared/lib/format';
 import { AreaChart } from '@/shared/ui/charts';
 import { Icon } from '@/shared/ui/icons';
 import { ConfirmButton, Modal, Segmented } from '@/shared/ui/interactive';
@@ -181,6 +182,7 @@ function BudgetCard({ projectId, budget, onEdit }: { projectId: string; budget: 
   const tone = LEVEL_TONE[status.level];
   const width = Math.min(100, Math.max(0, status.share * 100));
   const forecastAt = status.forecastShare === null ? null : Math.min(100, status.forecastShare * 100);
+  const format = useFormat();
   const scopeLabel = budget.scope === 'resource' ? (budget.resourceName ?? t('costs.budget.scope.resource')) : budget.scope === 'service' ? (budget.service ?? '') : t('costs.budget.scope.project');
   const end = monthEnd(`${status.month}-01`);
   const at = (day: string) => Date.parse(`${day}T12:00:00Z`);
@@ -263,7 +265,7 @@ function BudgetCard({ projectId, budget, onEdit }: { projectId: string; budget: 
         />
       ) : null}
       <div className="xs faint">
-        {t('costs.budget.alertsAt', { list: budget.thresholds.map((threshold) => `${threshold}%`).join(', ') })}
+        {t('costs.budget.alertsAt', { list: budget.thresholds.map((threshold) => format.percent(threshold / 100, 0)).join(', ') })}
         {budget.forecast ? ` · ${t('costs.budget.forecastOn')}` : ''}
         {status.lastDataDay ? ` · ${t('costs.lastData', { day: status.lastDataDay })}` : ''}
       </div>
@@ -299,6 +301,7 @@ export function BudgetsView({
       <Panel
         title={t('costs.budgets')}
         icon="target"
+        bodyClassName="stack"
         actions={
           allowed('costs.budgets.manage') ? (
             <button type="button" className="btn btn-sm" onClick={() => setEditing({ id: null })}>

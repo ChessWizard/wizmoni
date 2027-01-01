@@ -1,6 +1,7 @@
 import type { Role } from '@/core/auth/roles';
 import { allows, parseClaims } from '@/core/auth/claims';
-import { FILE_WITHOUT_WORDS, SHARED_LIMITS, spokenFiles } from '@/core/bots/files';
+import { FILE_WITHOUT_WORDS, spokenFiles } from '@/core/bots/files';
+import { sharedLimits, sharedSizes } from '@/core/bots/limits';
 import type { ProjectAccess } from '@/core/bots/model';
 import { effectiveAccess, finalReply } from '@/core/bots/model';
 import type { ActionView } from '@/core/claude/console';
@@ -16,7 +17,8 @@ import { actAs } from '@/services/auth/acting';
 import type { SignedInUser } from '@/services/auth/session';
 import { answerAsBot } from '@/services/bots/answer';
 import { touchChannel } from '@/services/bots/channels';
-import { appendAnswer, appendMessage, conversationOfSession, countUsage, findConversation, openConversation, recentTurns, sessionFor, setConversationProject, setConversationStatus } from '@/services/bots/conversations';
+import { recentTurns } from '@/services/bots/conversation-reads';
+import { appendAnswer, appendMessage, conversationOfSession, countUsage, findConversation, openConversation, sessionFor, setConversationProject, setConversationStatus } from '@/services/bots/conversations';
 import type { BotRecord } from '@/services/bots/repo';
 import { botById, botGrants, botKnowledge } from '@/services/bots/repo';
 import type { SharedRead, SharedSource } from '@/services/bots/shared-files';
@@ -27,7 +29,9 @@ import type { SlackClient } from '@/services/slack/api';
 import { SlackError } from '@/services/slack/api';
 import type { Locale } from '@/shared/i18n/config';
 import { translateDynamic } from '@/shared/i18n/translate';
+import { isTicketAction } from '@/core/slack/tickets';
 import { decideAssistantActionAction } from '@/features/assistant/change-actions';
+import { answerInTicket, pressTicketButton } from './tickets';
 
 export interface SlackBotContext {
   channelId: string;
@@ -37,7 +41,7 @@ export interface SlackBotContext {
 }
 
 const IDENTITY_TTL_MS = 10 * 60_000;
-const identities = new Map<string, { email: string | null; at: number }>();
+const identities = new Map<string, { email: string | null; name: string; at: number }>();
 
 export function forgetSlackIdentities(): void {
   identities.clear();
@@ -48,18 +52,24 @@ function localeOf(bot: BotRecord, user: SignedInUser | null): Locale {
   return bot.config.language === 'tr' ? 'tr' : 'en';
 }
 
-async function slackEmail(ctx: SlackBotContext, slackUser: string, now: number): Promise<string | null> {
+async function slackProfile(ctx: SlackBotContext, slackUser: string, now: number): Promise<{ email: string | null; name: string }> {
   const key = `${ctx.channelId}:${slackUser}`;
   const hit = identities.get(key);
-  if (hit && now - hit.at < IDENTITY_TTL_MS) return hit.email;
+  if (hit && now - hit.at < IDENTITY_TTL_MS) return hit;
   const profile = await ctx.client.userEmail(slackUser);
-  const email = profile.email && !profile.deleted && !profile.bot ? profile.email : null;
-  identities.set(key, { email, at: now });
-  return email;
+  const found = { email: profile.email && !profile.deleted && !profile.bot ? profile.email : null, name: profile.name ?? '', at: now };
+  identities.set(key, found);
+  return found;
+}
+
+async function nameOf(ctx: SlackBotContext, slackUser: string): Promise<string> {
+  const person = await identify(ctx, slackUser).catch(() => null);
+  if (person) return person.name;
+  return (await slackProfile(ctx, slackUser, Date.now()).catch(() => null))?.name || `@${slackUser}`;
 }
 
 async function identify(ctx: SlackBotContext, slackUser: string, now = Date.now()): Promise<SignedInUser | null> {
-  const email = await slackEmail(ctx, slackUser, now);
+  const { email } = await slackProfile(ctx, slackUser, now);
   if (!email) return null;
   const row = await prisma.user.findFirst({ where: { email: { equals: email, mode: 'insensitive' }, disabled: false } });
   return row ? { id: row.id, email: row.email, name: row.name, role: row.role as Role, locale: row.locale, claims: parseClaims(row.claims) } : null;
@@ -98,6 +108,7 @@ function sessionLink(slug: string, sessionId: string): string | null {
 export async function handleSlackMessage(ctx: SlackBotContext, message: SlackMessage): Promise<void> {
   const bot = await botById(ctx.botId);
   if (!bot?.enabled) return;
+  if (message.threadTs && !message.mention && (await answerInTicket(ctx, bot, message, () => nameOf(ctx, message.user)))) return;
   const externalKey = `${message.channel}:${threadKey(message)}`;
   const existing = await findConversation(bot.id, 'slack', externalKey);
   const verdict = gate(message, ctx.settings, Boolean(existing));
@@ -158,24 +169,25 @@ export async function handleSlackMessage(ctx: SlackBotContext, message: SlackMes
   const conversation = await openConversation({ botId: bot.id, channelId: ctx.channelId, provider: 'slack', externalKey, title: command.question || spokenFiles(shared), contactName: user?.name ?? '', contactKey: message.user, userId: user?.id ?? null, projectId: focus?.projectId ?? null });
   if (focus && conversation.projectId !== focus.projectId) await setConversationProject(conversation.id, focus.projectId);
   if (conversation.status === 'closed') await setConversationStatus(conversation.id, 'open');
-  const history = await recentTurns(conversation.id);
+  const history = await recentTurns(conversation, bot.config.limits.turns);
   const author = user?.name ?? `@${message.user}`;
   const stored = await appendMessage(conversation.id, { role: 'user', author, text: spokenFiles(shared, command.question), externalId: message.ts, meta: { slackUser: message.user, channel: message.channel, ...marked } });
   if (!stored) return;
 
   const placeholder = await ctx.client.postMessage({ channel: message.channel, threadTs: threadKey(message), text: translateDynamic(locale, 'slack.reply.thinking') });
   const source = bot.config.files ? fileSource(ctx) : null;
-  const read: SharedRead = source && shared.length ? await readShared(shared, source) : { files: [], refused: [] };
+  const limits = sharedLimits(bot.config.limits);
+  const read: SharedRead = source && shared.length ? await readShared(shared, source, limits) : { files: [], refused: [] };
   const [refusal] = read.refused;
   if (refusal && refusal.problem !== 'type') await appendMessage(conversation.id, { role: 'note', author: bot.name, text: refusal.detail, meta: { event: 'fileRefused', name: refusal.name, problem: refusal.problem } });
   if (shared.length && !read.files.length && (refusal || !command.question)) {
-    const text = translateDynamic(locale, refusal ? `bots.reply.file.${refusal.problem}` : 'bots.reply.file.off', { image: SHARED_LIMITS.image / 1_000_000, file: SHARED_LIMITS.file / 1_000_000 });
+    const text = translateDynamic(locale, refusal ? `bots.reply.file.${refusal.problem}` : 'bots.reply.file.off', sharedSizes(bot.config.limits));
     await ctx.client.updateMessage({ channel: message.channel, ts: placeholder.ts, text });
     await appendMessage(conversation.id, { role: 'bot', author: bot.name, text, meta: { event: 'textOnly' } });
     return;
   }
   const question = command.question || FILE_WITHOUT_WORDS;
-  const earlier = await withSharedFiles(history, source);
+  const earlier = await withSharedFiles(history, source, limits);
   const knowledge = await botKnowledge(bot.id, true);
   const proposer = user && access.some((item) => item.propose) ? user : null;
   const ask = () =>
@@ -226,6 +238,7 @@ export async function handleSlackMessage(ctx: SlackBotContext, message: SlackMes
 
 export async function handleSlackAction(ctx: SlackBotContext, action: SlackAction): Promise<void> {
   const bot = await botById(ctx.botId);
+  if (bot && isTicketAction(action.actionId)) return pressTicketButton(ctx, bot, action, () => nameOf(ctx, action.user));
   const row = await prisma.assistantAction.findUnique({ where: { id: action.value } });
   const user = await identify(ctx, action.user);
   const locale = bot ? localeOf(bot, user) : 'en';

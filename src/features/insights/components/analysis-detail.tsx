@@ -5,9 +5,10 @@ import { useEffect, useRef, useState, useTransition } from 'react';
 import useSWR from 'swr';
 import { assessmentSchema } from '@/core/claude/assessment';
 import { analysisSchema, isOutputLanguage } from '@/core/claude/prompts';
+import { shownText } from '@/core/claude/shown';
 import { describeError } from '@/core/format/errors';
 import type { MessageKey } from '@/shared/i18n/translate';
-import { hasKey } from '@/shared/i18n/translate';
+import { saidText } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
@@ -16,8 +17,11 @@ import { Chip } from '@/shared/ui/primitives';
 import type { AnalysisPick, ModelChoice } from '@/features/assistant/components/ask-claude';
 import { ModelPicker } from '@/features/assistant/components/ask-claude';
 import { AttachButton, AttachmentList, DropArea } from '@/features/claude-files/components/attach';
+import { ExportMenu } from '@/features/claude-files/components/export-menu';
 import { FileCards } from '@/features/claude-files/components/file-cards';
 import { filesPasted, useAttachments } from '@/features/claude-files/use-attachments';
+import { ClaudeTextarea } from '@/shared/ui/claude-text';
+import { LongText } from '@/shared/ui/long-text';
 import type { DetailPayload } from '../claude-actions';
 import { analysisDetailAction, followUpAction, retryAnalysisAction } from '../claude-actions';
 import { AssessmentBody, FailureBox, ResultBody, RISK_TONE, SourceTag } from './claude-parts';
@@ -54,23 +58,26 @@ function Meta({ data }: { data: DetailPayload }) {
   const format = useFormat();
   const risk = data.actions && typeof data.actions === 'object' && 'risk' in data.actions ? (data.actions as { risk?: unknown }).risk : null;
   return (
-    <div className="row wrap analysis-meta" style={{ gap: 6 }}>
-      {typeof risk === 'string' && risk in RISK_TONE && !data.periodic ? <Chip tone={RISK_TONE[risk as keyof typeof RISK_TONE]}>{t(`analysis.risk.${risk}` as MessageKey)}</Chip> : null}
-      <Chip tone="muted">{t(`analyses.kind.${data.kind}` as MessageKey)}</Chip>
-      <Chip tone={data.trigger === 'review' ? 'accent' : 'muted'}>{t(`analyses.trigger.${data.trigger}` as MessageKey)}</Chip>
-      {data.reused ? (
-        <Chip tone="accent" title={t('analysis.reusedHint')}>
-          <Icon name="check" size={11} />
-          {t('analysis.reused')}
-        </Chip>
-      ) : null}
-      <span className="faint xs analysis-text">
-        {data.reused ? t('analysis.fromModel', { model: data.model ?? '—' }) : [data.engine, data.model, data.effort].filter(Boolean).join(' · ')}
-        {isOutputLanguage(data.language) ? ` · ${t(`analysis.languageName.${data.language}` as MessageKey)}` : ''}
-        {' · '}
-        {format.dateTime(data.finishedAt ?? data.createdAt)}
-        {data.by ? ` · ${data.by}` : ''}
-      </span>
+    <div className="row analysis-meta" style={{ gap: 6, alignItems: 'flex-start' }}>
+      <div className="row wrap grow" style={{ gap: 6 }}>
+        {typeof risk === 'string' && risk in RISK_TONE && !data.periodic ? <Chip tone={RISK_TONE[risk as keyof typeof RISK_TONE]}>{t(`analysis.risk.${risk}` as MessageKey)}</Chip> : null}
+        <Chip tone="muted">{t(`analyses.kind.${data.kind}` as MessageKey)}</Chip>
+        <Chip tone={data.trigger === 'review' ? 'accent' : 'muted'}>{t(`analyses.trigger.${data.trigger}` as MessageKey)}</Chip>
+        {data.reused ? (
+          <Chip tone="accent" title={t('analysis.reusedHint')}>
+            <Icon name="check" size={11} />
+            {t('analysis.reused')}
+          </Chip>
+        ) : null}
+        <span className="faint xs analysis-text">
+          {data.reused ? t('analysis.fromModel', { model: data.model ?? '—' }) : [data.engine, data.model, data.effort].filter(Boolean).join(' · ')}
+          {isOutputLanguage(data.language) ? ` · ${t(`analysis.languageName.${data.language}` as MessageKey)}` : ''}
+          {' · '}
+          {format.dateTime(data.finishedAt ?? data.createdAt)}
+          {data.by ? ` · ${data.by}` : ''}
+        </span>
+      </div>
+      {data.status === 'SUCCEEDED' ? <ExportMenu of="analysis" id={data.id} /> : null}
     </div>
   );
 }
@@ -84,7 +91,7 @@ function Body({ data }: { data: DetailPayload }) {
   return (
     <div className="stack analysis-body">
       {data.summary && !data.text ? <div className="analysis-summary"><Markdown text={data.summary} /></div> : null}
-      {data.text ? <Markdown text={data.text} /> : null}
+      {data.text ? <Markdown text={shownText(data)} /> : null}
       {data.actions !== null && data.actions !== undefined ? (
         <details className="raw-details">
           <summary className="xs">{t('analysisDetail.rawAnswer')}</summary>
@@ -149,7 +156,7 @@ export function AnalysisDetailView({
       {data.question || data.files.length ? (
         <div className="followup-question">
           <span className="eyebrow">{t('analysisDetail.question')}</span>
-          {data.question ? <div className="small analysis-text">{data.question}</div> : null}
+          {data.question ? <LongText className="small analysis-text" text={data.question} /> : null}
           <FileCards files={data.files} />
         </div>
       ) : null}
@@ -204,7 +211,7 @@ export function FollowUpComposer({ parentId, projectId, choice, pick, onPick, on
       setProblem(null);
       try {
         const result = await followUpAction(parentId, question, pick, attachments.ids);
-        if ('error' in result) setProblem(hasKey(result.error) ? t(result.error as MessageKey) : result.error);
+        if ('error' in result) setProblem(saidText(t, result.error));
         else {
           setQuestion('');
           attachments.clear();
@@ -226,11 +233,10 @@ export function FollowUpComposer({ parentId, projectId, choice, pick, onPick, on
         <label className="label" htmlFor={`followup-${parentId}`}>
           {t('claudeAsk.followUp')}
         </label>
-        <textarea
+        <ClaudeTextarea
           id={`followup-${parentId}`}
           className="input followup-input"
           rows={2}
-          maxLength={2000}
           value={question}
           placeholder={t('claudeAsk.followUpPlaceholder')}
           onChange={(event) => setQuestion(event.target.value)}

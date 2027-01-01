@@ -130,6 +130,15 @@ async function rawFile(transport: RemoteTransport, repository: ProviderRepositor
   }
 }
 
+export async function gitlabFile(credential: Pick<Credential, 'kind' | 'secret' | 'meta'>, repository: ProviderRepository, path: string): Promise<string | null> {
+  return rawFile(transportOf(credential), repository, path, repository.defaultBranch ?? 'HEAD');
+}
+
+export async function gitlabBranchGuarded(credential: Pick<Credential, 'kind' | 'secret' | 'meta'>, repository: ProviderRepository, branch: string): Promise<boolean | null> {
+  const reply = await remoteJson<{ protected?: boolean }>(transportOf(credential), `${projectPath(repository)}/repository/branches/${encodeURIComponent(branch)}`);
+  return typeof reply?.protected === 'boolean' ? reply.protected : null;
+}
+
 async function pipelineJobs(transport: RemoteTransport, repository: ProviderRepository, pipelineId: string): Promise<GlJob[]> {
   return (await remoteJson<GlJob[]>(transport, `${projectPath(repository)}/pipelines/${encodeURIComponent(pipelineId)}/jobs`, { query: { per_page: 100 } })) ?? [];
 }

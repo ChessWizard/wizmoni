@@ -4,7 +4,6 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
 import type { FlowForm } from '@/core/botflow/model';
 import type { AdviceMode, AdvicePayload, AdviceScope, AdviceStepView } from '@/core/bots/advice';
-import { ADVICE_MESSAGE_MAX } from '@/core/bots/advice';
 import type { GapLevel } from '@/core/bots/gaps';
 import type { FileView } from '@/core/files/model';
 import { describeError } from '@/core/format/errors';
@@ -13,6 +12,7 @@ import { Composer, MessageNotes, Typing } from '@/features/assistant/components/
 import { readStream } from '@/features/assistant/stream';
 import { useFitHeight } from '@/features/assistant/use-fit-height';
 import { DropArea } from '@/features/claude-files/components/attach';
+import { ExportMenu } from '@/features/claude-files/components/export-menu';
 import { FileCards } from '@/features/claude-files/components/file-cards';
 import type { Attachments } from '@/features/claude-files/use-attachments';
 import { useAttachments } from '@/features/claude-files/use-attachments';
@@ -27,6 +27,7 @@ import { useFormat } from '@/shared/lib/format';
 import { usePaged } from '@/shared/lib/use-paged';
 import { Icon } from '@/shared/ui/icons';
 import { ConfirmButton, CopyButton, LoadMore, Segmented } from '@/shared/ui/interactive';
+import { LongText } from '@/shared/ui/long-text';
 import { Markdown } from '@/shared/ui/markdown';
 import { Chip, Notice, Panel } from '@/shared/ui/primitives';
 import { adviceAction, deleteAdviceAction, listAdviceAction, startAdviceAction } from '../advisor-actions';
@@ -206,6 +207,7 @@ export function Advisor({ data, initial = null, locale, pane = false, form = nul
     if (status === 'bots.propose') return t('bots.advisor.working.propose');
     const [kind, ...rest] = status.split(':');
     const name = rest.join(':');
+    if (kind === 'sandbox.run' || kind === 'sandbox.write') return t(kind === 'sandbox.run' ? 'assistant.status.run' : 'assistant.status.code');
     if (kind === 'file.create') return t('assistant.status.file', { name });
     if (kind === 'bots.read_bot' || kind === 'bots.read_flow' || kind === 'bots.read_knowledge') return t('bots.advisor.working.read', { name });
     return status || null;
@@ -282,6 +284,7 @@ export function Advisor({ data, initial = null, locale, pane = false, form = nul
             <span className="trunc small grow" title={active?.title}>
               {active?.title ?? ''}
             </span>
+            {active && !busy && messages.length ? <ExportMenu of="advice" id={active.id} /> : null}
             {active && !busy ? (
               <ConfirmButton
                 label=""
@@ -353,7 +356,7 @@ export function Advisor({ data, initial = null, locale, pane = false, form = nul
                 {message.role === 'user' ? t('assistant.you') : t('assistant.claude')}
                 {typeof message.meta?.model === 'string' ? <span className="faint">· {message.meta.model}</span> : null}
               </div>
-              {message.role === 'assistant' ? <Markdown text={message.content} /> : message.content ? <div className="body">{message.content}</div> : null}
+              {message.role === 'assistant' ? <Markdown text={message.content} /> : message.content ? <LongText className="body" text={message.content} /> : null}
               {message.files.length ? <FileCards files={message.files} /> : null}
               {cards(message.steps)}
               {message.role === 'assistant' ? (
@@ -362,6 +365,7 @@ export function Advisor({ data, initial = null, locale, pane = false, form = nul
                   {message.content ? (
                     <div className="msg-tools">
                       <CopyButton text={message.content} label="" />
+                      <ExportMenu of="adviceAnswer" id={message.id} />
                     </div>
                   ) : null}
                 </>
@@ -370,7 +374,7 @@ export function Advisor({ data, initial = null, locale, pane = false, form = nul
           ))}
           {live && saved < 1 ? (
             <div className="msg user">
-              {live.question ? <div className="body">{live.question}</div> : null}
+              {live.question ? <LongText className="body" text={live.question} /> : null}
               {live.files.length ? <FileCards files={live.files} /> : null}
             </div>
           ) : null}
@@ -393,7 +397,6 @@ export function Advisor({ data, initial = null, locale, pane = false, form = nul
           attachments={data.problem ? null : attachments}
           busy={busy || elsewhere}
           blocked={Boolean(data.problem) || opening}
-          maxLength={ADVICE_MESSAGE_MAX}
           label={t(`bots.advisor.placeholder.${scope}`)}
           placeholder={t(`bots.advisor.placeholder.${scope}`)}
           above={

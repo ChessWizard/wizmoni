@@ -86,13 +86,13 @@ export function BotsScreen({ data }: { data: BotsScreenData }) {
                 <span>·</span>
                 <span>{t('bots.card.knowledge', { count: bot.knowledge })}</span>
                 <span>·</span>
-                <span>{t('bots.card.conversations', { count: bot.conversations })}</span>
+                <span>{t('bots.card.conversations', { count: format.amount(bot.conversations) })}</span>
                 <span>·</span>
                 <span>{t('bots.card.today', { count: data.usedToday[bot.id] ?? 0 })}</span>
               </div>
               <div className="row spread xs muted">
                 <span>{bot.lastMessageAt ? t('bots.card.last', { time: format.ago(bot.lastMessageAt) }) : t('bots.card.never')}</span>
-                {bot.handoffs ? <Chip tone="warn">{t('bots.card.handoffs', { count: bot.handoffs })}</Chip> : null}
+                {bot.handoffs.count ? <Chip tone="warn">{t('bots.card.handoffs', { count: format.amount(bot.handoffs) })}</Chip> : null}
               </div>
             </Link>
           ))}

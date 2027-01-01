@@ -66,6 +66,7 @@ export function CodeEditor({
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (readOnly || !onChange) return;
     if (event.key === 'Escape') {
+      if (trapTab.current) event.preventDefault();
       trapTab.current = false;
       return;
     }

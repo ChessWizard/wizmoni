@@ -36,6 +36,7 @@ export function formatFor(locale: 'en' | 'tr', timeZone: string): TextFormat {
 }
 
 const SLOT = /\{\{\s*([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)?)\s*((?:\|[^{}|]*)*)\}\}/g;
+const ANY_PLACE = /(\{\{[^{}]*\}\})/g;
 
 function moment(value: string): Date | null {
   const at = /^\d{10,}$/.test(value) ? new Date(Number(value)) : new Date(value);
@@ -76,8 +77,8 @@ function filtered(value: string, filter: TextFilter, format: TextFormat): string
 
 export type Lookup = (name: string) => string | undefined;
 
-export function fill(text: string, lookup: Lookup, format: TextFormat, write: (value: string) => string = (value) => value): string {
-  return text.replace(SLOT, (whole, name: string, tail: string) => {
+export function fill(text: string, lookup: Lookup, format: TextFormat, write: (value: string, before: string, after: string) => string = (value) => value): string {
+  return text.replace(SLOT, (whole: string, name: string, tail: string, at: number) => {
     if (name.startsWith('secret.')) return whole;
     let value = lookup(name) ?? '';
     let fallback = '';
@@ -87,7 +88,7 @@ export function fill(text: string, lookup: Lookup, format: TextFormat, write: (v
         if (value) value = filtered(value, word as TextFilter, format);
       } else fallback = word;
     }
-    return write(value || fallback);
+    return write(value || fallback, text.slice(0, at), text.slice(at + whole.length));
   });
 }
 
@@ -108,6 +109,60 @@ export function numbered(text: string): { text: string; slots: Slot[] } {
   const slots: Slot[] = [];
   const out = text.replace(SLOT, (raw, name: string) => `{{${slots.push({ raw, name })}}}`);
   return { text: out, slots };
+}
+
+export interface TemplatePlace {
+  key: string;
+  raw: string;
+  name: string;
+}
+
+export interface TemplateText {
+  parts: (string | TemplatePlace)[];
+  places: TemplatePlace[];
+  spots: string[];
+}
+
+export const PLACE_MARK = '\u0001';
+
+const NUMBER_PLACE = /^\{\{\s*0*([1-9]\d{0,2})\s*\}\}$/;
+
+function placeNumber(raw: string): string | null {
+  return NUMBER_PLACE.exec(raw)?.[1] ?? null;
+}
+
+export function templateText(text: string, named: boolean): TemplateText {
+  const pieces = text.split(ANY_PLACE);
+  const taken = new Set(pieces.flatMap((piece) => placeNumber(piece) ?? []));
+  let last = 0;
+  const free = (): string => {
+    do last += 1;
+    while (taken.has(String(last)));
+    return String(last);
+  };
+  const parts = pieces.filter(Boolean).map((piece): string | TemplatePlace => {
+    const number = placeNumber(piece);
+    if (number) return { key: number, raw: '', name: '' };
+    const slot = piece.startsWith('{{') ? slotsOf(piece)[0] : undefined;
+    if (!slot || slot.raw !== piece || slot.name.startsWith('secret.')) return piece;
+    return { key: named ? slot.name : free(), raw: slot.raw, name: slot.name };
+  });
+  const found = parts.filter((part): part is TemplatePlace => typeof part !== 'string');
+  const places = found.filter((place, index) => found.findIndex((other) => other.key === place.key) === index);
+  if (!named) places.sort((left, right) => Number(left.key) - Number(right.key));
+  return { parts, places, spots: found.map((place) => place.key) };
+}
+
+export function writeTemplate(parts: TemplateText['parts'], value: (place: TemplatePlace) => string): string {
+  return parts.map((part) => (typeof part === 'string' ? part : value(part))).join('');
+}
+
+export function numberPlaces(text: string): string[] {
+  return [...new Set((text.match(ANY_PLACE) ?? []).flatMap((raw) => placeNumber(raw) ?? []))];
+}
+
+export function strayPlaces(text: string): string[] {
+  return [...new Set((text.match(ANY_PLACE) ?? []).filter((raw) => !placeNumber(raw) && slotsOf(raw)[0]?.raw !== raw))];
 }
 
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -131,6 +186,19 @@ export function clip(value: string, max: number): string {
 
 export function oneLine(value: string): string {
   return value.replace(/\s+/g, ' ').trim();
+}
+
+const ENCODED = /%[0-9a-f]{2}/i;
+const URL_SAFE = /^(?:[\w\-.~!$&'()*+,;=:@/?#]|%[0-9a-f]{2})*$/i;
+
+export function urlTail(value: string, before: string): string {
+  const text = value.trim().replace(/[\ud800-\udfff]/gu, '');
+  if (ENCODED.test(text) && URL_SAFE.test(text)) return text;
+  const kept = !before.includes('?') ? /([/?=&#])/ : /[?&]$/.test(before) ? /([=&])/ : /(?!)/;
+  return text
+    .split(kept)
+    .map((part) => (part.length === 1 && kept.test(part) ? part : encodeURIComponent(part)))
+    .join('');
 }
 
 export function readPath(data: unknown, path: string): unknown {

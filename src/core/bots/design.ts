@@ -6,10 +6,8 @@ import { ADDRESS_FORMS, ANSWER_LENGTHS, BOT_AVOID_MAX, BOT_DESCRIPTION_MAX, BOT_
 export const DESIGN_AREAS = ['identity', 'style', 'languages', 'messages', 'boundaries', 'knowledge'] as const;
 export type DesignArea = (typeof DESIGN_AREAS)[number];
 
-export const MAX_DESIGN_PROMPT = 4000;
-export const MAX_DESIGN_REFERENCE = 60_000;
-export const MAX_DESIGNED_ENTRIES = 8;
-export const DESIGNED_ENTRY_MAX = 4000;
+export const MAX_DESIGNED_ENTRIES = 20;
+export const DESIGNED_ENTRY_MAX = 100_000;
 
 export const botDesignSchema = z.object({
   summary: z.string(),
@@ -95,12 +93,12 @@ export function designContext(subject: DesignSubject): string {
 
 export const FIELD_RULES: readonly string[] = [
   `- description: one line of at most ${BOT_DESCRIPTION_MAX} characters on what the bot does.`,
-  `- persona: at most ${BOT_PERSONA_MAX} characters of instructions to the bot in the second person: its role, what it focuses on, how it speaks, how it handles common cases and when it hands over. Leave out rules about its identity, safety, tools and access; the system adds those.`,
+  '- persona: instructions to the bot in the second person: its role, what it focuses on, how it speaks, how it handles common cases and when it hands over. As long as the request needs and no longer, because the bot reads it with every message; usually under 6000 characters. Leave out rules about its identity, safety, tools and access; the system adds those.',
   '- tone, answerLength, addressForm and emoji: pick what suits the people the bot talks with; formal addressing and no emoji suit most business support.',
   "- language: \"auto\" answers in each person's language; a language code makes the bot answer only in that language. languages: the languages it may answer in when language is \"auto\", empty for any language. primaryLanguage: the language for people who write in another one, or null.",
   `- greeting: at most ${BOT_MESSAGE_MAX} characters, the first message a new person gets on WhatsApp and the message posted when the bot joins a meeting; empty when the bot should not greet.`,
   `- unknownPolicy: "handoff" passes the conversation to the team when the bot cannot help, "say" makes it say so. handoffMessage: at most ${BOT_MESSAGE_MAX} characters, required for "handoff".`,
-  `- avoid: topics the bot must not handle, one per line, at most ${BOT_AVOID_MAX} characters; empty when there are none.`,
+  '- avoid: topics the bot must not handle, one per line; empty when there are none.',
 ];
 
 export const KNOWLEDGE_RULE = `at most ${MAX_DESIGNED_ENTRIES}, each with a title of at most ${KNOWLEDGE_TITLE_MAX} characters and content of at most ${DESIGNED_ENTRY_MAX}. Take every fact from the request and the reference material only; never invent prices, addresses, phone numbers, hours, names, policies or figures.`;

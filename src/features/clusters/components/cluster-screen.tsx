@@ -16,7 +16,7 @@ import { fetchJson } from '@/shared/lib/fetcher';
 import { useFormat } from '@/shared/lib/format';
 import { AnimatedNumber, Meter, Sparkline } from '@/shared/ui/charts';
 import { Icon } from '@/shared/ui/icons';
-import { ActionButton, ConfirmButton } from '@/shared/ui/interactive';
+import { ConfirmButton } from '@/shared/ui/interactive';
 import { ButtonLink, Chip, Empty, Notice, PageHead, Panel, Trail } from '@/shared/ui/primitives';
 import { StatusChip, StatusDot } from '@/shared/ui/status';
 import { ResourceMark } from '@/shared/ui/tech-logos';
@@ -24,7 +24,8 @@ import { AskClaudeButton } from '@/features/assistant/components/ask-claude';
 import type { ChartPreset } from '@/features/nats/components/history-chart';
 import { HistoryChart } from '@/features/nats/components/history-chart';
 import { PipelineView } from '@/features/nats/components/pipeline-view';
-import { collectNowAction, moveRelationsToClusterAction, setEntryStreamAction } from '@/features/resources/actions';
+import { moveRelationsToClusterAction, setEntryStreamAction } from '@/features/resources/actions';
+import { CollectButton } from '@/features/resources/components/screen-parts';
 import { CollectLine, CollectNotice } from '@/features/resources/components/collect-error';
 
 /**
@@ -173,11 +174,7 @@ export function ClusterScreen({
           }}
         />
       ) : null}
-      {allowed('resources.collect') ? (
-        <ActionButton action={() => collectNowAction(live.id)} icon="refresh">
-          {t('resources.collectNow')}
-        </ActionButton>
-      ) : null}
+      <CollectButton id={live.id} />
       {allowed('assistant.chat') ? <AskClaudeButton projectId={project.id} slug={project.slug} resourceId={live.id} title={live.name} /> : null}
     </>
   );

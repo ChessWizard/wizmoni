@@ -23,6 +23,12 @@ interface ServiceAccountKeyFile {
   project_id?: string;
 }
 
+interface CloudSignIn {
+  accessKeyId?: string | null;
+  clientId?: string | null;
+  certificate?: string | null;
+}
+
 const TOKEN_FIELDS = ['token', 'monitorToken', 'kubeToken', 'creds'] as const;
 
 const PROVIDER_TOKEN_KINDS = new Set(['github', 'gitlab', 'argocd']);
@@ -137,6 +143,10 @@ export async function localInventory(projectId: string): Promise<InventoryItem[]
         if (token) items.push(token);
         items.push({ key: `secret-age:credential:${credential.id}`, kind: 'secret-age', name: credential.name, account: credential.kind, resourceId: null, credentialId: credential.id, detail: { fields: [credential.kind === 'docker-engine' ? 'key' : 'token'], changedAt }, expiresAt: null });
       }
+    } else if (credential.kind === 'aws-access-key' || credential.kind === 'azure-service-principal') {
+      const { accessKeyId, clientId, certificate } = { ...(meta.aws as CloudSignIn | undefined), ...(meta.azure as CloudSignIn | undefined) };
+      if (certificate) items.push(...certItems(owner, { azure: { cert: certificate } }, ''));
+      if (decryptSecret(credential.secret)) items.push({ key: `secret-age:credential:${credential.id}`, kind: 'secret-age', name: credential.name, account: accessKeyId ?? clientId ?? credential.kind, resourceId: null, credentialId: credential.id, detail: { fields: [accessKeyId ? 'secretAccessKey' : certificate ? 'key' : 'clientSecret'], changedAt }, expiresAt: null });
     } else if (PROVIDER_TOKEN_KINDS.has(credential.kind)) {
       const expires = typeof meta.expiresAt === 'string' ? Date.parse(meta.expiresAt) : Number.NaN;
       items.push({

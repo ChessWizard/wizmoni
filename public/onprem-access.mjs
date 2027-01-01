@@ -14,11 +14,11 @@ import { Duplex, Readable } from 'node:stream';
 import tls from 'node:tls';
 import { pathToFileURL } from 'node:url';
 
-export const VERSION = '1.1.0';
+export const VERSION = '1.2.0';
 export const PROTOCOL = 1;
 export const FRAME = { open: 1, accept: 2, data: 3, credit: 4, end: 5, reset: 6, state: 7 };
 export const WINDOW = 1024 * 1024;
-export const GRANTS = ['observe', 'logs', 'data', 'export', 'operate', 'settings', 'commands', 'assistant'];
+export const GRANTS = ['observe', 'logs', 'config', 'data', 'export', 'operate', 'settings', 'commands', 'assistant'];
 export const READER_ROLE = 'onprem_access';
 export const DATA_ROLE = 'onprem_access_data';
 
@@ -1088,6 +1088,18 @@ class Docker {
     return this.json(`/containers/${item.id}/stats?stream=false${quick ? '&one-shot=1' : ''}`, { timeoutMs: quick ? 10_000 : 30_000 });
   }
 
+  async files(item, path) {
+    const response = await this.request(`/containers/${item.id}/archive?path=${encodeURIComponent(path)}`, { timeoutMs: 30_000 });
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of response) {
+      size += chunk.length;
+      if (size > CONFIG_LIMIT) throw new Error('The configuration is too large to be read.');
+      chunks.push(chunk);
+    }
+    return response.statusCode === 200 ? Buffer.concat(chunks) : null;
+  }
+
   async top(item) {
     const value = await this.json(`/containers/${item.id}/top`);
     const at = (value.Titles ?? []).findIndex((title) => /^(cmd|command)$/i.test(title));
@@ -1277,6 +1289,16 @@ class Units {
     return { read: new Date(now.at).toISOString(), cpu_stats: usage(now), precpu_stats: now.used === null ? {} : usage(before), memory_stats: now.memory === null ? {} : { usage: now.memory, limit: now.limit, stats: { inactive_file: now.cache } } };
   }
 
+  files(_item, path) {
+    const at = path.lastIndexOf('/');
+    return new Promise((resolve, reject) => {
+      execFile('tar', ['-cf', '-', '-C', path.slice(0, at) || '/', path.slice(at + 1)], { timeout: 20_000, maxBuffer: CONFIG_LIMIT, encoding: 'buffer', env: toolEnv() }, (error, stdout) => {
+        if (error?.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') reject(new Error('The configuration is too large to be read.'));
+        else resolve(stdout?.length > 1024 ? stdout : null);
+      });
+    });
+  }
+
   async top(item) {
     const [held] = await this.show([item.unit], ['Id', 'ControlGroup']);
     const pids = held?.ControlGroup ? (await readFile(`/sys/fs/cgroup${held.ControlGroup}/cgroup.procs`, 'utf8').catch(() => readFile(`/sys/fs/cgroup/systemd${held.ControlGroup}/cgroup.procs`, 'utf8'))).split('\n').filter(Boolean) : [];
@@ -1427,6 +1449,8 @@ export class Places {
       ports,
       state: entry.host ? 'external' : running.length ? 'running' : containers.length ? containers[0].state : 'missing',
       status: plainText(running[0]?.status ?? containers[0]?.status ?? '', 80),
+      up: running.length,
+      code: Number(/^Exited \((\d{1,3})\)/.exec(running.length ? '' : (containers[0]?.status ?? ''))?.[1] ?? NaN),
       containers,
       entry,
     };
@@ -2047,6 +2071,94 @@ async function serveOpen(channel, { places, service, door, note }) {
   pass(socket, channel);
 }
 
+const SECRET_WORD = '(?:passw(?:or)?d(?!less)|passwd|secret|token|api[-_]?key|private[-_]?key|access[-_]?key|credentials?)';
+const NAMED = new RegExp(`((?:^|[\\s{;"',(?&])["']?)([\\w.-]*${SECRET_WORD}[\\w.-]*)(["']?(?:\\s*[:=]\\s*|\\s+))("(?:[^"\\\\\\n]|\\\\.)*"|'(?:[^'\\\\\\n]|\\\\.)*'|[^\\s"';,{}:=][^\\s"';,{}]*)`, 'gim');
+const BLOCK = new RegExp(`^([ \\t]*)((?:- )?["']?[\\w.-]*${SECRET_WORD}[\\w.-]*["']?\\s*:\\s*[|>][+-]?\\d*[ \\t]*\\n)((?:\\1[ \\t]+\\S.*(?:\\n|$)|[ \\t]*\\n)+)`, 'gim');
+const PLAIN_STARTS = new Set(['min', 'max', 'show', 'hide', 'allow', 'force', 'has', 'is', 'enable', 'disable', 'ignore']);
+const PLAIN_ENDS = new Set(['type', 'types', 'attempts', 'failures', 'length', 'lifetime', 'days', 'expiry', 'expiration', 'expires', 'url', 'uri', 'endpoint', 'path', 'file', 'filename', 'name', 'names', 'algorithm', 'policy', 'state', 'count', 'enabled', 'issuer']);
+const OPEN_VALUE = /^(?:\$\w+|\$?\{[^}]*\}|on|off|true|false|null|file|\/[\w./-]+|[|>][+-]?\d*)$/i;
+const HEADER = /((?:proxy_set_header|add_header|header_up|request_header|http-request\s+set-header|RequestHeader\s+set|set)\s+["']?\$?(?:authorization|x-api-key|x-auth-token|proxy-authorization|cookie|api_?key|token)["']?\s+)("[^"\n]*"|'[^'\n]*'|[^\s;]+)/gim;
+const HASHES = /\$(?:2[abxy]|apr1|1|5|6|argon2id?)\$[^\s"';]+|\{SHA\}[A-Za-z0-9+/=]+/g;
+const SECRET_FILE = /(^|\/)(\.?htpasswd[^/]*|[^/]*\.(key|p12|pfx|jks|keytab)|acme\.json|id_[a-z0-9]+)$/i;
+const TAKEN_OUT = '•••';
+const KEY_START = '-----BEGIN PRIVATE KEY-----\n';
+const CONFIG_PLACES = ['/etc/nginx', '/usr/local/openresty/nginx/conf', '/etc/traefik', '/etc/caddy', '/usr/local/etc/haproxy', '/etc/haproxy', '/etc/envoy', '/usr/local/apache2/conf', '/etc/apache2', '/etc/httpd'];
+const CONFIG_LIMIT = 16 * 1024 * 1024;
+const CONFIG_FILE_LIMIT = 1024 * 1024;
+
+function plainSetting(name) {
+  if (name.toLowerCase() === 'server_tokens') return true;
+  const parts = name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  return parts.length > 1 && (PLAIN_STARTS.has(parts[0]) || PLAIN_ENDS.has(parts[parts.length - 1]));
+}
+
+export function maskConfig(body) {
+  return body
+    .replace(/-----BEGIN ([A-Z ]*PRIVATE KEY)-----[\s\S]*?-----END \1-----/g, TAKEN_OUT)
+    .replace(HASHES, TAKEN_OUT)
+    .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/g, `$1 ${TAKEN_OUT}`)
+    .replace(/\b([a-z][a-z0-9+.-]*:\/\/[^\s/:@"']*:)[^\s/@"']+@/gi, `$1${TAKEN_OUT}@`)
+    .replace(HEADER, (all, name, value) => (/^["']?\$[\w]+["']?$|^["']{2}$|^["']?\{[^}]*\}["']?$/.test(value) ? all : `${name}${TAKEN_OUT}`))
+    .replace(/(\bstats\s+auth\s+[^\s:]+:)\S+/g, `$1${TAKEN_OUT}`)
+    .replace(BLOCK, (all, indent, head) => (plainSetting(/[\w.-]+/.exec(head.replace(/^- /, ''))?.[0] ?? '') ? all : `${indent}${head}${indent}  ${TAKEN_OUT}\n`))
+    .replace(NAMED, (all, lead, name, gap, value) => {
+      const quote = /^(["'])[\s\S]*\1$/.exec(value)?.[1] ?? '';
+      const text = quote ? value.slice(1, -1) : value;
+      return !text || text === TAKEN_OUT || plainSetting(name) || OPEN_VALUE.test(text) ? all : `${lead}${name}${gap}${quote}${TAKEN_OUT}${quote}`;
+    });
+}
+
+function tarText(block, start, length) {
+  const part = block.subarray(start, start + length);
+  const end = part.indexOf(0);
+  return part.subarray(0, end === -1 ? length : end).toString('utf8');
+}
+
+function tarHead(head, size) {
+  const block = Buffer.from(head);
+  block.write(`${size.toString(8).padStart(11, '0')}\0`, 124, 'latin1');
+  block.write('        ', 148, 'latin1');
+  block.write(`${block.reduce((sum, byte) => sum + byte, 0).toString(8).padStart(6, '0')}\0 `, 148, 'latin1');
+  return block;
+}
+
+const tarFill = (data) => Buffer.concat([data, Buffer.alloc((512 - (data.length % 512)) % 512)]);
+
+export function maskArchive(archive) {
+  const out = [];
+  let before = [];
+  let longName = '';
+  for (let at = 0; at + 512 <= archive.length; ) {
+    const head = archive.subarray(at, at + 512);
+    if (head.every((byte) => byte === 0)) break;
+    const size = Number.parseInt(tarText(head, 124, 12).trim() || '0', 8);
+    if (!Number.isFinite(size) || at + 512 + size > archive.length) throw new Error('The configuration could not be read.');
+    const data = archive.subarray(at + 512, at + 512 + size);
+    const type = String.fromCharCode(head[156] || 48);
+    at += 512 + Math.ceil(size / 512) * 512;
+    if (type === 'x' || type === 'L' || type === 'K') {
+      before.push(head, tarFill(data));
+      if (type === 'L') longName = data.toString('utf8').replace(/\0+$/, '');
+      if (type === 'x') longName = /(?:^|\n)\d+ path=([^\n]*)/.exec(data.toString('utf8'))?.[1] ?? longName;
+      continue;
+    }
+    const name = longName || tarText(head, 0, 100);
+    const lead = before;
+    before = [];
+    longName = '';
+    if (type === '1' || type === '2' || type === '5') {
+      out.push(...lead, head);
+      continue;
+    }
+    if (type !== '0' || data.includes(0) || size > CONFIG_FILE_LIMIT) continue;
+    const text = data.toString('utf8');
+    const secret = SECRET_FILE.test(name) || /-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(text);
+    const body = Buffer.from(secret ? KEY_START : maskConfig(text));
+    out.push(...lead, tarHead(head, body.length), tarFill(body));
+  }
+  return Buffer.concat([...out, Buffer.alloc(1024)]);
+}
+
 export function maskInspect(value, logs = false) {
   const { Config = {}, HostConfig = {}, State = {} } = value;
   return {
@@ -2090,7 +2202,7 @@ const serveDocker = httpDoor(async ({ request, response, url, places, docker, al
     const list = own.map(({ raw, service, place }) => ({ ...raw, Command: maskCommand(raw.Command).join(' '), Labels: { ...maskLabels(raw.Labels), 'com.docker.compose.service': service, 'com.docker.compose.project': place } }));
     return answer(response, 200, list.filter((item) => (every || item.State === 'running') && wanted(item)));
   }
-  const match = /^\/containers\/([^/]+)\/(json|logs|stats|top|restart|start|stop)$/.exec(path);
+  const match = /^\/containers\/([^/]+)\/(json|logs|stats|top|archive|restart|start|stop)$/.exec(path);
   if (!match) throw new Refused('This request to Docker is not allowed.');
   const asked = decodeURIComponent(match[1]).replace(/^\//, '');
   const container = own.find((item) => item.id === asked || (asked.length >= 12 && item.id.startsWith(asked)) || item.name === asked);
@@ -2111,7 +2223,17 @@ const serveDocker = httpDoor(async ({ request, response, url, places, docker, al
   }
   if (action === 'stats') {
     note(`usage of ${container.name}`);
-    return answer(response, 200, await engine.stats(container));
+    return answer(response, 200, await engine.stats(container, ['true', '1'].includes(url.searchParams.get('one-shot'))));
+  }
+  if (action === 'archive') {
+    if (!CONFIG_PLACES.includes(url.searchParams.get('path'))) throw new Refused('Only the configuration of a web server can be read.');
+    if (!allowed.has('config')) throw new Refused('Reading the configuration is not allowed on this server.');
+    note(`configuration of ${container.name}`);
+    const files = await engine.files(container, url.searchParams.get('path'));
+    if (!files) return answer(response, 404, { message: 'There is no such folder.' });
+    const shown = maskArchive(files);
+    response.writeHead(200, { 'content-type': 'application/x-tar', 'content-length': shown.length, connection: 'close' });
+    return response.end(shown);
   }
   if (action === 'top') {
     note(`processes of ${container.name}`);
@@ -2168,6 +2290,22 @@ class Machine {
     return out;
   }
 
+  async use(item) {
+    const read = async () => {
+      const stats = await item.engine.stats(item, true).catch(() => null);
+      return { at: Date.now(), used: stats?.cpu_stats?.cpu_usage?.total_usage ?? null, stats };
+    };
+    let before = this.usage.get(item.id);
+    let now = await read();
+    if (!before && now.used !== null) {
+      before = now;
+      await wait(700);
+      now = await read();
+    }
+    if (now.used !== null) this.usage.set(item.id, { at: now.at, used: now.used });
+    return { stats: now.stats, cores: before && now.used !== null && now.at - before.at >= 500 ? Math.max(0, (now.used - before.used) / 1e6 / (now.at - before.at)) : null };
+  }
+
   async containers() {
     const hidden = this.places.concealed();
     const list = (await this.places.containers(true)).filter((item) => !hidden.has(item.service));
@@ -2175,14 +2313,18 @@ class Machine {
       list.map(async (item) => {
         const inspect = await this.places.inspect(item).catch(() => null);
         const running = item.state === 'running';
-        const stats = running ? await item.engine.stats(item, true).catch(() => null) : null;
-        const used = stats?.cpu_stats?.cpu_usage?.total_usage ?? null;
-        const at = Date.now();
-        const before = this.usage.get(item.id);
-        if (used !== null) this.usage.set(item.id, { at, used });
-        const cores = before && used !== null && at - before.at >= 500 ? Math.max(0, (used - before.used) / 1e6 / (at - before.at)) : null;
-        const cache = stats?.memory_stats?.stats?.inactive_file ?? stats?.memory_stats?.stats?.total_inactive_file ?? 0;
+        const { stats, cores } = running ? await this.use(item) : { stats: null, cores: null };
+        const cache = stats?.memory_stats?.stats?.total_inactive_file ?? stats?.memory_stats?.stats?.inactive_file ?? 0;
+        const own = inspect?.HostConfig ?? {};
+        const quota = own.NanoCpus ? own.NanoCpus / 1e9 : own.CpuQuota > 0 ? own.CpuQuota / (own.CpuPeriod || 100_000) : null;
         return {
+          id: String(item.id).slice(0, 12),
+          project: item.place,
+          cpuLimit: quota,
+          memoryCap: own.Memory > 0 ? own.Memory : null,
+          ports: [...new Set((item.raw?.Ports ?? []).map((port) => `${port.PublicPort ? `${port.PublicPort}→` : ''}${port.PrivatePort}/${port.Type}`))].slice(0, 20),
+          oom: !running && inspect?.State?.OOMKilled === true,
+          problem: plainText(inspect?.State?.Error, 300),
           name: item.name,
           service: item.service,
           image: item.image,
@@ -2410,7 +2552,7 @@ export class Agent {
       paused: policy.paused,
       console: policy.console,
       machine: { name: plainText(os.hostname(), 120), os: plainText(`${os.type()} ${os.release()}`, 120), arch: os.arch(), cores: os.cpus().length, memory: os.totalmem() },
-      services: services.slice(0, 200).map((item) => ({ name: item.name, title: item.title, type: item.type, image: plainText(item.containers[0]?.unit ? '' : (item.containers[0]?.image ?? ''), 300), address: outside[item.name] ?? '', exposes: portsOf(item), container: item.container, project: plainText(item.project, 80), state: item.state, ...(item.kept ? { kept: true } : {}), ...(item.unit ? { unit: true } : {}), ports: item.ports.map((door) => ({ port: door.port, guard: door.guard, ...(door.paths ? { paths: door.paths.slice(0, 20) } : {}) })), database: databases[item.name] })),
+      services: services.slice(0, 200).map((item) => ({ name: item.name, title: item.title, type: item.type, image: plainText(item.containers[0]?.unit ? '' : (item.containers[0]?.image ?? ''), 300), address: outside[item.name] ?? '', exposes: portsOf(item), container: item.container, project: plainText(item.project, 80), state: item.state, ...(item.containers.length ? { up: item.up, total: item.containers.length } : {}), ...(Number.isInteger(item.code) ? { code: item.code } : {}), ...(item.kept ? { kept: true } : {}), ...(item.unit ? { unit: true } : {}), ports: item.ports.map((door) => ({ port: door.port, guard: door.guard, ...(door.paths ? { paths: door.paths.slice(0, 20) } : {}) })), database: databases[item.name] })),
       commands: policy.allowed.has('commands') ? this.commands().map(({ name, title, note, args }) => ({ name, title, note, args })) : [],
       settings: settings ? { count: Object.keys(settings.names).length, at: settings.at } : null,
       problem,

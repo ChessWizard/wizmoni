@@ -101,7 +101,7 @@ export function securityHits(items: SecurityHitInput[], settings: SecuritySettin
     const evidence = { kind: item.kind, account: item.account, ...item.detail, expiresAt: item.expiresAt ? new Date(item.expiresAt).toISOString() : null, changedAt: item.changedAt ? new Date(item.changedAt).toISOString() : null };
     if (state.state === 'exposed') {
       const ports = Array.isArray(item.detail.ports) ? (item.detail.ports as { from: number; to: number }[]).map((port) => (port.from === port.to ? String(port.from) : `${port.from}-${port.to}`)) : [];
-      hits.push({ ruleKey: 'security.exposure', subject: item.key, severity: state.severity, params: { name: item.name, account: item.account, rule: String(item.detail.rule ?? ''), ports: item.detail.allPorts ? 'all' : ports.join(', '), count: ports.length }, evidence });
+      hits.push({ ruleKey: 'security.exposure', subject: item.key, severity: state.severity, params: { name: item.name, account: item.account, rule: String(item.detail.rule ?? ''), cloud: String(item.detail.cloud ?? 'gcp'), reference: String(item.detail.reference ?? ''), ports: item.detail.allPorts ? '0-65535' : ports.join(', '), count: ports.length }, evidence });
     } else if (state.state === 'expired' || state.state === 'expiring') {
       hits.push({ ruleKey: 'security.expiry', subject: item.key, severity: state.severity, params: { name: item.name, account: item.account, date: item.expiresAt ? isoDay(item.expiresAt) : '—', days: Math.max(0, state.daysLeft ?? 0) }, evidence });
     } else if (state.state === 'rotation') {

@@ -38,23 +38,38 @@ export function widgetTitle(locale: Locale, widget: Widget, sources: DashboardSo
   if (widget.title) return widget.title;
   const t = (key: string) => translateDynamic(locale, key, undefined, key);
   const names = sourceNames(sources);
+  const kind = t(`dashboards.kind.${widget.kind}`);
   const resource = (id: string | null) => sources.resources.find((item) => item.id === id)?.name;
+  const metric = (key: string) => (key ? metricLabel(locale, key, names) : null);
+  const joined = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join(' · ') || kind;
   switch (widget.kind) {
     case 'metric':
-      return [resource(widget.resourceId), widget.keys.map((key) => metricLabel(locale, key, names)).join(', ')].filter(Boolean).join(' · ');
+      return joined(resource(widget.resourceId), widget.keys.map(metric).join(', '));
     case 'stat':
-      return [resource(widget.resourceId), metricLabel(locale, widget.key, names)].filter(Boolean).join(' · ');
+    case 'gauge':
+    case 'heatmap':
+      return joined(resource(widget.resourceId), metric(widget.key));
+    case 'ranking':
+      return joined(t(`kind.${widget.resourceKind}`), metric(widget.key));
     case 'findings':
-      return widget.resourceId ? `${t('dashboards.kind.findings')} · ${resource(widget.resourceId) ?? ''}` : t('dashboards.kind.findings');
+    case 'deploys':
+    case 'security':
+      return joined(kind, resource(widget.resourceId));
+    case 'pipelines':
+      return joined(kind, widget.filter === 'all' ? null : t(`delivery.filter.${widget.filter}`));
+    case 'costs':
+      return joined(kind, widget.groupBy === 'none' ? null : t(`dashboards.costs.by.${widget.groupBy}`));
+    case 'oncall':
+      return (widget.scheduleIds.length === 1 && sources.schedules.find((item) => item.id === widget.scheduleIds[0])?.name) || kind;
     case 'slo':
-      return sources.slos.find((item) => item.id === widget.sloId)?.name ?? t('dashboards.kind.slo');
+      return sources.slos.find((item) => item.id === widget.sloId)?.name ?? kind;
     case 'check':
-      return sources.checks.find((item) => item.id === widget.checkId)?.name ?? t('dashboards.kind.check');
+      return sources.checks.find((item) => item.id === widget.checkId)?.name ?? kind;
     case 'budget':
-      return sources.budgets.find((item) => item.id === widget.budgetId)?.name ?? t('dashboards.kind.budget');
+      return sources.budgets.find((item) => item.id === widget.budgetId)?.name ?? kind;
     case 'query':
-      return [resource(widget.resourceId), hasKey(`explorer.q.${widget.query}.title`) ? t(`explorer.q.${widget.query}.title`) : t('dashboards.kind.query')].filter(Boolean).join(' · ');
+      return joined(resource(widget.resourceId), hasKey(`explorer.q.${widget.query}.title`) ? t(`explorer.q.${widget.query}.title`) : kind);
     default:
-      return t(`dashboards.kind.${widget.kind}`);
+      return kind;
   }
 }

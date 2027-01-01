@@ -12,6 +12,7 @@ import type { Locale } from '@/shared/i18n/config';
 import { useTranslator } from '@/shared/i18n/provider';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { cn } from '@/shared/lib/cn';
+import { downloadText } from '@/shared/lib/download';
 import { useFormat } from '@/shared/lib/format';
 import { useDismiss } from '@/shared/lib/use-dismiss';
 import { timeZones } from '@/shared/lib/zones';
@@ -24,7 +25,7 @@ import { FormResultLine } from '@/features/settings/components/form-result';
 import { deleteFlowAction, duplicateFlowAction, exportFlowsAction, moveFlowAction, resumeFlowAction, saveFlowModeAction, setFlowEnabledAction } from '../flow-actions';
 import { ClaudeFlows } from './claude';
 import { NewFlow, fitsFlowFile, flowFile } from './new-flow';
-import { download, fileName } from './runs';
+import { fileName } from './runs';
 import { FlowSecrets } from './secrets';
 import { ShareFlow } from './share';
 import { FlowPauseDialog, FlowSchedule, FlowState } from './timing';
@@ -109,7 +110,7 @@ async function exportFlows(botId: string, flowId: string | null, name: string): 
   if ('error' in found) return found;
   const text = flowFile(found.flows);
   if (!fitsFlowFile(text)) return { error: 'botflow.error.fileSize' };
-  download(`${name}.json`, text, 'application/json');
+  downloadText(`${name}.json`, text, 'application/json');
   return null;
 }
 

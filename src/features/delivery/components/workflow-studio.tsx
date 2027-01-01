@@ -26,6 +26,7 @@ import { RunWorkflowDialog } from './run-workflow-dialog';
 import { settled } from '@/features/assistant/deferred';
 import { AttachField } from '@/features/claude-files/components/attach';
 import { useAttachments } from '@/features/claude-files/use-attachments';
+import { ClaudeTextarea } from '@/shared/ui/claude-text';
 
 export interface StudioRepository {
   id: string;
@@ -405,7 +406,7 @@ export function WorkflowStudio({
                 <p className="small muted" style={{ margin: 0 }}>
                   {content.trim() ? t('delivery.workflow.claudeEditLede') : t('delivery.workflow.claudeLede')}
                 </p>
-                <textarea className="textarea" rows={4} value={request} onChange={(event) => setRequest(event.target.value)} placeholder={content.trim() ? t('delivery.workflow.claudeEditPlaceholder') : t('delivery.workflow.claudePlaceholder')} />
+                <ClaudeTextarea className="textarea" rows={4} value={request} onChange={(event) => setRequest(event.target.value)} placeholder={content.trim() ? t('delivery.workflow.claudeEditPlaceholder') : t('delivery.workflow.claudePlaceholder')} />
                 <AttachField attachments={attachments} disabled={drafting} hint={t('delivery.workflow.files')} />
                 <div className="row wrap" style={{ gap: 8 }}>
                   <ModelPicker choice={choice} value={pick} onChange={setPick} />

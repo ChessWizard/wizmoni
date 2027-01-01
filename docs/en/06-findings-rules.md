@@ -113,6 +113,7 @@ The list has **Open**, **Resolved** and **Archived** tabs. Tick findings, or **S
 | `api.errors.high` | The 5xx share over the window against the API's error target | 10 collections, at least 20 requests and 5 failed ones; critical at 5× the target over at least 100 requests; once open, stays until below 0.8× the target |
 | `api.client_errors.high` | A large share of 4xx answers; never shown on the status page | 25%, 10 collections, at least 100 requests; once open, stays until below 20% |
 | `api.latency.high` | The 95th percentile above the API's latency target for the whole window | 10 collections, at least 100 requests; critical at 2× the target over at least 200 requests; once open, stays until below 0.8× the target |
+| `api.mean_latency.high` | The same for platforms that measure only the average latency, such as Azure Container Apps and App Service | 10 collections, at least 100 requests; critical at 2× the target over at least 200 requests |
 | `api.traffic.stopped` | No requests after a period with traffic | 20 quiet collections after 40 with at least 0.05 requests/s |
 | `api.concurrency.high` | Requests at once per instance close to the concurrency limit; critical at the instance maximum | 80%, 6 collections |
 | `api.cpu_throttled` | Cloud Run CPU only during requests on an API that also works with NATS | — |
@@ -153,7 +154,7 @@ The list has **Open**, **Resolved** and **Archived** tabs. Tick findings, or **S
 | `redis.version.min` | A version older than 7.0 | info |
 | `redis.instance.state` | A managed instance not READY (updating, maintenance, repairing) | — |
 | `redis.maintenance.upcoming` | Scheduled maintenance close | notice 7 days, warn 1 day |
-| `redis.ha.none` | A managed instance without high availability (BASIC tier) | info |
+| `redis.ha.none` | A managed instance without a replica to take over: the Basic tier of Memorystore or Azure, or an ElastiCache group of one node | info |
 | `redis.auth.off` | AUTH not required | — |
 | `redis.transit.plaintext` | Traffic not encrypted in transit | — |
 | `clickhouse.down` | The HTTP interface refusing connections, not answering or failing with a server error, confirmed | 3 readings, 1 min |
@@ -191,8 +192,16 @@ The list has **Open**, **Resolved** and **Archived** tabs. Tick findings, or **S
 | `postgres.rollbacks.high` | Share of transactions rolled back | 10% at 1 tx/s or more |
 | `postgres.temp.high` | Temp files written per second | 20 MB/s |
 | `postgres.tables.bloat` | Dead rows in a large table | 20% and 100,000 rows |
+| `postgres.managed.backups_off` | A managed database without automatic backups | 3 readings, 1 min |
+| `postgres.managed.open_to_all` | A managed database with a public address whose network rule lets every address in | critical; 3 readings, 1 min |
+| `postgres.managed.maintenance` | Work the cloud has planned on the database | notice 7 days, warn 1 day |
+| `nats.not_ready`, `redis.not_ready`, `clickhouse.not_ready`, `postgres.not_ready` | The container, pod, machine or managed service a server runs in reporting trouble, whatever the server answers | critical; 2 collections |
+| `nats.restarts`, `redis.restarts`, `clickhouse.restarts`, `postgres.restarts` | The restarts of that container or pod growing | 2 within 30 collections, critical at 5 |
+| `nats.host_memory.high`, `redis.host_memory.high`, `clickhouse.host_memory.high`, `postgres.host_memory.high` | Memory against the limit of the container or pod, without the page cache | warn 85%, critical 95%, 5 collections |
+| `nats.host_disk.high`, `redis.host_disk.high`, `clickhouse.host_disk.high`, `postgres.host_disk.high` | The storage of the machine or managed database the server lives on, as its cloud measures it | warn 80%, critical 92%, 3 collections |
 | `machine.down` | The agent on a machine connected, but failing to read the machine, confirmed | 3 readings, 1 min |
 | `machine.unreadable` | wizmoni failing to read the machine for another reason than the connection or the permissions | monitoring |
+| `machine.cloud.state` | The cloud reporting that the machine is stopped or fails its health checks | critical; 3 readings, 1 min |
 | `machine.disk.full` | The used space, or the used inodes, of the disk with the product's files or with Docker's data | warn 85%, critical 95% |
 | `machine.memory.high` | Memory in use, with the container that uses most | warn 90%, critical 96%, 5 collections; confirmed 3 times within 10 min |
 | `machine.cpu.high` | Processor use, with the busiest container | 90%, 10 collections; confirmed 3 times within 10 min |

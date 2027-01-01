@@ -11,16 +11,16 @@ import { fetchJson } from '@/shared/lib/fetcher';
 import { useFormat } from '@/shared/lib/format';
 import { AnimatedNumber, Meter, QueueTank, Sparkline } from '@/shared/ui/charts';
 import { Icon } from '@/shared/ui/icons';
-import { ActionButton } from '@/shared/ui/interactive';
-import { ButtonLink, Chip, Empty, Kv, Notice, PageHead, Panel, Trail } from '@/shared/ui/primitives';
+import { ButtonLink, Chip, Kv, Notice, PageHead, Panel, Trail } from '@/shared/ui/primitives';
 import { StatusChip } from '@/shared/ui/status';
 import { AnalyseButton, AskClaudeButton } from '@/features/assistant/components/ask-claude';
 import type { ChartPreset } from '@/features/nats/components/history-chart';
 import { HistoryChart } from '@/features/nats/components/history-chart';
-import { collectNowAction } from '@/features/resources/actions';
 import { CollectNotice } from '@/features/resources/components/collect-error';
-import { ScaleControl, ScaledElsewhere } from './scale-control';
+import { CollectButton, ScreenWaiting } from '@/features/resources/components/screen-parts';
+import { ScalePart } from './scale-control';
 import { ResourceMark } from '@/shared/ui/tech-logos';
+import { InstancesPanel, PlatformNotice, PlatformRows } from '@/features/resources/components/platform-view';
 
 const SOURCE_TONE = { measured: 'ok', configured: 'info', 'lower-bound': 'warn', unknown: 'muted' } as const;
 
@@ -45,28 +45,15 @@ export function WorkerScreen({
   const actions = (
     <>
       {allowed('resources.manage') ? <ButtonLink href={`/p/${project.slug}/resources/${live.id}/edit`} icon="settings">{t('common.edit')}</ButtonLink> : null}
-      {allowed('resources.collect') ? (
-        <ActionButton action={() => collectNowAction(live.id)} icon="refresh">
-          {t('resources.collectNow')}
-        </ActionButton>
-      ) : null}
+      <CollectButton id={live.id} />
       {allowed('assistant.chat') ? <AskClaudeButton projectId={project.id} slug={project.slug} resourceId={live.id} title={live.name} /> : null}
     </>
   );
 
-  if (!derived) {
-    return (
-      <div className="page">
-        <PageHead eyebrow={<Trail steps={[{ label: t('nav.resources'), href: `/p/${project.slug}/resources` }]} />} title={live.name} actions={actions} />
-        <CollectNotice error={live.error} />
-        <div className="panel">
-          <Empty title={t('resources.waiting.title')} body={t('resources.waiting.body', { interval: live.intervalSec })} />
-        </div>
-      </div>
-    );
-  }
+  if (!derived) return <ScreenWaiting project={project} live={live} />;
 
   const info = derived.platformInfo;
+  const waiting = derived.consumes.length ? derived.throughput.backlog : null;
   const presets: ChartPreset[] = [
     { id: 'throughput', label: 'chart.workerThroughput', unit: 'rate', keys: [{ key: 'worker.arrival_rate', label: t('worker.kpi.arrival') }, { key: 'worker.ack_rate', label: t('worker.kpi.ack') }] },
     { id: 'instances', label: 'chart.instances', unit: 'number', keys: [{ key: 'worker.instances', label: t('worker.kpi.instances') }] },
@@ -95,7 +82,7 @@ export function WorkerScreen({
         actions={actions}
       />
       <CollectNotice error={live.error} />
-      {derived.platform !== 'none' && !info.reachable ? <Notice tone="warn">{t('worker.platformError', { error: info.error ?? '' })}</Notice> : null}
+      <PlatformNotice info={info} />
       {info.cpuThrottled ? <Notice tone="warn">{t('worker.cpuThrottled')}</Notice> : null}
 
       <div className="grid cols-4">
@@ -126,12 +113,12 @@ export function WorkerScreen({
           </span>
           <Sparkline values={live.recent['worker.ack_rate'] ?? []} fluid color="var(--chart-2)" />
         </div>
-        <div className={`panel tile ${derived.throughput.backlog > 0 ? 'warn' : 'ok'}`}>
+        <div className={`panel tile ${waiting === null ? '' : waiting > 0 ? 'warn' : 'ok'}`}>
           <span className="tile-label">{t('worker.kpi.backlog')}</span>
           <span className="tile-value">
-            <AnimatedNumber value={derived.throughput.backlog} format={(value) => format.compact(value)} />
+            <AnimatedNumber value={waiting} format={(value) => format.compact(value)} />
           </span>
-          <Sparkline values={live.recent['worker.backlog'] ?? []} fluid color="var(--chart-5)" />
+          <Sparkline values={waiting === null ? [] : (live.recent['worker.backlog'] ?? [])} fluid color="var(--chart-5)" />
         </div>
       </div>
 
@@ -200,6 +187,8 @@ export function WorkerScreen({
         ))}
       </div>
 
+      <InstancesPanel info={info} />
+
       <div className="split">
         <Panel title={t('nats.history')} icon="clock">
           <HistoryChart resourceId={live.id} presets={presets} />
@@ -213,26 +202,15 @@ export function WorkerScreen({
                   [t('worker.job.running'), format.number(info.instances)],
                   [t('worker.job.tasks'), format.number(info.manualInstances)],
                   [t('worker.job.parallelism'), format.number(info.maxInstances)],
-                  [t('worker.job.latest'), info.revision ?? '—'],
+                  ...(info.job.latest === undefined || !info.revision ? [] : [[t('worker.revision'), info.revision] as [string, string]]),
+                  [t('worker.job.latest'), (info.job.latest === undefined ? info.revision : info.job.latest) ?? '—'],
                   [t('worker.job.lastFinished'), info.job.lastFinished ?? '—'],
                   [t('worker.job.lastState'), info.job.lastState ? t(`executions.state.${info.job.lastState}` as MessageKey) : '—'],
                   [t('worker.job.retries'), format.number(info.restarts)],
                 ]}
               />
             ) : (
-            <Kv
-              items={[
-                [t('worker.platform.label'), t(`worker.platform.${derived.platform}` as MessageKey)],
-                [t('worker.min'), format.number(info.minInstances)],
-                [t('worker.max'), format.number(info.maxInstances)],
-                [t('worker.manual'), format.number(info.manualInstances)],
-                [t('worker.mode'), info.scalingMode ?? '—'],
-                ['CPU', format.percent(info.cpuUtilization, 0)],
-                [t('nats.kpi.memory'), format.percent(info.memoryUtilization, 0)],
-                [t('worker.revision'), info.revision ?? '—'],
-                [t('worker.restarts'), format.number(info.restarts)],
-              ]}
-            />
+              <PlatformRows info={info} place={t(`worker.platform.${derived.platform}` as MessageKey)} />
             )}
             {info.job ? (
               <div className="row" style={{ marginTop: 14 }}>
@@ -241,12 +219,7 @@ export function WorkerScreen({
                 </ButtonLink>
               </div>
             ) : null}
-            {allowed('resources.scale') && derived.platform !== 'none' && !info.job ? (
-              <div className="stack" style={{ marginTop: 14 }}>
-                <span className="label">{t('worker.scale.label')}</span>
-                {elsewhere ? <ScaledElsewhere href={elsewhere.href} /> : <ScaleControl workerId={live.id} current={derived.instances} />}
-              </div>
-            ) : null}
+            <ScalePart id={live.id} platform={derived.platform} info={info} current={derived.instances} elsewhere={elsewhere} />
           </Panel>
           <Panel title={t('analysis.title')} icon="assistant">
             {allowed('assistant.analyses') ? <AnalyseButton projectId={project.id} resourceId={live.id} /> : <span className="muted small">{t('analysis.noPermission')}</span>}

@@ -217,6 +217,7 @@ describe('addresses', () => {
     expect(state.services.map((item) => item.name)).toEqual(['db']);
     expect(state.until).toBeNull();
     expect(state.machine.name).toBe('');
+    expect([state.services[0].up, state.services[0].total, state.services[0].code]).toEqual([undefined, undefined, undefined]);
     expect(readState('nonsense').allow).toEqual([]);
   });
 });
@@ -277,7 +278,7 @@ describe('the tunnel', () => {
   });
 
   it('tells the customer who asks and why', async () => {
-    const person = { id: 'u1', name: 'Ada', email: 'ada@example.com', role: 'OWNER', locale: null, claims: {} } as SignedInUser;
+    const person = { id: 'u1', name: 'Wizard', email: 'wizard@example.com', role: 'OWNER', locale: null, claims: {} } as SignedInUser;
     const asPerson = (user: SignedInUser, work: () => Promise<unknown>) => actAs(user, work);
     opened.length = 0;
     const call = () => httpCall(`http://web.${KEY}.agent.internal/who`);
@@ -288,10 +289,10 @@ describe('the tunnel', () => {
     await forExport(() => asPerson(person, call));
     expect(opened.map((item) => [item.by.kind, item.by.name, item.purpose])).toEqual([
       ['automatic', '', 'read'],
-      ['person', 'Ada', 'read'],
-      ['assistant', 'Ada', 'read'],
-      ['assistant', 'Ada', 'read'],
-      ['person', 'Ada', 'export'],
+      ['person', 'Wizard', 'read'],
+      ['assistant', 'Wizard', 'read'],
+      ['assistant', 'Wizard', 'read'],
+      ['person', 'Wizard', 'export'],
     ]);
   });
 
@@ -376,7 +377,7 @@ describe('the tunnel', () => {
 describe('the log on the server of the customer', () => {
   const folder = mkdtempSync(path.join(tmpdir(), 'wizmoni-agent-'));
   const place = (...names: string[]) => path.join(folder, ...names);
-  const ada = { id: 'u1', name: 'Ada' } as SignedInUser;
+  const wizard = { id: 'u1', name: 'Wizard' } as SignedInUser;
   const own = (route: string, init: { method?: string; body?: string } = {}) => inProject('project1', () => httpCall(`http://agent.${KEY}.agent.internal${route}`, init));
   type Entry = { by: string; asked?: string[]; refused?: string; count?: number };
   let site: { link: unknown; places: object; postgres: object; status: object; tidyAt: number; tidy(): Promise<void>; load(): Promise<boolean>; diary: { flush(): Promise<void>; read(limit: number): Promise<Entry[]> } } & NonNullable<typeof customer>;
@@ -402,10 +403,10 @@ describe('the log on the server of the customer', () => {
   });
 
   it('names who ran a command and only counts how often its result was asked for', async () => {
-    const given = await actAs(ada, () => own('/commands', { method: 'POST', body: JSON.stringify({ name: 'greet', args: ['bob'] }) }));
+    const given = await actAs(wizard, () => own('/commands', { method: 'POST', body: JSON.stringify({ name: 'greet', args: ['bob'] }) }));
     const { id } = JSON.parse(given.body.toString()) as { id: string };
     expect(readdirSync(place('out/queue'))).toEqual([`${id}.task`]);
-    const state = async () => JSON.parse((await actAs(ada, () => own(`/tasks/${id}`))).body.toString()) as object;
+    const state = async () => JSON.parse((await actAs(wizard, () => own(`/tasks/${id}`))).body.toString()) as object;
     expect(await state()).toEqual({ state: 'waiting' });
     renameSync(place('out/queue', `${id}.task`), place('work', `${id}.task`));
     expect(await state()).toEqual({ state: 'running' });
@@ -413,7 +414,7 @@ describe('the log on the server of the customer', () => {
     expect(await state()).toMatchObject({ state: 'done', output: 'hello bob\n' });
     await vi.waitFor(async () => {
       const told = await lines();
-      expect(told.filter((entry) => entry.by === 'Ada').map((entry) => entry.asked)).toEqual([['command: greet bob']]);
+      expect(told.filter((entry) => entry.by === 'Wizard').map((entry) => entry.asked)).toEqual([['command: greet bob']]);
       expect(told.filter((entry) => entry.count).reduce((sum, entry) => sum + (entry.count ?? 0), 0)).toBe(3);
     });
   });
@@ -425,7 +426,7 @@ describe('the log on the server of the customer', () => {
     expect(session.state.until).toBeNull();
     const news = session.news(5_000);
     site.link = running;
-    await actAs(ada, () => own('/commands', { method: 'POST', body: JSON.stringify({ name: 'greet', args: ['eve'] }) }));
+    await actAs(wizard, () => own('/commands', { method: 'POST', body: JSON.stringify({ name: 'greet', args: ['eve'] }) }));
     await news;
     expect(session.state.until).toBe('2999-01-01T00:00:00.000Z');
     const started = Date.now();
@@ -448,10 +449,10 @@ describe('the log on the server of the customer', () => {
   });
 
   it('writes down what was refused, also when nobody in person asked', async () => {
-    await expect(actAs(ada, () => own('/commands', { method: 'POST', body: JSON.stringify({ name: 'greet', args: ['bob; id'] }) }))).resolves.toMatchObject({ status: 403 });
+    await expect(actAs(wizard, () => own('/commands', { method: 'POST', body: JSON.stringify({ name: 'greet', args: ['bob; id'] }) }))).resolves.toMatchObject({ status: 403 });
     await expect(own('/settings')).resolves.toMatchObject({ status: 403 });
-    await expect(asAssistant(ada, () => own('/state'))).rejects.toThrow('not allowed');
-    await vi.waitFor(async () => expect((await lines()).filter((entry) => entry.refused).map((entry) => [entry.by, entry.refused])).toEqual([['Ada', 'A value of the command is not accepted.'], ['automatic', 'Changing the settings is not allowed on this server.'], ['Ada', 'Reading for the AI assistant is not allowed on this server.']]));
+    await expect(asAssistant(wizard, () => own('/state'))).rejects.toThrow('not allowed');
+    await vi.waitFor(async () => expect((await lines()).filter((entry) => entry.refused).map((entry) => [entry.by, entry.refused])).toEqual([['Wizard', 'A value of the command is not accepted.'], ['automatic', 'Changing the settings is not allowed on this server.'], ['Wizard', 'Reading for the AI assistant is not allowed on this server.']]));
     expect(readFileSync(place('out/access.log'), 'utf8')).not.toContain('hello bob');
   });
 });

@@ -93,7 +93,7 @@ Filtre, [Logs Explorer](23-logs.md)'dakiyle aynıdır: bir kaynak, satırın iç
 
 | Kaynak | Nasıl |
 |---|---|
-| **Algılandı** | wizmoni kaynağı toplarken Cloud Run, GKE ve Docker'da yeni bir revizyon ya da imaj görür; kurulacak bir şey yok |
+| **Algılandı** | wizmoni kaynağı toplarken Cloud Run, ECS, Lambda, Container Apps, App Service, Kubernetes ve Docker'da yeni bir revizyon ya da imaj görür; kurulacak bir şey yok. Bir job'ın çalışmaları deploy sayılmaz, yeni imajı sayılır |
 | **CI** | Pipeline'ın bir veri alım token'ıyla `/api/ingest/deploys` adresine bir deploy bildirir |
 | **Not** | Biri, wizmoni'nin göremediği bir değişikliği **Deploy notu ekle** ile kaydeder: bir yapılandırma değişikliği, bir migration ya da bir özellik bayrağı |
 

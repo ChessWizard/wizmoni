@@ -5,18 +5,23 @@ import type { ResourceKind } from '@/core/resources/kinds';
 import { ruleMeta } from '@/core/rules/catalog';
 import type { Severity } from '@/core/rules/types';
 import type { CheckState } from '@/core/security/checks';
-import { securityCheck } from '@/core/security/checks';
-import type { PlanStep, Posture, ResultFact, ScanNotify, ScanProfileInput, ScanScope, ScanStatus, ScanTrigger } from '@/core/security/scans';
-import { DAILY_CRON, actionPlan, postureOf, readNotify, readScope } from '@/core/security/scans';
+import { isSecurityCheck } from '@/core/security/checks';
+import type { ReportFormat, ScanReportSettings } from '@/core/security/report-settings';
+import { IMPORT_RULE, OWN_RULE, isImportedCheck, isOwnCheck, ruleOfResult } from '@/core/security/results';
+import type { PlanStep, Posture, ResultFact, ScanNotify, ScanProfileInput, ScanResultRow, ScanScope, ScanStatus, ScanTrigger } from '@/core/security/scans';
+import { DAILY_CRON, planOf, postureOf, readNotify, readReportSettings, readScope } from '@/core/security/scans';
 import type { AcceptedRisk } from '@/core/security/settings';
 import { readSecuritySettings } from '@/core/security/settings';
 import { prisma } from '@/services/db/client';
 import type { AcceptedMap } from './engine';
-import { acceptedRisks, isAcceptedRisk, runningScan, startProfile } from './engine';
+import { acceptedRisks, checkOfFinding, isAcceptedRisk, runningScan, startProfile } from './engine';
+import type { ImportSource } from './imports';
+import { ownCheckKeys } from './own-checks';
 import { patchSecuritySettings } from './scan';
 
 export const DAILY_NAME = 'security.scan.dailyName';
 const POSTURE_DAYS = 45;
+const IMPORT_DAYS = 400;
 
 export interface ScanProfileRow {
   id: string;
@@ -27,6 +32,7 @@ export interface ScanProfileRow {
   timeZone: string;
   scope: ScanScope;
   notify: ScanNotify;
+  report: ScanReportSettings;
   createdBy: string | null;
   lastRunAt: number | null;
   nextRunAt: number | null;
@@ -43,6 +49,7 @@ export function profileRow(profile: SecurityScanProfile, now = Date.now()): Scan
     timeZone: profile.timeZone,
     scope: readScope(profile.scope),
     notify: readNotify(profile.notify),
+    report: readReportSettings(profile.report),
     createdBy: profile.createdBy,
     lastRunAt: profile.lastRunAt?.getTime() ?? null,
     nextRunAt: profile.enabled && cron ? (nextRuns(cron, profile.timeZone, now, 1)[0] ?? null) : null,
@@ -76,6 +83,7 @@ export async function saveProfile(projectId: string, id: string | null, input: S
     timeZone: input.timeZone,
     scope: { ...input.scope, resourceIds: known.map((item) => item.id) } as unknown as Prisma.InputJsonValue,
     notify: { ...input.notify, channelIds: channels.map((item) => item.id) } as unknown as Prisma.InputJsonValue,
+    report: input.report as unknown as Prisma.InputJsonValue,
   };
   if (!id) return profileRow(await prisma.securityScanProfile.create({ data: { ...data, name: input.name, projectId, createdBy: by } }));
   const existing = await prisma.securityScanProfile.findFirst({ where: { id, projectId } });
@@ -116,8 +124,10 @@ export async function recoverScans(): Promise<void> {
 export async function securityRetention(now = Date.now()): Promise<void> {
   const projects = await prisma.project.findMany({ select: { id: true, securitySettings: true } });
   for (const project of projects) {
-    const before = new Date(now - readSecuritySettings(project.securitySettings).keepDays * 86_400_000);
-    await prisma.securityScanRun.deleteMany({ where: { projectId: project.id, startedAt: { lt: before }, status: { not: 'RUNNING' } } });
+    const { keepDays } = readSecuritySettings(project.securitySettings);
+    const before = new Date(now - keepDays * 86_400_000);
+    const imported = new Date(now - Math.max(keepDays, IMPORT_DAYS) * 86_400_000);
+    await prisma.securityScanRun.deleteMany({ where: { projectId: project.id, status: { not: 'RUNNING' }, OR: [{ trigger: { not: 'import' }, startedAt: { lt: before } }, { trigger: 'import', startedAt: { lt: imported } }] } });
     await prisma.securityAttack.deleteMany({ where: { projectId: project.id, lastSeenAt: { lt: before }, status: { not: 'ACTIVE' } } });
     await prisma.securityBlock.deleteMany({ where: { projectId: project.id, createdAt: { lt: before }, status: { in: ['REMOVED', 'EXPIRED', 'FAILED'] } } });
   }
@@ -145,6 +155,16 @@ export interface ScanRunRow {
   resolved: number;
   error: string | null;
   by: string | null;
+  source: ImportSource | null;
+  reports: { format: ReportFormat; locale: string; size: number }[];
+  reportError: string | null;
+  reporting: boolean;
+}
+
+type StoredReport = { runId: string; format: string; locale: string; size: number };
+
+async function reportsOf(runIds: readonly string[]): Promise<StoredReport[]> {
+  return runIds.length ? prisma.securityScanReport.findMany({ where: { runId: { in: [...runIds] } }, select: { runId: true, format: true, locale: true, size: true } }) : [];
 }
 
 async function namesOf(ids: (string | null)[]): Promise<Map<string, string>> {
@@ -154,7 +174,11 @@ async function namesOf(ids: (string | null)[]): Promise<Map<string, string>> {
   return new Map(users.map((user) => [user.id, user.name || user.email]));
 }
 
-function runRow(run: SecurityScanRun, names: ReadonlyMap<string, string>): ScanRunRow {
+const REPORT_WAIT_MS = 10 * 60_000;
+
+function runRow(run: SecurityScanRun, names: ReadonlyMap<string, string>, stored: readonly StoredReport[], now = Date.now()): ScanRunRow {
+  const reports = stored.filter((item) => item.runId === run.id).map((item) => ({ format: item.format as ReportFormat, locale: item.locale, size: item.size }));
+  const wanted = readReportSettings(run.report).formats;
   return {
     id: run.id,
     profileId: run.profileId,
@@ -177,6 +201,10 @@ function runRow(run: SecurityScanRun, names: ReadonlyMap<string, string>): ScanR
     resolved: run.resolved,
     error: run.error,
     by: run.userId ? (names.get(run.userId) ?? null) : null,
+    source: (run.source as ImportSource | null) ?? null,
+    reports,
+    reportError: run.reportError,
+    reporting: wanted.length > reports.length && !run.reportError && ['SUCCEEDED', 'PARTIAL'].includes(run.status) && now - (run.finishedAt?.getTime() ?? 0) < REPORT_WAIT_MS,
   };
 }
 
@@ -197,27 +225,8 @@ export async function scanRuns(projectId: string, input: { before?: number | nul
     orderBy: { startedAt: 'desc' },
     take: limit + 1,
   });
-  const names = await namesOf(rows.map((row) => row.userId));
-  return { rows: rows.slice(0, limit).map((row) => runRow(row, names)), more: rows.length > limit };
-}
-
-export interface ScanResultRow {
-  id: string;
-  resourceId: string | null;
-  resourceName: string;
-  resourceKind: ResourceKind | 'project';
-  check: string;
-  area: string;
-  subject: string;
-  state: CheckState;
-  severity: Severity | null;
-  params: Record<string, string | number>;
-  evidence: Record<string, unknown>;
-  reason: string | null;
-  at: number;
-  accepted: boolean;
-  rule: string;
-  fixes: number;
+  const [names, reports] = await Promise.all([namesOf(rows.map((row) => row.userId)), reportsOf(rows.map((row) => row.id))]);
+  return { rows: rows.slice(0, limit).map((row) => runRow(row, names, reports)), more: rows.length > limit };
 }
 
 interface RawResult {
@@ -239,7 +248,8 @@ interface RawResult {
 function resultRow(row: RawResult, accepted: AcceptedMap): ScanResultRow {
   const severity = row.severity as Severity | null;
   const params = (row.params ?? {}) as Record<string, string | number>;
-  const rule = typeof params.rule === 'string' ? params.rule : row.check;
+  const evidence = (row.evidence ?? {}) as Record<string, unknown>;
+  const rule = ruleOfResult({ check: row.check, params, evidence });
   return {
     id: row.id,
     resourceId: row.resourceId,
@@ -251,7 +261,7 @@ function resultRow(row: RawResult, accepted: AcceptedMap): ScanResultRow {
     state: row.state as CheckState,
     severity,
     params,
-    evidence: (row.evidence ?? {}) as Record<string, unknown>,
+    evidence,
     reason: row.reason,
     at: row.at.getTime(),
     accepted: row.state === 'fail' && isAcceptedRisk(accepted, row.resourceId, row.check, severity),
@@ -263,8 +273,8 @@ function resultRow(row: RawResult, accepted: AcceptedMap): ScanResultRow {
 export async function scanRunDetail(projectId: string, runId: string): Promise<{ run: ScanRunRow; results: ScanResultRow[] } | null> {
   const run = await prisma.securityScanRun.findFirst({ where: { id: runId, projectId } });
   if (!run) return null;
-  const [rows, accepted, names] = await Promise.all([prisma.securityScanResult.findMany({ where: { runId }, orderBy: [{ resourceName: 'asc' }, { check: 'asc' }] }), acceptedRisks(projectId), namesOf([run.userId])]);
-  return { run: runRow(run, names), results: rows.map((row) => resultRow(row, accepted)) };
+  const [rows, accepted, names, reports] = await Promise.all([prisma.securityScanResult.findMany({ where: { runId }, orderBy: [{ resourceName: 'asc' }, { check: 'asc' }] }), acceptedRisks(projectId), namesOf([run.userId]), reportsOf([runId])]);
+  return { run: runRow(run, names, reports), results: rows.map((row) => resultRow(row, accepted)) };
 }
 
 export async function latestResults(projectId: string, scope?: ResourceScope, now = Date.now()): Promise<ScanResultRow[]> {
@@ -272,22 +282,22 @@ export async function latestResults(projectId: string, scope?: ResourceScope, no
   const ids = scopeIds(scope);
   if (ids && !ids.length) return [];
   const only = ids ? Prisma.sql`AND r."resourceId" IN (${Prisma.join(ids)})` : Prisma.empty;
-  const [rows, accepted] = await Promise.all([
+  const [rows, accepted, own] = await Promise.all([
     prisma.$queryRaw<RawResult[]>`
       SELECT DISTINCT ON (r."resourceId", r."check", r."subject") r."id", r."resourceId", coalesce(s."name", r."resourceName") AS "resourceName", r."resourceKind", r."check", r."area", r."subject", r."state", r."severity", r."params", r."evidence", r."reason", r."at"
       FROM "SecurityScanResult" r
       LEFT JOIN "Resource" s ON s."id" = r."resourceId"
-      WHERE r."projectId" = ${projectId} AND r."at" >= ${since} AND (r."resourceId" IS NULL OR (s."id" IS NOT NULL AND s."enabled")) ${only}
+      WHERE r."projectId" = ${projectId} AND (r."at" >= ${since} OR r."check" LIKE 'import.%') AND (r."resourceId" IS NULL OR (s."id" IS NOT NULL AND s."enabled")) ${only}
       ORDER BY r."resourceId", r."check", r."subject", r."at" DESC`,
     acceptedRisks(projectId, now),
+    ownCheckKeys(projectId),
   ]);
-  return rows.filter((row) => securityCheck(row.check)).map((row) => resultRow(row, accepted));
+  return rows.filter((row) => isSecurityCheck(row.check) || isImportedCheck(row.check) || own.has(row.check)).map((row) => resultRow(row, accepted));
 }
 
 export interface SecurityPosture {
   posture: Posture;
   plan: PlanStep[];
-  fixes: Record<string, number>;
   results: ScanResultRow[];
   checkedAt: number | null;
   accepted: number;
@@ -297,19 +307,23 @@ export async function securityPosture(projectId: string, scope?: ResourceScope, 
   const ids = scopeIds(scope);
   const results = await latestResults(projectId, ids, now);
   const failing = results.filter((row) => row.state === 'fail' && !row.accepted);
-  const findings = await prisma.finding.findMany({ where: { projectId, status: { in: ['OPEN', 'ACKNOWLEDGED'] }, ...(ids ? { resourceId: { in: ids } } : {}), OR: [{ source: 'security' }, { id: { in: failing.flatMap((row) => ((row.evidence.findingIds as string[] | undefined) ?? []).slice(0, 1)) } }] }, select: { id: true, ruleKey: true, resourceId: true, scopeKey: true } });
+  const findings = await prisma.finding.findMany({ where: { projectId, status: { in: ['OPEN', 'ACKNOWLEDGED'] }, ...(ids ? { resourceId: { in: ids } } : {}), OR: [{ source: 'security' }, { id: { in: failing.flatMap((row) => ((row.evidence.findingIds as string[] | undefined) ?? []).slice(0, 1)) } }] }, select: { id: true, ruleKey: true, subject: true, resourceId: true } });
   const open = new Set(findings.map((item) => item.id));
-  const byKey = new Map(findings.map((item) => [`${item.resourceId ?? ''}|${item.ruleKey}`, item.id]));
+  const byKey = new Map(findings.map((item) => [`${item.resourceId ?? ''}|${checkOfFinding(item)}`, item.id]));
   const findingOf = (row: ScanResultRow) => (row.evidence.findingIds as string[] | undefined)?.find((id) => open.has(id)) ?? byKey.get(`${row.resourceId ?? ''}|${row.check}`) ?? null;
-  const facts: ResultFact[] = results.map((row) => ({ check: row.check, area: row.area, state: row.accepted ? 'pass' : row.state, severity: row.severity, resourceId: row.resourceId, subject: row.subject }));
+  const facts: ResultFact[] = results.map((row) => ({ check: row.check, area: row.area, state: row.accepted ? 'pass' : row.state, severity: row.severity, resourceId: row.resourceId, subject: row.subject, params: row.params }));
   return {
     posture: postureOf(facts),
-    plan: actionPlan(failing.map((row) => ({ check: row.check, severity: row.severity ?? 'INFO', resourceId: row.resourceId, resourceName: row.resourceName, subject: row.subject, findingId: findingOf(row), params: row.params }))),
-    fixes: Object.fromEntries(failing.map((row) => [row.rule, row.fixes])),
+    plan: planOf(failing, findingOf),
     results,
     checkedAt: results.length ? Math.max(...results.map((row) => row.at)) : null,
     accepted: results.filter((row) => row.accepted).length,
   };
+}
+
+function findingsOf(check: string): Prisma.FindingWhereInput {
+  if (!isOwnCheck(check) && !isImportedCheck(check)) return { ruleKey: check };
+  return { ruleKey: isOwnCheck(check) ? OWN_RULE : IMPORT_RULE, OR: [{ subject: check }, { subject: { startsWith: `${check}|` } }] };
 }
 
 export async function acceptRisk(projectId: string, input: { resourceId: string | null; check: string; until: number | null; note: string }, by: string, now = Date.now()): Promise<{ check: string; resource: string } | null> {
@@ -317,7 +331,7 @@ export async function acceptRisk(projectId: string, input: { resourceId: string 
   if (!row || !row.severity) return null;
   const risk: AcceptedRisk = { resourceId: input.resourceId, check: input.check, severity: row.severity, by: by.slice(0, 200), at: now, until: input.until, note: input.note.slice(0, 500) };
   await changeAccepted(projectId, (list) => [...list.filter((item) => !(item.resourceId === risk.resourceId && item.check === risk.check)), risk]);
-  await prisma.finding.updateMany({ where: { projectId, source: 'security', ruleKey: input.check, resourceId: input.resourceId, scopeKey: { startsWith: 'scan:' }, status: { in: ['OPEN', 'ACKNOWLEDGED'] } }, data: { status: 'RESOLVED', resolvedAt: new Date(now), resolvedBy: by, resolveNote: input.note.slice(0, 500) || null } });
+  await prisma.finding.updateMany({ where: { projectId, source: 'security', ...findingsOf(input.check), resourceId: input.resourceId, scopeKey: { startsWith: 'scan:' }, status: { in: ['OPEN', 'ACKNOWLEDGED'] } }, data: { status: 'RESOLVED', resolvedAt: new Date(now), resolvedBy: by, resolveNote: input.note.slice(0, 500) || null } });
   return { check: row.check, resource: row.resourceName };
 }
 
@@ -328,7 +342,7 @@ export async function withdrawRisk(projectId: string, input: { resourceId: strin
     found = kept.length < list.length;
     return kept;
   });
-  const archived = await prisma.finding.updateMany({ where: { projectId, source: 'security', ruleKey: input.check, resourceId: input.resourceId, scopeKey: { startsWith: 'scan:' }, status: 'ARCHIVED' }, data: { status: 'OPEN', archivedAt: null, archivedBy: null, archivedUntil: null, archivedSeverity: null } });
+  const archived = await prisma.finding.updateMany({ where: { projectId, source: 'security', ...findingsOf(input.check), resourceId: input.resourceId, scopeKey: { startsWith: 'scan:' }, status: 'ARCHIVED' }, data: { status: 'OPEN', archivedAt: null, archivedBy: null, archivedUntil: null, archivedSeverity: null } });
   return found || archived.count > 0;
 }
 

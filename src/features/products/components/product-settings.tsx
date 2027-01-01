@@ -3,28 +3,46 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import type { RegistryKind } from '@/core/onprem/model';
-import { REGISTRY_KINDS } from '@/core/onprem/model';
+import { REGISTRY_KINDS, registryCloud } from '@/core/onprem/model';
 import { checkDraft, chosenPlace, draftOf, scriptPath } from '@/core/onprem/tool';
 import { useAllowed } from '@/features/access/components/access-provider';
-import type { PlaceChoice, ProductView } from '@/services/onprem/view';
+import type { CloudChoice, ProductView } from '@/services/onprem/view';
 import { useTranslator } from '@/shared/i18n/provider';
+import { Choices } from '@/shared/ui/choices';
 import { Icon } from '@/shared/ui/icons';
 import { Modal } from '@/shared/ui/interactive';
 import { Kv, Notice, Panel } from '@/shared/ui/primitives';
 import { SelectBox } from '@/shared/ui/select-box';
-import type { Flash } from '@/features/onprem/components/onprem-bits';
-import { Choices, Problem, useRun } from '@/features/onprem/components/onprem-bits';
+import type { Failure, Flash } from '@/features/onprem/components/onprem-bits';
+import { Problem, useProblem, useRun } from '@/features/onprem/components/onprem-bits';
 import { PlaceFields } from '@/features/onprem/components/place-fields';
 import { deleteProductAction, savePlaceAction, saveRegistryAction, saveServerAddressAction } from '../actions';
 import { ProductForm } from './product-form';
 
-function RegistryForm({ product, credentials, onSaved }: { product: ProductView; credentials: PlaceChoice[]; onSaved: (flash: Flash) => void }) {
+const REGISTRY_EXAMPLES: Record<RegistryKind, { host: string; account: string }> = {
+  none: { host: '', account: '' },
+  gcp: { host: 'europe-west4-docker.pkg.dev', account: 'image-reader@example-project.iam.gserviceaccount.com' },
+  aws: { host: '111122223333.dkr.ecr.eu-central-1.amazonaws.com', account: 'arn:aws:iam::111122223333:role/image-reader' },
+  azure: { host: 'example.azurecr.io', account: '' },
+  login: { host: 'registry.example.com', account: '' },
+};
+
+function RegistryForm({ product, credentials, onSaved }: { product: ProductView; credentials: CloudChoice[]; onSaved: (flash: Flash) => void }) {
   const t = useTranslator();
   const { registry, registryCredential: current } = product;
-  const [draft, setDraft] = useState({ kind: registry.kind as RegistryKind, host: registry.host, account: registry.account, username: registry.username, credentialId: current?.id ?? credentials[0]?.id ?? '', secret: '' });
+  const [draft, setDraft] = useState({ kind: registry.kind as RegistryKind, host: registry.host, account: registry.account, username: registry.username, credentialId: current?.id ?? '', secret: '' });
   const { pending, failure, run } = useRun();
+  const explain = useProblem();
   const set = (change: Partial<typeof draft>) => setDraft((old) => ({ ...old, ...change }));
-  const choices = current && !credentials.some((item) => item.id === current.id) ? [{ ...current, project: '' }, ...credentials] : credentials;
+  const cloud = registryCloud(draft.kind);
+  const unlisted = current && cloud && registry.kind === draft.kind && !credentials.some((item) => item.id === current.id) ? [{ ...current, project: '', cloud }] : [];
+  const choices = [...unlisted, ...credentials.filter((item) => item.cloud === cloud)];
+  const credentialId = choices.find((item) => item.id === draft.credentialId)?.id ?? choices[0]?.id ?? '';
+  const example = REGISTRY_EXAMPLES[draft.kind];
+  const change = (kind: RegistryKind) => {
+    const stored = kind === registry.kind ? registry : { host: '', account: '', username: '' };
+    set({ kind, host: stored.host, account: stored.account, username: stored.username, credentialId: current?.id ?? '' });
+  };
   const kept = product.hasRegistrySecret && registry.kind === 'login' && registry.host === draft.host.trim() && registry.username === draft.username.trim();
   return (
     <form
@@ -32,40 +50,42 @@ function RegistryForm({ product, credentials, onSaved }: { product: ProductView;
       onSubmit={(event) => {
         event.preventDefault();
         run(
-          () => saveRegistryAction(product.id, { kind: draft.kind, host: draft.host, account: draft.account, username: draft.username }, { credentialId: draft.kind === 'gcp' ? draft.credentialId || null : null, secret: draft.kind === 'login' ? draft.secret || null : null }).then((outcome) => outcome ?? { ok: '' }),
-          () => {
+          () => saveRegistryAction(product.id, { kind: draft.kind, host: draft.host, account: draft.account, username: draft.username }, { credentialId: cloud ? credentialId || null : null, secret: draft.kind === 'login' ? draft.secret || null : null }),
+          ({ refused }: { ok: string; refused: Failure | null }) => {
             set({ secret: '' });
-            onSaved({ tone: 'ok', text: t('form.saved') });
+            onSaved(refused ? { tone: 'warn', text: t('products.registry.savedNoLogin', { reason: explain(refused) }) } : { tone: 'ok', text: t('form.saved') });
           },
         );
       }}
     >
-      <Choices name="registry-kind" label={t('products.registry.kind')} value={draft.kind} onChange={(kind) => set({ kind })} options={REGISTRY_KINDS.map((kind) => ({ value: kind, title: t(`products.registry.${kind}`), about: t(`products.registry.${kind}Hint`) }))} />
+      <Choices name="registry-kind" label={t('products.registry.kind')} value={draft.kind} onChange={change} options={REGISTRY_KINDS.map((kind) => ({ value: kind, title: t(`products.registry.${kind}`), about: t(`products.registry.${kind}Hint`) }))} />
       {draft.kind === 'none' ? null : (
         <div className="form-grid">
           <div className="field">
             <label htmlFor="registry-host">{t('products.registry.host')}</label>
-            <input id="registry-host" className="input mono" required value={draft.host} maxLength={200} placeholder={draft.kind === 'gcp' ? 'europe-west4-docker.pkg.dev' : 'registry.example.com'} spellCheck={false} autoComplete="off" onChange={(event) => set({ host: event.target.value })} />
+            <input id="registry-host" className="input mono" required value={draft.host} maxLength={200} placeholder={example.host} spellCheck={false} autoComplete="off" onChange={(event) => set({ host: event.target.value })} />
           </div>
-          {draft.kind === 'gcp' ? (
+          {cloud ? (
             <>
               <div className="field">
-                <label htmlFor="registry-credential">{t('products.registry.credential')}</label>
-                <SelectBox id="registry-credential" className="select" value={draft.credentialId} onChange={(event) => set({ credentialId: event.target.value })}>
-                  {choices.length ? null : <option value="">{t('products.registry.noCredential')}</option>}
+                <label htmlFor="registry-credential">{t('products.registry.credential', { cloud: t(`provider.${cloud}`) })}</label>
+                <SelectBox id="registry-credential" className="select" value={credentialId} onChange={(event) => set({ credentialId: event.target.value })}>
+                  {choices.length ? null : <option value="">{t('products.registry.noCredential', { cloud: t(`provider.${cloud}`) })}</option>}
                   {choices.map((item) => (
                     <option key={item.id} value={item.id}>
                       {item.project ? `${item.name} · ${item.project}` : item.name}
                     </option>
                   ))}
                 </SelectBox>
-                <span className="xs muted">{t('products.registry.credentialHint')}</span>
+                <span className="xs muted">{t(`products.registry.credentialHint.${cloud}`)}</span>
               </div>
-              <div className="field full">
-                <label htmlFor="registry-account">{t('products.registry.account')}</label>
-                <input id="registry-account" className="input mono" required value={draft.account} maxLength={200} placeholder="image-reader@example-project.iam.gserviceaccount.com" spellCheck={false} autoComplete="off" onChange={(event) => set({ account: event.target.value })} />
-                <span className="xs muted">{t('products.registry.accountHint')}</span>
-              </div>
+              {cloud === 'azure' ? null : (
+                <div className="field full">
+                  <label htmlFor="registry-account">{t(`products.registry.account.${cloud}`)}</label>
+                  <input id="registry-account" className="input mono" required value={draft.account} maxLength={200} placeholder={example.account} spellCheck={false} autoComplete="off" onChange={(event) => set({ account: event.target.value })} />
+                  <span className="xs muted">{t(`products.registry.accountHint.${cloud}`)}</span>
+                </div>
+              )}
             </>
           ) : (
             <>
@@ -85,7 +105,7 @@ function RegistryForm({ product, credentials, onSaved }: { product: ProductView;
       {draft.kind === 'login' ? <Notice tone="warn">{t('products.registry.loginWarning')}</Notice> : null}
       <Problem failure={failure} />
       <div className="row">
-        <button type="submit" className="btn btn-primary" disabled={pending || (draft.kind === 'gcp' && !draft.credentialId)}>
+        <button type="submit" className="btn btn-primary" disabled={pending || (cloud !== null && !credentialId)}>
           <Icon name={pending ? 'refresh' : 'check'} size={15} className={pending ? 'spin' : undefined} />
           {t('common.save')}
         </button>
@@ -199,7 +219,7 @@ function DeleteDialog({ product, onClose }: { product: ProductView; onClose: () 
   );
 }
 
-export function ProductSettings({ product, credentials, onFlash }: { product: ProductView; credentials: PlaceChoice[]; onFlash: (flash: Flash) => void }) {
+export function ProductSettings({ product, credentials, onFlash }: { product: ProductView; credentials: CloudChoice[]; onFlash: (flash: Flash) => void }) {
   const allowed = useAllowed();
   const t = useTranslator();
   const [removing, setRemoving] = useState(false);

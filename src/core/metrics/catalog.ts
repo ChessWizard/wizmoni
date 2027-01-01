@@ -32,7 +32,7 @@ const FIXED: readonly { family: FixedFamily; prefix: string; measures: readonly 
     ],
   },
   { family: 'stack', prefix: 'stack', measures: ['ok', 'size', 'up', 'degraded', 'down', 'unknown'] },
-  { family: 'platform', prefix: 'platform', measures: ['cpu', 'memory', 'min_instances', 'max_instances', 'restarts', 'ready'] },
+  { family: 'platform', prefix: 'platform', measures: ['instances', 'cpu', 'memory', 'disk_pct', 'min_instances', 'max_instances', 'restarts', 'ready'] },
   { family: 'worker', prefix: 'worker', measures: ['instances', 'ack_rate', 'arrival_rate', 'backlog'] },
   {
     family: 'server',

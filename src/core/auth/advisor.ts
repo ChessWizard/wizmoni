@@ -11,8 +11,6 @@ import type { Role } from './roles';
 export const ADVISABLE_ROLES = ['ADMIN', 'DEVELOPER', 'EDITOR', 'SUPPORT', 'VIEWER'] as const;
 export type AdvisableRole = (typeof ADVISABLE_ROLES)[number];
 
-export const ADVICE_PROMPT_MAX = 4000;
-
 export const AREA_INFO: Record<Area, string> = {
   resources: 'The project overview, resources and their metrics, the live map, traces, revisions, certificates, jobs and the query and log explorers.',
   dashboards: 'Dashboards, saved views, scheduled reports and shared dashboard links.',
@@ -34,6 +32,7 @@ export const AREA_INFO: Record<Area, string> = {
   security: 'Security posture and who can access the project.',
   settings: 'Project settings: credentials, ingest tokens, Claude settings and the project itself.',
   bots: 'Console bots on Slack, WhatsApp and Google Meet: their conversations, meetings and configuration.',
+  sdk: 'The SDK section: trying the SDK in a simulator, designing the chat, taking the code for a site or an app, and saved setups. The calls it sends to a real bot also need rights on bots.',
   products: 'Products delivered to customers: releases and their rollout, licence plans, signing keys and the image registry.',
 };
 

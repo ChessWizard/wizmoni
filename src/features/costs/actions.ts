@@ -2,23 +2,24 @@
 
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
-import type { BillingSourceConfig, BillingSourceInput } from '@/core/costs/billing';
+import type { BillingSourceConfig } from '@/core/costs/billing';
 import type { BudgetInput } from '@/core/costs/budgets';
 import { budgetInputSchema } from '@/core/costs/budgets';
-import { billingSourceSchema } from '@/core/costs/billing';
+import type { CostSourceInput, CostSourceKind, ExplorerConfig, ManagementConfig } from '@/core/costs/clouds';
+import { COST_SOURCE_KINDS, COST_SOURCE_SCHEMAS, SOURCE_CLOUD } from '@/core/costs/clouds';
 import { dayAt } from '@/core/costs/query';
 import { COST_SPLITS } from '@/core/costs/rates';
 import type { CostSettingsInput } from '@/core/costs/settings';
 import type { ResourceKind } from '@/core/resources/kinds';
 import { costSettingsInput, volumeKeysFor } from '@/core/costs/settings';
 import { describeError } from '@/core/format/errors';
+import { cloudOfConnection } from '@/core/providers/registry';
 import { audit } from '@/services/audit/log';
 import { requireFeature } from '@/services/auth/guard';
-import { GCP_CREDENTIAL_KINDS } from '@/services/gcp/auth';
 import { deleteBudget, saveBudget } from '@/services/costs/budgets';
 import { dismissSaving, restoreSaving, scanSavings } from '@/services/costs/savings';
 import { writeCostSettings } from '@/services/costs/settings';
-import { syncCostSource, testBillingSource } from '@/services/costs/sync';
+import { syncCostSource, testBillingSource, testCloudCosts } from '@/services/costs/sync';
 import { prisma } from '@/services/db/client';
 
 export type CostResult = { ok: string; detail?: string } | { error: string; detail?: string };
@@ -32,39 +33,47 @@ function refresh() {
   revalidatePath('/p/[slug]', 'layout');
 }
 
-async function gcpCredential(projectId: string, credentialId: string): Promise<boolean> {
-  const credential = await prisma.credential.findFirst({ where: { id: credentialId, projectId }, select: { kind: true } });
-  return Boolean(credential && (GCP_CREDENTIAL_KINDS as readonly string[]).includes(credential.kind));
-}
-
-function configOf(input: z.output<typeof billingSourceSchema>): BillingSourceConfig {
-  return { table: input.table, jobProject: input.jobProject, location: input.location, projects: input.projects, timeZone: input.timeZone, backfillDays: input.backfillDays, maxGb: input.maxGb };
-}
-
-export async function testBillingSourceAction(projectId: string, input: BillingSourceInput): Promise<CostResult> {
-  await requireFeature('costs.sources', projectId);
-  const parsed = billingSourceSchema.safeParse(input);
+async function readSource(projectId: string, kind: CostSourceKind, input: CostSourceInput) {
+  const parsed = COST_SOURCE_SCHEMAS[kind].safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
-  if (!(await gcpCredential(projectId, parsed.data.credentialId))) return { error: 'costs.error.credential' };
+  const { name, credentialId, enabled, ...config } = parsed.data;
+  const credential = await prisma.credential.findFirst({ where: { id: credentialId, projectId }, select: { kind: true } });
+  if (cloudOfConnection(credential?.kind) !== SOURCE_CLOUD[kind]) return { error: `costs.error.credential.${SOURCE_CLOUD[kind]}` };
+  return { name, credentialId, enabled, config };
+}
+
+const kindOf = (kind: string): CostSourceKind => COST_SOURCE_KINDS.find((item) => item === kind) ?? COST_SOURCE_KINDS[0];
+
+export async function testCostSourceAction(projectId: string, kind: CostSourceKind, input: CostSourceInput): Promise<CostResult> {
+  await requireFeature('costs.sources', projectId);
+  const known = kindOf(kind);
+  const source = await readSource(projectId, known, input);
+  if (!('config' in source)) return source;
   try {
-    const { bytes } = await testBillingSource(parsed.data.credentialId, configOf(parsed.data));
-    return { ok: 'costs.source.testOk', detail: `${(bytes / 1024 ** 3).toFixed(2)} GB` };
+    if (known === 'gcp-billing-export') {
+      const { bytes } = await testBillingSource(source.credentialId, source.config as BillingSourceConfig);
+      return { ok: 'costs.source.testOk', detail: `${(bytes / 1024 ** 3).toFixed(2)} GB` };
+    }
+    const { day, total, currency, warning } = await testCloudCosts(known, source.credentialId, source.config as ExplorerConfig | ManagementConfig);
+    return warning ? { error: 'costs.source.testPartly', detail: warning } : { ok: 'costs.source.testRead', detail: `${day}: ${total.toFixed(2)} ${currency}`.trim() };
   } catch (error) {
     return { error: 'costs.source.testFailed', detail: describeError(error) };
   }
 }
 
-export async function saveBillingSourceAction(projectId: string, id: string | null, input: BillingSourceInput): Promise<CostResult> {
+export async function saveCostSourceAction(projectId: string, id: string | null, kind: CostSourceKind, input: CostSourceInput): Promise<CostResult> {
   const user = await requireFeature('costs.sources', projectId, id ? { costSource: id } : null);
-  const parsed = billingSourceSchema.safeParse(input);
-  if (!parsed.success) return invalid(parsed.error);
-  if (!(await gcpCredential(projectId, parsed.data.credentialId))) return { error: 'costs.error.credential' };
-  const data = { name: parsed.data.name, credentialId: parsed.data.credentialId, enabled: parsed.data.enabled, config: configOf(parsed.data) };
+  const current = id ? await prisma.costSource.findFirst({ where: { id, projectId }, select: { kind: true } }) : null;
+  if (id && !current) return { error: 'costs.error.missing' };
+  const known = kindOf(current?.kind ?? kind);
+  const source = await readSource(projectId, known, input);
+  if (!('config' in source)) return source;
+  const data = { name: source.name, credentialId: source.credentialId, enabled: source.enabled, config: source.config };
   try {
     const saved = id
       ? await prisma.costSource.update({ where: { id, projectId }, data: { ...data, lastFullAt: null } })
-      : await prisma.costSource.create({ data: { ...data, projectId, kind: 'gcp-billing-export' } });
-    await audit(id ? 'costs.source.update' : 'costs.source.create', { name: saved.name, table: parsed.data.table }, { projectId, userId: user.id });
+      : await prisma.costSource.create({ data: { ...data, projectId, kind: known } });
+    await audit(id ? 'costs.source.update' : 'costs.source.create', { name: saved.name, kind: known, ...('table' in source.config ? { table: source.config.table } : {}) }, { projectId, userId: user.id });
     if (saved.enabled) void syncCostSource(saved.id, 'full').catch(() => undefined);
     refresh();
     return { ok: 'costs.source.saved' };

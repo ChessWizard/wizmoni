@@ -1,7 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import useSWR from 'swr';
+import useSWR, { useSWRConfig } from 'swr';
 import type { ResourceKind } from '@/core/resources/kinds';
 import { useAllowed } from '@/features/access/components/access-provider';
 import { AnalyseButton, AskClaudeButton } from '@/features/assistant/components/ask-claude';
@@ -17,7 +17,9 @@ import { ActionButton } from '@/shared/ui/interactive';
 import { ButtonLink, Empty, PageHead, Panel, Trail } from '@/shared/ui/primitives';
 import { StatusChip } from '@/shared/ui/status';
 import { ResourceMark } from '@/shared/ui/tech-logos';
+import { ManagedPanel } from '@/features/postgres/components/managed-panel';
 import { CollectNotice } from './collect-error';
+import { HostPanel } from './platform-view';
 
 export interface ScreenProject {
   id: string;
@@ -30,6 +32,19 @@ export function useLiveResource(initial: ResourceLive, everyMs = 3000): Resource
   return data ?? initial;
 }
 
+/** Reads the resource now and shows what came back at once, instead of at the next turn of the page. */
+export function CollectButton({ id }: { id: string }) {
+  const allowed = useAllowed();
+  const t = useTranslator();
+  const { mutate } = useSWRConfig();
+  if (!allowed('resources.collect')) return null;
+  return (
+    <ActionButton action={() => collectNowAction(id).then(() => mutate(`/api/resources/${id}/live`))} icon="refresh">
+      {t('resources.collectNow')}
+    </ActionButton>
+  );
+}
+
 export function ScreenActions({ project, live, children }: { project: ScreenProject; live: ResourceLive; children?: ReactNode }) {
   const allowed = useAllowed();
   const t = useTranslator();
@@ -37,25 +52,34 @@ export function ScreenActions({ project, live, children }: { project: ScreenProj
     <>
       {children}
       {allowed('resources.manage') ? <ButtonLink href={`/p/${project.slug}/resources/${live.id}/edit`} icon="settings">{t('common.edit')}</ButtonLink> : null}
-      {allowed('resources.collect') ? (
-        <ActionButton action={() => collectNowAction(live.id)} icon="refresh">
-          {t('resources.collectNow')}
-        </ActionButton>
-      ) : null}
+      <CollectButton id={live.id} />
       {allowed('assistant.chat') ? <AskClaudeButton projectId={project.id} slug={project.slug} resourceId={live.id} title={live.name} /> : null}
     </>
   );
 }
 
-export function ScreenWaiting({ project, live }: { project: ScreenProject; live: ResourceLive }) {
+/** The page of a resource that has told nothing yet: that it waits or could not be read, and what the place it runs in says about it. */
+export function ScreenWaiting({ project, live, children }: { project: ScreenProject; live: ResourceLive; children?: ReactNode }) {
   const t = useTranslator();
+  const { place, intervalSec: interval } = live;
   return (
     <div className="page">
-      <PageHead eyebrow={<Trail steps={[{ label: t('nav.resources'), href: `/p/${project.slug}/resources` }]} />} title={live.name} actions={<ScreenActions project={project} live={live} />} />
+      <PageHead
+        eyebrow={<Trail steps={[{ label: t('nav.resources'), href: `/p/${project.slug}/resources` }]} />}
+        title={
+          <span className="row wrap" style={{ gap: 12 }}>
+            {live.name}
+            {live.error ? <StatusChip status={live.status} /> : null}
+          </span>
+        }
+        actions={<ScreenActions project={project} live={live}>{children}</ScreenActions>}
+      />
       <CollectNotice error={live.error} />
       <div className="panel">
-        <Empty title={t('resources.waiting.title')} body={t('resources.waiting.body', { interval: live.intervalSec })} />
+        <Empty title={t(live.error ? 'resources.unread.title' : 'resources.waiting.title')} body={t(live.error ? (place ? 'resources.unread.place' : 'resources.unread.body') : 'resources.waiting.body', { interval })} />
       </div>
+      <HostPanel info={place} />
+      {place?.managed ? <ManagedPanel managed={place.managed} /> : null}
     </div>
   );
 }

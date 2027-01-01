@@ -26,6 +26,8 @@ export function botGaps(bot: Omit<AdviceBot, 'gaps'>): BotGap[] {
     for (const channel of channels) if (channel.needsKeys) add('crit', 'channelKeys', 'channels', { channel: channel.label });
     for (const channel of channels) if (channel.enabled && channel.status === 'error') add('crit', 'channelFailed', 'channels', { channel: channel.label });
     if (whatsapp.some((channel) => channel.enabled) && !environment.publicUrl) add('warn', 'publicUrl', 'channels');
+    if (channels.some((channel) => channel.unreachable === 'key')) add('warn', 'webKey', 'channels');
+    if (channels.some((channel) => channel.unreachable === 'server')) add('warn', 'webServer', 'channels');
   }
   const needsClaude = config.outside === 'claude' || (flows ?? []).some((flow) => flow.form.definition.steps.some((step) => step.kind === 'claude'));
   if (needsClaude && !environment.claude) add('crit', 'key', 'settings');

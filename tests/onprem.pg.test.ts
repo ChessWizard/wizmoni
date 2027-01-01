@@ -109,7 +109,7 @@ describe.skipIf(!url)('on-premises installations on PostgreSQL', () => {
   const installationInput = (productId: string, over: Setup = {}) => ({
     productId,
     customer: 'Acme',
-    contacts: [{ name: 'Ada', email: 'ada@customer.example' }],
+    contacts: [{ name: 'Wizard', email: 'wizard@customer.example' }],
     language: 'en' as const,
     access: over.access ?? ('connected' as const),
     mode: over.mode ?? ('customer' as const),
@@ -324,7 +324,7 @@ describe.skipIf(!url)('on-premises installations on PostgreSQL', () => {
     await settle();
     expect(sent.notices.map((notice) => notice.params.customer)).toEqual(['Beta', 'Acme']);
     expect(sent.mails).toHaveLength(1);
-    expect(sent.mails[0]).toMatchObject({ to: ['ada@customer.example'] });
+    expect(sent.mails[0]).toMatchObject({ to: ['wizard@customer.example'] });
     expect(sent.mails[0].text).toContain('Faster');
     expect(await products.moveReleaseAction(product, id, 'withdrawn', '')).toMatchObject({ error: 'products.error.withdrawReason' });
     expect(await products.moveReleaseAction(product, id, 'withdrawn', 'Broken search')).toMatchObject({ ok: 'products.saved.withdrawn' });
@@ -397,7 +397,7 @@ describe.skipIf(!url)('on-premises installations on PostgreSQL', () => {
     expect(waiting).toMatchObject({ task: null, planned: { ...opening, approved: false } });
     expect(JSON.parse(String(waiting.status))).toMatchObject({ version: '1.5.0', maintenance: { ...opening, approved: false } });
     const shape = (value: unknown): unknown => (value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, shape(inner)])) : null);
-    const documented = [...readFileSync('docs/en/43-onprem.md', 'utf8').matchAll(/```json\n([\s\S]*?)```/g)][1][1];
+    const documented = [...readFileSync('docs/en/43-onprem.md', 'utf8').matchAll(/```json\n([\s\S]*?)```/g)].map((match) => match[1]).find((text) => 'checkedAt' in JSON.parse(text)) ?? '';
     expect(shape({ ...(JSON.parse(String(waiting.status)) as object), maintenance: null })).toEqual(shape(JSON.parse(documented)));
 
     const token = planned.url.split('/').pop() as string;
@@ -407,11 +407,11 @@ describe.skipIf(!url)('on-premises installations on PostgreSQL', () => {
     expect(await (await page.GET(new Request(planned.url), context(token))).text()).toContain('After closing');
     expect((await page.GET(new Request(planned.url), context('x'.repeat(40)))).status).toBe(404);
     expect((await answer(token, { decision: 'approve', name: ' ' })).status).toBe(400);
-    expect((await answer(token, { decision: 'approve', name: 'Ada' })).status).toBe(303);
-    expect(sent.notices.at(-1)).toMatchObject({ kind: 'upgrade.approval', params: { name: 'Ada', version: '1.6.0' } });
+    expect((await answer(token, { decision: 'approve', name: 'Wizard' })).status).toBe(303);
+    expect(sent.notices.at(-1)).toMatchObject({ kind: 'upgrade.approval', params: { name: 'Wizard', version: '1.6.0' } });
 
     const upgrade = await prisma.upgrade.findFirstOrThrow({ where: { mode: 'managed', installation: { projectId: project.id } } });
-    expect(upgrade).toMatchObject({ state: 'approved', approvedBy: 'Ada' });
+    expect(upgrade).toMatchObject({ state: 'approved', approvedBy: 'Wizard' });
     expect((await api('check', server.token, report({ managed: true }))).body).toMatchObject({ task: { id: upgrade.id, kind: 'upgrade', version: '1.6.0' }, planned: { approved: true } });
     expect((await api('check', server.token, report({ managed: false }))).body.task).toBeNull();
     expect(await products.moveReleaseAction(product, id, 'withdrawn', 'A fault was found')).toMatchObject({ ok: 'products.saved.withdrawn' });
@@ -436,7 +436,7 @@ describe.skipIf(!url)('on-premises installations on PostgreSQL', () => {
     const { prisma, onprem, watch, project, product, slug } = await start({ mode: 'managed' });
     await released(product, slug, '1.6.0');
     const server = await join(project.id, 'app-1', { managed: true });
-    const plan = { version: '1.6.0', startsAt: Date.now(), hours: 1, note: '', ask: false, approvedBy: 'Ada' };
+    const plan = { version: '1.6.0', startsAt: Date.now(), hours: 1, note: '', ask: false, approvedBy: 'Wizard' };
     expect(await onprem.planUpgradeAction(project.id, 'upgrade', plan, false)).toMatchObject({ ok: 'onprem.saved.planned', url: null });
     expect(await watch.closeUpgrades(Date.now())).toBe(0);
     expect(await watch.closeUpgrades(Date.now() + 2 * HOUR)).toBe(1);
@@ -682,7 +682,7 @@ describe.skipIf(!url)('on-premises installations on PostgreSQL', () => {
       page: `/p/${project.slug}/onprem`,
     });
     expect(answer.content).not.toContain(licence.token);
-    expect(answer.content).not.toContain('ada@customer.example');
+    expect(answer.content).not.toContain('wizard@customer.example');
     const outsider = await person('outsider', 'VIEWER', { onprem: 'none' });
     expect(await consoleTools(project, chat.id, outsider.id).run('get_installation', {})).toMatchObject({ isError: true });
 

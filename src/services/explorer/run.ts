@@ -9,6 +9,8 @@ import { describeError } from '@/core/format/errors';
 import { audit } from '@/services/audit/log';
 import type { Reachable } from '@/services/hosts/access';
 import { reachableTargets } from '@/services/hosts/access';
+import type { PlatformInfo } from '@/core/workers/derive';
+import { peekLive } from '@/services/live/cache';
 import { inProject } from '@/services/remote/context';
 import type { ResourceRecord } from '@/services/resources/repo';
 import { getResource } from '@/services/resources/repo';
@@ -138,10 +140,27 @@ export async function runExplorer(input: {
   }
 }
 
+export interface ExplorerOffer {
+  queries: QueryOffer[];
+  members: { id: string; name: string; host: string }[];
+  /** The containers or pods each of them runs as, by its id. */
+  instances: Record<string, string[]>;
+}
+
+function instanceNames(id: string): string[] {
+  const live = peekLive(id);
+  const info = (live?.derived as { platformInfo?: PlatformInfo | null } | null | undefined)?.platformInfo ?? live?.place;
+  return (info?.instanceList ?? []).map((instance) => instance.name);
+}
+
 /** The queries a resource offers and its members, for the explorer page. */
-export async function explorerOffer(resourceId: string): Promise<{ queries: QueryOffer[]; members: { id: string; name: string; host: string }[] } | null> {
+export async function explorerOffer(resourceId: string): Promise<ExplorerOffer | null> {
   const resource = await getResource(resourceId);
   if (!resource) return null;
   const targets = await reachableTargets(resource);
-  return { queries: offers(explorerContext(resource, targets)), members: resource.kind === 'cluster' ? targets.map((target) => ({ id: target.id, name: target.name, host: target.host.type })) : [] };
+  return {
+    queries: offers(explorerContext(resource, targets)),
+    members: resource.kind === 'cluster' ? targets.map((target) => ({ id: target.id, name: target.name, host: target.host.type })) : [],
+    instances: Object.fromEntries(targets.map((target) => [target.id, instanceNames(target.id)])),
+  };
 }

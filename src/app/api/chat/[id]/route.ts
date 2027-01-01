@@ -1,13 +1,14 @@
+import { textProblem } from '@/core/claude/text';
 import { apiFeature } from '@/services/auth/guard';
 import { replyStream } from '@/services/claude/chat';
 import { isReplying, stopReply } from '@/services/claude/running';
 import { fileIds } from '@/services/files/store';
+import { getLocale } from '@/services/panel/locale';
 import { describeError } from '@/core/format/errors';
 
 export const dynamic = 'force-dynamic';
 
 const CHAT_HEARTBEAT_MS = 15_000;
-const MESSAGE_MAX = 8000;
 
 /** One assistant turn, streamed back as server-sent events. */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -18,9 +19,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const message = typeof body.message === 'string' ? body.message.trim() : '';
   const files = fileIds(body.files);
   if (!message && !files.length) return new Response('message is required', { status: 400 });
+  const long = textProblem(message);
+  if (long) return new Response(long, { status: 413 });
   if (files.length && !(await apiFeature('assistant.chat.files', { chat: id }))) return new Response('files.error.forbidden', { status: 403 });
   if (isReplying(id)) return new Response('assistant.error.busy', { status: 409 });
 
+  const locale = await getLocale();
   const encoder = new TextEncoder();
   let beat: ReturnType<typeof setInterval> | null = null;
   let gone = false;
@@ -38,7 +42,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       send(': ping\n\n');
       beat = setInterval(() => send(': ping\n\n'), CHAT_HEARTBEAT_MS);
       try {
-        for await (const chunk of replyStream(id, message.slice(0, MESSAGE_MAX), user.id, files)) send(`event: ${chunk.kind}\ndata: ${JSON.stringify(chunk)}\n\n`);
+        for await (const chunk of replyStream(id, message, user.id, files, locale)) send(`event: ${chunk.kind}\ndata: ${JSON.stringify(chunk)}\n\n`);
       } catch (error) {
         send(`event: error\ndata: ${JSON.stringify({ kind: 'error', message: describeError(error) })}\n\n`);
       } finally {

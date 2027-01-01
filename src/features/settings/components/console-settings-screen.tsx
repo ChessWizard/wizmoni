@@ -26,6 +26,8 @@ import { SecurityPanel } from './security-panel';
 import { changePasswordAction, saveBrandingAction, saveConsoleAction, saveRetentionAction } from '../actions';
 import type { MachineRow } from '@/features/agents/components/machines-panel';
 import { MachinesPanel } from '@/features/agents/components/machines-panel';
+import type { ApiPanelData } from './api-panel';
+import { ApiPanel } from './api-panel';
 import type { AssistantReadiness } from './assistant-panel';
 import { AssistantPanel } from './assistant-panel';
 import type { AppearanceData } from '@/features/appearance/components/appearance-screen';
@@ -286,7 +288,7 @@ function AppearancePanel({ theme }: { theme: ThemeChoice }) {
   );
 }
 
-const TAB_ICON: Record<SettingsTab, IconName> = { general: 'settings', appearance: 'palette', people: 'users', roles: 'key', security: 'lock', assistant: 'assistant', mail: 'send', machines: 'server', data: 'layers', account: 'shield' };
+const TAB_ICON: Record<SettingsTab, IconName> = { general: 'settings', appearance: 'palette', people: 'users', roles: 'key', security: 'lock', assistant: 'assistant', api: 'code', mail: 'send', machines: 'server', data: 'layers', account: 'shield' };
 
 export interface SettingsData {
   general?: { retention: { notificationDays: number }; console: { targetUtilization: number }; brand: BrandView & { faviconUrl: string | null }; storedBrand: { name: string; description: string } | null };
@@ -299,6 +301,7 @@ export interface SettingsData {
   account?: { theme: ThemeChoice };
   mail?: { view: MailView };
   security?: SecuritySettingsData;
+  api?: ApiPanelData;
 }
 
 /**
@@ -346,6 +349,7 @@ export function ConsoleSettingsScreen({
       {tab === 'security' && data.security ? <SecurityPanel data={data.security} /> : null}
       {tab === 'assistant' && data.assistant ? <AssistantPanel initial={data.assistant.assistant} ready={data.assistant.ready} canConfigure={canConfigure} /> : null}
       {tab === 'assistant' && data.assistant?.search ? <SearchPanel initial={data.assistant.search} /> : null}
+      {tab === 'api' && data.api ? <ApiPanel data={data.api} /> : null}
       {tab === 'mail' && data.mail ? <MailPanel initial={data.mail.view} /> : null}
       {tab === 'machines' && data.machines ? <MachinesPanel machines={data.machines.machines} pending={data.machines.pendingPairing} panelUrl={panelUrl} canPair={canPair} /> : null}
       {tab === 'data' && data.data ? <StoragePanel status={data.data.storage} retention={data.data.retention} canConfigure={canConfigure} /> : null}

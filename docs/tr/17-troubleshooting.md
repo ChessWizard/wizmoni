@@ -32,6 +32,12 @@ Bir pull consumer'ın istemcileri subject'lerden sayılamaz. Worker'ın **NATS b
 
 Worker son toplamada meşgul değildi; hızı yapabileceği değil, gelen kadardı. Yoğun bir dönemi bekle, oranı yük testinden worker'da tanımla ya da gereken sayıyı bir üst sınır olarak oku.
 
+## Bir yol altında nginx 404 dönüyor
+
+wizmoni `/wizmoni` gibi bir yol altında çalışıyor ve bir ortam oluşturduktan ya da seçtikten sonra nginx'in kendi *404 Not Found* sayfası çıkıyor. 0.1.0-beta.20'den önceki sürümler orada yolu adrese yazmıyordu. Oluşturduğun ortam kaydedilmiştir: sürümü yükselt, o zamana kadar da **Ortamlar**'ı menüden yeniden aç ya da yolu adrese geri yaz (`https://ornek.com/wizmoni/p/...`).
+
+Bir wizmoni sayfası güncellemeden sonra da nginx'in 404 sayfasıyla bitiyorsa nginx, yolun altındaki her şeyi iletmiyor ya da yolu atarak iletiyordur. `location` bloklarını [Bir yol altında, nginx arkasında](15-docker.md#bir-yol-altında-nginx-arkasında) bölümündekilerle karşılaştır: `proxy_pass http://127.0.0.1:3200;` portla biter, sonunda `/` yoktur.
+
 ## Bulgular sürekli açılıp çözülüyor
 
 Bir değer bir eşiğin üzerinde gidip geliyor. **İçgörüler → Kurallar** altında kuralın parametrelerini proje için yükselt ya da düşür, kuralın doğrulamasını uzat (**Açmadan önce doğrula** altında **Okuma** ve **Dakika**) ya da kaynağın aralığını uzat. Sürekli geri gelen bir bulgu çoğaltılmaz, yeniden açılır: **N kez geri geldi** dönüşleri sayar. Bilinen bir durumdan hiçbir şey silmeden haberdar olmayı bırakmak için onu kötüleşene kadar ya da belirli bir süre **Arşivle**.
@@ -87,6 +93,30 @@ Anahtarı ve Ayarlar'daki modelin o anahtar için mevcut olduğunu kontrol et. T
 ## Google Cloud çağrıları başarısız
 
 **Proje ayarları → Kimlik bilgileri → Test et**, bir token alınıp alınamadığını gösterir. Bir 403, eksik izni adlandırır: Cloud Run `run.services.get` ve `run.services.update` (ya da worker pool karşılıkları), metrikler `monitoring.timeSeries.list`, snapshot'lar Compute Engine disk ve snapshot izinleri, Cloud Storage hedefleri bucket üzerinde nesne oluşturma ve silme ister. Kullanıcı kimlik bilgileri ayrıca bir kota projesi ister.
+
+## AWS çağrıları başarısız
+
+wizmoni AWS'in kendi kodunu ve mesajını gösterir. Bağlantıdaki **Gereken yetkiler**, yapabildiği her şey için ilkeyi yazar ([Google Cloud, AWS ve Azure](48-clouds.md#bağlantının-ihtiyaç-duyduğu-yetkiler)).
+
+| Ne görüyorsun | Ne demek | Ne yapmalı |
+|---|---|---|
+| `AccessDenied`, `AccessDeniedException`, `UnauthorizedOperation` | İlkede bir eylem eksik; mesaj onu adlandırır | Eylemi ilkeye ekle |
+| `sts:AssumeRole` için `AccessDenied` | Rol, bağlantının kullanıcısına güvenmiyor ya da harici kimlik farklı | Rolün güven ilkesini düzelt |
+| `InvalidClientTokenId`, `UnrecognizedClientException`, `AuthFailure`, `SignatureDoesNotMatch` | Erişim anahtarı yanlış, kapatılmış ya da silinmiş | Geçerli bir anahtar gir |
+| `RequestExpired`, `RequestTimeTooSkewed` | wizmoni'nin çalıştığı makinenin saati yanlış | Saati ayarla, örneğin NTP ile |
+| `No AWS credential was found here` | Makinenin rolü yok ya da EC2 üzerindeki bir container metadata servisine ulaşamıyor | Bir rol bağla. EC2 üzerindeki bir container için instance metadata servisinin hop limit değerini 2 yap |
+| Kaynak var ama bulunamıyor | Başka bir bölgede ya da kümede | Kaynaktaki bölgeyi ve kümeyi düzelt |
+
+## Azure çağrıları başarısız
+
+| Ne görüyorsun | Ne demek | Ne yapmalı |
+|---|---|---|
+| `AuthorizationFailed` | Rolde bir eylem eksik; mesaj onu adlandırır | Uygulamaya ya da kimliğe **Gereken yetkiler**'in yazdığı rolü ver. Azure'un bunu uygulaması 10 dakikayı bulabilir |
+| `AADSTS7000215` | İstemci gizli anahtarı yanlış | Anahtarın kimliğini değil *değerini* gir |
+| `AADSTS7000222` | İstemci gizli anahtarının süresi dolmuş | Microsoft Entra ID'de yenisini oluştur ya da sertifika kullan |
+| `AADSTS700016`, `AADSTS90002` | Uygulama ya da dizin bulunamadı | Uygulama kimliğini ve dizin (kiracı) kimliğini düzelt |
+| `SubscriptionNotFound` ya da boş bir liste | Uygulamanın abonelikte rolü yok | Orada bir rol ata |
+| `No Azure credential was found here` | Makinenin yönetilen kimliği yok | Bir tane aç ya da bir uygulama kullan |
 
 ## Saklanan gizli bilgiler okunamıyor
 

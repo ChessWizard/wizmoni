@@ -93,7 +93,7 @@ The **Deploys** tab is the timeline of every change to the project, newest first
 
 | Source | How |
 |---|---|
-| **Detected** | wizmoni notices a new revision or image on Cloud Run, GKE and Docker when it collects the resource; nothing to set up |
+| **Detected** | wizmoni notices a new revision or image on Cloud Run, ECS, Lambda, Container Apps, App Service, Kubernetes and Docker when it collects the resource; nothing to set up. The runs of a job are no deploys; a new image of the job is one |
 | **CI** | Your pipeline reports a deploy to `/api/ingest/deploys` with an ingest token |
 | **Note** | Someone records a change wizmoni cannot see, such as a configuration change, a migration or a feature flag, with **Add deploy note** |
 

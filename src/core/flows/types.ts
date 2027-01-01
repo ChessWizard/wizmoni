@@ -161,6 +161,7 @@ export const actionSchema = z.discriminatedUnion('type', [
     hours: z.number().int().min(0).max(BLOCK_HOURS_MAX).nullable().default(null),
     minRequests: z.number().int().min(1).max(1_000_000).default(20),
     most: z.number().int().min(1).max(50).default(10),
+    placeIds: z.array(z.string().min(1).max(60)).min(1, 'flow.block.pickOne').max(20).optional(),
   }),
   z.object({ type: z.literal('scan'), profileId: z.string().max(64).default('') }),
 ]);

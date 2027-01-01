@@ -365,6 +365,15 @@ export function gitHub(token: string, apiUrl?: string | null) {
       if (bytes.includes(0)) throw new GitHubError('delivery.error.invalid', 200, `${path} is a binary file.`);
       return { sha: item.sha, text: bytes.toString('utf8'), size: item.size ?? bytes.length };
     },
+    async securityAlerts(owner: string, name: string, kind: 'dependabot' | 'code-scanning' | 'secret-scanning'): Promise<unknown[]> {
+      const reply = await call('GET', `${repo(owner, name)}/${kind}/alerts`, { query: { state: 'open', per_page: 100, ...(kind === 'secret-scanning' ? { hide_secret: 'true' } : {}) } });
+      return Array.isArray(reply.json) ? reply.json : [];
+    },
+    async branchGuarded(owner: string, name: string, branch: string): Promise<boolean | null> {
+      const { json } = await call('GET', `${repo(owner, name)}/branches/${encodeURIComponent(branch)}`);
+      const guarded = (json as { protected?: unknown } | null)?.protected;
+      return typeof guarded === 'boolean' ? guarded : null;
+    },
     async directory(owner: string, name: string, path: string, ref?: string | null) {
       let reply: Reply;
       try {

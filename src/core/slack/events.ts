@@ -1,5 +1,7 @@
 import type { SharedFile } from '../bots/files';
 import type { SlackSettings } from './model';
+import type { TicketActionId } from './tickets';
+import { isTicketAction } from './tickets';
 
 export type ChannelType = 'im' | 'channel' | 'group' | 'mpim';
 
@@ -21,7 +23,7 @@ export interface SlackMessage {
 
 export interface SlackAction {
   kind: 'action';
-  actionId: typeof APPLY_ACTION | typeof REJECT_ACTION;
+  actionId: typeof APPLY_ACTION | typeof REJECT_ACTION | TicketActionId;
   value: string;
   user: string;
   channel: string;
@@ -101,7 +103,7 @@ function readAction(payload: Record<string, unknown>): SlackAction | null {
   const actions = Array.isArray(payload.actions) ? payload.actions : [];
   const first = record(actions[0]);
   const actionId = first?.action_id;
-  if (actionId !== APPLY_ACTION && actionId !== REJECT_ACTION) return null;
+  if (actionId !== APPLY_ACTION && actionId !== REJECT_ACTION && !isTicketAction(actionId)) return null;
   const value = text(first?.value);
   const user = text(record(payload.user)?.id);
   const channel = text(record(payload.channel)?.id) ?? text(record(payload.container)?.channel_id);

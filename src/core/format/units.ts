@@ -1,9 +1,20 @@
 /** Number formatting for screens. Locale-aware, and honest about what is not known. */
 export const DASH = '—';
 
+const plainFormats = new Map<string, Intl.NumberFormat>();
+
+function plainFormat(locale: string, digits: number): Intl.NumberFormat {
+  const key = `${locale}:${digits}`;
+  const known = plainFormats.get(key);
+  if (known) return known;
+  const made = new Intl.NumberFormat(locale, { maximumFractionDigits: digits, minimumFractionDigits: 0 });
+  plainFormats.set(key, made);
+  return made;
+}
+
 export function formatNumber(value: number | null | undefined, locale: string, digits = 0): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return DASH;
-  return new Intl.NumberFormat(locale, { maximumFractionDigits: digits, minimumFractionDigits: 0 }).format(value);
+  return plainFormat(locale, digits).format(value);
 }
 
 export function formatCompact(value: number | null | undefined, locale: string): string {
@@ -34,6 +45,15 @@ export function formatBytes(value: number | null | undefined, locale: string): s
 export function formatPercent(ratio: number | null | undefined, locale: string, digits = 1): string {
   if (ratio === null || ratio === undefined || !Number.isFinite(ratio)) return DASH;
   return new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: digits }).format(ratio);
+}
+
+export function formatMoney(value: number | null | undefined, currency: string, locale: string): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return DASH;
+  try {
+    return new Intl.NumberFormat(locale, { style: 'currency', currency, maximumFractionDigits: Math.abs(value) >= 100 ? 0 : 2 }).format(value);
+  } catch {
+    return `${value.toFixed(2)} ${currency}`;
+  }
 }
 
 /** `3d 4h`, `12m 5s`, `850ms`: the two largest units are enough to read at a glance. */

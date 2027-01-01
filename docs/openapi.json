@@ -1,0 +1,7318 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "wizmoni API",
+    "version": "v1",
+    "description": "Bots, conversations, tickets and meetings of a wizmoni installation, for the SDKs and for your own code.",
+    "license": {
+      "name": "Apache-2.0",
+      "url": "https://www.apache.org/licenses/LICENSE-2.0"
+    }
+  },
+  "servers": [
+    {
+      "url": "http://localhost:3201",
+      "description": "A server on this machine"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Key"
+    },
+    {
+      "name": "Bots"
+    },
+    {
+      "name": "Sessions"
+    },
+    {
+      "name": "Conversations"
+    },
+    {
+      "name": "Storage"
+    },
+    {
+      "name": "WhatsApp"
+    },
+    {
+      "name": "Slack"
+    },
+    {
+      "name": "Tickets"
+    },
+    {
+      "name": "Meetings"
+    },
+    {
+      "name": "Events"
+    },
+    {
+      "name": "Chat"
+    }
+  ],
+  "paths": {
+    "/v1/key": {
+      "get": {
+        "operationId": "key.get",
+        "tags": [
+          "Key"
+        ],
+        "summary": "See what this key may do",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeyInfo"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/bots": {
+      "get": {
+        "operationId": "bots.list",
+        "tags": [
+          "Bots"
+        ],
+        "summary": "List the bots",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "x-scope": "bots:read",
+        "description": "Needs the `bots:read` permission.",
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BotList"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/bots/{botId}": {
+      "get": {
+        "operationId": "bots.get",
+        "tags": [
+          "Bots"
+        ],
+        "summary": "Get a bot and what it can do",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "x-scope": "bots:read",
+        "description": "Needs the `bots:read` permission.",
+        "parameters": [
+          {
+            "name": "botId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Bot"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/bots/{botId}/ask": {
+      "post": {
+        "operationId": "bots.ask",
+        "tags": [
+          "Bots"
+        ],
+        "summary": "Ask a bot a question",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "x-scope": "bots:ask",
+        "description": "Needs the `bots:ask` permission.",
+        "parameters": [
+          {
+            "name": "botId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Your own id for this request, up to 200 characters. Sent again with the same key within a day, it is answered with the first result and carried out once.",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Answer"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                },
+                "x-event": {
+                  "$ref": "#/components/schemas/AskEvent"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/bots/{botId}/sessions": {
+      "post": {
+        "operationId": "sessions.create",
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "Open a chat session for a signed-in person",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "x-scope": "sessions:write",
+        "description": "Needs the `sessions:write` permission.",
+        "parameters": [
+          {
+            "name": "botId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/bots/{botId}/sessions/{sessionId}": {
+      "delete": {
+        "operationId": "sessions.revoke",
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "Close a chat session",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "x-scope": "sessions:write",
+        "description": "Needs the `sessions:write` permission.",
+        "parameters": [
+          {
+            "name": "botId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/bots/{botId}/users/{userId}/sessions": {
+      "delete": {
+        "operationId": "sessions.revokeUser",
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "Close every chat session of a person",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "x-scope": "sessions:write",
+        "description": "Needs the `sessions:write` permission.",
+        "parameters": [
+          {
+            "name": "botId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionsRevoked"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/bots/{botId}/conversations": {
+      "get": {
+        "operationId": "conversations.list",
+        "tags": [
+          "Conversations"
+        ],
+        "summary": "List conversations",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "x-scope": "conversations:read",
+        "description": "Needs the `conversations:read` permission.",
+        "parameters": [
+          {
+            "name": "botId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "The `next` value of the page before.",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "channel",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "slack",
+                "whatsapp",
+                "meet",
+                "web"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "handoff",
+                "closed"
+              ]
+            }
+          },
+          {
+            "name": "contact",
+            "in": "query",
+            "required": false,
+            "description": "A phone number on WhatsApp, or the id of your own user on the web.",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "description": "Words in the title, the name of the person or the messages.",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "Only conversations in which something was said at this moment or later.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "Only conversations that began before this moment.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/bots/{botId}/conversations/export": {
+      "get": {
+        "operationId": "conversations.export",
+        "tags": [
+          "Conversations"
+        ],
+        "summary": "Read whole conversations, one after the other",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "x-scope": "conversations:read",
+        "description": "Needs the `conversations:read` permission.",
+        "parameters": [
+          {
+            "name": "botId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "channel",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "slack",
+                "whatsapp",
+                "meet",
+                "web"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "handoff",
+                "closed"
+              ]
+            }
+          },
+          {
+            "name": "contact",
+            "in": "query",
+            "required": false,
+            "description": "A phone number on WhatsApp, or the id of your own user on the web.",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "description": "Words in the title, the name of the person or the messages.",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "Only conversations in which something was said at this moment or later.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "Only conversations that began before this moment.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Server-sent events; each `data` line is one JSON object.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                },
+                "x-event": {
+                  "$ref": "#/components/schemas/ExportEvent"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/bots/{botId}/conversations/{conversationId}": {
+      "get": {
+        "operationId": "conversations.get",
+        "tags": [
+          "Conversations"
+        ],
+        "summary": "Get a conversation",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "x-scope": "conversations:read",
+        "description": "Needs the `conversations:read` permission.",
+        "parameters": [
+          {
+            "name": "botId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "conversationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conversation"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "conversations.update",
+        "tags": [
+          "Conversations"
+        ],
+        "summary": "Hand a conversation over, reopen or close it",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "x-scope": "conversations:write",
+        "description": "Needs the `conversations:write` permission.",
+        "parameters": [
+          {
+            "name": "botId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "conversationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConversationUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conversation"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "conversations.delete",
+        "tags": [
+          "Conversations"
+        ],
+        "summary": "Delete a conversation for good",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "x-scope": "conversations:delete",
+        "description": "Needs the `conversations:delete` permission.",
+        "parameters": [
+          {
+            "name": "botId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "conversationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/bots/{botId}/conversations/{conversationId}/messages": {
+      "get": {
+        "operationId": "conversations.messages",
+        "tags": [
+          "Conversations"
+        ],
+        "summary": "List the messages of a conversation",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "x-scope": "conversations:read",
+        "description": "Needs the `conversations:read` permission.",
+        "parameters": [
+          {
+            "name": "botId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "conversationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "The `next` value of the page before.",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "description": "`asc`: oldest first. `desc`: newest first.",
+            "schema": {
+              "default": "asc",
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessagePage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "conversations.reply",
+        "tags": [
+          "Conversations"
+        ],
+        "summary": "Answer as a person of the team",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "x-scope": "conversations:write",
+        "description": "Needs the `conversations:write` permission.",
+        "parameters": [
+          {
+            "name": "botId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "conversationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Your own id for this request, up to 200 characters. Sent again with the same key within a day, it is answered with the first result and carried out once.",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplyInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/bots/{botId}/conversations/{conversationId}/events": {
+      "get": {
+        "operationId": "conversations.listen",
+        "tags": [
+          "Conversations"
+        ],
+        "summary": "Follow a conversation as it happens",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "x-scope": "conversations:read",
+        "description": "Needs the `conversations:read` permission.",
+        "parameters": [
+          {
+            "name": "botId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "conversationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Server-sent events; each `data` line is one JSON object.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                },
+                "x-event": {
+                  "$ref": "#/components/schemas/ConversationEvent"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/bots/{botId}/contacts/{contactId}": {
+      "delete": {
+        "operationId": "contacts.delete",
+        "tags": [
+          "Conversations"
+        ],
+        "summary": "Delete everything a bot knows about a person",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "x-scope": "conversations:delete",
+        "description": "Needs the `conversations:delete` permission.",
+        "parameters": [
+          {
+            "name": "botId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "contactId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "tickets",
+            "in": "query",
+            "required": false,
+            "description": "Delete the tickets opened from these conversations as well. Needs `tickets:write` too.",
+            "schema": {
+              "default": "false",
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactDeleted"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/bots/{botId}/storage": {
+      "get": {
+        "operationId": "storage.get",
+        "tags": [
+          "Storage"
+        ],
+        "summary": "See how conversations are kept",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "x-scope": "storage:read",
+        "description": "Needs the `storage:read` permission.",
+        "parameters": [
+          {
+            "name": "botId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BotStorage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "storage.update",
+        "tags": [
+          "Storage"
+        ],
+        "summary": "Change how conversations are kept",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "x-scope": "storage:write",
+        "description": "Needs the `storage:write` permission.",
+        "parameters": [
+          {
+            "name": "botId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BotStorageUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BotStorage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/bots/{botId}/whatsapp/messages": {
+      "post": {
+        "operationId": "whatsapp.send",
+        "tags": [
+          "WhatsApp"
+        ],
+        "summary": "Send a WhatsApp message",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "x-scope": "whatsapp:send",
+        "description": "Needs the `whatsapp:send` permission.",
+        "parameters": [
+          {
+            "name": "botId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Your own id for this request, up to 200 characters. Sent again with the same key within a day, it is answered with the first result and carried out once.",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WhatsAppInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatsAppSent"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/bots/{botId}/slack/messages": {
+      "post": {
+        "operationId": "slack.post",
+        "tags": [
+          "Slack"
+        ],
+        "summary": "Post a message in Slack",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "x-scope": "slack:send",
+        "description": "Needs the `slack:send` permission.",
+        "parameters": [
+          {
+            "name": "botId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Your own id for this request, up to 200 characters. Sent again with the same key within a day, it is answered with the first result and carried out once.",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoticeInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Notice"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/bots/{botId}/slack/messages/{noticeId}": {
+      "patch": {
+        "operationId": "slack.update",
+        "tags": [
+          "Slack"
+        ],
+        "summary": "Change a message posted in Slack",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "x-scope": "slack:send",
+        "description": "Needs the `slack:send` permission.",
+        "parameters": [
+          {
+            "name": "botId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "noticeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoticeUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Notice"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/bots/{botId}/tickets": {
+      "get": {
+        "operationId": "tickets.list",
+        "tags": [
+          "Tickets"
+        ],
+        "summary": "List tickets",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "x-scope": "tickets:read",
+        "description": "Needs the `tickets:read` permission.",
+        "parameters": [
+          {
+            "name": "botId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "The `next` value of the page before.",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "in_progress",
+                "resolved"
+              ]
+            }
+          },
+          {
+            "name": "reference",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "tickets.create",
+        "tags": [
+          "Tickets"
+        ],
+        "summary": "Open a ticket in Slack",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "x-scope": "tickets:write",
+        "description": "Needs the `tickets:write` permission.",
+        "parameters": [
+          {
+            "name": "botId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Your own id for this request, up to 200 characters. Sent again with the same key within a day, it is answered with the first result and carried out once.",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TicketInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ticket"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/bots/{botId}/tickets/{ticketId}": {
+      "get": {
+        "operationId": "tickets.get",
+        "tags": [
+          "Tickets"
+        ],
+        "summary": "Get a ticket",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "x-scope": "tickets:read",
+        "description": "Needs the `tickets:read` permission.",
+        "parameters": [
+          {
+            "name": "botId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "ticketId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ticket"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "tickets.update",
+        "tags": [
+          "Tickets"
+        ],
+        "summary": "Change a ticket",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "x-scope": "tickets:write",
+        "description": "Needs the `tickets:write` permission.",
+        "parameters": [
+          {
+            "name": "botId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "ticketId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TicketUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ticket"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/bots/{botId}/tickets/{ticketId}/entries": {
+      "get": {
+        "operationId": "tickets.entries",
+        "tags": [
+          "Tickets"
+        ],
+        "summary": "List the comments and changes of a ticket",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "x-scope": "tickets:read",
+        "description": "Needs the `tickets:read` permission.",
+        "parameters": [
+          {
+            "name": "botId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "ticketId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "The `next` value of the page before.",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "description": "`asc`: oldest first. `desc`: newest first.",
+            "schema": {
+              "default": "asc",
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketEntryPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "tickets.comment",
+        "tags": [
+          "Tickets"
+        ],
+        "summary": "Comment on a ticket",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "x-scope": "tickets:write",
+        "description": "Needs the `tickets:write` permission.",
+        "parameters": [
+          {
+            "name": "botId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "ticketId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Your own id for this request, up to 200 characters. Sent again with the same key within a day, it is answered with the first result and carried out once.",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TicketCommentInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketEntry"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/bots/{botId}/meetings": {
+      "get": {
+        "operationId": "meetings.list",
+        "tags": [
+          "Meetings"
+        ],
+        "summary": "List meetings",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "x-scope": "meetings:read",
+        "description": "Needs the `meetings:read` permission.",
+        "parameters": [
+          {
+            "name": "botId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "The `next` value of the page before.",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "scheduled",
+                "joining",
+                "waiting",
+                "in_call",
+                "ended",
+                "failed"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "meetings.create",
+        "tags": [
+          "Meetings"
+        ],
+        "summary": "Send the bot to a meeting",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "x-scope": "meetings:write",
+        "description": "Needs the `meetings:write` permission.",
+        "parameters": [
+          {
+            "name": "botId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Your own id for this request, up to 200 characters. Sent again with the same key within a day, it is answered with the first result and carried out once.",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeetingInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Meeting"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/bots/{botId}/meetings/{meetingId}": {
+      "get": {
+        "operationId": "meetings.get",
+        "tags": [
+          "Meetings"
+        ],
+        "summary": "Get a meeting with its transcript and notes",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "x-scope": "meetings:read",
+        "description": "Needs the `meetings:read` permission.",
+        "parameters": [
+          {
+            "name": "botId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "meetingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingDetail"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/bots/{botId}/meetings/{meetingId}/leave": {
+      "post": {
+        "operationId": "meetings.leave",
+        "tags": [
+          "Meetings"
+        ],
+        "summary": "Leave a meeting, or call off a planned one",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "x-scope": "meetings:write",
+        "description": "Needs the `meetings:write` permission.",
+        "parameters": [
+          {
+            "name": "botId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "meetingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Meeting"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/bots/{botId}/meetings/{meetingId}/report": {
+      "post": {
+        "operationId": "meetings.report",
+        "tags": [
+          "Meetings"
+        ],
+        "summary": "Write the notes of a meeting, or write them again",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "x-scope": "meetings:write",
+        "description": "Needs the `meetings:write` permission.",
+        "parameters": [
+          {
+            "name": "botId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "meetingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Your own id for this request, up to 200 characters. Sent again with the same key within a day, it is answered with the first result and carried out once.",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingDetail"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/bots/{botId}/meetings/{meetingId}/items/{itemId}": {
+      "patch": {
+        "operationId": "meetings.item",
+        "tags": [
+          "Meetings"
+        ],
+        "summary": "Tick an action item",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "x-scope": "meetings:write",
+        "description": "Needs the `meetings:write` permission.",
+        "parameters": [
+          {
+            "name": "botId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "meetingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActionItemUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/events": {
+      "get": {
+        "operationId": "events.list",
+        "tags": [
+          "Events"
+        ],
+        "summary": "Read what happened",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "x-scope": "events:read",
+        "description": "Needs the `events:read` permission.",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "Go on after this event. Left out: from now on.",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,19}$"
+            }
+          },
+          {
+            "name": "types",
+            "in": "query",
+            "required": false,
+            "description": "Any of message.created, message.updated, conversation.updated, conversation.deleted, ticket.created, ticket.updated, ticket.commented, meeting.updated, separated by commas. Left out: all that the key may read. Events about conversations, tickets and meetings also need the permission to read those.",
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          {
+            "name": "bot",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/events/stream": {
+      "get": {
+        "operationId": "events.listen",
+        "tags": [
+          "Events"
+        ],
+        "summary": "Follow what happens",
+        "security": [
+          {
+            "secretKey": []
+          }
+        ],
+        "x-scope": "events:read",
+        "description": "Needs the `events:read` permission.",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "Go on after this event. Left out: from now on.",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,19}$"
+            }
+          },
+          {
+            "name": "types",
+            "in": "query",
+            "required": false,
+            "description": "Any of message.created, message.updated, conversation.updated, conversation.deleted, ticket.created, ticket.updated, ticket.commented, meeting.updated, separated by commas. Left out: all that the key may read. Events about conversations, tickets and meetings also need the permission to read those.",
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          {
+            "name": "bot",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Server-sent events; each `data` line is one JSON object.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                },
+                "x-event": {
+                  "$ref": "#/components/schemas/BotEvent"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/chat/{botId}/config": {
+      "get": {
+        "operationId": "chat.config",
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Get what a page needs to show the chat",
+        "security": [
+          {
+            "publishableKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "botId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatConfig"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/chat/{botId}/sessions": {
+      "post": {
+        "operationId": "chat.start",
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Open a chat for an anonymous visitor",
+        "security": [
+          {
+            "publishableKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "botId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatStart"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatSession"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/chat/session": {
+      "get": {
+        "operationId": "chat.session",
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Check a chat session",
+        "security": [
+          {
+            "chatSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatSessionInfo"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "chat.end",
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Close this chat session",
+        "security": [
+          {
+            "chatSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/chat/session/renew": {
+      "post": {
+        "operationId": "chat.renew",
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Get a new token for an anonymous visitor's chat",
+        "security": [
+          {
+            "chatSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatSession"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/chat/conversations": {
+      "get": {
+        "operationId": "chat.conversations",
+        "tags": [
+          "Chat"
+        ],
+        "summary": "List this person's conversations",
+        "security": [
+          {
+            "chatSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "The `next` value of the page before.",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatConversationPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/chat/conversations/{conversationId}/messages": {
+      "get": {
+        "operationId": "chat.messages",
+        "tags": [
+          "Chat"
+        ],
+        "summary": "List the messages of a conversation",
+        "security": [
+          {
+            "chatSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "conversationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "The `next` value of the page before.",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "description": "`asc`: oldest first. `desc`: newest first.",
+            "schema": {
+              "default": "asc",
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessagePage"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/chat/messages": {
+      "post": {
+        "operationId": "chat.send",
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Send a message and get the answer as it is written",
+        "security": [
+          {
+            "chatSession": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatSend"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "message": {
+                    "$ref": "#/components/schemas/ChatSend"
+                  },
+                  "files": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "binary"
+                    }
+                  }
+                },
+                "required": [
+                  "message"
+                ]
+              },
+              "encoding": {
+                "message": {
+                  "contentType": "application/json"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Server-sent events; each `data` line is one JSON object.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                },
+                "x-event": {
+                  "$ref": "#/components/schemas/ChatEvent"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/chat/conversations/{conversationId}/events": {
+      "get": {
+        "operationId": "chat.listen",
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Follow a conversation as it happens",
+        "security": [
+          {
+            "chatSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "conversationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Server-sent events; each `data` line is one JSON object.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                },
+                "x-event": {
+                  "$ref": "#/components/schemas/ChatEvent"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/chat/conversations/{conversationId}/person": {
+      "post": {
+        "operationId": "chat.person",
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Ask for a person",
+        "security": [
+          {
+            "chatSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "conversationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatConversation"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/chat/conversations/{conversationId}/close": {
+      "post": {
+        "operationId": "chat.close",
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Finish a conversation",
+        "security": [
+          {
+            "chatSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "conversationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatConversation"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/chat/messages/{messageId}/rating": {
+      "post": {
+        "operationId": "chat.rate",
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Rate an answer",
+        "security": [
+          {
+            "chatSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "messageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatRating"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/chat/files/{fileId}": {
+      "get": {
+        "operationId": "chat.file",
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Get a file sent in the chat",
+        "security": [
+          {
+            "chatSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "fileId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file.",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Refused.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "secretKey": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "A secret key (wzsk_…). Only from a server, never from a page."
+      },
+      "publishableKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Wizmoni-Key",
+        "description": "A publishable key (wzpk_…). Works only from the sites it lists."
+      },
+      "chatSession": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "The token of a chat session (wzcs_…)."
+      }
+    },
+    "schemas": {
+      "Problem": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "invalid_request",
+                  "authentication",
+                  "permission",
+                  "not_found",
+                  "conflict",
+                  "rate_limit",
+                  "channel",
+                  "server"
+                ]
+              },
+              "code": {
+                "type": "string",
+                "enum": [
+                  "invalid_json",
+                  "invalid_parameter",
+                  "invalid_file",
+                  "key_missing",
+                  "key_invalid",
+                  "key_expired",
+                  "key_revoked",
+                  "session_missing",
+                  "session_invalid",
+                  "session_expired",
+                  "secret_key_in_browser",
+                  "origin_not_allowed",
+                  "network_not_allowed",
+                  "scope_missing",
+                  "room_not_allowed",
+                  "contact_not_allowed",
+                  "sign_in_required",
+                  "feature_off",
+                  "route_not_found",
+                  "bot_not_found",
+                  "conversation_not_found",
+                  "message_not_found",
+                  "file_not_found",
+                  "session_not_found",
+                  "ticket_not_found",
+                  "meeting_not_found",
+                  "action_item_not_found",
+                  "method_not_allowed",
+                  "bot_paused",
+                  "channel_not_ready",
+                  "conversation_busy",
+                  "conversation_closed",
+                  "idempotency_mismatch",
+                  "request_in_progress",
+                  "whatsapp_window_closed",
+                  "meeting_conflict",
+                  "reference_taken",
+                  "too_large",
+                  "unsupported_media_type",
+                  "rate_limited",
+                  "daily_limit",
+                  "internal",
+                  "answer_failed",
+                  "channel_failed",
+                  "assistant_not_ready",
+                  "unavailable"
+                ]
+              },
+              "message": {
+                "type": "string"
+              },
+              "param": {
+                "description": "The part of the request the problem is about.",
+                "type": "string"
+              },
+              "detail": {
+                "description": "What Slack, WhatsApp, the meeting service or the assistant said.",
+                "type": "string"
+              },
+              "requestId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "code",
+              "message",
+              "requestId"
+            ]
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "Done": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ]
+      },
+      "Scope": {
+        "type": "string",
+        "enum": [
+          "bots:read",
+          "bots:ask",
+          "sessions:write",
+          "conversations:read",
+          "conversations:write",
+          "conversations:delete",
+          "storage:read",
+          "storage:write",
+          "whatsapp:send",
+          "slack:send",
+          "tickets:read",
+          "tickets:write",
+          "meetings:read",
+          "meetings:write",
+          "events:read"
+        ]
+      },
+      "KeyInfo": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Scope"
+            }
+          },
+          "allBots": {
+            "type": "boolean"
+          },
+          "botIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "expiresAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "ISO 8601, in UTC."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "server": {
+            "type": "object",
+            "properties": {
+              "version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "version"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "hint",
+          "scopes",
+          "allBots",
+          "botIds",
+          "expiresAt",
+          "server"
+        ]
+      },
+      "ChannelType": {
+        "type": "string",
+        "enum": [
+          "slack",
+          "whatsapp",
+          "meet",
+          "web"
+        ]
+      },
+      "Channel": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/ChannelType"
+          },
+          "label": {
+            "type": "string",
+            "description": "The Slack workspace, the WhatsApp number or the meeting service."
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "idle",
+              "connected",
+              "error"
+            ]
+          },
+          "can": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "chat",
+                "sessions",
+                "files",
+                "rating",
+                "person",
+                "text",
+                "media",
+                "buttons",
+                "list",
+                "link",
+                "location",
+                "template",
+                "notice",
+                "ticket",
+                "join",
+                "schedule",
+                "speak",
+                "transcript",
+                "report"
+              ]
+            }
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "label",
+          "enabled",
+          "status",
+          "can"
+        ]
+      },
+      "Bot": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "audience": {
+            "type": "string",
+            "enum": [
+              "internal",
+              "external"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "language": {
+            "type": "string",
+            "description": "A language code, or `auto` when the bot follows the person."
+          },
+          "channels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Channel"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "audience",
+          "enabled",
+          "language",
+          "channels"
+        ]
+      },
+      "BotList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Bot"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "Source": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "url"
+        ]
+      },
+      "AnswerUsage": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "inputTokens": {
+            "type": "integer"
+          },
+          "outputTokens": {
+            "type": "integer"
+          },
+          "milliseconds": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "model",
+          "inputTokens",
+          "outputTokens",
+          "milliseconds"
+        ]
+      },
+      "Answer": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Markdown."
+          },
+          "handedOff": {
+            "type": "boolean",
+            "description": "The bot left this to a person."
+          },
+          "handoffReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Source"
+            }
+          },
+          "usage": {
+            "$ref": "#/components/schemas/AnswerUsage"
+          }
+        },
+        "required": [
+          "text",
+          "handedOff",
+          "handoffReason",
+          "sources",
+          "usage"
+        ]
+      },
+      "AskInput": {
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2500000
+          },
+          "history": {
+            "default": [],
+            "description": "Earlier turns, oldest first. When they are more than the model of the bot can read at once, the oldest are left out.",
+            "maxItems": 400,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "user",
+                    "assistant"
+                  ]
+                },
+                "content": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2500000
+                }
+              },
+              "required": [
+                "role",
+                "content"
+              ]
+            }
+          },
+          "project": {
+            "description": "The slug of the project the question is about.",
+            "type": "string",
+            "maxLength": 120
+          },
+          "user": {
+            "description": "Whose question it is. Counts towards that person's daily limit.",
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@+-]{0,127}$"
+              },
+              "name": {
+                "default": "",
+                "type": "string",
+                "maxLength": 120
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "attributes": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,39}$"
+            },
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "description": "Up to 20 short facts, such as a plan or a customer number."
+          },
+          "length": {
+            "description": "Overrides the bot's answer length for this question.",
+            "type": "string",
+            "enum": [
+              "short",
+              "medium",
+              "long"
+            ]
+          },
+          "stream": {
+            "default": false,
+            "description": "Answer as server-sent events of type AskEvent.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "question"
+        ]
+      },
+      "AskEvent": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "activity"
+              },
+              "activity": {
+                "type": "string",
+                "enum": [
+                  "thinking",
+                  "reading"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "activity"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "delta"
+              },
+              "text": {
+                "type": "string",
+                "description": "The next piece of the answer."
+              }
+            },
+            "required": [
+              "type",
+              "text"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "answer"
+              },
+              "answer": {
+                "$ref": "#/components/schemas/Answer"
+              }
+            },
+            "required": [
+              "type",
+              "answer"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "error"
+              },
+              "error": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "invalid_request",
+                      "authentication",
+                      "permission",
+                      "not_found",
+                      "conflict",
+                      "rate_limit",
+                      "channel",
+                      "server"
+                    ]
+                  },
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "invalid_json",
+                      "invalid_parameter",
+                      "invalid_file",
+                      "key_missing",
+                      "key_invalid",
+                      "key_expired",
+                      "key_revoked",
+                      "session_missing",
+                      "session_invalid",
+                      "session_expired",
+                      "secret_key_in_browser",
+                      "origin_not_allowed",
+                      "network_not_allowed",
+                      "scope_missing",
+                      "room_not_allowed",
+                      "contact_not_allowed",
+                      "sign_in_required",
+                      "feature_off",
+                      "route_not_found",
+                      "bot_not_found",
+                      "conversation_not_found",
+                      "message_not_found",
+                      "file_not_found",
+                      "session_not_found",
+                      "ticket_not_found",
+                      "meeting_not_found",
+                      "action_item_not_found",
+                      "method_not_allowed",
+                      "bot_paused",
+                      "channel_not_ready",
+                      "conversation_busy",
+                      "conversation_closed",
+                      "idempotency_mismatch",
+                      "request_in_progress",
+                      "whatsapp_window_closed",
+                      "meeting_conflict",
+                      "reference_taken",
+                      "too_large",
+                      "unsupported_media_type",
+                      "rate_limited",
+                      "daily_limit",
+                      "internal",
+                      "answer_failed",
+                      "channel_failed",
+                      "assistant_not_ready",
+                      "unavailable"
+                    ]
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "code",
+                  "message"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "error"
+            ]
+          }
+        ]
+      },
+      "ConversationStatus": {
+        "type": "string",
+        "enum": [
+          "open",
+          "handoff",
+          "closed"
+        ]
+      },
+      "Conversation": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "botId": {
+            "type": "string"
+          },
+          "channel": {
+            "$ref": "#/components/schemas/ChannelType"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ConversationStatus"
+          },
+          "title": {
+            "type": "string"
+          },
+          "contact": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          },
+          "messageCount": {
+            "type": "integer"
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "ISO 8601, in UTC."
+          },
+          "lastMessageAt": {
+            "type": "string",
+            "description": "ISO 8601, in UTC."
+          }
+        },
+        "required": [
+          "id",
+          "botId",
+          "channel",
+          "status",
+          "title",
+          "contact",
+          "messageCount",
+          "createdAt",
+          "lastMessageAt"
+        ]
+      },
+      "ConversationPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Conversation"
+            }
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ]
+      },
+      "FileInfo": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "mediaType": {
+            "type": "string"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "image",
+              "document",
+              "audio",
+              "video",
+              "other"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "mediaType",
+          "size",
+          "kind"
+        ]
+      },
+      "Message": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "conversationId": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "user",
+              "assistant",
+              "agent",
+              "event"
+            ],
+            "description": "`assistant` is the bot, `agent` a person from the team, `event` something that happened, such as a hand-off."
+          },
+          "author": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string",
+            "description": "Markdown for the assistant and the team."
+          },
+          "event": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "greeting",
+                  "handoff",
+                  "reopened",
+                  "closed",
+                  "undelivered",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FileInfo"
+            }
+          },
+          "delivery": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "sent",
+                  "delivered",
+                  "read",
+                  "failed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "WhatsApp only."
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "up",
+                  "down"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "ISO 8601, in UTC."
+          }
+        },
+        "required": [
+          "id",
+          "conversationId",
+          "role",
+          "author",
+          "text",
+          "event",
+          "files",
+          "delivery",
+          "rating",
+          "createdAt"
+        ]
+      },
+      "MessagePage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Message"
+            }
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ]
+      },
+      "ReplyInput": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "author": {
+            "default": "",
+            "description": "Who answers, as the other side sees it.",
+            "type": "string",
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "ConversationUpdate": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/ConversationStatus"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "ConversationEvent": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "conversation"
+              },
+              "conversation": {
+                "$ref": "#/components/schemas/Conversation"
+              }
+            },
+            "required": [
+              "type",
+              "conversation"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "message"
+              },
+              "message": {
+                "$ref": "#/components/schemas/Message"
+              }
+            },
+            "required": [
+              "type",
+              "message"
+            ]
+          }
+        ]
+      },
+      "ExportEvent": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "conversation"
+              },
+              "conversation": {
+                "$ref": "#/components/schemas/Conversation"
+              }
+            },
+            "required": [
+              "type",
+              "conversation"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "messages"
+              },
+              "messages": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            },
+            "required": [
+              "type",
+              "messages"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "done"
+              },
+              "conversations": {
+                "type": "integer"
+              },
+              "messages": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "type",
+              "conversations",
+              "messages"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "error"
+              },
+              "error": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "invalid_request",
+                      "authentication",
+                      "permission",
+                      "not_found",
+                      "conflict",
+                      "rate_limit",
+                      "channel",
+                      "server"
+                    ]
+                  },
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "invalid_json",
+                      "invalid_parameter",
+                      "invalid_file",
+                      "key_missing",
+                      "key_invalid",
+                      "key_expired",
+                      "key_revoked",
+                      "session_missing",
+                      "session_invalid",
+                      "session_expired",
+                      "secret_key_in_browser",
+                      "origin_not_allowed",
+                      "network_not_allowed",
+                      "scope_missing",
+                      "room_not_allowed",
+                      "contact_not_allowed",
+                      "sign_in_required",
+                      "feature_off",
+                      "route_not_found",
+                      "bot_not_found",
+                      "conversation_not_found",
+                      "message_not_found",
+                      "file_not_found",
+                      "session_not_found",
+                      "ticket_not_found",
+                      "meeting_not_found",
+                      "action_item_not_found",
+                      "method_not_allowed",
+                      "bot_paused",
+                      "channel_not_ready",
+                      "conversation_busy",
+                      "conversation_closed",
+                      "idempotency_mismatch",
+                      "request_in_progress",
+                      "whatsapp_window_closed",
+                      "meeting_conflict",
+                      "reference_taken",
+                      "too_large",
+                      "unsupported_media_type",
+                      "rate_limited",
+                      "daily_limit",
+                      "internal",
+                      "answer_failed",
+                      "channel_failed",
+                      "assistant_not_ready",
+                      "unavailable"
+                    ]
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "code",
+                  "message"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "error"
+            ]
+          }
+        ]
+      },
+      "ContactDeleted": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "conversations": {
+            "type": "integer"
+          },
+          "tickets": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ok",
+          "conversations",
+          "tickets"
+        ]
+      },
+      "ConversationDatabase": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "postgres",
+              "clickhouse"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "new",
+              "ready",
+              "error"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "status"
+        ]
+      },
+      "BotStorage": {
+        "type": "object",
+        "properties": {
+          "keep": {
+            "type": "string",
+            "enum": [
+              "all",
+              "needed"
+            ],
+            "description": "`all`: conversations are kept. `needed`: their messages are deleted once the person has been quiet for `quietHours`."
+          },
+          "quietHours": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 720,
+            "description": "Counts with `needed`."
+          },
+          "days": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3650,
+            "description": "Counts with `all`: older messages are deleted everywhere. `0` keeps them always."
+          },
+          "localDays": {
+            "type": "integer",
+            "minimum": 7,
+            "maximum": 365,
+            "description": "Counts with a database of your own: how many days of messages wizmoni holds as well. Older ones are only there."
+          },
+          "mask": {
+            "type": "boolean",
+            "description": "Card and account numbers, national ids and passwords are hidden before a message is stored."
+          },
+          "database": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConversationDatabase"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`null`: only in wizmoni."
+          },
+          "databases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConversationDatabase"
+            },
+            "description": "What `databaseId` can be set to."
+          },
+          "held": {
+            "type": "object",
+            "properties": {
+              "conversations": {
+                "type": "integer"
+              },
+              "messages": {
+                "type": "integer"
+              },
+              "estimated": {
+                "type": "boolean",
+                "description": "`true`: there are very many, so the numbers are estimates."
+              },
+              "oldestAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "description": "ISO 8601, in UTC."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "conversations",
+              "messages",
+              "estimated",
+              "oldestAt"
+            ],
+            "description": "What wizmoni itself holds now."
+          },
+          "waiting": {
+            "type": "integer",
+            "description": "Conversations with something that is still to be written to the database."
+          }
+        },
+        "required": [
+          "keep",
+          "quietHours",
+          "days",
+          "localDays",
+          "mask",
+          "database",
+          "databases",
+          "held",
+          "waiting"
+        ]
+      },
+      "BotStorageUpdate": {
+        "type": "object",
+        "properties": {
+          "keep": {
+            "type": "string",
+            "enum": [
+              "all",
+              "needed"
+            ],
+            "description": "`all`: conversations are kept. `needed`: their messages are deleted once the person has been quiet for `quietHours`."
+          },
+          "quietHours": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 720,
+            "description": "Counts with `needed`."
+          },
+          "days": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3650,
+            "description": "Counts with `all`: older messages are deleted everywhere. `0` keeps them always."
+          },
+          "localDays": {
+            "type": "integer",
+            "minimum": 7,
+            "maximum": 365,
+            "description": "Counts with a database of your own: how many days of messages wizmoni holds as well. Older ones are only there."
+          },
+          "mask": {
+            "type": "boolean",
+            "description": "Card and account numbers, national ids and passwords are hidden before a message is stored."
+          },
+          "databaseId": {
+            "description": "`null`: only in wizmoni.",
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "leaving": {
+            "default": "bring",
+            "description": "What happens to the database the bot leaves. `bring`: what is only there comes back. `delete`: it comes back and is deleted there. `leave`: it stays there, and wizmoni no longer shows it.",
+            "type": "string",
+            "enum": [
+              "bring",
+              "delete",
+              "leave"
+            ]
+          }
+        }
+      },
+      "SessionInput": {
+        "type": "object",
+        "properties": {
+          "publishableKey": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 200,
+            "description": "The key your page uses."
+          },
+          "user": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@+-]{0,127}$",
+                "description": "Your own id for the person. Their conversations follow it from device to device."
+              },
+              "name": {
+                "default": "",
+                "type": "string",
+                "maxLength": 120
+              },
+              "email": {
+                "default": "",
+                "type": "string",
+                "maxLength": 200
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "attributes": {
+            "description": "Facts the assistant may use, such as a plan or a customer number.",
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,39}$"
+            },
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            }
+          },
+          "ttlSeconds": {
+            "default": 3600,
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 86400
+          }
+        },
+        "required": [
+          "publishableKey",
+          "user"
+        ]
+      },
+      "Session": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "description": "ISO 8601, in UTC."
+          },
+          "botId": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "token",
+          "expiresAt",
+          "botId",
+          "userId"
+        ]
+      },
+      "SessionsRevoked": {
+        "type": "object",
+        "properties": {
+          "revoked": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revoked"
+        ]
+      },
+      "WhatsAppContent": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "text"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              }
+            },
+            "required": [
+              "type",
+              "text"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "media"
+              },
+              "media": {
+                "type": "string",
+                "enum": [
+                  "image",
+                  "video",
+                  "document",
+                  "audio"
+                ]
+              },
+              "url": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "caption": {
+                "type": "string",
+                "maxLength": 1024
+              },
+              "filename": {
+                "type": "string",
+                "maxLength": 240
+              }
+            },
+            "required": [
+              "type",
+              "media",
+              "url"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "buttons"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
+              },
+              "buttons": {
+                "minItems": 1,
+                "maxItems": 3,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 20
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "label"
+                  ]
+                }
+              },
+              "header": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "const": "text"
+                      },
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 60
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "text"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "image",
+                          "video",
+                          "document"
+                        ]
+                      },
+                      "url": {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      "filename": {
+                        "type": "string",
+                        "maxLength": 240
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "url"
+                    ]
+                  }
+                ],
+                "description": "Shown above the text."
+              },
+              "footer": {
+                "type": "string",
+                "maxLength": 60
+              }
+            },
+            "required": [
+              "type",
+              "text",
+              "buttons"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "list"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "button": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 20,
+                "description": "The words on the button that opens the list."
+              },
+              "sections": {
+                "minItems": 1,
+                "maxItems": 10,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 24
+                    },
+                    "rows": {
+                      "minItems": 1,
+                      "maxItems": 10,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          },
+                          "label": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 24
+                          },
+                          "description": {
+                            "default": "",
+                            "type": "string",
+                            "maxLength": 72
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "label"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "rows"
+                  ]
+                }
+              },
+              "header": {
+                "type": "string",
+                "maxLength": 60
+              },
+              "footer": {
+                "type": "string",
+                "maxLength": 60
+              }
+            },
+            "required": [
+              "type",
+              "text",
+              "button",
+              "sections"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "link"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 20
+              },
+              "url": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "header": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "const": "text"
+                      },
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 60
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "text"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "image",
+                          "video",
+                          "document"
+                        ]
+                      },
+                      "url": {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      "filename": {
+                        "type": "string",
+                        "maxLength": 240
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "url"
+                    ]
+                  }
+                ],
+                "description": "Shown above the text."
+              },
+              "footer": {
+                "type": "string",
+                "maxLength": 60
+              }
+            },
+            "required": [
+              "type",
+              "text",
+              "label",
+              "url"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "location"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
+              }
+            },
+            "required": [
+              "type",
+              "text"
+            ],
+            "description": "Asks the person to share where they are."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "template"
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z0-9_]{1,512}$"
+              },
+              "language": {
+                "type": "string",
+                "pattern": "^[a-z]{2,3}(?:_[A-Z]{2})?$"
+              },
+              "values": {
+                "default": [],
+                "description": "What fills the text: a list for {{1}}, {{2}} …, or an object for named places such as {{first_name}}.",
+                "anyOf": [
+                  {
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1024
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_]{0,59}$"
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1024
+                    }
+                  }
+                ]
+              },
+              "header": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "const": "text"
+                      },
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 60
+                      },
+                      "name": {
+                        "description": "The name of the place, for a template with named places.",
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_]{0,59}$"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "text"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "image",
+                          "video",
+                          "document"
+                        ]
+                      },
+                      "url": {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      "filename": {
+                        "type": "string",
+                        "maxLength": 240
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "url"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "const": "location"
+                      },
+                      "latitude": {
+                        "type": "number",
+                        "minimum": -90,
+                        "maximum": 90
+                      },
+                      "longitude": {
+                        "type": "number",
+                        "minimum": -180,
+                        "maximum": 180
+                      },
+                      "name": {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "address": {
+                        "type": "string",
+                        "maxLength": 500
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "latitude",
+                      "longitude"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "const": "product"
+                      },
+                      "catalogId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      },
+                      "productId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "catalogId",
+                      "productId"
+                    ]
+                  }
+                ],
+                "description": "The photo, video or document of the header, the word that fills a text header, a place on the map or a product."
+              },
+              "buttons": {
+                "default": [],
+                "description": "Only the buttons with a changing part.",
+                "maxItems": 10,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "index": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9,
+                      "description": "Its place on the template, from 0."
+                    },
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "link",
+                        "reply",
+                        "copy",
+                        "form",
+                        "catalog",
+                        "products"
+                      ]
+                    },
+                    "value": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000,
+                      "description": "The end of the link, the id you get back, the code to copy, the token of the form, or the product whose photo is shown."
+                    },
+                    "name": {
+                      "description": "The name of the place in the link, for a template with named places.",
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_]{0,59}$"
+                    },
+                    "sections": {
+                      "description": "The products behind a `products` button.",
+                      "minItems": 1,
+                      "maxItems": 10,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "title": {
+                            "default": "",
+                            "type": "string",
+                            "maxLength": 24
+                          },
+                          "items": {
+                            "minItems": 1,
+                            "maxItems": 30,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            }
+                          }
+                        },
+                        "required": [
+                          "items"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "index",
+                    "type",
+                    "value"
+                  ]
+                }
+              },
+              "cards": {
+                "description": "The cards of a carousel, in the order of the template.",
+                "minItems": 2,
+                "maxItems": 10,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "image",
+                        "video"
+                      ]
+                    },
+                    "url": {
+                      "type": "string",
+                      "maxLength": 2000
+                    },
+                    "values": {
+                      "default": [],
+                      "description": "What fills the text of the card.",
+                      "anyOf": [
+                        {
+                          "maxItems": 50,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 1024
+                          }
+                        },
+                        {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9_]{0,59}$"
+                          },
+                          "additionalProperties": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 1024
+                          }
+                        }
+                      ]
+                    },
+                    "buttons": {
+                      "default": [],
+                      "description": "Only the buttons with a changing part.",
+                      "maxItems": 2,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "index": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9,
+                            "description": "Its place on the template, from 0."
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "link",
+                              "reply"
+                            ]
+                          },
+                          "value": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 2000
+                          },
+                          "name": {
+                            "description": "The name of the place in the link, for a template with named places.",
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9_]{0,59}$"
+                          }
+                        },
+                        "required": [
+                          "index",
+                          "type",
+                          "value"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "url"
+                  ]
+                }
+              },
+              "offerEndsAt": {
+                "description": "When a limited-time offer ends.",
+                "type": "string",
+                "format": "date-time"
+              },
+              "code": {
+                "description": "The one-time code of an authentication template.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 15
+              },
+              "preview": {
+                "default": "",
+                "description": "The words to keep in the conversation; the template name when empty.",
+                "type": "string",
+                "maxLength": 1024
+              }
+            },
+            "required": [
+              "type",
+              "name",
+              "language"
+            ]
+          }
+        ]
+      },
+      "WhatsAppInput": {
+        "type": "object",
+        "properties": {
+          "to": {
+            "description": "The number with its country code.",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "description": "How the conversation is listed.",
+            "type": "string",
+            "maxLength": 120
+          },
+          "message": {
+            "$ref": "#/components/schemas/WhatsAppContent"
+          },
+          "channelId": {
+            "description": "Which number to send from, when the bot has more than one.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "ignoreWindow": {
+            "default": false,
+            "description": "Send even when no message from the person was seen in the last 24 hours.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "to",
+          "message"
+        ]
+      },
+      "WhatsAppSent": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "$ref": "#/components/schemas/Message"
+          },
+          "conversationId": {
+            "type": "string"
+          },
+          "providerId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "windowClosesAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "ISO 8601, in UTC."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "message",
+          "conversationId",
+          "providerId",
+          "windowClosesAt"
+        ]
+      },
+      "NoticeInput": {
+        "type": "object",
+        "properties": {
+          "room": {
+            "description": "The Slack channel's id. Left out: the ticket channel set for the bot.",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "type": "string",
+            "maxLength": 200
+          },
+          "text": {
+            "default": "",
+            "description": "Markdown.",
+            "type": "string",
+            "maxLength": 8000
+          },
+          "tone": {
+            "default": "neutral",
+            "type": "string",
+            "enum": [
+              "neutral",
+              "info",
+              "success",
+              "warning",
+              "danger"
+            ]
+          },
+          "fields": {
+            "default": [],
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 1000
+                }
+              },
+              "required": [
+                "label",
+                "value"
+              ]
+            }
+          },
+          "links": {
+            "default": [],
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 75
+                },
+                "url": {
+                  "type": "string",
+                  "maxLength": 2000
+                }
+              },
+              "required": [
+                "label",
+                "url"
+              ]
+            }
+          },
+          "footer": {
+            "default": "",
+            "type": "string",
+            "maxLength": 300
+          },
+          "replyTo": {
+            "description": "The `id` of a notice; this one goes under it, in its thread.",
+            "type": "string",
+            "maxLength": 80
+          },
+          "channelId": {
+            "description": "Which Slack workspace, when the bot is in more than one.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        }
+      },
+      "NoticeUpdate": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "default": "",
+            "type": "string",
+            "maxLength": 200
+          },
+          "text": {
+            "default": "",
+            "type": "string",
+            "maxLength": 8000
+          },
+          "tone": {
+            "default": "neutral",
+            "type": "string",
+            "enum": [
+              "neutral",
+              "info",
+              "success",
+              "warning",
+              "danger"
+            ]
+          },
+          "fields": {
+            "default": [],
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 1000
+                }
+              },
+              "required": [
+                "label",
+                "value"
+              ]
+            }
+          },
+          "links": {
+            "default": [],
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 75
+                },
+                "url": {
+                  "type": "string",
+                  "maxLength": 2000
+                }
+              },
+              "required": [
+                "label",
+                "url"
+              ]
+            }
+          },
+          "footer": {
+            "default": "",
+            "type": "string",
+            "maxLength": 300
+          },
+          "channelId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        }
+      },
+      "Notice": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Use it to change the message or to answer under it."
+          },
+          "room": {
+            "type": "string"
+          },
+          "ts": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "room",
+          "ts"
+        ]
+      },
+      "TicketInput": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "body": {
+            "default": "",
+            "description": "Markdown.",
+            "type": "string",
+            "maxLength": 8000
+          },
+          "priority": {
+            "default": "normal",
+            "type": "string",
+            "enum": [
+              "low",
+              "normal",
+              "high",
+              "urgent"
+            ]
+          },
+          "requester": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "default": "",
+                "type": "string",
+                "maxLength": 128
+              },
+              "name": {
+                "default": "",
+                "type": "string",
+                "maxLength": 120
+              },
+              "email": {
+                "default": "",
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          },
+          "fields": {
+            "default": [],
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 1000
+                }
+              },
+              "required": [
+                "label",
+                "value"
+              ]
+            }
+          },
+          "labels": {
+            "default": [],
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40
+            }
+          },
+          "reference": {
+            "description": "Your own id. A second ticket with the same reference is refused.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "room": {
+            "description": "The Slack channel's id. Left out: the ticket channel set for the bot.",
+            "type": "string"
+          },
+          "conversationId": {
+            "description": "Ties the ticket to a conversation: what the team writes under it in Slack goes to the person.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "channelId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "title"
+        ]
+      },
+      "Ticket": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "botId": {
+            "type": "string"
+          },
+          "number": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "in_progress",
+              "resolved"
+            ]
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "low",
+              "normal",
+              "high",
+              "urgent"
+            ]
+          },
+          "assignee": {
+            "type": "string"
+          },
+          "requester": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "email": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "email"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "label",
+                "value"
+              ]
+            }
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "conversationId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "room": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "ISO 8601, in UTC."
+          },
+          "updatedAt": {
+            "type": "string",
+            "description": "ISO 8601, in UTC."
+          },
+          "resolvedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "ISO 8601, in UTC."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "botId",
+          "number",
+          "title",
+          "body",
+          "status",
+          "priority",
+          "assignee",
+          "requester",
+          "fields",
+          "labels",
+          "reference",
+          "conversationId",
+          "room",
+          "createdAt",
+          "updatedAt",
+          "resolvedAt"
+        ]
+      },
+      "TicketPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Ticket"
+            }
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ]
+      },
+      "TicketUpdate": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 8000
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "in_progress",
+              "resolved"
+            ]
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "low",
+              "normal",
+              "high",
+              "urgent"
+            ]
+          },
+          "assignee": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "labels": {
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40
+            }
+          }
+        }
+      },
+      "TicketEntry": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "comment",
+              "status"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "api",
+              "slack",
+              "visitor",
+              "console"
+            ]
+          },
+          "author": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "ISO 8601, in UTC."
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "source",
+          "author",
+          "text",
+          "createdAt"
+        ]
+      },
+      "TicketEntryPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TicketEntry"
+            }
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ]
+      },
+      "TicketCommentInput": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "author": {
+            "default": "",
+            "type": "string",
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "MeetingInput": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "https://meet.google.com/abc-defg-hij"
+          },
+          "title": {
+            "default": "",
+            "type": "string",
+            "maxLength": 120
+          },
+          "mode": {
+            "default": "notes",
+            "description": "`notes` only listens, `chat` answers in the chat, `voice` speaks.",
+            "type": "string",
+            "enum": [
+              "notes",
+              "chat",
+              "voice"
+            ]
+          },
+          "joinAt": {
+            "description": "Left out: joins now.",
+            "type": "string",
+            "format": "date-time"
+          },
+          "project": {
+            "description": "The slug of the project the meeting is about.",
+            "type": "string",
+            "maxLength": 120
+          },
+          "channelId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "ActionItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "due": {
+            "type": "string"
+          },
+          "done": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "owner",
+          "due",
+          "done"
+        ]
+      },
+      "Meeting": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "botId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "scheduled",
+              "joining",
+              "waiting",
+              "in_call",
+              "ended",
+              "failed"
+            ]
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "notes",
+              "chat",
+              "voice"
+            ]
+          },
+          "joinAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "ISO 8601, in UTC."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "startedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "ISO 8601, in UTC."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "endedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "ISO 8601, in UTC."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "answers": {
+            "type": "integer"
+          },
+          "report": {
+            "type": "string",
+            "enum": [
+              "none",
+              "pending",
+              "ready",
+              "failed"
+            ]
+          },
+          "openItems": {
+            "type": "integer"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "ISO 8601, in UTC."
+          }
+        },
+        "required": [
+          "id",
+          "botId",
+          "title",
+          "url",
+          "status",
+          "mode",
+          "joinAt",
+          "startedAt",
+          "endedAt",
+          "answers",
+          "report",
+          "openItems",
+          "error",
+          "createdAt"
+        ]
+      },
+      "MeetingPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Meeting"
+            }
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ]
+      },
+      "MeetingReport": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string"
+          },
+          "topics": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "notes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "title",
+                "notes"
+              ]
+            }
+          },
+          "decisions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "openQuestions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "writtenAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "ISO 8601, in UTC."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "summary",
+          "topics",
+          "decisions",
+          "openQuestions",
+          "writtenAt"
+        ]
+      },
+      "MeetingDetail": {
+        "type": "object",
+        "properties": {
+          "meeting": {
+            "$ref": "#/components/schemas/Meeting"
+          },
+          "transcript": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "speech",
+                    "chat",
+                    "bot",
+                    "event"
+                  ]
+                },
+                "speaker": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "string",
+                  "description": "ISO 8601, in UTC."
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "speaker",
+                "text",
+                "at"
+              ]
+            }
+          },
+          "report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MeetingReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActionItem"
+            }
+          }
+        },
+        "required": [
+          "meeting",
+          "transcript",
+          "report",
+          "items"
+        ]
+      },
+      "ActionItemUpdate": {
+        "type": "object",
+        "properties": {
+          "done": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "done"
+        ]
+      },
+      "BotEvent": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Goes up with every event. Send it back as `after` to go on from there."
+              },
+              "botId": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC."
+              },
+              "type": {
+                "type": "string",
+                "const": "message.created"
+              },
+              "conversation": {
+                "$ref": "#/components/schemas/Conversation"
+              },
+              "message": {
+                "$ref": "#/components/schemas/Message"
+              }
+            },
+            "required": [
+              "id",
+              "botId",
+              "createdAt",
+              "type",
+              "conversation",
+              "message"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Goes up with every event. Send it back as `after` to go on from there."
+              },
+              "botId": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC."
+              },
+              "type": {
+                "type": "string",
+                "const": "message.updated"
+              },
+              "conversation": {
+                "$ref": "#/components/schemas/Conversation"
+              },
+              "message": {
+                "$ref": "#/components/schemas/Message"
+              }
+            },
+            "required": [
+              "id",
+              "botId",
+              "createdAt",
+              "type",
+              "conversation",
+              "message"
+            ],
+            "description": "A WhatsApp message was delivered, read or failed, or an answer was rated."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Goes up with every event. Send it back as `after` to go on from there."
+              },
+              "botId": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC."
+              },
+              "type": {
+                "type": "string",
+                "const": "conversation.updated"
+              },
+              "conversation": {
+                "$ref": "#/components/schemas/Conversation"
+              }
+            },
+            "required": [
+              "id",
+              "botId",
+              "createdAt",
+              "type",
+              "conversation"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Goes up with every event. Send it back as `after` to go on from there."
+              },
+              "botId": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC."
+              },
+              "type": {
+                "type": "string",
+                "const": "conversation.deleted"
+              },
+              "conversationId": {
+                "type": "string"
+              },
+              "channel": {
+                "$ref": "#/components/schemas/ChannelType"
+              }
+            },
+            "required": [
+              "id",
+              "botId",
+              "createdAt",
+              "type",
+              "conversationId",
+              "channel"
+            ],
+            "description": "Someone deleted it, or it was kept as long as the bot keeps conversations. Delete your own copy too."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Goes up with every event. Send it back as `after` to go on from there."
+              },
+              "botId": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC."
+              },
+              "type": {
+                "type": "string",
+                "const": "ticket.created"
+              },
+              "ticket": {
+                "$ref": "#/components/schemas/Ticket"
+              }
+            },
+            "required": [
+              "id",
+              "botId",
+              "createdAt",
+              "type",
+              "ticket"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Goes up with every event. Send it back as `after` to go on from there."
+              },
+              "botId": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC."
+              },
+              "type": {
+                "type": "string",
+                "const": "ticket.updated"
+              },
+              "ticket": {
+                "$ref": "#/components/schemas/Ticket"
+              }
+            },
+            "required": [
+              "id",
+              "botId",
+              "createdAt",
+              "type",
+              "ticket"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Goes up with every event. Send it back as `after` to go on from there."
+              },
+              "botId": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC."
+              },
+              "type": {
+                "type": "string",
+                "const": "ticket.commented"
+              },
+              "ticket": {
+                "$ref": "#/components/schemas/Ticket"
+              },
+              "entry": {
+                "$ref": "#/components/schemas/TicketEntry"
+              }
+            },
+            "required": [
+              "id",
+              "botId",
+              "createdAt",
+              "type",
+              "ticket",
+              "entry"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Goes up with every event. Send it back as `after` to go on from there."
+              },
+              "botId": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string",
+                "description": "ISO 8601, in UTC."
+              },
+              "type": {
+                "type": "string",
+                "const": "meeting.updated"
+              },
+              "meeting": {
+                "$ref": "#/components/schemas/Meeting"
+              }
+            },
+            "required": [
+              "id",
+              "botId",
+              "createdAt",
+              "type",
+              "meeting"
+            ]
+          }
+        ]
+      },
+      "EventPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BotEvent"
+            }
+          },
+          "cursor": {
+            "type": "string",
+            "description": "Pass it as `after` next time, also when `items` is empty."
+          },
+          "more": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "cursor",
+          "more"
+        ]
+      },
+      "ChatAppearance": {
+        "type": "object",
+        "properties": {
+          "preset": {
+            "type": "string",
+            "enum": [
+              "aurora",
+              "classic",
+              "minimal",
+              "midnight",
+              "paper",
+              "glass",
+              "candy",
+              "forest",
+              "sunset",
+              "terminal",
+              "brutal",
+              "contrast"
+            ]
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "light",
+              "dark"
+            ]
+          },
+          "accent": {
+            "type": "string"
+          },
+          "layout": {
+            "type": "string",
+            "enum": [
+              "bubble",
+              "popup",
+              "sidebar",
+              "bar",
+              "inline",
+              "page"
+            ]
+          },
+          "corner": {
+            "type": "string",
+            "enum": [
+              "bottom-right",
+              "bottom-left",
+              "top-right",
+              "top-left"
+            ]
+          },
+          "draggable": {
+            "type": "boolean"
+          },
+          "title": {
+            "type": "string"
+          },
+          "subtitle": {
+            "type": "string"
+          },
+          "avatarUrl": {
+            "type": "string"
+          },
+          "teaser": {
+            "type": "string"
+          },
+          "position": {
+            "description": "Where the closed chat starts, from the left and from the top of the page, such as `85% 40%`. Empty: in its corner.",
+            "type": "string"
+          },
+          "snap": {
+            "type": "string",
+            "enum": [
+              "none",
+              "side",
+              "edge",
+              "corner"
+            ]
+          },
+          "dragPart": {
+            "type": "string",
+            "enum": [
+              "both",
+              "button",
+              "window"
+            ]
+          },
+          "rememberPlace": {
+            "type": "string",
+            "enum": [
+              "always",
+              "tab",
+              "never"
+            ]
+          },
+          "resizable": {
+            "type": "boolean"
+          },
+          "launcher": {
+            "description": "Empty: the one the theme brings.",
+            "type": "string",
+            "enum": [
+              "",
+              "face",
+              "icon",
+              "avatar",
+              "pill",
+              "none"
+            ]
+          },
+          "launcherLabel": {
+            "type": "string"
+          },
+          "launcherUrl": {
+            "type": "string"
+          },
+          "avatarBusyUrl": {
+            "type": "string"
+          },
+          "avatarFit": {
+            "type": "string",
+            "enum": [
+              "cover",
+              "contain"
+            ]
+          },
+          "avatarShape": {
+            "type": "string",
+            "enum": [
+              "theme",
+              "circle",
+              "rounded",
+              "square",
+              "free"
+            ]
+          },
+          "launcherMotion": {
+            "type": "string",
+            "enum": [
+              "none",
+              "float",
+              "pulse",
+              "bounce",
+              "wiggle"
+            ]
+          },
+          "opening": {
+            "type": "string",
+            "enum": [
+              "grow",
+              "slide",
+              "fade",
+              "none"
+            ]
+          },
+          "backgroundUrl": {
+            "type": "string"
+          },
+          "hide": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "header",
+                "face",
+                "size",
+                "menu",
+                "close",
+                "time",
+                "copy",
+                "badge"
+              ]
+            }
+          },
+          "openAfterMs": {
+            "type": "integer"
+          },
+          "devices": {
+            "type": "string",
+            "enum": [
+              "all",
+              "desktop",
+              "phone"
+            ]
+          },
+          "pages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "preset",
+          "mode",
+          "accent",
+          "layout",
+          "corner",
+          "draggable",
+          "title",
+          "subtitle",
+          "avatarUrl",
+          "teaser"
+        ]
+      },
+      "ChatConfig": {
+        "type": "object",
+        "properties": {
+          "bot": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "description"
+            ]
+          },
+          "signIn": {
+            "type": "string",
+            "enum": [
+              "required",
+              "optional"
+            ],
+            "description": "`required`: only people your server opened a session for may chat."
+          },
+          "language": {
+            "type": "string"
+          },
+          "greeting": {
+            "type": "string"
+          },
+          "starters": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "features": {
+            "type": "object",
+            "properties": {
+              "files": {
+                "type": "boolean"
+              },
+              "rating": {
+                "type": "boolean"
+              },
+              "history": {
+                "type": "boolean"
+              },
+              "person": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "files",
+              "rating",
+              "history",
+              "person"
+            ]
+          },
+          "limits": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "integer",
+                "description": "Characters in one message."
+              },
+              "files": {
+                "type": "integer",
+                "description": "Files with one message."
+              },
+              "imageBytes": {
+                "type": "integer"
+              },
+              "fileBytes": {
+                "type": "integer"
+              },
+              "totalBytes": {
+                "description": "All files of one message together.",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "message",
+              "files",
+              "imageBytes",
+              "fileBytes"
+            ]
+          },
+          "privacyUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "appearance": {
+            "$ref": "#/components/schemas/ChatAppearance"
+          }
+        },
+        "required": [
+          "bot",
+          "signIn",
+          "language",
+          "greeting",
+          "starters",
+          "features",
+          "limits",
+          "privacyUrl",
+          "appearance"
+        ]
+      },
+      "ChatStart": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "default": "",
+            "type": "string",
+            "maxLength": 120
+          }
+        }
+      },
+      "ChatSession": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "description": "ISO 8601, in UTC."
+          },
+          "signedIn": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "expiresAt",
+          "signedIn",
+          "name"
+        ]
+      },
+      "ChatConversation": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ConversationStatus"
+          },
+          "title": {
+            "type": "string"
+          },
+          "messageCount": {
+            "type": "integer"
+          },
+          "answering": {
+            "type": "boolean",
+            "description": "The bot is writing right now."
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "ISO 8601, in UTC."
+          },
+          "lastMessageAt": {
+            "type": "string",
+            "description": "ISO 8601, in UTC."
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "title",
+          "messageCount",
+          "answering",
+          "createdAt",
+          "lastMessageAt"
+        ]
+      },
+      "ChatConversationPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChatConversation"
+            }
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ]
+      },
+      "ChatSend": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{8,64}$",
+            "description": "A new id for every message. Sending the same one again never answers twice."
+          },
+          "text": {
+            "default": "",
+            "description": "At most `limits.message` of the chat config, which the owner of the bot sets.",
+            "type": "string",
+            "maxLength": 2500000
+          },
+          "conversationId": {
+            "description": "Left out: starts a new conversation.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "page": {
+            "description": "The page the person is on. Its query string is dropped.",
+            "type": "object",
+            "properties": {
+              "url": {
+                "default": "",
+                "type": "string",
+                "maxLength": 2000
+              },
+              "title": {
+                "default": "",
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "locale": {
+            "default": "",
+            "type": "string",
+            "maxLength": 20
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "ChatEvent": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "conversation"
+              },
+              "conversation": {
+                "$ref": "#/components/schemas/ChatConversation"
+              }
+            },
+            "required": [
+              "type",
+              "conversation"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "message"
+              },
+              "message": {
+                "$ref": "#/components/schemas/Message"
+              }
+            },
+            "required": [
+              "type",
+              "message"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "activity"
+              },
+              "activity": {
+                "type": "string",
+                "enum": [
+                  "thinking",
+                  "reading"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "activity"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "delta"
+              },
+              "text": {
+                "type": "string",
+                "description": "The next piece of the answer."
+              }
+            },
+            "required": [
+              "type",
+              "text"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "done"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "error"
+              },
+              "error": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "invalid_request",
+                      "authentication",
+                      "permission",
+                      "not_found",
+                      "conflict",
+                      "rate_limit",
+                      "channel",
+                      "server"
+                    ]
+                  },
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "invalid_json",
+                      "invalid_parameter",
+                      "invalid_file",
+                      "key_missing",
+                      "key_invalid",
+                      "key_expired",
+                      "key_revoked",
+                      "session_missing",
+                      "session_invalid",
+                      "session_expired",
+                      "secret_key_in_browser",
+                      "origin_not_allowed",
+                      "network_not_allowed",
+                      "scope_missing",
+                      "room_not_allowed",
+                      "contact_not_allowed",
+                      "sign_in_required",
+                      "feature_off",
+                      "route_not_found",
+                      "bot_not_found",
+                      "conversation_not_found",
+                      "message_not_found",
+                      "file_not_found",
+                      "session_not_found",
+                      "ticket_not_found",
+                      "meeting_not_found",
+                      "action_item_not_found",
+                      "method_not_allowed",
+                      "bot_paused",
+                      "channel_not_ready",
+                      "conversation_busy",
+                      "conversation_closed",
+                      "idempotency_mismatch",
+                      "request_in_progress",
+                      "whatsapp_window_closed",
+                      "meeting_conflict",
+                      "reference_taken",
+                      "too_large",
+                      "unsupported_media_type",
+                      "rate_limited",
+                      "daily_limit",
+                      "internal",
+                      "answer_failed",
+                      "channel_failed",
+                      "assistant_not_ready",
+                      "unavailable"
+                    ]
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "code",
+                  "message"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "error"
+            ]
+          }
+        ]
+      },
+      "ChatRating": {
+        "type": "object",
+        "properties": {
+          "rating": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "up",
+                  "down"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "comment": {
+            "default": "",
+            "type": "string",
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "rating"
+        ]
+      },
+      "ChatSessionInfo": {
+        "type": "object",
+        "properties": {
+          "expiresAt": {
+            "type": "string",
+            "description": "ISO 8601, in UTC."
+          },
+          "signedIn": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "expiresAt",
+          "signedIn",
+          "name"
+        ]
+      }
+    }
+  }
+}

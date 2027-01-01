@@ -11,6 +11,7 @@ import type { TargetView } from '@/services/delivery/pipelines';
 import type { PullDetail } from '@/services/delivery/pulls';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
+import { showAddress } from '@/shared/lib/address-bar';
 import { cn } from '@/shared/lib/cn';
 import { useFormat } from '@/shared/lib/format';
 import { HelpTip } from '@/shared/ui/help-tip';
@@ -377,7 +378,7 @@ export function PullDetailView({
     const url = new URL(window.location.href);
     if (next === 'overview') url.searchParams.delete('view');
     else url.searchParams.set('view', next);
-    window.history.replaceState(window.history.state, '', url);
+    showAddress(url);
   };
 
   const jump = (target: LineTarget) => {

@@ -8,7 +8,7 @@ export const OFFICE_TYPES = {
 export type OfficeKind = keyof typeof OFFICE_TYPES;
 
 const ENTRY_MAX = 60_000_000;
-const TEXT_MAX = 2_000_000;
+const TEXT_MAX = 10_000_000;
 const ENTRIES_MAX = 20_000;
 
 export class OfficeError extends Error {
@@ -69,6 +69,10 @@ class Archive {
 
   names(): string[] {
     return [...this.entries.keys()];
+  }
+
+  sizes(): { name: string; size: number }[] {
+    return [...this.entries].filter(([name]) => !name.endsWith('/')).map(([name, entry]) => ({ name, size: entry.size }));
   }
 
   read(name: string): string | null {
@@ -235,10 +239,7 @@ function columnOf(reference: string): number {
 
 const csvCell = (value: string) => (/[",\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value);
 
-function sheetText(xml: string, strings: readonly string[], dates: ReadonlySet<number>, room: number): string {
-  const lines: string[] = [];
-  let used = 0;
-  let row = 0;
+function* sheetRows(xml: string, strings: readonly string[], dates: ReadonlySet<number>): Generator<string[]> {
   for (const match of xml.matchAll(/<row(?:\s[^>]*)?>([\s\S]*?)<\/row>/g)) {
     const cells: string[] = [];
     for (const cell of match[1].matchAll(/<c\s([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
@@ -250,11 +251,21 @@ function sheetText(xml: string, strings: readonly string[], dates: ReadonlySet<n
       else if (type === 'inlineStr') value = [...(cell[2] ?? '').matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)].map((part) => plain(part[1])).join('');
       else if (type === 'b') value = raw === '1' ? 'TRUE' : 'FALSE';
       else if (type === 'n' && raw && dates.has(Number(attribute(cell[1], 's') ?? -1))) value = dateText(Number(raw));
+      const formula = raw ? undefined : /<f(?:\s[^>]*)?>([\s\S]*?)<\/f>/.exec(cell[2] ?? '')?.[1];
+      if (formula) value = `=${plain(formula)}`;
       while (cells.length < column) cells.push('');
       cells[column] = value;
     }
-    if (!cells.some((value) => value !== '')) continue;
-    const line = cells.map((value) => csvCell(value ?? '')).join(',');
+    if (cells.some((value) => value !== '')) yield Array.from(cells, (value) => value ?? '');
+  }
+}
+
+function sheetText(xml: string, strings: readonly string[], dates: ReadonlySet<number>, room: number): string {
+  const lines: string[] = [];
+  let used = 0;
+  let row = 0;
+  for (const cells of sheetRows(xml, strings, dates)) {
+    const line = cells.map(csvCell).join(',');
     used += line.length + 1;
     if (used > room) {
       lines.push(`(cut after ${row} rows)`);
@@ -266,24 +277,52 @@ function sheetText(xml: string, strings: readonly string[], dates: ReadonlySet<n
   return lines.join('\n');
 }
 
-function workbookText(archive: Archive): string {
+function* sheetsOf(archive: Archive): Generator<{ name: string; xml: string }> {
   const book = archive.read('xl/workbook.xml') ?? '';
   const targets = new Map([...(archive.read('xl/_rels/workbook.xml.rels') ?? '').matchAll(/<Relationship\s([^>]*?)\/?>/g)].map((match) => [attribute(match[1], 'Id'), attribute(match[1], 'Target')]));
+  for (const match of [...book.matchAll(/<sheet\s([^>]*?)\/?>/g)].slice(0, 60)) {
+    const target = targets.get(attribute(match[1], 'r:id'));
+    const xml = target ? archive.read(target.startsWith('/') ? target.slice(1) : `xl/${target}`) : null;
+    if (xml) yield { name: attribute(match[1], 'name') ?? 'Sheet', xml };
+  }
+}
+
+function workbookText(archive: Archive): string {
   const strings = sharedStrings(archive.read('xl/sharedStrings.xml'));
   const dates = dateStyles(archive.read('xl/styles.xml'));
   const out: string[] = [];
   let room = TEXT_MAX;
-  for (const match of [...book.matchAll(/<sheet\s([^>]*?)\/?>/g)].slice(0, 60)) {
-    const target = targets.get(attribute(match[1], 'r:id'));
-    if (!target) continue;
-    const xml = archive.read(target.startsWith('/') ? target.slice(1) : `xl/${target}`);
-    if (!xml) continue;
+  for (const { name, xml } of sheetsOf(archive)) {
     const text = sheetText(xml, strings, dates, room);
     room -= text.length;
-    out.push(`## ${attribute(match[1], 'name') ?? 'Sheet'}\n\n${text ? `\`\`\`csv\n${text.replace(/```/g, "'''")}\n\`\`\`` : '(empty)'}`);
+    out.push(`## ${name}\n\n${text ? `\`\`\`csv\n${text.replace(/```/g, "'''")}\n\`\`\`` : '(empty)'}`);
     if (room <= 0) break;
   }
   return out.join('\n\n');
+}
+
+/** The filled rows of every sheet of a workbook, as the texts a reader sees in the cells. */
+export function workbookRows(data: Buffer, most = 20_000): { name: string; rows: string[][] }[] {
+  const archive = new Archive(data);
+  const strings = sharedStrings(archive.read('xl/sharedStrings.xml'));
+  const dates = dateStyles(archive.read('xl/styles.xml'));
+  return [...sheetsOf(archive)].map(({ name, xml }) => {
+    const rows: string[][] = [];
+    for (const cells of sheetRows(xml, strings, dates)) {
+      rows.push(cells);
+      if (rows.length >= most) break;
+    }
+    return { name, rows };
+  });
+}
+
+/** The files in a ZIP archive with their sizes, without unpacking any of them. */
+export function archiveFiles(data: Buffer): { name: string; size: number }[] {
+  try {
+    return new Archive(data).sizes();
+  } catch {
+    return [];
+  }
 }
 
 export function officeKind(data: Buffer): OfficeKind | null {

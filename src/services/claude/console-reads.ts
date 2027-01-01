@@ -4,6 +4,7 @@ import type { CostGroup, CostRange } from '@/core/costs/query';
 import { COST_GROUPS, COST_RANGES, UNASSIGNED, parseCostQuery } from '@/core/costs/query';
 import { DASHBOARD_RANGES } from '@/core/dashboards/model';
 import type { DashboardRange, Widget } from '@/core/dashboards/model';
+import { stateRuns } from '@/core/dashboards/shapes';
 import { hostAbilities } from '@/core/hosts/target';
 import { dayOf } from '@/core/onprem/dates';
 import { projectHas } from '@/core/projects/traits';
@@ -13,6 +14,7 @@ import { budgetRows } from '@/services/costs/budgets';
 import { costReport } from '@/services/costs/read';
 import type { WidgetPayload } from '@/services/dashboards/data';
 import { widgetPayload } from '@/services/dashboards/data';
+import type { StatesData } from '@/services/dashboards/measures';
 import { dashboardList, dashboardOf } from '@/services/dashboards/manage';
 import { prisma } from '@/services/db/client';
 import { deliveryStats, runsPage } from '@/services/delivery/pipelines';
@@ -252,6 +254,22 @@ async function listDashboards(project: Project) {
   return { dashboards: rows.map((row) => ({ name: row.name, description: row.description, widgets: row.widgets, kinds: row.kinds, range: row.range, createdBy: row.createdBy, updatedAt: iso(row.updatedAt), page: `/p/${project.slug}/dashboards/${row.id}` })) };
 }
 
+function compactStates({ from, to, bucketSec, rows, more }: StatesData) {
+  return {
+    from: iso(from),
+    to: iso(to),
+    rows: rows.map(({ name, source, kind, up, marks }) => ({
+      name,
+      kind: source === 'check' ? 'synthetic check' : kind,
+      upShare: up,
+      notUp: stateRuns(marks, from, bucketSec * 1000, to)
+        .filter((run) => run.mark !== 'up')
+        .map((run) => ({ state: run.mark === 'none' ? 'no reading' : run.mark, from: iso(run.from), to: iso(run.to) })),
+    })),
+    more,
+  };
+}
+
 function compactPayload(payload: WidgetPayload) {
   switch (payload.kind) {
     case 'series':
@@ -269,7 +287,7 @@ function compactPayload(payload: WidgetPayload) {
     case 'query':
       return { columns: payload.run.table.columns.map((column) => column.key), rows: payload.run.table.rows.slice(0, TABLE_ROWS_MAX), totalRows: payload.run.table.rows.length, truncated: payload.run.table.truncated || payload.run.table.rows.length > TABLE_ROWS_MAX, failures: payload.run.failures };
     case 'data':
-      return payload.data;
+      return payload.data.kind === 'states' ? compactStates(payload.data) : payload.data;
     case 'text':
       return null;
     case 'error':

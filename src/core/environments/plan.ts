@@ -124,27 +124,36 @@ export function planOptions(target: { kind: TargetKind; prune: boolean }): PlanO
   return { prune: target.prune, caseless: target.kind === 'github', split: target.kind === 'github' || target.kind === 'kubernetes' };
 }
 
-export type NameProblem = 'githubPrefix' | 'digit' | 'charset' | 'long' | 'reserved';
+export type NameProblem = 'githubPrefix' | 'digit' | 'charset' | 'letter' | 'long' | 'reserved';
 
-const CLOUD_RUN_RESERVED = new Set(['PORT', 'K_SERVICE', 'K_REVISION', 'K_CONFIGURATION', 'CLOUD_RUN_JOB', 'CLOUD_RUN_EXECUTION', 'CLOUD_RUN_TASK_INDEX', 'CLOUD_RUN_TASK_COUNT', 'CLOUD_RUN_TASK_ATTEMPT']);
+const RESERVED: Partial<Record<TargetKind, ReadonlySet<string>>> = {
+  cloud_run: new Set(['PORT', 'K_SERVICE', 'K_REVISION', 'K_CONFIGURATION', 'CLOUD_RUN_JOB', 'CLOUD_RUN_EXECUTION', 'CLOUD_RUN_TASK_INDEX', 'CLOUD_RUN_TASK_COUNT', 'CLOUD_RUN_TASK_ATTEMPT']),
+  aws_ecs: new Set(['AWS_CONTAINER_CREDENTIALS_RELATIVE_URI', 'AWS_EXECUTION_ENV', 'ECS_CONTAINER_METADATA_URI', 'ECS_CONTAINER_METADATA_URI_V4', 'ECS_AGENT_URI']),
+  aws_lambda: new Set(['AWS_REGION', 'AWS_DEFAULT_REGION', 'AWS_ACCESS_KEY', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN', 'AWS_EXECUTION_ENV', 'LAMBDA_TASK_ROOT', 'LAMBDA_RUNTIME_DIR']),
+  azure_container_app: new Set(['CONTAINER_APP_NAME', 'CONTAINER_APP_REVISION', 'CONTAINER_APP_HOSTNAME', 'CONTAINER_APP_ENV_DNS_SUFFIX', 'CONTAINER_APP_PORT', 'CONTAINER_APP_REPLICA_NAME', 'CONTAINER_APP_JOB_NAME', 'CONTAINER_APP_JOB_EXECUTION_NAME']),
+  azure_app_service: new Set(['WEBSITE_SITE_NAME', 'WEBSITE_HOSTNAME', 'WEBSITE_INSTANCE_ID', 'WEBSITE_RESOURCE_GROUP', 'WEBSITE_OWNER_NAME']),
+};
 
 export function nameProblem(name: string, target: TargetKind): NameProblem | null {
   if (!/^[A-Za-z0-9_]+$/.test(name)) return 'charset';
   if (/^\d/.test(name)) return 'digit';
   if (target === 'github' && /^GITHUB_/i.test(name)) return 'githubPrefix';
-  if (target === 'cloud_run' && CLOUD_RUN_RESERVED.has(name)) return 'reserved';
+  if (target === 'aws_lambda' && !/^[A-Za-z]\w/.test(name)) return 'letter';
+  if (RESERVED[target]?.has(name) || (target === 'aws_lambda' && name.startsWith('AWS_LAMBDA_'))) return 'reserved';
   if (name.length > 255) return 'long';
   return null;
 }
 
-export const PLACEMENTS = ['ciInRuntime', 'inspectable', 'plainReference', 'fileMultiline', 'gitlabMask'] as const;
+export const PLACEMENTS = ['ciInRuntime', 'inspectable', 'plainReference', 'readableSetting', 'fileMultiline', 'gitlabMask'] as const;
+const REFERENCING: readonly TargetKind[] = ['cloud_run', 'aws_ecs', 'azure_container_app'];
 export type Placement = (typeof PLACEMENTS)[number];
 
 export function placementNotes(entry: { type: EntryType; kind: EntryKind; multiline: boolean; maskable: boolean }, target: { kind: TargetKind; plainSecrets?: boolean; format?: string }): Placement[] {
   const out: Placement[] = [];
   if (!TYPE_GUIDE[entry.type].runtime && !CI_TARGETS.includes(target.kind)) out.push('ciInRuntime');
   if (entry.kind === 'secret' && target.kind === 'docker') out.push('inspectable');
-  if (entry.kind === 'secret' && target.kind === 'cloud_run' && target.plainSecrets) out.push('plainReference');
+  if (entry.kind === 'secret' && REFERENCING.includes(target.kind) && target.plainSecrets) out.push('plainReference');
+  if (entry.kind === 'secret' && (target.kind === 'aws_lambda' || (target.kind === 'azure_app_service' && target.plainSecrets))) out.push('readableSetting');
   if (entry.multiline && target.kind === 'env_file' && target.format === 'docker') out.push('fileMultiline');
   if (entry.kind === 'secret' && target.kind === 'gitlab' && !entry.maskable) out.push('gitlabMask');
   return out;

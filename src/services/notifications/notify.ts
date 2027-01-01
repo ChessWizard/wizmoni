@@ -1,10 +1,11 @@
 import type { Severity } from '@prisma/client';
 import type { NotificationKind } from '@/core/notifications/types';
 import type { SlackFact, SlackSection } from '@/core/notifications/types';
-import { channelWants, notificationTime, topicOf } from '@/core/notifications/types';
+import { channelWants, notificationTime, tellsEnd, topicOf } from '@/core/notifications/types';
 import { readChannelConfig } from '@/core/notifications/channels';
 import { channelTakes, deliver } from './deliver';
 import { ruleMeta } from '@/core/rules/catalog';
+import { IMPORT_RULE, OWN_RULE } from '@/core/security/results';
 import { prisma } from '@/services/db/client';
 import { incidentTitle } from './incident-names';
 import { decryptSecret } from '@/services/auth/crypto';
@@ -32,7 +33,16 @@ export interface NotifyInput {
   channelIds?: string[];
   direct?: boolean;
   incidentId?: string | null;
+  /** What the message that opens something and the one that ends it have in common, so that a pager keeps them as one alert. */
+  alert?: string;
   found?: NotifiedFinding[];
+  files?: NotifiedFiles;
+}
+
+export interface NotifiedFiles {
+  titleKey: string;
+  params?: Record<string, string | number>;
+  links: { format: string; url: string }[];
 }
 
 export interface NotifiedFinding {
@@ -142,6 +152,7 @@ export async function notify(input: NotifyInput): Promise<void> {
         incidentId: input.incidentId ?? null,
         findingId: input.findingId ?? null,
         resource: finding?.resource?.name ?? (typeof input.params.resource === 'string' ? input.params.resource : null),
+        alert: input.alert ?? null,
       });
     } catch (failure) {
       ok = false;
@@ -163,7 +174,7 @@ export function messageFor(locale: Locale, input: NotifyInput, project: { name: 
   const when = notificationTime(at, NUMBER_LOCALE[locale]);
   const params = incident ? { ...input.params, number: incident.number, title: incidentTitle(locale, incident) } : input.params;
   const facts: SlackFact[] = [
-    { label: t('notif.slack.field.severity'), value: input.kind === 'finding.resolved' || input.kind === 'incident.resolved' ? t('notif.slack.wasSeverity', { severity: t(`severity.${input.severity}`, undefined, input.severity) }) : t(`severity.${input.severity}`, undefined, input.severity) },
+    { label: t('notif.slack.field.severity'), value: tellsEnd(input.kind) ? t('notif.slack.wasSeverity', { severity: t(`severity.${input.severity}`, undefined, input.severity) }) : t(`severity.${input.severity}`, undefined, input.severity) },
     { label: t('notif.slack.field.project'), value: `${project.name} · ${t(`project.env.${project.environment}`, undefined, project.environment)}` },
   ];
   const sections: SlackSection[] = [];
@@ -205,7 +216,7 @@ export function messageFor(locale: Locale, input: NotifyInput, project: { name: 
     if (typeof paged === 'string' && paged) sections.unshift({ heading: t('notif.slack.paged'), lines: [paged.startsWith('msg:') ? t(paged.slice(4), input.params, paged) : paged] });
   }
   facts.push({ label: t('notif.slack.field.when'), value: when });
-  const resolved = input.kind === 'finding.resolved' || input.kind === 'incident.resolved';
+  const resolved = tellsEnd(input.kind);
   const ackable = incident && incident.ackUrl && incident.status === 'OPEN' && ['incident.opened', 'incident.escalated', 'incident.reopened', 'incident.page'].includes(input.kind);
   return {
     severity: input.severity,
@@ -224,6 +235,7 @@ export function messageFor(locale: Locale, input: NotifyInput, project: { name: 
       : finding && !resolved && input.link && !incident
         ? { url: publicUrl(`${input.link}${input.link.includes('?') ? '&' : '?'}analyse=1`) ?? '', label: t('notif.slack.analyse') }
         : undefined,
+    ...(input.files?.links.length ? { files: { title: t(input.files.titleKey, input.files.params), links: input.files.links.map((file) => ({ url: file.url, label: t(`files.format.${file.format}`, undefined, file.format.toUpperCase()) })) } } : {}),
     footer: t('notif.slack.footer', { kind: input.kind }),
   };
 }
@@ -241,8 +253,14 @@ function attackFactsOf(t: Say, finding: NonNullable<FindingDetail>): SlackFact[]
   ];
 }
 
+function foundTitle(t: Say, item: NotifiedFinding): string {
+  const { name } = item.params;
+  if ((item.ruleKey === OWN_RULE || item.ruleKey === IMPORT_RULE) && typeof name === 'string' && name) return name;
+  return t(`rule.${item.ruleKey}.title`, item.params, item.ruleKey);
+}
+
 function foundSections(t: Say, found: readonly NotifiedFinding[]): SlackSection[] {
-  const lines = found.map((item) => `${t(`severity.${item.severity}`, undefined, item.severity)} · ${t(`rule.${item.ruleKey}.title`, item.params, item.ruleKey)} — ${item.resource}`);
+  const lines = found.map((item) => `${t(`severity.${item.severity}`, undefined, item.severity)} · ${foundTitle(t, item)} — ${item.resource}`);
   const first = [...new Map(found.map((item) => [item.ruleKey, item])).values()].slice(0, 4).flatMap((item) => t(`rule.${item.ruleKey}.fix.1`, item.params) || []);
   return [
     { heading: t('notif.security.scan.new'), lines },

@@ -1,59 +1,20 @@
 'use client';
 
 import { useState, useTransition } from 'react';
-import type { Assertion, AssertOp, AssertTarget, CheckKind, CheckResult, DnsCheck, Extract, HttpCheck, HttpStep, TcpCheck } from '@/core/checks/model';
-import { ASSERT_OPS, CHECK_INTERVALS, CHECK_METHODS, DNS_TYPES, TARGETS_BY_KIND } from '@/core/checks/model';
+import type { CheckKind, CheckResult, DnsCheck, Extract, HttpCheck, HttpStep, TcpCheck } from '@/core/checks/model';
+import { CHECK_INTERVALS, CHECK_METHODS, DNS_TYPES, TARGETS_BY_KIND } from '@/core/checks/model';
 import type { CheckRow } from '@/services/checks/manage';
 import type { MessageKey } from '@/shared/i18n/translate';
 import { useTranslator } from '@/shared/i18n/provider';
 import { Icon } from '@/shared/ui/icons';
 import { Modal, Segmented } from '@/shared/ui/interactive';
 import { saveCheckAction, testCheckAction } from '../actions';
+import { AssertionRows } from './assertion-rows';
 import { ResultView } from './shared';
 import { PasswordInput } from '@/shared/ui/password-input';
 import { SelectBox } from '@/shared/ui/select-box';
 
 const EMPTY_STEP: HttpStep = { name: '', method: 'GET', url: 'https://', headers: [], body: '', followRedirects: true, assertions: [{ target: 'status', path: '', op: 'equals', value: '200-299' }], extract: [] };
-const PATHED: AssertTarget[] = ['json', 'header'];
-const NO_VALUE: AssertOp[] = ['exists', 'notExists'];
-
-function AssertionRows({ kind, rows, onChange }: { kind: CheckKind; rows: Assertion[]; onChange: (rows: Assertion[]) => void }) {
-  const t = useTranslator();
-  const set = (index: number, patch: Partial<Assertion>) => onChange(rows.map((row, at) => (at === index ? { ...row, ...patch } : row)));
-  return (
-    <div className="stack" style={{ gap: 6 }}>
-      {rows.map((row, index) => (
-        <div key={index} className="row wrap" style={{ gap: 6 }}>
-          <SelectBox className="select" style={{ width: 130 }} value={row.target} onChange={(event) => set(index, { target: event.target.value as AssertTarget })} aria-label={t('check.assert.target')}>
-            {TARGETS_BY_KIND[kind].map((target) => (
-              <option key={target} value={target}>
-                {t(`check.target.${target}` as MessageKey)}
-              </option>
-            ))}
-          </SelectBox>
-          {PATHED.includes(row.target) ? (
-            <input className="input mono" style={{ width: 170 }} value={row.path} onChange={(event) => set(index, { path: event.target.value })} placeholder={row.target === 'json' ? 'data.items[0].id' : 'content-type'} aria-label={t('check.assert.path')} />
-          ) : null}
-          <SelectBox className="select" style={{ width: 130 }} value={row.op} onChange={(event) => set(index, { op: event.target.value as AssertOp })} aria-label={t('check.assert.op')}>
-            {ASSERT_OPS.map((op) => (
-              <option key={op} value={op}>
-                {t(`check.op.${op}` as MessageKey)}
-              </option>
-            ))}
-          </SelectBox>
-          {!NO_VALUE.includes(row.op) ? <input className="input mono" style={{ flex: 1, minWidth: 120 }} value={row.value} onChange={(event) => set(index, { value: event.target.value })} aria-label={t('check.assert.value')} /> : null}
-          <button type="button" className="btn btn-sm btn-ghost" onClick={() => onChange(rows.filter((_, at) => at !== index))} aria-label={t('common.remove')}>
-            <Icon name="x" size={13} />
-          </button>
-        </div>
-      ))}
-      <button type="button" className="btn btn-sm btn-ghost" style={{ alignSelf: 'flex-start' }} onClick={() => onChange([...rows, { target: TARGETS_BY_KIND[kind][0], path: '', op: kind === 'http' ? 'equals' : 'below', value: '' }])}>
-        <Icon name="plus" size={13} />
-        {t('check.assert.add')}
-      </button>
-    </div>
-  );
-}
 
 function StepEditor({ step, index, onChange, onRemove, removable }: { step: HttpStep; index: number; onChange: (step: HttpStep) => void; onRemove: () => void; removable: boolean }) {
   const t = useTranslator();
@@ -109,7 +70,7 @@ function StepEditor({ step, index, onChange, onRemove, removable }: { step: Http
       </label>
       <div className="stack" style={{ gap: 4 }}>
         <span className="label">{t('check.assertions')}</span>
-        <AssertionRows kind="http" rows={step.assertions} onChange={(assertions) => set({ assertions })} />
+        <AssertionRows targets={TARGETS_BY_KIND.http} rows={step.assertions} onChange={(assertions) => set({ assertions })} />
       </div>
       <div className="stack" style={{ gap: 4 }}>
         <span className="label">{t('check.extract')}</span>
@@ -295,7 +256,7 @@ export function CheckEditor({ project, row, resources, onClose }: { project: { i
               ) : null}
             </div>
             <span className="label">{t('check.assertions')}</span>
-            <AssertionRows kind="tcp" rows={tcp.assertions} onChange={(assertions) => setTcp({ ...tcp, assertions })} />
+            <AssertionRows targets={TARGETS_BY_KIND.tcp} op="below" rows={tcp.assertions} onChange={(assertions) => setTcp({ ...tcp, assertions })} />
           </div>
         ) : null}
         {kind === 'dns' ? (
@@ -328,7 +289,7 @@ export function CheckEditor({ project, row, resources, onClose }: { project: { i
             </div>
             <span className="label">{t('check.assertions')}</span>
             <span className="hint">{t('check.dnsHint')}</span>
-            <AssertionRows kind="dns" rows={dns.assertions} onChange={(assertions) => setDns({ ...dns, assertions })} />
+            <AssertionRows targets={TARGETS_BY_KIND.dns} op="below" rows={dns.assertions} onChange={(assertions) => setDns({ ...dns, assertions })} />
           </div>
         ) : null}
         <div className="stack" style={{ gap: 4 }}>

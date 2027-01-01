@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { wholeScale } from '@/core/format/scale';
-import { ARMOR_ADDRESSES_MAX, SNIPPETS, blockRefusal, blockSnippets, blockingReady, blockingSchema, cidrText, firewallName, readTarget } from '@/core/security/blocks';
+import { placeSetupSchema } from '@/core/security/block-places';
+import { blockRefusal, plainAddress } from '@/core/security/block-refusal';
+import { ARMOR_ADDRESSES_MAX, SNIPPETS, blockSnippets, cidrText, firewallName, readTarget } from '@/core/security/blocks';
 import type { AttackReading } from '@/core/security/attacks';
 import { CAMPAIGN_QUIET_MS, campaignHits, continueCampaign, isOver, mergeRoutes, mergeSources, startCampaign } from '@/core/security/campaigns';
 import type { Campaign } from '@/core/security/campaigns';
-import { SECURITY_CHECKS, areaOfRule, chosenChecks, failed, owaspOfRule, unreadable, worstOf } from '@/core/security/checks';
-import { actionPlan, plannedChecks, postureOf, readNotify, readScope, resultKey, scanProfileSchema } from '@/core/security/scans';
-import type { PlanInput, ResultFact, ScanResource } from '@/core/security/scans';
+import { SECURITY_CHECKS, areaOfRule, chosenChecks, failed, owaspOfRule, securityCheck, unreadable, worstOf } from '@/core/security/checks';
+import { actionPlan, failingIn, plannedChecks, postureOf, readNotify, readScope, resultKey, scanProfileSchema, stepOf } from '@/core/security/scans';
+import type { PlanInput, PlannedOwnCheck, ResultFact, ScanResource } from '@/core/security/scans';
 import { readSecuritySettings, securitySettingsInputSchema, watchSchema } from '@/core/security/settings';
-import { scanCsv, scanMarkdown } from '@/features/security/export';
-import type { ResultWords } from '@/features/security/export';
-import type { ScanResultRow } from '@/services/security/scans';
 import en from '@/shared/i18n/messages/en.json';
+import { usualResults } from './helpers/security-report';
 
 const NOW = Date.UTC(2026, 11, 24, 12, 0, 0);
 
@@ -73,10 +73,28 @@ describe('scan scope and schedule', () => {
 
   it('plans checks for enabled resources, with the project ones only for a whole scan', () => {
     const scope = readScope({ areas: ['access'] });
-    expect(plannedChecks(scope, all)).toEqual({ checks: 3, pairs: 6, resources: 2 });
-    expect(plannedChecks(readScope({ areas: ['secrets'] }), all)).toEqual({ checks: 3, pairs: 3, resources: 2 });
+    expect(plannedChecks(scope, all)).toEqual({ checks: 6, pairs: 11, resources: 2 });
+    expect(plannedChecks(readScope({ areas: ['secrets'] }), all)).toEqual({ checks: 4, pairs: 4, resources: 2 });
     expect(plannedChecks(readScope({ areas: ['secrets'], resourceIds: ['s'] }), all)).toEqual({ checks: 0, pairs: 0, resources: 1 });
     expect(plannedChecks(readScope({ areas: ['access'], kinds: ['postgres'] }), all)).toEqual({ checks: 0, pairs: 0, resources: 0 });
+  });
+
+  it('counts the checks of the team where they would really run', () => {
+    const own = (over: Partial<PlannedOwnCheck>): PlannedOwnCheck => ({ id: 'one', kind: 'redis', area: 'web', enabled: true, resourceIds: [], ...over });
+    const scope = readScope({ areas: ['web'], kinds: ['redis'] });
+    const added = (check: PlannedOwnCheck, over: object = {}) => {
+      const chosen = { ...scope, ...over };
+      const [before, after] = [plannedChecks(chosen, all), plannedChecks(chosen, all, [check])];
+      return [after.checks - before.checks, after.pairs - before.pairs];
+    };
+    expect(added(own({}))).toEqual([1, 2]);
+    expect(added(own({ resourceIds: ['a', 'c'] }))).toEqual([1, 1]);
+    expect(added(own({ kind: 'sql' }))).toEqual([0, 0]);
+    expect(added(own({ enabled: false }))).toEqual([0, 0]);
+    expect(added(own({ area: 'data' }))).toEqual([0, 0]);
+    expect(added(own({}), { off: ['own.one'] })).toEqual([0, 0]);
+    expect(added(own({ kind: 'dns' }))).toEqual([0, 0]);
+    expect(added(own({ kind: 'dns' }), { kinds: [] })).toEqual([1, 1]);
   });
 });
 
@@ -101,10 +119,17 @@ describe('posture and plan', () => {
   });
 
   it('orders the plan by severity and then by reach', () => {
-    const input = (check: string, severity: PlanInput['severity'], resourceId: string): PlanInput => ({ check, severity, resourceId, resourceName: resourceId, subject: '', findingId: null, params: {} });
-    const plan = actionPlan([input('security.web.headers', 'INFO', 'a'), input('security.redis.no_password', 'WARN', 'a'), input('security.redis.no_password', 'CRIT', 'b'), input('security.web.cors', 'WARN', 'a'), input('security.web.tls', 'WARN', 'a'), input('security.web.tls', 'WARN', 'b'), input('unknown', 'CRIT', 'a')]);
-    expect(plan.map((step) => [step.check, step.term, step.targets.length])).toEqual([['security.redis.no_password', 'now', 2], ['security.web.tls', 'week', 2], ['security.web.cors', 'week', 1], ['security.web.headers', 'later', 1]]);
+    const input = (check: string, severity: PlanInput['severity'], resourceId: string): PlanInput => ({ check, rule: check, area: securityCheck(check)?.area ?? '', fixes: 3, severity, resourceId, resourceName: resourceId, resourceKind: 'webapp', subject: '', findingId: null, params: {}, evidence: {} });
+    const plan = actionPlan([input('security.web.headers', 'INFO', 'a'), input('security.redis.no_password', 'WARN', 'a'), input('security.redis.no_password', 'CRIT', 'b'), input('security.web.cors', 'WARN', 'a'), input('security.web.tls', 'WARN', 'a'), input('security.web.tls', 'WARN', 'b'), input('own.c1', 'INFO', 'a')]);
+    expect(plan.map((step) => [step.check, step.term, step.targets.length])).toEqual([['security.redis.no_password', 'now', 2], ['security.web.tls', 'week', 2], ['security.web.cors', 'week', 1], ['security.web.headers', 'later', 1], ['own.c1', 'later', 1]]);
     expect(actionPlan([])).toEqual([]);
+  });
+
+  it('turns one result into a step of the plan, and names every resource with a problem, accepted or not', () => {
+    const [first] = usualResults();
+    expect(stepOf(first, 'finding-1')).toMatchObject({ check: first.check, rule: first.rule, severity: first.severity, targets: [{ resourceId: first.resourceId, findingId: 'finding-1', params: first.params, evidence: first.evidence }] });
+    const row = (state: 'fail' | 'pass', resourceId: string | null, accepted = false) => ({ ...first, state, resourceId, accepted });
+    expect(failingIn([row('fail', 'a'), row('pass', 'b'), row('fail', 'c', true), row('fail', null)])).toEqual(['a', 'c', null]);
   });
 });
 
@@ -143,30 +168,43 @@ describe('campaigns', () => {
 describe('blocking', () => {
   it.each([
     ['8.8.8.8', null],
-    ['2606:4700:4700::1111', null],
+    ['2001:db8::1111', null],
     ['203.0.112.0/20', 'allowed'],
     ['8.0.0.0/19', 'wide'],
     ['8.8.0.0/20', null],
-    ['2606:4700::/39', 'wide'],
-    ['2606:4700::/40', null],
+    ['2001:db8::/39', 'wide'],
+    ['2001:db8::/40', null],
     ['10.0.0.1', 'private'],
     ['::ffff:192.168.0.1', 'private'],
     ['fd00::1', 'private'],
     ['203.0.113.9', 'allowed'],
+    ['104.16.0.0/20', 'front'],
+    ['2606:4700:4700::1111', 'front'],
     ['shop.example.com', 'invalid'],
     ['', 'invalid'],
   ])('%s is refused as %s', (address, refusal) => {
-    expect(blockRefusal(address, ['203.0.113.0/24', 'junk']).refusal).toBe(refusal);
+    expect(blockRefusal(address, { allow: ['203.0.113.0/24', 'junk'] }).refusal).toBe(refusal);
+  });
+
+  it('names the network in front of the site that would be locked out', () => {
+    expect(blockRefusal('104.16.0.1', { allow: [] })).toMatchObject({ refusal: 'front', front: 'Cloudflare' });
+  });
+
+  it('never locks out the person who asks for it, not even through a range', () => {
+    expect(blockRefusal('198.51.100.0/24', { allow: [], own: '198.51.100.7' }).refusal).toBe('own');
+    expect(blockRefusal('198.51.101.0/24', { allow: [], own: '198.51.100.7' }).refusal).toBeNull();
+    expect(blockRefusal('198.51.100.0/24', { allow: [], own: 'unknown' }).refusal).toBeNull();
   });
 
   it('knows an address that is blocked already', () => {
-    expect(blockRefusal(' 2606:4700:4700:0::1111 ', [], ['2606:4700:4700::1111']).refusal).toBe('already');
+    expect(blockRefusal(' 2001:db8:0:0::1111 ', { allow: [], active: ['2001:db8::1111'] }).refusal).toBe('already');
+    expect([plainAddress(' 2001:DB8:0:0::1 '), plainAddress('192.0.2.7/32'), plainAddress(' junk ')]).toEqual(['2001:db8::1', '192.0.2.7', 'junk']);
   });
 
-  it('is ready only with what the method needs', () => {
-    const base = blockingSchema.parse({});
-    expect([blockingReady(base), blockingReady({ ...base, method: 'gcp_firewall' }), blockingReady({ ...base, method: 'gcp_firewall', account: 'demo-shop' }), blockingReady({ ...base, method: 'cloud_armor', account: 'demo-shop' }), blockingReady({ ...base, method: 'cloud_armor', account: 'demo-shop', policy: 'edge' })]).toEqual([true, false, true, false, true]);
-    expect(blockingSchema.safeParse({ network: 'Bad Name' }).success).toBe(false);
+  it('reads the names Google Cloud allows, and a stored rule however broken', () => {
+    const setup = (value: object) => placeSetupSchema.safeParse(value).success;
+    expect(setup({ kind: 'gcp_firewall', account: 'demo-shop', network: 'default' })).toBe(true);
+    expect([setup({ kind: 'gcp_firewall', account: 'demo-shop', network: 'Bad Name' }), setup({ kind: 'cloud_armor', account: 'demo-shop', policy: '' }), setup({ kind: 'proxy', resourceId: '' }), setup({ kind: 'other' })]).toEqual([false, false, false, false]);
     expect(readTarget({ priority: 'x' }).priority).toBeNull();
     expect(ARMOR_ADDRESSES_MAX).toBe(10);
   });
@@ -197,11 +235,12 @@ describe('blocking', () => {
     expect(body(['192.0.2.1', '2001:db8::1'], 'envoy')).toContain('{ address_prefix: "192.0.2.1", prefix_len: 32 }');
     expect(body(['2001:db8::1'], 'envoy')).toContain('{ address_prefix: "2001:db8::1", prefix_len: 128 }');
     expect(body(both, 'traefik')).toContain('ClientIP(`192.0.2.1`) || ClientIP(`2001:db8::/48`)');
-    expect(body(both, 'apache')).toContain('Require not ip 2001:db8::/48');
+    expect(body(both, 'traefik').match(/tls: \{\}/g)).toHaveLength(1);
+    expect(body(both, 'apache')).toBe(`<If "-R '192.0.2.1' || -R '2001:db8::/48'">\n    Require all denied\n</If>\n`);
   });
 
   it('uses ip6tables for IPv6 and iptables for IPv4', () => {
-    expect(body(['2001:db8::1'], 'iptables')).toBe('sudo ip6tables -I INPUT -s 2001:db8::1 -j DROP\n');
+    expect(body(['2001:db8::1'], 'iptables')).toBe('sudo ip6tables -I INPUT -s 2001:db8::1 -j DROP\nsudo ip6tables -I DOCKER-USER -s 2001:db8::1 -j DROP\n');
     expect(body(['192.0.2.1'], 'iptables')).toBe('sudo iptables -I INPUT -s 192.0.2.1 -j DROP\nsudo iptables -I DOCKER-USER -s 192.0.2.1 -j DROP\n');
   });
 
@@ -218,7 +257,7 @@ describe('blocking', () => {
 
 describe('settings', () => {
   it.each([null, undefined, {}, 'broken'])('reads %j as the defaults', (value) => {
-    expect(readSecuritySettings(value)).toMatchObject({ keyRotationDays: 90, keepDays: 180, lastScan: null, accepted: [], seeded: false, watch: { everyMin: 5 }, blocking: { method: 'manual' } });
+    expect(readSecuritySettings(value)).toMatchObject({ keyRotationDays: 90, keepDays: 180, lastScan: null, accepted: [], seeded: false, watch: { everyMin: 5 }, blocking: { hours: 24, perHour: 20 } });
   });
 
   const accepted = { resourceId: null, check: 'security.web.tls', at: NOW };
@@ -262,47 +301,5 @@ describe('whole number scale', () => {
     [1001, [0, 251, 502, 753, 1004]],
   ])('scales a peak of %s', (peak, ticks) => {
     expect(wholeScale(peak)).toEqual({ max: ticks[ticks.length - 1], ticks });
-  });
-});
-
-describe('export', () => {
-  const words: ResultWords = { check: (row) => row.check, message: (row) => row.subject, state: (row) => row.state, severity: (row) => row.severity ?? '', area: (row) => row.area };
-  const row = (over: Partial<ScanResultRow> = {}): ScanResultRow => ({ id: '1', resourceId: 'r', resourceName: 'demo-shop', resourceKind: 'redis', check: 'check', area: 'access', subject: 'message', state: 'fail', severity: 'WARN', params: {}, evidence: {}, reason: null, at: NOW, accepted: false, rule: 'check', fixes: 0, ...over });
-  const csv = (subject: string) => scanCsv([row({ subject })], words, ['h'], () => 'A01');
-
-  it('writes a header, a mark for spreadsheets and CRLF lines', () => {
-    expect(csv('message')).toBe('\uFEFFh\r\ndemo-shop,redis,access,check,A01,fail,WARN,message,2026-12-24T12:00:00.000Z\r\n');
-  });
-
-  it.each([
-    ['=1+1', "'=1+1"],
-    ['+1', "'+1"],
-    ['-1', "'-1"],
-    ['@sum', "'@sum"],
-    ['\tx', "'\tx"],
-    ['=a,"b"', '"\'=a,""b"""'],
-    ['a,b', '"a,b"'],
-    ['a;b', '"a;b"'],
-    ['a\nb', '"a\nb"'],
-    ['', ''],
-  ])('makes %j safe', (input, output) => {
-    expect(csv(input)).toContain(`,WARN,${output},2026`);
-  });
-
-  const markdown = (rows: ScanResultRow[]) => scanMarkdown({ title: 'Scan', at: 'today', rows, words, fixes: () => ['close it'], labels: { failed: 'Failed', unread: 'Unread', passed: 'Passed', fix: 'Fix', none: 'Nothing' } });
-
-  it('lists failures worst first, leaves accepted ones out and counts passes', () => {
-    const text = markdown([row({ resourceName: 'later', severity: 'INFO' }), row({ resourceName: 'first', severity: 'CRIT' }), row({ resourceName: 'hidden', accepted: true }), row({ state: 'pass', severity: null }), row({ state: 'error', resourceName: 'dark', severity: null }), row({ state: 'skip', resourceName: 'skipped' })]);
-    expect(text).toContain('## Failed (2)');
-    expect(text.indexOf('first')).toBeLessThan(text.indexOf('later'));
-    expect(text).not.toMatch(/hidden|skipped/);
-    expect(text).toContain('- dark · check: message');
-    expect(text).toContain('## Passed\n\n1\n');
-    expect(text).toContain('Fix:\n\n1. close it');
-  });
-
-  it('says when nothing failed and keeps foreign text from becoming markup', () => {
-    expect(markdown([])).toContain('## Failed (0)\n\nNothing');
-    expect(markdown([row({ subject: '<img>\n# [x](y) a|b' })])).toContain('\\<img\\> # \\[x\\](y) a\\|b');
   });
 });

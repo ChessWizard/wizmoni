@@ -18,6 +18,7 @@ import { useFormat } from '@/shared/lib/format';
 import { Meter } from '@/shared/ui/charts';
 import { Icon } from '@/shared/ui/icons';
 import { ButtonLink, Chip, Empty, Kv, Notice, Panel } from '@/shared/ui/primitives';
+import { InstancesPanel, PlatformNotice } from '@/features/resources/components/platform-view';
 
 const PARTS = ['instance', 'events', 'views', 'failures', 'organizations', 'users', 'sessions', 'admins'];
 const PROJECTIONS_SHOWN = 12;
@@ -103,7 +104,7 @@ export function ZitadelScreen({ project, initial, users, group, store }: { proje
         <Notice tone="warn">{t('zitadel.partsError', { parts: access.parts.map((item) => (PARTS.includes(item.part) ? t(`zitadel.part.${item.part}` as MessageKey) : item.part)).join(', '), error: access.parts[0].error })}</Notice>
       ) : null}
       {own && metrics.error ? <Notice tone="warn">{t('zitadel.metricsError', { error: metrics.error })}</Notice> : null}
-      {info && !info.reachable ? <Notice tone="warn">{t('worker.platformError', { error: info.error ?? '' })}</Notice> : null}
+      <PlatformNotice info={info} />
       {own && !store ? (
         <Notice>
           <div className="row wrap op-remote-add">
@@ -227,6 +228,8 @@ export function ZitadelScreen({ project, initial, users, group, store }: { proje
         )}
         {projections.items.length > PROJECTIONS_SHOWN ? <div className="table-more xs muted">{t('proxy.more', { count: projections.items.length - PROJECTIONS_SHOWN })}</div> : null}
       </Panel>
+
+      <InstancesPanel info={info} />
 
       <div className="split">
         <Panel title={t('nats.history')} icon="clock">

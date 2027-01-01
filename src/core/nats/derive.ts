@@ -1,5 +1,6 @@
 import type { ClusterInfo, LinkCounter, NatsSnapshot } from './monitor';
 import { parseGoDuration } from './monitor';
+import type { PlatformInfo } from '../workers/derive';
 
 /** A counter's per-second rate, or null when it cannot be known (first read, reset). */
 export function rate(previous: number | undefined, current: number, seconds: number): number | null {
@@ -204,6 +205,8 @@ export interface ConnectionDerived {
 export interface NatsDerived {
   kind: 'nats';
   at: number;
+  /** Where it runs, when wizmoni can ask that place: its container, pod or machine. */
+  platformInfo?: PlatformInfo | null;
   intervalSec: number | null;
   server: ServerDerived;
   jetstream: JetStreamDerived;

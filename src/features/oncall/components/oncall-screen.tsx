@@ -13,7 +13,7 @@ import { cn } from '@/shared/lib/cn';
 import { fetchJson } from '@/shared/lib/fetcher';
 import { useFormat } from '@/shared/lib/format';
 import { Icon } from '@/shared/ui/icons';
-import { Segmented } from '@/shared/ui/interactive';
+import { Segmented, holdFocus } from '@/shared/ui/interactive';
 import { Chip } from '@/shared/ui/primitives';
 import { SeverityChip } from '@/shared/ui/status';
 import { LanguageSwitch } from '@/features/shell/components/language-switch';
@@ -63,8 +63,8 @@ function minutesLabel(t: ReturnType<typeof useTranslator>, minutes: number): str
 function SheetFrame({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const t = useTranslator();
   return (
-    <div className="sheet-backdrop" onMouseDown={onClose}>
-      <div className="sheet" role="dialog" aria-modal="true" aria-label={title} onMouseDown={(event) => event.stopPropagation()}>
+    <div className="sheet-backdrop" onMouseDown={holdFocus}>
+      <div className="sheet" role="dialog" aria-modal="true" aria-label={title}>
         <div className="sheet-grip" aria-hidden="true" />
         <div className="row">
           <b className="grow">{title}</b>

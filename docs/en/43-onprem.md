@@ -81,7 +81,22 @@ This decides how servers sign in to download your images:
 |---|---|---|
 | wizmoni gives no login | Nothing | Public images, or a login the customer already has |
 | Google Artifact Registry | A login that lasts one hour, made when the server needs it | A service account with `roles/artifactregistry.reader`, and a Google Cloud connection that has `roles/iam.serviceAccountTokenCreator` on that account |
+| Amazon ECR | A login that can only read images, made when the server needs it. AWS ends it after 12 hours | A reader role with the policy `AmazonEC2ContainerRegistryPullOnly`, and an AWS connection that may take on that role (`sts:AssumeRole`) |
+| Azure Container Registry | A login that lasts three hours, made when the server needs it | An Azure connection that has only the role `AcrPull` on the registry; with one that may also write, wizmoni gives no login |
 | Fixed user name and password | The same login for every server | An account that can only read |
+
+In AWS, the reader role also has to trust the user or role of the connection. Its trust policy:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [{ "Effect": "Allow", "Principal": { "AWS": "arn:aws:iam::111122223333:user/wizmoni" }, "Action": "sts:AssumeRole" }]
+}
+```
+
+In Azure, a server gets the rights of the connection itself. Create an application of its own for it, and do not use the one wizmoni manages your resources with.
+
+When you save, wizmoni makes such a login once and tells you if the registry gives none.
 
 Access to the images follows the licence: a server whose licence has ended or was withdrawn gets no login. For servers that reach the registry but not wizmoni, **Registry login** on the **Servers** tab makes a login for you to pass on.
 
@@ -451,16 +466,16 @@ The inbox tells you when a licence is about to end, a version is waiting for a c
 | *… is another file. Nothing was changed* | A file of that name is there already and is not this script. Choose another name |
 | *The upgrade to 1.6.0 did not finish* | Run `upgrade` again, or `rollback` to start the previous version |
 | *The images of 1.5.0 are no longer on this server and could not be taken* | Nothing was changed. Run `rollback --bundle` with the package of that version that holds its images ([Going back later](#going-back-later)) |
-| *The image registry refused the login* | Check the registry settings of the product, and that the reader account may read the repository |
+| *The image registry refused the login* | Check the registry settings of the product, and that the reader account, role or connection may read the repository |
 | *This package holds no images* | The server cannot reach the registry. Use the package that `pack` writes, ending in `-images.tar` |
 | Two servers show the same machine ID | They were cloned from one template. Give the copy its own `/etc/machine-id` and connect it again |
 
 ## Example: a new customer with two servers
 
-1. Under **Projects**, create *Acme* with the type on-premises. Under **On-prem**, enter the customer and Ada as the contact, turn on automatic e-mails, and issue a licence for twelve months.
-2. Add `app-1` with the role `app` and the order 0, and `worker-1` with the role `worker` and the order 1. Send Ada the commands that **Connect** shows for each of them.
-3. Ada runs them, then `sudo sh onprem.sh install` on `app-1` and on `worker-1`. Both servers now show as healthy on version 1.5.0.
-4. Two months later your CI publishes 1.6.0. You open it to the pilots, and a week later to everyone. Ada gets an e-mail with what is new and how long it takes.
+1. Under **Projects**, create *Acme* with the type on-premises. Under **On-prem**, enter the customer and Wizard as the contact, turn on automatic e-mails, and issue a licence for twelve months.
+2. Add `app-1` with the role `app` and the order 0, and `worker-1` with the role `worker` and the order 1. Send Wizard the commands that **Connect** shows for each of them.
+3. Wizard runs them, then `sudo sh onprem.sh install` on `app-1` and on `worker-1`. Both servers now show as healthy on version 1.5.0.
+4. Two months later your CI publishes 1.6.0. You open it to the pilots, and a week later to everyone. Wizard gets an e-mail with what is new and how long it takes.
 5. She runs `upgrade` on `app-1`, then on `worker-1`. If the new version does not become healthy, 1.5.0 is back within minutes and you see which step failed.
 6. Sixty days before the licence ends, you both get a reminder. **Renew** it, and the servers take the new licence by themselves.
 

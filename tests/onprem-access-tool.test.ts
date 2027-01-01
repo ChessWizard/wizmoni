@@ -162,7 +162,7 @@ function siteOf({ policy = {}, profile = null, env = 'MODE=one\n', open = true, 
   return site;
 }
 
-const by = `by ${Buffer.from('Ada').toString('base64')}`;
+const by = `by ${Buffer.from('Wizard').toString('base64')}`;
 const set = (name: string, value: string, tag = 'tag-1') => `set ${name} ${Buffer.from(line(name, value)).toString('base64')} ${tag}`;
 const raw = (name: string, text: string) => `set ${name} ${Buffer.from(text).toString('base64')} tag-1`;
 const arg = (value: string) => `arg ${Buffer.from(value).toString('base64')}`;
@@ -440,12 +440,12 @@ describe.skipIf(!ready)('what the server takes over at all', () => {
     site.write('scripts/fail.sh', 'echo sorry >&2\nexit 7\n');
     site.write('scripts/slow.sh', 'sleep 20\n');
     const run = (name: string, ...args: string[]) => site.hand(['kind command', by, `name ${name}`, ...args.map(arg)]);
-    const good = run('greet', 'ada');
-    const bad = [run('greet', 'ada; id'), run('greet', '$(id)'), run('greet', 'ada\nx'), run('greet'), run('greet', 'ada', 'ada'), run('outside'), run('nothing'), run('../x')];
+    const good = run('greet', 'wizard');
+    const bad = [run('greet', 'wizard; id'), run('greet', '$(id)'), run('greet', 'wizard\nx'), run('greet'), run('greet', 'wizard', 'wizard'), run('outside'), run('nothing'), run('../x')];
     const failed = run('fail');
     const slow = has('timeout') ? run('slow') : null;
     await site.work();
-    expect(site.result(good)).toBe(`done 0\nhello ada in ${site.folder}\n`);
+    expect(site.result(good)).toBe(`done 0\nhello wizard in ${site.folder}\n`);
     for (const id of bad) expect(site.result(id)).toMatch(/^failed 1\n/);
     expect(site.result(failed)).toBe('failed 7\nsorry\n');
     if (slow) expect(site.result(slow)).toMatch(/^failed 124\n[^]*Stopped after 1 seconds/);

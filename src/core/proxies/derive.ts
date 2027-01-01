@@ -14,6 +14,8 @@ export interface ProxySiteProbe extends EndpointProbe {
 
 export interface ProxyLogReading {
   windowSec: number;
+  /** How far behind now the window ends, where lines arrive late. */
+  delaySec?: number;
   summary: TrafficSummary;
   unread: number;
   truncated: boolean;
@@ -110,7 +112,7 @@ export interface ProxyDerived {
   certificates: { name: string; validTo: number; daysLeft: number }[];
   configOk: boolean | null;
   sites: ProxySite[];
-  log: { windowSec: number; requests: number; unread: number; truncated: boolean; error: string | null } | null;
+  log: { windowSec: number; delaySec?: number; requests: number; unread: number; truncated: boolean; error: string | null } | null;
   platformInfo: PlatformInfo | null;
   slo: { latencyMs: number; errorPct: number };
 }
@@ -234,7 +236,7 @@ export function deriveProxy(config: ProxyConfig, snapshot: ProxySnapshot, previo
     certificates: (reading?.certificates ?? []).map((item) => ({ ...item, daysLeft: Math.floor((item.validTo - snapshot.at) / 86_400_000) })),
     configOk: reading?.configOk ?? null,
     sites,
-    log: log || snapshot.logError ? { windowSec, requests: log?.summary.requests ?? 0, unread: log?.unread ?? 0, truncated: log?.truncated ?? false, error: snapshot.logError } : null,
+    log: log || snapshot.logError ? { windowSec, delaySec: log?.delaySec ?? 0, requests: log?.summary.requests ?? 0, unread: log?.unread ?? 0, truncated: log?.truncated ?? false, error: snapshot.logError } : null,
     platformInfo: snapshot.platform,
     slo: { latencyMs: config.latencyMs, errorPct: config.errorPct },
   };

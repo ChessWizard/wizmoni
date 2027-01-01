@@ -11,15 +11,16 @@ import { fetchJson } from '@/shared/lib/fetcher';
 import { useFormat } from '@/shared/lib/format';
 import { AnimatedNumber, Meter, Sparkline } from '@/shared/ui/charts';
 import { Icon } from '@/shared/ui/icons';
-import { ActionButton } from '@/shared/ui/interactive';
 import { ButtonLink, Chip, Empty, Kv, Notice, PageHead, Panel, Trail } from '@/shared/ui/primitives';
 import { StatusChip } from '@/shared/ui/status';
 import { TechLogo } from '@/shared/ui/tech-logos';
 import { AskClaudeButton } from '@/features/assistant/components/ask-claude';
 import type { ChartPreset } from '@/features/nats/components/history-chart';
 import { HistoryChart } from '@/features/nats/components/history-chart';
-import { collectNowAction } from '@/features/resources/actions';
 import { CollectNotice } from '@/features/resources/components/collect-error';
+import { CollectButton, ScreenWaiting } from '@/features/resources/components/screen-parts';
+import { HostPanel } from '@/features/resources/components/platform-view';
+import { ManagedPanel } from './managed-panel';
 
 export function PostgresScreen({
   project,
@@ -42,24 +43,16 @@ export function PostgresScreen({
     <>
       {allowed('resources.manage') ? <ButtonLink href={`/p/${project.slug}/resources/${live.id}/edit`} icon="settings">{t('common.edit')}</ButtonLink> : null}
       <ExploreButton large feature="resources.explorer.sql" href={explore('pg.sql')}>{t('postgres.openSql')}</ExploreButton>
-      {allowed('resources.collect') ? (
-        <ActionButton action={() => collectNowAction(live.id)} icon="refresh">
-          {t('resources.collectNow')}
-        </ActionButton>
-      ) : null}
+      <CollectButton id={live.id} />
       {allowed('assistant.chat') ? <AskClaudeButton projectId={project.id} slug={project.slug} resourceId={live.id} title={live.name} /> : null}
     </>
   );
 
   if (!derived) {
     return (
-      <div className="page">
-        <PageHead eyebrow={<Trail steps={[{ label: t('nav.resources'), href: `/p/${project.slug}/resources` }]} />} title={live.name} actions={actions} />
-        <CollectNotice error={live.error} />
-        <div className="panel">
-          <Empty title={t('resources.waiting.title')} body={t('resources.waiting.body', { interval: live.intervalSec })} />
-        </div>
-      </div>
+      <ScreenWaiting project={project} live={live}>
+        <ExploreButton large feature="resources.explorer.sql" href={explore('pg.sql')}>{t('postgres.openSql')}</ExploreButton>
+      </ScreenWaiting>
     );
   }
 
@@ -184,6 +177,9 @@ export function PostgresScreen({
           </span>
         </div>
       </div>
+
+      <HostPanel info={derived.platformInfo} />
+      {derived.platformInfo?.managed ? <ManagedPanel managed={derived.platformInfo.managed} /> : null}
 
       <div className="grid cols-2 align-start">
         <Panel title={t('resources.history')} icon="activity">

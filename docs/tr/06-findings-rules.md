@@ -113,6 +113,7 @@ Listede **Açık**, **Çözülenler** ve **Arşiv** sekmeleri vardır. Bulgular�
 | `api.errors.high` | Penceredeki 5xx payının API'nin hata hedefine oranı | 10 toplama, en az 20 istek ve 5 başarısız istek; en az 100 istekte hedefin 5 katında kritik; açıldıktan sonra hedefin 0,8 katının altına inene kadar sürer |
 | `api.client_errors.high` | 4xx yanıtlarının payının yüksek olması; durum sayfasında hiç görünmez | %25, 10 toplama, en az 100 istek; açıldıktan sonra %20'nin altına inene kadar sürer |
 | `api.latency.high` | 95. yüzdeliğin pencere boyunca API'nin gecikme hedefinin üstünde olması | 10 toplama, en az 100 istek; en az 200 istekte hedefin 2 katında kritik; açıldıktan sonra hedefin 0,8 katının altına inene kadar sürer |
+| `api.mean_latency.high` | Azure Container Apps ve App Service gibi yalnızca ortalama gecikmeyi ölçen platformlar için aynısı | 10 toplama, en az 100 istek; en az 200 istekte hedefin 2 katında kritik |
 | `api.traffic.stopped` | Trafikli bir dönemden sonra hiç istek gelmemesi | saniyede en az 0,05 istekli 40 toplamanın ardından 20 sessiz toplama |
 | `api.concurrency.high` | Instance başına aynı anda işlenen isteğin eşzamanlılık sınırına yakın olması; instance üst sınırında kritik | %80, 6 toplama |
 | `api.cpu_throttled` | NATS ile de çalışan bir API'ye Cloud Run'da CPU'nun yalnızca istek sırasında verilmesi | — |
@@ -153,7 +154,7 @@ Listede **Açık**, **Çözülenler** ve **Arşiv** sekmeleri vardır. Bulgular�
 | `redis.version.min` | 7.0'dan eski bir sürüm | bilgi |
 | `redis.instance.state` | Yönetilen bir örneğin READY olmaması (güncelleme, bakım, onarım) | — |
 | `redis.maintenance.upcoming` | Planlı bakımın yaklaşması | bildirim 7 gün, uyarı 1 gün |
-| `redis.ha.none` | Yüksek erişilebilirliği olmayan yönetilen örnek (BASIC katman) | bilgi |
+| `redis.ha.none` | Devralacak replikası olmayan yönetilen örnek: Memorystore ya da Azure'un Basic katmanı, tek düğümlü bir ElastiCache grubu | bilgi |
 | `redis.auth.off` | AUTH istenmemesi | — |
 | `redis.transit.plaintext` | Trafiğin aktarımda şifrelenmemesi | — |
 | `clickhouse.down` | HTTP arayüzünün bağlantıyı reddetmesi, yanıt vermemesi ya da sunucu hatası vermesi, doğrulanmış | 3 okuma, 1 dk |
@@ -191,8 +192,16 @@ Listede **Açık**, **Çözülenler** ve **Arşiv** sekmeleri vardır. Bulgular�
 | `postgres.rollbacks.high` | Geri alınan transaction payı | 1 tx/sn ve üzerinde %10 |
 | `postgres.temp.high` | Saniyede yazılan geçici dosya | 20 MB/sn |
 | `postgres.tables.bloat` | Büyük bir tablodaki ölü satırlar | %20 ve 100.000 satır |
+| `postgres.managed.backups_off` | Otomatik yedeği olmayan yönetilen veritabanı | 3 okuma, 1 dk |
+| `postgres.managed.open_to_all` | Genel adresi olan ve ağ kuralı her adresi içeri alan yönetilen veritabanı | kritik; 3 okuma, 1 dk |
+| `postgres.managed.maintenance` | Bulutun veritabanı için planladığı çalışma | bildirim 7 gün, uyarı 1 gün |
+| `nats.not_ready`, `redis.not_ready`, `clickhouse.not_ready`, `postgres.not_ready` | Sunucu ne yanıt verirse versin, çalıştığı container'ın, pod'un, makinenin ya da yönetilen servisin sorun bildirmesi | kritik; 2 toplama |
+| `nats.restarts`, `redis.restarts`, `clickhouse.restarts`, `postgres.restarts` | O container'ın ya da pod'un yeniden başlamalarının artması | 30 toplamada 2, 5'te kritik |
+| `nats.host_memory.high`, `redis.host_memory.high`, `clickhouse.host_memory.high`, `postgres.host_memory.high` | Sayfa önbelleği hariç, container'ın ya da pod'un sınırına göre bellek | uyarı %85, kritik %95, 5 toplama |
+| `nats.host_disk.high`, `redis.host_disk.high`, `clickhouse.host_disk.high`, `postgres.host_disk.high` | Sunucunun bulunduğu makinenin ya da yönetilen veritabanının depolama alanı, bulutunun ölçtüğü hâliyle | uyarı %80, kritik %92, 3 toplama |
 | `machine.down` | Makinedeki ajan bağlıyken makinenin okunamaması, doğrulanmış | 3 okuma, 1 dk |
 | `machine.unreadable` | wizmoni'nin makineyi bağlantı ve izinler dışında bir nedenle okuyamaması | izleme |
+| `machine.cloud.state` | Bulutun makinenin durduğunu ya da sağlık denetimlerinden geçmediğini bildirmesi | kritik; 3 okuma, 1 dk |
 | `machine.disk.full` | Ürün dosyalarının ya da Docker verilerinin durduğu diskin kullanılan alanı ya da inode'ları | uyarı %85, kritik %95 |
 | `machine.memory.high` | Kullanılan bellek ve en çok kullanan container | uyarı %90, kritik %96, 5 toplama; 10 dakika içinde 3 kez doğrulanır |
 | `machine.cpu.high` | İşlemci kullanımı ve en yoğun container | %90, 10 toplama; 10 dakika içinde 3 kez doğrulanır |

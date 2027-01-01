@@ -1,13 +1,16 @@
 'use client';
 
+import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import type { EnvironmentView, EnvironmentsData } from '@/services/environments/view';
 import { useTranslator } from '@/shared/i18n/provider';
+import { showAddress } from '@/shared/lib/address-bar';
 import { cn } from '@/shared/lib/cn';
 import { Icon } from '@/shared/ui/icons';
 import { Chip, Empty, Notice, PageHead } from '@/shared/ui/primitives';
 import { TabNav } from '@/shared/ui/tab-nav';
 import type { EnvTab } from '../tabs';
+import { environmentsHref } from '../tabs';
 import { EnvAccess } from './env-access';
 import { EnvActivity, EnvApprovals } from './env-approvals';
 import type { Flash } from './env-bits';
@@ -40,21 +43,20 @@ function EnvironmentCard({ environment, on, onChoose }: { environment: Environme
   );
 }
 
-export function EnvironmentsScreen({ data, tab, selected }: { data: EnvironmentsData; tab: EnvTab; selected: string | null }) {
+export function EnvironmentsScreen({ data, tab }: { data: EnvironmentsData; tab: EnvTab }) {
   const t = useTranslator();
-  const [current, setCurrent] = useState(selected);
-  const [flash, setFlash] = useState<Flash>(null);
+  const wanted = useSearchParams().get('env');
+  const [told, setTold] = useState<{ at: string; flash: Flash }>({ at: '', flash: null });
   const [dialog, setDialog] = useState<'new' | 'edit' | null>(null);
-  const environment = data.environments.find((item) => item.key === current) ?? data.environments[0] ?? null;
-  const base = `/p/${data.project.slug}/environments`;
-  const hrefOf = (next: EnvTab, key = environment?.key) => {
-    const query = new URLSearchParams({ ...(key ? { env: key } : {}), ...(next === 'values' ? {} : { tab: next }) });
-    return query.size ? `${base}?${query}` : base;
-  };
-  const choose = (key: string) => {
-    setCurrent(key);
-    setFlash(null);
-    window.history.replaceState(null, '', hrefOf(tab, key));
+  const environment = data.environments.find((item) => item.key === wanted) ?? data.environments[0] ?? null;
+  const hrefOf = (next: EnvTab, key: string | undefined = environment?.key) => environmentsHref(data.project.slug, { tab: next, env: key });
+  const here = environmentsHref(data.project.slug, { tab, env: wanted ?? undefined });
+  const flash = told.at === here ? told.flash : null;
+  const setFlash = (next: Flash) => setTold({ at: here, flash: next });
+  const show = (key: string | undefined, next: Flash) => {
+    const address = environmentsHref(data.project.slug, { tab, env: key });
+    setTold({ at: address, flash: next });
+    showAddress(address);
   };
   const open = data.requests.filter((request) => request.status === 'OPEN').length;
   const create = data.rights.manage ? (
@@ -110,7 +112,7 @@ export function EnvironmentsScreen({ data, tab, selected }: { data: Environments
         <>
           <div className="env-strip" role="group" aria-label={t('env.title')}>
             {data.environments.map((item) => (
-              <EnvironmentCard key={item.id} environment={item} on={item.id === environment.id} onChoose={() => choose(item.key)} />
+              <EnvironmentCard key={item.id} environment={item} on={item.id === environment.id} onChoose={() => show(item.key, null)} />
             ))}
           </div>
           {tab === 'values' ? (
@@ -120,7 +122,7 @@ export function EnvironmentsScreen({ data, tab, selected }: { data: Environments
           )}
         </>
       ) : null}
-      {tab === 'access' ? <EnvAccess data={data} onFlash={setFlash} /> : null}
+      {tab === 'access' ? <EnvAccess data={data} environment={environment} onFlash={setFlash} /> : null}
       {tab === 'approvals' ? <EnvApprovals data={data} onFlash={setFlash} /> : null}
       {tab === 'activity' ? <EnvActivity data={data} /> : null}
       {dialog ? (
@@ -130,8 +132,7 @@ export function EnvironmentsScreen({ data, tab, selected }: { data: Environments
           onClose={() => setDialog(null)}
           onDone={(next, key) => {
             setDialog(null);
-            setFlash(next);
-            if (key) choose(key);
+            show(key ?? undefined, next);
           }}
         />
       ) : null}

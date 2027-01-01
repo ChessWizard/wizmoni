@@ -5,6 +5,8 @@ import { useState } from 'react';
 import { useTranslator } from '@/shared/i18n/provider';
 import { cn } from '@/shared/lib/cn';
 import { Icon } from '../icons';
+import type { DownloadChoice } from '../download-menu';
+import { DownloadMenu } from '../download-menu';
 import { CopyButton, Modal } from '../interactive';
 import { CodeText } from './code-block';
 
@@ -16,7 +18,7 @@ function SourceText({ source, lang }: { source: string; lang: string }) {
   );
 }
 
-export function RichFigure({ title, source, lang, other, large, children, className }: { title: string; source: string; lang: string; other?: { label: string; node: ReactNode }; large?: ReactNode; children: ReactNode; className?: string }) {
+export function RichFigure({ title, source, lang, other, large, downloads = [], children, className }: { title: string; source: string; lang: string; other?: { label: string; node: ReactNode }; large?: ReactNode; downloads?: readonly DownloadChoice[]; children: ReactNode; className?: string }) {
   const t = useTranslator();
   const [view, setView] = useState<'picture' | 'other' | 'source'>('picture');
   const [open, setOpen] = useState(false);
@@ -37,6 +39,7 @@ export function RichFigure({ title, source, lang, other, large, children, classN
           ))}
         </div>
         {view === 'source' ? <CopyButton text={source} label="" /> : null}
+        <DownloadMenu look="icon" name={title} choices={downloads} />
         {large ? (
           <button type="button" className="icon-btn" onClick={() => setOpen(true)} title={t('rich.enlarge')} aria-label={t('rich.enlarge')}>
             <Icon name="fit" size={14} />
