@@ -111,7 +111,7 @@ Her sabah ne görmek istediğini söyle, panoyu Claude kursun; hem sistem ölç�
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/sdk-tr-dark.gif"><img alt="Claude’a yazılan bir istek, örnek sayfanın yanında sohbet, hazır kod ve içinde sohbet olan Acme mağazası" src="docs/assets/sdk-tr.gif"></picture>
 
-[Konsolda SDK](docs/tr/49-sdk.md) · [API ve SDK](docs/tr/47-api-sdk.md)
+[Canlı dene](https://chesswizard.github.io/wizmoni-sdk/) · [npm](https://www.npmjs.com/package/@wizmoni/sdk) · [Konsolda SDK](docs/tr/49-sdk.md) · [API ve SDK](docs/tr/47-api-sdk.md)
 
 ### 🏢 On-prem müşterilerini yönet
 

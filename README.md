@@ -111,7 +111,7 @@ The [SDK](https://github.com/ChessWizard/wizmoni-sdk) takes the features of wizm
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/sdk-en-dark.gif"><img alt="A wish typed to Claude, the chat beside a sample page, the finished code, and the shop of Acme with the chat in it" src="docs/assets/sdk-en.gif"></picture>
 
-[The SDK in the console](docs/en/49-sdk.md) · [API and SDK](docs/en/47-api-sdk.md)
+[Try it live](https://chesswizard.github.io/wizmoni-sdk/) · [npm](https://www.npmjs.com/package/@wizmoni/sdk) · [The SDK in the console](docs/en/49-sdk.md) · [API and SDK](docs/en/47-api-sdk.md)
 
 ### 🏢 Run on-prem customers
 
