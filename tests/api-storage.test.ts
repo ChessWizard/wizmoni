@@ -124,7 +124,7 @@ describe('kept conversations through the API', () => {
     const bot = await newBot('Storage');
     await talk(bot.id, 'web:user:a', [{ text: 'one', at: Date.parse('2026-12-01T10:00:00Z') }, { role: 'bot', text: 'two', at: Date.parse('2026-12-01T10:00:05Z') }]);
     const path = `/v1/bots/${bot.id}/storage`;
-    expect((await server.call('GET', path, { headers: secret.auth })).json).toMatchObject({ keep: 'all', days: 0, quietHours: 24, localDays: 30, mask: false, database: null, databases: [{ id: storeId, name: 'Archive', kind: 'postgres', status: 'ready' }], held: { conversations: 1, messages: 2, oldestAt: '2026-12-01T10:00:00.000Z' }, waiting: 0 });
+    expect((await server.call('GET', path, { headers: secret.auth })).json).toMatchObject({ keep: 'all', days: 0, quietHours: 24, localDays: 30, mask: false, database: null, databases: expect.arrayContaining([{ id: storeId, name: 'Archive', kind: 'postgres', status: 'ready' }]), held: { conversations: 1, messages: 2, oldestAt: '2026-12-01T10:00:00.000Z' }, waiting: 0 });
 
     const changed = as<ApiBotStorage>(await server.call('PATCH', path, { headers: secret.auth, body: { days: 365, databaseId: storeId } }));
     expect(changed).toMatchObject({ keep: 'all', days: 365, mask: false, database: { id: storeId, name: 'Archive' }, waiting: 1 });

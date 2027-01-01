@@ -28,7 +28,7 @@ COPY . .
 # serves at the root and under any path.
 ENV NEXT_TELEMETRY_DISABLED=1 \
     WIZMONI_BUILD_BASE_PATH=/__wizmoni_base__
-RUN npm run build \
+RUN NODE_OPTIONS=--max-old-space-size=4096 npm run build \
  && npm run api:build \
  && cd .next/standalone/node_modules \
  && rm -rf .prisma @prisma sharp @img
@@ -106,7 +106,7 @@ RUN --mount=type=bind,source=docker/native-check.mjs,target=/tmp/native-check.mj
     done \
  && node /tmp/native-check.mjs /app /opt/wizmoni/native/node_modules /usr/local/bin/nats \
  && node -e "const load = require('node:module').createRequire('/app/node_modules/next/package.json'); load('sharp'); load('@prisma/client');" \
- && node -e "const load = require('node:module').createRequire('/app/api/server.mjs'); load.resolve('onnxruntime-web'); load.resolve('@huggingface/tokenizers');" \
+ && node --input-type=module -e "await import('onnxruntime-web'); await import('@huggingface/tokenizers');" \
  && node /app/api/server.mjs --check
 
 COPY --chmod=0755 docker/entrypoint.sh /usr/local/bin/entrypoint.sh

@@ -69,6 +69,10 @@ describe('setting it up over Docker', () => {
 
   beforeAll(async () => {
     prisma = await connect();
+    await prisma.bot.updateMany({ data: { storeId: null } });
+    await prisma.botConversation.updateMany({ data: { movedTo: null } });
+    await prisma.botMeeting.updateMany({ data: { movedTo: null } });
+    await prisma.botStore.deleteMany({});
     engine = createServer((request, response) => {
       const parts: Buffer[] = [];
       request.on('data', (part: Buffer) => parts.push(part));

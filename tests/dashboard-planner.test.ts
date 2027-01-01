@@ -92,7 +92,7 @@ async function setup(claims: ClaimOverrides = {}) {
   const orders = await prisma.resource.create({ data: { projectId: project.id, kind: 'postgres', name: 'orders-db', config: postgresConfigSchema.parse({ address: 'db.acme.test', database: 'shop', username: 'reader' }) as object } });
   fake.keys.set(queue.id, ['consumer.ORDERS/fulfiller.backlog', 'consumer.ORDERS/fulfiller.ack_rate', 'js.storage_pct']);
   fake.keys.set(foreign.id, ['js.storage_pct']);
-  const user = await prisma.user.create({ data: { email: `wizard-${count}@acme.test`, name: 'Wizard', role: 'DEVELOPER', passwordHash: 'none' } });
+  const user = await prisma.user.create({ data: { email: `planner-${count}@acme.test`, name: 'Wizard', role: 'DEVELOPER', passwordHash: 'none' } });
   await prisma.projectMember.create({ data: { projectId: project.id, userId: user.id, role: 'DEVELOPER', claims } });
   fake.user = { id: user.id, email: user.email, name: user.name, role: user.role, locale: null, claims: {} };
   return { project, queue, foreign, orders, user };
@@ -195,7 +195,7 @@ describe('a new board described to Claude', () => {
     expect(await ask(project.id, 'bozuk')).toEqual({ error: 'dashboards.plan.error.unread' });
     fake.text = 'I cannot plan a board without resources.';
     expect(await ask(project.id, 'söz')).toEqual({ error: 'I cannot plan a board without resources.' });
-    const reader = await prisma.user.create({ data: { email: 'reader@acme.test', name: 'Reader', role: 'VIEWER', passwordHash: 'none' } });
+    const reader = await prisma.user.create({ data: { email: 'planner-reader@acme.test', name: 'Reader', role: 'VIEWER', passwordHash: 'none' } });
     await prisma.projectMember.create({ data: { projectId: project.id, userId: reader.id, role: 'VIEWER' } });
     fake.user = { id: reader.id, email: reader.email, name: reader.name, role: 'VIEWER', locale: null, claims: {} };
     await expect(ask(project.id, 'queues')).rejects.toThrow('forbidden');
@@ -315,7 +315,7 @@ describe('queries Claude writes', () => {
     const { createDashboard } = await import('@/services/dashboards/manage');
     const input = (widgets: Widget[]) => ({ name: 'Orders', description: null, range: '6h' as const, widgets: arrange(widgets) });
     expect(await createDashboardAction(project.id, input([query(orders.id)]), false)).toEqual({ error: 'dashboards.error.query' });
-    const owner = await prisma.user.create({ data: { email: `grace-${count}@acme.test`, name: 'Grace', role: 'DEVELOPER', passwordHash: 'none' } });
+    const owner = await prisma.user.create({ data: { email: `planner-owner-${count}@acme.test`, name: 'Grace', role: 'DEVELOPER', passwordHash: 'none' } });
     const { id } = await createDashboard(project.id, owner.id, input([query(orders.id)]));
     expect(await saveDashboardAction(project.id, id, input([{ ...query(orders.id), w: 12 }]))).toMatchObject({ ok: true });
     expect(await saveDashboardAction(project.id, id, input([{ ...query(orders.id), params: { sql: 'SELECT * FROM users' } } as Widget]))).toEqual({ error: 'dashboards.error.query' });

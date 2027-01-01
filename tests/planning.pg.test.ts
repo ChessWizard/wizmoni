@@ -334,7 +334,7 @@ describe.skipIf(!url)('planning on PostgreSQL', () => {
   });
 
   it('profiles the daily volume of an entry point for the what-if', async () => {
-    const now = Math.floor(Date.now() / HOUR) * HOUR;
+    const now = Math.floor(Date.now() / DAY) * DAY;
     const rate: { at: number; value: number }[] = [];
     for (let at = now - 14 * DAY; at < now; at += HOUR) rate.push({ at, value: Math.floor((at % DAY) / HOUR) === 14 ? 900 : 300 });
     hourly.set(`${apiId}|api.request_rate`, rate);
